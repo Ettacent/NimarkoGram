@@ -106,7 +106,7 @@ public class BusinessLinksController {
     }
 
     public boolean canAddNew() {
-        return links.size() < MessagesController.getInstance(currentAccount).businessChatLinksLimit;
+        return links.size() < MessagesController.getInstance(currentAccount).config.businessChatLinksLimit.get();
     }
 
     public void load(boolean forceReload) {
@@ -137,10 +137,16 @@ public class BusinessLinksController {
                     cursor = db.queryFinalized("SELECT data FROM business_links ORDER BY order_value ASC");
                     while (cursor.next()) {
                         NativeByteBuffer data = cursor.byteBufferValue(0);
-                        TL_account.TL_businessChatLink link = TL_account.TL_businessChatLink.TLdeserialize(data, data.readInt32(false), false);
-                        result.add(link);
+                        if (data == null) continue;
+                        try {
+                            TL_account.TL_businessChatLink link = TL_account.TL_businessChatLink.TLdeserialize(data, data.readInt32(false), false);
+                            if (link != null) result.add(link);
+                        } finally {
+                            data.reuse();
+                        }
                     }
                     cursor.dispose();
+                    cursor = null;
 
                     final ArrayList<Long> usersToLoad = new ArrayList<>();
                     final ArrayList<Long> chatsToLoad = new ArrayList<>();

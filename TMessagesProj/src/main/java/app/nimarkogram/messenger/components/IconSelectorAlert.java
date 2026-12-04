@@ -26,7 +26,7 @@ import org.telegram.ui.Components.LayoutHelper;
 
 import java.util.concurrent.atomic.AtomicReference;
 
-import com.exteragram.messenger.utils.ui.FolderIcons;
+import app.nimarkogram.messenger.utils.ui.FolderIcons;
 
 public abstract class IconSelectorAlert {
 

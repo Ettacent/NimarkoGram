@@ -245,6 +245,15 @@ def _install_java_import_compat():
     chaquopy.import_original = import_with_compat
 
 
+def _fallback_extera_class(name):
+    if not name.startswith(_EXTERA_PREFIX):
+        return None
+    relative = name[len(_EXTERA_PREFIX):]
+    if relative.startswith("feed."):
+        return None
+    return _NIMARKO_PREFIX + relative
+
+
 def _install_jclass_compat():
     """Resolve moved proxy types and fallback legacy extera package names."""
     try:
@@ -266,9 +275,9 @@ def _install_jclass_compat():
             try:
                 return original(name)
             except Exception:
-                if not name.startswith(_EXTERA_PREFIX):
+                current_name = _fallback_extera_class(name)
+                if current_name is None:
                     raise
-                current_name = _NIMARKO_PREFIX + name[len(_EXTERA_PREFIX):]
                 result = original(current_name)
                 aliases[name] = current_name
                 return result

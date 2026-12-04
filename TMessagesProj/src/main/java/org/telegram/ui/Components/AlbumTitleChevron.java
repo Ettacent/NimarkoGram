@@ -21,9 +21,7 @@ public final class AlbumTitleChevron extends RotateDrawable implements ActionBar
     private final ActionBarMenuItem menu;
     private final Paint ink;
 
-    public AlbumTitleChevron(TextView title, ActionBarMenuItem menu) {
-        this.title = title;
-        this.menu = menu;
+    static ShapeDrawable createMark() {
         Path path = new Path();
         path.moveTo(1.75f, 5f);
         path.lineTo(7f, 10f);
@@ -31,12 +29,20 @@ public final class AlbumTitleChevron extends RotateDrawable implements ActionBar
         ShapeDrawable mark = new ShapeDrawable(new PathShape(path, 14f, 12f));
         mark.setIntrinsicWidth(dp(14));
         mark.setIntrinsicHeight(dp(12));
-        ink = mark.getPaint();
+        Paint ink = mark.getPaint();
         ink.setAntiAlias(true);
         ink.setStyle(Paint.Style.STROKE);
         ink.setStrokeWidth(1.8f);
         ink.setStrokeCap(Paint.Cap.ROUND);
         ink.setStrokeJoin(Paint.Join.ROUND);
+        return mark;
+    }
+
+    public AlbumTitleChevron(TextView title, ActionBarMenuItem menu) {
+        this.title = title;
+        this.menu = menu;
+        ShapeDrawable mark = createMark();
+        ink = mark.getPaint();
         setDrawable(mark);
         setFromDegrees(0f);
         setToDegrees(180f);

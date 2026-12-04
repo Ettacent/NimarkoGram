@@ -260,7 +260,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     private boolean areGiftsEnabled() {
         return !app.nimarkogram.messenger.AppConfig.disablePremiumStatuses
-                && MessagesController.getInstance(currentAccount).enableGiftsInProfile;
+                && MessagesController.getInstance(currentAccount).config.enableGiftsInProfile.get();
     }
 
     private void clearGifts() {
@@ -286,7 +286,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
             return;
         }
 
-        maxCount = MessagesController.getInstance(currentAccount).stargiftsPinnedToTopLimit;
+        maxCount = MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get();
         oldGifts.clear();
         oldGifts.addAll(gifts);
         gifts.clear();

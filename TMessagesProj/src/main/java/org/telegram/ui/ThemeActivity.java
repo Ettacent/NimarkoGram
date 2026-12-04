@@ -71,6 +71,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.time.SunDate;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
+import org.telegram.ui.Dictation.SpeechSettingsActivity;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -234,6 +235,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private int lastShadowRow;
     @Keep
     private int stickersRow;
+    private int speechRow;
     private int stickersInfoRow;
     private int stickersSectionRow, mediaSoundSectionRow, otherSectionRow;
     private int mediaSoundHeaderRow, otherHeaderRow;
@@ -683,6 +685,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         pauseOnRecordRow = -1;
         pauseOnMediaRow = -1;
         stickersRow = -1;
+        speechRow = -1;
         stickersInfoRow = -1;
         stickersSectionRow = -1;
         mediaSoundHeaderRow = -1;
@@ -797,6 +800,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             browserRow = rowCount++;
             liteModeRow = rowCount++;
             stickersRow = rowCount++;
+            if (org.telegram.ui.Dictation.DictationAsr.isSupported()) speechRow = rowCount++;
             stickersSectionRow = rowCount++;
 
             mediaSoundHeaderRow = rowCount++;
@@ -1620,6 +1624,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 editTheme();
             } else if (position == stickersRow) {
                 presentFragment(new StickersActivity(MediaDataController.TYPE_IMAGE, null));
+            } else if (position == speechRow) {
+                presentFragment(new SpeechSettingsActivity());
             } else if (position == liteModeRow) {
                 presentFragment(new LiteModeSettingsActivity());
             }
@@ -1696,9 +1702,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
     public static void verifyAge(Context context, int currentAccount, Utilities.Callback<Boolean> done, Theme.ResourcesProvider resourcesProvider) {
         final MessagesController messagesController = MessagesController.getInstance(currentAccount);
-        final String username = messagesController.verifyAgeBotUsername;
-        final String country = messagesController.verifyAgeCountry;
-        final int minAge = messagesController.verifyAgeMin;
+        final String username = messagesController.config.verifyAgeBotUsername.get();
+        final String country = messagesController.config.verifyAgeCountry.get();
+        final int minAge = messagesController.config.verifyAgeMin.get();
         if (TextUtils.isEmpty(username) || !messagesController.config.needAgeVideoVerification.get()) {
             done.run(true);
             return;
@@ -2473,10 +2479,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                                 return;
                             }
 
-                            if (!TextUtils.isEmpty(accent.patternSlug) && accent.id != Theme.DEFALT_THEME_ACCENT_ID) {
-                                Theme.PatternsLoader.createLoader(false);
-                            }
-
                             if (currentTheme.currentAccentId != accent.id) {
                                 Theme.switchThemeWithReveal(currentTheme, currentType == THEME_TYPE_NIGHT, accent.id, view1);
                                 EmojiThemes.saveCustomTheme(currentTheme, accent.id);
@@ -2847,8 +2849,15 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         cell.imageLeft = 20;
                     } else if (position == stickersRow) {
                         cell.setColors(Theme.key_dialogIcon, Theme.key_windowBackgroundWhiteBlackText);
-                        cell.setTextAndIcon(getString(R.string.StickersName), R.drawable.msg2_sticker, false);
+                        cell.setTextAndIcon(getString(R.string.StickersName), R.drawable.msg2_sticker, true);
                         cell.setSubtitle(getString(R.string.StickersNameInfo2));
+                        cell.offsetFromImage = 64;
+                        cell.heightDp = 60;
+                        cell.imageLeft = 20;
+                    } else if (position == speechRow) {
+                        cell.setColors(Theme.key_dialogIcon, Theme.key_windowBackgroundWhiteBlackText);
+                        cell.setTextAndIcon(LocaleController.getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, false);
+                        cell.setSubtitle(LocaleController.getString(R.string.SpeechToTextDictationRowSubtitle));
                         cell.offsetFromImage = 64;
                         cell.heightDp = 60;
                         cell.imageLeft = 20;
@@ -2927,7 +2936,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             } else if (position == bubbleRadiusRow) {
                 return TYPE_BUBBLE_RADIUS;
             } else if (position == backgroundRow || position == editThemeRow || position == createNewThemeRow ||
-                        position == liteModeRow || position == stickersRow) {
+                        position == liteModeRow || position == stickersRow || position == speechRow) {
                 return TYPE_TEXT_PREFERENCE;
             } else if (position == swipeGestureRow) {
                 return TYPE_SWIPE_GESTURE;

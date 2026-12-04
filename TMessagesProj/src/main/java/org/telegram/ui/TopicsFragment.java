@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -137,6 +136,7 @@ import org.telegram.ui.Components.RecyclerItemsEnterAnimator;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SearchDownloadsContainer;
 import org.telegram.ui.Components.SearchViewPager;
+import org.telegram.ui.Components.SharedMediaLayout;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.StickerEmptyView;
 import org.telegram.ui.Components.UnreadCounterTextView;
@@ -155,13 +155,14 @@ import org.telegram.ui.Components.voip.VoIPHelper;
 import org.telegram.ui.Delegates.ChatActivityMemberRequestsDelegate;
 
 import app.nimarkogram.messenger.notifications.InAppNotifications;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.concurrent.CountDownLatch;
-
 import java.util.function.BooleanSupplier;
+
 public class TopicsFragment extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, ChatActivityInterface, RightSlidingDialogContainer.BaseFragmentWithFullscreen, MainTabsActivity.TabFragmentDelegate {
 
     @Override
@@ -185,6 +186,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     SizeNotifierFrameLayout contentView;
     FrameLayout fullscreenView;
     ChatAvatarContainer avatarContainer;
+    private SharedMediaLayout.SharedMediaPreloader sharedMediaPreloader;
     ChatActivity.ThemeDelegate themeDelegate;
     FragmentFloatingButton floatingButton;
     private EmptyViewContainer emptyViewContainer;
@@ -1765,6 +1767,13 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         blur3_InvalidateBlur();
     }
 
+    public SharedMediaLayout.SharedMediaPreloader getSharedMediaPreloader() {
+        if (sharedMediaPreloader == null) {
+            sharedMediaPreloader = new SharedMediaLayout.SharedMediaPreloader(this);
+        }
+        return sharedMediaPreloader;
+    }
+
     private void openProfile(boolean byAvatar) {
         if (byAvatar) {
             TLRPC.Chat chat = getCurrentChat();
@@ -2768,6 +2777,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     }
 
     private boolean searchProgressColorsApplied;
+
     private void updateSearchProgress(float value) {
         value = Utilities.clamp01(value);
         searchAnimationProgress = value;
@@ -2814,8 +2824,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         int color2 = getThemedColor(Theme.key_actionBarActionModeDefaultSelector);
         actionBar.setItemsBackgroundColor(ColorUtils.blendARGB(color1, color2, searchAnimationProgress), false);
 
-        // Fade the complete identity island; fading only text left its avatar
-        // floating above the expanded search field.
     }
 
     private ArrayList<TLRPC.TL_forumTopic> getSelectedTopics() {
@@ -3339,9 +3347,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         AndroidUtilities.runOnUIThread(emojiPickerPreloadRunnable, 250);
     }
 
+    private boolean retainedReadDialog;
+
     @Override
     public boolean onFragmentCreate() {
         getMessagesController().loadFullChat(chatId, 0, true);
+        retainedReadDialog = getMessagesController().retainReadDialog(-chatId);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.storiesUpdated);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.chatInfoDidLoad);
@@ -3405,6 +3416,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         if (avatarContainer != null) {
             avatarContainer.onDestroy();
         }
+        if (sharedMediaPreloader != null) {
+            sharedMediaPreloader.onDestroy(this);
+            sharedMediaPreloader = null;
+        }
         notificationsLocker.unlock();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesUpdated);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatWasBoostedByUser);
@@ -3425,6 +3440,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             getMessagesController().startShortPoll(chatLocal, classGuid, true);
         }
         super.onFragmentDestroy();
+        if (retainedReadDialog) {
+            retainedReadDialog = false;
+            getMessagesController().releaseReadDialog(-chatId);
+        }
 
         if (parentDialogsActivity != null && parentDialogsActivity.rightSlidingDialogContainer != null) {
             parentDialogsActivity.getActionBar().setSearchAvatarImageView(null);
@@ -3543,9 +3562,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         } else if (id == NotificationCenter.chatInfoDidLoad) {
             TLRPC.ChatFull chatFull = (TLRPC.ChatFull) args[0];
             if (chatFull.id == chatId) {
-            if (chatFull.participants != null && this.chatFull != null) {
-                this.chatFull.participants = chatFull.participants;
-            }
+                if (chatFull.participants != null && this.chatFull != null) {
+                    this.chatFull.participants = chatFull.participants;
+                }
                 updateChatInfo();
                 if (pendingRequestsDelegate != null) {
                     pendingRequestsDelegate.setChatInfo(chatFull, true);
@@ -4021,6 +4040,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
             canvas.restore();
         }
+
         private boolean isTopicIconPresented() {
             View view = this;
             while (view != null) {
@@ -4168,6 +4188,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 FileLog.e(e);
             }
         }
+
         private void setHiddenT() {
             if (forumIcon instanceof ForumUtilities.GeneralTopicDrawable) {
                 ((ForumUtilities.GeneralTopicDrawable) forumIcon).setColor(
@@ -4539,7 +4560,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             searchContainer.addView(recyclerView);
             updateRows();
 
-
             setAdapter(viewPagerAdapter = new ViewPagerAdapter());
         }
 
@@ -4753,17 +4773,14 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 return;
             }
 
-
             if (!isCurrentSearch(owner)) return;
             filterSearchTopics(searchString);
-                searchResultMessages.clear();
-                isLoading = searchResultTopics.isEmpty();
-                updateRows();
-
-                if (!isCurrentSearch(owner)) return;
-                emptyView.showProgress(isLoading, true);
-
-                if (!isCurrentSearch(owner)) return;
+            searchResultMessages.clear();
+            isLoading = searchResultTopics.isEmpty();
+            updateRows();
+            if (!isCurrentSearch(owner)) return;
+            emptyView.showProgress(isLoading, true);
+            if (!isCurrentSearch(owner)) return;
             searchRunnable = () -> {
                 if (!isCurrentSearch(owner)) return;
                 searchRunnable = null;
@@ -4805,6 +4822,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 req.offset_id = searchResultMessages.get(searchResultMessages.size() - 1).getId();
             }
             messagesIsLoading = true;
+            final SearchRequest request = new SearchRequest();
+            owner.messageRequest = request;
 //            if (query.equals(lastMessagesSearchString) && !searchResultMessages.isEmpty()) {
 //                MessageObject lastMessage = searchResultMessages.get(searchResultMessages.size() - 1);
 //                req.offset_id = lastMessage.getId();
@@ -4816,19 +4835,6 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 //                req.offset_id = 0;
 //                req.offset_peer = new TLRPC.TL_inputPeerEmpty();
 //            }
-            final SearchRequest request = new SearchRequest();
-            owner.messageRequest = request;
-
-
-
-
-
-
-
-
-
-
-
             sendSearchRequest(owner, request, req, false);
         }
 
@@ -4859,10 +4865,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             request.completed = true;
             request.token = 0;
             if (!isCurrentSearch(owner)) return;
-                    messagesIsLoading = false;
-                    isLoading = false;
+            messagesIsLoading = false;
+            isLoading = false;
             canLoadMore = false;
-                    if (response instanceof TLRPC.messages_Messages) {
+            if (response instanceof TLRPC.messages_Messages) {
                 TLRPC.messages_Messages result = (TLRPC.messages_Messages) response;
                 if (!publishSearchMetadata(owner, result.users, result.chats, result.topics, result.messages)) return;
                 ArrayList<MessageObject> accepted = new ArrayList<>();
@@ -4875,13 +4881,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 if (!isCurrentSearch(owner)) return;
                 searchResultMessages.addAll(accepted);
                 canLoadMore = searchResultMessages.size() < result.count && !result.messages.isEmpty();
-                    }
-                    updateRows();
-
+            }
+            updateRows();
             if (!isCurrentSearch(owner)) return;
-                    if (rowCount == 0) {
-                        emptyView.showProgress(false, true);
-                    }
+            if (rowCount == 0) {
+                emptyView.showProgress(false, true);
+            }
             if (isCurrentSearch(owner)) {
                 loadMissingSearchTopics(owner);
             }
@@ -5653,6 +5658,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     public void onParentScrollToTop() {
         recyclerListView.smoothScrollToPosition(0);
     }
+
     private int closeReportSpamRippleColor;
 
     @Override

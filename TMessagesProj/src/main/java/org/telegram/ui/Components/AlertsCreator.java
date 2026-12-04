@@ -105,7 +105,6 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.utils.pip.PipEnvironment;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
@@ -675,7 +674,7 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred));
             }
-        } else if (request instanceof TL_account.updateUsername) {
+        } else if (request instanceof TL_account.updateUsername || request instanceof TLRPC.TL_channels_updateUsername) {
             switch (error.text) {
                 case "USERNAME_INVALID":
                     showSimpleAlert(fragment, LocaleController.getString(R.string.UsernameInvalid));
@@ -1817,9 +1816,14 @@ public class AlertsCreator {
             return;
         }
 
-        final String urlFinal = Browser.formatUrlForDisplay(url, punycode);
-
         final Runnable open = () -> Browser.openUrl(context, Uri.parse(url), inlineReturn == 0, tryTelegraph, progress);
+        showOpenUrlConfirmation(context, url, punycode, webPage, resourcesProvider, open);
+    }
+
+    public static void showOpenUrlConfirmation(Context context, String url, boolean punycode, @Nullable TLRPC.WebPage webPage,
+                                               Theme.ResourcesProvider resourcesProvider, Runnable open) {
+        if (!AndroidUtilities.isContextSafe(context)) return;
+        final String urlFinal = Browser.formatUrlForDisplay(url, punycode);
         final AlertDialog[] dialog = new AlertDialog[1];
 
         final AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
@@ -2922,7 +2926,7 @@ public class AlertsCreator {
                 }
             }
         }
-        builder.setPositiveButton(actionText, (dialogInterface, i) -> app.nimarkogram.messenger.utils.CGCompat.runOrAskBeforeDestructive(fragment.getParentActivity(), fragment.getCurrentAccount(), () -> {
+        builder.setPositiveButton(actionText, (dialogInterface, i) -> app.nimarkogram.messenger.utils.BiometricAccessGuard.runOrAskBeforeDestructive(fragment.getParentActivity(), fragment.getCurrentAccount(), () -> {
             if (!clearingCache && !second && !secret) {
                 if (UserObject.isUserSelf(user)) {
                     createClearOrDeleteDialogAlert(fragment, clear, true, chat, user, false, checkDeleteForAll, deleteForAll[0], canDeleteHistory, onProcessRunnable, resourcesProvider);
@@ -3122,7 +3126,7 @@ public class AlertsCreator {
         String actionText = canDeleteHistory ? LocaleController.getString("Delete", R.string.Delete)
                 : canClearCacheCount != 0 ? LocaleController.getString("ClearHistoryCache", R.string.ClearHistoryCache)
                 : LocaleController.getString("ClearHistory", R.string.ClearHistory);
-        builder.setPositiveButton(actionText, (dialogInterface, i) -> app.nimarkogram.messenger.utils.CGCompat.runOrAskBeforeDestructive(fragment.getParentActivity(), fragment.getCurrentAccount(), () -> {
+        builder.setPositiveButton(actionText, (dialogInterface, i) -> app.nimarkogram.messenger.utils.BiometricAccessGuard.runOrAskBeforeDestructive(fragment.getParentActivity(), fragment.getCurrentAccount(), () -> {
             if (onProcessRunnable != null) {
                 onProcessRunnable.run(deleteForAll[0]);
             }
@@ -3235,7 +3239,7 @@ public class AlertsCreator {
         if (chat != null && canDeleteHistory && ChatObject.isPublic(chat) && !ChatObject.isChannelAndNotMegaGroup(chat)) {
             deleteText = LocaleController.getString(R.string.ClearForAll);
         }
-        builder.setPositiveButton(deleteText, (dialogInterface, i) -> app.nimarkogram.messenger.utils.CGCompat.runOrAskBeforeDestructive(fragment.getParentActivity(), fragment.getCurrentAccount(), () -> {
+        builder.setPositiveButton(deleteText, (dialogInterface, i) -> app.nimarkogram.messenger.utils.BiometricAccessGuard.runOrAskBeforeDestructive(fragment.getParentActivity(), fragment.getCurrentAccount(), () -> {
             onProcessRunnable.run(deleteForAll[0]);
         }));
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
@@ -7304,59 +7308,6 @@ public class AlertsCreator {
         return builder;
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    public static AlertDialog.Builder createDrawOverlayPermissionDialog(Activity activity, AlertDialog.OnButtonClickListener onCancel) {
-        return createDrawOverlayPermissionDialog(activity, onCancel, false);
-    }
-
-    public static AlertDialog.Builder createDrawOverlayPermissionDialog(Activity activity, AlertDialog.OnButtonClickListener onCancel, boolean allowPictureInPicture) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-        String svg = AndroidUtilities.readRes(R.raw.pip_video_request);
-
-        FrameLayout frameLayout = new FrameLayout(activity);
-        frameLayout.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR, new int[]{0xFF22364F, 0xFF22526A}));
-        frameLayout.setClipToOutline(true);
-        frameLayout.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight() + dp(6), AndroidUtilities.dpf2(6));
-            }
-        });
-
-        float aspectRatio = 472f / 936f;
-        View background = new View(activity);
-        background.setBackground(new BitmapDrawable(SvgHelper.getBitmap(svg, dp(320), dp(320 * aspectRatio), false)));
-        frameLayout.addView(background, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, -1, -1, -1, -1));
-
-        builder.setTopView(frameLayout);
-        builder.setTitle(LocaleController.getString(R.string.PermissionDrawAboveOtherAppsTitle));
-        builder.setMessage(LocaleController.getString(R.string.PermissionDrawAboveOtherApps));
-        builder.setPositiveButton(LocaleController.getString(R.string.Enable), (dialogInterface, i) -> {
-            if (activity != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    if (allowPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !PipEnvironment.canDrawOverlays(activity) && !PipEnvironment.canUseSystemPip(activity)) {
-                        try {
-                            activity.startActivity(new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS", Uri.parse("package:" + activity.getPackageName())));
-                            return;
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-
-                    try {
-                        activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + activity.getPackageName())));
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
-                }
-            }
-        });
-        builder.notDrawBackgroundOnTopView(true);
-        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), onCancel);
-        builder.setTopViewAspectRatio(aspectRatio);
-        return builder;
-    }
-
     public static AlertDialog.Builder createDrawOverlayGroupCallPermissionDialog(Context context) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         String svg = AndroidUtilities.readRes(R.raw.pip_voice_request);
@@ -7766,7 +7717,7 @@ public class AlertsCreator {
         // usable Activity exists, or if constructing/showing the prompt throws.
         if (!nmDeleteAlertBypassBiometric
                 && app.nimarkogram.messenger.AppConfig.askPasscodeBeforeDelete) {
-            app.nimarkogram.messenger.utils.CGCompat.runOrAskBeforeDestructive(activity, fragment.getCurrentAccount(), () -> {
+            app.nimarkogram.messenger.utils.BiometricAccessGuard.runOrAskBeforeDestructive(activity, fragment.getCurrentAccount(), () -> {
                 nmDeleteAlertBypassBiometric = true;
                 try {
                     createDeleteMessagesAlert(fragment, user, chat, encryptedChat, chatInfo, mergeDialogId,
@@ -7939,7 +7890,6 @@ public class AlertsCreator {
             }
         }
 
-        // NimarkoGram (CG parity): default the delete-for-all checkbox to the user's
         // saved preference so they don't have to re-check it each time.
         final boolean[] deleteForAll = {app.nimarkogram.messenger.AppConfig.deleteForAll};
         boolean canRevokeInbox = user != null && MessagesController.getInstance(currentAccount).canRevokePmInbox;
@@ -8140,7 +8090,6 @@ public class AlertsCreator {
                 FrameLayout frameLayout = new FrameLayout(activity);
                 CheckBoxCell cell = new CheckBoxCell(activity, 1, resourcesProvider);
                 cell.setBackgroundDrawable(Theme.getSelectorDrawable(false));
-                // NimarkoGram (CG parity): show the checkbox pre-checked when the user
                 // has opted into "delete for all" by default.
                 if (canDeleteInbox) {
                     cell.setText(LocaleController.formatString("DeleteMessagesOptionAlso", R.string.DeleteMessagesOptionAlso, UserObject.getFirstName(user)), "", app.nimarkogram.messenger.AppConfig.deleteForAll, false);

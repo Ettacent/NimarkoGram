@@ -28,7 +28,6 @@ import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
-import org.telegram.ui.Components.InstantCameraViewBase;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.InstantCameraViewBase;
 import org.telegram.ui.Components.RecyclerListView;
@@ -333,8 +332,7 @@ public class RoundVideoSettingsActivity extends BaseFragment {
             if (position == ROW_GENERAL_HEADER || position == ROW_COMPOSITION_HEADER) {
                 return TYPE_HEADER;
             }
-            if (position == ROW_ENABLED
-                    || position == ROW_COMPOSITION) {
+            if (position == ROW_COMPOSITION) {
                 return TYPE_CHECK;
             }
             if (position == ROW_GENERAL_INFO || position == ROW_COMPOSITION_INFO) {

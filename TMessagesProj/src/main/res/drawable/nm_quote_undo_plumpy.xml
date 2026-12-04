@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="24dp" android:height="24dp" android:gravity="center"
+        android:top="-1.5dp" android:bottom="1.5dp"
+        android:drawable="@drawable/chats_undo_plumpy" />
+</layer-list>

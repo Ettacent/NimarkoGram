@@ -82,7 +82,6 @@ public class TopicCreateFragment extends BaseFragment {
     SelectAnimatedEmojiDialog selectAnimatedEmojiDialog;
     BackupImageView[] backupImageView = new BackupImageView[2];
 
-    String firstSymbol = "";
     boolean created;
     Drawable defaultIconDrawable;
     ReplaceableIconDrawable replaceableIconDrawable;
@@ -629,6 +628,8 @@ public class TopicCreateFragment extends BaseFragment {
         editTextContainer.addView(editTextBoldCursor, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, 51, 4, 21, 4));
 
         editTextBoldCursor.addTextChangedListener(new TextWatcher() {
+            private String initial = "";
+
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
 
@@ -641,19 +642,13 @@ public class TopicCreateFragment extends BaseFragment {
 
             @Override
             public void afterTextChanged(Editable s) {
-                String trimmedString = s.toString().trim();
-                String oldFirstSymbol = firstSymbol;
-                if (trimmedString.length() > 0) {
-                    firstSymbol = trimmedString.substring(0, 1).toUpperCase();
-                } else {
-                    firstSymbol = "";
-                }
-                if (!oldFirstSymbol.equals(firstSymbol)) {
+                String title = s.toString().trim();
+                String newInitial = LetterDrawable.getInitial(title);
+                if (!initial.equals(newInitial) && replaceableIconDrawable != null) {
+                    initial = newInitial;
                     LetterDrawable letterDrawable = new LetterDrawable(null, LetterDrawable.STYLE_TOPIC_DRAWABLE);
-                    letterDrawable.setTitle(firstSymbol);
-                    if (replaceableIconDrawable != null) {
-                        replaceableIconDrawable.setIcon(letterDrawable, true);
-                    }
+                    letterDrawable.setTitle(title);
+                    replaceableIconDrawable.setIcon(letterDrawable, true);
                 }
             }
         });
@@ -860,7 +855,7 @@ public class TopicCreateFragment extends BaseFragment {
             backupImageView[1].setImageDrawable(null);
         } else {
             LetterDrawable letterDrawable = new LetterDrawable(null, LetterDrawable.STYLE_TOPIC_DRAWABLE);
-            letterDrawable.setTitle(firstSymbol);
+            letterDrawable.setTitle(editTextBoldCursor.getText().toString().trim());
             replaceableIconDrawable.setIcon(letterDrawable, false);
             backupImageView[1].setImageDrawable(defaultIconDrawable);
             backupImageView[1].setAnimatedEmojiDrawable(null);

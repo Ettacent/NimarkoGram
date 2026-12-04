@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_CardsCustom_MyCards">Мои карточки</string>
+    <string name="NM_CardsCustom_Create">Создать карточку</string>
+    <string name="NM_CardsCustom_Unavailable">Нет данных</string>
+    <string name="NM_CardsCustom_LastKnown">Последнее полученное значение</string>
+    <string name="NM_CardsCustom_RuleMatched">Условие выделения выполнено</string>
+</resources>

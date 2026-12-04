@@ -154,7 +154,12 @@ public class ChatReactionsEditActivity extends BaseFragment implements Notificat
 
         listView = new RecyclerListView(context);
         listView.setLayoutManager(new LinearLayoutManager(context));
-        listView.setAdapter(listAdapter = new RecyclerView.Adapter() {
+        listView.setAdapter(listAdapter = new RecyclerListView.SelectionAdapter() {
+            @Override
+            public boolean isEnabled(RecyclerView.ViewHolder holder) {
+                return holder.getItemViewType() == TYPE_REACTION;
+            }
+
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -272,7 +277,7 @@ public class ChatReactionsEditActivity extends BaseFragment implements Notificat
                     chatReactions.add(availableReactions.get(1).reaction);
                 }
             }
-            if (listAdapter != null && animated) {
+            if (listAdapter != null && animated && !chatReactions.isEmpty()) {
                 listAdapter.notifyItemRangeInserted((2), 1 + availableReactions.size());
             }
         } else {

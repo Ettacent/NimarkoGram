@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <item type="drawable" name="pill_ton_rate">@drawable/menu_gram_24</item>
+</resources>

@@ -19,14 +19,11 @@ buildscript {
         maven { url = 'https://chaquo.com/maven' }
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.2'
+        classpath 'com.android.tools.build:gradle:9.5.2'
         classpath 'com.google.gms:google-services:4.5.0'
-        classpath 'com.huawei.agconnect:agcp:1.9.1.301'
+        classpath 'com.huawei.agconnect:agcp:1.9.6.301'
         classpath 'com.google.firebase:firebase-crashlytics-gradle:3.0.8'
-        // NimarkoGram additions: Kotlin + Chaquopy (Python interop) for ported extera modules.
-
-
-        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.25'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10'
         // Chaquopy 17 is required for production support of Android devices
         // using 16 KB memory pages.
         classpath 'com.chaquo.python:gradle:17.0.0'
@@ -73,13 +70,6 @@ allprojects {
     }
 
 
-    configurations.configureEach {
-        resolutionStrategy.dependencySubstitution {
-            ['common', 'container', 'muxer'].each { mediaModule ->
-                substitute module("androidx.media3:media3-${mediaModule}") using project(":TMessagesProj_Modules:media3:media-lib-${mediaModule}")
-            }
-        }
-    }
     repositories {
         google()
         mavenCentral()
@@ -87,22 +77,4 @@ allprojects {
         maven { url = 'https://jitpack.io' }
     }
 
-    if (project.projectDir.absolutePath.contains('/TMessagesProj_Modules/media/')) {
-        project.plugins.withId('com.android.library') {
-            project.android {
-                if (namespace == null) {
-                    def manifestFile = file("${project.projectDir}/src/main/AndroidManifest.xml")
-
-                    if (manifestFile.exists()) {
-                        def manifest = new XmlSlurper().parse(manifestFile)
-                        def manifestPackage = manifest.@package.text()
-
-                        if (manifestPackage) {
-                            namespace = manifestPackage
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

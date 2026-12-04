@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">بازگشت</string>
+    <string name="Close">بستن</string>
+    <string name="Loading">در حال بارگیری…</string>
+    <string name="AttachPhoto">عکس</string>
+    <string name="AccDescrMoreOptions">گزینه‌های بیشتر</string>
+    <string name="Cancel">لغو</string>
+    <string name="Delete">حذف</string>
+    <string name="DiscardChanges">کنار گذاشتن تغییرات</string>
+    <string name="OK">تأیید</string>
+    <string name="Paste">جای‌گذاری</string>
+    <string name="AccActionPlay">پخش</string>
+    <string name="AccActionPause">مکث</string>
+    <string name="AccDescrPlayerDuration">%1$s از %2$s</string>
+    <string name="Done">انجام شد</string>
+    <string name="NoResult">نتیجه‌ای یافت نشد</string>
+</resources>

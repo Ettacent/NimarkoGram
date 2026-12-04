@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">فید</string>
+    <string name="NM_BT_Feed_Desc">پست‌های کانال‌هایی که انتخاب می‌کنید.</string>
+    <string name="NM_Feed_EarlierHint">در این بخش از فید پستی نیست. برای یافتن پست‌های قدیمی‌تر پیمایش کنید.</string>
+    <string name="AttachAudio">پیام صوتی</string>
+    <string name="AttachContact">مخاطب</string>
+    <string name="AttachDocument">فایل</string>
+    <string name="AttachGif">گیف</string>
+    <string name="AttachLocation">موقعیت مکانی</string>
+    <string name="AttachSticker">برچسب</string>
+    <string name="AttachVideo">ویدیو</string>
+    <string name="NM_BT_ShowSourceButton">نمایش دکمهٔ «%1$s»</string>
+    <string name="NM_BT_NoSourcesHint">برای نمایش این دکمه، خوراک کانال‌ها را در این حساب فعال کنید.</string>
+    <string name="NM_BT_SourceNavigation">دکمهٔ خوراک و اخبار</string>
+    <string name="NM_BT_News">اخبار</string>
+    <string name="NM_Feed_PullUpNext">برای رفتن به فید بعدی، به بالا بکشید</string>
+    <string name="NM_Feed_PullDownNext">برای رفتن به فید بعدی، به پایین بکشید</string>
+    <string name="NM_Feed_ReleaseNext">برای رفتن به فید بعدی، رها کنید</string>
+</resources>

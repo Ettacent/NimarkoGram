@@ -4,7 +4,9 @@ package app.nimarkogram.messenger.infocards;
 
 import android.content.Context;
 import androidx.annotation.StringRes;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.Utilities;
 
 import org.telegram.ui.ActionBar.Theme;
 
@@ -12,6 +14,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+
+import app.nimarkogram.messenger.infocards.custom.UserCard;
+import app.nimarkogram.messenger.infocards.custom.UserCards;
+import app.nimarkogram.messenger.infocards.custom.UserCardStyle;
+import app.nimarkogram.messenger.infocards.custom.UserMetricCard;
 
 public final class InfoCardRegistry {
 
@@ -55,6 +62,39 @@ public final class InfoCardRegistry {
 
     private static final LinkedHashMap<Integer, CardInfo> registry = new LinkedHashMap<>();
     private static boolean defaultsRegistered;
+    private static long customRevision = Long.MIN_VALUE;
+    private static final ArrayList<CardInfo> userEntries = new ArrayList<>();
+    private static long customRetryAt;
+    private static boolean customLoadPending;
+
+    public static synchronized boolean prepareForDisplay() {
+        if (UserCards.isLoaded() || customRetryAt > android.os.SystemClock.elapsedRealtime()) return true;
+        if (!customLoadPending) {
+            customLoadPending = true;
+            Utilities.globalQueue.postRunnable(() -> {
+                try {
+                    UserCards.revision();
+                } catch (UserCards.StorageException unavailable) {
+                }
+                AndroidUtilities.runOnUIThread(InfoCardRegistry::finishCustomLoad);
+            });
+        }
+        return false;
+    }
+
+    private static synchronized void finishCustomLoad() {
+        customLoadPending = false;
+        customRetryAt = UserCards.isLoaded() ? 0 : android.os.SystemClock.elapsedRealtime() + 30_000L;
+        InfoCardsConfig.notifyLayoutChanged();
+    }
+
+    public static synchronized boolean isCustomStoreUnavailable() {
+        return !UserCards.isLoaded() && customRetryAt > android.os.SystemClock.elapsedRealtime();
+    }
+
+    static synchronized boolean canPersistLayout() {
+        return customRetryAt == 0;
+    }
 
     public static synchronized void register(CardInfo pill) {
         if (pill != null) registry.put(pill.id, pill);
@@ -68,6 +108,12 @@ public final class InfoCardRegistry {
     public static synchronized boolean isRegistered(int id) {
         ensureRegistered();
         return registry.containsKey(id);
+    }
+
+    public static synchronized boolean isUserCard(int id) {
+        if (id < UserCards.FIRST_ID) return false;
+        ensureRegistered();
+        return userEntries.contains(registry.get(id));
     }
 
     public static synchronized Collection<CardInfo> all() {
@@ -91,13 +137,16 @@ public final class InfoCardRegistry {
     }
 
     public static synchronized void ensureRegistered() {
-        if (defaultsRegistered) return;
+        if (defaultsRegistered) {
+            refreshCustomDefinitions();
+            return;
+        }
         defaultsRegistered = true;
 
         register(new CardInfo(InfoCardType.TON.id, org.telegram.messenger.R.string.NM_CARDS_NameGram,
-                org.telegram.messenger.R.drawable.menu_gram_24, -14965523, -15431455,
+                org.telegram.messenger.R.drawable.pill_ton_rate, -14965523, -15431455,
                 (ctx, rp) -> new CryptoCard(ctx, rp, InfoCardType.TON.id, "ton",
-                        org.telegram.messenger.R.drawable.menu_gram_24)));
+                        org.telegram.messenger.R.drawable.pill_ton_rate)));
 
         register(new CardInfo(InfoCardType.USD.id, org.telegram.messenger.R.string.NM_CARDS_NameUsd,
                 org.telegram.messenger.R.drawable.pill_usd, -14840995, -15172775,
@@ -121,6 +170,34 @@ public final class InfoCardRegistry {
                 org.telegram.messenger.R.drawable.pill_proxy, -11154873, -14175180,
                 (ctx, rp) -> new ProxyCard(ctx, rp,
                         org.telegram.messenger.R.drawable.pill_proxy)));
+        refreshCustomDefinitions();
+    }
+
+    private static void refreshCustomDefinitions() {
+        if (org.telegram.messenger.ApplicationLoader.applicationContext == null) return;
+        if (isCustomStoreUnavailable()) return;
+        final long revision;
+        final java.util.List<UserCard> cards;
+        try {
+            revision = UserCards.revision();
+            customRetryAt = 0;
+            if (revision == customRevision) return;
+            cards = UserCards.all();
+        } catch (UserCards.StorageException unavailable) {
+            customRetryAt = android.os.SystemClock.elapsedRealtime() + 30_000L;
+            return;
+        }
+        for (CardInfo old : userEntries) if (registry.get(old.id) == old) registry.remove(old.id);
+        userEntries.clear();
+        for (UserCard d : cards) {
+            if (registry.containsKey(d.id)) continue;
+            CardInfo info = new CardInfo(d.id, d.title, org.telegram.messenger.R.drawable.msg_stats,
+                    UserCardStyle.top(d.palette), UserCardStyle.bottom(d.palette),
+                    (ctx, rp) -> new UserMetricCard(ctx, rp, d));
+            register(info);
+            userEntries.add(info);
+        }
+        customRevision = revision;
     }
 
     private InfoCardRegistry() {}

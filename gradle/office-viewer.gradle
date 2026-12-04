@@ -94,7 +94,7 @@ def prepareOfficeAssets = tasks.register('prepareOfficeViewerAssets', Sync) {
     }
 }
 
-android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/officeViewerAssets'))
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/officeViewerAssets').get().asFile)
 tasks.configureEach { task ->
     if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
         task.dependsOn(prepareOfficeAssets)

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">聊天列表中的预览</string>
+    <string name="NM_SettingsTemplate">模板</string>
+    <string name="NM_SettingsNotSet">未设置</string>
+    <string name="NM_SettingsWholeQuote">整个引用</string>
+    <string name="NM_SettingsQuoteMessages">单条消息</string>
+    <string name="NM_SettingsMaskApplied">已在引用中隐藏</string>
+    <string name="NM_SettingsDiscardCategory">要保存对此分类的更改吗？</string>
+    <string name="NM_SettingsData">数据</string>
+    <string name="NM_SettingsUnit">显示单位</string>
+    <string name="NM_SettingsTemplateOptions">导入或分享</string>
+    <string name="NM_SettingsMatchingRule">突出显示条件</string>
+    <string name="NM_PluginReviewFirstIncomplete">源代码检查不完整</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">无法检查此分类中的部分声明或引用。</string>
+    <string name="NM_SettingsChatSearch">搜索聊天</string>
+    <string name="NM_SettingsChannels">频道</string>
+</resources>

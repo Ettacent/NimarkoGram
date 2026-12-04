@@ -3,10 +3,9 @@
 import org.gradle.nativeplatform.platform.internal.DefaultNativePlatform
 
 apply plugin: 'com.android.library'
-// NimarkoGram additions for ported extera (Kotlin + Python interop).
+
 // kotlin-kapt removed: Room *_Impl.java files were pre-generated during decompile,
 // so we don't need RoomProcessor at compile time.
-apply plugin: 'kotlin-android'
 apply plugin: 'com.chaquo.python'
 apply plugin: 'org.telegram.build-plugin'
 apply plugin: 'idea'
@@ -33,7 +32,12 @@ idea {
             file('jni/third_party/libvpx'),
             file('jni/third_party/libyuv'),
             file('jni/third_party/openh264'),
+            file('jni/third_party/libsrtp'),
+            file('jni/third_party/sframe'),
             file('jni/third_party/xiph'),
+            file('jni/third_party/libprisma'),
+            file('jni/third_party/boost-regex'),
+            file('jni/tgcalls'),
             file('jni/tlottie'),
             file('jni/voip/webrtc'),
             file('jni/sqlite')
@@ -57,17 +61,17 @@ configurations.all {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     implementation 'androidx.core:core:1.16.0'
-    // Material Components — exteraGram bundles this (v1.13.0); plugins reflect widgets like
-    // com.google.android.material.progressindicator.CircularProgressIndicator via Chaquopy jclass.
-    // AppCompat theme is sufficient (ProgressIndicator styles don't set enforceMaterialTheme).
     implementation 'com.google.android.material:material:1.13.0'
+    implementation 'androidx.collection:collection:1.4.2'
     implementation 'androidx.palette:palette:1.0.0'
-    implementation 'com.caverock:androidsvg-aar:1.4'   // renders custom .icons pack SVGs (viewBox offset / <g transform>) like exteraGram
+    implementation 'com.caverock:androidsvg-aar:1.4'
     implementation 'androidx.exifinterface:exifinterface:1.3.6'
     implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0'
     implementation "androidx.sharetarget:sharetarget:1.2.0"
     implementation 'androidx.interpolator:interpolator:1.0.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.0.0'
     implementation 'androidx.biometric:biometric:1.1.0'
     implementation 'androidx.webkit:webkit:1.14.0'
 
@@ -120,13 +124,15 @@ dependencies {
         exclude group: 'ru.noties', module: 'jlatexmath-android'
     }
 
-    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer")
-    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer-dash")
-    api project(":TMessagesProj_Modules:media3:media-lib-exoplayer-hls")
-    api project(":TMessagesProj_Modules:media3:media-lib-decoder-ffmpeg")
-    api project(":TMessagesProj_Modules:media3:media-lib-session")
-    implementation project(":TMessagesProj_Modules:media3:media-lib-muxer")
-    api project(':jlatexmath')
+    def media3Version = '1.11.1'
+    api "androidx.media3:media3-exoplayer:$media3Version"
+    api "androidx.media3:media3-exoplayer-dash:$media3Version"
+    api "androidx.media3:media3-exoplayer-hls:$media3Version"
+    api "androidx.media3:media3-decoder-ffmpeg:$media3Version"
+    api "androidx.media3:media3-session:$media3Version"
+    implementation "androidx.media3:media3-muxer:$media3Version"
+    api project(':TMessagesProj_Modules:jlatexmath')
+    api project(':TMessagesProj_Modules:webrtc')
 
 //    implementation 'com.google.mlkit:translate:17.0.3'
 
@@ -143,12 +149,8 @@ dependencies {
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 
-    // ---- NimarkoGram (ported extera) ----
 
     implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0'
-    // Pine xposed-style hooks (used by extera plugins.xposed). We keep the 0.3.0 AAR for its Java classes,
-
-    // for TWO reasons: (1) 16KB-page alignment — the stock 0.3.0 .so is 4KB-aligned and fails to load on
     // 16KB-page Android 15/16 devices, crashing the plugin engine; our jni/<abi>/libpine.so is built with
     // -Wl,-z,max-page-size=16384. (2) A Java-side guard in Pine.handleCall that turns Pine 0.3.0's arm64
     // receiver/arg mis-read (Method.invoke "Expected receiver of type X, but got byte[]" during a draw hook)
@@ -165,37 +167,29 @@ dependencies {
     // 6.1 is the current stable implementation. Unlike the old 4.3 build it
     // includes the latest ART/Unsafe compatibility fixes used on Android 15/16.
     implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:6.1'
-    // NimarkoGram: pine:enhances:0.1.0 not on mavenCentral — dropped (extera plugins.xposed will reflect on core only).
-    // MVEL expression engine (extera plugins engine).
+
     implementation 'org.mvel:mvel2:2.5.2.Final'
     // Coil for NowPlaying album-art async loading.
     implementation 'io.coil-kt:coil:2.5.0'
-    // Gson — extera api uses it heavily. Note: TG already pulls gson 2.11.0;
-    // explicit pin keeps extera api/dto contract stable at 2.10.1 semantics.
     implementation 'com.google.code.gson:gson:2.10.1'
 
 
     // is on (default off). Mirrors CG's JsonBottomSheet behaviour.
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.2'
-    // Room — extera api/db. (kapt processor disabled; we use the pre-generated *_Impl.java.)
     // Note: 2.7.0+ for SQLiteConnection / EntityInsertAdapter API surface used by ported _Impl files.
     implementation 'androidx.room:room-runtime:2.7.0'
     implementation 'androidx.sqlite:sqlite:2.5.0'
 
-    // ---- NimarkoGram Phase 2 (re-port: restored 144 extera files) ----
-    // Retrofit (extera api/network/ApiService is a Retrofit interface).
     implementation 'com.squareup.retrofit2:retrofit:2.9.0'
     implementation 'com.squareup.retrofit2:converter-gson:2.9.0'
     // OkHttp logging interceptor (ported network code references it).
     implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
-    // LinkedIn DexMaker (extera plugins/utils/ClassProxy uses com.android.dx.* for runtime dex gen;
-    // dexmaker repackages those classes under the same com.android.dx namespace).
     implementation 'com.linkedin.dexmaker:dexmaker:2.28.3'
     // kotlinx coroutines (many ported kotlin classes use them).
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
     // kotlinx serialization (some api/dto files use it).
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0'
-    // WorkManager (extera api/worker/SyncWorker).
+
     implementation 'androidx.work:work-runtime-ktx:2.9.0'
 
     // ---- NimarkoGram CameraX backend ----
@@ -211,16 +205,23 @@ dependencies {
 
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        languageVersion = org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_1_9
+    }
+}
+
 android {
-    compileSdkVersion 36
+    compileSdk 36
     buildToolsVersion '36.0.0'
-    ndkVersion = "26.3.11579264"
+    ndkVersion = "27.2.12479018"
 
     sourceSets.main.jniLibs.srcDirs = ['./jni/']
 
     // Our 16KB-aligned jni/<abi>/libpine.so wins over the 4KB one bundled in the Pine 0.3.0 AAR.
-    packagingOptions {
-        pickFirst 'lib/**/libpine.so'
+    packaging {
+        jniLibs.pickFirsts.add('lib/**/libpine.so')
     }
 
     buildFeatures {
@@ -235,34 +236,18 @@ android {
     }
 
 
-    buildFeatures {
-        aidl true
-    }
 
-    lintOptions {
-        disable 'MissingTranslation'
-        disable 'ExtraTranslation'
-        disable 'BlockedPrivateApi'
+    lint {
+        disable += ['MissingTranslation', 'ExtraTranslation', 'BlockedPrivateApi']
     }
 
     compileOptions {
-        // NimarkoGram: bumped 1.8 -> 17 to match kotlinOptions jvmTarget (extera Kotlin code).
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
 
         coreLibraryDesugaringEnabled = true
     }
 
-    kotlinOptions {
-        jvmTarget = '17'
-        // NG: suppress Kotlin metadata version-check errors from transitive
-        // dependencies (androidx.credentials-1.6.0-alpha04, recaptcha-18.7.1)
-
-        // older compiler can't READ the newer metadata blocks but the actual
-        // bytecode is JVM-17 compatible. -Xskip-metadata-version-check tells
-        // kotlinc to treat unreadable metadata as opaque rather than erroring.
-        freeCompilerArgs += '-Xskip-metadata-version-check'
-    }
 
 
     defaultConfig {
@@ -285,8 +270,7 @@ android {
         ].each { name ->
             buildConfigField 'String', name, groovy.json.JsonOutput.toJson(nimarkoBuildValue(name))
         }
-        minSdkVersion 24
-        targetSdkVersion 36
+        minSdk 24
 
         // NimarkoGram: hybrid — build BOTH arm64-v8a (modern) AND armeabi-v7a (old devices) so a
         // single APK runs everywhere. CMake compiles the full native set for each ABI; prebuilt
@@ -371,7 +355,7 @@ android {
             matchingFallbacks = ['release']
             jniDebuggable false
             minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), '../TMessagesProj/proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../TMessagesProj/proguard-rules.pro'
             multiDexEnabled = true
             ndk.debugSymbolLevel = 'FULL'
             buildConfigField "String", "BUILD_VERSION_STRING", "\"" + APP_VERSION_NAME + "\""
@@ -385,7 +369,7 @@ android {
         release {
             jniDebuggable false
             minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), '../TMessagesProj/proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../TMessagesProj/proguard-rules.pro'
             shrinkResources = false
             multiDexEnabled = true
             ndk.debugSymbolLevel = 'FULL'
@@ -429,15 +413,9 @@ chaquopy {
             install "urllib3"
             install "mpmath"
             install "tinydb"
-            // Bundled so plugins can import them without declaring (exteraGram
-            // ships these in its runtime, and plugins like UiTweaks do
-            // `from packaging.version import Version` / `import humanize`
-            // without listing them in __requirements__).
             install "packaging"
             install "humanize"
             install "typing_extensions"
-            // Pillow (import name PIL) — exteraGram bundles it; some plugins do
-            // `from PIL import ...`. Chaquopy ships prebuilt native wheels for it.
             install "Pillow"
             // Native packages with Chaquopy prebuilt Android wheels. These cannot
             // be installed by the on-device resolver (Chaquopy can't load .so at

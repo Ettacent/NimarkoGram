@@ -17,8 +17,6 @@ public final class SharedSettings {
 
     public static final EnumSetting<AudioRecordingSession.NoiseSuppression> audioRecorderNoiseSuppression =
         EnumSetting.of("audio_recorder_noise_suppression", AudioRecordingSession.NoiseSuppression.DISABLED);
-    public static final BooleanSetting roundVideoCamera2Enabled =
-        BooleanSetting.of("round_video_camera2_enabled", BuildConfig.DEBUG_VERSION);
 
     public static final EnumSetting<RoundVideoSession.OutputResolution> roundVideoOutputResolution =
         EnumSetting.of("round_video_output_resolution", RoundVideoSession.OutputResolution.P480);
@@ -31,6 +29,9 @@ public final class SharedSettings {
 
     public static final IntSetting roundVideoVideoBitrate =
         IntSetting.of("round_video_video_bitrate", 1_200_000);
+
+    public static final BooleanSetting roundVideoCamera2Enabled =
+        BooleanSetting.of("round_video_camera2_enabled", true);
 
     public static final BooleanSetting roundVideoComposition =
         BooleanSetting.of("round_video_composition", true);

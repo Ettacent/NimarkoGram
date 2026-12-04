@@ -487,6 +487,7 @@ public class MessagePreviewParams {
         if (msgtype == 0) {
             TLRPC.MessageFwdHeader header = null;
             long clientUserId = UserConfig.getInstance(messageObject.currentAccount).getClientUserId();
+            TLRPC.Peer originalSender = messageObject.messageOwner.from_id;
             if (!isSecret) {
                 if (messageObject.messageOwner.fwd_from != null) {
                     header = messageObject.messageOwner.fwd_from;
@@ -495,9 +496,9 @@ public class MessagePreviewParams {
                     } else {
                         willSeeSenders = true;
                     }
-                } else if (messageObject.messageOwner.from_id.user_id == 0 || messageObject.messageOwner.dialog_id != clientUserId || messageObject.messageOwner.from_id.user_id != clientUserId) {
+                } else if (originalSender == null || messageObject.messageOwner.dialog_id != clientUserId || originalSender.user_id != clientUserId) {
                     header = new TLRPC.TL_messageFwdHeader();
-                    header.from_id = messageObject.messageOwner.from_id;
+                    header.from_id = originalSender != null ? originalSender : messageObject.messageOwner.peer_id;
                     if (!messageObject.isDice()) {
                         hasSenders = true;
                     } else {
@@ -507,7 +508,6 @@ public class MessagePreviewParams {
             }
             if (header != null) {
                 message.fwd_from = header;
-                // NimarkoGram (CG parity): preview the original send date when
                 // msgForwardDate is on, matching the send-time behaviour.
                 if (app.nimarkogram.messenger.AppConfig.msgForwardDate && !messageObject.isForwarded()) {
                     message.fwd_from.date = messageObject.messageOwner.date;

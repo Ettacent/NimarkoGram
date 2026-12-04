@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">チャット一覧での表示例</string>
+    <string name="NM_SettingsTemplate">テンプレート</string>
+    <string name="NM_SettingsNotSet">未設定</string>
+    <string name="NM_SettingsWholeQuote">引用全体</string>
+    <string name="NM_SettingsQuoteMessages">個別のメッセージ</string>
+    <string name="NM_SettingsMaskApplied">引用内で非表示にしました</string>
+    <string name="NM_SettingsDiscardCategory">このカテゴリーの変更を保存しますか？</string>
+    <string name="NM_SettingsData">データ</string>
+    <string name="NM_SettingsUnit">表示単位</string>
+    <string name="NM_SettingsTemplateOptions">インポートまたは共有</string>
+    <string name="NM_SettingsMatchingRule">強調表示の条件</string>
+    <string name="NM_PluginReviewFirstIncomplete">ソースコードの確認が不完全です</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">このカテゴリーでは、一部の宣言や参照を確認できませんでした。</string>
+    <string name="NM_SettingsChatSearch">チャットを検索</string>
+    <string name="Save">保存</string>
+    <string name="Discard">破棄</string>
+    <string name="AccDescrExpanded">展開中</string>
+    <string name="AccDescrCollapsed">折りたたみ中</string>
+    <string name="Search">検索</string>
+    <string name="NM_SettingsChannels">チャンネル</string>
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">Назад</string>
+    <string name="Close">Закрити</string>
+    <string name="Loading">Завантаження…</string>
+    <string name="AttachPhoto">Фото</string>
+    <string name="AccDescrMoreOptions">Інші дії</string>
+    <string name="Cancel">Скасувати</string>
+    <string name="Delete">Видалити</string>
+    <string name="DiscardChanges">Відхилити зміни</string>
+    <string name="OK">Гаразд</string>
+    <string name="Paste">Вставити</string>
+    <string name="AccActionPlay">Відтворити</string>
+    <string name="AccActionPause">Призупинити</string>
+    <string name="AccDescrPlayerDuration">%1$s із %2$s</string>
+    <string name="Done">Готово</string>
+    <string name="NoResult">Нічого не знайдено</string>
+</resources>

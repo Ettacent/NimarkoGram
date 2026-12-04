@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%2$d belgidan %1$d tasi</string>
+    <string name="NM_Feed_NameTooLong">Yangi nomda ko‘pi bilan %1$d ta belgi ishlating.</string>
+    <string name="NM_Feed_NameLegacy">Bu nomni saqlashingiz mumkin. Yangi nom ko‘pi bilan %1$d ta belgidan iborat bo‘lishi mumkin.</string>
+    <string name="NM_Feed_SearchInCategory">“%1$s” ichida qidirish</string>
+</resources>

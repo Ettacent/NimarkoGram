@@ -7,7 +7,7 @@ diff --git a/libraries/decoder/src/main/java/androidx/media3/decoder/SimpleDecod
  /*
   * Copyright (C) 2016 The Android Open Source Project
   *
-@@ -257,19 +259,21 @@
+@@ -273,19 +275,21 @@
        flushed = false;
      }
 
@@ -34,7 +34,7 @@ diff --git a/libraries/decoder/src/main/java/androidx/media3/decoder/SimpleDecod
        } catch (RuntimeException e) {
          // This can occur if a sample is malformed in a way that the decoder is not robust against.
          // We don't want the process to die in this case, but we do want to propagate the error.
-@@ -286,10 +290,15 @@
+@@ -302,10 +306,15 @@
          }
          return false;
        }
@@ -54,19 +54,19 @@ diff --git a/libraries/decoder/src/main/java/androidx/media3/decoder/SimpleDecod
          outputBuffer.release();
        } else if (outputBuffer.shouldBeSkipped) {
          skippedOutputBufferCount++;
-@@ -300,7 +309,11 @@
-         queuedOutputBuffers.addLast(outputBuffer);
+@@ -321,7 +330,11 @@
+         }
        }
        // Make the input buffer available again.
 +      if (retryInput && !flushed && !released) {
 +        queuedInputBuffers.addFirst(inputBuffer);
 +      } else {
-       releaseInputBufferInternal(inputBuffer);
+       releaseInputBufferInternal(inputBuffer, /* notifyCallback= */ true);
 +      }
      }
 
      return true;
-@@ -308,6 +321,24 @@
+@@ -329,6 +342,24 @@
 
    private boolean canDecodeBuffer() {
      return !queuedInputBuffers.isEmpty() && availableOutputBufferCount > 0;
@@ -90,7 +90,7 @@ diff --git a/libraries/decoder/src/main/java/androidx/media3/decoder/SimpleDecod
 +    return null;
    }
 
-   private void releaseInputBufferInternal(I inputBuffer) {
+   private void releaseInputBufferInternal(I inputBuffer, boolean notifyCallback) {
 diff --git a/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/ExperimentalFfmpegVideoDecoder.java b/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/ExperimentalFfmpegVideoDecoder.java
 --- a/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/ExperimentalFfmpegVideoDecoder.java
 +++ b/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/ExperimentalFfmpegVideoDecoder.java

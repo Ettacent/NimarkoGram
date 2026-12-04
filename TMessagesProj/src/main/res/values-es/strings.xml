@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="UseProxyWeb">Proxy WEB</string>
     <string name="UseProxyWebInfo">El proxy WEB utiliza una página HTTPS en un WebView independiente. Introduce un nombre de host sin esquema de protocolo ni ruta y un secreto MTProxy de 16 bytes. Esta implementación experimental está destinada a pruebas con la aplicación en primer plano y requiere una versión reciente de Android System WebView.</string>

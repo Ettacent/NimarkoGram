@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Sohbet listesinde önizleme</string>
+    <string name="NM_SettingsTemplate">Şablon</string>
+    <string name="NM_SettingsNotSet">Ayarlanmadı</string>
+    <string name="NM_SettingsWholeQuote">Alıntının tamamı</string>
+    <string name="NM_SettingsQuoteMessages">Tek tek mesajlar</string>
+    <string name="NM_SettingsMaskApplied">Alıntıda gizlendi</string>
+    <string name="NM_SettingsDiscardCategory">Bu kategorideki değişiklikler kaydedilsin mi?</string>
+    <string name="NM_SettingsData">Veriler</string>
+    <string name="NM_SettingsUnit">Ölçü birimi</string>
+    <string name="NM_SettingsTemplateOptions">İçe aktar veya paylaş</string>
+    <string name="NM_SettingsMatchingRule">Vurgulama kuralı</string>
+    <string name="NM_PluginReviewFirstIncomplete">Kaynak kodu incelemesi eksik</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Bu kategorideki bazı bildirimler veya başvurular incelenemedi.</string>
+    <string name="NM_SettingsChatSearch">Sohbetlerde ara</string>
+    <string name="Save">Kaydet</string>
+    <string name="Discard">Vazgeç</string>
+    <string name="AccDescrExpanded">Genişletildi</string>
+    <string name="AccDescrCollapsed">Daraltıldı</string>
+    <string name="Search">Ara</string>
+    <string name="NM_SettingsChannels">Kanallar</string>
+</resources>

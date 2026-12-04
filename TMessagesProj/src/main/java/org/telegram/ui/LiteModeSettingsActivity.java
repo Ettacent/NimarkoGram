@@ -1109,6 +1109,7 @@ public class LiteModeSettingsActivity extends BaseFragment {
 
     @Override
     public void onFragmentDestroy() {
+        LiteMode.removeOnPowerSaverAppliedListener(onPowerAppliedChange);
         super.onFragmentDestroy();
         LiteMode.savePreference();
         AnimatedEmojiDrawable.updateAll();

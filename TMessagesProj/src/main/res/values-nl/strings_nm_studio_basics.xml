@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">Terug</string>
+    <string name="Close">Sluiten</string>
+    <string name="AttachPhoto">Foto</string>
+    <string name="AccDescrMoreOptions">Meer opties</string>
+    <string name="Cancel">Annuleren</string>
+    <string name="Delete">Verwijderen</string>
+    <string name="DiscardChanges">Wijzigingen negeren</string>
+    <string name="OK">OK</string>
+    <string name="AccActionPlay">Afspelen</string>
+    <string name="AccActionPause">Pauzeren</string>
+    <string name="AccDescrPlayerDuration">%1$s van %2$s</string>
+    <string name="Done">Gereed</string>
+    <string name="NoResult">Geen resultaten</string>
+</resources>

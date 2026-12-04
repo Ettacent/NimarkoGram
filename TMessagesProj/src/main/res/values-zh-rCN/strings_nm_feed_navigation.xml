@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">动态</string>
+    <string name="NM_BT_Feed_Desc">来自所选频道的帖子。</string>
+    <string name="NM_Feed_EarlierHint">这部分动态中没有帖子。继续滚动可查找更早的帖子。</string>
+    <string name="NM_BT_ShowSourceButton">显示“%1$s”按钮</string>
+    <string name="NM_BT_NoSourcesHint">启用此账号的频道动态即可显示此按钮。</string>
+    <string name="NM_BT_SourceNavigation">动态与新闻按钮</string>
+    <string name="NM_BT_News">新闻</string>
+    <string name="NM_Feed_PullUpNext">向上拉动以切换到下一个动态分类</string>
+    <string name="NM_Feed_PullDownNext">向下拉动以切换到下一个动态分类</string>
+    <string name="NM_Feed_ReleaseNext">松开以切换到下一个动态分类</string>
+</resources>

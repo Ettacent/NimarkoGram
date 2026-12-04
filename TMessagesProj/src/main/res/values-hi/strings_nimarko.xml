@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">शेड्यूल किए गए</string>
     <string name="NM_ScheduledOnlineStatusHidden">संदेश नहीं भेजा गया। सामने वाले ने आखिरी बार ऑनलाइन होने का समय छिपाया है। भेजने के लिए तारीख और समय चुनें।</string>
@@ -159,7 +158,7 @@
     <string name="NM_BT_MoveUp">ऊपर ले जाएँ</string>
     <string name="NM_BT_OpenEditor">टैब व्यवस्थित करें</string>
     <string name="NM_BT_ShowSearchInTabs">टैब के पास खोज बटन</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">नीचे के टैब के पास गोल खोज बटन दिखाएँ। आर्काइव की गई चैट खोलने के लिए बटन दबाकर रखें।</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">आर्काइव की गई चैट खोलने के लिए बटन दबाकर रखें।</string>
     <string name="NM_BT_ShowTabs">टैब दिखाएँ</string>
     <string name="NM_BT_ShowTabsTitle">टैब के नाम दिखाएँ</string>
     <string name="NM_BT_TabDisabled">बंद</string>
@@ -537,7 +536,7 @@
     <string name="NM_MZ_LargerVoiceMessages">वॉइस मैसेज की चौड़ाई अपने-आप बदलें</string>
     <string name="NM_MZ_MediaAmplifier">फ़ोटो और वीडियो</string>
     <string name="NM_MZ_MediaAmplifier_Hint">चैट की चौड़ाई में फ़िट करने के लिए फ़ोटो और वीडियो छोटे हो सकते हैं।</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">चालू होने पर बटन हमेशा चैट में खोजता है। बंद होने पर मौजूदा स्क्रीन में खोजता है, जैसे सेटिंग या संपर्क।</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">बंद होने पर खोज मौजूदा स्क्रीन में होती है।</string>
     <string name="NM_MainTabs_Header">नीचे के टैब</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** पहले से ऐप में शामिल है</string>
     <string name="NM_MediaGlow">मीडिया ग्लो</string>

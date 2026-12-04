@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger.utils;
 
 import android.graphics.Bitmap;
@@ -35,6 +37,7 @@ public class BitmapsCache {
     public final static int FRAME_RESULT_NO_FRAME = -1;
     public static final int COMPRESS_QUALITY_DEFAULT = 60;
     private final Cacheable source;
+    private final boolean fittedWebmSticker;
     private static boolean mkdir;
     String fileName;
     int w;
@@ -82,7 +85,16 @@ public class BitmapsCache {
     }
 
     public BitmapsCache(File sourceFile, Cacheable source, CacheOptions options, int w, int h, boolean noLimit, int fitz) {
+        this(sourceFile, source, options, w, h, noLimit, fitz, false);
+    }
+
+    public BitmapsCache(File sourceFile, Cacheable source, CacheOptions options, int w, int h, boolean noLimit, boolean fittedWebmSticker) {
+        this(sourceFile, source, options, w, h, noLimit, 0, fittedWebmSticker);
+    }
+
+    private BitmapsCache(File sourceFile, Cacheable source, CacheOptions options, int w, int h, boolean noLimit, int fitz, boolean fittedWebmSticker) {
         this.source = source;
+        this.fittedWebmSticker = fittedWebmSticker;
         this.w = w;
         this.h = h;
         compressQuality = options.compressQuality;
@@ -96,7 +108,8 @@ public class BitmapsCache {
             fileTmo.mkdir();
             mkdir = true;
         }
-        file = new File(fileTmo, fileName + "_" + w + "_" + h + (noLimit ? "_nolimit" : " ") + (fitz != 0 ? "_fitz" + fitz : "") + ".pcache2");
+        file = new File(fileTmo, fileName + "_" + w + "_" + h + (noLimit ? "_nolimit" : " ")
+                + (fitz != 0 ? "_fitz" + fitz : "") + (fittedWebmSticker ? "_webmfit1" : "") + ".pcache2");
         useSharedBuffers = w < AndroidUtilities.dp(60) && h < AndroidUtilities.dp(60);
 
         // check cache created in file load queue only for high devices
@@ -530,8 +543,10 @@ public class BitmapsCache {
                 options.inBitmap = bitmap;
             }
             Bitmap decoded = BitmapFactory.decodeByteArray(bufferTmp, 0, selectedFrame.frameSize, options);
-            if (decoded == null) {
-                options.inBitmap = null;
+            if (decoded == null || fittedWebmSticker && (decoded != bitmap || decoded.getWidth() != w || decoded.getHeight() != h)) {
+                if (decoded != null && decoded != options.inBitmap) {
+                    decoded.recycle();
+                }
                 error = true;
                 closeCachedFile();
                 return FRAME_RESULT_NO_FRAME;
@@ -539,7 +554,6 @@ public class BitmapsCache {
             if (singleChannel) {
                 Utilities.extractAlpha(tmpRgbaBitmap, bitmap);
             }
-            options.inBitmap = null;
             return FRAME_RESULT_OK;
         } catch (FileNotFoundException e) {
 
@@ -548,6 +562,10 @@ public class BitmapsCache {
             tryCount++;
             if (tryCount > 10) {
                 error = true;
+            }
+        } finally {
+            if (options != null) {
+                options.inBitmap = null;
             }
         }
 
@@ -694,7 +712,7 @@ public class BitmapsCache {
                 bitmap[i] = null;
                 byteArrayOutputStream[i] = null;
             }
-            if (!bitmapsToRecycle.isEmpty()) {
+            if (bitmapsToRecycle != null) {
                 ArrayList<Bitmap> finalBitmapsToRecycle = bitmapsToRecycle;
                 Utilities.globalQueue.postRunnable(() -> {
                     for (Bitmap bitmap : finalBitmapsToRecycle) {

@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.messenger;
 
 import android.content.SharedPreferences;
@@ -13,9 +12,9 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-
 import java.util.Map;
 import java.util.Set;
+
 public class ProxyRotationController implements NotificationCenter.NotificationCenterDelegate {
     private final static ProxyRotationController INSTANCE = new ProxyRotationController();
 
@@ -49,8 +48,9 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
         @Override
         public void run() {
             if (!isCurrentAttempt(this) || candidates != null) {
-            return;
-        }
+                return;
+            }
+
             candidates = new HashMap<>();
             List<SharedConfig.ProxyInfo> proxies;
             synchronized (SharedConfig.getProxyListSync()) {
@@ -60,8 +60,8 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
             for (SharedConfig.ProxyInfo info : proxies) {
                 ProxySettings settings = info.getSettings();
                 if (!settings.isValid() || ownChecks.containsKey(info)) {
-                continue;
-            }
+                    continue;
+                }
                 boolean needsCheck = !info.checking && !isCheckRecent(info.availableCheckTime, now);
                 if (info != proxy && (needsCheck || info.checking
                         || (info.available && !previousChecks.contains(info)))) {
@@ -90,13 +90,13 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
             info.available = settingsMatch && time != -1;
             info.ping = info.available ? time : 0;
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, info);
-            }));
-        }
-
+        }));
+    }
 
     public static void init() {
         INSTANCE.initInternal();
     }
+
     private static boolean canRotate(SharedConfig.ProxyInfo current) {
         return !app.nimarkogram.messenger.distribution.ClientRelays.enabled()
                 && SharedConfig.isProxyEnabled() && SharedConfig.proxyRotationEnabled
@@ -140,12 +140,11 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
                 }
             }
             if (!isCurrentAttempt(attempt) || best == null) {
-            return;
-        }
+                return;
+            }
 
             cancelAttempt();
             ProxySettings settings = attempt.candidates.get(best);
-
             SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
             editor.putBoolean("proxy_enabled", true);
             settings.toSharedPreferences(editor);
@@ -157,8 +156,8 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
             SharedConfig.currentProxy = best;
             ConnectionsManager.setProxySettings(true, settings);
         }
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyChangedByRotation);
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyChangedByRotation);
     }
 
     private void initInternal() {
@@ -178,7 +177,6 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
                     || args.length == 0 || !(args[0] instanceof SharedConfig.ProxyInfo)) {
                 return;
             }
-
             SharedConfig.ProxyInfo info = (SharedConfig.ProxyInfo) args[0];
             if (!info.checking && attempt.candidates.containsKey(info)) {
                 if (info.available) {
@@ -192,11 +190,11 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
         } else if (id == NotificationCenter.didUpdateConnectionState && account == UserConfig.selectedAccount) {
             if (rotationAttempt != null && isCurrentAttempt(rotationAttempt)) {
                 if (rotationAttempt.candidates == null || isCheckRecent(rotationAttempt.checkedAt, SystemClock.elapsedRealtime())) {
-                return;
+                    return;
+                }
+                cancelAttempt();
             }
 
-                cancelAttempt();
-                }
             SharedConfig.ProxyInfo current = SharedConfig.currentProxy;
             if (canRotate(current) && isConnectingToProxy(account)) {
                 rotationAttempt = new RotationAttempt(account, current);

@@ -23,13 +23,6 @@ public class PipTextureView extends TextureView implements TextureView.SurfaceTe
         super.setSurfaceTextureListener(this);
     }
 
-    public void adoptSurfaceTexture(@NonNull SurfaceTexture texture) {
-        surfaceTexture = texture;
-        if (getSurfaceTexture() != texture) {
-            setSurfaceTexture(texture);
-        }
-    }
-
     public @Nullable SurfaceTexture takeSurfaceTexture() {
         firstFrameCallback = null;
         final SurfaceTexture texture = surfaceTexture;

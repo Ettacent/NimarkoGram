@@ -109,15 +109,17 @@ public class LruCache<T> {
                 size -= previous.size;
             }
 
-            String[] args = key.split("@");
-            if (args.length > 1) {
-                ArrayList<String> arr = mapFilters.get(args[0]);
+            int separator = key.indexOf('@');
+            if (separator >= 0) {
+                String baseKey = key.substring(0, separator);
+                String filter = key.substring(separator + 1);
+                ArrayList<String> arr = mapFilters.get(baseKey);
                 if (arr == null) {
                     arr = new ArrayList<>();
-                    mapFilters.put(args[0], arr);
+                    mapFilters.put(baseKey, arr);
                 }
-                if (!arr.contains(args[1])) {
-                    arr.add(args[1]);
+                if (!arr.contains(filter)) {
+                    arr.add(filter);
                 }
             }
 
@@ -156,12 +158,13 @@ public class LruCache<T> {
         }
     }
     private void removeFilterKey(String key) {
-        String[] args = key.split("@");
-        if (args.length < 2) return;
-        ArrayList<String> arr = mapFilters.get(args[0]);
+        int separator = key.indexOf('@');
+        if (separator < 0) return;
+        String baseKey = key.substring(0, separator);
+        ArrayList<String> arr = mapFilters.get(baseKey);
         if (arr == null) return;
-        arr.remove(args[1]);
-        if (arr.isEmpty()) mapFilters.remove(args[0]);
+        arr.remove(key.substring(separator + 1));
+        if (arr.isEmpty()) mapFilters.remove(baseKey);
     }
 
     /**

@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import org.telegram.utils.twidget.IWidgetEngineCallback;
@@ -23,5 +22,7 @@ interface IWidgetEngine {
 
     oneway void warmup();
 
-    void debug(boolean conformance, boolean attackScan, in byte[] limits);
+    void files(IBinder gate);
+
+    void debug(boolean conformance, boolean reserved, in byte[] limits);
 }

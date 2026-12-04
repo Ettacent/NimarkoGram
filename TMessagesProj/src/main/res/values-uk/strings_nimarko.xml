@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Заплановані</string>
     <string name="NM_ScheduledOnlineStatusHidden">Повідомлення не надіслано. Час останнього відвідування співрозмовника приховано. Виберіть дату й час надсилання.</string>
@@ -154,7 +153,7 @@
     <string name="NM_BT_MoveUp">Перемістити вгору</string>
     <string name="NM_BT_OpenEditor">Упорядкувати вкладки</string>
     <string name="NM_BT_ShowSearchInTabs">Кнопка пошуку біля вкладок</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Показує круглу кнопку пошуку біля нижніх вкладок. Утримуйте її, щоб відкрити архів чатів.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Утримуйте кнопку, щоб відкрити архів чатів.</string>
     <string name="NM_BT_ShowTabs">Показувати вкладки</string>
     <string name="NM_BT_ShowTabsTitle">Показувати назви вкладок</string>
     <string name="NM_BT_TabDisabled">Вимкнено</string>
@@ -532,7 +531,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Адаптивна ширина голосових повідомлень</string>
     <string name="NM_MZ_MediaAmplifier">Фото й відео</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Фото й відео можуть зменшуватися відповідно до ширини чату.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Якщо ввімкнено, кнопка завжди шукає в чатах. Інакше пошук відбувається на поточному екрані, наприклад у налаштуваннях чи контактах.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Якщо опцію вимкнено, пошук відбувається на поточному екрані.</string>
     <string name="NM_MainTabs_Header">Нижні вкладки</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** вже вбудовано в застосунок</string>
     <string name="NM_MediaGlow">Підсвічування медіа</string>

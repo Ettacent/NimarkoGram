@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%1$d از %2$d نویسه</string>
+    <string name="NM_Feed_NameTooLong">برای نام جدید حداکثر %1$d نویسه وارد کنید.</string>
+    <string name="NM_Feed_NameLegacy">می‌توانید این نام را نگه دارید. نام جدید می‌تواند حداکثر %1$d نویسه داشته باشد.</string>
+    <string name="NM_Feed_SearchInCategory">جستجو در «%1$s»</string>
+</resources>

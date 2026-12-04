@@ -121,7 +121,7 @@ public class BiometricPrompt {
                 && captureOwnerUid(auth.account) == auth.ownerUid;
     }
 
-    private static void startPrompt(Activity activity, CGBiometricListener listener) {
+    private static void startPrompt(Activity activity, ResultListener listener) {
         final int account = UserConfig.selectedAccount;
         final long ownerUid = captureOwnerUid(account);
         if (!(activity instanceof FragmentActivity)
@@ -205,7 +205,7 @@ public class BiometricPrompt {
         }
     }
 
-    public static void callBiometricPrompt(Activity activity, CGBiometricListener listener) {
+    public static void callBiometricPrompt(Activity activity, ResultListener listener) {
         startPrompt(activity, listener);
     }
 
@@ -214,7 +214,7 @@ public class BiometricPrompt {
     }
 
     public static void prompt(Activity activity, Runnable successCallback, Runnable failCallback) {
-        BiometricPrompt.callBiometricPrompt(activity, new BiometricPrompt.CGBiometricListener() {
+        BiometricPrompt.callBiometricPrompt(activity, new BiometricPrompt.ResultListener() {
             @Override
             public void onSuccess(androidx.biometric.BiometricPrompt.AuthenticationResult result) {
                 if (successCallback != null) successCallback.run();
@@ -238,7 +238,7 @@ public class BiometricPrompt {
         });
     }
 
-    public interface CGBiometricListener {
+    public interface ResultListener {
         void onSuccess(androidx.biometric.BiometricPrompt.AuthenticationResult result);
         void onFailed();
         void onError(int error, CharSequence msg);
@@ -299,9 +299,9 @@ public class BiometricPrompt {
         return R.drawable.fingerprint;
     }
 
-    private static final String TAG = "CGBiometricPrompt";
+    private static final String TAG = "BiometricPrompt";
 
-    public static void fixFingerprint(Activity activity, CGBiometricListener callback) {
+    public static void fixFingerprint(Activity activity, ResultListener callback) {
 
         FingerprintController.checkKeyReady();
         FingerprintController.deleteInvalidKey();
@@ -309,7 +309,7 @@ public class BiometricPrompt {
 
         cancelPendingAuthentications();
 
-        startPrompt(activity, new CGBiometricListener() {
+        startPrompt(activity, new ResultListener() {
             @Override
             public void onSuccess(androidx.biometric.BiometricPrompt.AuthenticationResult result) {
                 Log.d(TAG, "PasscodeView onAuthenticationSucceeded");

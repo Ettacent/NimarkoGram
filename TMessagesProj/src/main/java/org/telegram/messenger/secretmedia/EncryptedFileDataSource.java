@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -30,8 +29,8 @@ import org.telegram.messenger.FileLoader;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-
 import java.nio.channels.FileChannel;
+
 @OptIn(markerClass = UnstableApi.class)
 public final class EncryptedFileDataSource extends BaseDataSource {
 
@@ -71,9 +70,8 @@ public final class EncryptedFileDataSource extends BaseDataSource {
             transferInitializing(dataSpec);
             File path = new File(uri.getPath());
             File keyPath = new File(FileLoader.getInternalCacheDir(), path.getName() + ".key");
-
-        try {
-            fileInputStream = new EncryptedFileInputStream(path, keyPath);
+            try {
+                fileInputStream = new EncryptedFileInputStream(path, keyPath);
             } catch (FileNotFoundException e) {
                 throw new DataSourceException(e, PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND);
             }
@@ -133,12 +131,12 @@ public final class EncryptedFileDataSource extends BaseDataSource {
         try {
             if (stream != null) {
                 stream.close();
-        }
+            }
         } finally {
-        if (opened) {
-            opened = false;
-            transferEnded();
+            if (opened) {
+                opened = false;
+                transferEnded();
+            }
         }
     }
-}
 }

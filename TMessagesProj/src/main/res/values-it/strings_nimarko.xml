@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Programmati</string>
     <string name="NM_ScheduledOnlineStatusHidden">Messaggio non inviato. Il destinatario nasconde l’ultimo accesso. Scegli una data e un’ora per l’invio.</string>
@@ -131,7 +130,7 @@
     <string name="NM_BT_MoveUp">Sposta in alto</string>
     <string name="NM_BT_OpenEditor">Organizza schede</string>
     <string name="NM_BT_ShowSearchInTabs">Pulsante di ricerca accanto alle schede</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Mostra un pulsante di ricerca rotondo accanto alle schede inferiori. Tienilo premuto per aprire le chat archiviate.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Tieni premuto il pulsante per aprire le chat archiviate.</string>
     <string name="NM_BT_ShowTabs">Mostra schede</string>
     <string name="NM_BT_ShowTabsTitle">Mostra i nomi delle schede</string>
     <string name="NM_BT_TabDisabled">Disattivata</string>
@@ -481,7 +480,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Larghezza adattiva dei messaggi vocali</string>
     <string name="NM_MZ_MediaAmplifier">Foto e video</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Foto e video possono essere ridotti per adattarsi alla larghezza della chat.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Se attivo, il pulsante apre sempre la ricerca nelle chat. Altrimenti cerca nella schermata corrente, ad esempio nelle Impostazioni o nei Contatti.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Se l’opzione è disattivata, la ricerca avviene nella schermata corrente.</string>
     <string name="NM_MainTabs_Header">Schede inferiori</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** è già integrato nell’app</string>
     <string name="NM_MediaGlow">Alone dei media</string>

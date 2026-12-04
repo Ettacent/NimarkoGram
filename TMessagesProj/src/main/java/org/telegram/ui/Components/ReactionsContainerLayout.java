@@ -315,6 +315,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             }
         }
     }
+
     public ReactionsContainerLayout(int type, BaseFragment fragment, @NonNull Context context, int currentAccount, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.type = type;
@@ -1167,9 +1168,6 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         invalidateShaders();
     }
 
-    /**
-     * Invalidates shaders
-     */
     @Override
     public void updateColors() {
         try {
@@ -1200,7 +1198,11 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         colors.add(Theme.key_dialogBackground);
     }
 
+    /**
+     * Invalidates shaders
+     */
     private int shadowShaderColor;
+
     private void invalidateShaders() {
         int dp = dp(24);
         float cy = getHeight() / 2f;
@@ -1225,14 +1227,16 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         reactionPreferencesUsesCache = false;
         this.messageObject = message;
         int chosenCount = 0;
-        if (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.reactions != null) {
-            for (TLRPC.ReactionCount reactionCount : messageObject.messageOwner.reactions.results) {
+        TLRPC.MessageReactions existing = messageObject == null || messageObject.messageOwner == null
+                ? null : messageObject.messageOwner.reactions;
+        if (existing != null && existing.results != null) {
+            for (TLRPC.ReactionCount reactionCount : existing.results) {
                 if (!(reactionCount.reaction instanceof TLRPC.TL_reactionPaid)) {
                     chosenCount++;
                 }
             }
         }
-        hitLimit = type == TYPE_DEFAULT && messageObject != null && chosenCount >= MessagesController.getInstance(currentAccount).getChatMaxUniqReactions(messageObject.getDialogId());
+        hitLimit = type == TYPE_DEFAULT && chosenCount > 0 && chosenCount >= MessagesController.getInstance(currentAccount).getChatMaxUniqReactions(messageObject.getDialogId());
         channelReactions = type == TYPE_DEFAULT && messageObject != null && ChatObject.isChannelAndNotMegaGroup(MessagesController.getInstance(currentAccount).getChat(-messageObject.getDialogId()));
         TLRPC.ChatFull reactionsChat = chatFull;
         List<ReactionsLayoutInBubble.VisibleReaction> visibleReactions = new ArrayList<>();
@@ -1259,7 +1263,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 hasStar = true;
                 visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.asStar());
             }
-            for (TLRPC.ReactionCount result : messageObject.messageOwner.reactions.results) {
+            for (TLRPC.ReactionCount result : existing.results) {
                 visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(result.reaction));
             }
         } else if (reactionsChat != null) {
@@ -1276,8 +1280,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 }
                 reactionPreferencesUsesCache = allReactionsAvailable;
                 fillRecentReactionsList(visibleReactions);
-            } else if (reactionsChat.available_reactions instanceof TLRPC.TL_chatReactionsSome) {
-                TLRPC.TL_chatReactionsSome reactionsSome = (TLRPC.TL_chatReactionsSome) reactionsChat.available_reactions;
+            } else if (reactionsChat.available_reactions instanceof TLRPC.TL_chatReactionsSome reactionsSome
+                    && reactionsSome.reactions != null) {
                 for (TLRPC.Reaction s : reactionsSome.reactions) {
                     for (TLRPC.TL_availableReaction a : MediaDataController.getInstance(currentAccount).getEnabledReactionsList()) {
                         if (s instanceof TLRPC.TL_reactionEmoji && a.reaction.equals(((TLRPC.TL_reactionEmoji) s).emoticon)) {
@@ -2259,7 +2263,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
                     preloadImageReceiver.setAllowStartLottieAnimation(false);
                     if (ReactionsUtils.hasReactionMedia(defaultReaction.around_animation)) {
-                    MediaDataController.getInstance(currentAccount).preloadImage(preloadImageReceiver, ImageLocation.getForDocument(defaultReaction.around_animation), ReactionsEffectOverlay.getFilterForAroundAnimation());
+                        MediaDataController.getInstance(currentAccount).preloadImage(preloadImageReceiver, ImageLocation.getForDocument(defaultReaction.around_animation), ReactionsEffectOverlay.getFilterForAroundAnimation());
                     } else {
                         preloadImageReceiver.clearImage();
                     }

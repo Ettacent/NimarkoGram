@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Stories;
 
 import android.text.TextUtils;
@@ -21,6 +22,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
+import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
 
@@ -252,33 +254,42 @@ public class StoriesStorage {
             }
             if (!isNext) {
                 try {
-                    SQLiteCursor cursor = database.queryFinalized("SELECT DISTINCT dialog_id FROM stories");
-
                     ArrayList<Long> dialogsToDelete = new ArrayList<>();
-                    while (cursor.next()) {
-                        long dialogId = cursor.longValue(0);
-                        if (dialogId > 0) {
-                            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
-                            if (user == null) {
-                                user = MessagesStorage.getInstance(currentAccount).getUser(dialogId);
-                            }
-                            if (user == null || user.stories_hidden == hidden && !dialogsToDelete.contains(dialogId)) {
-                                dialogsToDelete.add(dialogId);
-                            }
-                        } else {
-                            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
-                            if (chat == null) {
-                                chat = MessagesStorage.getInstance(currentAccount).getChat(-dialogId);
-                            }
-                            if (chat == null || chat.stories_hidden == hidden && !dialogsToDelete.contains(dialogId)) {
-                                dialogsToDelete.add(dialogId);
+                    SQLiteCursor cursor = database.queryFinalized("SELECT DISTINCT dialog_id FROM stories");
+                    try {
+                        while (cursor.next()) {
+                            long dialogId = cursor.longValue(0);
+                            if (dialogId > 0) {
+                                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
+                                if (user == null) {
+                                    user = MessagesStorage.getInstance(currentAccount).getUser(dialogId);
+                                }
+                                if (user == null || user.stories_hidden == hidden && !dialogsToDelete.contains(dialogId)) {
+                                    dialogsToDelete.add(dialogId);
+                                }
+                            } else {
+                                TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+                                if (chat == null) {
+                                    chat = MessagesStorage.getInstance(currentAccount).getChat(-dialogId);
+                                }
+                                if (chat == null || chat.stories_hidden == hidden && !dialogsToDelete.contains(dialogId)) {
+                                    dialogsToDelete.add(dialogId);
+                                }
                             }
                         }
+                    } finally {
+                        cursor.dispose();
                     }
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("StoriesStorage delete dialogs " + TextUtils.join(",", dialogsToDelete));
                     }
-                    database.executeFast(String.format(Locale.US, "DELETE FROM stories WHERE dialog_id IN(%s)", TextUtils.join(",", dialogsToDelete))).stepThis().dispose();
+                    SQLitePreparedStatement delete = database.executeFast(String.format(Locale.US,
+                            "DELETE FROM stories WHERE dialog_id IN(%s)", TextUtils.join(",", dialogsToDelete)));
+                    try {
+                        delete.step();
+                    } finally {
+                        delete.dispose();
+                    }
                 } catch (Throwable e) {
                     storage.checkSQLException(e);
                 }
@@ -416,28 +427,27 @@ public class StoriesStorage {
             FileLog.e("StoriesStorage: try write expired story");
         }
         SQLiteDatabase database = storage.getDatabase();
-        SQLitePreparedStatement state;
         try {
-            state = database.executeFast("REPLACE INTO stories VALUES(?, ?, ?, ?)");
-            state.requery();
-
-            state.bindLong(1, dialogId);
-            state.bindLong(2, storyItem.id);
-
-            NativeByteBuffer data = new NativeByteBuffer(storyItem.getObjectSize());
-            storyItem.serializeToStream(data);
-            state.bindByteBuffer(3, data);
-            NativeByteBuffer nativeByteBuffer = StoryCustomParamsHelper.writeLocalParams(storyItem);
-            if (nativeByteBuffer != null) {
-                state.bindByteBuffer(4, nativeByteBuffer);
-            } else {
-                state.bindNull(4);
+            SQLitePreparedStatement state = database.executeFast("REPLACE INTO stories VALUES(?, ?, ?, ?)");
+            try {
+                state.requery();
+                state.bindLong(1, dialogId);
+                state.bindLong(2, storyItem.id);
+                state.bindTlObject(3, storyItem);
+                NativeByteBuffer customData = StoryCustomParamsHelper.writeLocalParams(storyItem);
+                if (customData != null) {
+                    try {
+                        state.bindByteBuffer(4, customData);
+                    } finally {
+                        customData.reuse();
+                    }
+                } else {
+                    state.bindNull(4);
+                }
+                state.step();
+            } finally {
+                state.dispose();
             }
-            if (nativeByteBuffer != null) {
-                nativeByteBuffer.reuse();
-            }
-            state.step();
-            data.reuse();
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -697,47 +707,45 @@ public class StoriesStorage {
     public void updateMessagesWithStories(List<MessageObject> updatedMessages) {
         try {
             SQLiteDatabase database = storage.getDatabase();
-            if (!updatedMessages.isEmpty()) {
-                SQLitePreparedStatement state = database.executeFast("UPDATE messages_v2 SET replydata = ? WHERE mid = ? AND uid = ?");
-                SQLitePreparedStatement topicState = database.executeFast("UPDATE messages_topics SET replydata = ? WHERE mid = ? AND uid = ?");
-
-                SQLitePreparedStatement state2 = database.executeFast("UPDATE messages_v2 SET data = ? WHERE mid = ? AND uid = ?");
-                SQLitePreparedStatement topicState2 = database.executeFast("UPDATE messages_topics SET data = ? WHERE mid = ? AND uid = ?");
-                for (int i = 0; i < updatedMessages.size(); i++) {
-                    MessageObject messageObject = updatedMessages.get(i);
+            if (updatedMessages.isEmpty()) {
+                return;
+            }
+            SQLitePreparedStatement replyState = null;
+            SQLitePreparedStatement topicReplyState = null;
+            SQLitePreparedStatement messageState = null;
+            SQLitePreparedStatement topicMessageState = null;
+            try {
+                replyState = database.executeFast("UPDATE messages_v2 SET replydata = ? WHERE mid = ? AND uid = ?");
+                topicReplyState = database.executeFast("UPDATE messages_topics SET replydata = ? WHERE mid = ? AND uid = ?");
+                messageState = database.executeFast("UPDATE messages_v2 SET data = ? WHERE mid = ? AND uid = ?");
+                topicMessageState = database.executeFast("UPDATE messages_topics SET data = ? WHERE mid = ? AND uid = ?");
+                for (MessageObject messageObject : updatedMessages) {
+                    TL_stories.StoryItem replyStory = messageObject.messageOwner.replyStory;
+                    TLObject data = replyStory != null ? replyStory : messageObject.messageOwner;
                     for (int k = 0; k < 2; k++) {
-                        if (messageObject.messageOwner.replyStory != null) {
-                            SQLitePreparedStatement localState = k == 0 ? state : topicState;
-                            if (localState == null) {
-                                continue;
-                            }
-                            NativeByteBuffer data = new NativeByteBuffer(messageObject.messageOwner.replyStory.getObjectSize());
-                            messageObject.messageOwner.replyStory.serializeToStream(data);
-                            localState.requery();
-                            localState.bindByteBuffer(1, data);
-                            localState.bindInteger(2, messageObject.getId());
-                            localState.bindLong(3, messageObject.getDialogId());
-                            localState.step();
-                        } else {
-                            SQLitePreparedStatement localState = k == 0 ? state2 : topicState2;
-                            if (localState == null) {
-                                continue;
-                            }
-                            NativeByteBuffer data = new NativeByteBuffer(messageObject.messageOwner.getObjectSize());
-                            messageObject.messageOwner.serializeToStream(data);
-                            localState.requery();
-                            localState.bindByteBuffer(1, data);
-                            localState.bindInteger(2, messageObject.getId());
-                            localState.bindLong(3, messageObject.getDialogId());
-                            localState.step();
-                        }
+                        SQLitePreparedStatement state = replyStory != null
+                                ? (k == 0 ? replyState : topicReplyState)
+                                : (k == 0 ? messageState : topicMessageState);
+                        state.requery();
+                        state.bindTlObject(1, data);
+                        state.bindInteger(2, messageObject.getId());
+                        state.bindLong(3, messageObject.getDialogId());
+                        state.step();
                     }
                 }
-
-                state.dispose();
-                topicState.dispose();
-                state2.dispose();
-                topicState2.dispose();
+            } finally {
+                if (topicMessageState != null) {
+                    topicMessageState.dispose();
+                }
+                if (messageState != null) {
+                    messageState.dispose();
+                }
+                if (topicReplyState != null) {
+                    topicReplyState.dispose();
+                }
+                if (replyState != null) {
+                    replyState.dispose();
+                }
             }
         } catch (Throwable e) {
             storage.checkSQLException(e);
@@ -766,14 +774,17 @@ public class StoriesStorage {
     public void getMaxReadIds(Utilities.Callback<LongSparseIntArray> consumer) {
         storage.getStorageQueue().postRunnable(() -> {
             SQLiteDatabase database = storage.getDatabase();
-            SQLiteCursor cursor = null;
             LongSparseIntArray longSparseIntArray = new LongSparseIntArray();
             try {
-                cursor = database.queryFinalized("SELECT dialog_id, max_read FROM stories_counter");
-                while (cursor.next()) {
-                    long dialogId = cursor.longValue(0);
-                    int maxReadId = cursor.intValue(1);
-                    longSparseIntArray.put(dialogId, maxReadId);
+                SQLiteCursor cursor = database.queryFinalized("SELECT dialog_id, max_read FROM stories_counter");
+                try {
+                    while (cursor.next()) {
+                        long dialogId = cursor.longValue(0);
+                        int maxReadId = cursor.intValue(1);
+                        longSparseIntArray.put(dialogId, maxReadId);
+                    }
+                } finally {
+                    cursor.dispose();
                 }
             } catch (Exception e) {
                 storage.checkSQLException(e);

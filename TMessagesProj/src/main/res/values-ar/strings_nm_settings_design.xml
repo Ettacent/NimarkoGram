@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">معاينة في قائمة المحادثات</string>
+    <string name="NM_SettingsTemplate">القالب</string>
+    <string name="NM_SettingsNotSet">غير محدد</string>
+    <string name="NM_SettingsWholeQuote">الاقتباس بالكامل</string>
+    <string name="NM_SettingsQuoteMessages">رسائل منفردة</string>
+    <string name="NM_SettingsMaskApplied">تم الإخفاء في الاقتباس</string>
+    <string name="NM_SettingsDiscardCategory">هل تريد حفظ التغييرات في هذه الفئة؟</string>
+    <string name="NM_SettingsData">البيانات</string>
+    <string name="NM_SettingsUnit">وحدة العرض</string>
+    <string name="NM_SettingsTemplateOptions">استيراد أو مشاركة</string>
+    <string name="NM_SettingsMatchingRule">قاعدة التمييز</string>
+    <string name="NM_PluginReviewFirstIncomplete">مراجعة الشيفرة المصدرية غير مكتملة</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">تعذّرت مراجعة بعض التصريحات أو المراجع في هذه الفئة.</string>
+    <string name="NM_SettingsChatSearch">البحث في المحادثات</string>
+    <string name="Discard">تجاهل</string>
+    <string name="AccDescrExpanded">موسّع</string>
+    <string name="AccDescrCollapsed">مطوي</string>
+    <string name="Search">بحث</string>
+    <string name="NM_SettingsChannels">القنوات</string>
+</resources>

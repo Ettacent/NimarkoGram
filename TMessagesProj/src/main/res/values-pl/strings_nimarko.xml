@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Zaplanowane</string>
     <string name="NM_ScheduledOnlineStatusHidden">Nie wysłano wiadomości. Odbiorca ukrywa czas ostatniej aktywności. Wybierz datę i godzinę wysłania.</string>
@@ -138,7 +137,7 @@
     <string name="NM_BT_MoveUp">Przenieś w górę</string>
     <string name="NM_BT_OpenEditor">Uporządkuj karty</string>
     <string name="NM_BT_ShowSearchInTabs">Przycisk wyszukiwania obok kart</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Pokazuje okrągły przycisk wyszukiwania obok dolnych kart. Przytrzymaj go, aby otworzyć archiwum.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Przytrzymaj przycisk, aby otworzyć zarchiwizowane czaty.</string>
     <string name="NM_BT_ShowTabs">Pokaż karty</string>
     <string name="NM_BT_ShowTabsTitle">Pokaż nazwy kart</string>
     <string name="NM_BT_TabDisabled">Wyłączona</string>
@@ -490,7 +489,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Zmienna szerokość wiadomości głosowych</string>
     <string name="NM_MZ_MediaAmplifier">Zdjęcia i filmy</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Zdjęcia i filmy mogą zostać zmniejszone, by pasowały do szerokości czatu.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Po włączeniu przycisk zawsze szuka w czatach. Po wyłączeniu szuka na bieżącym ekranie, np. w Ustawieniach lub Kontaktach.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Po wyłączeniu tej opcji wyszukiwanie odbywa się na bieżącym ekranie.</string>
     <string name="NM_MainTabs_Header">Dolne karty</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** jest już wbudowany w aplikację</string>
     <string name="NM_MediaGlow">Poświata multimediów</string>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_CardsCustom_MyCards">My cards</string>
+    <string name="NM_CardsCustom_Create">Create a card</string>
+    <string name="NM_CardsCustom_Unavailable">Unavailable</string>
+    <string name="NM_CardsCustom_LastKnown">Last known value</string>
+    <string name="NM_CardsCustom_RuleMatched">Highlight rule matched</string>
+</resources>

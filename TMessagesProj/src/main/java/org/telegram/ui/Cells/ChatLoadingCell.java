@@ -33,6 +33,8 @@ public class ChatLoadingCell extends FrameLayout implements Theme.Colorable {
 
     private FrameLayout frameLayout;
     private RadialProgressView progressBar;
+    private android.widget.LinearLayout retryLayout;
+    private android.widget.TextView retryButton;
     private Theme.ResourcesProvider resourcesProvider;
 
     public ChatLoadingCell(Context context, View parent, Theme.ResourcesProvider resourcesProvider) {
@@ -90,11 +92,44 @@ public class ChatLoadingCell extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(44), MeasureSpec.EXACTLY));
+        final boolean showRetry = retryLayout != null && retryLayout.getVisibility() == VISIBLE;
+        super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+                showRetry ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                        : MeasureSpec.makeMeasureSpec(dp(44), MeasureSpec.EXACTLY));
     }
 
     public void setProgressVisible(boolean value) {
         frameLayout.setVisibility(value ? VISIBLE : INVISIBLE);
+    }
+
+    public void setFeedRetry(Runnable retry) {
+        if (retryLayout == null && retry != null) {
+            retryLayout = new android.widget.LinearLayout(getContext());
+            retryLayout.setOrientation(android.widget.LinearLayout.VERTICAL);
+            retryLayout.setGravity(Gravity.CENTER_HORIZONTAL);
+            retryLayout.setPadding(dp(16), dp(10), dp(16), dp(4));
+            retryLayout.setBackground(Theme.createRoundRectDrawable(dp(14), getThemedColor(Theme.key_windowBackgroundWhite)));
+            android.widget.TextView explanation = new android.widget.TextView(getContext());
+            explanation.setGravity(Gravity.CENTER);
+            explanation.setTextSize(14);
+            explanation.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            explanation.setText(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.NM_Feed_LoadError));
+            retryLayout.addView(explanation, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            retryButton = new android.widget.TextView(getContext());
+            retryButton.setGravity(Gravity.CENTER);
+            retryButton.setTextSize(15);
+            retryButton.setPadding(dp(16), 0, dp(16), 0);
+            retryButton.setText(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.Retry));
+            retryButton.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText));
+            retryButton.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2));
+            retryLayout.addView(retryButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 48, Gravity.CENTER_HORIZONTAL));
+            addView(retryLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 18, 2, 18, 2));
+        }
+        if (retryLayout != null) {
+            retryLayout.setVisibility(retry == null ? GONE : VISIBLE);
+            retryButton.setOnClickListener(retry == null ? null : v -> retry.run());
+            if (retry != null) setProgressVisible(false);
+        }
     }
 
     private int getThemedColor(int key) {

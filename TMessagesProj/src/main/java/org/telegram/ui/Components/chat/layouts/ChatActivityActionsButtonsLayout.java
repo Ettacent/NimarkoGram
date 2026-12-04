@@ -42,6 +42,7 @@ import app.nimarkogram.messenger.AppResourcesHelper;
 @SuppressLint("ViewConstructor")
 public class ChatActivityActionsButtonsLayout extends LinearLayout {
     private final Theme.ResourcesProvider resourcesProvider;
+    private final boolean forwardOnly;
 
     private final ButtonHolder replyButton = new ButtonHolder();
     private final ButtonHolder forwardButton = new ButtonHolder();
@@ -52,8 +53,17 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
                                             Theme.ResourcesProvider resourcesProvider,
                                             BlurredBackgroundColorProvider colorProvider,
                                             BlurredBackgroundDrawableViewFactory blurredBackgroundDrawableViewFactory) {
+        this(context, resourcesProvider, colorProvider, blurredBackgroundDrawableViewFactory, false);
+    }
+
+    public ChatActivityActionsButtonsLayout(@NonNull Context context,
+                                            Theme.ResourcesProvider resourcesProvider,
+                                            BlurredBackgroundColorProvider colorProvider,
+                                            BlurredBackgroundDrawableViewFactory blurredBackgroundDrawableViewFactory,
+                                            boolean forwardOnly) {
         super(context);
         this.resourcesProvider = resourcesProvider;
+        this.forwardOnly = forwardOnly;
 
         replyButton.button = ChatActivityBlurredRoundButton.create(
             context, blurredBackgroundDrawableViewFactory, colorProvider, resourcesProvider
@@ -77,8 +87,12 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
         setOrientation(HORIZONTAL);
         setClipChildren(false);
 
-        addView(replyButton.button, LayoutHelper.createLinear(0, 56, 1f, 1, 0, -1, 0));
-        addView(forwardButton.button, LayoutHelper.createLinear(0, 56, 1f, -1, 0, 1, 0));
+        if (forwardOnly) {
+            addView(forwardButton.button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 56));
+        } else {
+            addView(replyButton.button, LayoutHelper.createLinear(0, 56, 1f, 1, 0, -1, 0));
+            addView(forwardButton.button, LayoutHelper.createLinear(0, 56, 1f, -1, 0, 1, 0));
+        }
     }
 
     public void setReplyButtonOnClickListener(View.OnClickListener listener) {
@@ -166,15 +180,16 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
 
     private void checkHolderPositionsAndVisibility(ButtonHolder holder) {
         final float visibility = totalVisibilityFactor * holder.visibilityAnimator.getFloatValue();
-        final float offsetY = -dp(54) * (1f - visibility);
-        float offsetX = getMeasuredWidth() / 2f * (1f - AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(visibility));
+        final float offsetY = forwardOnly ? 0f : -dp(54) * (1f - visibility);
+        float offsetX = forwardOnly ? 0f
+                : getMeasuredWidth() / 2f * (1f - AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(visibility));
         if (holder == replyButton) {
             offsetX *= -1;
         }
 
         holder.button.setTranslationX(offsetX);
         holder.button.setTranslationY(offsetY);
-        holder.button.setAlpha(visibility);
+        holder.button.setAlpha(forwardOnly ? holder.visibilityAnimator.getFloatValue() : visibility);
         holder.button.setVisibility(visibility > 0 ? VISIBLE : INVISIBLE);
     }
 

@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -175,6 +174,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     private boolean mixedAudio;
     public boolean allowMultipleInstances;
     private VideoPlayer concurrentPlaybackPeer;
+
     public void setConcurrentPlaybackPeer(VideoPlayer peer) {
         concurrentPlaybackPeer = peer;
     }
@@ -289,7 +289,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     }
 
     public boolean canAutoStartTransientPlayback() {
-        return videoAudioFocus == null || !videoPausedByUser && videoAudioFocus.canAutoStart();
+        return !videoPausedByUser && (videoAudioFocus == null || videoAudioFocus.canAutoStart());
     }
 
     public boolean enableTransientAudioFocus(VideoPlaybackFocus previous) {
@@ -340,14 +340,15 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     }
 
     private boolean allowVideoFocusStart() {
-        return videoAudioFocus == null || !videoPausedByUser
-                && (applyingVideoFocus || videoAudioFocus.beforePlay(videoFocusClient, hasFocusAudio()));
+        return !videoPausedByUser && (videoAudioFocus == null
+                || applyingVideoFocus || videoAudioFocus.beforePlay(videoFocusClient, hasFocusAudio()));
     }
 
     private long beginVideoFocusCommand() {
         if (videoAudioFocus != null && !applyingVideoFocus) ++videoFocusCommand;
         return videoFocusCommand;
     }
+
     public void markPlaybackFinishing() {
         playbackFinishing = true;
         playingAudioNotified = false;
@@ -366,6 +367,15 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     public VideoPlayer() {
         this(true, false);
     }
+
+    private boolean voiceMessagePlayback;
+
+    public static VideoPlayer forVoiceMessage() {
+        VideoPlayer player = new VideoPlayer();
+        player.voiceMessagePlayback = true;
+        return player;
+    }
+
     public VideoPlayer(DefaultRenderersFactory renderersFactory, float initialVolume) {
         this();
         customRenderersFactory = renderersFactory;
@@ -409,6 +419,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     public void setLooper(Looper looper) {
         this.looper = looper;
     }
+
     private DefaultLoadControl createLoadControl() {
         return new DefaultLoadControl.Builder()
             .setAllocator(new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
@@ -442,6 +453,9 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
             ExoPlayer.Builder builder = new ExoPlayer.Builder(ApplicationLoader.applicationContext).setRenderersFactory(factory)
                     .setTrackSelector(trackSelector)
                     .setLoadControl(createLoadControl());
+            if (voiceMessagePlayback) {
+                builder.experimentalSetDynamicSchedulingEnabled(false);
+            }
             if (looper != null) {
                 builder.setLooper(looper);
             }
@@ -449,7 +463,6 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
             if (customRenderersFactory != null) {
                 player.setVolume(customAudioFocusDelegate == null || customAudioFocusGranted ? customInitialVolume : 0f);
             }
-
             if (videoAudioFocus != null) {
                 player.setVolume(videoFocusVolume);
                 player.setHandleAudioBecomingNoisy(true);
@@ -458,6 +471,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .build(), false);
+
             player.addAnalyticsListener(this);
             player.addListener(this);
             player.addVideoListener(this);
@@ -497,6 +511,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                         }
                         maybeNotifyPlayingWithAudio();
                     }
+
                     @Override
                     public void onTracksChanged(Tracks tracks) {
                         if (released) {
@@ -504,6 +519,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                         }
                         maybeNotifyPlayingWithAudio();
                     }
+
                     @Override
                     public void onVolumeChanged(float volume) {
                         if (released) {
@@ -1043,7 +1059,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         if (original != null) {
             documents.add(original);
         }
-        if (!MessagesController.getInstance(currentAccount).videoIgnoreAltDocuments && alt_documents != null) {
+        if (!MessagesController.getInstance(currentAccount).config.videoIgnoreAltDocuments.get() && alt_documents != null) {
             documents.addAll(alt_documents);
         }
 
@@ -1621,7 +1637,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         if (player != null) {
             try {
                 if (!retireAsync || !RetiringPlayerRelease.release(player, retiringTexture)) {
-                player.release();
+                    player.release();
                 }
             } catch (Exception e) {
                 FileLog.e(e);
@@ -1631,7 +1647,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         if (audioPlayer != null) {
             try {
                 if (!retireAsync || !RetiringPlayerRelease.release(audioPlayer, null)) {
-                audioPlayer.release();
+                    audioPlayer.release();
                 }
             } catch (Exception e) {
                 FileLog.e(e);
@@ -1738,6 +1754,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     public Uri getCurrentUri() {
         return currentUri;
     }
+
     public boolean rebufferPausedCustomPlayback() {
         if (released || player == null || customRenderersFactory == null
                 || mixedAudio || player.getPlayWhenReady()) {
@@ -1752,6 +1769,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         videoPausedByUser = false;
         play();
     }
+
     public void play() {
         final long command = beginVideoFocusCommand();
         if (!allowVideoFocusStart() || command != videoFocusCommand) return;
@@ -1778,10 +1796,10 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
     public final void pauseByUser() {
         final VideoPlaybackFocus focus = videoAudioFocus;
-        if (focus != null && (hasFocusAudio() || focus.hasLease(videoFocusClient))) {
+        if (customAudioFocusDelegate != null || focus != null && (hasFocusAudio() || focus.hasLease(videoFocusClient))) {
             videoPausedByUser = true;
             autoplay = false;
-            focus.pause(videoFocusClient);
+            if (focus != null) focus.pause(videoFocusClient);
         }
         pause();
         if (focus != null && focus == videoAudioFocus) focus.releasePaused(videoFocusClient);
@@ -1797,8 +1815,8 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         if (audioPlayer != null) {
             audioPlayer.setPlayWhenReady(false);
         }
-
         updateCustomAudioFocus();
+
         AudioVisualizerDelegate visualizerDelegate = audioVisualizerDelegate;
         if (visualizerDelegate != null) {
             audioUpdateHandler.removeCallbacksAndMessages(null);
@@ -1889,10 +1907,12 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
     public void onRepeatModeChanged(int repeatMode) {
 
     }
+
     public interface SourceVolumeController {
         void setSourceVolume(float volume);
         float getSourceVolume();
     }
+
     public void setPlaybackEnvelope(float envelope) {
         if (!(customRenderersFactory instanceof SourceVolumeController)) return;
         customInitialVolume = Float.isNaN(envelope) ? 0f : Math.max(0f, Math.min(1f, envelope));
@@ -1939,6 +1959,10 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
     public void seekTo(long positionMs) {
         seekTo(positionMs, false);
+    }
+
+    public boolean isSeekable() {
+        return player != null && player.isCurrentMediaItemSeekable();
     }
 
     public void seekTo(long positionMs, boolean fast) {
@@ -1996,6 +2020,10 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
     public boolean isStreaming() {
         return isStreaming;
+    }
+
+    public boolean isReleased() {
+        return released;
     }
 
     public boolean isPlaying() {
@@ -2143,6 +2171,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
             }
         });
     }
+
     private void recoverPlayer(ExoPlayer failedPlayer, TextureView failedTextureView, int generation) {
         Runnable recover = () -> {
             if (released || player != failedPlayer || generation != sourceGeneration
@@ -2447,11 +2476,13 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
             AndroidUtilities.runOnUIThread(onQualityChangeListener);
         }
     }
+
     private static boolean hasPlayingAudio(ExoPlayer source) {
         return source != null && source.getPlayWhenReady()
                 && source.getPlaybackState() == Player.STATE_READY && source.getVolume() > 0f
                 && source.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO);
     }
+
     private void maybeNotifyPlayingWithAudio() {
         final boolean playingAudio = !released && !playbackFinishing && shouldPauseOther
                 && (hasPlayingAudio(player)
@@ -2464,6 +2495,7 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.playerDidStartPlaying, this);
         }
     }
+
     @Override
     public void onVolumeChanged(float volume) {
         maybeNotifyPlayingWithAudio();

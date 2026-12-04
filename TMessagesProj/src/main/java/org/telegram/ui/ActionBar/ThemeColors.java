@@ -119,7 +119,6 @@ public class ThemeColors {
         defaultColors[key_windowBackgroundWhiteBlueHeader] = TELEGRAM_COLOR_TEXT;
         defaultColors[key_windowBackgroundWhiteInputField] = 0xffdbdbdb;
         defaultColors[key_windowBackgroundWhiteInputFieldActivated] = TELEGRAM_COLOR;
-        // NimarkoGram (CG parity): lighter off-track gray, matching Cherrygram's
         // ThemeColors default (upstream Telegram uses 0xffa6adb3).
         defaultColors[key_switchTrack] = 0xffb0b5ba;
         defaultColors[key_switchTrackChecked] = TELEGRAM_COLOR;
@@ -350,6 +349,9 @@ public class ThemeColors {
         defaultColors[key_chat_compact_inWaveform] = 0xFF1A1D21;
         defaultColors[key_chat_compact_inWaveformBackground] = 0x4D1A1D21;
         defaultColors[key_chat_compact_inTranscribeButton] = 0xFF1A1D21;
+        defaultColors[key_chat_compact_outTranscribeButton] = 0xFF1A1D21;
+        defaultColors[key_chat_compact_spokenWord] = 0xFF1A1D21;
+        defaultColors[key_chat_outSpokenWord] = 0xff78c272;
         defaultColors[key_chat_compact_outAccent] = 0xFF1A1D21;
         defaultColors[key_chat_compact_outAccentFill] = 0xFF1A1D21;
         defaultColors[key_chat_compact_outAccentIcon] = 0xFFFFFFFF;
@@ -483,7 +485,6 @@ public class ThemeColors {
         defaultColors[key_chat_outFileProgress] = 0xffdaf5c3;
         defaultColors[key_chat_inFileProgressSelected] = 0xffcbeaf6;
         defaultColors[key_chat_outFileProgressSelected] = 0xffc5eca7;
-        // NimarkoGram (CG parity): pinned blue for incoming-file name text,
         // matching Cherrygram (upstream Telegram uses TELEGRAM_COLOR_TEXT).
         defaultColors[key_chat_inFileNameText] = 0xff4e9ad4;
         defaultColors[key_chat_outFileNameText] = 0xff55ab4f;
@@ -1271,6 +1272,9 @@ public class ThemeColors {
         colorKeysMap.put(key_chat_compact_inWaveform, "chat_compact_inWaveform");
         colorKeysMap.put(key_chat_compact_inWaveformBackground, "chat_compact_inWaveformBackground");
         colorKeysMap.put(key_chat_compact_inTranscribeButton, "chat_compact_inTranscribeButton");
+        colorKeysMap.put(key_chat_compact_outTranscribeButton, "chat_compact_outTranscribeButton");
+        colorKeysMap.put(key_chat_compact_spokenWord, "chat_compact_spokenWord");
+        colorKeysMap.put(key_chat_outSpokenWord, "chat_outSpokenWord");
         colorKeysMap.put(key_chat_compact_outAccent, "chat_compact_outAccent");
         colorKeysMap.put(key_chat_compact_outAccentFill, "chat_compact_outAccentFill");
         colorKeysMap.put(key_chat_compact_outAccentIcon, "chat_compact_outAccentIcon");

@@ -568,6 +568,7 @@ public final class LiquidGlassFullReplace extends BaseIconReplace {
         IconReplaceUtils.put(replaces, R.drawable.msg_call_speaker, R.drawable.calls_speaker_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_callback, R.drawable.calls_decline_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_calls, R.drawable.msg_calls_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.msg_call_minimize_shadow, R.drawable.ic_outfullscreen_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_calls_minimize, R.drawable.ic_outfullscreen_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_calls_regular, R.drawable.calls_decline_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_calls_regular_solar, R.drawable.calls_decline_liquid);
@@ -625,6 +626,16 @@ public final class LiquidGlassFullReplace extends BaseIconReplace {
         IconReplaceUtils.put(replaces, R.drawable.msg_discuss, R.drawable.msg2_ask_question_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_discuss_solar, R.drawable.msg2_ask_question_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_discussion, R.drawable.filled_chatlist2_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.tabs_news_24, R.drawable.tabs_news_24_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_muted, R.drawable.input_notify_off_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_unmuted, R.drawable.msg2_notifications_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_plus, R.drawable.msg_add_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_menu_arrow, R.drawable.arrow_more_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_compact, R.drawable.ic_outfullscreen_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_expanded, R.drawable.ic_gofullscreen_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_added, R.drawable.tabs_news_24_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_chats, R.drawable.filled_chatlist2_liquid);
+        IconReplaceUtils.put(replaces, R.drawable.news_removed, R.drawable.leave_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_discussion_solar, R.drawable.filled_chatlist2_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_download, R.drawable.msg_download_liquid);
         IconReplaceUtils.put(replaces, R.drawable.msg_download_settings, R.drawable.msg_download_settings_liquid);
@@ -2459,6 +2470,7 @@ public final class LiquidGlassFullReplace extends BaseIconReplace {
         CompactInstantViewIconReplacements.apply(this);
         CompactActionSemanticIconReplacements.apply(this);
         noTint.clear();
+        noTint.add(R.drawable.msg_call_minimize_shadow);
         GramIconReplacements.liquid(this);
     }
 }

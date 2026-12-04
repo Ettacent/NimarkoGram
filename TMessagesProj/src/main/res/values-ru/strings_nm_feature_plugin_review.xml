@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_PluginReviewAction">Проверить исходный код</string>
+    <string name="NM_PluginReviewLoading">Чтение исходного кода…</string>
+    <string name="NM_PluginReviewTitle">Отчёт по исходному коду</string>
+    <string name="NM_PluginReviewFirstInstall">Первая установка: показано, что найдено в этом файле. Установленной версии для сравнения нет.</string>
+    <string name="NM_PluginReviewUnavailable">Сравнение недоступно. Возможно, исходный файл отсутствует, изменён, ожидает восстановления или превышает ограничения проверки.</string>
+    <string name="NM_PluginReviewIncomplete">Неполное сравнение</string>
+    <string name="NM_PluginReviewCategoryIncomplete">Некоторые объявления или обращения к API в этой категории сравнить не удалось.</string>
+    <string name="NM_PluginReviewSummary">Добавлено %1$d · Удалено %2$d · Без изменений %3$d</string>
+    <string name="NM_PluginReviewLimits">В отчёте перечислены распознанные объявления, импорты и обращения к API. Плагин не запускается, содержимое зависимостей не проверяется. Короткий отчёт или отсутствие изменений не гарантируют безопасность.</string>
+    <string name="NM_PluginReviewAdded">Добавлено</string>
+    <string name="NM_PluginReviewRemoved">Удалено</string>
+    <string name="NM_PluginReviewUnchanged">Без изменений</string>
+    <string name="NM_PluginReviewHost">Требования к приложению и SDK</string>
+    <string name="NM_PluginReviewDependencies">Требования к пакетам</string>
+    <string name="NM_PluginReviewDeclaredApis">Объявленные требования к API</string>
+    <string name="NM_PluginReviewTelegram">Данные и сообщения Telegram</string>
+    <string name="NM_PluginReviewHandlers">Обработчики событий</string>
+    <string name="NM_PluginReviewInterface">Интерфейс и настройки</string>
+    <string name="NM_PluginReviewStorage">Файлы и хранилище</string>
+    <string name="NM_PluginReviewNetwork">Импорт сетевых библиотек</string>
+    <string name="NM_PluginReviewJavaBridge">Взаимодействие с Java и перехват методов</string>
+</resources>

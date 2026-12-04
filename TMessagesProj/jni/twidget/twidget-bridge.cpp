@@ -1,9 +1,9 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 #include "twidget-bridge.h"
 #include "backend.h"
 #include "display_list.h"
 #include "renderer.h"
+#include "twidget/trusted_validator.h"
 #include "twidget/widget_host.h"
 #include <algorithm>
 #include <atomic>
@@ -18,7 +18,10 @@
 #include <string_view>
 #include <unordered_map>
 #ifdef __ANDROID__
+#include <android/log.h>
 #include <android/trace.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -421,6 +424,7 @@ class AndroidBackend final : public twlite::Backend {
         image_ = e->GetMethodID(type, "loadImage", "(I[B)[F");
         record_ = e->GetMethodID(type, "record", "([B[BDIIFFII)V");
         signal_ = e->GetMethodID(type, "signal", "(I[B)V");
+        state_ = e->GetMethodID(type, "state", "(IF)V");
         intl_ = e->GetMethodID(type, "formatIntl", "([B)[B");
         canvas_run_ = e->GetMethodID(type, "canvasRun", "(III[I)V");
         canvas_read_ = e->GetMethodID(type, "canvasRead", "(IIIII)[B");
@@ -503,6 +507,11 @@ class AndroidBackend final : public twlite::Backend {
         e->DeleteLocalRef(text);
         check(e);
     }
+    void state(int bits, float delay) {
+        auto *e = env();
+        e->CallVoidMethod(object_, state_, bits, delay);
+        check(e);
+    }
     void canvas_run(int id, int w, int h, const std::vector<twlite::CanvasOp> &ops) override {
         auto *e = env();
         canvasWords_.clear();
@@ -570,7 +579,7 @@ class AndroidBackend final : public twlite::Backend {
   private:
     jobject object_;
     std::vector<jint> canvasWords_;
-    jmethodID font_, delete_, width_, image_, record_, signal_, intl_, canvas_run_, canvas_read_, canvas_release_, text_,
+    jmethodID font_, delete_, width_, image_, record_, signal_, state_, intl_, canvas_run_, canvas_read_, canvas_release_, text_,
         layer_;
 };
 
@@ -598,6 +607,7 @@ class AndroidRenderer final : public twidget::Renderer {
         document_.set_compositing(true);
     }
     void load() override {
+        Turn turn(*this);
         guard([&] {
             if (onMessage)
                 onMessage("{\"type\":\"ready\"}");
@@ -605,12 +615,13 @@ class AndroidRenderer final : public twidget::Renderer {
         });
     }
     void send(const std::string &json) override {
+        Turn turn(*this);
         guard([&] {
             auto message = twidget::Json::parse(json);
             if (!message)
                 return;
             if ((*message)["type"].asString() == "requestFrame") {
-                backend_->signal(1);
+                note(kFrameWanted);
                 return;
             }
             if ((*message)["type"].asString() == "frozen")
@@ -648,6 +659,7 @@ class AndroidRenderer final : public twidget::Renderer {
         }
     }
     void setTheme(const std::string &theme) override {
+        Turn turn(*this);
         guard([&] {
             std::vector<twidget::Json> out;
             document_.set_theme(theme == "dark", out);
@@ -656,6 +668,7 @@ class AndroidRenderer final : public twidget::Renderer {
         });
     }
     void setWidth(double width) override {
+        Turn turn(*this);
         guard([&] {
             std::vector<twidget::Json> out;
             TraceScope trace("WidgetSandbox:ResizeLayout");
@@ -666,13 +679,15 @@ class AndroidRenderer final : public twidget::Renderer {
     }
     void destroy() override { destroyed_ = true; }
     void repaint() {
+        Turn turn(*this);
         guard([&] {
             repaintNeeded_ = true;
             layerVersions_.clear();
-            backend_->signal(2);
+            note(kDirty);
         });
     }
     void touch(int action, float x, float y, int pointer, bool primary, bool mouse, int modifiers, int button) {
+        Turn turn(*this);
         guard([&] {
             dispatch(document_.touch(action, x, y, pointer, primary, mouse, modifiers, button));
             if (primary && (action == 2 || action == 3) && onMessage)
@@ -683,6 +698,7 @@ class AndroidRenderer final : public twidget::Renderer {
         });
     }
     void hover(int action, float x, float y, int modifiers) {
+        Turn turn(*this);
         guard([&] {
             dispatch(document_.hover(action, x, y, modifiers));
             cursor();
@@ -690,6 +706,9 @@ class AndroidRenderer final : public twidget::Renderer {
         });
     }
     void tick(float ms, bool frame, bool animate, bool paint) {
+        Turn turn(*this);
+        if (paint)
+            dirtySent_ = false;
         guard([&] {
             ticks_++;
             if (frame && !frozen_ && onMessage) {
@@ -769,10 +788,7 @@ class AndroidRenderer final : public twidget::Renderer {
             recorder_.async([this, job] { record(*job); });
             repaintNeeded_ = false;
         });
-        try {
-            backend_->signal(6);
-        } catch (...) {
-        }
+        note(kTickDone);
     }
 
   private:
@@ -816,7 +832,7 @@ class AndroidRenderer final : public twidget::Renderer {
         recording_ = false;
         if (paintWaiting_.exchange(false) && !destroyed_) {
             try {
-                backend_->signal(2);
+                backend_->state(kDirty, 0);
             } catch (...) {
             }
         }
@@ -832,9 +848,35 @@ class AndroidRenderer final : public twidget::Renderer {
                 onDiag("android-renderer", error.what());
         }
     }
+    enum : int { kFrameWanted = 1, kDirty = 2, kTickDone = 4, kSchedule = 8 };
+    struct Turn {
+        AndroidRenderer &renderer;
+        explicit Turn(AndroidRenderer &r) : renderer(r) { renderer.turns_++; }
+        ~Turn() {
+            if (--renderer.turns_ == 0)
+                renderer.flush();
+        }
+    };
+    void note(int bits) {
+        pending_ |= bits;
+        if (turns_ == 0)
+            flush();
+    }
+    void flush() {
+        int bits = pending_;
+        pending_ = 0;
+        if (!bits || destroyed_)
+            return;
+        if (bits & kDirty)
+            dirtySent_ = true;
+        try {
+            backend_->state(bits, float(scheduled_));
+        } catch (...) {
+        }
+    }
     void dirty() {
-        if (document_.dirty())
-            backend_->signal(2);
+        if (document_.dirty() && !dirtySent_)
+            note(kDirty);
         schedule();
     }
     void schedule() {
@@ -851,7 +893,7 @@ class AndroidRenderer final : public twidget::Renderer {
         if (delay == 0 && scheduled_ == 0)
             return;
         scheduled_ = delay;
-        backend_->signal(7, std::to_string(delay));
+        note(kSchedule);
     }
     void cursor() {
         auto now = document_.cursor();
@@ -877,6 +919,8 @@ class AndroidRenderer final : public twidget::Renderer {
     std::string lastText_ = "[]";
     std::string cursor_ = "auto";
     double scheduled_ = -1;
+    int pending_ = 0, turns_ = 0;
+    bool dirtySent_ = false;
     double receiveMs_ = 0, animateMs_ = 0;
     double frameSentAt_ = 0, opsLatencyMs_ = 0;
     int ticks_ = 0, framesSent_ = 0, opsLatencies_ = 0;
@@ -941,6 +985,8 @@ twidget::WidgetContext parseContext(const twidget::Json &value) {
     context.wallet = value["wallet"].asBool();
     if (value["chatType"].isString())
         context.chatType = value["chatType"].asString();
+    if (value["surface"].asString() == "profile")
+        context.surface = twidget::WidgetSurface::Profile;
     const auto &viewer = value["viewer"];
     if (viewer["id"].isNumber()) {
         twidget::WidgetViewer v;
@@ -965,6 +1011,15 @@ twidget::WidgetContentSafeArea parseSafeArea(const twidget::Json &value) {
     area.left = get("left");
     area.cornerLeft = get("cornerLeft");
     area.cornerRight = get("cornerRight");
+    return area;
+}
+twidget::WidgetSafeArea parseDeviceSafeArea(const twidget::Json &value) {
+    twidget::WidgetSafeArea area;
+    auto get = [&](const char *name) { return value[name].isNumber() ? value[name].asNumber() : 0.0; };
+    area.top = get("top");
+    area.right = get("right");
+    area.bottom = get("bottom");
+    area.left = get("left");
     return area;
 }
 twidget::WidgetStorage parseStorage(const std::string &json) {
@@ -1025,26 +1080,45 @@ std::shared_ptr<twidget::SandboxResources> resources(const std::string &path) {
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_registerResources(
-    JNIEnv *e, jclass, jbyteArray key, jbyteArray sandbox, jbyteArray validator, jbyteArray renderer,
-    jbyteArray sandboxBytecode, jbyteArray validatorBytecode) {
+    JNIEnv *e, jclass, jbyteArray key, jbyteArray sandbox, jbyteArray validator, jbyteArray renderer) {
     auto value = std::make_shared<twidget::SandboxResources>();
     value->sandboxBundle = bytes(e, sandbox);
     value->validatorBundle = bytes(e, validator);
     value->rendererBundle = bytes(e, renderer);
-    auto binary = [e](jbyteArray array) {
-        std::string data = bytes(e, array);
-        return std::vector<uint8_t>(data.begin(), data.end());
-    };
-    value->sandboxBytecode = binary(sandboxBytecode);
-    value->validatorBytecode = binary(validatorBytecode);
     std::lock_guard lock(resourcesMutex);
     resourceCache[bytes(e, key)] = std::move(value);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_prepare(JNIEnv *e, jclass,
+                                                                                               jbyteArray path) {
+    try {
+        twidget::TrustedValidator::prepare(resources(bytes(e, path)), twidget::quickjsDefaultBackend());
+    } catch (const std::exception &) {
+    }
+}
+
+extern "C" JNIEXPORT jint JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_reserveThreads(JNIEnv *, jclass, jint count) {
+    size_t before = twidget::JSThread::reserved(), wanted = before + size_t(count > 0 ? count : 0);
+    twidget::JSThread::reserve(wanted - before);
+    for (int i = 0; i < 100 && twidget::JSThread::reserved() < wanted; i++) usleep(5000);
+    return jint(twidget::JSThread::reserved());
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_create(
     JNIEnv *e, jclass, jbyteArray path, jbyteArray html, jbyteArray theme, jfloat width, jfloat dpr,
     jint cpuMultiplier, jbyteArray locale, jbyteArray storage, jbyteArray sdk, jbyteArray stoppedLabel,
     jboolean visible, jobject backend) {
+    struct Priority {
+        int before = getpriority(PRIO_PROCESS, 0);
+        Priority() {
+            if (before > 0)
+                setpriority(PRIO_PROCESS, 0, 0);
+        }
+        ~Priority() {
+            if (before > 0)
+                setpriority(PRIO_PROCESS, 0, before);
+        }
+    } priority;
     try {
         auto session = std::make_shared<Session>();
         session->backend = std::make_shared<AndroidBackend>(e, backend);
@@ -1058,7 +1132,20 @@ extern "C" JNIEXPORT jlong JNICALL Java_org_telegram_utils_twidget_WidgetSandbox
             options.data = parseData((*value)["data"]);
             options.context = parseContext((*value)["context"]);
             options.contentSafeArea = parseSafeArea((*value)["contentSafeArea"]);
+            options.safeArea = parseDeviceSafeArea((*value)["safeArea"]);
+            if ((*value)["viewportHeight"].isNumber())
+                options.viewportHeight = (*value)["viewportHeight"].asNumber();
         }
+        options.engine = options.validatorEngine = twidget::quickjsDefaultBackend();
+#ifdef __ANDROID__
+        if (options.engine == twidget::QuickJSBackend::Nova) {
+            static std::once_flag named;
+            std::call_once(named, [] {
+                __android_log_print(ANDROID_LOG_INFO, "WidgetEngine", "Nova engine: %s",
+                                    twidget::novaAvailable() ? twidget::novaDescription().c_str() : "not in this build");
+            });
+        }
+#endif
         options.cpuLimitMs *= cpuMultiplier;
         options.cpuQuotaMs *= cpuMultiplier;
         options.mainThreadQuotaMs *= cpuMultiplier;
@@ -1088,7 +1175,32 @@ extern "C" JNIEXPORT jlong JNICALL Java_org_telegram_utils_twidget_WidgetSandbox
             std::make_shared<AndroidIntl>(session->backend));
         session->host->stoppedLabel = bytes(e, stoppedLabel);
         auto target = session->backend;
-        session->host->onChange = [target](const twidget::WidgetDiagnostics &d) {
+        auto bootLogged = std::make_shared<bool>(!conformanceReports);
+        struct DiagLog {
+            std::mutex mutex;
+            std::map<std::string, size_t> seen;
+            std::string error;
+        };
+        auto diagLog = std::make_shared<DiagLog>();
+        session->host->onChange = [target, bootLogged, diagLog](const twidget::WidgetDiagnostics &d) {
+            if (conformanceReports) {
+                std::lock_guard<std::mutex> lock(diagLog->mutex);
+                for (const auto &[kind, entry] : d.diags) {
+                    size_t &seen = diagLog->seen[kind];
+                    for (size_t i = seen; i < entry.second.size(); i++)
+                        __android_log_print(ANDROID_LOG_INFO, "WidgetEngine", "diag %s: %.400s", kind.c_str(), entry.second[i].c_str());
+                    seen = entry.second.size();
+                }
+                if (d.lastError && *d.lastError != diagLog->error)
+                    __android_log_print(ANDROID_LOG_INFO, "WidgetEngine", "error: %.400s", d.lastError->c_str());
+                diagLog->error = d.lastError.value_or("");
+            }
+            if (!*bootLogged) {
+                if (auto boot = d.diags.find("boot"); boot != d.diags.end() && !boot->second.second.empty()) {
+                    *bootLogged = true;
+                    __android_log_print(ANDROID_LOG_INFO, "WidgetEngine", "boot: %s", boot->second.second.front().c_str());
+                }
+            }
             auto j = twidget::Json::object();
             j.set("loaded", d.loaded)
                 .set("rendered", d.rendered)
@@ -1098,9 +1210,16 @@ extern "C" JNIEXPORT jlong JNICALL Java_org_telegram_utils_twidget_WidgetSandbox
             j.set("queries", d.stats.queries)
                 .set("queryMs", d.stats.queryMs)
                 .set("throttled", d.stats.throttledTasks);
+            j.set("validatorMs", d.stats.validatorMs);
+            if (auto held = d.diags.find("cpu-throttled"); held != d.diags.end() && !held->second.second.empty())
+                j.set("throttle", held->second.second.back());
             j.set("memoryBytes", double(d.stats.memoryBytes)).set("height", d.height);
             j.set("resizeAnchor", d.resizeAnchor);
             j.set("dead", d.dead.value_or("")).set("error", d.lastError.value_or(""));
+            if (auto engine = d.diags.find("engine"); engine != d.diags.end() && !engine->second.second.empty())
+                j.set("engine", engine->second.second.back());
+            if (auto boot = d.diags.find("boot"); boot != d.diags.end() && !boot->second.second.empty())
+                j.set("boot", boot->second.second.back());
             if (!d.diags.empty()) {
                 auto last = d.diags.rbegin();
                 j.set("diagnostic",
@@ -1243,8 +1362,22 @@ extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxN
     if (!s)
         return;
     auto value = twidget::Json::parse(bytes(e, area));
-    if (value)
-        s->input([owner = s.get(), inset = parseSafeArea(*value)](auto &) { owner->host->setContentSafeArea(inset); });
+    if (!value)
+        return;
+    const twidget::Json &v = *value;
+    if (v["content"].isObject() || v["device"].isObject() || v["viewportHeight"].isNumber()) {
+        auto content = parseSafeArea(v["content"]);
+        auto device = parseDeviceSafeArea(v["device"]);
+        double viewport = v["viewportHeight"].isNumber() ? v["viewportHeight"].asNumber() : -1;
+        s->input([owner = s.get(), content, device, viewport](auto &) {
+            if (viewport >= 0)
+                owner->host->setViewportHeight(viewport);
+            owner->host->setSafeArea(device);
+            owner->host->setContentSafeArea(content);
+        });
+        return;
+    }
+    s->input([owner = s.get(), inset = parseSafeArea(v)](auto &) { owner->host->setContentSafeArea(inset); });
 }
 extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_data(JNIEnv *e, jclass,
                                                                                            jlong id,
@@ -1361,7 +1494,8 @@ extern "C" bool registerTwidgetNatives(JNIEnv *e) {
     }
     const JNINativeMethod methods[] = {
         BIND(create, "([B[B[BFFI[B[B[B[BZLjava/lang/Object;)J"),
-        BIND(registerResources, "([B[B[B[B[B[B)V"),
+        BIND(registerResources, "([B[B[B[B)V"),
+        BIND(prepare, "([B)V"),
         BIND(destroy, "(J)V"),
         BIND(visible, "(JZ)V"),
         BIND(theme, "(J[B)V"),

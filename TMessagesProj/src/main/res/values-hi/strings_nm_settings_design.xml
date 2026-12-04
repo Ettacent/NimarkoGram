@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">चैट सूची में पूर्वावलोकन</string>
+    <string name="NM_SettingsTemplate">टेम्प्लेट</string>
+    <string name="NM_SettingsNotSet">सेट नहीं है</string>
+    <string name="NM_SettingsWholeQuote">पूरा उद्धरण</string>
+    <string name="NM_SettingsQuoteMessages">अलग-अलग संदेश</string>
+    <string name="NM_SettingsMaskApplied">उद्धरण में छिपाया गया</string>
+    <string name="NM_SettingsDiscardCategory">इस श्रेणी में किए गए बदलाव सेव करें?</string>
+    <string name="NM_SettingsData">डेटा</string>
+    <string name="NM_SettingsUnit">माप की इकाई</string>
+    <string name="NM_SettingsTemplateOptions">इम्पोर्ट या शेयर करें</string>
+    <string name="NM_SettingsMatchingRule">हाइलाइट करने का नियम</string>
+    <string name="NM_PluginReviewFirstIncomplete">सोर्स कोड की जाँच अधूरी है</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">इस श्रेणी के कुछ डिक्लेरेशन या रेफ़रेंस की जाँच नहीं हो पाई।</string>
+    <string name="NM_SettingsChatSearch">चैट खोजें</string>
+    <string name="Save">सेव करें</string>
+    <string name="Discard">छोड़ें</string>
+    <string name="AccDescrExpanded">विस्तृत</string>
+    <string name="AccDescrCollapsed">संक्षिप्त</string>
+    <string name="Search">खोजें</string>
+    <string name="NM_SettingsChannels">चैनल</string>
+</resources>

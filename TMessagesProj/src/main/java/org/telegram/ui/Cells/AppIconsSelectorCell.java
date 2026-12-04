@@ -40,6 +40,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.Bulletin;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ColoredImageSpan;
 import org.telegram.ui.Components.Easings;
 import org.telegram.ui.Components.LayoutHelper;
@@ -121,6 +122,11 @@ public class AppIconsSelectorCell extends RecyclerListView implements Notificati
             if (LauncherIconController.isEnabled(icon)) {
                 return;
             }
+            if (!LauncherIconController.trySetIcon(icon)) {
+                getAdapter().notifyDataSetChanged();
+                BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
+                return;
+            }
 
             LinearSmoothScroller smoothScroller = new LinearSmoothScroller(context) {
                 @Override
@@ -136,7 +142,6 @@ public class AppIconsSelectorCell extends RecyclerListView implements Notificati
             smoothScroller.setTargetPosition(position);
             linearLayoutManager.startSmoothScroll(smoothScroller);
 
-            LauncherIconController.setIcon(icon);
             holderView.setSelected(true, true);
 
             for (int i = 0; i < getChildCount(); i++) {

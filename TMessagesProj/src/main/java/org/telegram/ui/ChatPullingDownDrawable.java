@@ -6,6 +6,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
 import android.animation.ValueAnimator;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -13,13 +14,17 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.text.Layout;
 import android.text.StaticLayout;
+import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -39,6 +44,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
+import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.CombinedDrawable;
 import org.telegram.ui.Components.CounterView;
@@ -48,6 +54,7 @@ import org.telegram.ui.Components.LetterDrawable;
 import org.telegram.ui.Components.StaticLayoutEx;
 
 import java.util.ArrayList;
+import java.util.Locale;
 
 public class ChatPullingDownDrawable implements NotificationCenter.NotificationCenterDelegate {
 
@@ -61,6 +68,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
     TextPaint textPaint2 = new SystemTextPaint(Paint.ANTI_ALIAS_FLAG);
     private Paint xRefPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     Path path = new Path();
+    private final RectF indicatorBounds = new RectF();
 
     StaticLayout chatNameLayout;
     StaticLayout layout1;
@@ -98,6 +106,26 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
     View parentView;
 
     private boolean visibleCounterDrawable = true;
+    private final AnimatedFloat feedCueVisibility;
+    private static final int FEED_CUE_ICON_SIZE = 22;
+    private static final int FEED_CUE_ICON_SLOT = 26;
+    private static final int FEED_CUE_ICON_GAP = 10;
+    private static final int FEED_CUE_PADDING = 10;
+    private static final int FEED_CUE_SIDE_GUTTER = 10;
+    private Drawable feedCueArrow;
+    private int feedCueArrowColor;
+    private long feedArrowGeneration = Long.MIN_VALUE;
+    private static final String FEED_PULL_HINT_SHOWS = "nm_feed_pull_hint_shows";
+    private static final int FEED_PULL_HINT_LIMIT = 2;
+    private final Rect feedCaptionInk = new Rect();
+    private boolean feedCaptionSeenThisTouch;
+    private boolean showFeedCaption;
+    private CharSequence feedCategoryTitle;
+    private boolean feedPullFromTop;
+    private float feedCueOpacity;
+    private float feedCueCaptionProgress;
+    private float feedFontScale;
+    private Locale feedTextLocale;
     CounterView.CounterDrawable counterDrawable = new CounterView.CounterDrawable(null, true, null);
     int params[] = new int[3];
     private final int currentAccount;
@@ -110,6 +138,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
 
     public ChatPullingDownDrawable(int currentAccount, View fragmentView, long currentDialog, int folderId, int filterId, long topicId, Theme.ResourcesProvider resourcesProvider) {
         this.fragmentView = fragmentView;
+        feedCueVisibility = new AnimatedFloat(0f, fragmentView, 0, 160, CubicBezierInterpolator.DEFAULT);
         this.currentAccount = currentAccount;
         this.currentDialog = currentDialog;
         this.folderId = folderId;
@@ -133,6 +162,67 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
 
         xRefPaint.setColor(0xff000000);
         xRefPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+    }
+
+    void beginFeedPullTouch() {
+        lastProgress = 0f;
+        feedCaptionSeenThisTouch = false;
+    }
+
+    void updateFeedCategory(CharSequence title, boolean fromTop) {
+        showFeedCaption = feedCaptionSeenThisTouch || UserConfig.getInstance(currentAccount)
+                .getPreferences().getInt(FEED_PULL_HINT_SHOWS, 0) < FEED_PULL_HINT_LIMIT;
+        feedCategoryTitle = title == null ? null : title.toString();
+        feedPullFromTop = fromTop;
+        final long generation = fragmentView.getResources() instanceof app.nimarkogram.messenger.icons.IconResources icons
+                ? icons.getReplacementGeneration() : fragmentView.getResources().getDisplayMetrics().densityDpi;
+        if (feedCategoryTitle != null && (feedCueArrow == null || feedArrowGeneration != generation)) {
+            feedArrowGeneration = generation;
+            feedCueArrow = fragmentView.getContext().getDrawable(R.drawable.msg_go_up).mutate();
+            feedCueArrowColor = getThemedColor(Theme.isCompactMode(resourcesProvider)
+                    ? Theme.key_chat_compact_pullingDownText : Theme.key_chat_serviceText);
+            feedCueArrow.setTint(feedCueArrowColor);
+            final int width = feedCueArrow.getIntrinsicWidth();
+            final int height = feedCueArrow.getIntrinsicHeight();
+            final float fit = AndroidUtilities.dp(FEED_CUE_ICON_SIZE) / (float) Math.max(1, Math.max(width, height));
+            final int fittedWidth = Math.round(width * fit);
+            final int fittedHeight = Math.round(height * fit);
+            feedCueArrow.setBounds(-fittedWidth / 2, -fittedHeight / 2,
+                    fittedWidth - fittedWidth / 2, fittedHeight - fittedHeight / 2);
+        }
+        lastWidth = -1;
+        nextChat = null;
+        nextTopic = null;
+        nextDialogId = 0;
+        drawFolderBackground = false;
+        recommendedChannel = false;
+        visibleCounterDrawable = false;
+        emptyStub = feedCategoryTitle == null;
+        imageReceiver.clearImage();
+    }
+
+    private void cancelReleaseAnimator() {
+        if (showReleaseAnimator == null) return;
+        showReleaseAnimator.removeAllListeners();
+        showReleaseAnimator.cancel();
+        showReleaseAnimator = null;
+    }
+
+    boolean resetFeedCategoryGesture(boolean fadeCue) {
+        onAnimationFinishRunnable = null;
+        cancelReleaseAnimator();
+        final boolean fading = fadeCue && feedCueOpacity > 0f && canAnimateFeedCue();
+        feedCueVisibility.force(fading);
+        if (fading) {
+            swipeToReleaseProgress = feedCueCaptionProgress;
+        } else {
+            feedCueOpacity = 0f;
+            feedCueCaptionProgress = 0f;
+            swipeToReleaseProgress = bounceProgress = lastProgress = 0f;
+            animateSwipeToRelease = false;
+        }
+        reset();
+        return fading;
     }
 
     public void updateDialog(TLRPC.Chat chat) {
@@ -240,6 +330,10 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
     }
 
     public void setWidth(int width) {
+        if (feedCategoryTitle != null) {
+            setFeedWidth(width);
+            return;
+        }
         if (width != lastWidth || (isTopic && nextTopic != null && lastWidthTopicId != nextTopic.id)) {
             circleRadius = AndroidUtilities.dp(56) / 2f;
             lastWidth = width;
@@ -255,8 +349,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             } else {
                 nameStr = LocaleController.getString(R.string.SwipeToGoNextChannelEnd);
             }
-            chatNameWidth = (int) textPaint.measureText(nameStr, 0, nameStr.length());
-            chatNameWidth = Math.min(chatNameWidth, lastWidth - AndroidUtilities.dp(60));
+            chatNameWidth = Math.min((int) textPaint.measureText(nameStr, 0, nameStr.length()), lastWidth - AndroidUtilities.dp(60));
             chatNameLayout = StaticLayoutEx.createStaticLayout(nameStr, textPaint, chatNameWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false, TextUtils.TruncateAt.END, chatNameWidth, 1);
 
             String str1 = null;
@@ -324,7 +417,184 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             FileLog.e(e);
         }
     }
+    private void setFeedWidth(int width) {
+        final var resources = fragmentView.getResources();
+        final float fontScale = resources.getConfiguration().fontScale;
+        final Locale locale = LocaleController.getInstance().getCurrentLocale();
+        if (lastWidth == width && fontScale == feedFontScale && java.util.Objects.equals(feedTextLocale, locale)) return;
+        lastWidth = width;
+        feedFontScale = fontScale;
+        feedTextLocale = locale;
+        circleRadius = AndroidUtilities.dp(56) / 2f;
+        textPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13, resources.getDisplayMetrics()));
+        textPaint2.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14, resources.getDisplayMetrics()));
+        if (locale != null) {
+            textPaint.setTextLocale(locale);
+            textPaint2.setTextLocale(locale);
+        }
+        int titleSpace = Math.max(1, width - AndroidUtilities.dp(FEED_CUE_ICON_SLOT + FEED_CUE_ICON_GAP
+                + 2 * (FEED_CUE_PADDING + FEED_CUE_SIDE_GUTTER)));
+        chatNameWidth = Math.min(titleSpace, Math.max(1, (int) Math.ceil(Layout.getDesiredWidth(feedCategoryTitle, textPaint))));
+        chatNameLayout = StaticLayoutEx.createStaticLayout2(feedCategoryTitle, textPaint, chatNameWidth,
+                Layout.Alignment.ALIGN_CENTER, 1f, 0f, false, TextUtils.TruncateAt.END, chatNameWidth, 1);
+        if (!showFeedCaption) {
+            layout1 = layout2 = null;
+            return;
+        }
+        layout1 = createFeedCaption(feedPullFromTop ? R.string.NM_Feed_PullDownNext : R.string.NM_Feed_PullUpNext);
+        layout2 = createFeedCaption(R.string.NM_Feed_ReleaseNext);
+        layout1Width = layout1.getWidth();
+        layout2Width = layout2.getWidth();
+    }
+
+    private StaticLayout createFeedCaption(int textId) {
+        final String text = LocaleController.getString(textId);
+        final int width = Math.max(1, Math.min(lastWidth - AndroidUtilities.dp(32),
+                (int) Math.ceil(Layout.getDesiredWidth(text, textPaint2))));
+        final StaticLayout.Builder builder = StaticLayout.Builder.obtain(text, 0, text.length(), textPaint2, width)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(LocaleController.isRTL ? TextDirectionHeuristics.FIRSTSTRONG_RTL
+                        : TextDirectionHeuristics.FIRSTSTRONG_LTR)
+                .setIncludePad(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setUseLineSpacingFromFallbacks(true);
+        }
+        return builder.build();
+    }
+
+    void drawFeedCue(Canvas canvas, float gapHeight, boolean armed) {
+        if (feedCategoryTitle == null || chatNameLayout == null) return;
+        final boolean animate = canAnimateFeedCue();
+        if (!animate) {
+            cancelReleaseAnimator();
+            swipeToReleaseProgress = armed ? 1f : 0f;
+            bounceProgress = 0f;
+        } else if (animateSwipeToRelease != armed) {
+            showReleaseState(armed, fragmentView);
+        }
+        animateSwipeToRelease = armed;
+        final float fit = Math.min(1f, gapHeight / AndroidUtilities.dp(16));
+        feedCueOpacity = fit * feedCueVisibility.set(gapHeight >= AndroidUtilities.dp(8), !animate);
+        feedCueCaptionProgress = swipeToReleaseProgress;
+        drawFeedCueContents(canvas, gapHeight, feedCueOpacity, 1f);
+    }
+
+    boolean drawFeedCueRelease(Canvas canvas, float gapHeight) {
+        final float fade = feedCueVisibility.set(false, !canAnimateFeedCue());
+        if (fade <= 0f) {
+            feedCueOpacity = 0f;
+            return false;
+        }
+        drawFeedCueContents(canvas, gapHeight, feedCueOpacity, fade);
+        return true;
+    }
+
+    private void drawFeedCueContents(Canvas canvas, float gapHeight, float alpha, float fade) {
+        if (alpha <= 0f) return;
+        final float labelHeight = showFeedCaption
+                ? Math.max(layout1.getHeight(), layout2.getHeight()) + AndroidUtilities.dp(12) : 0f;
+        final float minBody = Math.max(AndroidUtilities.dp(12), AndroidUtilities.dp(40)
+                - Math.max(0f, labelHeight - AndroidUtilities.dp(34)) / 2f);
+        final float captionSpace = Math.min(labelHeight, Math.max(0f, gapHeight - minBody));
+        final float bodyHeight = gapHeight - captionSpace;
+        final float pillHeight = feedCueHeight();
+        final float fit = Math.min(1f, Math.max(0f, (bodyHeight - pillHeight) / AndroidUtilities.dp(8)));
+        if (fit > 0f) {
+            final float bodyTop = feedPullFromTop ? captionSpace : 0f;
+            drawFeedCueLabel(canvas, bodyTop + (bodyHeight - pillHeight) / 2f, pillHeight, alpha * fit, fade);
+        }
+        if (showFeedCaption && captionSpace >= labelHeight) {
+            final float captionTop = feedPullFromTop ? 0f : bodyHeight;
+            final float captionAlpha = alpha * Math.min(1f,
+                    (bodyHeight - minBody) / AndroidUtilities.dp(8));
+            final int hint = canvas.save();
+            if (canvas.clipRect(0f, captionTop, lastWidth, captionTop + captionSpace)) {
+                drawCaptionText(canvas, captionTop, captionTop + captionSpace, captionAlpha * fade, feedPullFromTop);
+            }
+            canvas.restoreToCount(hint);
+        }
+    }
+
+    private boolean hasVisibleFeedCaptionLine(Canvas canvas, StaticLayout layout) {
+        String text = layout.getText().toString();
+        for (int line = 0; line < layout.getLineCount(); line++) {
+            textPaint2.getTextBounds(text, layout.getLineStart(line), layout.getLineVisibleEnd(line), feedCaptionInk);
+            int baseline = layout.getLineBaseline(line);
+            if (!feedCaptionInk.isEmpty() && !canvas.quickReject(layout.getLineLeft(line), baseline + feedCaptionInk.top,
+                    layout.getLineRight(line), baseline + feedCaptionInk.bottom, Canvas.EdgeType.BW)) return true;
+        }
+        return false;
+    }
+
+    private void drawCaptionLayout(Canvas canvas, StaticLayout layout) {
+        if (feedCategoryTitle != null && !feedCaptionSeenThisTouch) {
+            if (!showFeedCaption || textPaint2.getAlpha() == 0 || !hasVisibleFeedCaptionLine(canvas, layout)) return;
+            SharedPreferences preferences = UserConfig.getInstance(currentAccount).getPreferences();
+            int shown = preferences.getInt(FEED_PULL_HINT_SHOWS, 0);
+            if (shown >= FEED_PULL_HINT_LIMIT) {
+                showFeedCaption = false;
+                return;
+            }
+            feedCaptionSeenThisTouch = true;
+            preferences.edit().putInt(FEED_PULL_HINT_SHOWS, shown + 1).apply();
+        }
+        layout.draw(canvas);
+    }
+
+    private boolean canAnimateFeedCue() {
+        return SharedConfig.animationsEnabled()
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
+                && !AndroidUtilities.isAccessibilityTouchExplorationEnabled();
+    }
+
+    private float feedCueHeight() {
+        return Math.max(AndroidUtilities.dp(36), chatNameLayout.getHeight() + AndroidUtilities.dp(10));
+    }
+
+    private void drawFeedCueLabel(Canvas canvas, float top, float height, float alpha, float fade) {
+        final int layerAlpha = Math.round(255 * alpha * fade);
+        if (layerAlpha == 0) return;
+        final float pad = AndroidUtilities.dp(FEED_CUE_PADDING);
+        final float arrowSpace = AndroidUtilities.dp(FEED_CUE_ICON_SLOT);
+        final float gap = AndroidUtilities.dp(FEED_CUE_ICON_GAP);
+        final float width = chatNameWidth + 2 * pad + arrowSpace + gap;
+        final float x = (lastWidth - width) / 2f;
+        final float direction = feedPullFromTop ? -1f : 1f;
+        final float travel = canAnimateFeedCue() ? 1f - alpha : 0f;
+        final float y = top + direction * AndroidUtilities.dpf2(2) * travel;
+        final float cy = y + height / 2f;
+        final int layer = layerAlpha < 255
+                ? canvas.saveLayerAlpha(x, y, x + width, y + height, layerAlpha)
+                : canvas.save();
+        indicatorBounds.set(x, y, x + width, y + height);
+        drawBackground(canvas, indicatorBounds, 1f);
+
+        final int color = getThemedColor(Theme.isCompactMode(resourcesProvider)
+                ? Theme.key_chat_compact_pullingDownText : Theme.key_chat_serviceText);
+        final boolean rtl = LocaleController.isRTL;
+        textPaint.setColor(color);
+        canvas.save();
+        canvas.translate(x + pad + (rtl ? 0f : arrowSpace + gap), cy - chatNameLayout.getHeight() / 2f);
+        chatNameLayout.draw(canvas);
+        canvas.restore();
+
+        canvas.save();
+        canvas.translate(x + (rtl ? width - pad - arrowSpace / 2f : pad + arrowSpace / 2f),
+                cy + direction * AndroidUtilities.dpf2(3) * travel);
+        final float iconScale = 1f - .1f * travel;
+        canvas.scale(iconScale, iconScale);
+        if (feedPullFromTop) canvas.rotate(180f);
+        if (feedCueArrowColor != color) {
+            feedCueArrowColor = color;
+            feedCueArrow.setTint(color);
+        }
+        feedCueArrow.draw(canvas);
+        canvas.restore();
+        canvas.restoreToCount(layer);
+    }
+
     public void draw(Canvas canvas, View parent, float progress, float alpha) {
+        if (feedCategoryTitle != null) return;
         if (this.parentView != parent) {
             this.parentView = parent;
             if (animatedEmojiDrawable != null) {
@@ -357,18 +627,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
         getThemedPaint(Theme.key_paint_chatActionBackground).setAlpha((int) (oldAlpha * alpha));
         textPaint.setAlpha((int) (oldAlpha2 * alpha));
 
-        if ((progress >= 1f && lastProgress < 1f) || (progress < 1f && lastProgress == 1f)) {
-            long time = System.currentTimeMillis();
-            if (time - lastHapticTime > 100) {
-                if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
-                    try {
-                        parent.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-                    } catch (Exception ignored) {}
-                }
-                lastHapticTime = time;
-            }
-            lastProgress = progress;
-        }
+        updatePullHaptics(parent, progress);
 
         if (progress == 1f && !animateSwipeToRelease) {
             animateSwipeToRelease = true;
@@ -394,19 +653,19 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
 
         if (swipeToReleaseProgress < 1f || emptyStub) {
             float bottom = -AndroidUtilities.dp(8) * (1f - swipeToReleaseProgress) + (-offset + AndroidUtilities.dp(56)) * swipeToReleaseProgress;
-            AndroidUtilities.rectTmp.set(cx - widthRadius, -offset, cx + widthRadius, bottom);
+            indicatorBounds.set(cx - widthRadius, -offset, cx + widthRadius, bottom);
             float bgAlpha = 1f;
             if (swipeToReleaseProgress > 0 && !emptyStub) {
                 float inset = AndroidUtilities.dp(16) * swipeToReleaseProgress;
-                AndroidUtilities.rectTmp.inset(inset, inset);
+                indicatorBounds.inset(inset, inset);
                 bgAlpha = 1 - swipeToReleaseProgress;
             }
-            drawBackground(canvas, AndroidUtilities.rectTmp, bgAlpha);
+            drawBackground(canvas, indicatorBounds, bgAlpha);
 
             float arrowCy = -offset + AndroidUtilities.dp(24) + AndroidUtilities.dp(8) * (1f - progress) - AndroidUtilities.dp(36) * swipeToReleaseProgress;
             canvas.save();
-            AndroidUtilities.rectTmp.inset(AndroidUtilities.dp(1), AndroidUtilities.dp(1));
-            canvas.clipRect(AndroidUtilities.rectTmp);
+            indicatorBounds.inset(AndroidUtilities.dp(1), AndroidUtilities.dp(1));
+            canvas.clipRect(indicatorBounds);
             if (swipeToReleaseProgress > 0f) {
                 arrowPaint.setAlpha((int) ((1f - swipeToReleaseProgress) * 255));
             }
@@ -428,11 +687,11 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             textPaint.setAlpha((int) (oldAlpha2 * alpha));
 
             float y = AndroidUtilities.dp(20) * (1f - swipeToReleaseProgress) - AndroidUtilities.dp(36) * swipeToReleaseProgress + bounceOffset;
-            AndroidUtilities.rectTmp.set((lastWidth - chatNameWidth) / 2f, y, lastWidth - (lastWidth - chatNameWidth) / 2f, y + chatNameLayout.getHeight());
-            AndroidUtilities.rectTmp.inset(-AndroidUtilities.dp(8), -AndroidUtilities.dp(4));
-            canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(15), AndroidUtilities.dp(15), getThemedPaint(Theme.key_paint_chatActionBackground));
+            indicatorBounds.set((lastWidth - chatNameWidth) / 2f, y, lastWidth - (lastWidth - chatNameWidth) / 2f, y + chatNameLayout.getHeight());
+            indicatorBounds.inset(-AndroidUtilities.dp(8), -AndroidUtilities.dp(4));
+            canvas.drawRoundRect(indicatorBounds, AndroidUtilities.dp(15), AndroidUtilities.dp(15), getThemedPaint(Theme.key_paint_chatActionBackground));
             if (hasGradientService()) {
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(15), AndroidUtilities.dp(15), Theme.chat_actionBackgroundGradientDarkenPaint);
+                canvas.drawRoundRect(indicatorBounds, AndroidUtilities.dp(15), AndroidUtilities.dp(15), Theme.chat_actionBackgroundGradientDarkenPaint);
             }
 
             canvas.save();
@@ -483,6 +742,21 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
         arrowPaint.setAlpha(oldAlpha3);
     }
 
+    void updatePullHaptics(View parent, float progress) {
+        if ((progress >= 1f && lastProgress < 1f) || (progress < 1f && lastProgress == 1f)) {
+            long time = System.currentTimeMillis();
+            if (time - lastHapticTime > 100) {
+                if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
+                    try {
+                        parent.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    } catch (Exception ignored) {}
+                }
+                lastHapticTime = time;
+            }
+            lastProgress = progress;
+        }
+    }
+
     private void drawCheck(Canvas canvas, float cx, float cy) {
         if (!animateCheck) {
             return;
@@ -496,7 +770,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
         float p1 = checkProgress > 0.5f ? 1f : checkProgress / 0.5f;
         float p2 = checkProgress < 0.5f ? 0 : (checkProgress - 0.5f) / 0.5f;
         canvas.save();
-        canvas.clipRect(AndroidUtilities.rectTmp);
+        canvas.clipRect(indicatorBounds);
         canvas.translate(cx - AndroidUtilities.dp(24), cy - AndroidUtilities.dp(24));
         float x1 = AndroidUtilities.dp(16);
         float y1 = AndroidUtilities.dp(26);
@@ -541,22 +815,19 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
         } else {
             int oldAlpha1 = getThemedPaint(Theme.key_paint_chatActionBackground).getAlpha();
             getThemedPaint(Theme.key_paint_chatActionBackground).setAlpha((int) (oldAlpha1 * alpha));
-            canvas.drawRoundRect(AndroidUtilities.rectTmp, circleRadius, circleRadius, getThemedPaint(Theme.key_paint_chatActionBackground));
+            canvas.drawRoundRect(rectTmp, circleRadius, circleRadius, getThemedPaint(Theme.key_paint_chatActionBackground));
             getThemedPaint(Theme.key_paint_chatActionBackground).setAlpha(oldAlpha1);
             if (hasGradientService()) {
                 int oldAlpha2 = Theme.chat_actionBackgroundGradientDarkenPaint.getAlpha();
                 Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha((int) (oldAlpha2 * alpha));
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, circleRadius, circleRadius, Theme.chat_actionBackgroundGradientDarkenPaint);
+                canvas.drawRoundRect(rectTmp, circleRadius, circleRadius, Theme.chat_actionBackgroundGradientDarkenPaint);
                 Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha(oldAlpha2);
             }
         }
     }
 
     private void showReleaseState(boolean show, View parent) {
-        if (showReleaseAnimator != null) {
-            showReleaseAnimator.removeAllListeners();
-            showReleaseAnimator.cancel();
-        }
+        cancelReleaseAnimator();
         if (show) {
             ValueAnimator out = ValueAnimator.ofFloat(swipeToReleaseProgress, 1f);
             out.addUpdateListener(animation -> {
@@ -634,6 +905,10 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
     }
 
     private void drawArrow(Canvas canvas, float cx, float cy, float size) {
+        drawArrow(canvas, cx, cy, size, arrowPaint);
+    }
+
+    static void drawArrow(Canvas canvas, float cx, float cy, float size, Paint arrowPaint) {
         canvas.save();
         float s = size / AndroidUtilities.dpf2(24);
         canvas.scale(s, s, cx, cy - AndroidUtilities.dp(20));
@@ -653,6 +928,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
     }
 
     public void onDetach() {
+        if (feedCategoryTitle != null) resetFeedCategoryGesture(false);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.updateInterfaces);
         imageReceiver.onDetachedFromWindow();
         if (animatedEmojiDrawable != null && parentView != null) {
@@ -770,37 +1046,35 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
     }
 
     public void drawBottomPanel(Canvas canvas, int top, int bottom, int width) {
+        if (feedCategoryTitle != null) return;
+        drawCaptionText(canvas, top, bottom, progressToBottomPanel, false);
+    }
+
+    private void drawCaptionText(Canvas canvas, float top, float bottom, float opacity, boolean fromTop) {
         textPaint2.setColor(getThemedColor(Theme.key_glass_defaultText));
-        Paint composeBackgroundPaint = getThemedPaint(Theme.key_paint_chatComposeBackground);
-        int oldAlpha = composeBackgroundPaint.getAlpha();
-        int oldAlphaText = textPaint2.getAlpha();
-
-        composeBackgroundPaint.setAlpha((int) (oldAlpha * progressToBottomPanel));
-
+        int oldAlpha = textPaint2.getAlpha();
+        final float travel = AndroidUtilities.dp(10) * (fromTop ? -1f : 1f);
         if (layout1 != null && swipeToReleaseProgress < 1f) {
-            textPaint2.setAlpha((int) (oldAlphaText * (1f - swipeToReleaseProgress) * progressToBottomPanel));
-            float y = top + (bottom - top - layout1.getHeight()) / 2f - AndroidUtilities.dp(10) * swipeToReleaseProgress;
+            textPaint2.setAlpha((int) (oldAlpha * (1f - swipeToReleaseProgress) * opacity));
+            float y = top + (bottom - top - layout1.getHeight()) / 2f - travel * swipeToReleaseProgress;
             canvas.save();
             canvas.translate((lastWidth - layout1Width) / 2f, y);
-            layout1.draw(canvas);
+            drawCaptionLayout(canvas, layout1);
             canvas.restore();
         }
-
-        if (layout2 != null && swipeToReleaseProgress > 0) {
-            textPaint2.setAlpha((int) (oldAlphaText * swipeToReleaseProgress * progressToBottomPanel));
-            float y = top + (bottom - top - layout2.getHeight()) / 2f + AndroidUtilities.dp(10) * (1f - swipeToReleaseProgress);
+        if (layout2 != null && swipeToReleaseProgress > 0f) {
+            textPaint2.setAlpha((int) (oldAlpha * swipeToReleaseProgress * opacity));
+            float y = top + (bottom - top - layout2.getHeight()) / 2f + travel * (1f - swipeToReleaseProgress);
             canvas.save();
             canvas.translate((lastWidth - layout2Width) / 2f, y);
-            layout2.draw(canvas);
+            drawCaptionLayout(canvas, layout2);
             canvas.restore();
         }
-
-        textPaint2.setAlpha(oldAlphaText);
-        composeBackgroundPaint.setAlpha(oldAlpha);
+        textPaint2.setAlpha(oldAlpha);
     }
 
     public boolean needDrawBottomPanel() {
-        return (progressToBottomPanel > 0) && !emptyStub;
+        return feedCategoryTitle == null && (progressToBottomPanel > 0) && !emptyStub;
     }
 
     public boolean animationIsRunning() {

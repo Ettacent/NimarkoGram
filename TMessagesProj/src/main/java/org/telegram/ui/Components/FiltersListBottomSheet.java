@@ -442,10 +442,8 @@ public class FiltersListBottomSheet extends BottomSheet implements NotificationC
                 ThemeBind.textColor(cell.getTextView(), Theme.key_dialogTextBlack);
                 int icon;
 
-                int customIcon = filter.emoticon != null
-                        ? app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.getTabIcon(filter.emoticon)
-                        : 0;
-                if (customIcon != 0) {
+                Integer customIcon = app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.folderIcons.get(filter.emoticon);
+                if (customIcon != null) {
                     icon = customIcon;
                 } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == (MessagesController.DIALOG_FILTER_FLAG_CONTACTS | MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS)) {
                     icon = R.drawable.msg_openprofile;
@@ -460,7 +458,7 @@ public class FiltersListBottomSheet extends BottomSheet implements NotificationC
                 } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_BOTS) {
                     icon = R.drawable.msg_bots;
                 } else {
-                    icon = R.drawable.msg_folders;
+                    icon = R.drawable.filter_custom_solar;
                 }
                 CharSequence title = filter.name;
                 title = Emoji.replaceEmoji(title, cell.getTextView().getPaint().getFontMetricsInt(), false);

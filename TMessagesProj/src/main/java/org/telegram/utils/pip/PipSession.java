@@ -26,6 +26,7 @@ public final class PipSession {
     int state = STATE_PRIMARY;
     int stateBeforeSystem = STATE_PRIMARY;
     @Nullable FloatingHost floating;
+    boolean dismissedByUser;
     boolean ownFloating;
     boolean ownFloatingOverlay;
     private int expandGeneration;
@@ -84,6 +85,14 @@ public final class PipSession {
         return true;
     }
 
+    public @Nullable Bitmap getFloatingFrame() {
+        return floating != null ? floating.getCurrentFrame() : null;
+    }
+
+    public void retainFloatingFrame() {
+        if (state == STATE_FLOATING && floating != null) floating.retainFrameUntilUpdate();
+    }
+
     public static void getFloatingTargetRect(int contentWidth, int contentHeight, @NonNull RectF out) {
         FloatingHost.getTargetRect(contentWidth, contentHeight, out);
     }
@@ -131,16 +140,29 @@ public final class PipSession {
     }
 
     public void dismiss() {
+        dismiss(true, false);
+    }
+
+    void dismissByUser(boolean animated) {
+        dismiss(animated, true);
+    }
+
+    public boolean isDismissedByUser() {
+        return dismissedByUser;
+    }
+
+    private void dismiss(boolean animated, boolean byUser) {
         if (state == STATE_DISMISSED) {
             return;
         }
         cancelPendingExpand();
         final int prevState = state;
         state = STATE_DISMISSED;
+        dismissedByUser = byUser;
         if (floating != null) {
             final FloatingHost host = floating;
             floating = null;
-            host.dismiss(prevState == STATE_FLOATING, content::onDismissed);
+            host.dismiss(animated && prevState == STATE_FLOATING, content::onDismissed);
             coordinator.onSessionDismissed(this, prevState);
         } else {
             content.onDismissed();
@@ -163,6 +185,12 @@ public final class PipSession {
 
     public boolean enterSystemPip() {
         return state != STATE_DISMISSED && coordinator.enterSystemPip(this);
+    }
+
+    public void setFloatingHidden(boolean hidden) {
+        if (floating != null) {
+            floating.setHidden(hidden);
+        }
     }
 
     public void invalidate() {

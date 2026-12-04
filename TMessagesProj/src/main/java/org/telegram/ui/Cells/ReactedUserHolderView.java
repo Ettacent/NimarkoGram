@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.Cells;
 
 import android.animation.Animator;
@@ -72,6 +71,7 @@ public class ReactedUserHolderView extends FrameLayout implements Theme.Colorabl
             FileLog.e(e);
         }
     }
+
     public boolean drawDivider;
     int currentAccount;
 

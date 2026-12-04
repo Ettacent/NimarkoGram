@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_NewsModeMyFeed">Lentam</string>
+    <string name="NM_NewsModeTelegram">Telegram yangiliklari</string>
+    <string name="NM_NewsAwaitingAccessTitle">Yangiliklar hozircha mavjud emas</string>
+    <string name="NM_NewsAwaitingAccessText">Telegram bu hisob uchun yangiliklar tasmasini hali yoqmagan.</string>
+</resources>

@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 /*
  * Copyright 2018 The Android Open Source Project
  *
@@ -2622,5 +2623,14 @@ public class LinearLayoutManager extends RecyclerView.LayoutManager implements
 
     public void setNeedFixEndGap(boolean needFixEndGap) {
         this.needFixEndGap = needFixEndGap;
+    }
+
+    public void setPendingScrollPositionNoLayout(int position, int offset, boolean bottom) {
+        mPendingScrollPosition = position;
+        mPendingScrollPositionOffset = offset;
+        mPendingScrollPositionBottom = bottom;
+        if (mPendingSavedState != null) {
+            mPendingSavedState.invalidateAnchor();
+        }
     }
 }

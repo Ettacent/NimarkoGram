@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Стужка</string>
+    <string name="NM_BT_Feed_Desc">Допісы з выбраных вамі каналаў.</string>
+    <string name="NM_Feed_EarlierHint">У гэтай частцы стужкі няма публікацый. Прагартайце далей, каб знайсці ранейшыя.</string>
+    <string name="AttachAudio">Галасавое паведамленне</string>
+    <string name="AttachContact">Кантакт</string>
+    <string name="AttachDocument">Файл</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Месцазнаходжанне</string>
+    <string name="AttachSticker">Стыкер</string>
+    <string name="AttachVideo">Відэа</string>
+    <string name="NM_BT_ShowSourceButton">Паказваць кнопку «%1$s»</string>
+    <string name="NM_BT_NoSourcesHint">Каб кнопка з’явілася ў гэтым акаўнце, уключыце стужку каналаў.</string>
+    <string name="NM_BT_SourceNavigation">Кнопка стужкі і навін</string>
+    <string name="NM_BT_News">Навіны</string>
+    <string name="NM_Feed_PullUpNext">Пацягніце ўверх, каб перайсці да наступнай стужкі</string>
+    <string name="NM_Feed_PullDownNext">Пацягніце ўніз, каб перайсці да наступнай стужкі</string>
+    <string name="NM_Feed_ReleaseNext">Адпусціце, каб перайсці да наступнай стужкі</string>
+</resources>

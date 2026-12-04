@@ -115,6 +115,10 @@ public class MessageDrawable extends Drawable {
         this(type, out, selected, null);
     }
 
+    public boolean isMediaType() {
+        return currentType == TYPE_MEDIA;
+    }
+
     public MessageDrawable(int type, boolean out, boolean selected, Theme.ResourcesProvider resourcesProvider) {
         super();
         this.resourcesProvider = resourcesProvider;

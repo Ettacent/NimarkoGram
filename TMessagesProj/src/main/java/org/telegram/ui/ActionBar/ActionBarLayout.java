@@ -549,7 +549,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                                     if (shouldBeEnabled != enabled) {
                                         ripple.setState(shouldBeEnabled ? new int[]{android.R.attr.state_pressed, android.R.attr.state_enabled} : new int[]{});
                                         if (shouldBeEnabled) {
-                                            // NimarkoGram (CG parity): gate haptic on disableVibration flag.
                                             if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
                                                 AndroidUtilities.vibrateCursor(button);
                                             }
@@ -598,6 +597,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         return (sheetFragment == null || sheetFragment.getLastSheet() == null || !sheetFragment.getLastSheet().isShown());
     }
 
+    public boolean hasShownLayoutSheet() {
+        return sheetFragment != null && sheetFragment.hasShownSheet();
+    }
+
     private static Drawable headerShadowDrawable;
     private static Drawable layerShadowDrawable;
 
@@ -617,6 +620,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private DrawerLayoutContainer drawerLayoutContainer;
     private ActionBar currentActionBar;
     private BottomSheetTabs bottomSheetTabs;
+    private final Runnable invalidateBottomSheetTabs = this::invalidate;
+    private final Runnable relayoutBottomSheetTabs = this::relayout;
     private BottomSheetTabs.ClipTools bottomSheetTabsClip;
 
     private EmptyBaseFragment sheetFragment;
@@ -685,6 +690,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private ArrayList<ArrayList<ThemeDescription>> themeAnimatorDescriptions = new ArrayList<>();
     private ArrayList<ThemeDescription> presentingFragmentDescriptions;
     private ArrayList<ThemeDescription.ThemeDescriptionDelegate> themeAnimatorDelegate = new ArrayList<>();
+
     private int[] themeKeysStart;
     private int[] animatedThemeKeys, animatedThemeKeysStart, animatedThemeKeysEnd;
     private int animatedThemeKeysCount;
@@ -853,7 +859,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             headerShadowDrawable = getResources().getDrawable(R.drawable.header_shadow).mutate();
         }
 
-        // NimarkoGram (CG parity): when actionbar crossfade is active we must opt-out of
         // the default FrameLayout willNotDraw optimisation and pre-create the MenuDrawable
         // so the draw() override that crossfades both action bars is reliably invoked.
         if (USE_ACTIONBAR_CROSSFADE) {
@@ -892,7 +897,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         this.fragmentsStack = stack;
 
         if (bottomSheetTabs != null) {
-            bottomSheetTabs.stopListening(this::invalidate, this::relayout);
+            bottomSheetTabs.stopListening(invalidateBottomSheetTabs, relayoutBottomSheetTabs);
             AndroidUtilities.removeFromParent(bottomSheetTabs);
             bottomSheetTabs = null;
         }
@@ -901,7 +906,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (main) {
             bottomSheetTabs = new BottomSheetTabs(parentActivity, this);
             bottomSheetTabsClip = new BottomSheetTabs.ClipTools(bottomSheetTabs);
-            bottomSheetTabs.listen(this::invalidate, this::relayout);
+            bottomSheetTabs.listen(invalidateBottomSheetTabs, relayoutBottomSheetTabs);
             layoutParams = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68 + 8));
             layoutParams.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
             addView(bottomSheetTabs, layoutParams);
@@ -1263,7 +1268,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             canvas.clipPath(clipPath);
         }
         if (materialTransitionActive) {
-
             final int transitionSaveCount = canvas.save();
             if (bottomSheetTabsClip != null) {
                 bottomSheetTabsClip.clip(canvas, false, isKeyboardVisible, getWidth(), (int) getY() + getHeight(), 1.0f);
@@ -1391,7 +1395,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
         if (!materialTransitionActive && (translationX != 0 || overrideWidthOffset != -1)) {
             int widthOffset = overrideWidthOffset != -1 ? overrideWidthOffset : width - translationX;
-            // NimarkoGram (CG parity): when crossfade is active, shift the shadow/scrim down by
             // the action bar height so they don't paint over the bar currently crossfading.
             int top = getTop(widthOffset, (float) width);
             // NimarkoGram: taper shadow/scrim toward 0 over the last dp(20) of cancel-back so the
@@ -1537,7 +1540,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             if (fragmentsStack.size() > 0) {
                 lastFragment = fragmentsStack.get(fragmentsStack.size() - 1);
                 currentActionBar = lastFragment.actionBar;
-
                 lastFragment.onBecomeFullyVisible();
                 lastFragment.prepareFragmentToSlide(false, false);
             }
@@ -1588,7 +1590,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         containerViewBack.setVisibility(View.INVISIBLE);
         setInnerTranslationX(0f);
         swipeProgress = 0f;
-        // NimarkoGram (CG parity): drop any lingering crossfade ratios after the
         // swipe finishes so the next swipe / present doesn't inherit stale alpha.
         if (USE_ACTIONBAR_CROSSFADE) {
             invalidateActionBars();
@@ -1697,7 +1698,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (fragmentView == null) {
             fragmentView = lastFragment.performCreateView(parentActivity);
             if (fragmentView != null && lastFragment.isSupportEdgeToEdge() && lastFragment.drawEdgeNavigationBar()) {
-                // NimarkoGram (CG L1326): strip haptic feedback when disableVibration on.
                 if (app.nimarkogram.messenger.AppConfig.disableVibration) {
                     app.nimarkogram.messenger.utils.VibrateUtils.disableHapticFeedback(fragmentView);
                 }
@@ -1741,7 +1741,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         currentFragment.prepareFragmentToSlide(true, true);
         lastFragment.prepareFragmentToSlide(false, true);
 
-        // NimarkoGram (CG parity): reset crossfade progress at the start of a new swipe
         // so the first frame doesn't inherit a leftover value from a previous animation.
         if (USE_ACTIONBAR_CROSSFADE) {
             swipeProgress = 0f;
@@ -1987,7 +1986,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
     }
 
-    // NimarkoGram: CG parity — drives both panels + swipeProgress during predictive back.
     private void updateTransitionProgress(float dx, float progress, boolean backAnimation) {
         containerView.setTranslationX(dx);
         // NimarkoGram: this method is the PREDICTIVE-back driver (onBackProgress) — dx here is only a small
@@ -2484,12 +2482,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private final java.util.IdentityHashMap<Animator, Runnable> customTransitionCleanups = new java.util.IdentityHashMap<>();
-
     private Animator completingCustomTransition;
 
     public boolean isCompletingCustomTransition(Animator animation) {
         return animation != null && completingCustomTransition == animation;
     }
+
     public void registerCustomTransitionCleanup(Animator animation, Runnable cleanup) {
         customTransitionCleanups.put(animation, cleanup);
     }
@@ -2536,8 +2534,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 Animator previousCompletion = completingCustomTransition;
                 completingCustomTransition = endRunnable != null ? animation : null;
                 try {
-                retireCustomTransition(animation);
-                animation.cancel();
+                    retireCustomTransition(animation);
+                    animation.cancel();
                 } finally {
                     completingCustomTransition = previousCompletion;
                 }
@@ -3041,6 +3039,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             }
         }
     }
+
     private void restoreMaterialGestureOutline() {
         materialGestureOutlineBottom = -1;
         if (materialRoundedSurface == null) return;
@@ -3342,7 +3341,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (fragmentView == null) {
             fragmentView = fragment.performCreateView(parentActivity);
             if (fragmentView != null && fragment.isSupportEdgeToEdge() && fragment.drawEdgeNavigationBar()) {
-                // NimarkoGram (CG L2163): strip haptic feedback when disableVibration on.
                 if (app.nimarkogram.messenger.AppConfig.disableVibration) {
                     app.nimarkogram.messenger.utils.VibrateUtils.disableHapticFeedback(fragmentView);
                 }
@@ -3762,7 +3760,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (fragmentView == null) {
             fragmentView = fragment.performCreateView(parentActivity);
             if (fragmentView != null && fragment.isSupportEdgeToEdge() && fragment.drawEdgeNavigationBar()) {
-                // NimarkoGram (CG L2537): strip haptic feedback when disableVibration on.
                 if (app.nimarkogram.messenger.AppConfig.disableVibration) {
                     app.nimarkogram.messenger.utils.VibrateUtils.disableHapticFeedback(fragmentView);
                 }
@@ -3801,7 +3798,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (fragmentView == null) {
             fragmentView = fragment.performCreateView(parentActivity);
             if (fragmentView != null && fragment.isSupportEdgeToEdge() && fragment.drawEdgeNavigationBar()) {
-                // NimarkoGram (CG L2575): strip haptic feedback when disableVibration on.
                 if (app.nimarkogram.messenger.AppConfig.disableVibration) {
                     app.nimarkogram.messenger.utils.VibrateUtils.disableHapticFeedback(fragmentView);
                 }
@@ -3938,7 +3934,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             springAnimation.addUpdateListener(updateListener);
             springAnimation.addEndListener(endListener);
             springAnimation.start();
-            // NimarkoGram (CG L2690): only haptic when disableVibration is off.
             if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
                 try {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -3983,7 +3978,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             }
         });
         animatorSet.start();
-        // NimarkoGram (CG L2713): only haptic when disableVibration is off.
         if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
             try {
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -4065,6 +4059,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 && fragmentsStack.size() > 1 && getLastFragment() == current
                 && fragmentsStack.get(fragmentsStack.size() - 2) == previous;
     }
+
     public void closeLastFragment(boolean animated, boolean forceNoAnimation) {
         // A preview may be dismissed while its opening spring is still running (fast release,
         // biometric/window transition, or an OEM-delivered CANCEL). Finish the opening lifecycle
@@ -4092,13 +4087,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (previousFragment != null) {
             AndroidUtilities.setLightStatusBar(parentActivity, Theme.getColor(Theme.key_actionBarDefault) == Color.WHITE || (previousFragment.hasForceLightStatusBar() && !Theme.getCurrentTheme().isDark()));
             final LayoutContainer closeTarget = containerViewBack;
-
             previousFragment.setParentLayout(this);
             View fragmentView = previousFragment.fragmentView;
             if (fragmentView == null) {
                 fragmentView = previousFragment.performCreateView(parentActivity);
                 if (fragmentView != null && previousFragment.isSupportEdgeToEdge() && previousFragment.drawEdgeNavigationBar()) {
-                    // NimarkoGram (CG L2775): strip haptic feedback when disableVibration on.
                     if (app.nimarkogram.messenger.AppConfig.disableVibration) {
                         app.nimarkogram.messenger.utils.VibrateUtils.disableHapticFeedback(fragmentView);
                     }
@@ -4112,6 +4105,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             LayoutContainer temp = containerView;
             containerView = containerViewBack;
             containerViewBack = temp;
+
             if (!inPreviewMode) {
                 containerView.setVisibility(View.VISIBLE);
                 containerView.setShouldHandleBottomInsets(previousFragment.getEdgeToEdgeSupportMode());
@@ -4298,7 +4292,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (fragmentView == null) {
             fragmentView = previousFragment.performCreateView(parentActivity);
             if (fragmentView != null && previousFragment.isSupportEdgeToEdge() && previousFragment.drawEdgeNavigationBar()) {
-                // NimarkoGram (CG L2966): strip haptic feedback when disableVibration on.
                 if (app.nimarkogram.messenger.AppConfig.disableVibration) {
                     app.nimarkogram.messenger.utils.VibrateUtils.disableHapticFeedback(fragmentView);
                 }
@@ -4306,14 +4299,14 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 containerView.invalidate();
             }
         }
-            ViewGroup parent = (ViewGroup) fragmentView.getParent();
+        ViewGroup parent = (ViewGroup) fragmentView.getParent();
         if (parent != containerView) {
             if (parent != null) {
                 previousFragment.onRemoveFromParent();
                 if (fragmentView.getParent() == parent) parent.removeView(fragmentView);
             }
             if (fragmentView.getParent() == null) {
-        containerView.addView(fragmentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+                containerView.addView(fragmentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             } else if (fragmentView.getParent() != containerView) {
                 return;
             }
@@ -4485,7 +4478,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             for (int i = 0; i < values.size(); i++) {
                 ThemeDescription description = values.get(i);
                 start[i] = description.getSetColor();
-            ThemeDescription.ThemeDescriptionDelegate delegate = description.setDelegateDisabled();
+                ThemeDescription.ThemeDescriptionDelegate delegate = description.setDelegateDisabled();
                 if (delegate != null && !delegates.contains(delegate)) {
                     delegates.add(delegate);
                 }
@@ -4540,32 +4533,32 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         final int[] displayedThemeKeys = snapshotThemeKeysStart(settings.resourcesProvider);
         final ThemeAnimationState startState = new ThemeAnimationState();
         for (int i = 0; i < Math.min(fragmentCount, 2); i++) {
-                BaseFragment fragment;
-                if (i == 0) {
-                    fragment = getLastFragment();
-                } else {
-                    if (!inPreviewMode && !transitionAnimationPreviewMode || fragmentsStack.size() <= 1) {
-                        continue;
-                    }
-                    fragment = fragmentsStack.get(fragmentsStack.size() - 2);
+            BaseFragment fragment;
+            if (i == 0) {
+                fragment = getLastFragment();
+            } else {
+                if (!inPreviewMode && !transitionAnimationPreviewMode || fragmentsStack.size() <= 1) {
+                    continue;
                 }
-                if (fragment != null) {
-                    if (settings.resourcesProvider != null) {
-                        if (messageDrawableOutStart == null) {
-                            messageDrawableOutStart = new MessageDrawable(MessageDrawable.TYPE_TEXT, true, false, startColorsProvider);
-                            messageDrawableOutStart.isCrossfadeBackground = true;
-                            messageDrawableOutMediaStart = new MessageDrawable(MessageDrawable.TYPE_MEDIA, true, false, startColorsProvider);
-                            messageDrawableOutMediaStart.isCrossfadeBackground = true;
-                        }
-                        startColorsProvider.saveColors(settings.resourcesProvider);
+                fragment = fragmentsStack.get(fragmentsStack.size() - 2);
+            }
+            if (fragment != null) {
+                if (settings.resourcesProvider != null) {
+                    if (messageDrawableOutStart == null) {
+                        messageDrawableOutStart = new MessageDrawable(MessageDrawable.TYPE_TEXT, true, false, startColorsProvider);
+                        messageDrawableOutStart.isCrossfadeBackground = true;
+                        messageDrawableOutMediaStart = new MessageDrawable(MessageDrawable.TYPE_MEDIA, true, false, startColorsProvider);
+                        messageDrawableOutMediaStart.isCrossfadeBackground = true;
                     }
-                    ArrayList<ThemeDescription> descriptions = fragment.getThemeDescriptions();
+                    startColorsProvider.saveColors(settings.resourcesProvider);
+                }
+                ArrayList<ThemeDescription> descriptions = fragment.getThemeDescriptions();
                 startState.add(descriptions);
-                    if (fragment.visibleDialog instanceof BottomSheet) {
-                        BottomSheet sheet = (BottomSheet) fragment.visibleDialog;
+                if (fragment.visibleDialog instanceof BottomSheet) {
+                    BottomSheet sheet = (BottomSheet) fragment.visibleDialog;
                     startState.add(sheet.getThemeDescriptions());
-                    } else if (fragment.visibleDialog instanceof AlertDialog) {
-                        AlertDialog dialog = (AlertDialog) fragment.visibleDialog;
+                } else if (fragment.visibleDialog instanceof AlertDialog) {
+                    AlertDialog dialog = (AlertDialog) fragment.visibleDialog;
                     startState.add(dialog.getThemeDescriptions());
                 }
             }
@@ -4622,9 +4615,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             themeAnimatorDelegate.clear();
             themeAnimatorDelegate.addAll(startState.delegates);
             if (fragmentCount > 0) {
-                        if (settings.afterStartDescriptionsAddedRunnable != null) {
-                            settings.afterStartDescriptionsAddedRunnable.run();
-                        }
+                if (settings.afterStartDescriptionsAddedRunnable != null) {
+                    settings.afterStartDescriptionsAddedRunnable.run();
+                }
                 if (generation != themeAnimationGeneration) {
                     return;
                 }
@@ -4640,6 +4633,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         fragment.setParentLayout(this);
                     }
                 }
+
                 if (settings.instant) {
                     setThemeAnimationValue(1.0f);
                     themeAnimatorDescriptions.clear();
@@ -4649,6 +4643,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     clearAnimatedThemeKeys();
                     presentingFragmentDescriptions = null;
                     animationProgressListener = null;
+
                     if (settings.afterAnimationRunnable != null) {
                         settings.afterAnimationRunnable.run();
                     }
@@ -4694,8 +4689,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                             clearAnimatedThemeKeys();
                             presentingFragmentDescriptions = null;
                             animationProgressListener = null;
+
                             ThemeBind.updateAllForFrame(1f, ActionBarLayout.this);
                             notifyFragmentsThemeColorsChanged();
+
                             themeAnimatorSet = null;
                             if (settings.afterAnimationRunnable != null) {
                                 settings.afterAnimationRunnable.run();
@@ -4719,6 +4716,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                             clearAnimatedThemeKeys();
                             presentingFragmentDescriptions = null;
                             animationProgressListener = null;
+
                             themeAnimatorSet = null;
                             if (settings.afterAnimationRunnable != null) {
                                 settings.afterAnimationRunnable.run();
@@ -4796,6 +4794,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     public boolean canRebuildFragmentViewsNow() {
         return !isFragmentRebuildUnsafe();
     }
+
     private void rebuildAllFragmentViewsNow(boolean last, boolean showLastAfter) {
         rebuildAllFragmentViewsNow(last, showLastAfter, false);
     }
@@ -4840,7 +4839,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     retainedTop.clearViews();
                     retainedTop.setParentLayout(this);
                 }
-            showLastFragment();
+                showLastFragment();
             }
         }
     }
@@ -5277,6 +5276,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             requestLayout();
             invalidate();
         }
+
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);
             dispatchApplyWindowInsetsInternal(child, insets);
@@ -5289,7 +5289,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private float swipeProgress;
     private MenuDrawable menuDrawable;
 
-    // Spring animation infrastructure (CG parity).
     private SpringAnimation currentSpringAnimation;
     private DynamicAnimation.OnAnimationUpdateListener currentSpringUpdateListener;
     private DynamicAnimation.OnAnimationEndListener currentSpringEndListener;
@@ -5427,7 +5426,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
     }
 
-    // NimarkoGram (CG parity): when the actionbar crossfades both fragments the layer-shadow
     // and dim scrim must be pushed below the action bar so they don't paint over the
     // crossfading bar itself. Returns 0 outside crossfade so non-crossfade paths are unaffected.
     private int getTop(int widthOffset, float width) {

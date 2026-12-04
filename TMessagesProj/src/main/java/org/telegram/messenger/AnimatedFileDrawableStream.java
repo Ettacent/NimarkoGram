@@ -177,12 +177,12 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
         synchronized (sync) {
             stale = canceled || generation != cancellationGeneration || streamRegistration != registration;
             if (!stale && replacement != null) {
-            if (replacement != loadOperation) {
-                loadOperation = replacement;
-                finishedLoadingFile = false;
-                finishedFilePath = null;
-            }
-            restartLoading = false;
+                if (replacement != loadOperation) {
+                    loadOperation = replacement;
+                    finishedLoadingFile = false;
+                    finishedFilePath = null;
+                }
+                restartLoading = false;
             }
         }
         if (stale) registration.close();
@@ -210,7 +210,7 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
             }
             if (parentObject instanceof MessageObject) {
                 MessageObject messageObject = (MessageObject) parentObject;
-                if (DownloadController.getInstance(messageObject.currentAccount).isDownloading(messageObject.getId()))  {
+                if (DownloadController.getInstance(messageObject.currentAccount).isDownloading(messageObject))  {
                     removeLoading = false;
                 }
             }
@@ -226,7 +226,7 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
             if (canceled) {
                 streamOwner = streamOwner.restart();
                 streamRegistration = null;
-        restartLoading = true;
+                restartLoading = true;
             }
             canceled = false;
         }

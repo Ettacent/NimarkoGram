@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">Geri</string>
+    <string name="Close">Bağla</string>
+    <string name="Loading">Yüklənir…</string>
+    <string name="AttachPhoto">Foto</string>
+    <string name="AccDescrMoreOptions">Digər seçimlər</string>
+    <string name="Cancel">Ləğv et</string>
+    <string name="Delete">Sil</string>
+    <string name="DiscardChanges">Dəyişiklikləri ləğv et</string>
+    <string name="OK">Oldu</string>
+    <string name="Paste">Yapışdır</string>
+    <string name="AccActionPlay">Oxut</string>
+    <string name="AccActionPause">Fasilə ver</string>
+    <string name="AccDescrPlayerDuration">%1$s / %2$s</string>
+    <string name="Done">Hazır</string>
+    <string name="NoResult">Nəticə yoxdur</string>
+</resources>

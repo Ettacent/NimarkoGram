@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           xmlns:tools="http://schemas.android.com/tools"
     android:installLocation="auto">
@@ -108,10 +107,16 @@
         android:requestLegacyExternalStorage="true"
         android:preserveLegacyExternalStorage="true"
         android:allowAudioPlaybackCapture="true"
+        android:zygotePreloadName="org.telegram.utils.twidget.WidgetEnginePreload"
         tools:replace="android:supportsRtl"
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true"
     >
+
+        <activity
+            android:name="androidx.media3.session.BluetoothValidationActivity"
+            tools:node="remove" />
+
         <!-- usesCleartextTraffic for browser supporting opening http:// links -->
 
         <activity-alias
@@ -458,6 +463,14 @@
             android:process=":widgets"
             android:isolatedProcess="true"
             android:exported="false" />
+
+        <service
+            android:name="org.telegram.utils.twidget.WidgetEngineService$Forked"
+            android:process=":widgets"
+            android:isolatedProcess="true"
+            android:useAppZygote="true"
+            android:exported="false"
+            tools:targetApi="29" />
 
         <service
             android:name=".AuthenticatorService"

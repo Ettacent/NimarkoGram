@@ -83,6 +83,12 @@ public class SuggestEmojiView extends FrameLayout implements NotificationCenter.
         default int getEmojiSuggestionsRightPadding() {
             return 0;
         }
+        default boolean isDictationListening() {
+            return false;
+        }
+        default float getEditFieldBottomOffset() {
+            return 0;
+        }
     }
 
     private ContentPreviewViewer.ContentPreviewViewerDelegate previewDelegate;
@@ -435,6 +441,13 @@ public class SuggestEmojiView extends FrameLayout implements NotificationCenter.
         if (enterView == null || enterView.getEditField() == null || enterView.getFieldText() == null) {
             show = false;
             forceClose = true;
+            if (containerView != null) {
+                containerView.invalidate();
+            }
+            return;
+        }
+        if (enterView.isDictationListening()) {
+            show = false;
             if (containerView != null) {
                 containerView.invalidate();
             }
@@ -799,9 +812,9 @@ public class SuggestEmojiView extends FrameLayout implements NotificationCenter.
 
         if (enterView != null && enterView.getEditField() != null) {
             if (direction == DIRECTION_TO_BOTTOM) {
-                containerView.setTranslationY(-enterView.getEditField().getHeight() - enterView.getEditField().getScrollY() + lastSpanY + AndroidUtilities.dp(5));
+                containerView.setTranslationY(-enterView.getEditField().getHeight() - enterView.getEditField().getScrollY() + lastSpanY + AndroidUtilities.dp(5) - enterView.getEditFieldBottomOffset());
             } else if (direction == DIRECTION_TO_TOP) {
-                containerView.setTranslationY(-getMeasuredHeight() - enterView.getEditField().getScrollY() + lastSpanY + AndroidUtilities.dp(20) + containerView.getHeight());
+                containerView.setTranslationY(-getMeasuredHeight() - enterView.getEditField().getScrollY() + lastSpanY + AndroidUtilities.dp(20) + containerView.getHeight() - enterView.getEditFieldBottomOffset());
             }
         }
         int listViewPaddingLeft = getListViewPaddingLeft(this.arrowX, width);

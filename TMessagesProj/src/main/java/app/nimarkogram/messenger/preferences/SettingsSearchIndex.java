@@ -9,6 +9,7 @@ import app.nimarkogram.messenger.banners.BannerController;
 import app.nimarkogram.messenger.camera.CameraXUtils;
 import app.nimarkogram.messenger.utils.VibrateUtils;
 import app.nimarkogram.messenger.distribution.ClientRelays;
+
 import android.os.Build;
 import android.text.TextUtils;
 
@@ -25,9 +26,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-
 import java.io.File;
 import java.text.Normalizer;
+
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.distribution.ClientPlugins;
 
@@ -244,12 +245,12 @@ final class SettingsSearchIndex {
                 16, R.string.NM_MediaGlow,
                 3, R.string.NM_SnowInHeader,
                 28, R.string.NM_SnowflakesInChat);
-            row(entries, guid, SCREEN_APPEARANCE, 31, R.string.NM_EnhancedGlassBlur,
-                    R.string.NM_EnhancedGlassBlur_Desc, R.drawable.msg_theme_solar,
-                    R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionInterfaceEffects);
-            row(entries, guid, SCREEN_APPEARANCE, 32, R.string.NM_MotionBlur,
-                    R.string.NM_MotionBlur_Desc, R.drawable.msg_theme_solar,
-                    R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionInterfaceEffects);
+        row(entries, guid, SCREEN_APPEARANCE, 31, R.string.NM_EnhancedGlassBlur,
+                R.string.NM_EnhancedGlassBlur_Desc, R.drawable.msg_theme_solar,
+                R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionInterfaceEffects);
+        row(entries, guid, SCREEN_APPEARANCE, 32, R.string.NM_MotionBlur,
+                R.string.NM_MotionBlur_Desc, R.drawable.msg_theme_solar,
+                R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionInterfaceEffects);
         row(entries, guid, SCREEN_APPEARANCE, 12, R.string.NM_ForumAvatarsLikeChats,
                 R.string.NM_ForumAvatarsLikeChats_Desc, R.drawable.msg_theme_solar,
                 R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionAvatarsStickers);
@@ -418,6 +419,12 @@ final class SettingsSearchIndex {
                 4, R.string.NM_BT_ForceOpenChats,
                 5, R.string.NM_BT_ShowSearchInTabs,
                 6, R.string.Reset);
+        row(entries, guid, SCREEN_BOTTOM_TABS, BottomTabsPreferencesActivity.ID_SHOW_SOURCE,
+                R.string.NM_BT_SourceNavigation, 0, R.drawable.tabs_reorder,
+                R.string.NM_Cat_Appearance, R.string.NM_MainTabs_Header);
+        row(entries, guid, SCREEN_BOTTOM_TABS, BottomTabsPreferencesActivity.ID_SHOW_FEED,
+                R.string.NM_Feed_Title, R.string.NM_BT_Feed_Desc, R.drawable.news_chats,
+                R.string.NM_Cat_Appearance, R.string.NM_MainTabs_Header);
         rows(entries, guid, SCREEN_RECENT, R.drawable.msg_reactions2,
                 R.string.NM_Cat_Chats, R.string.NM_Slider_RecentEmojisAndStickers,
                 1, R.string.Emoji,
@@ -425,12 +432,12 @@ final class SettingsSearchIndex {
 
         row(entries, guid, SCREEN_PLUGINS, 2, R.string.PluginsEngine, 0,
                 R.drawable.msg_plugins, R.string.Plugins, 0);
-
         rows(entries, guid, SCREEN_PLUGIN_SETTINGS, R.drawable.msg_plugins,
                 R.string.Plugins, R.string.PluginsEngine,
                 ClientPlugins.compactId(), R.string.PluginsCompactView,
                 ClientPlugins.safeModeId(), R.string.PluginsSafeMode,
                 ClientPlugins.artId(), R.string.PluginsDisableArt);
+
         rows(entries, guid, SCREEN_MESSAGES_PROFILES, R.drawable.msg_customize,
                 R.string.NM_ProfileReplyBackground, R.string.NM_MP_CustomizeMessage,
                 MessagesAndProfilesPreferencesActivity.SETTING_SHOW_SECONDS, R.string.NM_MP_ShowSeconds,
@@ -609,6 +616,7 @@ final class SettingsSearchIndex {
     private static void addPrivacyPage(ArrayList<Entry> entries, int[] guid) {
         page(entries, guid, SCREEN_PRIVACY, R.string.NM_Cat_Privacy, R.string.NM_SettingsSummaryPrivacy, R.drawable.msg_secret_solar);
     }
+
     static boolean isAvailable(Entry entry) {
         return isAvailable(entry, UserConfig.selectedAccount);
     }
@@ -978,6 +986,7 @@ final class SettingsSearchIndex {
         }
         return folded == null ? source : folded.toString().trim();
     }
+
     private SettingsSearchIndex() {
     }
 }

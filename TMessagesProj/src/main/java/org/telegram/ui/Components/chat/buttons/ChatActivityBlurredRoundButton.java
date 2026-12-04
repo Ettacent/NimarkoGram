@@ -22,6 +22,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.CircularProgressDrawable;
@@ -80,11 +81,11 @@ public class ChatActivityBlurredRoundButton extends FrameLayout implements Facto
             }
 
             imageView = new ImageView(getContext());
-            imageView.setScaleType(ImageView.ScaleType.CENTER);
             addView(imageView, LayoutHelper.createFrame(size, size, Gravity.CENTER));
             checkUi_IconViewVisibility();
         }
 
+        imageView.setScaleType(resId == R.drawable.pagedown ? ImageView.ScaleType.CENTER_INSIDE : ImageView.ScaleType.CENTER);
         imageView.setImageResource(resId);
     }
 

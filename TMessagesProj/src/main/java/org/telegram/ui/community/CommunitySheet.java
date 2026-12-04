@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.community;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -1401,6 +1400,7 @@ public class CommunitySheet extends BottomSheet implements NotificationCenter.No
     public void openHiddenStories() {
 
     }
+
     @Override
     public void onThemeColorsChanged() {
         try {

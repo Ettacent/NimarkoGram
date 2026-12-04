@@ -273,8 +273,7 @@ public class ForumUtilities {
         }
 
         LetterDrawable letterDrawable = new LetterDrawable(null, LetterDrawable.STYLE_TOPIC_DRAWABLE);
-        String title = text.trim();
-        letterDrawable.setTitle(title.length() >= 1 ? title.substring(0, 1).toUpperCase() : "");
+        letterDrawable.setTitle(text.trim());
         CombinedDrawable combinedDrawable = new CombinedDrawable(forumBubbleDrawable, letterDrawable, 0, 0);
         combinedDrawable.setFullsize(true);
         return combinedDrawable;
@@ -283,8 +282,7 @@ public class ForumUtilities {
     public static Drawable createSmallTopicDrawable(String text, int color) {
         ForumBubbleDrawable forumBubbleDrawable = new ForumBubbleDrawable(color);
         LetterDrawable letterDrawable = new LetterDrawable(null, LetterDrawable.STYLE_SMALL_TOPIC_DRAWABLE);
-        String title = text.trim().toUpperCase();
-        letterDrawable.setTitle(title.length() >= 1 ? title.substring(0, 1) : "");
+        letterDrawable.setTitle(text.trim());
         CombinedDrawable combinedDrawable = new CombinedDrawable(forumBubbleDrawable, letterDrawable, 0, 0);
         combinedDrawable.setFullsize(true);
         return combinedDrawable;

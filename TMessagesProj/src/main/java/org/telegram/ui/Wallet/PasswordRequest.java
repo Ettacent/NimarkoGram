@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent. */
-
 /* Modifications Copyright (C) 2026 Ettacent */
 
 package org.telegram.ui.Wallet;
@@ -70,7 +68,17 @@ public class PasswordRequest {
         Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
         boolean sheet, boolean progress, Navigation navigation
     ) {
-        init(currentAccount, makeRequestReturn, null, null, null, done, sheet, progress, new RequestScope(currentAccount, null, navigation));
+        openWithNavigation(currentAccount, makeRequestReturn, done, sheet, progress, navigation, null);
+    }
+
+    static <Result extends TLObject> void openWithNavigation(
+        int currentAccount,
+        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        boolean sheet, boolean progress, Navigation navigation, Runnable cancelled
+    ) {
+        init(currentAccount, makeRequestReturn, null, null, null, done, sheet, progress,
+                new RequestScope(currentAccount, null, navigation, cancelled));
     }
 
     public static <Result extends TLObject> void open(
@@ -101,48 +109,78 @@ public class PasswordRequest {
         init(currentAccount, null, makeRequest, null, null, done, sheet, progress, new RequestScope(currentAccount, cleanup, null));
     }
 
+    public static <Result extends TLObject> void open(
+        int currentAccount,
+        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequest,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        boolean sheet, boolean progress, Runnable cleanup, Runnable cancelled
+    ) {
+        init(currentAccount, makeRequest, null, null, null, done, sheet, progress,
+                new RequestScope(currentAccount, cleanup, null, cancelled));
+    }
+
     private static final class RequestScope {
         final Runnable cleanup;
+        final Runnable cancelled;
         final Navigation navigation;
         final int currentAccount;
+        final int selectedAccount = UserConfig.selectedAccount;
         final long generation;
         BaseFragment child;
+
         boolean finished;
         boolean delivering;
         boolean completed;
+
         RequestScope(int currentAccount, Runnable cleanup, Navigation navigation) {
+            this(currentAccount, cleanup, navigation, null);
+        }
+
+        RequestScope(int currentAccount, Runnable cleanup, Navigation navigation, Runnable cancelled) {
             this.currentAccount = currentAccount;
             this.cleanup = cleanup;
             this.navigation = navigation;
+            this.cancelled = cancelled;
             generation = GramWallet.getLifecycleGeneration(currentAccount);
         }
+
         boolean current() {
             if (finished) return false;
-            if (!GramWallet.isLifecycleGenerationCurrent(currentAccount, generation)
+            if (UserConfig.selectedAccount != selectedAccount
+                    || !GramWallet.isLifecycleGenerationCurrent(currentAccount, generation)
                     || navigation != null && !navigation.isCurrent()) {
                 close();
                 return false;
             }
             return true;
         }
+
         void close() {
             if (finished) return;
             finished = true;
             try {
                 if (cleanup != null) cleanup.run();
             } finally {
-                if (!completed && navigation != null) navigation.cancel();
+                if (!completed) {
+                    try {
+                        if (navigation != null) navigation.cancel();
+                    } finally {
+                        if (cancelled != null) cancelled.run();
+                    }
+                }
             }
         }
+
         boolean present(BaseFragment parent, TwoStepVerificationActivity fragment, boolean sheet) {
             if (!current()) return false;
+            if (parent.getCurrentAccount() != currentAccount) { close(); return false; }
             if (navigation != null) {
                 if (child != null || !navigation.present(fragment, sheet)) { close(); return false; }
             } else if (sheet) {
                 BaseFragment.BottomSheetParams params = new BaseFragment.BottomSheetParams();
                 params.transitionFromLeft = true;
                 params.allowNestedScroll = false;
-                parent.showAsSheet(fragment, params);
+                if (parent.showAsSheet(fragment, params) == null) { close(); return false; }
             } else if (!parent.presentFragment(fragment)) {
                 close();
                 return false;
@@ -150,17 +188,18 @@ public class PasswordRequest {
             child = fragment;
             return true;
         }
+
         void complete(TwoStepVerificationActivity fragment, Runnable done) {
-            if (!current()) return;
+            if (delivering || !current()) return;
             delivering = true;
             try {
                 if (fragment != null) fragment.needHideProgress();
                 if (navigation != null && fragment != null) {
-                    if (child != fragment) { close(); return; }
+                    if (child != fragment) return;
                     navigation.finish(fragment, () -> {
-                        if (!current()) return;
+                        if (completed || !current()) return;
                         completed = true;
-                        try { done.run(); } finally { close(); }
+                        done.run();
                     });
                 } else {
                     if (fragment != null) fragment.finishFragment();
@@ -173,10 +212,7 @@ public class PasswordRequest {
             return new TwoStepVerificationActivity() {
                 private boolean wasPaused;
                 private final Runnable cancelAfterPause = () -> {
-                    if ((wasPaused || finished) && navigation != null && !delivering && !completed) {
-                        if (finished) navigation.cancel();
-                        else RequestScope.this.close();
-                    }
+                    if (wasPaused && navigation != null && !delivering) RequestScope.this.close();
                 };
 
                 @Override public void onPause() {
@@ -191,7 +227,7 @@ public class PasswordRequest {
 
                 @Override public void onBecomeFullyVisible() {
                     super.onBecomeFullyVisible();
-                    if (wasPaused || finished) AndroidUtilities.runOnUIThread(cancelAfterPause);
+                    if (wasPaused) AndroidUtilities.runOnUIThread(cancelAfterPause);
                 }
 
                 @Override public void prepareFragmentToSlide(boolean topFragment, boolean beginSlide) {
@@ -202,7 +238,7 @@ public class PasswordRequest {
                 @Override public void onFragmentDestroy() {
                     super.onFragmentDestroy();
                     AndroidUtilities.cancelRunOnUIThread(cancelAfterPause);
-                    if ((cleanup != null || navigation != null) && !delivering) RequestScope.this.close();
+                    if (!delivering) RequestScope.this.close();
                 }
             };
         }
@@ -229,7 +265,10 @@ public class PasswordRequest {
     ) {
         if (!scope.current()) return;
         final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
-        if (lastFragment == null || lastFragment.getContext() == null) { scope.close(); return; }
+        if (lastFragment == null || lastFragment.getCurrentAccount() != currentAccount || lastFragment.getContext() == null) {
+            scope.close();
+            return;
+        }
         final Activity parentActivity = lastFragment.getParentActivity();
         final TLRPC.User currentUser = UserConfig.getInstance(currentAccount).getCurrentUser();
         if (parentActivity == null || currentUser == null) { scope.close(); return; }
@@ -247,7 +286,8 @@ public class PasswordRequest {
                 progressDialog.dismiss();
                 if (!scope.current()) return;
                 if (error != null) {
-                    if ("PASSWORD_MISSING".equals(error.text) || error.text.startsWith("PASSWORD_TOO_FRESH_") || error.text.startsWith("SESSION_TOO_FRESH_")) {
+                    if ("PASSWORD_MISSING".equals(error.text)
+                            || error.text != null && (error.text.startsWith("PASSWORD_TOO_FRESH_") || error.text.startsWith("SESSION_TOO_FRESH_"))) {
                         if (passwordFragment != null) {
                             passwordFragment.needHideProgress();
                         }

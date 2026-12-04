@@ -778,13 +778,18 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                         } else if (AndroidUtilities.isContextSafe(LaunchActivity.instance)) {
                             new AudioPlayerAlert(LaunchActivity.instance, resourcesProvider).show();
                         }
+                    } else if (chatActivity instanceof ChatActivity feed && feed.isFeedSearch()) {
+                        feed.openFeedPlaybackMessage(messageObject);
                     } else {
                         long dialogId = 0;
                         if (chatActivity != null) {
                             dialogId = chatActivity.getDialogId();
                         }
-                        if (messageObject.getDialogId() == dialogId) {
-                            chatActivity.scrollToMessageId(messageObject.getId(), 0, false, 0, true, 0);
+                        if (fragment.getCurrentAccount() != messageObject.currentAccount || messageObject.getDialogId() == 0) {
+                            return;
+                        }
+                        if (chatActivity != null && messageObject.getDialogId() == dialogId) {
+                            chatActivity.scrollToMessageId(messageObject.getFeedRealId(), 0, false, 0, true, 0);
                         } else {
                             dialogId = messageObject.getDialogId();
                             Bundle args = new Bundle();
@@ -795,7 +800,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                             } else {
                                 args.putLong("chat_id", -dialogId);
                             }
-                            args.putInt("message_id", messageObject.getId());
+                            args.putInt("message_id", messageObject.getFeedRealId());
                             fragment.presentFragment(new ChatActivity(args), fragment instanceof ChatActivity);
                         }
                     }
@@ -1110,7 +1115,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             if (VoIPService.getSharedInstance() != null && !VoIPService.getSharedInstance().isHangingUp() && VoIPService.getSharedInstance().getCallState() != VoIPService.STATE_WAITING_INCOMING) {
                 show = true;
                 startJoinFlickerAnimation();
-            } else if (chatActivity != null && fragment.getSendMessagesHelper().getImportingHistory(chatActivity.getDialogId()) != null && !isPlayingVoice()) {
+            } else if (hasImportingHistory() && !isPlayingVoice()) {
                 show = true;
             } else if (chatActivity != null && chatActivity.getGroupCall() != null && chatActivity.getGroupCall().shouldShowPanel() && !GroupCallPip.isShowing() && !isPlayingVoice()) {
                 show = true;
@@ -1552,7 +1557,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             checkLiveStory(true);
         } else if (VoIPService.getSharedInstance() != null && !VoIPService.getSharedInstance().isHangingUp() && VoIPService.getSharedInstance().getCallState() != VoIPService.STATE_WAITING_INCOMING && !GroupCallPip.isShowing()) {
             checkCall(true);
-        } else if (chatActivity != null && fragment.getSendMessagesHelper().getImportingHistory(chatActivity.getDialogId()) != null && !isPlayingVoice()) {
+        } else if (hasImportingHistory() && !isPlayingVoice()) {
             checkImport(true);
         } else if (chatActivity != null && chatActivity.getGroupCall() != null && chatActivity.getGroupCall().shouldShowPanel() && !GroupCallPip.isShowing() && !isPlayingVoice()) {
             checkCall(true);
@@ -2070,8 +2075,16 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         }
     }
 
+    private boolean canShowHistoryImport() {
+        return chatActivity != null && !(chatActivity instanceof ChatActivity reader && reader.isFeedSearch());
+    }
+
+    private boolean hasImportingHistory() {
+        return canShowHistoryImport() && fragment.getSendMessagesHelper().getImportingHistory(chatActivity.getDialogId()) != null;
+    }
+
     public void checkImport(boolean create) {
-        if (chatActivity == null || visible && (currentStyle == STYLE_CONNECTING_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL)) {
+        if (!canShowHistoryImport() || visible && (currentStyle == STYLE_CONNECTING_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL)) {
             return;
         }
         checkCreateView();

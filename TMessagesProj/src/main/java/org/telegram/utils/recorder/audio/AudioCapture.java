@@ -167,6 +167,7 @@ final class AudioCapture {
                 bytesRead = frames * 2;
             }
             chunk.limit(bytesRead);
+            org.telegram.messenger.VoiceLiveTap.feed(chunk, bytesRead, SAMPLE_RATE, org.telegram.messenger.VoiceLiveTap.SOURCE_V2);
             long sum = 0L;
             int sampleCount = bytesRead / 2;
             for (int offset = 0; offset + 1 < bytesRead; offset += 2) {

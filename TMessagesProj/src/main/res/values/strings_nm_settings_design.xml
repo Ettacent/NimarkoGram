@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Preview in chat list</string>
+    <string name="NM_SettingsTemplate">Template</string>
+    <string name="NM_SettingsNotSet">Not set</string>
+    <string name="NM_SettingsWholeQuote">Entire quote</string>
+    <string name="NM_SettingsQuoteMessages">Individual messages</string>
+    <string name="NM_SettingsMaskApplied">Hidden in quote</string>
+    <string name="NM_SettingsDiscardCategory">Save changes to this category?</string>
+    <string name="NM_SettingsData">Data</string>
+    <string name="NM_SettingsUnit">Display unit</string>
+    <string name="NM_SettingsTemplateOptions">Import or share</string>
+    <string name="NM_SettingsMatchingRule">Highlight rule</string>
+    <string name="NM_PluginReviewFirstIncomplete">Incomplete source review</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Some declarations or references could not be reviewed in this category.</string>
+    <string name="NM_SettingsChatSearch">Search chats</string>
+    <string name="NM_SettingsChannels">Channels</string>
+</resources>

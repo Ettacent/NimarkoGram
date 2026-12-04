@@ -20,6 +20,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.text.TextPaint;
+
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
 import android.text.TextUtils;
 import android.transition.TransitionManager;
@@ -55,6 +56,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.ContentPageMotion;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
@@ -147,6 +149,7 @@ public class ViewPagerFixed extends FrameLayout {
     public void removeOnScrollListener(@NonNull OnScrollListener listener) {
         onScrollListeners.remove(listener);
     }
+
     public void onTabAnimationUpdate(boolean manual) {
 
     }
@@ -255,15 +258,21 @@ public class ViewPagerFixed extends FrameLayout {
     public boolean isManualScrolling() {
         return manualScrolling != null && manualScrolling.isRunning();
     }
+
     public boolean isPageTransitionRunning() {
         return startedTracking || tabsAnimationInProgress || isManualScrolling();
     }
 
     private ValueAnimator manualScrolling;
+    private MotionEvent manualScrollDown;
+
     public boolean scrollToPosition(int page) {
         return scrollToPosition(page, null);
     }
     public boolean scrollToPosition(int page, Boolean forwardOverride) {
+        if (adjacentGesture != null && tabsAnimationInProgress && tabsAnimation != null) {
+            tabsAnimation.end();
+        }
         if (page == currentPosition || (manualScrolling != null && nextPosition == page)) {
             return false;
         }
@@ -317,6 +326,7 @@ public class ViewPagerFixed extends FrameLayout {
                     viewPages[1] = null;
                 }
                 manualScrolling = null;
+                clearManualScrollTouch();
                 onTabAnimationUpdateInternal(true);
                 if (tabsView != null) {
                     tabsView.listView.invalidate();
@@ -329,12 +339,60 @@ public class ViewPagerFixed extends FrameLayout {
         });
         manualScrolling.setDuration(getManualScrollDuration());
         manualScrolling.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-        manualScrolling.start();
+        final ValueAnimator animation = manualScrolling;
+        animation.start();
+        if (canGrabManualScroll() && !ContentPageMotion.enabled() && animation.isStarted()) animation.end();
         return true;
     }
 
     protected long getManualScrollDuration() {
         return 540;
+    }
+
+    protected boolean canGrabManualScroll() {
+        return false;
+    }
+
+    private void clearManualScrollTouch() {
+        if (manualScrollDown == null) return;
+        manualScrollDown.recycle();
+        manualScrollDown = null;
+    }
+
+    private boolean interceptManualScroll(MotionEvent event) {
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            clearManualScrollTouch();
+            if (Math.abs(viewPages[1].getTranslationX()) < 1f) {
+                manualScrolling.end();
+            } else {
+                manualScrollDown = MotionEvent.obtainNoHistory(event);
+            }
+        } else if (manualScrollDown != null && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
+            final float x = event.getX() - manualScrollDown.getX(), y = event.getY() - manualScrollDown.getY();
+            if (Math.abs(y) >= touchSlop && Math.abs(y) >= Math.abs(x)) {
+                clearManualScrollTouch();
+                return false;
+            }
+            if (Math.abs(x) >= touchSlop && Math.abs(x) > Math.abs(y)) {
+                ValueAnimator previous = manualScrolling;
+                manualScrolling = null;
+                previous.removeAllUpdateListeners();
+                previous.removeAllListeners();
+                previous.cancel();
+                if (velocityTracker != null) velocityTracker.recycle();
+                velocityTracker = VelocityTracker.obtain();
+                addAdjacentGestureMovement(velocityTracker, manualScrollDown);
+                captureSettlingPages(manualScrollDown);
+                clearManualScrollTouch();
+                onTouchEventInternal(event);
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP) clearManualScrollTouch();
+        } else if (action != MotionEvent.ACTION_MOVE) {
+            clearManualScrollTouch();
+        }
+        return false;
     }
 
     public static final int SELECTOR_TYPE_BUBBLE_STYLE = -2;
@@ -570,6 +628,90 @@ public class ViewPagerFixed extends FrameLayout {
 
     }
 
+    public interface AdjacentGesture {
+        default boolean limitToOnePage(MotionEvent down) { return false; }
+        default boolean intercept(MotionEvent event) { return false; }
+        default boolean touch(MotionEvent event) { return false; }
+        default void childClaimed() {}
+        default void reset() {}
+        boolean acceptsPagerEdge(int position, boolean physicalForward, MotionEvent event);
+        boolean enterFromPager(MotionEvent event, float overflowX, VelocityTracker history);
+    }
+
+    public static final class ReleaseDistance {
+        private final int slop;
+        private float anchor;
+        private int direction;
+
+        public ReleaseDistance(int slop) { this.slop = slop; }
+
+        public void reset(float position) {
+            anchor = position;
+            direction = 0;
+        }
+
+        public void move(float position) {
+            float step = position - anchor;
+            if (Math.abs(step) >= slop) {
+                direction = step > 0f ? 1 : -1;
+                anchor = position;
+            }
+        }
+
+        public float atUp(float rendered, float projected, float dx, float dy, float width) {
+            if (!Float.isFinite(projected) || Math.abs(dy) > Math.abs(dx)) return rendered;
+            float terminal = Math.max(0f, Math.min(width, projected));
+            float tail = terminal - rendered;
+            if (direction * tail < 0f && projected > 0f && Math.abs(tail) < width / 3f) return rendered;
+            move(terminal);
+            return terminal;
+        }
+
+        public float alignedVelocity(float velocity) {
+            return direction * velocity < 0f ? 0f : velocity;
+        }
+    }
+
+    private AdjacentGesture adjacentGesture;
+    private boolean handleNextAdjacentIntercept;
+    private boolean singlePageStroke;
+
+    public boolean isSinglePageStroke() {
+        return singlePageStroke;
+    }
+    private ReleaseDistance releaseDistance;
+
+    public void continueAdjacentTouchFromChild() {
+        handleNextAdjacentIntercept = adjacentGesture != null;
+    }
+
+    public void setAdjacentGesture(AdjacentGesture gesture) {
+        if (adjacentGesture != null) adjacentGesture.reset();
+        adjacentGesture = gesture;
+        singlePageStroke = false;
+        handleNextAdjacentIntercept = false;
+        releaseDistance = gesture == null ? null : new ReleaseDistance(ViewConfiguration.get(getContext()).getScaledTouchSlop());
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (adjacentGesture == null && !canGrabManualScroll()) return super.dispatchTouchEvent(event);
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            singlePageStroke = adjacentGesture != null && adjacentGesture.limitToOnePage(event);
+        }
+        try {
+            return super.dispatchTouchEvent(event);
+        } finally {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                singlePageStroke = false;
+                clearManualScrollTouch();
+                handleNextAdjacentIntercept = false;
+                if (adjacentGesture != null) adjacentGesture.reset();
+                if (adjacentGesture != null || sharesSwipeEdgesWithParent()) discardUnclaimedDrag();
+            }
+        }
+    }
+
     public interface SwipeTargetResolver {
         int resolveSwipeTarget(int currentPosition, boolean physicalForward);
     }
@@ -605,15 +747,17 @@ public class ViewPagerFixed extends FrameLayout {
 
         getParent().requestDisallowInterceptTouchEvent(true);
         maybeStartTracking = false;
+        boolean keepOrigin = adjacentGesture != null && startedTracking;
         startedTracking = true;
         onStartTracking();
-        startedTrackingX = (int) (ev.getX() + additionalOffset);
+        if (!keepOrigin) startedTrackingX = (int) (ev.getX() + additionalOffset);
         if (tabsView != null) {
             tabsView.setEnabled(false);
         }
 
         notificationsLocker.lock();
         animatingForward = forward;
+        if (releaseDistance != null) releaseDistance.reset(0f);
         nextPosition = target;
         updateViewForIndex(1);
         if (viewPages[1] != null) {
@@ -635,15 +779,34 @@ public class ViewPagerFixed extends FrameLayout {
         if (tabsView != null && tabsView.isAnimatingIndicator()) {
             return false;
         }
-        if (checkTabsAnimationInProgress()) {
-            return true;
+        if (handleNextAdjacentIntercept) {
+            handleNextAdjacentIntercept = false;
+            if (adjacentGesture != null && ev.getActionMasked() != MotionEvent.ACTION_DOWN
+                    && adjacentGesture.touch(ev)) return true;
         }
-        onTouchEvent(ev);
+        if (adjacentGesture != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN
+                && tabsAnimationInProgress && tabsAnimation != null && viewPages[1] != null) {
+            View landingPage = viewPages[backAnimation ? 0 : 1];
+            float remaining = Math.abs(landingPage.getTranslationX());
+            float snap = Math.min(dp(12), getWidth() * .04f);
+            if (remaining <= snap) tabsAnimation.end();
+        }
+        boolean settling = checkTabsAnimationInProgress();
+        if (adjacentGesture != null && adjacentGesture.intercept(ev)) return true;
+        if (settling) return true;
+        if (manualScrolling != null && viewPages[1] != null && canGrabManualScroll()) {
+            if (interceptManualScroll(ev)) return true;
+            if (manualScrolling != null) return false;
+        }
+        if (adjacentGesture == null) onTouchEvent(ev);
+        else onTouchEventInternal(ev);
         return startedTracking;
     }
 
     @Override
     public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
+        if (disallowIntercept) clearManualScrollTouch();
+        if (adjacentGesture != null && disallowIntercept) adjacentGesture.childClaimed();
         if (allowDisallowInterceptTouch && maybeStartTracking && !startedTracking) {
             onTouchEvent(null);
         }
@@ -652,7 +815,156 @@ public class ViewPagerFixed extends FrameLayout {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        handleNextAdjacentIntercept = false;
+        if (ev != null && manualScrolling != null && viewPages[1] != null && canGrabManualScroll()) {
+            if (ev.getActionMasked() != MotionEvent.ACTION_DOWN) interceptManualScroll(ev);
+            return true;
+        }
+        if (adjacentGesture != null && ev != null && adjacentGesture.touch(ev)) return true;
         return onTouchEventInternal(ev);
+    }
+
+    public void discardUnclaimedDrag() {
+        if (isPageTransitionRunning()) return;
+        maybeStartTracking = false;
+        additionalOffset = 0f;
+        if (velocityTracker != null) {
+            velocityTracker.recycle();
+            velocityTracker = null;
+        }
+    }
+
+    private void moveTrackedPages(int dx) {
+        if (adjacentGesture != null && nextPosition >= 0) {
+            int w = viewPages[0].getMeasuredWidth();
+            if (singlePageStroke) {
+                int bounded = animatingForward ? MathUtils.clamp(dx, -w, 0) : MathUtils.clamp(dx, 0, w);
+                startedTrackingX += dx - bounded;
+                dx = bounded;
+            } else {
+                dx = Math.max(-w, Math.min(w, dx));
+            }
+            releaseDistance.move(animatingForward ? -dx : dx);
+        }
+        float scrollProgress = Math.abs(dx) / (float) viewPages[0].getMeasuredWidth();
+        if (nextPosition == -1) {
+            onBackProgress(backProgress = scrollProgress);
+        } else {
+            setTranslationX(viewPages[0], dx);
+            if (viewPages[1] != null) {
+                if (animatingForward) {
+                    setTranslationX(viewPages[1], viewPages[0].getMeasuredWidth() + dx);
+                } else {
+                    setTranslationX(viewPages[1], dx - viewPages[0].getMeasuredWidth());
+                }
+            }
+        }
+        currentProgress = 1f - scrollProgress;
+        if (tabsView != null) {
+            tabsView.selectTab(nextPosition, currentPosition, currentProgress);
+        }
+        onTabAnimationUpdateInternal(false);
+    }
+
+    public boolean beginDragPastChild(MotionEvent event, float overflowX, VelocityTracker history) {
+        if (adjacentGesture == null || adapter == null || viewPages[0] == null || history == null
+                || overflowX == 0f || isPageTransitionRunning() || event.getPointerCount() != 1) return false;
+        additionalOffset = 0f;
+        if (!prepareForMoving(event, overflowX < 0)) return false;
+        if (velocityTracker != null && velocityTracker != history) velocityTracker.recycle();
+        velocityTracker = history;
+        startedTrackingPointerId = event.getPointerId(0);
+        startedTrackingX = Math.round(event.getX() - overflowX);
+        startedTrackingY = (int) event.getY();
+        int width = viewPages[0].getMeasuredWidth();
+        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+            moveTrackedPages(0);
+            onTouchEventInternal(event);
+        } else {
+            moveTrackedPages(Math.max(-width, Math.min(width, Math.round(overflowX))));
+        }
+        return true;
+    }
+
+    private boolean passDragIntoChild(MotionEvent event, int dx) {
+        if (singlePageStroke || adjacentGesture == null || !startedTracking || nextPosition < 0 || viewPages[1] == null
+                || event.getPointerCount() != 1) return false;
+        int width = viewPages[0].getMeasuredWidth();
+        if (width <= 0) return false;
+        int signedWidth = animatingForward ? -width : width;
+        boolean pastNext = animatingForward ? dx < -width : dx > width;
+        boolean pastCurrent = animatingForward ? dx > 0 : dx < 0;
+        if (!pastNext && !pastCurrent) return false;
+        int page = pastNext ? nextPosition : currentPosition;
+        int remainder = pastNext ? dx - signedWidth : dx;
+        AdjacentGesture bridge = adjacentGesture;
+        if (!bridge.acceptsPagerEdge(page, remainder < 0, event)) return false;
+
+        setTranslationX(viewPages[0], pastNext ? signedWidth : 0);
+        setTranslationX(viewPages[1], pastNext ? 0 : -signedWidth);
+        currentProgress = pastNext ? 0f : 1f;
+        if (pastNext) swapViews();
+        View old = viewPages[1];
+        viewsByType.put(viewTypes[1], old);
+        removeView(old);
+        old.setVisibility(View.GONE);
+        viewPages[1] = null;
+        nextPosition = -1;
+        currentProgress = 1f;
+        additionalOffset = 0f;
+        startedTracking = maybeStartTracking = false;
+        if (tabsView != null) {
+            tabsView.setEnabled(true);
+            tabsView.selectTab(currentPosition, currentPosition, 1f);
+        }
+        VelocityTracker history = velocityTracker;
+        velocityTracker = null;
+        onTabAnimationUpdateInternal(false);
+        onScrollEnd();
+        notificationsLocker.unlock();
+        if ((adjacentGesture != bridge || currentPosition != page || !bridge.enterFromPager(event, remainder, history))
+                && history != null) history.recycle();
+        return true;
+    }
+
+    private void captureSettlingPages(MotionEvent event) {
+        startedTracking = true;
+        onStartTracking();
+        startedTrackingPointerId = event.getPointerId(0);
+        startedTrackingX = (int) event.getX();
+        if (animatingForward) {
+            if (startedTrackingX < viewPages[0].getMeasuredWidth() + viewPages[0].getTranslationX()) {
+                additionalOffset = viewPages[0].getTranslationX();
+            } else {
+                swapViews();
+                animatingForward = false;
+                additionalOffset = viewPages[0].getTranslationX();
+            }
+        } else if (viewPages[1] != null) {
+            if (startedTrackingX < viewPages[1].getMeasuredWidth() + viewPages[1].getTranslationX()) {
+                swapViews();
+                animatingForward = true;
+                additionalOffset = viewPages[0].getTranslationX();
+            } else {
+                additionalOffset = viewPages[0].getTranslationX();
+            }
+        }
+        if (releaseDistance != null) {
+            startedTrackingY = (int) event.getY();
+            releaseDistance.reset(animatingForward ? -additionalOffset : additionalOffset);
+        }
+    }
+
+    public static void addAdjacentGestureMovement(VelocityTracker tracker, MotionEvent event) {
+        final float dx = event.getRawX() - event.getX(), dy = event.getRawY() - event.getY();
+        if (dx == 0f && dy == 0f) {
+            tracker.addMovement(event);
+        } else {
+            MotionEvent translated = MotionEvent.obtain(event);
+            translated.offsetLocation(dx, dy);
+            tracker.addMovement(translated);
+            translated.recycle();
+        }
     }
 
     public boolean onTouchEventInternal(MotionEvent ev) {
@@ -663,40 +975,30 @@ public class ViewPagerFixed extends FrameLayout {
             if (velocityTracker == null) {
                 velocityTracker = VelocityTracker.obtain();
             }
-            velocityTracker.addMovement(ev);
+            if (adjacentGesture == null && !canGrabManualScroll()) velocityTracker.addMovement(ev);
+            else addAdjacentGestureMovement(velocityTracker, ev);
         }
         if (ev != null && ev.getAction() == MotionEvent.ACTION_DOWN && checkTabsAnimationInProgress()) {
-            startedTracking = true;
-            onStartTracking();
-            startedTrackingPointerId = ev.getPointerId(0);
-            startedTrackingX = (int) ev.getX();
-            if (animatingForward) {
-                if (startedTrackingX < viewPages[0].getMeasuredWidth() + viewPages[0].getTranslationX()) {
-                    additionalOffset = viewPages[0].getTranslationX();
-                } else {
-                    swapViews();
-                    animatingForward = false;
-                    additionalOffset = viewPages[0].getTranslationX();
-                }
-            } else if (viewPages[1] != null) {
-                if (startedTrackingX < viewPages[1].getMeasuredWidth() + viewPages[1].getTranslationX()) {
-                    swapViews();
-                    animatingForward = true;
-                    additionalOffset = viewPages[0].getTranslationX();
-                } else {
-                    additionalOffset = viewPages[0].getTranslationX();
-                }
-            }
+            captureSettlingPages(ev);
             tabsAnimation.removeAllListeners();
             tabsAnimation.cancel();
             tabsAnimationInProgress = false;
-        } else if (ev != null && ev.getAction() == MotionEvent.ACTION_DOWN) {
+        } else if (!startedTracking && ev != null && ev.getAction() == MotionEvent.ACTION_DOWN) {
             additionalOffset = 0;
         }
 
         if (!startedTracking && ev != null) {
-            View child = findScrollingChild(this, ev.getX(), ev.getY());
-            if (child != null && (child.canScrollHorizontally(1) || child.canScrollHorizontally(-1))) {
+            if (adjacentGesture != null || sharesSwipeEdgesWithParent()) {
+                int action = ev.getActionMasked();
+                if (maybeStartTracking && (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)) {
+                    float x = startedTrackingX - additionalOffset;
+                    float dx = ev.getX() - x;
+                    if (Math.abs(dx) >= touchSlop && Math.abs(dx) > Math.abs(ev.getY() - startedTrackingY)
+                            && findScrollingChild(this, x, startedTrackingY, dx < 0f ? 1 : -1) != null) {
+                        return false;
+                    }
+                }
+            } else if (findScrollingChild(this, ev.getX(), ev.getY(), -1) != null) {
                 return false;
             }
         }
@@ -708,7 +1010,8 @@ public class ViewPagerFixed extends FrameLayout {
         } else if (ev != null && ev.getAction() == MotionEvent.ACTION_MOVE && ev.getPointerId(0) == startedTrackingPointerId) {
             int dx = (int) (ev.getX() - startedTrackingX + additionalOffset);
             int dy = Math.abs((int) ev.getY() - startedTrackingY);
-            if (startedTracking && (animatingForward && dx > 0 || !animatingForward && dx < 0)) {
+            if (passDragIntoChild(ev, dx)) return true;
+            if (startedTracking && !(singlePageStroke && nextPosition >= 0) && (animatingForward && dx > 0 || !animatingForward && dx < 0)) {
                 if (!prepareForMoving(ev, dx < 0)) {
                     maybeStartTracking = true;
                     startedTracking = false;
@@ -727,27 +1030,14 @@ public class ViewPagerFixed extends FrameLayout {
             if (maybeStartTracking && !startedTracking) {
                 int dxLocal = (int) (ev.getX() - startedTrackingX);
                 if (Math.abs(dxLocal) >= touchSlop && Math.abs(dxLocal) > dy) {
-                    prepareForMoving(ev, dx < 0);
-                }
-            } else if (startedTracking) {
-                float scrollProgress = Math.abs(dx) / (float) viewPages[0].getMeasuredWidth();
-                if (nextPosition == -1) {
-                    onBackProgress(backProgress = scrollProgress);
-                } else {
-                    setTranslationX(viewPages[0], dx);
-                    if (viewPages[1] != null) {
-                        if (animatingForward) {
-                            setTranslationX(viewPages[1], viewPages[0].getMeasuredWidth() + dx);
-                        } else {
-                            setTranslationX(viewPages[1], dx - viewPages[0].getMeasuredWidth());
-                        }
+                    int downX = startedTrackingX;
+                    if (prepareForMoving(ev, dx < 0) && adjacentGesture != null) {
+                        startedTrackingX = downX + (int) Math.copySign(touchSlop, dxLocal);
+                        moveTrackedPages((int) (ev.getX() - startedTrackingX + additionalOffset));
                     }
                 }
-                currentProgress = 1f - scrollProgress;
-                if (tabsView != null) {
-                    tabsView.selectTab(nextPosition, currentPosition, currentProgress);
-                }
-                onTabAnimationUpdateInternal(false);
+            } else if (startedTracking) {
+                moveTrackedPages(dx);
             }
         } else if (ev == null || ev.getPointerId(0) == startedTrackingPointerId && (ev.getAction() == MotionEvent.ACTION_CANCEL || ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_POINTER_UP)) {
             if (velocityTracker != null) {
@@ -758,9 +1048,15 @@ public class ViewPagerFixed extends FrameLayout {
             if (ev != null && ev.getAction() != MotionEvent.ACTION_CANCEL) {
                 velX = velocityTracker.getXVelocity();
                 velY = velocityTracker.getYVelocity();
-                if (!startedTracking) {
-                    if (Math.abs(velX) >= 3000 && Math.abs(velX) > Math.abs(velY)) {
-                        prepareForMoving(ev, velX < 0);
+                if (!startedTracking && (releaseDistance == null || maybeStartTracking)) {
+                    float stroke = ev.getX() - startedTrackingX;
+                    boolean horizontal = releaseDistance == null || Math.abs(stroke) > Math.abs(ev.getY() - startedTrackingY)
+                            && (stroke < 0f) == (velX < 0f);
+                    if (horizontal && Math.abs(velX) >= 3000 && Math.abs(velX) > Math.abs(velY)) {
+                        int origin = startedTrackingX;
+                        if (prepareForMoving(ev, velX < 0) && releaseDistance != null) {
+                            startedTrackingX = origin + (int) Math.copySign(Math.min(Math.abs(ev.getX() - origin), touchSlop), velX);
+                        }
                     }
                 }
             } else {
@@ -768,9 +1064,33 @@ public class ViewPagerFixed extends FrameLayout {
                 velY = 0;
             }
             if (startedTracking) {
+                if (releaseDistance != null && ev != null && ev.getActionMasked() == MotionEvent.ACTION_UP
+                        && viewPages[1] != null && ev.getPointerCount() == 1) {
+                    int width = viewPages[0].getMeasuredWidth();
+                    int projected = Math.round(ev.getX() - startedTrackingX + additionalOffset);
+                    int edge = animatingForward ? -width : width;
+                    int crossed = animatingForward ? (projected < edge ? edge : 0) : (projected > edge ? edge : 0);
+                    float remainder = projected - crossed;
+                    if (Math.abs(viewPages[0].getTranslationX() - crossed) <= touchSlop * 2
+                            && Math.abs(remainder) >= width / 3f
+                            && Math.abs(ev.getY() - startedTrackingY) < Math.abs(ev.getX() - startedTrackingX)
+                            && passDragIntoChild(ev, projected)) return true;
+                }
                 float x = viewPages[0].getX();
                 tabsAnimation = new AnimatorSet();
-                if (additionalOffset != 0) {
+                if (adjacentGesture != null && (ev == null || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
+                    backAnimation = true;
+                } else if (releaseDistance != null && ev != null && ev.getActionMasked() == MotionEvent.ACTION_UP
+                        && nextPosition >= 0 && ev.getPointerCount() == 1) {
+                    float sign = animatingForward ? -1f : 1f;
+                    float width = viewPages[0].getMeasuredWidth();
+                    float pointerDx = ev.getX() - startedTrackingX;
+                    float distance = releaseDistance.atUp(sign * viewPages[0].getTranslationX(), sign * (pointerDx + additionalOffset),
+                            pointerDx, ev.getY() - startedTrackingY, width);
+                    float speed = releaseDistance.alignedVelocity(sign * velX);
+                    boolean fling = Math.abs(speed) >= (additionalOffset != 0f ? 1500f : 3500f) && Math.abs(speed) >= Math.abs(velY);
+                    backAnimation = fling ? speed < 0f : distance < width * (additionalOffset != 0f ? .5f : 1f / 3f);
+                } else if (additionalOffset != 0) {
                     if (Math.abs(velX) > 1500) {
                         backAnimation = animatingForward ? velX > 0 : velX < 0;
                     } else {
@@ -871,9 +1191,9 @@ public class ViewPagerFixed extends FrameLayout {
                         notificationsLocker.unlock();
                     }
                 });
-                tabsAnimation.start();
                 tabsAnimationInProgress = true;
                 startedTracking = false;
+                startDragSettle();
 
                 onTabAnimationUpdateInternal(false);
             } else {
@@ -1039,11 +1359,13 @@ public class ViewPagerFixed extends FrameLayout {
     }
 
     public void releasePageAnimations() {
+        setAdjacentGesture(null);
         stopPageAnimations();
         notificationsLocker.unlock();
     }
 
     private void stopPageAnimations() {
+        clearManualScrollTouch();
         if (manualScrolling != null) {
             manualScrolling.removeAllListeners();
             manualScrolling.removeAllUpdateListeners();
@@ -1064,6 +1386,7 @@ public class ViewPagerFixed extends FrameLayout {
             velocityTracker = null;
         }
     }
+
     protected void onItemSelected(View currentPage, View oldPage, int position, int oldPosition) {
 
     }
@@ -1263,6 +1586,15 @@ public class ViewPagerFixed extends FrameLayout {
         return currentPosition;
     }
 
+    private void startDragSettle() {
+        AnimatorSet animation = tabsAnimation;
+        boolean immediate = adjacentGesture != null && !ContentPageMotion.enabled();
+        animation.start();
+        if (immediate && animation.isStarted()) {
+            animation.end();
+        }
+    }
+
     public void cancelTouches() {
         if (velocityTracker != null) {
             velocityTracker.computeCurrentVelocity(1000, maximumVelocity);
@@ -1373,9 +1705,9 @@ public class ViewPagerFixed extends FrameLayout {
                     notificationsLocker.unlock();
                 }
             });
-            tabsAnimation.start();
             tabsAnimationInProgress = true;
             startedTracking = false;
+            startDragSettle();
 
             onTabAnimationUpdateInternal(false);
         } else {
@@ -2083,6 +2415,7 @@ public class ViewPagerFixed extends FrameLayout {
         }
 
         private final Runnable finishAddingTabsRunnable = this::finishAddingTabs;
+
         public void finishAddingTabs() {
             AndroidUtilities.cancelRunOnUIThread(finishAddingTabsRunnable);
             if (listView.isComputingLayout()) {
@@ -2194,7 +2527,6 @@ public class ViewPagerFixed extends FrameLayout {
                             indicatorX = (int) AndroidUtilities.lerp(lastDrawnIndicatorX, indicatorX, indicatorProgress2);
                             indicatorWidth = (int) AndroidUtilities.lerp(lastDrawnIndicatorW, indicatorWidth, indicatorProgress2);
                         }
-                        // NimarkoGram (CG parity): hollow stroke variant for the bubble-style selector.
                         if (app.nimarkogram.messenger.AppConfig.tabStyleStroke) {
                             selectorDrawable.setStroke(AndroidUtilities.dp(1), Theme.getColor(activeTextColorKey, resourcesProvider));
                             selectorDrawable.setColor(ColorUtils.setAlphaComponent(Theme.getColor(tabLineColorKey), 50));
@@ -2247,11 +2579,11 @@ public class ViewPagerFixed extends FrameLayout {
                 blurredBackgroundDrawable.updateColors();
             }
             if (selectorDrawable != null) {
-            selectorDrawable.setColor(Theme.getColor(tabLineColorKey, resourcesProvider));
+                selectorDrawable.setColor(Theme.getColor(tabLineColorKey, resourcesProvider));
             }
             if (listView != null) {
-            listView.invalidateViews();
-            listView.invalidate();
+                listView.invalidateViews();
+                listView.invalidate();
             }
             invalidate();
         }
@@ -2484,7 +2816,11 @@ public class ViewPagerFixed extends FrameLayout {
         }
     }
 
-    private View findScrollingChild(ViewGroup parent, float x, float y) {
+    protected boolean sharesSwipeEdgesWithParent() {
+        return false;
+    }
+
+    private View findScrollingChild(ViewGroup parent, float x, float y, int direction) {
         int n = parent.getChildCount();
         for (int i = 0; i < n; i++) {
             View child = parent.getChildAt(i);
@@ -2493,10 +2829,10 @@ public class ViewPagerFixed extends FrameLayout {
             }
             child.getHitRect(rect);
             if (rect.contains((int) x, (int) y)) {
-                if (child.canScrollHorizontally(-1)) {
+                if (child.canScrollHorizontally(direction)) {
                     return child;
                 } else if (child instanceof ViewGroup) {
-                    View v = findScrollingChild((ViewGroup) child, x - rect.left, y - rect.top);
+                    View v = findScrollingChild((ViewGroup) child, x - rect.left, y - rect.top, direction);
                     if (v != null) {
                         return v;
                     }

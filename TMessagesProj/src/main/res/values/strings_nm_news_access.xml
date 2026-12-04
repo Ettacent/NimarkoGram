@@ -1,0 +1,5 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_NewsAwaitingAccessTitle">News is currently unavailable</string>
+    <string name="NM_NewsAwaitingAccessText">Telegram hasn’t enabled the news feed for this account yet.</string>
+</resources>

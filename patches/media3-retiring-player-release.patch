@@ -7,7 +7,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
  /*
   * Copyright (C) 2016 The Android Open Source Project
   *
-@@ -238,6 +240,10 @@
+@@ -240,6 +242,10 @@
    @Nullable private PriorityTaskManager priorityTaskManager;
    private boolean isPriorityTaskManagerRegistered;
    private boolean playerReleased;
@@ -18,7 +18,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
    private DeviceInfo deviceInfo;
    private VideoSize videoSize;
    private long seekBackIncrementMs;
-@@ -1121,6 +1127,10 @@
+@@ -1135,6 +1141,10 @@
 
    @Override
    public void release() {
@@ -29,7 +29,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
      Log.i(
          TAG,
          "Release "
-@@ -1133,19 +1143,7 @@
+@@ -1147,19 +1157,7 @@
              + MediaLibraryInfo.registeredModules()
              + "]");
      verifyApplicationThread();
@@ -50,7 +50,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
      if (!internalPlayer.release()) {
        // One of the renderers timed out releasing its resources.
        listeners.sendEvent(
-@@ -1156,6 +1154,116 @@
+@@ -1170,6 +1168,116 @@
                        new ExoTimeoutException(ExoTimeoutException.TIMEOUT_OPERATION_RELEASE),
                        PlaybackException.ERROR_CODE_TIMEOUT)));
      }
@@ -167,7 +167,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
      listeners.release();
      playbackInfoUpdateHandler.removeCallbacksAndMessages(null);
      bandwidthMeter.removeEventListener(analyticsCollector);
-@@ -1171,6 +1279,7 @@
+@@ -1185,6 +1293,7 @@
      if (ownedSurface != null) {
        ownedSurface.release();
        ownedSurface = null;
@@ -175,7 +175,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
      }
      if (isPriorityTaskManagerRegistered) {
        checkNotNull(priorityTaskManager).remove(priority);
-@@ -2209,6 +2318,9 @@
+@@ -2234,6 +2343,9 @@
    }
 
    private void handlePlaybackInfo(ExoPlayerImplInternal.PlaybackInfoUpdate playbackInfoUpdate) {
@@ -185,7 +185,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
      pendingOperationAcks -= playbackInfoUpdate.operationAcks;
      if (playbackInfoUpdate.positionDiscontinuity) {
        pendingDiscontinuityReason = playbackInfoUpdate.discontinuityReason;
-@@ -2976,6 +3088,7 @@
+@@ -3013,6 +3125,7 @@
      Surface surface = new Surface(surfaceTexture);
      setVideoOutputInternal(surface);
      ownedSurface = surface;
@@ -193,7 +193,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
    }
 
    private void setVideoOutputInternal(@Nullable Object videoOutput) {
-@@ -2993,6 +3106,7 @@
+@@ -3030,6 +3143,7 @@
 
          }
          ownedSurface = null;
@@ -201,7 +201,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
        }
      }
      this.videoOutput = videoOutput;
-@@ -3574,6 +3688,9 @@
+@@ -3610,6 +3724,9 @@
      }
 
      public void onSurfaceTextureAvailableInternal(SurfaceTexture surfaceTexture, int width, int height) {
@@ -211,7 +211,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
        setSurfaceTextureInternal(surfaceTexture);
        maybeNotifySurfaceSizeChanged(width, height);
      }
-@@ -3591,11 +3708,17 @@
+@@ -3627,11 +3744,17 @@
 
 
      public void onSurfaceTextureSizeChangedInternal(SurfaceTexture surfaceTexture, int width, int height) {
@@ -229,7 +229,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
        for (VideoListener videoListener : videoListeners) {
          if (videoListener.onSurfaceDestroyed(surfaceTexture)) {
            return false;
-@@ -3612,6 +3735,9 @@
+@@ -3648,6 +3771,9 @@
      }
 
      public void onSurfaceTextureDestroyedInternal(SurfaceTexture surfaceTexture) {
@@ -239,7 +239,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
        setVideoOutputInternal(/* videoOutput= */ null);
        maybeNotifySurfaceSizeChanged(/* width= */ 0, /* height= */ 0);
      }
-@@ -3650,6 +3776,9 @@
+@@ -3686,6 +3812,9 @@
 
      @Override
      public void onAudioBecomingNoisy() {
@@ -249,7 +249,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
        updatePlayWhenReady(
            /* playWhenReady= */ false, Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY);
      }
-@@ -3677,6 +3806,9 @@
+@@ -3713,6 +3842,9 @@
 
      @Override
      public void onSleepingForOffloadChanged(boolean sleepingForOffload) {
@@ -259,7 +259,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
        updateWakeAndWifiLock();
      }
 
-@@ -3684,6 +3816,9 @@
+@@ -3720,6 +3852,9 @@
 
      @Override
      public void onStuckPlayerDetected(StuckPlayerException exception) {
@@ -278,7 +278,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
  /*
   * Copyright (C) 2016 The Android Open Source Project
   *
-@@ -247,6 +249,8 @@
+@@ -254,6 +256,8 @@
    private PlaybackInfo playbackInfo;
    private PlaybackInfoUpdate playbackInfoUpdate;
    private boolean releasedOnApplicationThread;
@@ -287,7 +287,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
    private boolean pauseAtEndOfWindow;
    private boolean pendingPauseAtEndOfPeriod;
    private boolean isRebuffering;
-@@ -636,6 +640,26 @@
+@@ -671,6 +675,26 @@
 
    // Playlist.PlaylistInfoRefreshListener implementation.
 
@@ -314,7 +314,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
    @Override
    public void onPlaylistUpdateRequested() {
      handler.removeMessages(MSG_DO_SOME_WORK);
-@@ -2001,6 +2025,9 @@
+@@ -2088,6 +2112,9 @@
        disableRenderers();
      } catch (RuntimeException | ExoPlaybackException e) {
        // There's nothing we can do.
@@ -324,7 +324,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
        Log.e(TAG, "Disable failed.", e);
      }
      if (resetRenderers) {
-@@ -2009,6 +2036,9 @@
+@@ -2096,6 +2123,9 @@
            rendererHolder.reset();
          } catch (RuntimeException e) {
            // There's nothing we can do.

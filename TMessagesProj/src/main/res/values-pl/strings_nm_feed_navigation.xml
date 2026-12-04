@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Strumień</string>
+    <string name="NM_BT_Feed_Desc">Wpisy z wybranych przez ciebie kanałów.</string>
+    <string name="NM_Feed_EarlierHint">W tej części nie ma wpisów. Przewiń dalej, aby poszukać wcześniejszych.</string>
+    <string name="AttachAudio">Wiadomość głosowa</string>
+    <string name="AttachContact">Kontakt</string>
+    <string name="AttachDocument">Plik</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Lokalizacja</string>
+    <string name="AttachSticker">Naklejka</string>
+    <string name="AttachVideo">Wideo</string>
+    <string name="NM_BT_ShowSourceButton">Pokaż przycisk „%1$s”</string>
+    <string name="NM_BT_NoSourcesHint">Aby wyświetlić ten przycisk, włącz kanał aktualności na tym koncie.</string>
+    <string name="NM_BT_SourceNavigation">Przycisk kanału i aktualności</string>
+    <string name="NM_BT_News">Aktualności</string>
+    <string name="NM_Feed_PullUpNext">Pociągnij w górę, aby przejść do następnego strumienia</string>
+    <string name="NM_Feed_PullDownNext">Pociągnij w dół, aby przejść do następnego strumienia</string>
+    <string name="NM_Feed_ReleaseNext">Puść, aby przejść do następnego strumienia</string>
+</resources>

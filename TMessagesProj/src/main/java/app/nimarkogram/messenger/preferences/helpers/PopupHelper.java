@@ -47,6 +47,7 @@ public final class PopupHelper {
         LinearLayout rows = new LinearLayout(context);
         rows.setOrientation(LinearLayout.VERTICAL);
         builder.setView(rows);
+        final AlertDialog dialog = builder.create();
 
         for (int i = 0; i < entries.size(); i++) {
             final int index = i;
@@ -58,6 +59,7 @@ public final class PopupHelper {
             cell.setTextAndValue(entries.get(i), checkedIndex == i);
             cell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), 2));
             cell.setOnClickListener((View v) -> {
+                if (!dialog.isShowing() || dialog.isDismissed()) return;
                 builder.getDismissRunnable().run();
                 if (listener != null) {
                     listener.accept(index);

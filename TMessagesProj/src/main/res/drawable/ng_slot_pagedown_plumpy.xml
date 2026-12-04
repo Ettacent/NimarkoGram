@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="20dp" android:height="13dp"
+        android:gravity="center" android:drawable="@drawable/pagedown_plumpy" />
+</layer-list>

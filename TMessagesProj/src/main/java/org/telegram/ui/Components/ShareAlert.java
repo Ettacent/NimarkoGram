@@ -2498,6 +2498,10 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         }
 
         AlertsCreator.ensurePaidMessagesMultiConfirmation(currentAccount, paidDialogIds, messagesCount, prices -> {
+            if (!canSendSelectedMessages()) {
+                dismiss();
+                return;
+            }
             boolean hadPaid = false;
             if (sendingMessageObjects != null) {
                 List<Long> removeKeys = new ArrayList<>();
@@ -2610,6 +2614,10 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
             }
             dismiss();
         });
+    }
+
+    protected boolean canSendSelectedMessages() {
+        return true;
     }
 
     protected void onSend(LongSparseArray<TLRPC.Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {

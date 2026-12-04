@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_Title">Лента каналов</string>
+    <string name="NM_Feed_ChooseCategory">Выбрать категорию</string>
+    <string name="NM_Feed_Category">Категория: %1$s</string>
+    <string name="NM_Feed_CurrentCategory">%1$s (текущая)</string>
+    <string name="NM_Feed_NewCategory">Новая категория</string>
+    <string name="NM_Feed_EditCategory">Изменить категорию</string>
+    <string name="NM_Feed_EditCategoryShort">Правка</string>
+    <string name="NM_Feed_DeleteCategory">Удалить категорию</string>
+    <string name="NM_Feed_ConfirmDelete">Удалить «%1$s» из ленты?</string>
+    <string name="NM_Feed_Name">Название категории</string>
+    <string name="NM_Feed_NameRequired">Введите название категории</string>
+    <string name="NM_Feed_DuplicateName">Это название уже используется</string>
+    <string name="NM_Feed_ChannelsRequired">Выберите хотя бы один канал</string>
+    <string name="NM_Feed_SearchChannels">Поиск по подпискам</string>
+    <string name="NM_Feed_SelectedCount">Выбрано: %1$d из %2$d</string>
+    <string name="NM_Feed_TooManyChannels">Уберите один из выбранных каналов, чтобы добавить другой.</string>
+    <string name="NM_Feed_UnavailableChannel">Канал недоступен</string>
+    <string name="NM_Feed_RemoveUnavailable">Уберите недоступный канал из выбранных, чтобы сохранить категорию.</string>
+    <string name="NM_Feed_SaveError">Не удалось сохранить изменения. Откройте категорию заново и повторите попытку.</string>
+    <string name="NM_Feed_LoadingChannels">Загрузка каналов…</string>
+    <string name="NM_Feed_ChannelLoadError">Не удалось загрузить каналы.</string>
+    <string name="NM_Feed_NoChannels">Подпишитесь на канал и вернитесь сюда, чтобы добавить его в ленту.</string>
+    <string name="NM_Feed_FindMoreChannels">Найти ещё каналы</string>
+    <string name="NM_Feed_Setup">Выберите каналы, чтобы читать их публикации в одной ленте.</string>
+    <string name="NM_Feed_Refresh">Обновить ленту</string>
+    <string name="NM_Feed_NewPosts">Обновить ленту и увидеть изменения</string>
+    <string name="NM_Feed_Loading">Загрузка публикаций…</string>
+    <string name="NM_Feed_LoadError">Не удалось загрузить публикации. Повторите попытку.</string>
+    <string name="NM_Feed_Empty">В этих каналах пока нет публикаций.</string>
+    <string name="NM_Feed_NoMore">Больше публикаций нет</string>
+    <string name="NM_Feed_LoadOlder">Загрузить более ранние публикации</string>
+    <string name="NM_Feed_Unavailable">Сейчас ни один канал из этой категории недоступен.</string>
+    <string name="NM_Feed_SomeUnavailable">Некоторые каналы из этой категории недоступны.</string>
+    <string name="NM_Feed_OpenOriginal">Открыть публикацию в канале</string>
+    <string name="NM_Feed_MediaHidden">Предпросмотр медиа скрыт</string>
+    <string name="NM_Feed_TextSpoiler">Текст скрыт спойлером</string>
+    <string name="NM_Feed_ContentHidden">Предпросмотр недоступен. Откройте публикацию в канале.</string>
+    <string name="NM_Feed_ProtectedPost">Защищённая публикация. Откройте её в канале.</string>
+</resources>

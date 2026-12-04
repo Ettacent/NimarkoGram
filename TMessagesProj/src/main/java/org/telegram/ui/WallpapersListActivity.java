@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -11,6 +10,7 @@
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
+
 import android.animation.Animator;
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
@@ -46,6 +46,7 @@ import androidx.annotation.Keep;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.utils.wallpaper.WallpaperFiles;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.DialogObject;
@@ -82,8 +83,8 @@ import org.telegram.ui.Components.EmptyTextProgressView;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.WallpaperUpdater;
-
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -422,13 +423,11 @@ public class WallpapersListActivity extends BaseFragment implements Notification
     public WallpapersListActivity(int type) {
         this(type, 0);
     }
-
     public WallpapersListActivity(int type, long dialogId) {
         super();
         currentType = type;
         this.dialogId = dialogId;
     }
-
     @Override
     public boolean onFragmentCreate() {
         if (currentType == TYPE_ALL || currentType == TYPE_CHANNEL_PATTERNS) {
@@ -1307,7 +1306,7 @@ public class WallpapersListActivity extends BaseFragment implements Notification
         if (TextUtils.isEmpty(selectedBackgroundSlug) || !Theme.DEFAULT_BACKGROUND_SLUG.equals(selectedBackgroundSlug) && object == null) {
             if (!Theme.COLOR_BACKGROUND_SLUG.equals(selectedBackgroundSlug) && selectedColor != 0) {
                 if (themeInfo.overrideWallpaper != null) {
-                    addedColorWallpaper = new ColorWallpaper(selectedBackgroundSlug, selectedColor, selectedGradientColor1, selectedGradientColor2, selectedGradientColor3, selectedGradientRotation, selectedIntensity, selectedBackgroundMotion, new File(ApplicationLoader.getFilesDirFixed(), themeInfo.overrideWallpaper.fileName));
+                    addedColorWallpaper = new ColorWallpaper(selectedBackgroundSlug, selectedColor, selectedGradientColor1, selectedGradientColor2, selectedGradientColor3, selectedGradientRotation, selectedIntensity, selectedBackgroundMotion, null);
                     addedColorWallpaper.pattern = pattern;
                     wallPapers.add(0, addedColorWallpaper);
                 }
@@ -1321,7 +1320,7 @@ public class WallpapersListActivity extends BaseFragment implements Notification
                 wallPapers.add(0, addedColorWallpaper);
             } else {
                 if (themeInfo.overrideWallpaper != null && !allWallPapersDict.containsKey(selectedBackgroundSlug)) {
-                    addedFileWallpaper = new FileWallpaper(selectedBackgroundSlug, new File(ApplicationLoader.getFilesDirFixed(), themeInfo.overrideWallpaper.fileName), new File(ApplicationLoader.getFilesDirFixed(), themeInfo.overrideWallpaper.originalFileName));
+                    addedFileWallpaper = new FileWallpaper(selectedBackgroundSlug, WallpaperFiles.userPicture(themeInfo.overrideWallpaper.fileName), WallpaperFiles.userPicture(themeInfo.overrideWallpaper.originalFileName));
                     wallPapers.add(themeWallpaper != null ? 1 : 0, addedFileWallpaper);
                 }
             }
@@ -1948,12 +1947,18 @@ public class WallpapersListActivity extends BaseFragment implements Notification
 
 //        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_actionBarDefault));
 
+
+
+
+
+
         themeDescriptions.add(new ThemeDescription(searchEmptyView, ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_emptyListPlaceholder));
         themeDescriptions.add(new ThemeDescription(searchEmptyView, ThemeDescription.FLAG_PROGRESSBAR, null, null, null, null, Theme.key_progressCircle));
         themeDescriptions.add(new ThemeDescription(searchEmptyView, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_windowBackgroundWhite));
 
         return themeDescriptions;
     }
+
     @Override
     public boolean isSupportEdgeToEdge() {
         return true;

@@ -2,22 +2,24 @@
 import java.nio.channels.OverlappingFileLockException
 import java.util.concurrent.TimeUnit
 
-def tgcallsDirectory = new File(settingsDir, 'TMessagesProj/jni/tgcalls')
-def tgcallsPatches = ['tgcalls-audio-normalization.patch', 'tgcalls-video-capture-bridge.patch'].collect {
-    new File(settingsDir, 'patches/' + it)
-}
+def targets = [
+    [path: 'TMessagesProj/jni/tgcalls', head: 'acbf59f0b6108af3afff0d64c7125ac25a27884a',
+     patches: ['tgcalls-audio-normalization.patch', 'tgcalls-video-capture-bridge.patch']],
+    [path: 'TMessagesProj/jni/voip/webrtc', head: 'f52456fd658c01de0551d23a44ebfffe0f35c128',
+     patches: ['webrtc-capture-observer-borrow.patch']]
+]
 def lockFile = new File(settingsDir, '.gradle/tgcalls-patches.lock')
 lockFile.parentFile.mkdirs()
 
-def git = { List<String> arguments ->
-    def command = ['git', '-C', tgcallsDirectory.absolutePath] + arguments
+def git = { File directory, List<String> arguments ->
+    def command = ['git', '-C', directory.absolutePath] + arguments
     def process = new ProcessBuilder(command).redirectErrorStream(true).start()
     def output = new StringBuffer()
     def reader = process.consumeProcessOutputStream(output)
     if (!process.waitFor(30, TimeUnit.SECONDS)) {
         process.destroyForcibly()
         reader.join(1000)
-        throw new GradleException('Timed out running git for the tgcalls source patch')
+        throw new GradleException('Timed out running git for native call source patches')
     }
     reader.join(1000)
     [process.exitValue(), output.toString()]
@@ -40,23 +42,37 @@ new RandomAccessFile(lockFile, 'rw').withCloseable { lockHandle ->
         }
     }
     try {
-        def head = git(['rev-parse', 'HEAD'])
-        if (head[0] != 0 || head[1].trim() != '545f5ae599f8282e1ae3f38aaff166d179d75703') {
-            throw new GradleException('tgcalls patch requires pinned revision 545f5ae599f8282e1ae3f38aaff166d179d75703')
-        }
-        tgcallsPatches.each { patch ->
-            if (!patch.isFile()) throw new GradleException('Required tgcalls source patch is missing: ' + patch.name)
-        }
-        def pending = tgcallsPatches.findAll { git(['apply', '--reverse', '--check', it.absolutePath])[0] != 0 }*.absolutePath
-        if (pending) {
-            def check = git(['apply', '--check'] + pending)
-            if (check[0] != 0) {
-                throw new GradleException('tgcalls source patches conflict with the working tree: ' + check[1])
+        def patchPlan = targets.collect { target ->
+            def directory = new File(settingsDir, target.path)
+            def head = git(directory, ['rev-parse', 'HEAD'])
+            if (head[0] != 0 || head[1].trim() != target.head) {
+                throw new GradleException(target.path + ' requires pinned revision ' + target.head)
             }
-            def applied = git(['apply'] + pending)
-            if (applied[0] != 0 || tgcallsPatches.any { git(['apply', '--reverse', '--check', it.absolutePath])[0] != 0 }) {
-                throw new GradleException('tgcalls source patches did not apply completely: ' + applied[1])
+            def patches = target.patches.collect { new File(settingsDir, 'patches/' + it) }
+            patches.each { patch ->
+                if (!patch.isFile()) throw new GradleException('Required native call patch is missing: ' + patch.name)
             }
+            def pending = patches.findAll {
+                git(directory, ['apply', '--reverse', '--check', it.absolutePath])[0] != 0
+            }*.absolutePath
+            if (pending) {
+                def check = git(directory, ['apply', '--check'] + pending)
+                if (check[0] != 0) {
+                    throw new GradleException(target.path + ' source patches conflict: ' + check[1])
+                }
+            }
+            [directory: directory, patches: patches, pending: pending]
+        }
+        patchPlan.each { target ->
+            if (target.pending) {
+                def applied = git(target.directory, ['apply'] + target.pending)
+                if (applied[0] != 0) {
+                    throw new GradleException('Could not apply native call source patches: ' + applied[1])
+                }
+            }
+            if (target.patches.any {
+                git(target.directory, ['apply', '--reverse', '--check', it.absolutePath])[0] != 0
+            }) throw new GradleException('Native call source patches did not apply completely: ' + target.directory)
         }
     } finally {
         lock.release()

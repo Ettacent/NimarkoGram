@@ -112,21 +112,30 @@ public class GlassEngine {
     }
 
     public void unregisterDrawable(@NonNull View view, @NonNull GlassDrawable drawable) {
-        for (int i = viewPositionStates.size() - 1; i >= 0; i--) {
-            ViewPositionState state = viewPositionStates.get(i);
-            if (state.view.get() == view && state.drawable.get() == drawable) {
-
-                state.view.clear();
-                state.drawable.clear();
-                viewPositionStates.remove(i);
-                positionsDirty = true;
-            }
-        }
-        if (positionsDirty && rootView != null) rootView.invalidate();
+        removeRegisteredDrawable(view, drawable);
     }
 
+    public void unregisterDrawable(@NonNull GlassDrawable drawable) {
+        removeRegisteredDrawable(null, drawable);
+    }
 
-
+    private void removeRegisteredDrawable(@Nullable View view, @NonNull GlassDrawable drawable) {
+        boolean removed = false;
+        for (int i = viewPositionStates.size() - 1; i >= 0; i--) {
+            final ViewPositionState state = viewPositionStates.get(i);
+            if (state.drawable.get() != drawable || view != null && state.view.get() != view) continue;
+            state.view.clear();
+            state.drawable.clear();
+            externalCapturePositionInvalidated |= state.visible;
+            state.visible = false;
+            viewPositionStates.remove(i);
+            removed = true;
+        }
+        if (removed) {
+            positionsDirty = true;
+            if (rootView != null) rootView.invalidate();
+        }
+    }
     private final RectF externalCapturePosition = new RectF();
     private boolean externalCapturePositionInvalidated;
 
@@ -509,6 +518,8 @@ public class GlassEngine {
                 final float x = drawable.getSourceOffsetX();
                 final float y = drawable.getSourceOffsetY();
                 tmpPositionRect.set(x, y, x + view.getWidth(), y + view.getHeight());
+            } else {
+                tmpPositionRect.offset(ViewPositionWatcher.glassSourceCorrectionX(view), 0);
             }
 
             boolean invalidated = false;

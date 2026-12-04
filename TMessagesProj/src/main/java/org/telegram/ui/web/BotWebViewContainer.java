@@ -490,7 +490,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         } else {
             webView.setBackgroundColor(getColor(Theme.key_windowBackgroundWhite));
         }
-        if (!MessagesController.getInstance(currentAccount).disableBotFullscreenBlur && webView.getLayerType() != LAYER_TYPE_HARDWARE) {
+        if (!MessagesController.getInstance(currentAccount).config.disableBotFullscreenBlur.get() && webView.getLayerType() != LAYER_TYPE_HARDWARE) {
             webView.setLayerType(LAYER_TYPE_HARDWARE, null);
         }
         webView.setContainers(this, webViewScrollListener);
@@ -4251,7 +4251,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             }
             sb.append(parts[i].replaceAll("\\-", "-h"));
         }
-        sb.append(".").append(MessagesController.getInstance(UserConfig.selectedAccount).tonProxyAddress);
+        sb.append(".").append(MessagesController.getInstance(UserConfig.selectedAccount).config.tonProxyAddress.get());
         return sb.toString();
     }
 
@@ -5925,7 +5925,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         if (rotatedTONHosts == null) return url;
         if (url == null) return url;
         String host = AndroidUtilities.getHostAuthority(url);
-        if (host == null || !host.endsWith("." + MessagesController.getInstance(UserConfig.selectedAccount).tonProxyAddress)) {
+        if (host == null || !host.endsWith("." + MessagesController.getInstance(UserConfig.selectedAccount).config.tonProxyAddress.get())) {
             return url;
         }
         String tonsite_host = rotatedTONHosts.get(host);

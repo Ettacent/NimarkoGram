@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">Tilbake</string>
+    <string name="Close">Lukk</string>
+    <string name="Loading">Laster…</string>
+    <string name="AttachPhoto">Bilde</string>
+    <string name="AccDescrMoreOptions">Flere alternativer</string>
+    <string name="Cancel">Avbryt</string>
+    <string name="Delete">Slett</string>
+    <string name="DiscardChanges">Forkast endringer</string>
+    <string name="OK">OK</string>
+    <string name="Paste">Lim inn</string>
+    <string name="AccActionPlay">Spill av</string>
+    <string name="AccActionPause">Pause</string>
+    <string name="AccDescrPlayerDuration">%1$s av %2$s</string>
+    <string name="Done">Ferdig</string>
+    <string name="NoResult">Ingen treff</string>
+</resources>

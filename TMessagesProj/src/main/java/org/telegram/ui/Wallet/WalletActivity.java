@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent. */
-
 /* Modifications Copyright (C) 2026 Ettacent */
 
 package org.telegram.ui.Wallet;
@@ -57,6 +55,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+
 import androidx.annotation.Nullable;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -99,8 +98,8 @@ import org.telegram.tgnet.tl.TL_toncenter;
 import org.telegram.tgnet.tl.TL_wallet;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.Gifts.GiftSheet;
+import org.telegram.ui.Gifts.OnchainGiftSale;
 import org.telegram.ui.Stars.StarGiftSheet;
-import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -110,6 +109,13 @@ import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.MessageDrawable;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
+import org.telegram.ui.ActionBar.SimpleActionBarMenu;
+import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
+import org.telegram.ui.ActionBar.SimpleActionBarMenuOverlay;
+import org.telegram.utils.glass.BaseFragmentSimpleGlass;
+import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider;
+import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
+import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.ui.QrShare.QrCodeLayer;
 import org.telegram.ui.QrShare.QrScanOverlay;
 import org.telegram.ui.ChatActivity;
@@ -246,7 +252,9 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
     private String collectibleQuery = "";
     private float historyTabsVisibility;
     private ValueAnimator historyTabsAnimator;
-    private LinearLayout historyLayout;
+    private FrameLayout historyLayout;
+    private int historyTabsSpace;
+    private boolean historyClipPinned;
     private boolean showingLearnCells;
     private ViewPagerFixed historyPager;
     private WalletHeaderSnapHelper headerSnapHelper;
@@ -258,8 +266,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
     private ColoredImageSpan balanceGramIconSpan;
     private BalanceLabelSpan balanceGramLabelSpan;
     private float balanceTransitionProgress;
-
     private float cardCollapseProgress;
+
     private LinearLayout buttonsContainer;
     private float searchButtonsCollapse;
     private ButtonWithCounterView addFundsButton;
@@ -307,15 +315,12 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             if (!isCurrent() || fragment != passwordFragment || fragment.getParentLayout() != layout
                     || layout.getLastFragment() != fragment || !fragment.finishFragment(false)
                     || !isOwnerCurrent() || layout.getLastFragment() != WalletActivity.this) {
-                cancel();
                 return;
             }
             passwordFragment = null;
             navigationCurrent = captureNavigationRequest();
             if (isCurrent()) {
                 whenClosed.run();
-            } else {
-                cancel();
             }
         }
 
@@ -351,6 +356,65 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
     }
 
     @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
+    @Override
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return listView;
+    }
+
+    private static final int HEADER_Z_DP = 20;
+
+    private View listTopOverlay;
+
+    @Override
+    protected boolean useFadeDrawableForActionBar() {
+        return false;
+    }
+
+    @Override
+    protected void onViewCreated(View view) {
+        super.onViewCreated(view);
+        if (simpleActionBar != null && simpleActionBar.getParent() == view) {
+            final FrameLayout container = (FrameLayout) view;
+            listTopOverlay = new View(view.getContext());
+            listTopOverlay.setOutlineProvider(null);
+            listTopOverlay.setTranslationZ(dp(HEADER_Z_DP));
+            int index = container.indexOfChild(simpleActionBar);
+            if (historyTabsContainer != null && historyTabsContainer.getParent() == container) {
+                index = Math.min(index, container.indexOfChild(historyTabsContainer));
+            }
+            container.addView(listTopOverlay, index, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
+            listTopOverlay.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(listTopOverlay));
+            simpleActionBar.setBackground(null);
+        }
+        if (simpleActionBar != null) {
+            simpleActionBar.setOutlineProvider(null);
+            simpleActionBar.setTranslationZ(dp(HEADER_Z_DP));
+        }
+        getBaseSimpleGlass().setCapture((canvas, position) -> {
+            Blur3Utils.captureRelativeParent(listView, canvas, position, listView, (ViewGroup) fragmentView);
+            captureCard(canvas);
+        });
+    }
+
+    private void captureCard(Canvas canvas) {
+        if (card == null || cardLayer == null || card.getVisibility() != View.VISIBLE || card.getAlpha() <= 0) {
+            return;
+        }
+        final int save = canvas.save();
+        canvas.translate(cardLayer.getX() + card.getLeft(), cardLayer.getY() + card.getTop());
+        canvas.concat(card.getMatrix());
+        if (card.getAlpha() < 1f) {
+            canvas.saveLayerAlpha(0, 0, card.getWidth(), card.getHeight(), (int) (255 * card.getAlpha()));
+        }
+        card.draw(canvas);
+        canvas.restoreToCount(save);
+    }
+
+    @Override
     public View createView(Context context) {
         cancelHistoryTabsAnimation();
         stopCardOverscrollTracking();
@@ -376,19 +440,17 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         nestedLayout.setBackground(background);
         nestedLayout.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         fragmentView = nestedLayout;
+        ThemeBind.backgroundColor(nestedLayout, Theme.key_windowBackgroundGray, getResourceProvider());
+        simpleActionBar.setClipChildren(false);
+        simpleActionBar.setClipToPadding(false);
 
-        ThemeBind.backgroundColor(actionBar, Theme.key_windowBackgroundGray, getResourceProvider());
-        actionBar.setCastShadows(false);
-        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setClipChildren(false);
-        actionBar.setClipToPadding(false);
-
-        final ActionBarMenu menu = actionBar.createMenu();
+        final SimpleActionBarMenu menu = simpleActionBar.createMenu();
         scanItem = menu.addItem(2, R.drawable.scan_qr);
         scanItem.setOnClickListener(v -> {
             openWalletQrScanner();
         });
-        menu.addItem(1, R.drawable.ic_ab_other).setOnClickListener(v -> {
+        final SimpleActionBarMenuItem otherItem = menu.addItem(1, R.drawable.ic_ab_other);
+        otherItem.setOnClickListener(v -> {
             final GramWallet wallet = GramWallet.getInstance(currentAccount);
             final ItemOptions o = ItemOptions.makeOptions(WalletActivity.this, v, true);
             o.translate(0, -dp(48));
@@ -500,10 +562,22 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 o.dismiss();
                 openWalletHowItWorksAlert(getContext(), getResourceProvider());
             });
-            o.setOnDismiss(() -> {
-                updateRunnables.remove(currenciesLoaded);
-            });
-            o.show();
+
+            final SimpleActionBarMenuOverlay overlay = getSimpleMenuOverlay();
+            if (overlay != null) {
+                overlay.setOutlineProvider(null);
+                overlay.setTranslationZ(dp(HEADER_Z_DP));
+            }
+            if (overlay != null && o.getLayout() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout
+                    && simpleActionBar.openMenu(otherItem, (ActionBarPopupWindow.ActionBarPopupWindowLayout) o.getLayout())) {
+                o.setOnDismiss(() -> overlay.close(true));
+                overlay.setOnClosed(() -> updateRunnables.remove(currenciesLoaded));
+            } else {
+                o.setOnDismiss(() -> {
+                    updateRunnables.remove(currenciesLoaded);
+                });
+                o.show();
+            }
         });
 
         walletTopPanelContainer = new FrameLayout(context) {
@@ -621,7 +695,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         actionBarBalance = new FrameLayout(context);
         actionBarBalance.setClipChildren(false);
         actionBarBalance.setClipToPadding(false);
-        actionBar.addView(actionBarBalance, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 64, 0, 96, 0));
+        simpleActionBar.addView(actionBarBalance, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.LEFT, 64, 0, 96, 0));
 
         actionBarBalanceAnchor = new View(context);
         actionBarBalance.addView(actionBarBalanceAnchor, LayoutHelper.createFrame(1, 1, Gravity.LEFT | Gravity.CENTER_VERTICAL));
@@ -689,6 +763,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 updateBalanceTransitionColors(balanceTransitionProgress);
                 updateButtonColors(style);
             }
+
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 final int unconstrainedHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
@@ -721,6 +796,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             private int lastCardHeight;
             private final ViewTreeObserver.OnPreDrawListener updateCardPosition = () -> {
                 updateTermsVisibility();
+                updateHistoryTabsPosition();
                 final View item = listView.layoutManager.findViewByPosition(cardItemPosition);
                 final float y = item == null ? 0 : item.getY();
                 final int height = item == null ? 0 : item.getHeight();
@@ -807,8 +883,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             }, navigation);
         });
         buttonsContainer.addView(sendButton, LayoutHelper.createLinear(0, 48, 1.0f, 4, 0, 0, 0));
-
         updateButtonColors(card.getStickerStyle());
+
         transactionsList = GramWallet.getInstance(currentAccount).getTransactions();
         listView.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         giftStickers = new WalletGiftStickers(this, card, new WalletGiftStickers.Host() {
@@ -849,6 +925,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                     historySearchTabs.dismissKeyboard();
                 }
             }
+
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 if (dy != 0 && recyclerView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING
@@ -867,7 +944,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         update();
         transactionsList.load();
 
-        actionBar.post(this::attachBalanceOverlay);
+        simpleActionBar.post(this::attachBalanceOverlay);
         listView.post(this::updateBalancePosition);
 
         return fragmentView;
@@ -932,6 +1009,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         cardFloat = 0;
         cardFloatTarget = 0;
     }
+
     private void updateCardTilt() {
         if (listView == null || card == null) return;
         final float topDistance = listView.getEdgeEffectDistance(RecyclerView.EdgeEffectFactory.DIRECTION_TOP);
@@ -954,13 +1032,45 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
 
     private void createHistoryLayout(Context context) {
         collectibleQuery = "";
-        historyLayout = new LinearLayout(context) {
+        historyLayout = new FrameLayout(context) {
             @Override
             protected void dispatchSetPressed(boolean pressed) {
             }
+
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                if (getParent() instanceof ViewGroup) {
+                    ((ViewGroup) getParent()).setClipChildren(false);
+                }
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                final int width = MeasureSpec.getSize(widthMeasureSpec);
+                final int height = MeasureSpec.getSize(heightMeasureSpec);
+                setMeasuredDimension(width, height);
+                updateHistoryPagePadding(TAB_TRANSACTIONS);
+                updateHistoryPagePadding(TAB_COLLECTIBLES);
+                historyPager.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(height + getHistoryOverlap() + getHistoryUnderlap(), MeasureSpec.EXACTLY));
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                historyPager.layout(0, -getHistoryOverlap(), right - left, bottom - top + getHistoryUnderlap());
+            }
+
+            @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                final int top = historyClipPinned ? -getHistoryOverlap() : 0;
+                canvas.save();
+                canvas.clipRect(0, top, getWidth(), getHeight() + getHistoryUnderlap());
+                final boolean result = super.drawChild(canvas, child, drawingTime);
+                canvas.restore();
+                return result;
+            }
         };
-        historyLayout.setOrientation(LinearLayout.VERTICAL);
-        ThemeBind.backgroundColor(historyLayout, Theme.key_windowBackgroundGray, getResourceProvider());
         historyPager = new ViewPagerFixed(context, resourceProvider) {
             @Override
             protected void onTabPageSelected(int position) {
@@ -1013,14 +1123,14 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                         return !(child instanceof TransactionCell) || !((TransactionCell) child).isRaised();
                     }
                 };
-                if (viewType == TAB_COLLECTIBLES) {
-                    page.setPadding(dp(9), dp(4), dp(9), dp(12));
-                }
+                historyLists[viewType] = page;
+                updateHistoryPagePadding(viewType);
+                glassEngine.addScrolledView(page);
                 page.setFocusableInTouchMode(false);
                 page.setClipChildren(false);
                 page.setClipToPadding(false);
                 if (viewType == TAB_TRANSACTIONS) {
-                page.setSections();
+                    page.setSections();
                 } else {
                     page.setSelectorType(9);
                     page.setSelectorDrawableColor(0);
@@ -1033,6 +1143,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                             historySearchTabs.dismissKeyboard();
                         }
                     }
+
                     @Override
                     public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                         if (viewType == TAB_TRANSACTIONS) {
@@ -1051,13 +1162,20 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 updateHistoryPage((UniversalRecyclerView) view, false);
             }
         });
+        glassEngine.addScrolledView(historyPager);
         historyTabs = historyPager.createTabsView(true, ViewPagerFixed.SELECTOR_TYPE_BUBBLE_STYLE);
         historyTabs.setColors(Theme.key_windowBackgroundWhiteGrayText2,
                 Theme.key_windowBackgroundWhiteBlackText, Theme.key_windowBackgroundWhiteGrayText2,
                 Theme.key_listSelector, Theme.key_windowBackgroundWhite);
-        ThemeBind.fillBackground(historyTabs, Theme.createRoundRectDrawable(dp(20),
-                getThemedColor(Theme.key_windowBackgroundWhite)), ThemeBind.of(Theme.key_windowBackgroundWhite), getResourceProvider());
+        final BaseFragmentSimpleGlass glass = getBaseSimpleGlass();
+        final BlurredBackgroundColorProvider tabsGlassColors = BlurredBackgroundProviderImpl.simpleActionBar(resourceProvider);
+        historyTabs.setBlurredBackground(glass.factory.create(historyTabs)
+                .setColorProvider(tabsGlassColors)
+                .setRadius(dp(20)));
         historyTabsContainer = new FrameLayout(context);
+        historyTabsContainer.setTranslationZ(dp(HEADER_Z_DP));
+        historyTabsContainer.setClipChildren(false);
+        historyTabsContainer.setClipToPadding(false);
         historySearchTabs = new WalletSearchTabs(context, historyTabs, resourceProvider, open -> {
             addFundsButton.setClickable(!open);
             sendButton.setClickable(!open);
@@ -1074,12 +1192,18 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 historyLists[TAB_COLLECTIBLES].post(this::loadMoreNfts);
             }
         }, this::setSearchButtonsCollapse);
+        historySearchTabs.setClipChildren(false);
+        historySearchTabs.setButtonGlass(glass.factory.create(historySearchTabs)
+                .setColorProvider(tabsGlassColors)
+                .setRadius(dp(20)));
         historyTabsContainer.addView(historySearchTabs, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT,
                 40, Gravity.TOP, 16, 0, 16, 0));
         historyPager.setPosition(tab);
         updateSearchButtonVisibility();
-        historyLayout.addView(historyTabsContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 52, 0, 0, 0, -6));
-        historyLayout.addView(historyPager, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1.0f));
+        historyLayout.addView(historyPager);
+        final ViewGroup nestedLayout = (ViewGroup) fragmentView;
+        nestedLayout.addView(historyTabsContainer, giftStickers != null ? nestedLayout.indexOfChild(giftStickers) : nestedLayout.getChildCount(),
+                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 40, Gravity.TOP));
         setHasCollectibles(hasCollectibles);
         if (nftsList != null) giftStickers.sync(nftsList);
     }
@@ -1211,12 +1335,89 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
 
     private void setHistoryTabsVisibility(float visibility) {
         historyTabsVisibility = visibility;
-        historyTabsContainer.setVisibility(visibility > 0 || historyTabsAnimator != null ? View.VISIBLE : View.GONE);
         historyTabsContainer.setAlpha(visibility);
-        final LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) historyTabsContainer.getLayoutParams();
-        params.height = Math.round(dp(52) * visibility);
-        params.bottomMargin = -Math.round(dp(6) * visibility);
-        historyTabsContainer.setLayoutParams(params);
+        updateHistoryTabsPosition();
+        final int space = Math.round(dp(HISTORY_TABS_SPACE_DP) * visibility);
+        if (historyTabsSpace != space) {
+            historyTabsSpace = space;
+            updateHistoryPagePadding(TAB_TRANSACTIONS);
+            updateHistoryPagePadding(TAB_COLLECTIBLES);
+        }
+    }
+
+    private static final int HISTORY_TABS_SPACE_DP = 46;
+
+    private int getHistoryOverlap() {
+        return listView != null ? listView.getPaddingTop() : 0;
+    }
+
+    private int getHistoryUnderlap() {
+        return listView != null ? listView.getPaddingBottom() : 0;
+    }
+
+    private boolean isHistoryPinned() {
+        return historyLayout != null && listView != null && historyLayout.getParent() instanceof View
+                && ((View) historyLayout.getParent()).getTop() <= listView.getPaddingTop();
+    }
+
+    private void updateHistoryPagePadding(int viewType) {
+        final UniversalRecyclerView page = historyLists[viewType];
+        if (page == null) return;
+        final int top = getHistoryOverlap() + historyTabsSpace + (viewType == TAB_COLLECTIBLES ? dp(4) : 0);
+        final int bottom = getHistoryUnderlap() + (viewType == TAB_COLLECTIBLES ? dp(12) : 0);
+        if (page.getPaddingTop() == top && page.getPaddingBottom() == bottom) return;
+        final boolean atTop = !page.canScrollVertically(-1);
+        if (viewType == TAB_COLLECTIBLES) {
+            page.setPadding(dp(9), top, dp(9), bottom);
+        } else {
+            page.setPadding(0, top, 0, bottom);
+        }
+        if (atTop) {
+            page.layoutManager.scrollToPositionWithOffset(0, 0);
+        }
+    }
+
+    private void fadeUnderHeader(View view) {
+        if (view == null) return;
+        float top = 0;
+        View current = view;
+        while (current != null && current != listView) {
+            top += current.getY();
+            current = current.getParent() instanceof View ? (View) current.getParent() : null;
+        }
+        final float alpha = current == null || view.getHeight() <= 0 ? 1f
+                : Utilities.clamp01((top + view.getHeight() - listView.getPaddingTop()) / view.getHeight());
+        if (view.getAlpha() != alpha) view.setAlpha(alpha);
+    }
+
+    private void updateHistoryTabsPosition() {
+        if (historyTabsContainer == null) return;
+        final boolean pinned = isHistoryPinned();
+        if (historyClipPinned != pinned && historyLayout != null) {
+            historyClipPinned = pinned;
+            historyLayout.invalidate();
+        }
+        final View row = hasAttachedHistoryPager() ? (View) historyLayout.getParent() : null;
+        final boolean visible = row != null && (historyTabsVisibility > 0 || historyTabsAnimator != null);
+        historyTabsContainer.setVisibility(visible ? View.VISIBLE : View.GONE);
+        final View content = (View) listView.getParent();
+        int fadeHeight = simpleActionBar != null ? simpleActionBar.getHeight() : 0;
+        if (visible) {
+            final float listTop = content.getY() + listView.getY();
+            final float y = listTop + row.getY() + dp(2);
+            historyTabsContainer.setTranslationY(y);
+            final float pinnedY = listTop + listView.getPaddingTop() + dp(2);
+            final float pinnedBottom = pinnedY + dp(40 + 6);
+            fadeHeight = Math.max(fadeHeight, Math.round((pinnedBottom - Math.max(0, y - pinnedY)) * historyTabsVisibility
+                    + fadeHeight * (1f - historyTabsVisibility)));
+        }
+        fadeUnderHeader(walletTopPanelContainer);
+        fadeUnderHeader(buttonsContainer);
+        fadeUnderHeader(protectAccountContainer);
+        if (listTopOverlay != null && listTopOverlay.getLayoutParams().height != fadeHeight) {
+            listTopOverlay.getLayoutParams().height = fadeHeight;
+            listTopOverlay.requestLayout();
+        }
     }
 
     private void cancelHistoryTabsAnimation() {
@@ -1437,6 +1638,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             super.dispatchTouchEvent(cancel);
             cancel.recycle();
         }
+
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
             if (giftStickers != null && giftStickers.touch(event)) return true;
@@ -1460,8 +1662,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         }
 
         private boolean historyPinned() {
-            return historyLayout != null && historyLayout.getParent() instanceof View
-                    && ((View) historyLayout.getParent()).getTop() <= listView.getPaddingTop();
+            return isHistoryPinned();
         }
 
         private int scrollList(RecyclerView target, int dy) {
@@ -1552,6 +1753,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
 
     private View scanItem;
     private @Nullable QrScanOverlay scanOverlay;
+
     private void openWalletQrScanner() {
         if (getParentActivity() == null || scanOverlay != null || scanItem == null) {
             return;
@@ -1573,15 +1775,15 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 resolveWalletQrUser(currentAccount, username, user -> {
                     if (!navigationCurrent.getAsBoolean()) return;
                     if (user == null) {
-                    showInvalidWalletQr();
+                        showInvalidWalletQr();
                     } else {
                         presentFragment(new WalletSendEnterAmount(currentAccount, user));
                     }
                 });
             } else if (!(getParentActivity() instanceof LaunchActivity)
-                        || !new LinkManager((LaunchActivity) getParentActivity(), currentAccount, null, false).handle(uri)) {
-                    showInvalidWalletQr();
-                }
+                    || !new LinkManager((LaunchActivity) getParentActivity(), currentAccount, null, false).handle(uri)) {
+                showInvalidWalletQr();
+            }
         }, () -> scanOverlay = null);
     }
 
@@ -1674,22 +1876,21 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
     }
 
     private void attachBalanceOverlay() {
-        if (balanceOverlay == null || actionBar == null
-                || !(actionBar.getParent() instanceof ViewGroup)) {
+        if (balanceOverlay == null || simpleActionBar == null
+                || !(simpleActionBar.getParent() instanceof ViewGroup)) {
             return;
         }
-        final ViewGroup navigationContainer = (ViewGroup) actionBar.getParent();
-        navigationContainer.setClipChildren(false);
-        navigationContainer.setClipToPadding(false);
-        if (balanceOverlay.getParent() != actionBar) {
+        final ViewGroup container = (ViewGroup) simpleActionBar.getParent();
+        container.setClipChildren(false);
+        container.setClipToPadding(false);
+        if (balanceOverlay.getParent() != simpleActionBar) {
             AndroidUtilities.removeFromParent(balanceOverlay);
-            actionBar.addView(
+            simpleActionBar.addView(
                     balanceOverlay,
-                    LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT)
+                    LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56)
             );
         }
         balanceOverlay.bringToFront();
-        actionBar.bringToFront();
         balanceOverlay.post(this::updateBalancePosition);
     }
 
@@ -1714,7 +1915,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         if (listView == null || card == null || balanceLayout == null
                 || actionBarBalanceAnchor == null
                 || balanceOverlay == null
-                || actionBar == null) {
+                || simpleActionBar == null) {
             return;
         }
         balanceOverlay.bringToFront();
@@ -1753,14 +1954,13 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                     + (cardShadowView.getWidth() - card.getWidth()) / 2f);
             card.setTranslationY(cardListLocation[1] - cardLayerLocation[1] + cardItem.getY() + cardShadowView.getY() + ty);
         }
-
         if (floating) {
             final boolean leaving = cardFloatTarget == 0;
             final float f = cardFloat;
             final float k = leaving ? .6f + .3f * f : .84f + .06f * Math.min(1f, f * 1.8f);
-            actionBar.getLocationInWindow(cardListLocation);
+            simpleActionBar.getLocationInWindow(cardListLocation);
             cardLayer.getLocationInWindow(cardLayerLocation);
-            float y = cardListLocation[1] - cardLayerLocation[1] + actionBar.getHeight() + dp(4) - (1f - f) * (leaving ? 0 : card.getHeight() * .35f);
+            float y = cardListLocation[1] - cardLayerLocation[1] + simpleActionBar.getHeight() + dp(4) - (1f - f) * (leaving ? 0 : card.getHeight() * .35f);
             if (leaving) y += (.9f - k) * card.getHeight() / 2f;
             float x = (cardLayer.getWidth() - card.getWidth()) / 2f;
             float scale = k, alpha = leaving ? f : Math.min(1f, f * 2f);
@@ -1788,6 +1988,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             card.setTranslationY(y);
             card.setAlpha(alpha);
         }
+
         setBalanceInOverlay(progress > 0.0f);
         updateBalanceTransitionColors(progress);
 
@@ -1796,14 +1997,9 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         }
 
         final float titleAlpha = 1.0f - progress;
-        final float titleTranslationY = -dp(8.0f) * (1.0f - titleAlpha);
-        if (actionBar.getTitleTextView() != null) {
-            actionBar.getTitleTextView().setAlpha(titleAlpha);
-            actionBar.getTitleTextView().setTranslationY(titleTranslationY);
-        }
-        if (actionBar.getTitleTextView2() != null) {
-            actionBar.getTitleTextView2().setAlpha(titleAlpha);
-            actionBar.getTitleTextView2().setTranslationY(titleTranslationY);
+        simpleActionBar.setTitlesAlpha(titleAlpha);
+        if (simpleActionBar.getTitleTextView() != null) {
+            simpleActionBar.getTitleTextView().setTranslationY(-dp(8.0f) * (1.0f - titleAlpha));
         }
     }
 
@@ -1900,6 +2096,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             button.setTextColor(textColor);
         }
     }
+
     private void updateBalanceTransitionColors(float progress) {
         final int actionBarTextColor = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
         balanceView.setTextColor(AndroidUtilities.lerpColor(
@@ -1988,7 +2185,6 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         if (TextUtils.isEmpty(address)) {
             return;
         }
-
         openWalletQRAlert(context, currentAccount, address, true, null, resourcesProvider);
     }
 
@@ -2032,9 +2228,9 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         button.setTextColor(WALLET_BLUE);
         final SpannableStringBuilder buttonText = new SpannableStringBuilder();
         if (own) {
-        buttonText.append("$");
-        buttonText.setSpan(new ColoredImageSpan(R.drawable.wallet_buy), 0, buttonText.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        buttonText.append(" ").append(LocaleController.getString(R.string.WalletBuyWithCashOrCrypto));
+            buttonText.append("$");
+            buttonText.setSpan(new ColoredImageSpan(R.drawable.wallet_buy), 0, buttonText.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            buttonText.append(" ").append(LocaleController.getString(R.string.WalletBuyWithCashOrCrypto));
         } else {
             final ColoredImageSpan gram = new ColoredImageSpan(R.drawable.mini_gram_24);
             gram.setSize(dp(20));
@@ -2044,11 +2240,11 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         }
         button.setText(buttonText);
         layout.addView(button, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 0));
-
         if (!own) {
             description.setVisibility(View.GONE);
             button.setVisibility(onSendMoney != null ? View.VISIBLE : View.GONE);
         }
+
         final ImageView closeButton = new ImageView(context);
         closeButton.setImageResource(R.drawable.ic_close_white);
         closeButton.setPadding(dp(12), dp(12), dp(12), dp(12));
@@ -2368,6 +2564,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             {
                 behindKeyboardColorKey = Theme.key_windowBackgroundGray;
             }
+
             @Override
             public void onThemeColorsChanged() {
                 super.onThemeColorsChanged();
@@ -2504,8 +2701,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             Runnable openWallet, Theme.ResourcesProvider resourceProvider
     ) {
         if (context == null) return;
-
-        if (initialTransaction.peer instanceof TL_wallet.walletTransactionPeerTelegramGift && initialTransaction.nft != null && initialTransaction.nft.gift instanceof TL_stars.TL_starGiftUnique) {
+        if ((initialTransaction.peer instanceof TL_wallet.walletTransactionPeerTelegramGift || initialTransaction.peer instanceof TL_wallet.walletTransactionPeerOnchainGift)
+                && initialTransaction.nft != null && initialTransaction.nft.gift instanceof TL_stars.TL_starGiftUnique) {
             final TL_stars.TL_starGiftUnique gift = (TL_stars.TL_starGiftUnique) initialTransaction.nft.gift;
             new StarGiftSheet(context, currentAccount, 0, resourceProvider)
                 .setWalletTransaction(initialTransaction)
@@ -2513,6 +2710,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 .show();
             return;
         }
+
         final java.util.function.BooleanSupplier navigationCurrent = captureWalletNavigation(currentAccount);
         final NewBottomSheet[] sheet = new NewBottomSheet[1];
         final View[] bottomBackground = new View[1];
@@ -3235,7 +3433,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                                 final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
                                 if (lastFragment == null) return;
                                 if (!navigationCurrent.getAsBoolean()) return;
-                                lastFragment.presentFragment(new WalletSendEnterAmount(currentAccount, peer.address).setRecipientDomain(peer.domain));
+                            lastFragment.presentFragment(new WalletSendEnterAmount(currentAccount, peer.address).setRecipientDomain(peer.domain));
                             });
                             sheet[0].dismiss();
                         }, LocaleController.getString(R.string.WalletSend), onSend != null ? null : () -> {
@@ -3244,7 +3442,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                                 final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
                                 if (lastFragment == null) return;
                                 if (!navigationCurrent.getAsBoolean()) return;
-                                lastFragment.presentFragment(new WalletSendEnterAmount(currentAccount, peer.address).setRecipientDomain(peer.domain));
+                            lastFragment.presentFragment(new WalletSendEnterAmount(currentAccount, peer.address).setRecipientDomain(peer.domain));
                             });
                             sheet[0].dismiss();
                         });
@@ -3252,6 +3450,32 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                         table.addRowLink(incoming ? LocaleController.getString(R.string.WalletSender) : LocaleController.getString(R.string.WalletRecipient), peer.domain, () -> {
 
                         });
+                    }
+                }
+            }
+
+            if (t.peer instanceof TL_wallet.walletTransactionPeerOnchainGift) {
+                final OnchainGiftTransaction o = OnchainGiftTransaction.of(t);
+                if (o != null) {
+                    table.addRow(LocaleController.getString(R.string.WalletOnchainGiftRowStatus), o.sheetStatus());
+                    final boolean repriced = o.kind == OnchainGiftTransaction.KIND_PRICE_CHANGED;
+                    if (o.price > 0) {
+                        table.addRow(LocaleController.getString(repriced ? R.string.GiftOnchainRowNewPrice : R.string.GiftOnchainRowPrice), OnchainGiftSale.gramPlain(o.price));
+                    }
+                    if (repriced && o.oldPrice > 0) {
+                        table.addRow(LocaleController.getString(R.string.GiftOnchainRowOldPrice), OnchainGiftSale.gramStruck(o.oldPrice));
+                    }
+                    if (o.expiresAt > 0) {
+                        table.addRow(LocaleController.getString(R.string.GiftOnchainRowExpiration), LocaleController.formatShortDateTime(o.expiresAt));
+                    }
+                    if (o.fineKnown) {
+                        table.addRow(LocaleController.getString(R.string.GiftOnchainRowCancellationFee), OnchainGiftSale.gramPlain(o.fine));
+                    }
+                    if (o.counterparty != null) {
+                        table.addRowMonospaced(LocaleController.getString(o.counterpartyLabel), formatTransactionAddress(o.counterparty, () -> {
+                            BulletinFactory.of(sheet[0].topBulletinContainer, resourceProvider)
+                                    .createSimpleBulletin(R.raw.copy, LocaleController.getString(R.string.WalletAddressCopiedBulletin)).show(false);
+                        }), 14, null, null, null);
                     }
                 }
             }
@@ -3383,7 +3607,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 okButton.setLoading(true);
                 onSend.run(typingComment[0], typingCommentEncrypted[0], error -> {
                     okButton.setLoading(false);
-                    if ("PASSCODE_FAILED".equalsIgnoreCase(error)) return;
+                    if (GramWallet.isCancelled(error)) return;
                     if (!TextUtils.isEmpty(error)) {
                         BulletinFactory.of(sheet[0].topBulletinContainer, resourceProvider).showForError(error);
                         return;
@@ -3430,7 +3654,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         if (TextUtils.isEmpty(hash)) {
             return;
         }
-        String baseUrl = MessagesController.getInstance(currentAccount).tonBlockchainExplorerUrl;
+        String baseUrl = MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get();
         if (TextUtils.isEmpty(baseUrl)) {
             baseUrl = "https://tonviewer.com/";
         } else if (!baseUrl.endsWith("/")) {
@@ -3643,7 +3867,6 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         return formatted.toString();
     }
 
-
     private FrameLayout createWalletNoticeRow(TextView text, Runnable onClick) {
         final Context context = text.getContext();
         final FrameLayout row = new FrameLayout(context);
@@ -3760,7 +3983,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         }
         if (nftsList.isLoading()) {
             for (int i = 0; i < 3; i++) {
-                items.add(UItem.asFlicker(-1 - i, FlickerLoadingView.STAR_GIFT_SELECT).setSpanCount(1));
+                items.add(CollectibleFlickerCell.Factory.of(-1 - i));
             }
         } else if (nftsList.getError() != null) {
             items.add(UItem.asButton(RETRY_NFTS, LocaleController.getString(R.string.Retry)));
@@ -3794,8 +4017,8 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
     @Override
     public void onResume() {
         super.onResume();
-        if (actionBar != null) {
-            actionBar.post(this::attachBalanceOverlay);
+        if (simpleActionBar != null) {
+            simpleActionBar.post(this::attachBalanceOverlay);
         }
         GramWallet.getInstance(currentAccount).invalidateState();
         if (nftsList != null && GramWallet.getInstance(currentAccount).isReady()) nftsList.invalidate();
@@ -3970,6 +4193,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             openCollectibleSheet(getContext(), currentAccount, nft, getResourceProvider());
         }
     }
+
     @Override
     protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
         if (view instanceof WalletGiftCell && giftStickers != null) {
@@ -4089,7 +4313,6 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                     LayoutHelper.MATCH_PARENT,
                     LayoutHelper.MATCH_PARENT
             ));
-
             final float centerSize = QrCodeLayer.logoShare(code);
             if (centerSize > 0) {
                 if (WalletQrDiamond.isStatic(context)) {
@@ -4103,6 +4326,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                     qrContainer.addView(new WalletQrDiamond(context), LayoutHelper.createFrame(diamondSize, diamondSize, Gravity.CENTER));
                 }
             }
+
             copyButton = new TextView(context);
             copyButton.setText(LocaleController.getString(R.string.WalletCopyAddress));
             copyButton.setTextColor(WALLET_BLUE);
@@ -4481,12 +4705,12 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             header.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
             text.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider));
         }
-
         @Override
         public void addColorKeys(HashSet<Integer> colors) {
             colors.add(Theme.key_windowBackgroundWhiteBlackText);
             colors.add(Theme.key_windowBackgroundWhiteGrayText2);
         }
+
         public static class Factory extends UItem.UItemFactory<LearnCell> {
             static { setup(new LearnCell.Factory()); }
 
@@ -4611,13 +4835,13 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             stepAnimation();
             layout.setBackground(shadowed ? null : Theme.createRoundRectDrawable(dp(18), Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)));
         }
-
         @Override
         public void addColorKeys(HashSet<Integer> colors) {
             colors.add(Theme.key_windowBackgroundWhiteGrayText2);
             colors.add(Theme.key_featuredStickers_addButton);
             colors.add(Theme.key_windowBackgroundWhite);
         }
+
         public void setSelected(int selected) {
             if (this.selected == selected) return;
             this.selected = selected;
@@ -4641,8 +4865,11 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
     }
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
-        listView.setPadding(0, 0, 0, bottom);
-        listView.setClipToPadding(false);
+        if (historyLayout != null) {
+            updateHistoryPagePadding(TAB_TRANSACTIONS);
+            updateHistoryPagePadding(TAB_COLLECTIBLES);
+            historyLayout.requestLayout();
+        }
         if (tosText != null) {
             final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) tosText.getLayoutParams();
             lp.bottomMargin = dp(24) + bottom;

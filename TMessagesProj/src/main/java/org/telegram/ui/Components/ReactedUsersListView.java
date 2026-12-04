@@ -153,6 +153,7 @@ public class ReactedUsersListView extends FrameLayout {
             }
         });
         listView.setOnItemClickListener((view, position) -> {
+            if (position < 0 || position >= adapter.getItemCount()) return;
             int itemViewType = adapter.getItemViewType(position);
             if (itemViewType == USER_VIEW_TYPE) {
                 if (onProfileSelectedListener != null) {
@@ -165,6 +166,7 @@ public class ReactedUsersListView extends FrameLayout {
             }
         });
         listView.setOnItemLongClickListener((view, position) -> {
+            if (position < 0 || position >= adapter.getItemCount()) return false;
             int itemViewType = adapter.getItemViewType(position);
             if (itemViewType == USER_VIEW_TYPE) {
                 if (onProfileSelectedLongListener != null) {
@@ -264,12 +266,14 @@ public class ReactedUsersListView extends FrameLayout {
 
     @SuppressLint("NotifyDataSetChanged")
     private void load() {
+        final boolean fromFeed = message.searchType == org.telegram.ui.ChatActivity.SEARCH_FEED;
+        if (fromFeed && !app.nimarkogram.messenger.feed.TimelinePosts.canSeeReactionUsers(currentAccount, message)) return;
         isLoading = true;
 
         MessagesController ctrl = MessagesController.getInstance(currentAccount);
         TLRPC.TL_messages_getMessageReactionsList getList = new TLRPC.TL_messages_getMessageReactionsList();
         getList.peer = ctrl.getInputPeer(message.getDialogId());
-        getList.id = message.getId();
+        getList.id = message.getRealId();
         getList.limit = getLoadCount();
         getList.reaction = filter;
         getList.offset = offset;
@@ -279,6 +283,10 @@ public class ReactedUsersListView extends FrameLayout {
             getList.flags |= 2;
         ConnectionsManager.getInstance(currentAccount).sendRequest(getList, (response, error) -> {
             AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(currentAccount).doOnIdle(() -> {
+                if (fromFeed && !app.nimarkogram.messenger.feed.TimelinePosts.canSeeReactionUsers(currentAccount, message)) {
+                    isLoading = false;
+                    return;
+                }
                 if (response instanceof TLRPC.TL_messages_messageReactionsList) {
                     TLRPC.TL_messages_messageReactionsList res = (TLRPC.TL_messages_messageReactionsList) response;
                     MessagesController.getInstance(currentAccount).putUsers(res.users, false);

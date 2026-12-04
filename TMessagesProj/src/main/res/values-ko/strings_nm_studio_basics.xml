@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">뒤로</string>
+    <string name="Close">닫기</string>
+    <string name="AttachPhoto">사진</string>
+    <string name="AccDescrMoreOptions">추가 옵션</string>
+    <string name="Cancel">취소</string>
+    <string name="Delete">삭제</string>
+    <string name="DiscardChanges">변경사항 취소</string>
+    <string name="OK">확인</string>
+    <string name="AccActionPlay">재생</string>
+    <string name="AccActionPause">일시 정지</string>
+    <string name="AccDescrPlayerDuration">%1$s / %2$s</string>
+    <string name="Done">완료</string>
+    <string name="NoResult">검색 결과 없음</string>
+</resources>

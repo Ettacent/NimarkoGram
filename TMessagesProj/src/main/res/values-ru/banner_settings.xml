@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_BAN_Attach">Прикрепить баннер</string>
     <string name="NM_BAN_SelectHint">Фото или видео до 8 МБ. После выбора сразу отправится на проверку, а после одобрения будет видно всем.</string>

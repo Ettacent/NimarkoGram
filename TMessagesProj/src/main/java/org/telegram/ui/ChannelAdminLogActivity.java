@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -140,7 +139,6 @@ import org.telegram.ui.Components.InviteLinkBottomSheet;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.MotionBackgroundDrawable;
 import org.telegram.ui.Components.PhonebookShareAlert;
-import org.telegram.ui.Components.PipRoundVideoView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.Components.RecyclerAnimationScrollHelper;
 import org.telegram.ui.Components.RecyclerListView;
@@ -184,6 +182,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
     private final @Nullable GlassSourceRenderNode glassBackgroundSourceFrostedRenderNode;
 
     private final @NonNull BlurredBackgroundDrawableViewFactory glassBackgroundDrawableFactory;
+
     private final @Nullable DownscaleScrollableNoiseSuppressor scrollableViewNoiseSuppressor;
     private final int recommendedAdditionalSizeY;
 
@@ -203,6 +202,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
         animateLogContent(chatListView, !show && !empty, animated);
         animateLogContent(emptyViewContainer, empty, animated);
     }
+
     private void animateLogContent(View view, boolean visible, boolean animated) {
         view.animate().setListener(null).cancel();
         if (view.getAlpha() == (visible ? 1f : 0f)
@@ -226,6 +226,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                     }
                 }).start();
     }
+
     private FrameLayout progressView;
     private View progressView2;
     private RadialProgressView progressBar;
@@ -380,13 +381,13 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
     public ChannelAdminLogActivity(TLRPC.Chat chat) {
         glassEngine.setGlassInvalidationListener(this::invalidateMergedVisibleBlurredPositionsAndSourcesImpl);
         glassEngine.setPositionsMerger(new GlassPositionsMerger(Float.POSITIVE_INFINITY, dp(48)));
+
         navbarContentSourceWallpaper = new GlassSourceWrapped();
         navbarContentDrawableFactory = new BlurredBackgroundDrawableViewFactory(navbarContentSourceWallpaper);
         navbarContentDrawableFactory.setGlassEngine(glassEngine);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SharedConfig.chatBlurEnabled()) {
             scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
-
             glassEngine.addNoiseSuppressor(scrollableViewNoiseSuppressor);
 
             glassBackgroundSourceFrostedRenderNode = new GlassSourceRenderNode(navbarContentSourceWallpaper);
@@ -2671,7 +2672,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                 roundVideoContainer.setTranslationY(-AndroidUtilities.roundMessageSize - 100);
                 fragmentView.invalidate();
                 if (messageObject != null && messageObject.isRoundVideo()) {
-                    if (checkTextureViewPosition || PipRoundVideoView.getInstance() != null) {
+                    if (checkTextureViewPosition || MediaController.getInstance().isPiPShown()) {
                         MediaController.getInstance().setCurrentVideoVisible(false);
                     }
                 }
@@ -3808,6 +3809,9 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
         themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SUBMENUITEM | ThemeDescription.FLAG_IMAGECOLOR, null, null, null, null, Theme.key_actionBarDefaultSubmenuItemIcon));
 
         themeDescriptions.add(new ThemeDescription(avatarContainer.getTitleTextView(), ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_actionBarDefaultTitle));
+
+
+
         themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, null, null, Theme.key_chat_outReplyLine2));
         themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, null, null, Theme.key_chat_inReplyNameText));
         themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, null, null, Theme.key_chat_outReplyNameText));
@@ -3819,6 +3823,9 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
         themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, null, null, Theme.key_chat_outAudioSeekbarSelected));
         themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, null, null, Theme.key_chat_outAudioCacheSeekbar));
         themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, null, null, Theme.key_chat_inLocationBackground));
+
+
+
 
         themeDescriptions.add(new ThemeDescription(chatListView, ThemeDescription.FLAG_USEBACKGROUNDDRAWABLE, new Class[]{ChatUnreadCell.class}, new String[]{"backgroundLayout"}, null, null, null, Theme.key_chat_unreadMessagesStartBackground));
 
@@ -4408,6 +4415,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
 
         }
     }
+
     @Override
     public void onThemeColorsChanged() {
         try {

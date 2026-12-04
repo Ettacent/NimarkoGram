@@ -555,8 +555,6 @@
     <string name="NM_HUB_Header_Misc">杂项</string>
     <string name="NM_HUB_Restart">重启应用</string>
     <string name="NM_HUB_SourceCode">源代码</string>
-    <string name="NM_HUB_ForkedFromCherrygram">移植自 Cherrygram</string>
-    <string name="NM_HUB_ForkedFromCherrygramSub">NimarkoGram 基于官方 Telegram 客户端构建；功能移植自 &lt;a href=\"https://github.com/arslan4k1390/Cherrygram\"&gt;Cherrygram&lt;/a&gt; — 感谢上游项目。</string>
     <string name="NM_HUB_Debug">调试</string>
     <string name="NM_HUB_Experimental">实验性</string>
     <string name="NM_RestartRequired">需要重启</string>
@@ -634,7 +632,7 @@
     <string name="NM_BT_ForceOpenChats_Desc">搜索按钮始终搜索聊天。</string>
     <string name="NM_BT_LayoutFooterDesc">点击以启用/禁用，按住并拖动可重新排序。</string>
     <string name="NM_BT_ShowSearchInTabs">标签中的搜索按钮</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">在底部标签行旁显示一个圆形搜索按钮。长按该按钮可打开已归档聊天。</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">长按按钮可打开已归档的聊天。</string>
     <string name="NM_BT_EditorHeader">标签</string>
     <string name="NM_BT_EditorFooter">点击标签可切换开关。长按可拖动并重新排序。</string>
     <string name="NM_BT_ResetOrder">重置顺序</string>
@@ -1166,7 +1164,7 @@
     <string name="NM_LargeVoiceMessages_Desc">语音消息气泡的长度将根据录制时长而定，并自动适应屏幕宽度。</string>
     <string name="NM_MainTabs_DoubleTap_Desc">双击聊天标签可打开\"收藏夹\"。双击个人资料标签（若已隐藏则双击设置）可切换账户。</string>
     <string name="NM_MainTabs_ForceOpenChats">始终在聊天中搜索</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">启用后，搜索按钮始终打开聊天搜索。禁用后，则打开当前界面的上下文搜索（如设置或联系人）。</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">关闭后将在当前页面搜索。</string>
     <string name="NM_MainTabs_Layout">标签</string>
     <string name="NM_MainTabs_Layout_Desc">点按可启用/禁用，按住并拖动可重新排序。</string>
     <string name="NM_MainTabs_OpenSettings">滑动打开设置</string>

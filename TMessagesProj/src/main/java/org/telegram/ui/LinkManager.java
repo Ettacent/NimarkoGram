@@ -3,6 +3,7 @@
 package org.telegram.ui;
 
 import app.nimarkogram.messenger.distribution.ClientRelays;
+
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.messenger.MessagesController.findUpdatesAndRemove;
@@ -46,7 +47,7 @@ import org.telegram.ui.Components.AIEditorAlert;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CreateBotAlert;
-import org.telegram.ui.Components.Premium.boosts.UserSelectorBottomSheet;
+import org.telegram.ui.Gifts.GiftRecipientSheet;
 import org.telegram.ui.Components.SharedMediaLayout;
 import org.telegram.ui.Components.voip.VoIPHelper;
 import org.telegram.ui.Gifts.GiftSheet;
@@ -61,10 +62,11 @@ import org.telegram.ui.Wallet.WalletActivity;
 import org.telegram.ui.Wallet.WalletEngine2;
 import org.telegram.ui.Wallet.WalletSendEnterAmount;
 import org.telegram.ui.Wallet.WalletSendSelectSender;
+import org.telegram.ui.bots.BotInvite;
 import org.telegram.ui.bots.ChannelAffiliateProgramsFragment;
 import org.telegram.ui.web.WebBrowserSettings;
-
 import org.telegram.ui.QrShare.QrShareActivity;
+
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -72,8 +74,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
-
 import java.util.regex.Pattern;
+
 public class LinkManager {
 
     private final LaunchActivity activity;
@@ -97,6 +99,7 @@ public class LinkManager {
         if (uri == null) return false;
 
         FileLog.d("link manager handle " + uri);
+
         final String scheme = uri.getScheme();
 
         if ("tonsite".equalsIgnoreCase(scheme))
@@ -112,6 +115,7 @@ public class LinkManager {
             return handleTon(uri);
         if ("tc".equalsIgnoreCase(scheme))
             return handleTc(uri);
+
         return false;
     }
 
@@ -144,8 +148,10 @@ public class LinkManager {
 
         if ("sendgrams".equalsIgnoreCase(first))
             return handleSendGrams(uri);
+
         if ("getpremium".equalsIgnoreCase(first))
             return handleGetPremium(uri.getQueryParameter("ref"));
+
         if ("$".equalsIgnoreCase(first))
             return handleInvoiceSlug(path.substring(1));
         if ("invoice".equalsIgnoreCase(first))
@@ -159,6 +165,10 @@ public class LinkManager {
         if ("newbot".equalsIgnoreCase(first)) {
             if (segments.size() < 2) return true;
             return handleNewBot(second, segments.size() >= 3 ? segments.get(2) : null, uri.getQueryParameter("name"));
+        }
+        if ("botinvite".equalsIgnoreCase(first)) {
+            if (segments.size() < 2) return true;
+            return handleBotInvite(second);
         }
 
         return false;
@@ -195,8 +205,12 @@ public class LinkManager {
 
         if ("sendgrams".equalsIgnoreCase(first))
             return handleSendGrams(uri);
+
         if ("newbot".equalsIgnoreCase(first))
             return handleNewBot(uri.getQueryParameter("manager"), uri.getQueryParameter("username"), uri.getQueryParameter("name"));
+
+        if ("botinvite".equalsIgnoreCase(first))
+            return handleBotInvite(uri.getQueryParameter("username"));
 
         if ("resolve".equalsIgnoreCase(first))
             return handleTgResolve(uri);
@@ -212,13 +226,10 @@ public class LinkManager {
 
         if ("chats".equalsIgnoreCase(first)) {
             if ("search".equalsIgnoreCase(second)) {
-
             }
             if ("edit".equalsIgnoreCase(second)) {
-
             }
             if ("emoji-status".equalsIgnoreCase(second)) {
-
             }
         }
 
@@ -274,10 +285,8 @@ public class LinkManager {
             presentFragment(new ContactsActivity(args));
 
             if ("search".equalsIgnoreCase(second)) {
-
             }
             if ("sort".equalsIgnoreCase(second)) {
-
             }
             if ("invite".equalsIgnoreCase(second)) {
                 scrollTo("phonebookRow");
@@ -306,6 +315,7 @@ public class LinkManager {
 
         if ("sendgrams".equalsIgnoreCase(domain))
             return handleSendGrams(uri);
+
         if ("oauth".equalsIgnoreCase(domain) && !isEmpty(startapp))
             return handleOAuth(uri, startapp);
 
@@ -332,6 +342,7 @@ public class LinkManager {
             }
             return true;
         }
+
         try {
             app.nimarkogram.messenger.preferences.utils.SettingsRegistry registry =
                     app.nimarkogram.messenger.preferences.utils.SettingsRegistry.getInstance();
@@ -451,7 +462,6 @@ public class LinkManager {
         }
 
         if ("saved-messages".equalsIgnoreCase(first)) {
-
             long savedId = app.nimarkogram.messenger.utils.chats.ChatHelper2
                     .getCustomChatID(getUserConfig().getClientUserId());
             presentFragment(ChatActivity.of(savedId));
@@ -843,7 +853,6 @@ public class LinkManager {
             }
             if (!TextUtils.isEmpty(third) && "auto-delete".equalsIgnoreCase(second) && getUserConfig().getGlobalTTl() >= 0) {
                 presentFragment(new AutoDeleteMessagesActivity());
-
                 return true;
             }
             if (!TextUtils.isEmpty(third) && (
@@ -908,10 +917,10 @@ public class LinkManager {
                 return true;
             }
 
-            if (!MessagesController.getInstance(currentAccount).autoarchiveAvailable && "archive-and-mute".equalsIgnoreCase(second)) {
-
+            if (!MessagesController.getInstance(currentAccount).config.autoarchiveAvailable.get() && "archive-and-mute".equalsIgnoreCase(second)) {
                 return true;
             }
+
 
             presentFragment(new PrivacySettingsActivity());
 
@@ -1124,7 +1133,6 @@ public class LinkManager {
             }
             if (!TextUtils.isEmpty(third) && ("your-color".equalsIgnoreCase(second) || "color".equalsIgnoreCase(second))) {
                 final PeerColorActivity f = new PeerColorActivity(0);
-
                 presentFragment(f);
                 return true;
             }
@@ -1174,7 +1182,6 @@ public class LinkManager {
             if ("your-color".equalsIgnoreCase(second) || "color".equalsIgnoreCase(second)) {
                 scrollTo("changeUserColor");
             }
-
             if ("auto-night-mode".equalsIgnoreCase(second))
                 scrollTo("nightThemeRow");
             if ("text-size".equalsIgnoreCase(second))
@@ -1226,7 +1233,7 @@ public class LinkManager {
             }
             if ("gift".equalsIgnoreCase(second)) {
                 StarsController.getInstance(currentAccount).getGiftOptions();
-                UserSelectorBottomSheet.open(UserSelectorBottomSheet.TYPE_STARS, 0, BirthdayController.getInstance(currentAccount).getState());
+                GiftRecipientSheet.openStars(BirthdayController.getInstance(currentAccount).getState());
                 return true;
             }
             if ("earn".equalsIgnoreCase(second)) {
@@ -1261,7 +1268,7 @@ public class LinkManager {
                 return true;
             }
 
-            UserSelectorBottomSheet.open(0, BirthdayController.getInstance(currentAccount).getState());
+            GiftRecipientSheet.open(BirthdayController.getInstance(currentAccount).getState());
             return true;
         }
 
@@ -1299,6 +1306,7 @@ public class LinkManager {
         presentFragment(new PremiumPreviewFragment(source));
         return true;
     }
+
     private boolean handleInvoiceSlug(String slug) {
         if (TextUtils.isEmpty(slug)) return false;
 
@@ -1424,8 +1432,8 @@ public class LinkManager {
             resolved[0] = true;
             if (done || tonConnectCancelled || !ownerCurrent.getAsBoolean()) {
                 done();
-                    return;
-                }
+                return;
+            }
             final TLRPC.User manager = id == null ? null : MessagesController.getInstance(currentAccount).getUser(id);
             if (manager == null) {
                 done();
@@ -1470,8 +1478,23 @@ public class LinkManager {
                 chatActivity.setCurrentAccount(currentAccount);
                 presentFragment(chatActivity);
             }, fragment.getResourceProvider(), BulletinFactory.of(fragment), false);
-            });
+        });
+        return true;
+    }
 
+    private boolean handleBotInvite(String botUsername) {
+        if (TextUtils.isEmpty(botUsername)) return true;
+
+        init();
+        MessagesController.getInstance(currentAccount).getUserNameResolver().resolve(botUsername, id -> {
+            done();
+            final TLRPC.User bot = id == null || id <= 0 ? null : MessagesController.getInstance(currentAccount).getUser(id);
+            if (bot == null || !bot.bot) {
+                getBulletinFactory().createErrorBulletin(LocaleController.getString(R.string.NoUsernameFound)).show();
+                return;
+            }
+            BotInvite.open(LaunchActivity.getSafeLastFragment(), currentAccount, bot);
+        });
         return true;
     }
 
@@ -1784,6 +1807,7 @@ public class LinkManager {
 
         return false;
     }
+
     private void setRequestId(int requestId) {
         currentRequestId = requestId;
     }

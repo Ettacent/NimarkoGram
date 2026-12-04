@@ -15,7 +15,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/audio/A
  import androidx.annotation.GuardedBy;
  import androidx.annotation.Nullable;
  import androidx.annotation.RequiresApi;
-@@ -45,10 +48,11 @@
+@@ -46,10 +49,11 @@
  import androidx.media3.exoplayer.audio.AudioOutputProvider.OutputConfig;
  import java.nio.ByteBuffer;
  import java.nio.ByteOrder;
@@ -28,33 +28,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/audio/A
  public final class AudioTrackAudioOutput implements AudioOutput {
 
    /** Listener for potential capability change events. */
-@@ -305,6 +309,10 @@
-
-   @Override
-   public void release() {
-+    releaseWithCompletion(null);
-+  }
-+
-+  void releaseWithCompletion(@Nullable Runnable completion) {
-     if (audioTrackPositionTracker.isPlaying()) {
-       audioTrack.pause();
-     }
-@@ -315,7 +323,7 @@
-       onRoutingChangedListener.release();
-       onRoutingChangedListener = null;
-     }
--    releaseAudioTrackAsync(audioTrack, listeners);
-+    releaseAudioTrackAsync(audioTrack, listeners, completion);
-   }
-
-   @Override
-@@ -468,26 +476,30 @@
-   }
-
-   private static void releaseAudioTrackAsync(
--      AudioTrack audioTrack, ListenerSet<Listener> listeners) {
-+      AudioTrack audioTrack, ListenerSet<Listener> listeners, @Nullable Runnable completion) {
-     // AudioTrack.release can take some time, so we call it on a background thread. The background
+@@ -482,21 +486,22 @@
      // thread is shared statically to avoid creating many threads when multiple players are released
      // at the same time.
      Handler audioTrackThreadHandler = Util.createHandlerForCurrentLooper();
@@ -83,13 +57,10 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/audio/A
 +        }
                  } finally {
 +        try {
-+          if (completion != null) {
-+            completion.run();
-+          }
                    if (audioTrackThreadHandler.getLooper().getThread().isAlive()) {
                      audioTrackThreadHandler.post(
                          () -> {
-@@ -496,19 +508,36 @@
+@@ -505,18 +510,35 @@
                            }
                          });
                    }
@@ -131,93 +102,3 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/audio/A
 +      Log.e(TAG, "Released AudioTrack without a new release thread", schedulingFailure);
      }
    }
-
-diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/audio/DefaultAudioSink.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/audio/DefaultAudioSink.java
---- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/audio/DefaultAudioSink.java
-+++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/audio/DefaultAudioSink.java
-@@ -1,3 +1,5 @@
-+/* Modifications Copyright (C) 2026 Ettacent */
-+
- /*
-  * Copyright (C) 2016 The Android Open Source Project
-  *
-@@ -76,6 +78,7 @@
- import java.nio.ByteOrder;
- import java.util.ArrayDeque;
- import java.util.Objects;
-+import java.util.concurrent.atomic.AtomicBoolean;
- import java.util.concurrent.atomic.AtomicInteger;
- import java.util.function.BiConsumer;
- import org.checkerframework.checker.nullness.qual.MonotonicNonNull;
-@@ -1506,6 +1509,13 @@
-   public void flush() {
-     if (isAudioOutputInitialized()) {
-       resetSinkStateForFlush();
-+      ReleaseCompletion completion =
-+          audioOutputListener != null || audioOutput instanceof AudioTrackAudioOutput
-+              ? new ReleaseCompletion()
-+              : null;
-+      if (audioOutputListener != null) {
-+        audioOutputListener.releaseCompletion = completion;
-+      }
-       audioOutputListener = null;
-       if (pendingConfiguration != null) {
-         configuration = pendingConfiguration;
-@@ -1514,8 +1524,19 @@
-       // We need to release the audio output on every flush because of known AudioTrack flush issues
-       // on some devices. See b/7941810 or b/19193985.
-       // TODO: b/143500232 - Experiment with not releasing AudioOutput on flush.
--      pendingReleaseCount.incrementAndGet();
-+      boolean released = false;
-+      try {
-+        if (audioOutput instanceof AudioTrackAudioOutput) {
-+          ((AudioTrackAudioOutput) audioOutput).releaseWithCompletion(completion);
-+        } else {
-       audioOutput.release();
-+        }
-+        released = true;
-+      } finally {
-+        if (!released && completion != null) {
-+          completion.run();
-+        }
-+      }
-       audioOutput = null;
-     }
-     writeExceptionPendingExceptionHolder.clear();
-@@ -1897,10 +1918,25 @@
-         : C.INDEX_UNSET;
-   }
-
-+  private static final class ReleaseCompletion implements Runnable {
-+    private final AtomicBoolean completed = new AtomicBoolean();
-+
-+    ReleaseCompletion() {
-+      pendingReleaseCount.incrementAndGet();
-+    }
-+
-+    @Override
-+    public void run() {
-+      if (completed.compareAndSet(false, true)) {
-+        pendingReleaseCount.decrementAndGet();
-+      }
-+    }
-+  }
-   private final class AudioOutputListener implements AudioOutput.Listener {
-
-     private final OutputConfig outputConfig;
-
-+    @Nullable private ReleaseCompletion releaseCompletion;
-     private AudioOutputListener(OutputConfig outputConfig) {
-       this.outputConfig = outputConfig;
-     }
-@@ -1969,7 +2005,9 @@
-     public void onReleased() {
-       // Don't check for stale events. It's expected that this event arrives after the class field
-       // has been updated to null or a new listener.
--      pendingReleaseCount.getAndDecrement();
-+      if (releaseCompletion != null) {
-+        releaseCompletion.run();
-+      }
-       if (listener != null) {
-         listener.onAudioTrackReleased(
-             new AudioTrackConfig(

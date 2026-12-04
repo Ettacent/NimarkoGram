@@ -2,27 +2,23 @@
 
 package org.telegram.ui;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
+import android.text.TextUtils;
 import android.content.SharedPreferences;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
-import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
 import app.nimarkogram.messenger.icons.IconResources;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
@@ -60,8 +56,6 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
     RLottieDrawable darkThemeDrawable;
     TextCell dayNightCell;
     TextCell browseThemesCell;
-    private ValueAnimator navBarAnimator;
-    private int navBarColor;
 
     private int selectedPosition = -1;
     private long selectionRevision;
@@ -72,8 +66,8 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
     int themeIndex = -1;
 
     private Boolean wasPortrait = null;
-
     private final boolean customDayNightIcons;
+
     public DefaultThemesPreviewCell(Context context, BaseFragment parentFragment, int type) {
         super(context);
         this.currentType = type;
@@ -135,6 +129,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                     accentId = accent.id;
                 }
             }
+
             if (info == null) {
                 return;
             }
@@ -207,7 +202,6 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                     if (DialogsActivity.switchingTheme) {
                         return;
                     }
-                    int navBarOldColor = Theme.getColor(Theme.key_windowBackgroundGray);
                     DialogsActivity.switchingTheme = true;
                     SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
                     String dayThemeName = preferences.getString("lastDayTheme", "Blue");
@@ -250,35 +244,6 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                         int iconNewColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4);
                         darkThemeDrawable.setColorFilter(new PorterDuffColorFilter(iconNewColor, PorterDuff.Mode.SRC_IN));
 
-                        int navBarNewColor = Theme.getColor(Theme.key_windowBackgroundGray);
-                        final Activity activity = context instanceof Activity ? ((Activity) context) : null;
-                        final Window window = activity != null ? activity.getWindow() : null;
-                        if (window != null) {
-                            if (navBarAnimator != null && navBarAnimator.isRunning()) {
-                                navBarAnimator.cancel();
-                            }
-                            final int navBarFromColor = navBarAnimator != null && navBarAnimator.isRunning() ? navBarColor : navBarOldColor;
-                            navBarAnimator = ValueAnimator.ofFloat(0, 1);
-                            final float startDelay = toDark ? 50 : 200, duration = 150, fullDuration = 350;
-                            navBarAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                                @Override
-                                public void onAnimationUpdate(ValueAnimator valueAnimator) {
-                                    float t = Math.max(0, Math.min(1, ((float) valueAnimator.getAnimatedValue() * fullDuration - startDelay) / duration));
-                                    navBarColor = ColorUtils.blendARGB(navBarFromColor, navBarNewColor, t);
-                                    AndroidUtilities.setNavigationBarColor(activity, navBarColor, false);
-                                    AndroidUtilities.setLightNavigationBar(activity, AndroidUtilities.computePerceivedBrightness(navBarColor) >= 0.721f);
-                                }
-                            });
-                            navBarAnimator.addListener(new AnimatorListenerAdapter() {
-                                @Override
-                                public void onAnimationEnd(Animator animation) {
-                                    AndroidUtilities.setNavigationBarColor(activity, navBarNewColor, false);
-                                    AndroidUtilities.setLightNavigationBar(activity, AndroidUtilities.computePerceivedBrightness(navBarNewColor) >= 0.721f);
-                                }
-                            });
-                            navBarAnimator.setDuration((long) fullDuration);
-                            navBarAnimator.start();
-                        }
 
                         if (Theme.isCurrentThemeDay()) {
                             setDayNightCellText(R.string.SettingsSwitchToNightMode);
@@ -305,6 +270,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 setDayNightCellText(R.string.SettingsSwitchToNightMode);
             }
         }
+
         refreshThemes();
         updateDayNightMode();
         updateSelectedPosition();
@@ -313,6 +279,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             layoutManager.scrollToPositionWithOffset(selectedPosition, AndroidUtilities.dp(16));
         }
     }
+
     public void refreshThemes() {
         if (themeIndex < 0) updateDayNightMode();
         if (!MediaDataController.getInstance(parentFragment.getCurrentAccount()).defaultEmojiThemes.isEmpty()) {
@@ -368,6 +335,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         }
         updateSelectedPosition();
     }
+
     private void applyThemeItems(ArrayList<ChatThemeBottomSheet.ChatThemeItem> themes) {
         if (adapter.items == null) adapter.items = new ArrayList<>();
         for (int i = 0; i < themes.size(); i++) {
@@ -389,6 +357,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             adapter.notifyItemRangeRemoved(themes.size(), removed);
         }
     }
+
     private boolean samePreview(ChatThemeBottomSheet.ChatThemeItem a, ChatThemeBottomSheet.ChatThemeItem b) {
         if (a.icon != b.icon || !TextUtils.equals(a.chatTheme.getEmoticonOrSlug(), b.chatTheme.getEmoticonOrSlug())
                 || a.chatTheme.items.size() != b.chatTheme.items.size()) return false;
@@ -456,6 +425,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
 
     private Theme.ThemeInfo previewsTheme;
     private boolean previewsDay;
+
     public void updateDayNightMode() {
         final int previousThemeIndex = themeIndex;
         previewsTheme = Theme.getActiveTheme();
@@ -545,9 +515,6 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             if (!themeInfo.themeLoaded) {
                 return;
             }
-        }
-        if (!TextUtils.isEmpty(themeInfo.assetName)) {
-            Theme.PatternsLoader.createLoader(false);
         }
         if (currentType != ThemeActivity.THEME_TYPE_OTHER) {
             SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();

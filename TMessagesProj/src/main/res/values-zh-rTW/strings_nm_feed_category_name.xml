@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">已用 %1$d 個字元，最多 %2$d 個</string>
+    <string name="NM_Feed_NameTooLong">新名稱最多可用 %1$d 個字元。</string>
+    <string name="NM_Feed_NameLegacy">你可以保留這個名稱。新名稱最多可用 %1$d 個字元。</string>
+    <string name="NM_Feed_SearchInCategory">在「%1$s」中搜尋</string>
+</resources>

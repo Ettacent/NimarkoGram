@@ -508,7 +508,6 @@ public class BottomSheetTabsOverlay extends View {
         if (dismissingSheet != null || openingSheet != null) {
             if (animator != null) {
                 animator.end();
-                animator = null;
             }
         }
 
@@ -534,6 +533,9 @@ public class BottomSheetTabsOverlay extends View {
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
+                if (animator == animation) {
+                    animator = null;
+                }
                 sheet.getWindowView().setDrawingFromOverlay(false);
                 sheet.getWindowView().post(() -> {
                     openingSheet = null;
@@ -560,7 +562,6 @@ public class BottomSheetTabsOverlay extends View {
     public void stopAnimations() {
         if (animator != null) {
             animator.cancel();
-            animator = null;
         }
     }
 
@@ -649,7 +650,6 @@ public class BottomSheetTabsOverlay extends View {
         if (dismissingSheet != null || openingSheet != null) {
             if (animator != null) {
                 animator.end();
-                animator = null;
             }
         }
 
@@ -689,6 +689,9 @@ public class BottomSheetTabsOverlay extends View {
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
+                if (animator == animation) {
+                    animator = null;
+                }
                 if (!capture.beginCapture()) {
                     clearDismissal(capture);
                     if (!capture.captureStarted) {

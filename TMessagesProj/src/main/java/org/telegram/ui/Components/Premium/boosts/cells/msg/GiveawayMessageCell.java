@@ -291,7 +291,7 @@ public class GiveawayMessageCell {
             maxWidth = parentWidth - AndroidUtilities.dp(80);
         }
 
-        MessagesController controller = MessagesController.getInstance(UserConfig.selectedAccount);
+        MessagesController controller = MessagesController.getInstance(messageObject.currentAccount);
         TLRPC.Chat fromChat = controller.getChat(-MessageObject.getPeerId(messageObject.isForwarded() ? messageObject.messageOwner.fwd_from.from_id : messageObject.messageOwner.peer_id));
         boolean isChannel = ChatObject.isChannelAndNotMegaGroup(fromChat);
         CharSequence giveawayPrizes = replaceTags(getString(R.string.BoostingGiveawayPrizes));
@@ -420,7 +420,7 @@ public class GiveawayMessageCell {
 
         List<Long> visibleChannels = new ArrayList<>(giveaway.channels.size());
         for (Long channel : giveaway.channels) {
-            TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(channel);
+            TLRPC.Chat chat = controller.getChat(channel);
             if (chat != null) {
                 visibleChannels.add(channel);
             }
@@ -428,7 +428,7 @@ public class GiveawayMessageCell {
 
         for (int i = 0; i < visibleChannels.size(); i++) {
             long channelId = visibleChannels.get(i);
-            TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(channelId);
+            TLRPC.Chat chat = controller.getChat(channelId);
 
             if (chat != null) {
                 avatarVisible[i] = true;
@@ -470,7 +470,7 @@ public class GiveawayMessageCell {
         if (colorId < 7) {
             color = Theme.getColor(Theme.keys_avatar_nameInMessage[colorId], resourcesProvider);
         } else {
-            MessagesController.PeerColors peerColors = MessagesController.getInstance(UserConfig.selectedAccount).peerColors;
+            MessagesController.PeerColors peerColors = MessagesController.getInstance(messageObject.currentAccount).peerColors;
             MessagesController.PeerColor peerColor = peerColors == null ? null : peerColors.getColor(colorId);
             if (peerColor != null) {
                 color = peerColor.getColor(0, resourcesProvider);

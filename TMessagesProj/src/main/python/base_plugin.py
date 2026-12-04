@@ -9,6 +9,7 @@ from java.lang import Class
 from java.lang.reflect import Member
 from java.util import ArrayList
 from typing import Any, List, final, Optional, Callable, Dict, Union
+import functools
 import plugin_settings
 import plugin_runtime
 from android_utils import log
@@ -16,6 +17,15 @@ from app.nimarkogram.messenger import AppConfig as NekoConfig
 from app.nimarkogram.messenger.plugins import PluginsController, PluginsConstants
 from app.nimarkogram.messenger.plugins.hooks import HookFilter as JavaHookFilter
 from app.nimarkogram.messenger.plugins.xposed import PyMethodHook, PyMethodReplacement
+
+def _bind_account_hook(callback, account_position):
+    @functools.wraps(callback)
+    def invoke(*args):
+        from client_utils import account_scope
+        with account_scope(int(args[account_position])):
+            return callback(*args)
+    return invoke
+
 
 @dataclass
 class PluginMetadata:
@@ -270,6 +280,42 @@ class BasePlugin:
         self._nimarko_runtime_token = None
         self.isenabled = False
         self._initializing = False
+
+        owner = plugin_runtime.capture_callback_owner()
+        if owner is not None:
+            self.__dict__.setdefault('_sdk_stop_event', plugin_runtime._StopEvent(owner))
+
+    @property
+    def stop_event(self):
+        if 'stop_event' in self.__dict__:
+            return self.__dict__['stop_event']
+        return BasePlugin._get_sdk_stop_event(self)
+
+    @stop_event.setter
+    def stop_event(self, event):
+        self.__dict__['stop_event'] = event
+
+    @stop_event.deleter
+    def stop_event(self):
+        try:
+            del self.__dict__['stop_event']
+        except KeyError:
+            raise AttributeError('stop_event') from None
+
+    def _get_sdk_stop_event(self):
+        event = getattr(self, '_sdk_stop_event', None)
+        if event is None:
+            owner = getattr(self, '_runtime_token', None)
+            if owner is not None:
+                event = self.__dict__.setdefault(
+                    '_sdk_stop_event', plugin_runtime._StopEvent(owner))
+        return event
+
+    def register_cleanup(self, cleanup):
+        event = BasePlugin._get_sdk_stop_event(self)
+        if event is None:
+            raise RuntimeError('No runtime owns this plugin instance')
+        return plugin_runtime._register_cleanup(event, cleanup)
 
     def on_plugin_load(self):
         return
@@ -572,6 +618,23 @@ class BasePlugin:
     @_runtime_owned()
     def unhook_method(self, unhook: XC_MethodHook.Unhook):
         PluginsController.getInstance().removeXposedHook(self.id, unhook)
+
+    @property
+    def logger(self):
+        custom = self.__dict__.get("_custom_logger")
+        if custom is not None:
+            return custom
+        from log_utils import _instance_logger
+        return _instance_logger(self)
+
+    @logger.setter
+    def logger(self, value):
+        self._custom_logger = value
+
+    @final
+    def client(self, account: Optional[int] = None):
+        from client_utils import get_client
+        return get_client(account)
 
     @final
     def log(self, message: str):

@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -47,7 +46,6 @@ public class Utilities extends LegacyUtilitiesQueues {
     public static volatile DispatchQueue2 themeQueue = LegacyUtilitiesQueues.themeQueue2;
     public static volatile DispatchQueue2 externalNetworkQueue = LegacyUtilitiesQueues.externalNetworkQueue2;
     public static volatile DispatchQueue videoPlayerQueue;
-    // NG / extera plugins engine queue
     public static volatile DispatchQueue pluginsQueue = new DispatchQueue("pluginsQueue");
 
     private final static String RANDOM_STRING_CHARS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";

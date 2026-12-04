@@ -1020,7 +1020,17 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
     public int lastDialogsEmptyType = -1;
 
+    private boolean isUnreadOnlyList() {
+        return parentFragment != null && communityId == 0 && parentFragment.isDialogsTypeUnreadOnly(dialogsType);
+    }
+
     public int dialogsEmptyType() {
+        if (isUnreadOnlyList()) {
+            if (dialogsType == 0 || MessagesController.getInstance(currentAccount).isDialogsEndReached(folderId)) {
+                return DialogsEmptyCell.TYPE_FILTER_NO_UNREAD_CHATS;
+            }
+            return DialogsEmptyCell.TYPE_FILTER_ADDING_CHATS;
+        }
         if (dialogsType == 7 || dialogsType == 8) {
             if (MessagesController.getInstance(currentAccount).isDialogsEndReached(folderId)) {
                 return DialogsEmptyCell.TYPE_FILTER_NO_CHATS_TO_DISPLAY;
@@ -1196,7 +1206,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 DialogsEmptyCell cell = (DialogsEmptyCell) holder.itemView;
                 int fromDialogsEmptyType = lastDialogsEmptyType;
                 cell.setType(lastDialogsEmptyType = dialogsEmptyType(), isOnlySelect);
-                if (dialogsType != 7 && dialogsType != 8) {
+                if (dialogsType != 7 && dialogsType != 8 && lastDialogsEmptyType != DialogsEmptyCell.TYPE_FILTER_NO_UNREAD_CHATS) {
                     cell.setOnUtyanAnimationEndListener(() -> parentFragment.setScrollDisabled(false));
                     cell.setOnUtyanAnimationUpdateListener(progress -> parentFragment.setContactsAlpha(progress));
                     if (!cell.isUtyanAnimationTriggered() && dialogsCount == 0) {
@@ -1922,8 +1932,19 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             return;
         }
 
+        final boolean unreadOnly = isUnreadOnlyList();
+        boolean unreadOnlyEmpty = unreadOnly && dialogsCount > 0;
+        if (unreadOnlyEmpty) {
+            for (int k = 0; k < array.size(); k++) {
+                if (!(array.get(k) instanceof TLRPC.TL_dialogFolder)) {
+                    unreadOnlyEmpty = false;
+                    break;
+                }
+            }
+        }
+
         boolean stopUpdate = false;
-        if (dialogsCount == 0 && forceUpdatingContacts) {
+        if (dialogsCount == 0 && forceUpdatingContacts && !unreadOnly) {
             isEmpty = true;
             if (requestPeerType != null) {
                 itemInternals.add(new ItemInternal(VIEW_TYPE_REQUIRED_EMPTY));
@@ -1933,7 +1954,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             itemInternals.add(new ItemInternal(VIEW_TYPE_SHADOW));
             itemInternals.add(new ItemInternal(VIEW_TYPE_HEADER));
             itemInternals.add(new ItemInternal(VIEW_TYPE_CONTACTS_FLICKER));
-        } else if (onlineContacts != null && !onlineContacts.isEmpty() && dialogsType != 7 && dialogsType != 8) {
+        } else if (onlineContacts != null && !onlineContacts.isEmpty() && dialogsType != 7 && dialogsType != 8 && !unreadOnly) {
             if (dialogsCount == 0) {
                 isEmpty = true;
                 if (requestPeerType != null) {
@@ -1991,8 +2012,8 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     itemInternals.add(new ItemInternal(VIEW_TYPE_FLICKER));
                 }
                 itemInternals.add(new ItemInternal(VIEW_TYPE_LAST_EMPTY));
-            } else if (dialogsCount == 0) {
-                isEmpty = true;
+            } else if (dialogsCount == 0 || unreadOnlyEmpty) {
+                isEmpty = dialogsCount == 0;
                 if (requestPeerType != null) {
                     itemInternals.add(new ItemInternal(VIEW_TYPE_REQUIRED_EMPTY));
                 } else {

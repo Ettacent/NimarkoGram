@@ -30,6 +30,7 @@ public class SolarIconReplace extends BaseIconReplace {
         put(replaces, R.drawable.ic_ab_other, R.drawable.ng_navigation_more_solar);
         put(replaces, R.drawable.ic_ab_done, R.drawable.ng_navigation_done_solar);
         put(replaces, R.drawable.arrow_more, R.drawable.arrow_more_solar);
+        put(replaces, R.drawable.pagedown, R.drawable.arrow_more_solar);
         put(replaces, R.drawable.attach_send, R.drawable.attach_send_solar);
         put(replaces, R.drawable.bot_file, R.drawable.msg_round_file_solar);
         put(replaces, R.drawable.bot_location, R.drawable.bot_location_solar);
@@ -43,6 +44,7 @@ public class SolarIconReplace extends BaseIconReplace {
         put(replaces, R.drawable.calls_mute_mini, R.drawable.calls_mute_solar);
         put(replaces, R.drawable.calls_speaker, R.drawable.calls_menu_speaker_solar);
         put(replaces, R.drawable.calls_unmute, R.drawable.input_mic_pressed_solar);
+        put(replaces, R.drawable.msg_call_minimize_shadow, R.drawable.ng_animated_voice_minimize_solar);
         put(replaces, R.drawable.calls_video, R.drawable.profile_video_solar);
         put(replaces, R.drawable.camera_revert1, R.drawable.camera_revert1_solar);
         put(replaces, R.drawable.camera_revert2, R.drawable.camera_revert2_solar);
@@ -173,6 +175,16 @@ public class SolarIconReplace extends BaseIconReplace {
         put(replaces, R.drawable.msg_delete_auto, R.drawable.msg_delete_auto_solar);
         put(replaces, R.drawable.msg_discuss, R.drawable.msg_ask_question_solar);
         put(replaces, R.drawable.msg_discussion, R.drawable.msg_discussion_solar);
+        put(replaces, R.drawable.tabs_news_24, R.drawable.tabs_news_24_solar);
+        put(replaces, R.drawable.news_muted, R.drawable.msg_bell_mute_solar);
+        put(replaces, R.drawable.news_unmuted, R.drawable.msg_notifications_solar);
+        put(replaces, R.drawable.news_plus, R.drawable.ng_navigation_add_solar);
+        put(replaces, R.drawable.news_menu_arrow, R.drawable.arrow_more_solar);
+        put(replaces, R.drawable.news_compact, R.drawable.ng_news_compact_solar);
+        put(replaces, R.drawable.news_expanded, R.drawable.ng_news_expanded_solar);
+        put(replaces, R.drawable.news_added, R.drawable.tabs_news_24_solar);
+        put(replaces, R.drawable.news_chats, R.drawable.msg_message_solar);
+        put(replaces, R.drawable.news_removed, R.drawable.msg_leave_solar);
         put(replaces, R.drawable.msg_download, R.drawable.msg_download_solar);
         put(replaces, R.drawable.msg_edit, R.drawable.msg_edit_solar);
         put(replaces, R.drawable.msg_emoji_activities, R.drawable.msg_emoji_activities_solar);
@@ -432,6 +444,8 @@ public class SolarIconReplace extends BaseIconReplace {
         SolarAnimatedIconReplacements.apply(this);
         put(replaces, R.drawable.ng_create_quote, R.drawable.ng_create_quote_solar);
         SolarActionIconReplacements.apply(this);
+        put(replaces, R.drawable.nm_quote_undo, R.drawable.nm_quote_undo_solar);
+        put(replaces, R.drawable.nm_quote_privacy, R.drawable.nm_quote_privacy_solar);
         CompactInstantViewIconReplacements.apply(this);
         SolarMediaSemanticIconReplacements.apply(this);
         GramIconReplacements.solar(this);

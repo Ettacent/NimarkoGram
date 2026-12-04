@@ -77,22 +77,27 @@ public final class InfoCardsConfig {
     }
 
     public static List<Integer> getActiveCards() {
-        return reconcileLayout(null, null, false)[0];
+        return reconcileLayout(null, null, false, 0)[0];
     }
 
     public static List<Integer> getHiddenCards() {
-        return reconcileLayout(null, null, false)[1];
+        return reconcileLayout(null, null, false, 0)[1];
     }
 
     public static void setLayout(List<Integer> active, List<Integer> hidden) {
-        reconcileLayout(active, hidden, true);
+        reconcileLayout(active, hidden, true, 0);
+        notifyLayoutChanged();
+    }
+
+    public static void onUserCardDefinitionsChanged(int created) {
+        reconcileLayout(null, null, false, created);
         notifyLayoutChanged();
     }
 
     @SuppressWarnings("unchecked")
     private static synchronized List<Integer>[] reconcileLayout(List<Integer> requestedActive,
                                                                   List<Integer> requestedHidden,
-                                                                  boolean forcePersist) {
+                                                                  boolean forcePersist, int created) {
         List<Integer> known = defaultActive();
         boolean configured = requestedActive != null
                 || prefs().getBoolean("layoutCustomized", false)
@@ -108,6 +113,10 @@ public final class InfoCardsConfig {
         } else {
             for (Integer id : rawActive) if (known.contains(id)) active.add(id);
             for (Integer id : rawHidden) if (known.contains(id) && !active.contains(id)) hidden.add(id);
+            if (created != 0 && known.contains(created)) {
+                hidden.remove(created);
+                active.add(created);
+            }
             for (Integer id : known) if (!active.contains(id) && !hidden.contains(id)) hidden.add(id);
             if (active.isEmpty() && !known.isEmpty()) {
                 Integer first = known.get(0);
@@ -117,8 +126,9 @@ public final class InfoCardsConfig {
         }
         ArrayList<Integer> outActive = new ArrayList<>(active);
         ArrayList<Integer> outHidden = new ArrayList<>(hidden);
+        if (!InfoCardRegistry.canPersistLayout()) return new List[]{outActive, outHidden};
         int selected = prefs().getInt("lastActivePillId", -1);
-        if (selected >= 0 && !known.contains(selected)) {
+        if (selected >= 0 && !active.contains(selected)) {
             prefs().edit().putInt("lastActivePillId", outActive.isEmpty() ? -1 : outActive.get(0)).apply();
         }
         String activeString = serializeList(outActive);

@@ -118,6 +118,10 @@ public interface MenuOverlayHost {
         return false;
     }
 
+    default boolean isMenuAlignedStart() {
+        return false;
+    }
+
     default boolean isMenuCentered() {
         return false;
     }
@@ -125,7 +129,28 @@ public interface MenuOverlayHost {
     default boolean hasButtonGlass() {
         return true;
     }
+
+    default int getMenuExtraBelow() {
+        return 0;
+    }
+
+    default int getMenuMaxHeight() {
+        return 0;
+    }
+
+    default int getMenuAnchorTint() {
+        return 0;
+    }
+
+    default int getMenuDimAlpha() {
+        return -1;
+    }
+
     default int getMenuRise() {
         return 0;
+    }
+
+    default boolean isMenuContentFadeByShape() {
+        return false;
     }
 }

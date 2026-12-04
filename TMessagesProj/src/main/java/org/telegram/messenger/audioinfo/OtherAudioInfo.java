@@ -1,16 +1,19 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger.audioinfo;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 
-import androidx.media3.exoplayer.MetadataRetriever;
-
 import org.telegram.messenger.FileLog;
 
 import java.io.File;
 
 public class OtherAudioInfo extends AudioInfo {
+
+    private static final int MAX_COVER_SIZE = 1024;
+    private static final int SMALL_COVER_SIZE = 120;
 
     private final MediaMetadataRetriever r;
     public boolean failed;
@@ -34,18 +37,7 @@ public class OtherAudioInfo extends AudioInfo {
             tracks = getShort(MediaMetadataRetriever.METADATA_KEY_NUM_TRACKS);
             disc = getShort(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER);
             composer = getString(MediaMetadataRetriever.METADATA_KEY_COMPOSER);
-            byte[] coverBytes = r.getEmbeddedPicture();
-            if (coverBytes != null) {
-                cover = BitmapFactory.decodeByteArray(coverBytes, 0, coverBytes.length);
-            }
-            if (cover != null) {
-                float scale = Math.max(cover.getWidth(), cover.getHeight()) / 120.0f;
-                if (scale > 0) {
-                    smallCover = Bitmap.createScaledBitmap(cover, (int) (cover.getWidth() / scale), (int) (cover.getHeight() / scale), true);
-                } else {
-                    smallCover = cover;
-                }
-            }
+            readCover();
 
         } catch (Exception e) {
             failed = true;
@@ -55,6 +47,40 @@ public class OtherAudioInfo extends AudioInfo {
         try {
             if (r != null) {
                 r.close();
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private void readCover() {
+        try {
+            byte[] bytes = r.getEmbeddedPicture();
+            if (bytes == null || bytes.length == 0) {
+                return;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+            if (options.outWidth <= 0 || options.outHeight <= 0) {
+                return;
+            }
+            int size = Math.max(options.outWidth, options.outHeight);
+            options.inSampleSize = 1;
+            while ((long) MAX_COVER_SIZE * options.inSampleSize < size) {
+                options.inSampleSize *= 2;
+            }
+            options.inJustDecodeBounds = false;
+            cover = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+            if (cover != null) {
+                smallCover = cover;
+                int coverSize = Math.max(cover.getWidth(), cover.getHeight());
+                if (coverSize > SMALL_COVER_SIZE) {
+                    float scale = SMALL_COVER_SIZE / (float) coverSize;
+                    smallCover = Bitmap.createScaledBitmap(cover,
+                            Math.max(1, Math.round(cover.getWidth() * scale)),
+                            Math.max(1, Math.round(cover.getHeight() * scale)), true);
+                }
             }
         } catch (Exception e) {
             FileLog.e(e);

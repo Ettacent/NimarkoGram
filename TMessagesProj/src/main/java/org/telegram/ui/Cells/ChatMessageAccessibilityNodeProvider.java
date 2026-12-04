@@ -45,6 +45,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.RichMessageLayout;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.MediaActionDrawable;
 
 import java.util.ArrayList;
@@ -120,8 +121,22 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
         return null;
     }
 
+    private boolean ownsCommentNode() {
+        if (cell.currentPosition == null || cell.currentMessageObject == null
+                || cell.currentMessageObject.searchType != ChatActivity.SEARCH_FEED
+                || cell.isCompactLayout() || cell.currentMessageObject.isMusic() || cell.currentMessageObject.isDocument()) {
+            return true;
+        }
+        int ownerFlags = MessageObject.POSITION_FLAG_BOTTOM | MessageObject.POSITION_FLAG_LEFT;
+        return (cell.currentPosition.flags & ownerFlags) == ownerFlags && !cell.commentButtonRect.isEmpty();
+    }
+
     @Override
     public AccessibilityNodeInfo createAccessibilityNodeInfo(int virtualViewId) {
+        if ((virtualViewId == HOST_VIEW_ID || virtualViewId == COMMENT) && !ownsCommentNode()) {
+            cell.accessibilityVirtualViewBounds.remove(COMMENT);
+            if (virtualViewId == COMMENT) return null;
+        }
         int[] pos = {0, 0};
         cell.getLocationOnScreen(pos);
         if (virtualViewId == HOST_VIEW_ID) {
@@ -497,14 +512,17 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                     }
                 }
             }
-            if (cell.commentLayout != null) {
+            if (cell.commentLayout != null && ownsCommentNode()) {
                 info.addChild(cell, COMMENT);
             }
             if (cell.drawSideButton == 1 || cell.drawSideButton == 2) {
                 info.addChild(cell, SHARE);
             }
-            if (cell.replyNameLayout != null) {
+            if (cell.replyNameLayout != null || cell.getCompactHeaderAccessibility(false, null, null)) {
                 info.addChild(cell, REPLY);
+            }
+            if (cell.getCompactHeaderAccessibility(true, null, null)) {
+                info.addChild(cell, FORWARD);
             }
             if (cell.currentMessageObject != null && cell.currentMessageObject.richLayout != null) {
                 final RichMessageLayout richLayout = cell.currentMessageObject.richLayout;
@@ -818,17 +836,18 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                 StringBuilder sb = new StringBuilder();
                 sb.append(getString("Reply", R.string.Reply));
                 sb.append(", ");
-                if (cell.replyNameLayout != null) {
-                    sb.append(cell.replyNameLayout.getText());
-                    sb.append(", ");
-                }
-                if (cell.replyTextLayout != null) {
-                    sb.append(cell.replyTextLayout.getText());
+                if (!cell.getCompactHeaderAccessibility(false, rect, sb)) {
+                    if (cell.replyNameLayout != null) {
+                        sb.append(cell.replyNameLayout.getText()).append(", ");
+                    }
+                    if (cell.replyTextLayout != null) {
+                        sb.append(cell.replyTextLayout.getText());
+                    }
+                    rect.set(cell.replyStartX, cell.replyStartY, cell.replyStartX + Math.max(cell.replyNameWidth, cell.replyTextWidth), cell.replyStartY + (int) cell.replyHeight);
                 }
                 info.setContentDescription(sb.toString());
                 info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
 
-                rect.set(cell.replyStartX, cell.replyStartY, cell.replyStartX + Math.max(cell.replyNameWidth, cell.replyTextWidth), cell.replyStartY + (int) cell.replyHeight);
                 info.setBoundsInParent(rect);
                 if (cell.accessibilityVirtualViewBounds.get(virtualViewId) == null || !cell.accessibilityVirtualViewBounds.get(virtualViewId).equals(rect)) {
                     cell.accessibilityVirtualViewBounds.put(virtualViewId, new Rect(rect));
@@ -839,17 +858,19 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
             } else if (virtualViewId == FORWARD) {
                 info.setEnabled(true);
                 StringBuilder sb = new StringBuilder();
-                if (cell.forwardedNameLayout[0] != null && cell.forwardedNameLayout[1] != null) {
-                    for (int a = 0; a < 2; a++) {
-                        sb.append(cell.forwardedNameLayout[a].getText());
-                        sb.append(a == 0 ? " " : "\n");
+                if (!cell.getCompactHeaderAccessibility(true, rect, sb)) {
+                    if (cell.forwardedNameLayout[0] != null && cell.forwardedNameLayout[1] != null) {
+                        for (int a = 0; a < 2; a++) {
+                            sb.append(cell.forwardedNameLayout[a].getText());
+                            sb.append(a == 0 ? " " : "\n");
+                        }
                     }
+                    int x = (int) Math.min(cell.forwardNameX - cell.forwardNameOffsetX[0], cell.forwardNameX - cell.forwardNameOffsetX[1]);
+                    rect.set(x, cell.forwardNameY, x + cell.forwardedNameWidth, cell.forwardNameY + cell.forwardHeight);
                 }
                 info.setContentDescription(sb.toString());
                 info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
 
-                int x = (int) Math.min(cell.forwardNameX - cell.forwardNameOffsetX[0], cell.forwardNameX - cell.forwardNameOffsetX[1]);
-                rect.set(x, cell.forwardNameY, x + cell.forwardedNameWidth, cell.forwardNameY + cell.forwardHeight);
                 info.setBoundsInParent(rect);
                 if (cell.accessibilityVirtualViewBounds.get(virtualViewId) == null || !cell.accessibilityVirtualViewBounds.get(virtualViewId).equals(rect)) {
                     cell.accessibilityVirtualViewBounds.put(virtualViewId, new Rect(rect));
@@ -904,6 +925,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
 
     @Override
     public boolean performAction(int virtualViewId, int action, Bundle arguments) {
+        if (virtualViewId == COMMENT && !ownsCommentNode()) return false;
         if (virtualViewId == HOST_VIEW_ID) {
             cell.performAccessibilityAction(action, arguments);
         } else {
@@ -986,19 +1008,14 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                         cell.delegate.didPressSideButton(cell);
                     }
                 } else if (virtualViewId == REPLY) {
-                    if (cell.delegate != null && (!cell.isThreadChat || cell.isMonoForum || cell.currentMessageObject.getReplyTopMsgId() != 0) && (cell.currentMessageObject.hasValidReplyMessageObject() || cell.hasReplyQuote || cell.currentMessageObject.messageOwner != null && cell.currentMessageObject.messageOwner.reply_to != null && cell.currentMessageObject.messageOwner.reply_to.reply_from != null)) {
+                    boolean feed = cell.currentMessageObject.searchType == org.telegram.ui.ChatActivity.SEARCH_FEED;
+                    if (cell.replyHeaderOpensForwardOrigin()) {
+                        cell.dispatchForwardedOrigin(false);
+                    } else if (cell.delegate != null && (!feed || cell.delegate.canNavigateReply()) && (!cell.isThreadChat || cell.isMonoForum || cell.currentMessageObject.getReplyTopMsgId() != 0) && (cell.currentMessageObject.hasValidReplyMessageObject() || cell.hasReplyQuote || cell.currentMessageObject.messageOwner != null && cell.currentMessageObject.messageOwner.reply_to != null && cell.currentMessageObject.messageOwner.reply_to.reply_from != null || app.nimarkogram.messenger.feed.TimelinePosts.hasNavigableReplyPointer(cell.currentMessageObject))) {
                         cell.delegate.didPressReplyMessage(cell, cell.currentMessageObject.getReplyMsgId(), 0, 0, false);
                     }
                 } else if (virtualViewId == FORWARD) {
-                    if (cell.delegate != null) {
-                        if (cell.currentForwardChannel != null) {
-                            cell.delegate.didPressChannelAvatar(cell, cell.currentForwardChannel, cell.currentMessageObject.messageOwner.fwd_from.channel_post, cell.lastTouchX, cell.lastTouchY, false);
-                        } else if (cell.currentForwardUser != null) {
-                            cell.delegate.didPressUserAvatar(cell, cell.currentForwardUser, cell.lastTouchX, cell.lastTouchY, false);
-                        } else if (cell.currentForwardName != null) {
-                            cell.delegate.didPressHiddenForward(cell);
-                        }
-                    }
+                    cell.dispatchForwardedOrigin(false);
                 } else if (virtualViewId == COMMENT) {
                     if (cell.delegate != null) {
                         if (cell.isRepliesChat) {

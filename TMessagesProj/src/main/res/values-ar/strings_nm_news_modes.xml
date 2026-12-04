@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_NewsModeMyFeed">خلاصتي</string>
+    <string name="NM_NewsModeTelegram">أخبار تيليجرام</string>
+    <string name="NM_NewsAwaitingAccessTitle">الأخبار غير متاحة حاليًا</string>
+    <string name="NM_NewsAwaitingAccessText">لم يفعّل Telegram موجز الأخبار لهذا الحساب بعد.</string>
+</resources>

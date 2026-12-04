@@ -23,7 +23,9 @@ import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.Build;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -49,6 +51,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
+import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.CubicBezierInterpolator;
@@ -66,6 +69,8 @@ final class FloatingHost {
     private static final float SIDE_PADDING_DP = 16;
     private static final float ROUNDED_CORNERS_DP = 10;
     private static final float MIN_SCALE_FACTOR = 0.75f;
+    private static final float ROUND_SIZE_DP = 120;
+    private static final float ROUND_PADDING_DP = 3;
 
     private static final FloatPropertyCompat<FloatingHost> PIP_X_PROPERTY = new SimpleFloatPropertyCompat<>("pipX", obj -> obj.pipX, (obj, value) -> {
         obj.windowLayoutParams.x = (int) (obj.pipX = value);
@@ -78,20 +83,24 @@ final class FloatingHost {
     private final PipSession session;
     private final PipContent content;
     private final Activity activity;
+    private final boolean isRound;
 
     private WindowManager windowManager;
     private final WindowManager.LayoutParams windowLayoutParams = new WindowManager.LayoutParams();
     private boolean isOverlay;
     private boolean isWindowAdded;
+    private boolean isSecure;
 
     private ViewGroup contentView;
     private FrameLayout contentFrameLayout;
     private @Nullable PipTextureView renderTarget;
     private @Nullable View floatingView;
     private ImageView placeholderView;
+    private int placeholderGeneration;
     private FrameLayout controlsView;
     private ImageView playPauseButton;
     private VideoProgressView videoProgressView;
+    private RoundProgressView roundProgressView;
 
     private ScaleGestureDetector scaleGestureDetector;
     private GestureDetectorFixDoubleTap gestureDetector;
@@ -114,6 +123,9 @@ final class FloatingHost {
     private boolean isVideoCompleted;
     private float videoProgress, bufferProgress;
     private boolean isDismissing;
+    private boolean isSlidingOut;
+    private boolean isHidden;
+    private AnimatorSet hideAnimator;
 
     private boolean canLongClick;
     private final float[] longClickStartPoint = new float[2];
@@ -145,6 +157,11 @@ final class FloatingHost {
         this.session = session;
         this.content = session.content;
         this.activity = activity;
+        this.isRound = content.getFloatingShape() == PipContent.SHAPE_ROUND;
+    }
+
+    static boolean isWindowRoot(@Nullable View view) {
+        return view instanceof WindowRootView;
     }
 
     boolean isOverlay() {
@@ -156,7 +173,7 @@ final class FloatingHost {
     }
 
     private boolean shouldUseOverlay() {
-        return content.isOverlayAllowed() && PipEnvironment.canDrawOverlays(activity);
+        return !isRound && content.isOverlayAllowed() && PipEnvironment.canDrawOverlays(activity);
     }
 
     static float getCornerRadius() {
@@ -205,7 +222,7 @@ final class FloatingHost {
 
     static void getTargetRect(int contentWidth, int contentHeight, @NonNull RectF out) {
         final float ratio = getRatio(contentWidth, contentHeight);
-        final PipConfig config = PipConfig.get();
+        final PipConfig config = PipConfig.get(false);
         final float scale = config.getScaleFactor();
         final float width = getSuggestedWidth(ratio) * scale;
         final float height = getSuggestedHeight(ratio) * scale;
@@ -213,6 +230,19 @@ final class FloatingHost {
         final float x = savedX != -1 ? snapX(savedX, width) : AndroidUtilities.displaySize.x - width - sidePadding();
         final float y = savedY != -1 ? clampY(savedY, height) : sidePadding();
         out.set(x, y + AndroidUtilities.statusBarHeight, x + width, y + AndroidUtilities.statusBarHeight + height);
+    }
+
+    private static void getRoundTargetRect(@NonNull RectF out) {
+        final float size = dp(ROUND_SIZE_DP + ROUND_PADDING_DP * 2);
+        final PipConfig config = PipConfig.get(true);
+        final float savedX = config.getX(), savedY = config.getY();
+        final float x = savedX != -1 ? snapX(savedX, size) : AndroidUtilities.displaySize.x - size - sidePadding();
+        final float y = savedY != -1 ? clampY(savedY, size) : clampY(ActionBar.getCurrentActionBarHeight() + sidePadding(), size);
+        out.set(x, y + AndroidUtilities.statusBarHeight, x + size, y + AndroidUtilities.statusBarHeight + size);
+    }
+
+    private PipConfig config() {
+        return PipConfig.get(isRound);
     }
 
     void getRect(@NonNull RectF out) {
@@ -227,9 +257,14 @@ final class FloatingHost {
 
     @Nullable PipTextureView show(@Nullable Bitmap placeholder, boolean animateAppear) {
         final RectF rect = new RectF();
-        getTargetRect(content.getContentWidth(), content.getContentHeight(), rect);
-        scaleFactor = PipConfig.get().getScaleFactor();
-        maxScaleFactor = (Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y) - sidePadding() * 2) / (float) getSuggestedWidth();
+        if (isRound) {
+            getRoundTargetRect(rect);
+            scaleFactor = maxScaleFactor = 1f;
+        } else {
+            getTargetRect(content.getContentWidth(), content.getContentHeight(), rect);
+            scaleFactor = config().getScaleFactor();
+            maxScaleFactor = (Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y) - sidePadding() * 2) / (float) getSuggestedWidth();
+        }
         pipWidth = (int) rect.width();
         pipHeight = (int) rect.height();
         pipX = rect.left;
@@ -245,12 +280,17 @@ final class FloatingHost {
             contentFrameLayout.addView(floatingView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         } else {
             renderTarget = new PipTextureView(activity);
+            if (isRound) {
+                final float scale = (ROUND_SIZE_DP + 2) / ROUND_SIZE_DP;
+                renderTarget.setScaleX(scale);
+                renderTarget.setScaleY(scale);
+            }
             contentFrameLayout.addView(renderTarget, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         if (placeholder != null && renderTarget != null) {
             placeholderView.setImageBitmap(placeholder);
             placeholderView.setVisibility(View.VISIBLE);
-            renderTarget.setFirstFrameCallback(() -> AndroidUtilities.runOnUIThread(this::hidePlaceholder));
+            waitForPlaceholderFrame();
         }
 
         addWindow();
@@ -281,6 +321,7 @@ final class FloatingHost {
             if (bitmap != null) {
                 placeholderView.setImageBitmap(bitmap);
                 placeholderView.setVisibility(View.VISIBLE);
+                ++placeholderGeneration;
                 renderTarget.setFirstFrameCallback(null);
             }
         } catch (Throwable e) {
@@ -298,7 +339,7 @@ final class FloatingHost {
                 return;
             }
             if (placeholderView != null && placeholderView.getVisibility() == View.VISIBLE) {
-                target.setFirstFrameCallback(() -> AndroidUtilities.runOnUIThread(this::hidePlaceholder));
+                waitForPlaceholderFrame();
             }
             if (content.resumesWithApp()) {
                 content.play();
@@ -308,7 +349,43 @@ final class FloatingHost {
         });
     }
 
+    @Nullable Bitmap getCurrentFrame() {
+        try {
+            if (placeholderView != null && placeholderView.getVisibility() == View.VISIBLE && placeholderView.getDrawable() instanceof BitmapDrawable) {
+                final Bitmap bitmap = ((BitmapDrawable) placeholderView.getDrawable()).getBitmap();
+                if (bitmap != null && !bitmap.isRecycled()) {
+                    return bitmap.copy(bitmap.getConfig() != null ? bitmap.getConfig() : Bitmap.Config.ARGB_8888, false);
+                }
+            }
+            if (renderTarget != null && renderTarget.isAvailable()) {
+                return renderTarget.getBitmap();
+            }
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+        return null;
+    }
+
+    void retainFrameUntilUpdate() {
+        if (renderTarget == null || placeholderView == null) return;
+        final Bitmap frame = getCurrentFrame();
+        if (frame == null) return;
+        placeholderView.setImageBitmap(frame);
+        placeholderView.setVisibility(View.VISIBLE);
+        waitForPlaceholderFrame();
+    }
+
+    private void waitForPlaceholderFrame() {
+        final PipTextureView target = renderTarget;
+        if (target == null) return;
+        final int generation = ++placeholderGeneration;
+        target.setFirstFrameCallback(() -> AndroidUtilities.runOnUIThread(() -> {
+            if (target == renderTarget && generation == placeholderGeneration) hidePlaceholder();
+        }));
+    }
+
     private void hidePlaceholder() {
+        ++placeholderGeneration;
         if (placeholderView != null) {
             placeholderView.setVisibility(View.GONE);
             placeholderView.setImageDrawable(null);
@@ -408,6 +485,9 @@ final class FloatingHost {
         }
         AndroidUtilities.cancelRunOnUIThread(progressRunnable);
         AndroidUtilities.cancelRunOnUIThread(longClickCallback);
+        if (roundProgressView != null) {
+            roundProgressView.removeCallbacks(roundProgressView.pollRunnable);
+        }
         canLongClick = false;
         isScrolling = false;
         consumingChild = null;
@@ -430,7 +510,11 @@ final class FloatingHost {
         } else {
             windowLayoutParams.type = WindowManager.LayoutParams.TYPE_APPLICATION;
         }
+        isSecure = content.isSecure();
         windowLayoutParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        if (isSecure) {
+            windowLayoutParams.flags |= WindowManager.LayoutParams.FLAG_SECURE;
+        }
         windowLayoutParams.dimAmount = 0f;
         windowLayoutParams.width = pipWidth;
         windowLayoutParams.height = pipHeight;
@@ -474,6 +558,19 @@ final class FloatingHost {
         }
     }
 
+    private void updateSecureFlag() {
+        if (!isWindowAdded || content.isSecure() == isSecure) {
+            return;
+        }
+        isSecure = !isSecure;
+        if (isSecure) {
+            windowLayoutParams.flags |= WindowManager.LayoutParams.FLAG_SECURE;
+        } else {
+            windowLayoutParams.flags &= ~WindowManager.LayoutParams.FLAG_SECURE;
+        }
+        updateWindowLayout();
+    }
+
     void checkWindowType() {
         if (!isWindowAdded || isDismissing) {
             return;
@@ -490,9 +587,13 @@ final class FloatingHost {
         }
         AndroidUtilities.checkDisplaySize(activity, activity.getResources().getConfiguration());
         PipConfig.reset();
-        maxScaleFactor = (Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y) - sidePadding() * 2) / (float) getSuggestedWidth();
-        final int width = (int) (getSuggestedWidth() * scaleFactor);
-        final int height = (int) (getSuggestedHeight() * scaleFactor);
+        if (isRound) {
+            maxScaleFactor = 1f;
+        } else {
+            maxScaleFactor = (Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y) - sidePadding() * 2) / (float) getSuggestedWidth();
+        }
+        final int width = isRound ? pipWidth : (int) (getSuggestedWidth() * scaleFactor);
+        final int height = isRound ? pipHeight : (int) (getSuggestedHeight() * scaleFactor);
         if (pipWidth != width || pipHeight != height) {
             windowLayoutParams.width = pipWidth = width;
             windowLayoutParams.height = pipHeight = height;
@@ -508,8 +609,81 @@ final class FloatingHost {
         if (content.isPlaying()) {
             isVideoCompleted = false;
         }
+        updateSecureFlag();
         updatePlayButton();
         updateProgress();
+        if (roundProgressView != null) {
+            roundProgressView.invalidate();
+        }
+    }
+
+    void setHidden(boolean hidden) {
+        if (isHidden == hidden || contentView == null) {
+            return;
+        }
+        isHidden = hidden;
+        if (hidden) {
+            cancelGestures();
+        }
+        if (hideAnimator != null) {
+            hideAnimator.cancel();
+        }
+        hideAnimator = new AnimatorSet();
+        hideAnimator.setDuration(150);
+        hideAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+        hideAnimator.playTogether(
+            ObjectAnimator.ofFloat(contentView, View.ALPHA, hidden ? 0f : 1f),
+            ObjectAnimator.ofFloat(contentView, View.SCALE_X, hidden ? 0.8f : 1f),
+            ObjectAnimator.ofFloat(contentView, View.SCALE_Y, hidden ? 0.8f : 1f)
+        );
+        hideAnimator.start();
+    }
+
+
+    private float getSideOverflow() {
+        return Math.max(Math.max(0, -pipX), pipX + pipWidth - AndroidUtilities.displaySize.x);
+    }
+
+    private void updateRoundDragAlpha() {
+        contentView.setAlpha(1f - MathUtils.clamp(getSideOverflow() / (pipWidth / 2f), 0f, 1f) * 0.5f);
+    }
+
+    private void slideOutAndDismiss() {
+        isSlidingOut = true;
+        cancelGestures();
+        pipXSpring.cancel();
+        pipYSpring.cancel();
+        final boolean toLeft = pipX + pipWidth / 2f < AndroidUtilities.displaySize.x / 2f;
+        final ValueAnimator animator = ValueAnimator.ofFloat(pipX, toLeft ? -pipWidth : AndroidUtilities.displaySize.x);
+        final float startAlpha = contentView.getAlpha();
+        animator.addUpdateListener(a -> {
+            windowLayoutParams.x = (int) (pipX = (float) a.getAnimatedValue());
+            contentView.setAlpha(startAlpha * (1f - a.getAnimatedFraction()));
+            updateWindowLayout();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                session.dismissByUser(false);
+            }
+        });
+        animator.setDuration(150);
+        animator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+        animator.start();
+    }
+
+    private void togglePlayback() {
+        if (content.isPlaying()) {
+            content.pause();
+        } else {
+            if (isVideoCompleted) {
+                content.seekTo(0);
+                isVideoCompleted = false;
+            }
+            content.play();
+        }
+        invalidateState();
+        session.coordinator.invalidateSystem();
     }
 
     void onVideoCompleted() {
@@ -667,7 +841,7 @@ final class FloatingHost {
                 .setDampingRatio(SpringForce.DAMPING_RATIO_LOW_BOUNCY)
                 .setStiffness(stiffness))
             .addEndListener((animation, canceled, value, velocity) -> {
-                PipConfig.get().setX(value);
+                config().setX(value);
                 session.coordinator.invalidateSystem();
             });
         pipYSpring = new SpringAnimation(this, PIP_Y_PROPERTY)
@@ -675,7 +849,7 @@ final class FloatingHost {
                 .setDampingRatio(SpringForce.DAMPING_RATIO_LOW_BOUNCY)
                 .setStiffness(stiffness))
             .addEndListener((animation, canceled, value, velocity) -> {
-                PipConfig.get().setY(value);
+                config().setY(value);
                 session.coordinator.invalidateSystem();
             });
     }
@@ -731,7 +905,7 @@ final class FloatingHost {
 
             @Override
             public void onScaleEnd(@NonNull ScaleGestureDetector detector) {
-                PipConfig.get().setScaleFactor(scaleFactor);
+                config().setScaleFactor(scaleFactor);
                 if (pipXSpring.isRunning() || pipYSpring.isRunning()) {
                     final List<SpringAnimation> springs = new ArrayList<>();
                     final DynamicAnimation.OnAnimationEndListener endListener = new DynamicAnimation.OnAnimationEndListener() {
@@ -792,6 +966,10 @@ final class FloatingHost {
 
             @Override
             public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+                if (isRound) {
+                    togglePlayback();
+                    return true;
+                }
                 if (controlsAnimator != null) {
                     return true;
                 }
@@ -823,11 +1001,16 @@ final class FloatingHost {
 
             @Override
             public boolean hasDoubleTap(MotionEvent e) {
-                return !isDismissing && !isVideoCompleted && canSeek();
+                return !isRound && !isDismissing && !isVideoCompleted && canSeek();
             }
 
             @Override
             public boolean onFling(MotionEvent e1, @NonNull MotionEvent e2, float velocityX, float velocityY) {
+                if (isRound && isScrolling && getSideOverflow() > 0 && Math.abs(velocityX) > dp(800)
+                    && (velocityX < 0) == (pipX + pipWidth / 2f < AndroidUtilities.displaySize.x / 2f)) {
+                    slideOutAndDismiss();
+                    return true;
+                }
                 if (isScrolling && !isScrollDisallowed) {
                     pipXSpring.setStartVelocity(velocityX)
                         .setStartValue(pipX)
@@ -867,6 +1050,9 @@ final class FloatingHost {
                     }
                     windowLayoutParams.y = (int) pipY;
                     updateWindowLayout();
+                    if (isRound) {
+                        updateRoundDragAlpha();
+                    }
                 }
                 return true;
             }
@@ -875,11 +1061,12 @@ final class FloatingHost {
         contentFrameLayout = new FrameLayout(context) {
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
-                if (isDismissing) {
+                if (isDismissing || isSlidingOut || isHidden) {
                     return false;
                 }
                 final int action = ev.getActionMasked();
-                if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                if (isRound) {
+                } else if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
                     if (ev.getPointerCount() == 1) {
                         canLongClick = true;
                         longClickStartPoint[0] = ev.getX();
@@ -913,14 +1100,29 @@ final class FloatingHost {
                     }
                 }
 
-                final MotionEvent temp = MotionEvent.obtain(ev);
-                temp.offsetLocation(ev.getRawX() - ev.getX(), ev.getRawY() - ev.getY());
-                final boolean scaleDetector = scaleGestureDetector.onTouchEvent(temp);
-                temp.recycle();
+                boolean scaleDetector = false;
+                if (!isRound) {
+                    final MotionEvent temp = MotionEvent.obtain(ev);
+                    temp.offsetLocation(ev.getRawX() - ev.getX(), ev.getRawY() - ev.getY());
+                    scaleDetector = scaleGestureDetector.onTouchEvent(temp);
+                    temp.recycle();
+                }
                 final boolean detector = !scaleGestureDetector.isInProgress() && gestureDetector.onTouchEvent(ev);
+                if (isSlidingOut) {
+                    return true;
+                }
                 if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_UP) {
                     isScrolling = false;
                     isScrollDisallowed = false;
+                    if (isRound) {
+                        if (getSideOverflow() > pipWidth / 4f) {
+                            slideOutAndDismiss();
+                            return true;
+                        }
+                        if (contentView.getAlpha() != 1f) {
+                            contentView.animate().alpha(1f).setDuration(150).start();
+                        }
+                    }
 
                     if (!pipXSpring.isRunning()) {
                         pipXSpring.setStartValue(pipX).getSpring().setFinalPosition(snapX(pipX, pipWidth));
@@ -935,35 +1137,26 @@ final class FloatingHost {
             }
         };
 
-        contentView = new ViewGroup(context) {
-            @Override
-            protected void onLayout(boolean changed, int l, int t, int r, int b) {
-                contentFrameLayout.layout(0, 0, pipWidth, pipHeight);
-            }
-
-            @Override
-            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec));
-                contentFrameLayout.measure(MeasureSpec.makeMeasureSpec(pipWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(pipHeight, MeasureSpec.EXACTLY));
-            }
-
-            @Override
-            public void draw(@NonNull Canvas canvas) {
-                canvas.save();
-                canvas.scale(pipWidth / (float) contentFrameLayout.getWidth(), pipHeight / (float) contentFrameLayout.getHeight());
-                super.draw(canvas);
-                canvas.restore();
-            }
-        };
+        contentView = new WindowRootView(context);
         contentView.addView(contentFrameLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        contentFrameLayout.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(0, dp(ROUNDED_CORNERS_DP)));
+        if (isRound) {
+            contentFrameLayout.setOutlineProvider(ViewOutlineProviderImpl.BOUNDS_OVAL);
+        } else {
+            contentFrameLayout.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(0, dp(ROUNDED_CORNERS_DP)));
+            ThemeBind.backgroundColor(contentFrameLayout, Theme.key_voipgroup_actionBar);
+        }
         contentFrameLayout.setClipToOutline(true);
-        ThemeBind.backgroundColor(contentFrameLayout, Theme.key_voipgroup_actionBar);
 
         placeholderView = new ImageView(context);
         placeholderView.setScaleType(ImageView.ScaleType.FIT_XY);
         placeholderView.setVisibility(View.GONE);
         contentFrameLayout.addView(placeholderView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+
+        if (isRound) {
+            roundProgressView = new RoundProgressView(context);
+            contentFrameLayout.addView(roundProgressView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            return;
+        }
 
         videoForwardDrawable.setDelegate(new VideoForwardDrawable.VideoForwardDrawableDelegate() {
             @Override
@@ -1012,7 +1205,7 @@ final class FloatingHost {
         ThemeBind.colorFilter(closeButton, Theme.key_voipgroup_actionBarItems, PorterDuff.Mode.MULTIPLY);
         ThemeBind.selectorBackground(closeButton, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector)), null, ThemeBind.of(Theme.key_listSelector));
         closeButton.setPadding(padding, padding, padding, padding);
-        closeButton.setOnClickListener(v -> session.dismiss());
+        closeButton.setOnClickListener(v -> session.dismissByUser(true));
         controlsView.addView(closeButton, LayoutHelper.createFrame(buttonSize, buttonSize, Gravity.RIGHT, 0, margin, margin, 0));
 
         final ImageView expandButton = new ImageView(context);
@@ -1026,19 +1219,7 @@ final class FloatingHost {
         playPauseButton = new ImageView(context);
         ThemeBind.colorFilter(playPauseButton, Theme.key_voipgroup_actionBarItems, PorterDuff.Mode.MULTIPLY);
         ThemeBind.selectorBackground(playPauseButton, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector)), null, ThemeBind.of(Theme.key_listSelector));
-        playPauseButton.setOnClickListener(v -> {
-            if (content.isPlaying()) {
-                content.pause();
-            } else {
-                if (isVideoCompleted) {
-                    content.seekTo(0);
-                    isVideoCompleted = false;
-                }
-                content.play();
-            }
-            invalidateState();
-            session.coordinator.invalidateSystem();
-        });
+        playPauseButton.setOnClickListener(v -> togglePlayback());
         playPauseButton.setVisibility(content.hasPlaybackControls() ? View.VISIBLE : View.GONE);
         controlsView.addView(playPauseButton, LayoutHelper.createFrame(buttonSize, buttonSize, Gravity.CENTER));
 
@@ -1047,6 +1228,91 @@ final class FloatingHost {
         controlsView.addView(videoProgressView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         contentFrameLayout.addView(controlsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+    }
+
+    private final class WindowRootView extends ViewGroup {
+        WindowRootView(Context context) {
+            super(context);
+        }
+
+        private int inset() {
+            return isRound ? dp(ROUND_PADDING_DP) : 0;
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            final int inset = inset();
+            contentFrameLayout.layout(inset, inset, pipWidth - inset, pipHeight - inset);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec));
+            final int inset = inset();
+            contentFrameLayout.measure(MeasureSpec.makeMeasureSpec(pipWidth - inset * 2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(pipHeight - inset * 2, MeasureSpec.EXACTLY));
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            if (isRound) {
+                super.draw(canvas);
+                return;
+            }
+            canvas.save();
+            canvas.scale(pipWidth / (float) contentFrameLayout.getWidth(), pipHeight / (float) contentFrameLayout.getHeight());
+            super.draw(canvas);
+            canvas.restore();
+        }
+
+        @Override
+        protected void dispatchDraw(@NonNull Canvas canvas) {
+            if (isRound && Theme.chat_roundVideoShadow != null) {
+                final int inset = inset();
+                Theme.chat_roundVideoShadow.setAlpha(255);
+                Theme.chat_roundVideoShadow.setBounds(inset - dp(2), inset - dp(1), pipWidth - inset + dp(2), pipHeight - inset + dp(2));
+                Theme.chat_roundVideoShadow.draw(canvas);
+                if (Theme.chat_docBackPaint != null) {
+                    Theme.chat_docBackPaint.setColor(Theme.getColor(Theme.key_chat_inBubble));
+                    canvas.drawCircle(pipWidth / 2f, pipHeight / 2f, (pipWidth - inset * 2) / 2f - dp(0.5f), Theme.chat_docBackPaint);
+                }
+            }
+            super.dispatchDraw(canvas);
+        }
+    }
+
+    private final class RoundProgressView extends View {
+        private final RectF rect = new RectF();
+        final Runnable pollRunnable = this::invalidate;
+        private long lastSecureCheck;
+
+        RoundProgressView(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onDraw(@NonNull Canvas canvas) {
+            final long duration = content.getDuration();
+            if (duration > 0 && Theme.chat_radialProgressPaint != null) {
+                final float progress = MathUtils.clamp(content.getCurrentPosition() / (float) duration, 0f, 1f);
+                final float inset = AndroidUtilities.dpf2(1.5f);
+                rect.set(inset, inset, getWidth() - inset, getHeight() - inset);
+                canvas.drawArc(rect, -90, 360 * progress, false, Theme.chat_radialProgressPaint);
+            }
+            removeCallbacks(pollRunnable);
+            if (isDismissing) {
+                return;
+            }
+            final long now = SystemClock.elapsedRealtime();
+            if (now - lastSecureCheck > 500) {
+                lastSecureCheck = now;
+                updateSecureFlag();
+            }
+            if (content.isPlaying()) {
+                postInvalidateOnAnimation();
+            } else {
+                postDelayed(pollRunnable, 250);
+            }
+        }
     }
 
     private final class VideoProgressView extends View {
@@ -1080,23 +1346,30 @@ final class FloatingHost {
     }
 
     private static final class PipConfig {
-        private static PipConfig instance;
+        private static PipConfig instance, roundInstance;
 
-        static PipConfig get() {
+        static PipConfig get(boolean round) {
+            if (round) {
+                if (roundInstance == null) {
+                    roundInstance = new PipConfig("pip_round_", AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y);
+                }
+                return roundInstance;
+            }
             if (instance == null) {
-                instance = new PipConfig(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y);
+                instance = new PipConfig("pip_floating_", AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y);
             }
             return instance;
         }
 
         static void reset() {
             instance = null;
+            roundInstance = null;
         }
 
         private final SharedPreferences prefs;
 
-        private PipConfig(int width, int height) {
-            prefs = ApplicationLoader.applicationContext.getSharedPreferences("pip_floating_" + width + "_" + height, Context.MODE_PRIVATE);
+        private PipConfig(String prefix, int width, int height) {
+            prefs = ApplicationLoader.applicationContext.getSharedPreferences(prefix + width + "_" + height, Context.MODE_PRIVATE);
         }
 
         void setX(float x) {

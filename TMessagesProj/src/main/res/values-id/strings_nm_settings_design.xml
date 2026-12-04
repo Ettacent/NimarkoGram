@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Pratinjau di daftar obrolan</string>
+    <string name="NM_SettingsTemplate">Templat</string>
+    <string name="NM_SettingsNotSet">Belum diatur</string>
+    <string name="NM_SettingsWholeQuote">Seluruh kutipan</string>
+    <string name="NM_SettingsQuoteMessages">Pesan tertentu</string>
+    <string name="NM_SettingsMaskApplied">Disembunyikan dalam kutipan</string>
+    <string name="NM_SettingsDiscardCategory">Simpan perubahan pada kategori ini?</string>
+    <string name="NM_SettingsData">Data</string>
+    <string name="NM_SettingsUnit">Satuan tampilan</string>
+    <string name="NM_SettingsTemplateOptions">Impor atau bagikan</string>
+    <string name="NM_SettingsMatchingRule">Aturan sorotan</string>
+    <string name="NM_PluginReviewFirstIncomplete">Pemeriksaan kode sumber belum lengkap</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Beberapa deklarasi atau referensi dalam kategori ini tidak dapat diperiksa.</string>
+    <string name="NM_SettingsChatSearch">Cari obrolan</string>
+    <string name="Save">Simpan</string>
+    <string name="Discard">Buang</string>
+    <string name="AccDescrExpanded">Diperluas</string>
+    <string name="AccDescrCollapsed">Diciutkan</string>
+    <string name="Search">Cari</string>
+    <string name="NM_SettingsChannels">Kanal</string>
+</resources>

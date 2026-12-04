@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">動態</string>
+    <string name="NM_BT_Feed_Desc">來自所選頻道的貼文。</string>
+    <string name="NM_Feed_EarlierHint">這部分動態中沒有貼文。繼續捲動可尋找更早的貼文。</string>
+    <string name="NM_BT_ShowSourceButton">顯示「%1$s」按鈕</string>
+    <string name="NM_BT_NoSourcesHint">啟用此帳號的頻道動態即可顯示此按鈕。</string>
+    <string name="NM_BT_SourceNavigation">動態與新聞按鈕</string>
+    <string name="NM_BT_News">新聞</string>
+    <string name="NM_Feed_PullUpNext">向上拉動以切換到下一個動態分類</string>
+    <string name="NM_Feed_PullDownNext">向下拉動以切換到下一個動態分類</string>
+    <string name="NM_Feed_ReleaseNext">放開以切換到下一個動態分類</string>
+</resources>

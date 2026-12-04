@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Feed</string>
+    <string name="NM_BT_Feed_Desc">Publicaciones de los canales que elijas.</string>
+    <string name="NM_Feed_EarlierHint">No hay publicaciones en esta parte del feed. Desplázate para buscar publicaciones anteriores.</string>
+    <string name="NM_BT_ShowSourceButton">Mostrar el botón «%1$s»</string>
+    <string name="NM_BT_NoSourcesHint">Activa el feed de canales para mostrar este botón en esta cuenta.</string>
+    <string name="NM_BT_SourceNavigation">Botón de feed y noticias</string>
+    <string name="NM_BT_News">Noticias</string>
+    <string name="NM_Feed_PullUpNext">Desliza hacia arriba para ir al siguiente feed</string>
+    <string name="NM_Feed_PullDownNext">Desliza hacia abajo para ir al siguiente feed</string>
+    <string name="NM_Feed_ReleaseNext">Suelta para ir al siguiente feed</string>
+</resources>

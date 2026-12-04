@@ -664,48 +664,7 @@ public class ChatsHelper extends BaseController {
     }
 
     public void showSearchMessageFilterSelector(ChatActivity chatActivity) {
-        ArrayList<String> configStringKeys = new ArrayList<>();
-        ArrayList<Integer> configValues = new ArrayList<>();
-
-        configStringKeys.add(getString( R.string.NM_SearchFilter_None));
-        configValues.add(AppConfig.FILTER_NONE);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_Photos));
-        configValues.add(AppConfig.FILTER_PHOTOS);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_Videos));
-        configValues.add(AppConfig.FILTER_VIDEOS);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_VoiceMessages));
-        configValues.add(AppConfig.FILTER_VOICE_MESSAGES);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_VideoMessages));
-        configValues.add(AppConfig.FILTER_VIDEO_MESSAGES);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_Files));
-        configValues.add(AppConfig.FILTER_FILES);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_Music));
-        configValues.add(AppConfig.FILTER_MUSIC);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_GIFs));
-        configValues.add(AppConfig.FILTER_GIFS);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_Geolocation));
-        configValues.add(AppConfig.FILTER_GEO);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_Contacts));
-        configValues.add(AppConfig.FILTER_CONTACTS);
-
-        configStringKeys.add(getString(R.string.NM_SearchFilter_MyMentions));
-        configValues.add(AppConfig.FILTER_MENTIONS);
-
-        PopupHelper.show(configStringKeys, getString(R.string.NM_SearchFilter), configValues.indexOf(AppConfig.messagesSearchFilter), chatActivity.getContext(), i -> {
-            AppConfig.setMessagesSearchFilter(configValues.get(i));
-
-            chatActivity.openSearchWithText(null);
-            chatActivity.showMessagesSearchListView(true);
-        }, chatActivity.getResourceProvider());
+        ChatHelper2.showSearchMessageFilterSelector(chatActivity);
     }
 
     private static final CharsetDecoder textDecoder = StandardCharsets.UTF_8.newDecoder();

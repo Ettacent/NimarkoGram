@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -98,8 +97,8 @@ import org.telegram.ui.Components.URLSpanNoUnderline;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-
 import java.util.HashSet;
+
 public class CameraScanActivity extends BaseFragment {
 
     private @Nullable OrientationController.Request portraitRequest;
@@ -609,7 +608,7 @@ public class CameraScanActivity extends BaseFragment {
 
         descriptionText = new TextView(context);
         if (currentType == TYPE_QR_WEB_BOT) {
-        descriptionText.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText6));
+            descriptionText.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText6));
         } else {
             ThemeBind.textColor(descriptionText, Theme.key_windowBackgroundWhiteGrayText6);
         }
@@ -892,6 +891,7 @@ public class CameraScanActivity extends BaseFragment {
             for (int i = 0; i < 4; i++) out[i].set(detected[i]);
         }
     }
+
     private void updateRecognizedBounds(RectF newBounds, PointF[] newPoints) {
         if (fragmentView == null || newBounds == null) return;
         final long now = SystemClock.elapsedRealtime();
@@ -1429,6 +1429,7 @@ public class CameraScanActivity extends BaseFragment {
         if (isQr()) {
             return themeDescriptions;
         }
+
 
 
         themeDescriptions.add(new ThemeDescription(titleTextView, ThemeDescription.FLAG_AB_SELECTORCOLOR, null, null, null, null, Theme.key_windowBackgroundWhiteBlackText));

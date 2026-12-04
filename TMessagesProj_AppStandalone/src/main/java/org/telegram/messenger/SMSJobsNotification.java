@@ -47,7 +47,7 @@ public class SMSJobsNotification extends Service {
         }
         boolean showNotification = ApplicationLoader.mainInterfacePaused;
         if (showNotification) {
-            showNotification = MessagesController.getInstance(currentAccount).smsjobsStickyNotificationEnabled;
+            showNotification = MessagesController.getInstance(currentAccount).config.smsjobsStickyNotificationEnabled.get();
         }
         if (showNotification) {
             showNotification = (

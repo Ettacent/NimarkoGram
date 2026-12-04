@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_NewsModeMyFeed">Meu feed</string>
+    <string name="NM_NewsModeTelegram">Notícias do Telegram</string>
+    <string name="NM_NewsAwaitingAccessTitle">As notícias estão indisponíveis no momento</string>
+    <string name="NM_NewsAwaitingAccessText">O Telegram ainda não ativou o feed de notícias para esta conta.</string>
+</resources>

@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -52,7 +51,6 @@ public class TextSettingsCell extends FrameLayout {
     public boolean needDivider;
     private boolean canDisable;
     private int padding;
-
     private final SettingsValueTransition valueTransition = new SettingsValueTransition();
 
     public TextSettingsCell(Context context) {
@@ -156,7 +154,6 @@ public class TextSettingsCell extends FrameLayout {
         }
         textView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
     }
-
 
     public TextView getTextView() {
         return textView;

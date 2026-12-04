@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">Kembali</string>
+    <string name="Close">Tutup</string>
+    <string name="Loading">Memuat…</string>
+    <string name="AttachPhoto">Foto</string>
+    <string name="AccDescrMoreOptions">Opsi lainnya</string>
+    <string name="Cancel">Batal</string>
+    <string name="Delete">Hapus</string>
+    <string name="DiscardChanges">Buang perubahan</string>
+    <string name="OK">OK</string>
+    <string name="Paste">Tempel</string>
+    <string name="AccActionPlay">Putar</string>
+    <string name="AccActionPause">Jeda</string>
+    <string name="AccDescrPlayerDuration">%1$s dari %2$s</string>
+    <string name="Done">Selesai</string>
+    <string name="NoResult">Tidak ada hasil</string>
+</resources>

@@ -1,7 +1,7 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.pip;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
@@ -15,6 +15,7 @@ import org.telegram.ui.Components.SeekSpeedDrawable;
 
 public interface PipContent {
 
+
     int getContentWidth();
 
     int getContentHeight();
@@ -27,12 +28,28 @@ public interface PipContent {
         return true;
     }
 
+    int SHAPE_RECT = 0;
+    int SHAPE_ROUND = 1;
+
+    default int getFloatingShape() {
+        return SHAPE_RECT;
+    }
+
+    default boolean isSecure() {
+        return false;
+    }
+
+
     default boolean hasPlaybackControls() {
         return true;
     }
 
     default boolean resumesWithApp() {
         return false;
+    }
+
+    default boolean pausesWhenAppHidden() {
+        return true;
     }
 
     boolean isPlaying();
@@ -46,6 +63,7 @@ public interface PipContent {
     default void pauseForAppBackground() {
         pause();
     }
+
     long getDuration();
 
     long getCurrentPosition();
@@ -72,6 +90,7 @@ public interface PipContent {
         return null;
     }
 
+
     default int getPriority() {
         return 0;
     }
@@ -92,11 +111,13 @@ public interface PipContent {
 
     default void onSystemAction(int actionId) {}
 
+
     default boolean canEnterWithoutUi() {
         return false;
     }
 
     boolean needsPipOutsideApp();
+
 
     boolean isPrimaryVisible();
 
@@ -105,6 +126,10 @@ public interface PipContent {
     void releasePrimary(@NonNull PipTextureView target);
 
     void restorePrimary(@NonNull SurfaceTexture surfaceTexture);
+
+    default void restorePrimary(@NonNull SurfaceTexture surfaceTexture, @Nullable Bitmap lastFrame) {
+        restorePrimary(surfaceTexture);
+    }
 
     void onExpandRequested();
 

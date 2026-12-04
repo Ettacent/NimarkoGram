@@ -171,6 +171,43 @@ public class WalletEngine2 implements AutoCloseable {
                     if (isPendingPhase(nativeResolvePending(ptr).phase))
                         throw new IllegalStateException("Previous wallet send is still unresolved");
                     result = nativePrepareTonConnectTransfer(ptr, phrase, request.fields(), request.validUntil, operationId).transfer;
+                    result.data_gasless = null;
+                    result.gaslessMessageBodyHash = null;
+                } catch (RuntimeException e) { error = GramWalletTonConnect.exception("wallet-engine transaction", e); }
+                finally { Arrays.fill(phrase, (byte) 0); }
+                final TL_wallet.sendTransfer transfer = result;
+                final String failure = error;
+                AndroidUtilities.runOnUIThread(() -> callback.run(closed ? null : transfer, closed ? "Wallet engine is closed" : failure));
+            });
+        } catch (RejectedExecutionException e) {
+            Arrays.fill(phrase, (byte) 0);
+            String failure = GramWalletTonConnect.exception("schedule transaction signing", e);
+            AndroidUtilities.runOnUIThread(() -> callback.run(null, failure));
+        }
+    }
+
+    void prepareTonConnectTransferPair(SecretPhrase secretPhrase, GramWalletTonConnect.Transaction normal, GramWalletTonConnect.Transaction gasless,
+            String operationId, Utilities.Callback2<TL_wallet.sendTransfer, String> callback) {
+        byte[] phrase = secretPhrase.copyBytes();
+        try {
+            worker.execute(() -> {
+                TL_wallet.sendTransfer result = null;
+                String error = null;
+                try {
+                    if (closed) throw new IllegalStateException("Wallet engine is closed");
+                    resolveBeforeNewSend();
+                    if (isPendingPhase(nativeResolvePending(ptr).phase))
+                        throw new IllegalStateException("Previous wallet send is still unresolved");
+                    result = nativePrepareTonConnectTransfer(ptr, phrase, normal.fields(), normal.validUntil, operationId).transfer;
+                    result.data_gasless = null;
+                    result.gaslessMessageBodyHash = null;
+                    try {
+                        final TL_wallet.sendTransfer alternative = nativePrepareTonConnectTransfer(ptr, phrase, gasless.fields(), gasless.validUntil, operationId + ":gasless").transfer;
+                        result.data_gasless = alternative.data_gasless;
+                        result.gaslessMessageBodyHash = alternative.data_gasless == null ? null : alternative.gaslessMessageBodyHash;
+                    } catch (RuntimeException e) {
+                        FileLog.e(e);
+                    }
                 } catch (RuntimeException e) { error = GramWalletTonConnect.exception("wallet-engine transaction", e); }
                 finally { Arrays.fill(phrase, (byte) 0); }
                 final TL_wallet.sendTransfer transfer = result;

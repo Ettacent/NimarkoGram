@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import android.content.Context;
@@ -42,8 +41,13 @@ public final class WidgetSandboxSession {
         default void onStorageCommit(String area, JSONObject values) {}
 
         void onFailure(String message);
+
         default void onEngineDied() {
             onFailure("Widget engine stopped");
+        }
+
+        default void onEngineEvicted() {
+            onEngineDied();
         }
     }
 
@@ -71,6 +75,28 @@ public final class WidgetSandboxSession {
     private volatile int lastFrameHeight;
     private volatile boolean framed;
     private volatile long session;
+
+    private final java.util.HashMap<String, JSONObject> pendingCommits = new java.util.HashMap<>();
+    private volatile float scheduleDelay;
+    private final AtomicBoolean schedulePosted = new AtomicBoolean();
+
+    volatile long processKey;
+
+    public void setProcessKey(long key) {
+        processKey = key;
+    }
+
+    public static long processKey(int account, long botId) {
+        return botId == 0 ? 0 : botId ^ ((long) (account + 1) << 56);
+    }
+
+    boolean shown() {
+        return visible && !closed;
+    }
+
+    long engineSession() {
+        return session;
+    }
     private volatile boolean closed;
     private volatile java.util.function.BooleanSupplier owner = () -> true;
 
@@ -82,6 +108,7 @@ public final class WidgetSandboxSession {
         return owner.getAsBoolean();
     }
     private volatile boolean loaded;
+    volatile long bootStartedAt, bootCreatedAt, bootFirstFrameAt, bootLoadedAt;
     private volatile boolean rendered, renderedHeight;
     private volatile boolean anchorBottom;
     private String theme;
@@ -96,7 +123,6 @@ public final class WidgetSandboxSession {
     private volatile Utilities.Callback2<Integer, String> stressListener;
     private volatile Utilities.Callback<float[]> workListener;
     private float[] nativeWork;
-    private volatile Utilities.Callback<String> attackListener;
     private Listener storageListener;
     private String failure;
 
@@ -131,9 +157,32 @@ public final class WidgetSandboxSession {
                 boolean animate = visible && (animationDue.getAndSet(false) | animating.get());
                 boolean frame = visible && frameWanted.getAndSet(false);
                 if (frame) frameSentAt = nanos;
+                watchTick();
                 engine.tick(
                         id, (nanos - clockOrigin) / 1e6f, frame, animate, dirty.getAndSet(false));
             };
+    private static final long TICK_TIMEOUT_MS = 15_000, TICK_CHECK_MS = 5_000;
+    private long tickSentAt;
+    private boolean tickWatched;
+    private final Runnable tickWatch =
+            () -> {
+                tickWatched = false;
+                long id = session;
+                if (closed || id == 0 || !tickInFlight.get()) return;
+                if (visible && WidgetEngine.limits == null && android.os.SystemClock.uptimeMillis() - tickSentAt > TICK_TIMEOUT_MS) {
+                    engine.hung(id);
+                    return;
+                }
+                tickWatched = true;
+                main.postDelayed(this.tickWatch, TICK_CHECK_MS);
+            };
+
+    private void watchTick() {
+        tickSentAt = android.os.SystemClock.uptimeMillis();
+        if (tickWatched) return;
+        tickWatched = true;
+        main.postDelayed(tickWatch, TICK_CHECK_MS);
+    }
     private long frameSentAt;
     private final Runnable frameRequested =
             () -> {
@@ -147,6 +196,7 @@ public final class WidgetSandboxSession {
                 }
                 frameWanted.set(false);
                 frameSentAt = now;
+                watchTick();
                 engine.tick(id, (now - clockOrigin) / 1e6f, true, false, false);
             };
 
@@ -167,11 +217,15 @@ public final class WidgetSandboxSession {
         density = context.getResources().getDisplayMetrics().density;
     }
 
+    private volatile boolean page;
+
     public void setSdk(String json) {
         if (!isOwned() || json == null) return;
         sdk = json;
         try {
-            gate = new WidgetGate(new JSONObject(json).optJSONObject("context"));
+            JSONObject context = new JSONObject(json).optJSONObject("context");
+            page = context != null && "profile".equals(context.optString("surface"));
+            gate = new WidgetGate(context);
         } catch (Exception e) {
             gate = new WidgetGate(null);
         }
@@ -195,21 +249,34 @@ public final class WidgetSandboxSession {
         if (!closed && isOwned() && id != 0) engine.answerRequest(id, request, failure, result == null ? null : result.getBytes(StandardCharsets.UTF_8));
     }
 
-    public static void setInProcessEngine(boolean inProcess) {
-        WidgetEngine.isolated = !(inProcess && org.telegram.messenger.BuildVars.DEBUG_PRIVATE_VERSION);
+    public static void expectSession() {
+        if (!disabledByConfig()) WidgetRemoteEngine.INSTANCE.expect();
+    }
+
+    public static void setDebugProcesses(int max, boolean zygote) {
+        if (!org.telegram.messenger.BuildVars.DEBUG_PRIVATE_VERSION) return;
+        WidgetRemoteEngine.debugMaxProcesses = max;
+        WidgetRemoteEngine.debugForked = zygote;
+    }
+
+    public static void setDebugNoFilter(boolean noFilter) {
+        if (!org.telegram.messenger.BuildVars.DEBUG_PRIVATE_VERSION) return;
+        WidgetRemoteEngine.INSTANCE.debugNoFilter(noFilter);
     }
 
     public static void prewarmEngine(Context context) {
-        if (!WidgetEngine.isolated || disabledByConfig()) return;
+        if (disabledByConfig()) return;
         android.app.ActivityManager activityManager = (android.app.ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
         if (activityManager == null || activityManager.isLowRamDevice()) return;
-        try {
-            WidgetRemoteEngine.INSTANCE.prewarm(context);
-        } catch (Exception e) {
-            org.telegram.messenger.FileLog.e(e);
+        org.telegram.ui.Components.ForegroundDetector detector = org.telegram.ui.Components.ForegroundDetector.getInstance();
+        if (detector == null || detector.isForeground()) {
+            try {
+                WidgetRemoteEngine.INSTANCE.prewarm(context);
+            } catch (Exception e) {
+                org.telegram.messenger.FileLog.e(e);
+            }
         }
         if (!foregroundWatched) {
-            org.telegram.ui.Components.ForegroundDetector detector = org.telegram.ui.Components.ForegroundDetector.getInstance();
             if (detector != null) {
                 foregroundWatched = true;
                 detector.addListener(new org.telegram.ui.Components.ForegroundDetector.Listener() {
@@ -220,6 +287,7 @@ public final class WidgetSandboxSession {
 
                     @Override
                     public void onBecameBackground() {
+                        WidgetRemoteEngine.INSTANCE.background();
                     }
                 });
             }
@@ -227,6 +295,8 @@ public final class WidgetSandboxSession {
     }
 
     private static boolean foregroundWatched;
+
+    private boolean engineReported;
 
     public static boolean disabledByConfig() {
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -243,13 +313,25 @@ public final class WidgetSandboxSession {
             throw new IllegalStateException("Start WidgetSandboxSession off UI");
         if (disabledByConfig()) throw new IllegalStateException("Widgets are disabled by the app config");
         if (this.widthPx == 0) this.widthPx = widthPx;
+        bootStartedAt = android.os.SystemClock.uptimeMillis();
         Trace.beginSection("WidgetSandbox:Create");
         long id = 0;
         try {
             if (closed || !isOwned()) return;
             final String createdSafeArea = safeArea;
             String sdk = this.sdk;
-            if (createdSafeArea != null) sdk = new JSONObject(sdk).put("contentSafeArea", new JSONObject(createdSafeArea)).toString();
+            if (createdSafeArea != null) {
+                JSONObject area = new JSONObject(createdSafeArea);
+                JSONObject json = new JSONObject(sdk);
+                if (area.has("content")) {
+                    json.put("contentSafeArea", area.optJSONObject("content"));
+                    json.put("safeArea", area.optJSONObject("device"));
+                    json.put("viewportHeight", area.optDouble("viewportHeight", 0));
+                } else {
+                    json.put("contentSafeArea", area);
+                }
+                sdk = json.toString();
+            }
             id =
                     engine.create(
                             context,
@@ -264,6 +346,7 @@ public final class WidgetSandboxSession {
                             LocaleController.getString(R.string.WidgetStopped),
                             visible,
                             backend);
+            bootCreatedAt = android.os.SystemClock.uptimeMillis();
             final String createdTheme = theme;
             final long created = id;
             main.post(
@@ -294,10 +377,6 @@ public final class WidgetSandboxSession {
         } finally {
             Trace.endSection();
         }
-    }
-
-    void setAttackListener(Utilities.Callback<String> listener) {
-        attackListener = listener;
     }
 
     void setStressListener(Utilities.Callback2<Integer, String> listener) {
@@ -373,6 +452,7 @@ public final class WidgetSandboxSession {
     public void setVisible(boolean visible) {
         if (closed || !isOwned() || this.visible == visible) return;
         this.visible = visible;
+        if (visible) tickSentAt = android.os.SystemClock.uptimeMillis();
         long id = session;
         if (id != 0) engine.visible(id, visible);
         if (visible) scheduleFrame();
@@ -427,26 +507,39 @@ public final class WidgetSandboxSession {
     }
 
     void onWorkerSignal(int kind, String message) {
+        if (!isOwned()) return;
         if (kind == 8) {
             if (!WidgetGate.storageCommit(message)) return;
-            main.post(
+            String area;
+            JSONObject values;
+            try {
+                JSONObject commit = new JSONObject(message);
+                area = commit.optString("area");
+                values = commit.optJSONObject("values");
+            } catch (Exception ignored) {
+                return;
+            }
+            if (!"local".equals(area) && !"session".equals(area)) return;
+            boolean post;
+            synchronized (pendingCommits) {
+                post = pendingCommits.isEmpty();
+                pendingCommits.put(area, values == null ? new JSONObject() : values);
+            }
+            if (post) main.post(
                     () -> {
+                        java.util.HashMap<String, JSONObject> commits;
+                        synchronized (pendingCommits) {
+                            commits = new java.util.HashMap<>(pendingCommits);
+                            pendingCommits.clear();
+                        }
                         if (!isOwned() || storageListener == null) return;
-                        try {
-                            JSONObject commit = new JSONObject(message);
-                            JSONObject values = commit.optJSONObject("values");
-                            storageListener.onStorageCommit(commit.optString("area"), values == null ? new JSONObject() : values);
-                        } catch (Exception ignored) {
+                        for (java.util.Map.Entry<String, JSONObject> commit : commits.entrySet()) {
+                            storageListener.onStorageCommit(commit.getKey(), commit.getValue());
                         }
                     });
             return;
         }
-        if (kind == 10) {
-            Utilities.Callback<String> report = attackListener;
-            if (report != null) report.run(message);
-            return;
-        }
-        if (closed || !isOwned()) return;
+        if (closed) return;
         if (kind == 12 || kind == 19) {
             long id;
             String data = null;
@@ -466,7 +559,7 @@ public final class WidgetSandboxSession {
             boolean allowed = kind == 19 ? gate.walletCall(call.toString(), visible) : gate.request(data, wallet, visible);
             if (!allowed) {
                 long engineId = session;
-                if (engineId != 0) engine.answerRequest(engineId, id, REQUEST_FAILED, null);
+                if (!closed && isOwned() && engineId != 0) engine.answerRequest(engineId, id, REQUEST_FAILED, null);
                 return;
             }
             final String requestData = data;
@@ -520,17 +613,7 @@ public final class WidgetSandboxSession {
             if (report != null) main.post(() -> report.run(message));
             return;
         }
-        if (kind == 6) {
-            tickInFlight.set(false);
-            main.post(wake);
-        } else if (kind == 1) {
-            frameWanted.set(true);
-            main.post(frameRequested);
-        } else if (kind == 2) {
-            dirty.set(true);
-            main.removeCallbacks(wake);
-            main.post(wake);
-        } else if (kind == 3) {
+        if (kind == 3) {
             boolean x, y, hold;
             try {
                 JSONObject claim = new JSONObject(message);
@@ -548,11 +631,20 @@ public final class WidgetSandboxSession {
             try {
                 JSONObject value = new JSONObject(message);
                 if (value.optBoolean("loaded")) loaded = true;
+                if (!engineReported && value.has("engine")) {
+                    engineReported = true;
+                    if (org.telegram.messenger.BuildVars.LOGS_ENABLED) {
+                        org.telegram.messenger.FileLog.d("widget engine: " + value.optString("engine") + ", " + value.optString("boot"));
+                    }
+                }
                 anchorBottom = "bottom".equals(value.optString("resizeAnchor"));
                 if (value.optBoolean("rendered") && !rendered) {
                     double height = value.optDouble("height", -1);
-                    double last = Math.min(600, Math.max(50, lastFrameHeight / density));
-                    if (framed && height > 0 && Math.abs(last - height) <= 1) renderedHeight = true;
+                    double last = Math.min(page ? 4000 : 600, Math.max(50, lastFrameHeight / density));
+                    if (framed && height > 0 && Math.abs(last - height) <= 1) {
+                        renderedHeight = true;
+                        if (bootLoadedAt == 0) bootLoadedAt = android.os.SystemClock.uptimeMillis();
+                    }
                     rendered = true;
                 }
                 synchronized (publicationLock) {
@@ -566,7 +658,7 @@ public final class WidgetSandboxSession {
             JSONObject action;
             try {
                 action = new JSONObject(message);
-                        } catch (Exception ignored) {
+            } catch (Exception ignored) {
                 return;
             }
             String actionKind = action.optString("kind");
@@ -583,21 +675,35 @@ public final class WidgetSandboxSession {
                     () -> {
                         if (!closed && isOwned() && listener != null) listener.onAction(action);
                     });
-        } else if (kind == 7) {
-            float delay;
-            try {
-                delay = Float.parseFloat(message);
-            } catch (NumberFormatException error) {
-                return;
-            }
+        }
+    }
+
+    static final int STATE_FRAME_WANTED = 1, STATE_DIRTY = 2, STATE_TICK_DONE = 4, STATE_SCHEDULE = 8;
+
+    void onWorkerState(int bits, float delay) {
+        if (closed || !isOwned()) return;
+        if ((bits & STATE_SCHEDULE) != 0 && delay == delay) {
             animating.set(delay == 0);
-            main.post(
+            scheduleDelay = delay;
+            if (schedulePosted.compareAndSet(false, true)) main.post(
                     () -> {
+                        schedulePosted.set(false);
+                        float wanted = scheduleDelay;
                         if (closed || !isOwned()) return;
                         main.removeCallbacks(animationWake);
-                        if (delay > 0) main.postDelayed(animationWake, (long) Math.ceil(delay));
-                        else if (delay == 0) scheduleFrame();
+                        if (wanted > 0) main.postDelayed(animationWake, (long) Math.ceil(Math.min(wanted, 3_600_000f)));
+                        else if (wanted == 0) scheduleFrame();
                     });
+        }
+        if ((bits & STATE_TICK_DONE) != 0) tickInFlight.set(false);
+        if ((bits & STATE_DIRTY) != 0) dirty.set(true);
+        if ((bits & (STATE_TICK_DONE | STATE_DIRTY)) != 0) {
+            main.removeCallbacks(wake);
+            main.post(wake);
+        }
+        if ((bits & STATE_FRAME_WANTED) != 0) {
+            frameWanted.set(true);
+            main.post(frameRequested);
         }
     }
 
@@ -614,6 +720,11 @@ public final class WidgetSandboxSession {
             int ops,
             WidgetText text) {
         boolean loaded = rendered;
+        if (bootLoadedAt == 0) {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (bootFirstFrameAt == 0) bootFirstFrameAt = now;
+            if (loaded) bootLoadedAt = now;
+        }
         synchronized (publicationLock) {
             if (closed || !isOwned()) {
                 node.discard();
@@ -679,6 +790,7 @@ public final class WidgetSandboxSession {
         main.removeCallbacks(wake);
         main.removeCallbacks(publish);
         main.removeCallbacks(animationWake);
+        main.removeCallbacks(tickWatch);
         if (frameScheduled) Choreographer.getInstance().removeFrameCallback(frameCallback);
         frameScheduled = false;
         synchronized (publicationLock) {
@@ -701,13 +813,23 @@ public final class WidgetSandboxSession {
     }
 
     void onEngineDied() {
+        engineGone(false);
+    }
+
+    void onEngineEvicted() {
+        engineGone(true);
+    }
+
+    private void engineGone(boolean evicted) {
         main.post(
                 () -> {
                     if (closed || !isOwned() || session == 0) return;
                     session = 0;
                     tickInFlight.set(false);
                     failure = "Widget engine stopped";
-                    if (listener != null) listener.onEngineDied();
+                    if (listener == null) return;
+                    if (evicted) listener.onEngineEvicted();
+                    else listener.onEngineDied();
                 });
     }
 

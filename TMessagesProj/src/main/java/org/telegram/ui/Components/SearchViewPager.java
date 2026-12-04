@@ -186,7 +186,6 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     SizeNotifierFrameLayout fragmentView;
 
     private final int folderId;
-
     private final long communityId;
 
     public SearchViewPager(Context context, DialogsActivity fragment, int type, int initialDialogsType, int folderId, long communityId, ChatPreviewDelegate chatPreviewDelegate) {
@@ -199,6 +198,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         itemAnimator = new DefaultItemAnimator() {
             private boolean replacingSearchSections;
             private final HashSet<RecyclerView.ViewHolder> fadingMoves = new HashSet<>();
+
             @Override
             public void runPendingAnimations() {
                 replacingSearchSections = hasSectionRows(mPendingRemovals)
@@ -214,6 +214,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                     replacingSearchSections = false;
                 }
             }
+
             private boolean hasSectionRows(ArrayList<RecyclerView.ViewHolder> holders) {
                 for (RecyclerView.ViewHolder holder : holders) {
                     int type = holder.getItemViewType();
@@ -224,10 +225,12 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                 }
                 return false;
             }
+
             @Override
             protected long getAddAnimationDelay(long removeDuration, long moveDuration, long changeDuration) {
                 return 0;
             }
+
             @Override
             public boolean animateRemove(RecyclerView.ViewHolder holder, ItemHolderInfo info) {
                 boolean wasAppearing = isAppearing(holder);
@@ -351,14 +354,17 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                                 public int getOldListSize() {
                                     return previousRows.size();
                                 }
+
                                 @Override
                                 public int getNewListSize() {
                                     return nextRows.size();
                                 }
+
                                 @Override
                                 public boolean areItemsTheSame(int oldPosition, int newPosition) {
                                     return previousRows.get(oldPosition).key.equals(nextRows.get(newPosition).key);
                                 }
+
                                 @Override
                                 public boolean areContentsTheSame(int oldPosition, int newPosition) {
                                     return false;
@@ -467,18 +473,22 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                     searchRows = null;
                 }
             }
+
             @Override
             public void onItemRangeChanged(int positionStart, int itemCount, @Nullable Object payload) {
                 invalidateSnapshot();
             }
+
             @Override
             public void onItemRangeInserted(int positionStart, int itemCount) {
                 invalidateSnapshot();
             }
+
             @Override
             public void onItemRangeRemoved(int positionStart, int itemCount) {
                 invalidateSnapshot();
             }
+
             @Override
             public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
                 invalidateSnapshot();
@@ -499,6 +509,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             public boolean emptyViewIsVisible() {
                 return searchEmptyRevealReady && super.emptyViewIsVisible();
             }
+
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 if (dialogsSearchAdapter != null && itemAnimator != null && searchLayoutManager != null && dialogsSearchAdapter.showMoreAnimation) {
@@ -679,6 +690,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         });
         channelsSearchListView.addEdgeEffectListener(this::invalidateBlur);
 
+
         botsSearchContainer = new FrameLayout(context);
 
         botsItemAnimator = new DefaultItemAnimator() {
@@ -822,12 +834,13 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             }
             @Override
             public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
-                hashtagSearchAdapter.checkBottom();
+                if (expandedPublicPosts) {
+                    hashtagSearchAdapter.checkBottom();
+                }
                 onPageScrolled(dx, dy);
             }
         });
         hashtagSearchListView.addEdgeEffectListener(this::invalidateBlur);
-
 
         postsAreNew = false;
         postsSearchContainer = new PostsSearchContainer(context, fragment);
@@ -861,16 +874,13 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     }
 
     public void onTextChanged(String text) {
-        View view = getCurrentView();
-        boolean reset = false;
-        if (!attached) {
-            reset = true;
-        }
-        if (TextUtils.isEmpty(lastSearchString)) {
-            reset = true;
-        }
+        boolean reset = !attached || TextUtils.isEmpty(lastSearchString);
         lastSearchString = text;
-        search(view, getCurrentPosition(), text, reset);
+        if (expandedPublicPosts && hashtagSearchAdapter.getHashtag(text) == null) {
+            collapsePublicPosts();
+            return;
+        }
+        search(getCurrentView(), getCurrentPosition(), text, reset);
     }
 
     protected long getDialogId(String query) {
@@ -918,7 +928,6 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                     dialogId = ((TLRPC.User) data.chat).id;
                 } else if (data.chat instanceof TLRPC.Chat) {
                     if (ChatObject.isCommunity((TLRPC.Chat) data.chat)) {
-
                     } else {
                         dialogId = -((TLRPC.Chat) data.chat).id;
                     }
@@ -929,10 +938,6 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             } else if (data.filterType == FiltersView.FILTER_TYPE_ARCHIVE) {
                 includeFolder = true;
             }
-        }
-
-        if (hashtagSearchAdapter.getHashtag(query) == null) {
-            collapsePublicPosts();
         }
 
         if (view == channelsSearchContainer) {
@@ -1052,12 +1057,15 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
     public void collapsePublicPosts() {
         if (!expandedPublicPosts) return;
+        int oldPosition = tabsView != null && tabsView.isAnimatingIndicator()
+                ? tabsView.getCurrentPosition() : getSelectionForRebind();
+        int selectedType = viewPagerAdapter.getItemViewType(oldPosition);
         expandedPublicPosts = false;
-        updateTabs();
-        if (tabsView != null && tabsView.getCurrentTabId() != 0) {
-            tabsView.scrollToTab(0, 0);
-        }
-        if (dialogsSearchAdapter != null) {
+        hashtagSearchAdapter.cancel();
+        viewPagerAdapter.updateItems();
+        int position = viewPagerAdapter.getPositionForViewType(selectedType);
+        rebindCurrentPage(position);
+        if (position != 0) {
             dialogsSearchAdapter.searchDialogs(lastSearchString, includeFolder() ? 1 : 0, true);
         }
     }
@@ -1378,7 +1386,9 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             }
             ((FilteredSearchView) currentPage).setDelegate(filteredSearchViewDelegate, update);
         }
-        if (oldPage instanceof FilteredSearchView) {
+        if (oldPage == currentPage) {
+            return;
+        } else if (oldPage instanceof FilteredSearchView) {
             ((FilteredSearchView) oldPage).setDelegate(null, false);
         } else {
             dialogsSearchAdapter.setFiltersDelegate(null, false);
@@ -1441,6 +1451,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             view.setTextColor(color);
         }
     }
+
     public void updateColors() {
         if (postsSearchContainer != null) {
             postsSearchContainer.updateColors();
@@ -1479,10 +1490,12 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     private int pagesPaddingTop, pagesPaddingBottom;
     private int pagesPanelInset;
     private final WeakHashMap<RecyclerView, PanelScrollAnchor> panelScrollAnchors = new WeakHashMap<>();
+
     private static final class PanelScrollAnchor {
         RecyclerView.Adapter adapter;
         int position, top, offset, padding;
     }
+
     public void setPagesPaddingWithPanel(int top, int bottom, int panelInset, boolean doNotRequestLayout) {
         final int delta = panelInset - pagesPanelInset;
         final ArrayList<Runnable> anchors = new ArrayList<>();
@@ -1504,6 +1517,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         setPagesPadding(top, bottom, doNotRequestLayout);
         for (Runnable anchor : anchors) anchor.run();
     }
+
     private void capturePanelAnchors(View view, int padding, ArrayList<Runnable> anchors, Set<RecyclerView> visited) {
         if (view instanceof RecyclerView) {
             RecyclerView list = (RecyclerView) view;
@@ -1555,6 +1569,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     public void setPagesPadding(int top, int bottom, boolean doNotRequestLayout) {
         this.pagesPaddingTop = top;
         this.pagesPaddingBottom = bottom;
+
 
         searchListView.setPadding(0, pagesPaddingTop, 0, pagesPaddingBottom, doNotRequestLayout);
         noMediaFiltersSearchView.setPagesPaddings(pagesPaddingTop, pagesPaddingBottom, doNotRequestLayout);
@@ -1663,12 +1678,15 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             }
         }
     }
+
     private static class SearchRow {
         final String key;
+
         SearchRow(String key) {
             this.key = key;
         }
     }
+
     private static boolean sameSearchRows(ArrayList<SearchRow> previousRows, ArrayList<SearchRow> nextRows) {
         if (previousRows.size() != nextRows.size()) {
             return false;
@@ -1680,6 +1698,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         }
         return true;
     }
+
     private static ArrayList<SearchRow> snapshotSearchRows(DialogsSearchAdapter adapter) {
         int count = adapter.getItemCount();
         if (count > MAX_SEARCH_SNAPSHOT_ROWS) {
@@ -1737,10 +1756,12 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
     public void runResultsEnterAnimation() {
     }
+
     private boolean canAnimateSearchRows() {
         if (!isAttachedToWindow() || !isShown() || getAlpha() < 1f) return false;
         return searchListView != null && searchListView.isAttachedToWindow();
     }
+
     private boolean shouldAnchorSearchStart(int generation, boolean headChanged) {
         if (searchListView == null || searchLayoutManager == null) return false;
         if (searchListView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
@@ -1761,6 +1782,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         searchLayoutManager.scrollToPositionWithOffset(0, 0);
         positionedSearchGeneration = generation;
     }
+
     private void scheduleSearchResultsEntrance() {
         if (!canAnimateSearchRows()
                 || !searchListView.isShown() || !SharedConfig.animationsEnabled()) {
@@ -1797,6 +1819,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         };
         searchListView.getViewTreeObserver().addOnPreDrawListener(searchResultsEnterListener);
     }
+
     private void cancelSearchResultsEntrance() {
         cancelPendingSearchResultsEntrance();
         if (searchResultsEntering) {
@@ -1804,6 +1827,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             itemAnimator.endAnimations();
         }
     }
+
     private void cancelPendingSearchResultsEntrance() {
         if (searchResultsEnterListener != null) {
             searchListView.getViewTreeObserver().removeOnPreDrawListener(searchResultsEnterListener);
@@ -1811,9 +1835,11 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         }
     }
 
+
     public TabsView getTabsView() {
         return tabsView;
     }
+
     private NotificationCenter.ObserversGroup observersGroup;
 
     private void cancelPostedSearchRefresh() {
@@ -1822,6 +1848,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         }
         searchRefreshPosted = false;
     }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -1829,6 +1856,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             observersGroup.removeAllObservers();
             observersGroup = null;
         }
+
         observersGroup = NotificationCenter.getInstance(currentAccount)
             .createObserversGroup(this)
             .add(NotificationCenter.channelRecommendationsLoaded)
@@ -1836,11 +1864,13 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             .add(NotificationCenter.dialogsNeedReload)
             .add(NotificationCenter.reloadWebappsHints)
             .add(NotificationCenter.storiesListUpdated);
+
         attached = true;
 
         if (searchRefreshPending) {
             dialogsSearchAdapter.notifyDataSetChanged();
         }
+
         if (channelsSearchAdapter != null) {
             channelsSearchAdapter.update(false);
         }
@@ -1861,6 +1891,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             observersGroup = null;
         }
     }
+
     private void deferSearchEmptyReveal() {
         cancelSearchEmptyReveal();
         final int generation = searchEmptyRevealGeneration;
@@ -1893,6 +1924,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         if (animator == null || !SharedConfig.animationsEnabled()) reveal.run();
         else animator.isRunning(reveal::run);
     }
+
     private void cancelSearchEmptyReveal() {
         searchEmptyRevealGeneration++;
         if (searchEmptyRevealRunnable != null && searchListView != null) {
@@ -1951,6 +1983,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         return -1;
     }
 
+
     private RecyclerListView getRecyclerViewFromPage(View page) {
         if (page == null) {
             return null;
@@ -2002,6 +2035,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         private final static int BOTS_TYPE = 4;
         private final static int PUBLIC_POSTS_TYPE = 5;
         private final static int POSTS_TYPE = 6;
+        private final static int FIRST_FILTER_VIEW_TYPE = 7;
 
         public ViewPagerAdapter() {
             updateItems();
@@ -2137,7 +2171,16 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             if (items.get(position).type == POSTS_TYPE) {
                 return 6;
             }
-            return items.get(position).type + position;
+            return FIRST_FILTER_VIEW_TYPE + items.get(position).filterIndex;
+        }
+
+        private int getPositionForViewType(int viewType) {
+            for (int i = 0; i < getItemCount(); i++) {
+                if (getItemViewType(i) == viewType) {
+                    return i;
+                }
+            }
+            return 0;
         }
 
         @Override

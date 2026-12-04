@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Terjadwal</string>
     <string name="NM_ScheduledOnlineStatusHidden">Pesan tidak terkirim. Waktu terakhir dilihat penerima disembunyikan. Pilih tanggal dan waktu pengiriman.</string>
@@ -156,7 +155,7 @@
     <string name="NM_BT_MoveUp">Pindah ke atas</string>
     <string name="NM_BT_OpenEditor">Atur tab</string>
     <string name="NM_BT_ShowSearchInTabs">Tombol pencarian di samping tab</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Tampilkan tombol pencarian bulat di samping tab bawah. Tekan lama untuk membuka arsip obrolan.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Tekan lama tombol untuk membuka arsip obrolan.</string>
     <string name="NM_BT_ShowTabs">Tampilkan tab</string>
     <string name="NM_BT_ShowTabsTitle">Tampilkan judul tab</string>
     <string name="NM_BT_TabDisabled">Nonaktif</string>
@@ -534,7 +533,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Lebar pesan suara adaptif</string>
     <string name="NM_MZ_MediaAmplifier">Foto dan video</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Foto dan video dapat diperkecil agar sesuai dengan lebar obrolan.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Jika aktif, tombol selalu mencari di obrolan. Jika tidak, pencarian mengikuti layar saat ini, misalnya Pengaturan atau Kontak.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Jika nonaktif, pencarian dilakukan di layar saat ini.</string>
     <string name="NM_MainTabs_Header">Tab bawah</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** sudah terintegrasi di aplikasi</string>
     <string name="NM_MediaGlow">Pendar media</string>

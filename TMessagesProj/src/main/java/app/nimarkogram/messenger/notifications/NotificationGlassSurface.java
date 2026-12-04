@@ -195,6 +195,13 @@ final class NotificationGlassSurface implements ViewTreeObserver.OnPreDrawListen
         }
         boolean activeAttached = active != null && active.getFragmentView() != null
                 && active.getFragmentView().isAttachedToWindow();
+        android.os.IBinder window = view.getWindowToken();
+        if (window == null || activeAttached && active.getFragmentView().getWindowToken() != window
+                || current != null && current.sourceRoot.getWindowToken() != window
+                || incoming != null && incoming.sourceRoot.getWindowToken() != window) {
+            if (current != null || incoming != null) releaseLayers();
+            return;
+        }
         BlurredBackgroundDrawableViewFactory targetFactory = !navigating && activeAttached
                 ? active.getNotificationGlassFactory() : null;
         if (current != null && !current.sourceRoot.isAttachedToWindow()) {
@@ -235,6 +242,10 @@ final class NotificationGlassSurface implements ViewTreeObserver.OnPreDrawListen
         if (factory == null) return;
         View sourceRoot = factory.getSourceRootView();
         if (sourceRoot == null || !sourceRoot.isAttachedToWindow()) return;
+        if (sourceRoot.getWindowToken() != window) {
+            if (current != null) releaseLayers();
+            return;
+        }
         if (current != null && current.factory == factory) {
             return;
         }

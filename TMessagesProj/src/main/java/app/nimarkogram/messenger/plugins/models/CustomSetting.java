@@ -10,11 +10,11 @@ import app.nimarkogram.messenger.plugins.Plugin;
 
 import org.telegram.ui.Components.UItem;
 
-public final class CustomSetting extends SettingItem {
+public class CustomSetting extends SettingItem {
     private volatile PyObject createSubFragmentCallback;
-    private Factory<?> factory;
+    private volatile Factory<?> factory;
     private volatile PyObject factoryArgs;
-    private UItem item;
+    private volatile UItem item;
     private volatile PyObject onClickCallback;
     private volatile PyObject createViewCallback;
     private volatile PyObject bindViewCallback;
@@ -36,6 +36,11 @@ public final class CustomSetting extends SettingItem {
 
     public PyObject getCreateViewCallback() { return createViewCallback; }
     public PyObject getBindViewCallback() { return bindViewCallback; }
+
+    public void setViewCallbacks(PyObject create, PyObject bind) {
+        createViewCallback = create;
+        bindViewCallback = bind;
+    }
 
     public CustomSetting(UItem item, PyObject onClickCallback, PyObject createSubFragmentCallback,
                          PyObject onLongClickCallback, String linkAlias) {
@@ -92,8 +97,9 @@ public final class CustomSetting extends SettingItem {
     }
 
     public static abstract class Factory<V extends View> extends UItem.UItemFactory<V> {
-        private boolean isClickableValue = true;
-        private boolean isShadowValue;
+        RuntimeSettingsFactory registration;
+        public volatile boolean isClickableValue = true;
+        public volatile boolean isShadowValue;
 
         public UItem create(Plugin plugin, CustomSetting setting, PyObject args) {
             return null;

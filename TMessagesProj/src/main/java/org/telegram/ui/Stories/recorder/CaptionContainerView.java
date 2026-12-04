@@ -1522,7 +1522,126 @@ public class CaptionContainerView extends FrameLayout {
         public void draw(@NonNull Canvas canvas) {
             draw(canvas, 1f);
         }
+        public boolean onceMorph;
+        private long morphStart;
+        private boolean morphOn;
+        private static final long MORPH_MS = 320, GRAIN_MS = 380;
+        private static final int GRAINS = 12;
+        private final float[] gAng = new float[GRAINS], gDist = new float[GRAINS], gSize = new float[GRAINS];
+        private final boolean[] gLight = new boolean[GRAINS];
+        private int gSeed = 0x6D2B79F5;
+
+        private float rnd() {
+            gSeed ^= gSeed << 13;
+            gSeed ^= gSeed >>> 17;
+            gSeed ^= gSeed << 5;
+            return (gSeed >>> 8) / 16777216f;
+        }
+
+        private void seedGrains() {
+            for (int i = 0; i < GRAINS; i++) {
+                gAng[i] = (float) Math.toRadians(i * 360f / GRAINS + (rnd() * 2f - 1f) * 12f);
+                gDist[i] = dpf2(7f + 5f * rnd());
+                gSize[i] = dpf2(1f + .8f * rnd()) / 2f;
+                gLight[i] = (i & 1) == 1;
+            }
+        }
+
+        private static float backOut(float t, float s) {
+            final float x = t - 1f;
+            return 1f + (s + 1f) * x * x * x + s * x * x;
+        }
+
+        private static float clamp01(float v) {
+            return v < 0f ? 0f : v > 1f ? 1f : v;
+        }
+
+        private static float backOut(float t) {
+            final float s = 2.2f, x = t - 1f;
+            return 1f + (s + 1f) * x * x * x + s * x * x;
+        }
+
+        private void drawRing(Canvas canvas, float r, float alpha) {
+            strokePaint.setAlpha((int) (Color.alpha(strokeColor) * alpha));
+            AndroidUtilities.rectTmp.set(cx - r, cy - r, cx + r, cy + r);
+            canvas.drawArc(AndroidUtilities.rectTmp, 90, 180, false, strokePaint);
+            final int gaps = dashes + 1;
+            final float dashWeight = 1f, gapWeight = 1.5f;
+            final float dashSweep = dashWeight / (dashes * dashWeight + gaps * gapWeight) * 180;
+            final float gapSweep = gapWeight / (dashes * dashWeight + gaps * gapWeight) * 180;
+            float a = gapSweep;
+            for (int i = 0; i < dashes; ++i) {
+                canvas.drawArc(AndroidUtilities.rectTmp, 270 + a, dashSweep, false, strokePaint);
+                a += dashSweep + gapSweep;
+            }
+        }
+
+        private void drawMorph(Canvas canvas, float alpha, long el) {
+            final float r = dpf2(diameterDp) / 2f, R = dpf2(11.33f);
+            final float p = clamp01(el / (float) MORPH_MS);
+            final float q = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(p);
+            final float fs, fa, rs, ra, rot;
+            if (morphOn) {
+                fs = .55f + .45f * backOut(p, 1.9f);
+                fa = clamp01(p / .6f);
+                rs = 1f - .3f * q;
+                ra = 1f - clamp01(p / .6f);
+                rot = 90f * q;
+            } else {
+                fs = 1f - .4f * q;
+                fa = 1f - clamp01(p / .6f);
+                rs = .7f + .3f * q;
+                ra = clamp01(p / .6f);
+                rot = 90f * (1f - q);
+            }
+            if (fa > 0f) {
+                fillPaint.setAlpha((int) (0xFF * alpha * fa));
+                canvas.drawCircle(cx, cy, R * fs, fillPaint);
+            }
+            if (morphOn && el < GRAIN_MS) {
+                final float u = el / (float) GRAIN_MS;
+                final float k = (1f - (float) Math.exp(-5f * u)) / (1f - (float) Math.exp(-5f));
+                final int was = fillPaint.getColor();
+                final int light = androidx.core.graphics.ColorUtils.blendARGB(was | 0xFF000000, 0xFFFFFFFF, .35f);
+                for (int i = 0; i < GRAINS; i++) {
+                    final float d = R + gDist[i] * k;
+                    fillPaint.setColor(gLight[i] ? light : was);
+                    fillPaint.setAlpha((int) (0xFF * alpha * (1f - u) * (1f - u)));
+                    canvas.drawCircle(cx + d * (float) Math.cos(gAng[i]), cy + d * (float) Math.sin(gAng[i]), gSize[i], fillPaint);
+                }
+                fillPaint.setColor(was);
+            }
+            if (ra > 0f) {
+                canvas.save();
+                canvas.rotate(rot, cx, cy);
+                canvas.scale(rs, rs, cx, cy);
+                drawRing(canvas, r, alpha * ra);
+                canvas.restore();
+            }
+            final float pop = 1f + .12f * (float) Math.sin(Math.PI * p);
+            canvas.save();
+            canvas.translate(textOffsetX, textOffsetY);
+            canvas.scale(pop, pop, cx, cy);
+            AndroidUtilities.rectTmp2.set((int) (cx - dp(20)), (int) (cy - dp(20)), (int) (cx + dp(20)), (int) (cy + dp(20)));
+            textDrawable.setBounds(AndroidUtilities.rectTmp2);
+            textDrawable.setAlpha((int) (Color.alpha(strokeColor) * alpha * (1f - fa)));
+            textDrawable.draw(canvas);
+            activeTextDrawable.setBounds(AndroidUtilities.rectTmp2);
+            activeTextDrawable.setAlpha((int) (0xFF * alpha * fa));
+            activeTextDrawable.draw(canvas);
+            canvas.restore();
+            invalidateSelf();
+        }
+
         public void draw(@NonNull Canvas canvas, float alpha) {
+            if (onceMorph && morphStart != 0) {
+                final long el = android.os.SystemClock.uptimeMillis() - morphStart;
+                if (el < (morphOn ? Math.max(MORPH_MS, GRAIN_MS) : MORPH_MS)) {
+                    drawMorph(canvas, alpha, el);
+                    return;
+                }
+                morphStart = 0;
+            }
             final float r = dpf2(diameterDp) / 2f;
             final float fillT = this.fillT.set(filled);
 
@@ -1571,6 +1690,16 @@ public class CaptionContainerView extends FrameLayout {
         public void setValue(int num, boolean fill, boolean animated) {
             textDrawable.setText("" + num, animated);
             activeTextDrawable.setText("" + num, animated);
+            if (onceMorph && animated && fill != filled) {
+                morphStart = android.os.SystemClock.uptimeMillis();
+                morphOn = fill;
+                if (fill) seedGrains();
+                filled = fill;
+                fillT.set(filled, true);
+                invalidateSelf();
+                return;
+            }
+            if (onceMorph && !animated) morphStart = 0;
             filled = fill;
             if (!animated) {
                 fillT.set(filled, true);

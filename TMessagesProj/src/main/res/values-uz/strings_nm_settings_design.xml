@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Chatlar ro‘yxatidagi ko‘rinishi</string>
+    <string name="NM_SettingsTemplate">Shablon</string>
+    <string name="NM_SettingsNotSet">Belgilanmagan</string>
+    <string name="NM_SettingsWholeQuote">Butun iqtibos</string>
+    <string name="NM_SettingsQuoteMessages">Alohida xabarlar</string>
+    <string name="NM_SettingsMaskApplied">Iqtibosda yashirildi</string>
+    <string name="NM_SettingsDiscardCategory">Bu turkumdagi o‘zgarishlar saqlansinmi?</string>
+    <string name="NM_SettingsData">Ma’lumotlar</string>
+    <string name="NM_SettingsUnit">O‘lchov birligi</string>
+    <string name="NM_SettingsTemplateOptions">Import yoki ulashish</string>
+    <string name="NM_SettingsMatchingRule">Ajratib ko‘rsatish sharti</string>
+    <string name="NM_PluginReviewFirstIncomplete">Manba kodi to‘liq tekshirilmadi</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Bu turkumdagi ayrim e’lonlar yoki havolalarni tekshirib bo‘lmadi.</string>
+    <string name="NM_SettingsChatSearch">Chatlardan qidirish</string>
+    <string name="Save">Saqlash</string>
+    <string name="Discard">Bekor qilish</string>
+    <string name="AccDescrExpanded">Yoyilgan</string>
+    <string name="AccDescrCollapsed">Yig‘ilgan</string>
+    <string name="Search">Qidirish</string>
+    <string name="NM_SettingsChannels">Kanallar</string>
+</resources>

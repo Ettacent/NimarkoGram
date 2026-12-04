@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutionException;
 import org.telegram.messenger.DispatchQueue;
+
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -31,6 +32,7 @@ import androidx.core.content.FileProvider;
 import com.chaquo.python.PyException;
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
+import com.exteragram.messenger.plugins.ui.PluginSettingsActivity;
 
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.CrashContext;
@@ -44,13 +46,14 @@ import app.nimarkogram.messenger.plugins.models.SelectorSetting;
 import app.nimarkogram.messenger.plugins.models.SettingItem;
 import app.nimarkogram.messenger.plugins.models.SwitchSetting;
 import app.nimarkogram.messenger.plugins.models.TextSetting;
-import app.nimarkogram.messenger.plugins.ui.PluginSettingsActivity;
+import app.nimarkogram.messenger.plugins.review.PluginReviewSource;
 import app.nimarkogram.messenger.plugins.ui.PluginUiRegistry;
 import app.nimarkogram.messenger.plugins.ui.PluginUiDiskExecutor;
 import app.nimarkogram.messenger.plugins.ui.PluginsActivity;
 import app.nimarkogram.messenger.plugins.ui.components.InstallPluginBottomSheet;
 import app.nimarkogram.messenger.plugins.ui.components.PluginCell;
 import app.nimarkogram.messenger.plugins.utils.PyObjectUtils;
+import app.nimarkogram.messenger.utils.AppUtils;
 import app.nimarkogram.messenger.utils.text.LocaleUtils;
 
 import java.io.BufferedReader;
@@ -61,6 +64,7 @@ import java.io.FileOutputStream;
 import java.io.FilenameFilter;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -70,7 +74,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -97,6 +100,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -140,14 +144,8 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
     private static final int MAX_PLUGIN_SETTINGS_BYTES = 4 * 1024 * 1024;
     private static final int MAX_PLUGIN_CANDIDATE_BYTES =
             4 * 1024 * 1024;
-    private static final Set<String>
-            AUTHORIZED_METADATA_KEYS =
-                    Collections.unmodifiableSet(
-                            new HashSet<>(Arrays.asList(
-                                    "__version__", "__min_version__",
-                                    "__id__", "__icon__", "__name__",
-                                    "__description__", "__author__",
-                                    "__requirements__")));
+    private static final Pattern APP_VERSION_REQUIREMENT = Pattern.compile(
+            "(>=|<=|==|!=|>|<)\\s*+([0-9]++(?:\\.[0-9]++)*+)");
     private static final Pattern UPDATE_TRANSACTION_ID_PATTERN =
             Pattern.compile("^[0-9a-f]{8,40}$");
     private static final Set<String>
@@ -299,6 +297,12 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         boolean bind() {
             return state.compareAndSet(
                     HOST_TICKET_ISSUED, HOST_TICKET_BOUND);
+        }
+
+        boolean isReviewAuthorized() {
+            return state.get() == HOST_TICKET_BOUND
+                    && expiresAtElapsedRealtime > SystemClock.elapsedRealtime()
+                    && hostInstallTickets.get(nonce) == this;
         }
 
         @Override
@@ -1821,9 +1825,9 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             CrashContext.pythonPhase(token, CrashContext.invocationStartedMs(token),
                     phase, target, runtimeToken == null ? "" : runtimeToken.getPluginId(), owner);
         } catch (Throwable ignored) {
-
         }
     }
+
     private PluginsController.PluginRuntimeToken enterCurrentRuntime(
             String pluginId, PyObject expectedInstance) {
         return enterCurrentRuntime(pluginId, expectedInstance, null);
@@ -2269,6 +2273,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                     : super.getLocalizedMessage();
         }
     }
+
     private void registerPluginsMetadataOnly(boolean forceDisabled) {
         PluginsController controller = getPluginsController();
         controller.clearPluginStartupActivations();
@@ -2689,21 +2694,22 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                             int enableGeneration) throws Exception {
         loadPlugin(
                 str, str2, plugin, forceInstantiate,
-                enableGeneration, false, false);
+                enableGeneration, false, false, false);
     }
 
     private void loadPlugin(String str, String str2, Plugin plugin, boolean forceInstantiate,
                             int enableGeneration, boolean dependenciesPrepared) throws Exception {
         loadPlugin(
                 str, str2, plugin, forceInstantiate,
-                enableGeneration, dependenciesPrepared, false);
+                enableGeneration, dependenciesPrepared, false, false);
     }
 
     private void loadPlugin(
             String str, String str2, Plugin plugin,
             boolean forceInstantiate, int enableGeneration,
             boolean dependenciesPrepared,
-            boolean deferDependencyCleanup) throws Exception {
+            boolean deferDependencyCleanup,
+            boolean keepDisabled) throws Exception {
         if (Thread.currentThread() != Utilities.pluginsQueue) {
             throw new IllegalStateException(
                     "Internal plugin loader is pluginsQueue-only");
@@ -2742,7 +2748,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         if (!str.equals(plugin.getId())) {
             throw new Exception(String.format("Plugin ID mismatch. Expected: %s, but found: %s in metadata.", str, plugin.getId()));
         }
-        final boolean shouldEnable = z || forceInstantiate;
+        final boolean shouldEnable = !keepDisabled && (z || forceInstantiate);
         final List<String> requestedDependencies;
         final boolean dependencyInstallNoOp;
         if (shouldEnable && !dependenciesPrepared) {
@@ -2761,6 +2767,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         }
         final PipController.DependencySnapshot dependencySnapshot =
                 shouldEnable && !dependencyInstallNoOp
+                        && !(dependenciesPrepared && deferDependencyCleanup)
                         ? PipController.getInstance().snapshotState(str)
                         : null;
         if (!shouldEnable) {
@@ -2818,7 +2825,6 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         loadPhase = "dependencies";
         try {
             if (!dependenciesPrepared && !dependencyInstallNoOp) {
-
                 PipController.getInstance().installDependencies(
                         requestedDependencies, str,
                         enableInstallDelegate(str, enableGeneration));
@@ -2912,7 +2918,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                 HashMap<String, PyObject> bound = new HashMap<>(impl.size() * 2);
                 for (String hook : impl) {
                     try {
-                        PyObject ref = pyObjectCall.get(hook);
+                        PyObject ref = resolveCallback(pyObjectCall, hook);
                         if (ref != null) bound.put(hook, ref);
                     } catch (Throwable ignored) {}
                 }
@@ -3290,7 +3296,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                     String path = getPluginPath(str);
                     loadPlugin(
                             str, path, plugin, true, enableGeneration,
-                            false, deferDependencyCleanup);
+                            false, deferDependencyCleanup, false);
                     pyObject = this.pluginInstances.get(str);
                     runtimeToken = this.pluginRuntimeTokens.get(str);
                     operationObject = pyObject;
@@ -3504,7 +3510,11 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                         diagnosticToken = CrashContext.beginInvocation();
                         diagnosticPythonPhase(diagnosticToken, "engine_enter",
                                 "PythonPluginsEngine.onPluginUnload", runtimeToken);
-                        pyObject.callAttr(PluginsConstants.ON_PLUGIN_UNLOAD);
+                        try {
+                            pyObject.callAttr(PluginsConstants.ON_PLUGIN_UNLOAD);
+                        } finally {
+                            getPluginsController().runRetiredPluginCleanups(runtimeToken, false);
+                        }
                     } finally {
                         try {
                             if (entered) {
@@ -3943,7 +3953,8 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             throw new IOException(
                     "Plugin candidate has an invalid size");
         }
-        if (getPython() == null) {
+        Python current = getPython();
+        if (current == null) {
             throw new IOException(
                     "Python engine is not initialized");
         }
@@ -3960,69 +3971,9 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                     invalidUtf8);
         }
 
-        HashMap<String, String> metadata = new HashMap<>();
         try {
-            PyObject ast = getPython().getModule("ast");
-            PyObject builtins = getPython().getBuiltins();
-            PyObject tree =
-                    ast.callAttr("parse", source, displayPath, "exec");
-            PyObject assignType = ast.get("Assign");
-            PyObject nameType = ast.get("Name");
-            PyObject body = tree != null ? tree.get("body") : null;
-            if (assignType == null || nameType == null || body == null) {
-                throw new IOException(
-                        "Python AST metadata parser is unavailable");
-            }
-            for (PyObject node : body.asList()) {
-                if (!builtins.callAttr(
-                        "isinstance", node, assignType).toBoolean()) {
-                    continue;
-                }
-                PyObject targets = node.get("targets");
-                PyObject valueNode = node.get("value");
-                if (targets == null || valueNode == null) {
-                    continue;
-                }
-                PyObject literal;
-                try {
-                    literal = ast.callAttr(
-                            "literal_eval", valueNode);
-                } catch (PyException unsupportedLiteral) {
-                    continue;
-                }
-                for (PyObject target : targets.asList()) {
-                    if (!builtins.callAttr(
-                            "isinstance", target, nameType)
-                            .toBoolean()) {
-                        continue;
-                    }
-                    PyObject idObject = target.get("id");
-                    String id = idObject != null
-                            ? idObject.toString() : null;
-                    if (!AUTHORIZED_METADATA_KEYS.contains(id)) {
-                        continue;
-                    }
-                    String key = id.substring(2, id.length() - 2);
-                    if ("requirements".equals(key)) {
-                        try {
-                            metadata.put(
-                                    key,
-                                    literal.asList().stream()
-                                            .map(Object::toString)
-                                            .map(String::trim)
-                                            .filter(value ->
-                                                    !value.isEmpty())
-                                            .collect(Collectors.joining(
-                                                    "\n")));
-                            continue;
-                        } catch (Throwable notASequence) {
-
-                        }
-                    }
-                    metadata.put(key, literal.toString());
-                }
-            }
-            return metadata;
+            return readPluginMetadata(current.getModule("utils.metadata_parser")
+                    .callAttr("get_metadata_from_source", source, displayPath));
         } catch (PyException parseFailure) {
             throw new IOException(
                     "Failed to parse plugin metadata: "
@@ -4424,6 +4375,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             candidate.cleanup();
             return;
         }
+
         if (AppConfig.pluginsSafeMode) {
             if (callback != null) {
                 AndroidUtilities.runOnUIThread(() -> callback.run(
@@ -4497,6 +4449,28 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                         "plugin_enabled_" + id, false);
         final int transactionGeneration =
                 getPluginsController().getPluginToggleGeneration(id);
+        final boolean updatingDisabled = hadExistingFile && !restoreEnabledPreference;
+        final InstallContinuationGuard publicationGuard;
+        if (updatingDisabled) {
+            publicationGuard = pluginId -> isDisabledUpdateCurrent(pluginId, transactionGeneration)
+                    && (continuationGuard == null || continuationGuard.isAuthorized(pluginId));
+            try {
+                if (!publicationGuard.isAuthorized(id)) {
+                    throw new IOException("Plugin state changed before dependency preflight");
+                }
+                String requirements = p.getRequirementsRaw();
+                PipController.getInstance().preflightDependencies(parseRequirements(requirements), id);
+                if (!publicationGuard.isAuthorized(id)) {
+                    throw new IOException("Plugin state changed during dependency preflight");
+                }
+            } catch (Exception failure) {
+                rejectInstall(callback, installFailureMessage(failure));
+                candidate.cleanup();
+                return;
+            }
+        } else {
+            publicationGuard = continuationGuard;
+        }
         final Plugin previousPlugin =
                 getPluginsController().plugins.get(id);
         final List<String> previousRequirements =
@@ -4585,15 +4559,37 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             updateMarkerPrepared = true;
             RECOVERY_BLOCKED_PLUGIN_IDS.add(id);
 
+            if (restoreEnabledPreference) {
+                if (PYTHON_RUNTIME_ABANDONED.get()) {
+                    throw new IOException(
+                            "Python runtime was abandoned after a lifecycle timeout; "
+                                    + "restart the app before enabling plugins");
+                }
+                ensureEnableStillRequested(id, transactionGeneration);
+                String requirements = p.getRequirementsRaw();
+                try {
+                    PipController.getInstance().installDependencies(
+                            TextUtils.isEmpty(requirements)
+                                    ? Collections.emptyList()
+                                    : parseRequirements(requirements),
+                            id, enableInstallDelegate(id, transactionGeneration));
+                } catch (PipController.InstallCancelledRuntimeException cancelled) {
+                    throw new EnableCancelledException(id);
+                }
+                ensureEnableStillRequested(id, transactionGeneration);
+            }
+
             publishAuthorizedCandidate(
-                    candidate, destFile, continuationGuard);
+                    candidate, destFile, publicationGuard);
             candidateWriteStarted = true;
             invalidatePluginMetadata(destFile);
 
             loadPlugin(
                     id, destFile.getAbsolutePath(), p, false,
-                    getPluginsController().getPluginToggleGeneration(id),
-                    false, true);
+                    restoreEnabledPreference
+                            ? transactionGeneration
+                            : getPluginsController().getPluginToggleGeneration(id),
+                    restoreEnabledPreference, true, updatingDisabled);
 
             writePluginUpdateMarker(
                     getPluginsController().getPluginsDir(),
@@ -4715,6 +4711,19 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                 candidate.cleanup();
             }
         }
+    }
+
+    private boolean isDisabledUpdateCurrent(String id, int generation) {
+        PluginsController controller = getPluginsController();
+        return !AppConfig.pluginsSafeMode
+                && !PYTHON_RUNTIME_ABANDONED.get()
+                && !ABANDONED_RUNTIME_PLUGIN_IDS.contains(id)
+                && !pluginInstances.containsKey(id)
+                && !pluginRuntimeTokens.containsKey(id)
+                && !controller.isPluginEnableRequested(id, generation)
+                && controller.getPluginToggleGeneration(id) == generation
+                && !controller.preferences.getBoolean(
+                        PluginsController.PREF_PLUGIN_ENABLED_KEY_PREFIX + id, false);
     }
 
     private File allocatePluginBackupFile(String pluginId) throws IOException {
@@ -5657,17 +5666,9 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                             + "latin letters, numbers, dashes and "
                             + "underscores.");
         }
-        String minVersion = pluginMetadata.get("min_version");
-        boolean versionOk = minVersion == null
-                || SharedConfig.versionBiggerOrEqual(
-                        BuildVars.BUILD_VERSION_STRING,
-                        minVersion);
-        if (!versionOk) {
-            return new PluginsController.PluginValidationResult(
-                    null,
-                    "Plugin requires app version " + minVersion
-                            + " or higher. Current is "
-                            + BuildVars.BUILD_VERSION_STRING);
+        String compatibilityError = validatePluginCompatibility(pluginMetadata);
+        if (compatibilityError != null) {
+            return new PluginsController.PluginValidationResult(null, compatibilityError);
         }
 
         Plugin plugin = new com.exteragram.messenger.plugins.Plugin(pluginId, pluginName);
@@ -5681,7 +5682,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         plugin.setIcon(pluginMetadata.get("icon"));
         plugin.setVersion(
                 pluginMetadata.getOrDefault("version", "1.0"));
-        plugin.setMinVersion(minVersion);
+        plugin.setMinVersion(pluginMetadata.get("min_version"));
         plugin.setRequirements(
                 pluginMetadata.get("requirements"));
         plugin.setEnabled(
@@ -5689,6 +5690,78 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                         "plugin_enabled_" + pluginId, false));
         return new PluginsController.PluginValidationResult(
                 plugin, null);
+    }
+
+    private String validatePluginCompatibility(Map<String, String> metadata) {
+        String host = metadata.get("host");
+        if (host != null && !"NimarkoGram".equalsIgnoreCase(host)) {
+            return "Plugin requires host " + host + ". Current host is NimarkoGram.";
+        }
+        String appVersion = BuildVars.BUILD_VERSION_STRING;
+        String minVersion = metadata.get("min_version");
+        if (minVersion != null) {
+            String error = checkAppVersion(appVersion, ">=" + minVersion, "__min_version__");
+            if (error != null) return error;
+        }
+        String appRequirement = metadata.get("app_version");
+        if (appRequirement != null) {
+            String error = checkAppVersion(appVersion, appRequirement, "__app_version__");
+            if (error != null) return error;
+        }
+        String sdkRequirement = metadata.get("sdk_version");
+        if (sdkRequirement != null) {
+            if (host == null) {
+                return "Plugin requires SDK version " + sdkRequirement + ". No compatible SDK mapping is available.";
+            }
+            String error = checkAppVersion(PluginsConstants.NIMARKOGRAM_SDK_VERSION, sdkRequirement, "__sdk_version__");
+            if (error != null) return error;
+        }
+        String requiredApis = metadata.get("required_apis");
+        if (!TextUtils.isEmpty(requiredApis)) {
+            Python current = getPython();
+            PyObject base = basePluginClass;
+            if (current == null || base == null) {
+                return "NimarkoGram could not verify the plugin's required BasePlugin methods.";
+            }
+            PyObject builtins = current.getBuiltins();
+            for (String method : requiredApis.split("\n")) {
+                PyObject api = base.get(method);
+                if (api == null || !builtins.callAttr("callable", api).toBoolean()) {
+                    return "Plugin requires BasePlugin." + method + ", which is unavailable in NimarkoGram.";
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String checkAppVersion(String current, String requirement, String field) {
+        if (requirement.length() > 128) return "Invalid plugin " + field + " version requirement.";
+        Matcher matcher = APP_VERSION_REQUIREMENT.matcher(requirement);
+        if (!matcher.matches()) {
+            return "Invalid plugin " + field + " version requirement: " + requirement;
+        }
+        String[] installed = current.split("\\.");
+        String[] requested = matcher.group(2).split("\\.");
+        int comparison = 0;
+        for (int i = 0; i < Math.max(installed.length, requested.length); i++) {
+            BigInteger left = i < installed.length ? new BigInteger(installed[i]) : BigInteger.ZERO;
+            BigInteger right = i < requested.length ? new BigInteger(requested[i]) : BigInteger.ZERO;
+            comparison = left.compareTo(right);
+            if (comparison != 0) break;
+        }
+        if (!AppUtils.compareVersions(matcher.group(1), comparison, 0)) {
+            String component = "__sdk_version__".equals(field) ? "NimarkoGram SDK" : "app";
+            return "Plugin requires " + component + " version " + requirement + ". Current is " + current + ".";
+        }
+        return null;
+    }
+
+    private static final class ParsedSettings extends ArrayList<SettingItem> {
+        final Set<String> unavailableFactoryAliases = new HashSet<>();
+
+        ParsedSettings(int capacity) {
+            super(capacity);
+        }
     }
 
     public List<SettingItem> parsePySettingDefinitions(List<PyObject> list) {
@@ -5699,7 +5772,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
     public List<SettingItem> parsePySettingDefinitions(
             List<PyObject> list,
             PluginsController.PluginRuntimeToken ownerToken) {
-        ArrayList<SettingItem> arrayList = new ArrayList<>(list.size());
+        ParsedSettings settings = new ParsedSettings(list.size());
         for (PyObject pyObject : list) {
             if (pyObject != null) {
                 try {
@@ -5765,15 +5838,44 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                                 PyObject bindView = pyObject.get("bind_view");
                                 PyObject onClickCustom = pyObject.get("on_click");
                                 PyObject createSubCustom = pyObject.get(PluginsConstants.Settings.CREATE_SUB_FRAGMENT);
-                                if (createView != null) {
+                                PyObject factoryValue = pyObject.get("factory");
+                                PyObject nativeItem = pyObject.get("item");
+                                if (factoryValue != null) {
+                                    PyObject peer = factoryValue.get("java");
+                                    CustomSetting.Factory<?> factory = (peer != null ? peer : factoryValue)
+                                            .toJava(CustomSetting.Factory.class);
+                                    if (app.nimarkogram.messenger.plugins.models.RuntimeSettingsFactory
+                                            .forDefinition(factory, ownerToken) == null) {
+                                        if (linkAlias != null) settings.unavailableFactoryAliases.add(linkAlias);
+                                        break;
+                                    }
+                                    PyObject args = pyObject.get("factory_args");
+                                    CustomSetting custom;
+                                    if (factory instanceof com.exteragram.messenger.plugins.models.CustomSetting.Factory) {
+                                        custom = new com.exteragram.messenger.plugins.models.CustomSetting(
+                                                (com.exteragram.messenger.plugins.models.CustomSetting.Factory<?>) factory,
+                                                args, onClickCustom, createSubCustom, onLongClick, linkAlias);
+                                    } else {
+                                        custom = new CustomSetting(factory, args, onClickCustom, createSubCustom, onLongClick, linkAlias);
+                                    }
+                                    custom.setViewCallbacks(createView, bindView);
+                                    item = custom;
+                                } else if (createView != null) {
                                     item = new CustomSetting(
                                             createView, bindView, onClickCustom, createSubCustom, onLongClick, linkAlias);
+                                } else if (nativeItem != null) {
+                                    item = new CustomSetting(nativeItem.toJava(org.telegram.ui.Components.UItem.class),
+                                            onClickCustom, createSubCustom, onLongClick, linkAlias);
+                                } else {
+                                    PyObject view = pyObject.get("view");
+                                    if (view != null) item = new CustomSetting(view.toJava(View.class),
+                                            onClickCustom, createSubCustom, onLongClick, linkAlias);
                                 }
                                 break;
                         }
                         if (item != null) {
                             item.runtimeToken = ownerToken;
-                            arrayList.add(item);
+                            settings.add(item);
                         }
                     }
                 } catch (Exception e) {
@@ -5781,7 +5883,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                 }
             }
         }
-        return arrayList;
+        return settings;
     }
 
     @Override
@@ -5879,7 +5981,6 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             if (pyObject2 != null) {
                 long diagnosticToken = 0;
                 try {
-
                     diagnosticToken = CrashContext.beginInvocation();
                     diagnosticPythonPhase(diagnosticToken, "engine_enter",
                             "PythonPluginsEngine.debuggerAppEvent", null);
@@ -6024,9 +6125,29 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         }
     }
 
+    private PyObject resolveCallback(PyObject instance, String name) {
+        PyObject callback = instance.get(name);
+        if (callback == null) return null;
+        final int accountPosition;
+        switch (name) {
+            case "on_send_message_hook":
+                accountPosition = 0;
+                break;
+            case "pre_request_hook":
+            case "post_request_hook":
+            case "on_update_hook":
+            case "on_updates_hook":
+                accountPosition = 1;
+                break;
+            default:
+                return callback;
+        }
+        return getPython().getModule("base_plugin").callAttr("_bind_account_hook", callback, accountPosition);
+    }
+
     private PyObject callBound(String pluginId, PyObject pyObject, String hookName, Object... args) {
-        Plugin p = getPluginsController().plugins.get(pluginId);
-        if (p != null) {
+        Plugin p = pluginId == null ? null : getPluginsController().plugins.get(pluginId);
+        if (p != null && pluginInstances.get(pluginId) == pyObject) {
             Map<String, PyObject> bound = p.boundHooks;
             if (bound != null) {
                 PyObject ref = bound.get(hookName);
@@ -6035,7 +6156,8 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                 }
             }
         }
-        return pyObject.callAttr(hookName, args);
+        PyObject callback = resolveCallback(pyObject, hookName);
+        return callback != null ? callback.call(args) : pyObject.callAttr(hookName, args);
     }
 
     @Override
@@ -6062,9 +6184,15 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
     }
 
     public PluginsController.HookResult<PluginsHooks.PostRequestResult> executePostRequestHook(String str, int i, TLObject tLObject, TLRPC.TL_error tL_error, PyObject pyObject) {
+        return executePostRequestHook(str, i, tLObject, tL_error, pyObject, null);
+    }
+
+    private PluginsController.HookResult<PluginsHooks.PostRequestResult> executePostRequestHook(
+            String str, int i, TLObject tLObject, TLRPC.TL_error tL_error, PyObject pyObject, String pluginId) {
         if (pyObject != null) {
             try {
-                PyObject pyObjectCallAttr = pyObject.callAttr("post_request_hook", str, Integer.valueOf(i), tLObject, tL_error);
+                PyObject pyObjectCallAttr = callBound(pluginId, pyObject, "post_request_hook",
+                        str, Integer.valueOf(i), tLObject, tL_error);
                 if (pyObjectCallAttr != null) {
 
                     String string = PyObjectUtils.getString(pyObjectCallAttr, PluginsConstants.STRATEGY, "");
@@ -6120,7 +6248,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             diagnosticToken = CrashContext.beginInvocation();
             diagnosticPythonPhase(diagnosticToken, "engine_enter",
                     "PythonPluginsEngine.postRequestHook", runtimeToken);
-            return executePostRequestHook(str, i, tLObject, tL_error, instance);
+            return executePostRequestHook(str, i, tLObject, tL_error, instance, str2);
         } catch (RuntimeException | Error failure) {
             getPluginsController().getWatchdog().onPluginExecutionFailed(str2, failure);
             throw failure;
@@ -6239,7 +6367,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
     }
 
     public Map<String, String> parsePluginMetadata(String str) {
-        HashMap<String, String> map = new HashMap<>();
+        Map<String, String> map = new HashMap<>();
         if (str != null) {
             File file = new File(str);
             if (file.exists() && file.isFile()) {
@@ -6251,94 +6379,95 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                     }
                     metadataCache.remove(cacheKey, cached);
                 }
-                if (getPython() == null) {
+                Python current = getPython();
+                if (current == null) {
                     FileLog.e("Python engine not initialized, cannot parse metadata for " + str);
                     return map;
                 }
-                try {
-                    PyObject pyObjectCallAttr = getPython().getModule("utils.metadata_parser").callAttr("get_metadata", str);
-                    if (pyObjectCallAttr != null) {
-                        for (Map.Entry<PyObject, PyObject> entry : pyObjectCallAttr.asMap().entrySet()) {
-                            String key = entry.getKey().toString();
-                            PyObject value = entry.getValue();
-                            if ("requirements".equals(key)) {
-                                try {
-                                    List<PyObject> values = value.asList();
-                                    map.put(key, values.stream().map(Object::toString).collect(Collectors.joining("\n")));
-                                    continue;
-                                } catch (Throwable ignored) {}
-                            }
-                            map.put(key, value.toString());
-                        }
-                    }
-                    metadataCache.put(cacheKey, new MetadataCacheEntry(file, map));
-                } catch (PyException e) {
-
-                    FileLog.e("Failed to parse metadata from " + str + ". Error: " + e.getMessage(), e);
-                }
+                map = readPluginMetadata(current.getModule("utils.metadata_parser")
+                        .callAttr("get_metadata", str));
+                metadataCache.put(cacheKey, new MetadataCacheEntry(file, map));
             }
         }
         return map;
     }
 
-    @Override
-    public Object getPluginSetting(String str, String str2, Object obj) {
-        if (RECOVERY_BLOCKED_PLUGIN_IDS.contains(str)) {
-            return obj;
-        }
-        synchronized (settingsReloadLock) {
-            Object java2;
-            ConcurrentHashMap<String, Object> concurrentHashMap = this.settingsCache.get(str);
-            if (concurrentHashMap != null && concurrentHashMap.containsKey(str2)) return concurrentHashMap.get(str2);
-            if (getPython() != null) {
-                for (int attempt = 0; attempt < 2; attempt++) try {
-                AtomicLong generation = settingsCacheGenerations.computeIfAbsent(str, ignored -> new AtomicLong());
-                long readGeneration = generation.get();
-                PyObject pyObjectCallAttr = getPython().getModule("plugin_settings").callAttr("get_setting", str, str2, obj);
-                if (pyObjectCallAttr != null && pyObjectCallAttr.toJava(Object.class) != null) {
-                    if (obj instanceof Boolean) {
-                        java2 = Boolean.valueOf(pyObjectCallAttr.toBoolean());
-                    } else if (obj instanceof Integer) {
-
-                        try {
-                            java2 = Integer.valueOf(pyObjectCallAttr.toInt());
-                        } catch (RuntimeException convErr) {
-                            int parsed;
-                            try {
-                                parsed = (int) Math.round(Double.parseDouble(pyObjectCallAttr.toString().trim()));
-                            } catch (Exception ignored) {
-                                parsed = (Integer) obj;
-                            }
-                            java2 = Integer.valueOf(parsed);
-                        }
-                    } else if (obj instanceof String) {
-                        java2 = pyObjectCallAttr.toString();
-                    } else if (obj instanceof Float) {
-                        java2 = Float.valueOf(pyObjectCallAttr.toFloat());
-                    } else if (obj instanceof Long) {
-                        java2 = Long.valueOf(pyObjectCallAttr.toLong());
-                    } else {
-                        java2 = pyObjectCallAttr.toJava(obj.getClass());
-                    }
-                    if (java2 != null) {
-                        if (generation.get() == readGeneration) {
-                            this.settingsCache.computeIfAbsent(str, k -> new ConcurrentHashMap<>()).put(str2, java2);
-
-                            if (generation.get() == readGeneration) return java2;
-                            ConcurrentHashMap<String, Object> raced = settingsCache.get(str);
-                            if (raced != null) raced.remove(str2, java2);
-                        }
-                        continue;
-                    }
-                }
-                } catch (RuntimeException e) {
-
-                FileLog.e("Failed to get plugin setting " + str + "/" + str2, e);
-                    return obj;
+    private static Map<String, String> readPluginMetadata(PyObject result) {
+        Map<String, String> metadata = new HashMap<>();
+        if (result == null) return metadata;
+        for (Map.Entry<PyObject, PyObject> entry : result.asMap().entrySet()) {
+            String key = entry.getKey().toString();
+            PyObject value = entry.getValue();
+            if (value == null) continue;
+            if ("required_apis".equals(key) || ("requirements".equals(key)
+                    && !(value.toJava(Object.class) instanceof String))) {
+                try {
+                    List<PyObject> values = value.asList();
+                    metadata.put(key, values.stream().map(Object::toString).collect(Collectors.joining("\n")));
+                    continue;
+                } catch (PyException | UnsupportedOperationException ignored) {
                 }
             }
-            return obj;
+            metadata.put(key, value.toString());
         }
+        return metadata;
+    }
+
+    @Override
+    public Object getPluginSetting(String pluginId, String key, Object defaultValue) {
+        if (defaultValue == null || RECOVERY_BLOCKED_PLUGIN_IDS.contains(pluginId)) {
+            return defaultValue;
+        }
+        synchronized (settingsReloadLock) {
+            try {
+                ConcurrentHashMap<String, Object> cache = settingsCache.get(pluginId);
+                Object cached = cache == null ? null : cache.get(key);
+                if (cached != null) {
+                    if (defaultValue.getClass().isInstance(cached)) return cached;
+                    return convertPluginSetting(PyObject.fromJava(cached), defaultValue);
+                }
+                Python current = getPython();
+                if (current == null) return defaultValue;
+                AtomicLong generation = settingsCacheGenerations.computeIfAbsent(pluginId, ignored -> new AtomicLong());
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    long readGeneration = generation.get();
+                    PyObject value = current.getModule("plugin_settings")
+                            .callAttr("get_setting", pluginId, key, null);
+                    Object raw = value == null ? null : value.toJava(Object.class);
+                    if (generation.get() != readGeneration) continue;
+                    if (raw == null) return defaultValue;
+                    cache = settingsCache.computeIfAbsent(pluginId, ignored -> new ConcurrentHashMap<>());
+                    cache.put(key, raw);
+                    if (generation.get() == readGeneration) {
+                        return convertPluginSetting(value, defaultValue);
+                    }
+                    cache.remove(key, raw);
+                }
+            } catch (RuntimeException e) {
+                FileLog.e("Failed to get plugin setting " + pluginId + "/" + key, e);
+            }
+            return defaultValue;
+        }
+    }
+
+    private static Object convertPluginSetting(PyObject value, Object defaultValue) {
+        if (defaultValue instanceof Boolean) return value.toBoolean();
+        if (defaultValue instanceof String) return value.toString();
+        if (defaultValue instanceof Float) return value.toFloat();
+        if (defaultValue instanceof Long) return value.toLong();
+        if (defaultValue instanceof Integer) {
+            try {
+                return value.toInt();
+            } catch (RuntimeException conversionError) {
+                try {
+                    return (int) Math.round(Double.parseDouble(value.toString().trim()));
+                } catch (NumberFormatException invalidNumber) {
+                    return defaultValue;
+                }
+            }
+        }
+        Object converted = value.toJava(defaultValue.getClass());
+        return converted != null ? converted : defaultValue;
     }
 
     public void invalidatePluginSettingCache(String pluginId, String key) {
@@ -6565,6 +6694,10 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                 || !AppConfig.pluginsEngine || AppConfig.pluginsSafeMode
                 || pluginInstallParams == null || TextUtils.isEmpty(pluginInstallParams.filePath)) return;
         final String path = pluginInstallParams.filePath;
+        final int reviewAccount = baseFragment.getCurrentAccount();
+        final long reviewUser = reviewAccount >= 0 && reviewAccount < UserConfig.MAX_ACCOUNT_COUNT
+                ? UserConfig.getInstance(reviewAccount).getClientUserId() : 0;
+        final boolean reviewSourceMatchesAccount = pluginInstallParams.matchesReviewAccount(reviewAccount);
         final Object operation = new Object();
         pendingInstallDialogs.put(baseFragment, operation);
         final WeakReference<BaseFragment> fragmentRef = new WeakReference<>(baseFragment);
@@ -6582,6 +6715,8 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             }
             final AuthorizedCandidate prepared = candidate;
             final String validationError = error;
+            final PluginReviewSource review = reviewSourceMatchesAccount
+                    ? captureInstallReview(prepared, reviewAccount, reviewUser) : null;
             AndroidUtilities.runOnUIThread(() -> {
                 BaseFragment fragment = fragmentRef.get();
                 boolean current = fragment != null && pendingInstallDialogs.get(fragment) == operation;
@@ -6598,7 +6733,8 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                 }
                 if (claimed) PluginsActivity.returnPickerImportSource(path);
                 try {
-                    showPreparedInstallDialog(fragment, pluginInstallParams, prepared, validationError);
+                    showPreparedInstallDialog(fragment, pluginInstallParams, prepared, validationError,
+                            review, reviewAccount, reviewUser);
                 } catch (Throwable failure) {
                     FileLog.e("Could not present prepared plugin install", failure);
                     if (prepared != null) Utilities.globalQueue.postRunnable(prepared::cleanup);
@@ -6619,9 +6755,32 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         }
     }
 
+    private PluginReviewSource captureInstallReview(AuthorizedCandidate candidate, int account, long user) {
+        if (candidate == null || user == 0 || account != UserConfig.selectedAccount
+                || UserConfig.getInstance(account).getClientUserId() != user) return null;
+        try {
+            PluginsController controller = getPluginsController();
+            String id = candidate.plugin.getId();
+            Plugin installed = controller.plugins.get(id);
+            if (installed != null && !PluginsConstants.PYTHON.equals(installed.getEngine())) return null;
+            return PluginReviewSource.capture(candidate.stagedFile, candidate.sha256,
+                    candidate.stagedFile.getParentFile(), id, installed != null,
+                    () -> account == UserConfig.selectedAccount
+                            && UserConfig.getInstance(account).getClientUserId() == user
+                            && AppConfig.pluginsEngine && !AppConfig.pluginsSafeMode
+                            && !candidate.cleaned.get() && !candidate.published.get()
+                            && activeAuthorizedCandidates.contains(candidate)
+                            && controller.plugins.get(id) == installed
+                            && !RECOVERY_BLOCKED_PLUGIN_IDS.contains(id));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     private void showPreparedInstallDialog(BaseFragment baseFragment,
             InstallPluginBottomSheet.PluginInstallParams pluginInstallParams,
-            AuthorizedCandidate authorizedCandidate, String validationError) {
+            AuthorizedCandidate authorizedCandidate, String validationError,
+            PluginReviewSource review, int reviewAccount, long reviewUser) {
         String name = authorizedCandidate == null ? null : authorizedCandidate.plugin.getName();
         final String displayName = TextUtils.isEmpty(name) ? new File(pluginInstallParams.filePath).getName() : name;
         final PluginsController.PluginValidationResult pluginValidationResultValidatePluginFromFile =
@@ -6653,6 +6812,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                     throw new SecurityException(
                             "Could not bind host install authority");
                 }
+                sheet.bindPluginUpdateReview(review, reviewAccount, reviewUser, ticket::isReviewAuthorized);
 
                 if (baseFragment.showDialog(
                         sheet,
@@ -6708,118 +6868,145 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
     }
 
     @Override
-    public void openPluginSetting(final Plugin plugin, final String str, final BaseFragment baseFragment) {
-        if (plugin == null) {
-            return;
+    public void openPluginSetting(Plugin plugin, String path, BaseFragment baseFragment) {
+        if (plugin == null || baseFragment == null) return;
+        String[] segments = path == null ? new String[0] : path.split(":", -1);
+        for (String segment : segments) {
+            if (segment.isEmpty()) return;
         }
+
+        PluginsController controller = getPluginsController();
+        String pluginId = plugin.getId();
+        PluginsController.PluginRuntimeToken owner = controller.getCurrentPluginRuntime(pluginId);
+        if (!isSettingsLinkRuntimeActive(owner)) return;
+
         Utilities.pluginsQueue.postRunnable(() -> {
-            final PluginSettingsActivity pluginSettingsActivity;
-            PluginsController.PluginRuntimeToken presentationToken =
-                    getPluginsController().getCurrentPluginRuntime(plugin.getId());
-            FileLog.d("Opening plugin setting: " + plugin.getId() + "/" + str);
-            if (str == null || !str.contains(":")) {
-                pluginSettingsActivity = new PluginSettingsActivity(plugin, str);
-            } else {
-                List<SettingItem> list = getPluginsController().settings.get(plugin.getId());
-                if (list == null) {
-                    return;
+            if (!isSettingsLinkRuntimeActive(owner)) return;
+            FileLog.d("Opening plugin setting: " + pluginId + "/" + path);
+
+            List<SettingItem> root = controller.settings.get(pluginId);
+            List<SettingItem> definitions = root;
+            List<SettingItem> route = new ArrayList<>();
+            String title = plugin.getName();
+            String matchedTarget = null;
+            PyObject pageCallback = null;
+            for (int i = 0; i < segments.length; i++) {
+                if (!isSettingsLinkRuntimeActive(owner) || controller.settings.get(pluginId) != root) return;
+                boolean parent = i < segments.length - 1;
+                String alias = segments[i];
+                SettingItem row = findSettingsLinkRow(definitions, alias, parent);
+                if (row == null) {
+                    if (parent || (definitions instanceof ParsedSettings
+                            && ((ParsedSettings) definitions).unavailableFactoryAliases.contains(alias))) return;
+                    break;
                 }
-                String[] strArrSplit = str.split(":");
-                TextSetting textSetting = null;
-                List<SettingItem> pySettingDefinitions = list;
-                for (int i = 0; i < strArrSplit.length - 1; i++) {
-                    String str2 = strArrSplit[i];
-                    textSetting = null;
-                    Iterator<SettingItem> it = pySettingDefinitions.iterator();
-                    while (true) {
-                        if (!it.hasNext()) {
-                            break;
-                        }
-                        SettingItem next = it.next();
-                        if (next instanceof TextSetting) {
-                            TextSetting textSetting2 = (TextSetting) next;
-                            if (str2.equals(textSetting2.linkAlias)) {
-                                if (textSetting2.createSubFragmentCallback == null) {
-                                    return;
-                                }
-                                PluginsController.PluginRuntimeToken callbackToken =
-                                        textSetting2.runtimeToken;
-                                boolean entered = callbackToken == null
-                                        ? getPluginsController().isPluginActive(plugin.getId())
-                                        : getPluginsController()
-                                                .getPluginRuntimeTaskDecision(callbackToken)
-                                                == PluginsController.RUNTIME_TASK_RUN
-                                                && getPluginsController()
-                                                        .enterPluginRuntime(callbackToken);
-                                if (!entered) return;
-                                long diagnosticToken = 0;
-                                try {
-                                    getPluginsController().getWatchdog().onPluginExecutionStarted(plugin.getId());
-                                    PyObject pyObjectCall;
-                                    try {
-                                        diagnosticToken = CrashContext.beginInvocation();
-                                        diagnosticPythonPhase(diagnosticToken, "engine_enter",
-                                                "PythonPluginsEngine.createSubFragment", callbackToken);
-                                        pyObjectCall = textSetting2.createSubFragmentCallback.call();
-                                    } catch (Error failure) {
-                                        getPluginsController().getWatchdog()
-                                                .onPluginExecutionFailed(plugin.getId(), failure);
-                                        throw failure;
-                                    } finally {
-                                        getPluginsController().getWatchdog().onPluginExecutionFinished(plugin.getId());
-                                    }
-                                    if (pyObjectCall != null) {
-                                        pySettingDefinitions = parsePySettingDefinitions(
-                                                pyObjectCall.asList(), callbackToken);
-                                    } else {
-                                        return;
-                                    }
-                                } catch (Exception unused) {
-                                    return;
-                                } finally {
-                                    try {
-                                        diagnosticPythonPhase(diagnosticToken, "engine_exit",
-                                                "PythonPluginsEngine.createSubFragment", callbackToken);
-                                        if (callbackToken != null) {
-                                            getPluginsController()
-                                                    .exitPluginRuntime(callbackToken);
-                                        }
-                                    } finally {
-                                        CrashContext.endInvocation(diagnosticToken);
-                                    }
-                                }
-                                textSetting = textSetting2;
-                                break;
-                            }
-                        }
-                    }
-                    if (textSetting == null) {
-                        return;
-                    }
+                if (!isSettingsLinkRowAvailable(row, owner)) return;
+                route.add(row);
+                if (!parent) {
+                    matchedTarget = alias;
+                    break;
                 }
-                if (textSetting == null) {
-                    return;
-                } else {
-                    String prefix = TextUtils.join(":", Arrays.copyOf(strArrSplit, strArrSplit.length - 1));
-                    presentationToken = textSetting.runtimeToken;
-                    pluginSettingsActivity = new PluginSettingsActivity(plugin, textSetting.text, pySettingDefinitions, textSetting.createSubFragmentCallback, strArrSplit[strArrSplit.length - 1]).setSettingsLinkPrefix(prefix);
-                }
+
+                pageCallback = settingsLinkPageCallback(row);
+                if (pageCallback == null) return;
+                title = settingsLinkPageTitle(row, title);
+                definitions = loadSettingsLinkPage(row, pageCallback, owner);
+                if (definitions == null) return;
             }
-            final PluginsController.PluginRuntimeToken screenToken = presentationToken;
+
+            String target = matchedTarget;
+            String prefix = segments.length < 2 ? null : path.substring(0, path.lastIndexOf(':'));
+            String pageTitle = title;
+            PyObject callback = pageCallback;
+            List<SettingItem> pageDefinitions = definitions;
             AndroidUtilities.runOnUIThread(() -> {
                 if (baseFragment.getParentActivity() == null
                         || baseFragment.getFragmentView() == null
-                        || (screenToken == null
-                            ? !getPluginsController().isPluginActive(plugin.getId())
-                            : getPluginsController()
-                                    .getPluginRuntimeTaskDecision(screenToken)
-                                    != PluginsController.RUNTIME_TASK_RUN)) {
+                        || !isSettingsLinkRuntimeActive(owner)
+                        || (path != null && controller.settings.get(pluginId) != root)) {
                     return;
                 }
-                baseFragment.presentFragment(pluginSettingsActivity);
-                pluginSettingsActivity.checkTargetSetting();
+                for (SettingItem row : route) {
+                    if (!isSettingsLinkRowAvailable(row, owner)) return;
+                }
+                PluginSettingsActivity screen = callback == null
+                        ? new PluginSettingsActivity(plugin, target)
+                        : new PluginSettingsActivity(plugin, pageTitle, pageDefinitions, callback, target);
+                if (callback != null) screen.setSettingsLinkPrefix(prefix);
+                if (!isSettingsLinkRuntimeActive(owner)) return;
+                baseFragment.presentFragment(screen);
+                screen.checkTargetSetting();
             });
         });
+    }
+
+    private boolean isSettingsLinkRuntimeActive(PluginsController.PluginRuntimeToken owner) {
+        return owner != null && getPluginsController().getPluginRuntimeTaskDecision(owner)
+                == PluginsController.RUNTIME_TASK_RUN;
+    }
+
+    private static SettingItem findSettingsLinkRow(List<SettingItem> definitions, String alias, boolean parent) {
+        if (definitions == null) return null;
+        for (SettingItem row : definitions) {
+            if (row != null && alias.equals(row.linkAlias)
+                    && (!parent || row instanceof TextSetting || row instanceof CustomSetting)) {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSettingsLinkRowAvailable(SettingItem row, PluginsController.PluginRuntimeToken owner) {
+        if (row == null || !owner.equals(row.runtimeToken)) return false;
+        if (!(row instanceof CustomSetting)) return true;
+        CustomSetting.Factory<?> factory = ((CustomSetting) row).getFactory();
+        return factory == null || app.nimarkogram.messenger.plugins.models.RuntimeSettingsFactory
+                .forDefinition(factory, owner) != null;
+    }
+
+    private static PyObject settingsLinkPageCallback(SettingItem row) {
+        if (row instanceof TextSetting) return ((TextSetting) row).createSubFragmentCallback;
+        return ((CustomSetting) row).getCreateSubFragmentCallback();
+    }
+
+    private static String settingsLinkPageTitle(SettingItem row, String parentTitle) {
+        if (row instanceof TextSetting) return ((TextSetting) row).text;
+        org.telegram.ui.Components.UItem item = ((CustomSetting) row).getItem();
+        return item == null || TextUtils.isEmpty(item.text) ? parentTitle : item.text.toString();
+    }
+
+    private List<SettingItem> loadSettingsLinkPage(SettingItem row, PyObject callback,
+            PluginsController.PluginRuntimeToken owner) {
+        PluginsController controller = getPluginsController();
+        if (!isSettingsLinkRuntimeActive(owner) || !controller.enterPluginRuntime(owner)) return null;
+        long diagnosticToken = 0;
+        try {
+            if (!isSettingsLinkRowAvailable(row, owner) || settingsLinkPageCallback(row) != callback) return null;
+            controller.getWatchdog().onPluginExecutionStarted(owner.getPluginId());
+            try {
+                diagnosticToken = CrashContext.beginInvocation();
+                diagnosticPythonPhase(diagnosticToken, "engine_enter",
+                        "PythonPluginsEngine.createSubFragment", owner);
+                PyObject result = callback.call();
+                return result == null ? null : parsePySettingDefinitions(result.asList(), owner);
+            } catch (RuntimeException | Error failure) {
+                controller.getWatchdog().onPluginExecutionFailed(owner.getPluginId(), failure);
+                throw failure;
+            } finally {
+                controller.getWatchdog().onPluginExecutionFinished(owner.getPluginId());
+            }
+        } catch (Exception failure) {
+            FileLog.e("Unable to resolve plugin settings link", failure);
+            return null;
+        } finally {
+            try {
+                diagnosticPythonPhase(diagnosticToken, "engine_exit",
+                        "PythonPluginsEngine.createSubFragment", owner);
+                controller.exitPluginRuntime(owner);
+            } finally {
+                CrashContext.endInvocation(diagnosticToken);
+            }
+        }
     }
 
     @Override

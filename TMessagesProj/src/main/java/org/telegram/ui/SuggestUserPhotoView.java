@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui;
 
 import android.content.Context;
@@ -9,8 +8,8 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.view.View;
-
 import android.view.ViewTreeObserver;
+
 import androidx.core.content.ContextCompat;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -18,6 +17,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLObject;
 import org.telegram.ui.Components.AvatarDrawable;
+
 public class SuggestUserPhotoView extends View implements ViewTreeObserver.OnPreDrawListener {
 
     interface Preview {
@@ -49,16 +49,13 @@ public class SuggestUserPhotoView extends View implements ViewTreeObserver.OnPre
         placeholderPaint.setColor(0x25ffffff);
     }
 
-
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int center = getWidth() / 2, radius = AndroidUtilities.dp(30), offset = AndroidUtilities.dp(46);
         int y = getHeight() - radius, x = center + offset;
         currentPhoto.setImageCoords(center - offset - radius, y - radius, 2 * radius, 2 * radius);
-
         currentPhoto.draw(canvas);
-
         int hw = arrow.getIntrinsicWidth() / 2, hh = arrow.getIntrinsicHeight() / 2;
         arrow.setBounds(center - hw, y - hh, center + hw, y + hh);
         arrow.draw(canvas);
@@ -74,11 +71,10 @@ public class SuggestUserPhotoView extends View implements ViewTreeObserver.OnPre
                 int half = AndroidUtilities.dp(12);
                 placeholder.setBounds(x - half, y - half, x + half, y + half);
                 placeholder.draw(canvas);
-        }
+            }
         } finally {
             canvas.restoreToCount(save);
-    }
-
+        }
     }
 
     @Override

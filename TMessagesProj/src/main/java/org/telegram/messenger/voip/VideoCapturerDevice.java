@@ -36,6 +36,21 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Supplier;
 public class VideoCapturerDevice {
 
+    static {
+        org.webrtc.Camera2CapturePolicy.setProvider(new org.webrtc.Camera2CapturePolicy.Provider() {
+            @Override
+            public boolean stabilizationEnabled() {
+                return app.nimarkogram.messenger.AppConfig.cameraOpticalStabilization;
+            }
+
+            @Override
+            public boolean continuousFocusEnabled() {
+                return app.nimarkogram.messenger.AppConfig.cameraContinuousFocus;
+            }
+        });
+    }
+
+
     private static final int CAPTURE_WIDTH = 1280;
     private static final int CAPTURE_HEIGHT = 720;
     private static final int CAPTURE_FPS = 30;
@@ -130,6 +145,7 @@ public class VideoCapturerDevice {
     private final class CaptureResources {
         final boolean screen;
         final ObserverGate gate = new ObserverGate();
+        CameraRotationObserver rotationObserver;
         volatile Binding binding;
         VideoCapturer capturer;
         SurfaceTextureHelper helper;
@@ -454,6 +470,7 @@ public class VideoCapturerDevice {
                 if (resources != capture || capture.stopping || capture.cleaned) return;
                 capture.cameraName = name;
                 capture.frontCamera = front;
+                if (capture.rotationObserver != null) capture.rotationObserver.setFrontFacing(front);
                 postUi(() -> {
                     VoIPService owner = currentService(binding, capture);
                     if (owner != null) owner.setSwitchingCamera(false, front);
@@ -500,7 +517,7 @@ public class VideoCapturerDevice {
     private void createResources(Binding binding, CaptureResources capture) {
         if (!isCurrent(binding)) return;
         if (capture.screen) {
-            capture.capturer = new ScreenCapturerAndroid(projectionPermissionData, new MediaProjection.Callback() {
+            capture.capturer = new ScreenCapturer(projectionPermissionData, new MediaProjection.Callback() {
                 @Override
                 public void onStop() {
                     postUi(() -> {
@@ -548,7 +565,9 @@ public class VideoCapturerDevice {
         if (capture.capturer == null || capture.helper == null) {
             throw new IllegalStateException("Capture resources could not be created");
         }
-        capture.capturer.initialize(capture.helper, ApplicationLoader.applicationContext, capture.gate);
+        if (!capture.screen) capture.rotationObserver = new CameraRotationObserver(capture.gate, capture.frontCamera);
+        capture.capturer.initialize(capture.helper, ApplicationLoader.applicationContext,
+                capture.screen ? capture.gate : capture.rotationObserver);
         capture.initialized = true;
     }
 

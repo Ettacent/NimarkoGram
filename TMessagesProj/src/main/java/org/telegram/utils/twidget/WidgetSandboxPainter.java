@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import android.graphics.Bitmap;
@@ -28,6 +27,7 @@ import android.os.Build;
 import androidx.annotation.RequiresApi;
 
 import org.json.JSONArray;
+
 import java.util.ArrayList;
 
 final class WidgetSandboxPainter {
@@ -57,17 +57,40 @@ final class WidgetSandboxPainter {
     private final java.util.HashMap<Float, BlurMaskFilter> blurFilters = new java.util.HashMap<>();
     private final java.util.IdentityHashMap<Paint, Paint> textPaints = new java.util.IdentityHashMap<>();
     private final float[] values = new float[9];
-
     private final RectF cmdRect = new RectF();
     private final RectF cmdClip = new RectF();
     private final float[] cmdRadii = new float[8];
     private boolean hasRadii, hasClip;
     private float[] points = new float[64];
+    static final int MAX_NESTED_FILTERS = 16, MAX_FRAME_FILTERS = 64, MAX_FRAME_BACKDROPS = 8;
+    static final long MAX_FRAME_FILTER_BYTES = 64L * 1024 * 1024;
+    static final long MAX_CPU_FILTER_PIXELS = 4L * 1024 * 1024;
+    static final int MAX_FRAME_TEXT_BYTES = 1 << 20;
+    static final int MAX_NESTED_GROUPS = 32, MAX_GROUP_FRAMES = 64;
+    private int frameFilters, frameBackdrops, frameTextBytes;
+    private long frameFilterBytes, filterBudget = MAX_FRAME_FILTER_BYTES;
+    private final RectF shown = new RectF();
+    private final RectF mapped = new RectF();
+    private final Matrix inverse = new Matrix();
+    private long groupPixels, groupBudget;
+
     WidgetSandboxPainter() {
         stroke.setStyle(Paint.Style.STROKE);
     }
 
-    void paint(Canvas canvas, WidgetDisplayList list, Resources resources, float density) {
+    void beginFrame(int width, int height) {
+        frameFilters = 0;
+        frameBackdrops = 0;
+        frameFilterBytes = 0;
+        frameTextBytes = 0;
+        filterBudget = Math.max(MAX_FRAME_FILTER_BYTES, 2L * 4 * Math.max(0, width) * Math.max(0, height));
+    }
+
+    void paint(Canvas canvas, WidgetDisplayList list, Resources resources, float density, float left, float top,
+            float right, float bottom) {
+        shown.set(left, top, right, bottom);
+        groupPixels = 0;
+        groupBudget = MAX_GROUP_FRAMES * pixels(shown.width(), shown.height(), density);
         boolean layered = Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated() && list.hasBackdrop;
         int saved = layered ? canvas.saveLayer(null, null) : -1;
         paint(canvas, list, list.count, resources, density, true);
@@ -122,9 +145,13 @@ final class WidgetSandboxPainter {
                 case 4: {
                     int color = c.i(), fontId = c.i();
                     float x = c.f(), y = c.f();
-                    String text = list.string(c.i());
+                    int string = c.i();
                     Paint font = textPaint(resources.deviceFont(fontId));
                     if (font == null) break;
+                    int bytes = list.stringBytes(string);
+                    if (bytes > MAX_FRAME_TEXT_BYTES - frameTextBytes) break;
+                    frameTextBytes += bytes;
+                    String text = list.string(string);
                     font.setColor(color);
                     font.setShader(null);
                     canvas.save();
@@ -178,17 +205,20 @@ final class WidgetSandboxPainter {
                     values[7] = 0;
                     values[8] = 1;
                     matrix.setValues(values);
+                    boolean layer = false;
                     if (opacity < 1 && !hidden) {
                         int alpha = Math.round(Math.max(0, Math.min(1, opacity)) * 255);
-                        if (!cmdRect.isEmpty()) {
+                        boolean bounded = !cmdRect.isEmpty();
+                        if (bounded) {
                             matrix.mapRect(rect, cmdRect);
                             rect.inset(-1, -1);
-                            canvas.saveLayerAlpha(rect, alpha);
-                        } else {
-                            canvas.saveLayerAlpha(null, alpha);
                         }
+                        layer = takeGroup(s, bounded ? rect : null, density);
+                        if (!layer) canvas.save();
+                        else if (bounded) canvas.saveLayerAlpha(rect, alpha);
+                        else canvas.saveLayerAlpha(null, alpha);
                     } else canvas.save();
-                    s.push();
+                    s.push(layer);
                     canvas.concat(matrix);
                     s.current.preConcat(matrix);
                     if (hidden) canvas.clipRect(0, 0, 0, 0);
@@ -205,7 +235,8 @@ final class WidgetSandboxPainter {
                     break;
                 case 17: {
                     Filters functions = readFilters(c);
-                    if (backdrops && Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated())
+                    if (backdrops && Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated()
+                            && frameBackdrops < MAX_FRAME_BACKDROPS)
                         Effects.backdrop(this, s, list, i, functions, new RectF(cmdRect),
                                 hasRadii ? cmdRadii.clone() : null, resources, density);
                     break;
@@ -251,6 +282,9 @@ final class WidgetSandboxPainter {
     private static final class State {
         Canvas canvas;
         int depth;
+        int nested;
+        int groups;
+        final java.util.BitSet layered = new java.util.BitSet();
         final Matrix current = new Matrix();
         final ArrayList<Matrix> saved = new ArrayList<>();
         final ArrayList<FilterFrame> filters = new ArrayList<>();
@@ -260,6 +294,12 @@ final class WidgetSandboxPainter {
         }
 
         void push() {
+            push(false);
+        }
+
+        void push(boolean layer) {
+            layered.set(saved.size(), layer);
+            if (layer) groups++;
             saved.add(new Matrix(current));
             depth++;
         }
@@ -267,6 +307,7 @@ final class WidgetSandboxPainter {
         void pop() {
             canvas.restore();
             current.set(saved.remove(saved.size() - 1));
+            if (layered.get(saved.size())) groups--;
             depth--;
         }
     }
@@ -288,14 +329,18 @@ final class WidgetSandboxPainter {
         frame.depth = s.depth;
         s.filters.add(frame);
         if (functions.size() == 0) return;
+        if (s.nested >= MAX_NESTED_FILTERS || frameFilters >= MAX_FRAME_FILTERS) return;
         box.set(cmdRect);
         if (box.isEmpty()) return;
-        reach(functions, box);
+        float margin = reach(functions, box);
+        if (!visible(s, box, margin)) return;
         if (Build.VERSION.SDK_INT >= 31 && s.canvas.isHardwareAccelerated()) {
-            Canvas inner = Effects.beginFilter(frame, box, functions, density);
+            Canvas inner = Effects.beginFilter(this, frame, box, functions, density);
             if (inner != null) {
                 s.canvas = inner;
                 s.depth = 0;
+                s.nested++;
+                frameFilters++;
             }
             return;
         }
@@ -304,13 +349,25 @@ final class WidgetSandboxPainter {
         frame.device.set(s.current);
         frame.device.postScale(density, density);
         frame.device.mapRect(rect, box);
+        float scale = density * Math.abs(values[Matrix.MSCALE_X]);
+        double area = (double) rect.width() * rect.height();
+        if (!(area > 0)) return;
+        if (area > MAX_CPU_FILTER_PIXELS) {
+            float down = (float) Math.sqrt(MAX_CPU_FILTER_PIXELS / area);
+            frame.device.postScale(down, down);
+            frame.device.mapRect(rect, box);
+            scale *= down;
+        }
         int x0 = (int) Math.floor(rect.left), y0 = (int) Math.floor(rect.top);
         int w = (int) Math.ceil(rect.right) - x0, h = (int) Math.ceil(rect.bottom) - y0;
-        if (w <= 0 || h <= 0 || (long) w * h > 4096L * 4096L) return;
+        if (w <= 0 || h <= 0 || (long) w * h > 2 * MAX_CPU_FILTER_PIXELS) return;
+        if (!takeFilter((long) w * h)) return;
         frame.bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        s.nested++;
+        frameFilters++;
         frame.left = x0;
         frame.top = y0;
-        frame.scale = density * Math.abs(values[Matrix.MSCALE_X]);
+        frame.scale = scale;
         frame.functions = functions;
         Canvas inner = new Canvas(frame.bitmap);
         inner.translate(-x0, -y0);
@@ -321,6 +378,7 @@ final class WidgetSandboxPainter {
 
     private void popFilter(State s, float density) {
         FilterFrame frame = s.filters.remove(s.filters.size() - 1);
+        if (frame.node != null || frame.bitmap != null) s.nested--;
         while (s.depth > (frame.node != null || frame.bitmap != null ? 0 : frame.depth)) s.pop();
         if (frame.node != null) {
             Effects.endFilter(frame, density);
@@ -340,7 +398,7 @@ final class WidgetSandboxPainter {
         s.depth = frame.depth;
     }
 
-    private static void reach(Filters functions, RectF box) {
+    private static float reach(Filters functions, RectF box) {
         float left = 0, top = 0, right = 0, bottom = 0;
         for (int k = 0; k < functions.size(); k++) {
             float amount = Math.max(0, functions.amount[k]);
@@ -358,6 +416,40 @@ final class WidgetSandboxPainter {
             }
         }
         box.set(box.left - left, box.top - top, box.right + right, box.bottom + bottom);
+        return Math.max(Math.max(left, right), Math.max(top, bottom));
+    }
+
+    private static long pixels(float width, float height, float density) {
+        double w = Math.ceil((double) width * density), h = Math.ceil((double) height * density);
+        if (!(w > 0 && h > 0)) return 0;
+        return (long) Math.min(w * h, 1e15);
+    }
+
+    private boolean visible(State s, RectF box, float margin) {
+        if (!s.current.invert(inverse)) return false;
+        inverse.mapRect(mapped, shown);
+        mapped.inset(-margin - 1, -margin - 1);
+        return box.intersect(mapped);
+    }
+
+    private boolean takeFilter(long pixels) {
+        if (pixels <= 0 || pixels * 4 > filterBudget - frameFilterBytes) return false;
+        frameFilterBytes += pixels * 4;
+        return true;
+    }
+
+    private boolean takeGroup(State s, RectF bounds, float density) {
+        if (s.groups >= MAX_NESTED_GROUPS) return false;
+        long pixels;
+        if (bounds == null) {
+            pixels = pixels(shown.width(), shown.height(), density);
+        } else {
+            s.current.mapRect(mapped, bounds);
+            pixels = mapped.intersect(shown) ? pixels(mapped.width(), mapped.height(), density) : 0;
+        }
+        if (pixels > groupBudget - groupPixels) return false;
+        groupPixels += pixels;
+        return true;
     }
 
     private static ColorMatrixColorFilter brightnessFilter(float amount) {
@@ -409,13 +501,16 @@ final class WidgetSandboxPainter {
             return effect;
         }
 
-        static Canvas beginFilter(FilterFrame frame, RectF box, Filters functions, float density) {
+        static Canvas beginFilter(WidgetSandboxPainter painter, FilterFrame frame, RectF box, Filters functions, float density) {
             RenderEffect effect = effect(functions, density, Shader.TileMode.DECAL);
             if (effect == null) return null;
+            int left = (int) Math.floor(box.left * density) - 1, top = (int) Math.floor(box.top * density) - 1;
+            int right = (int) Math.ceil(box.right * density) + 1, bottom = (int) Math.ceil(box.bottom * density) + 1;
+            if (!painter.takeFilter(((long) right - left) * ((long) bottom - top))) return null;
             RenderNode node = new RenderNode("widget-filter");
-            frame.left = (int) Math.floor(box.left * density) - 1;
-            frame.top = (int) Math.floor(box.top * density) - 1;
-            node.setPosition(frame.left, frame.top, (int) Math.ceil(box.right * density) + 1, (int) Math.ceil(box.bottom * density) + 1);
+            frame.left = left;
+            frame.top = top;
+            node.setPosition(left, top, right, bottom);
             node.setRenderEffect(effect);
             frame.node = node;
             Canvas canvas = node.beginRecording();
@@ -439,9 +534,14 @@ final class WidgetSandboxPainter {
             Matrix inverse = new Matrix();
             if (effect == null || !s.current.invert(inverse)) return;
             if (box.isEmpty()) return;
+            RectF cut = new RectF(box);
+            if (!painter.visible(s, cut, reach(functions, new RectF(box)))) return;
+            int left = (int) Math.floor(cut.left * density), top = (int) Math.floor(cut.top * density);
+            int right = (int) Math.ceil(cut.right * density), bottom = (int) Math.ceil(cut.bottom * density);
+            if (!painter.takeFilter(((long) right - left) * ((long) bottom - top))) return;
+            painter.frameBackdrops++;
             RenderNode node = new RenderNode("widget-backdrop");
-            int left = (int) Math.floor(box.left * density), top = (int) Math.floor(box.top * density);
-            node.setPosition(left, top, (int) Math.ceil(box.right * density), (int) Math.ceil(box.bottom * density));
+            node.setPosition(left, top, right, bottom);
             Canvas canvas = node.beginRecording();
             canvas.translate(-left, -top);
             canvas.scale(density, density);

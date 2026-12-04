@@ -71,6 +71,12 @@ public class MessageEntityView extends EntityView {
     private int videoWidth = 1, videoHeight = 1;
     private boolean staticPresentation;
     private int staticPresentationWidth;
+    private int quoteTargetWidth, quoteMediaPixelLimit;
+
+    public void setQuoteMediaResolution(int targetWidth, int pixelLimit) {
+        quoteTargetWidth = targetWidth;
+        quoteMediaPixelLimit = pixelLimit;
+    }
     private boolean staticPresentationInsetsApplied;
     private boolean staticMeasureCacheValid;
     private int staticMeasureWidthSpec;
@@ -988,6 +994,7 @@ public class MessageEntityView extends EntityView {
                 if (holder.itemView instanceof ChatMessageCell) {
                     final ChatMessageCell cell = (ChatMessageCell) holder.itemView;
                     cell.setStaticQuotePresentation(staticPresentation);
+                    cell.setQuoteMediaResolution(quoteTargetWidth, quoteMediaPixelLimit);
                     if (staticPresentation) {
                         cell.setForceDrawVideoThumbnail(true);
                         cell.setFullyDraw(true);

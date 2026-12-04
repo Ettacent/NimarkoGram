@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger;
 
 import android.os.Bundle;
@@ -630,8 +632,8 @@ public class SavedMessagesController {
         }
         int limit = (
             UserConfig.getInstance(currentAccount).isPremium() ?
-                MessagesController.getInstance(currentAccount).savedDialogsPinnedLimitPremium :
-                MessagesController.getInstance(currentAccount).savedDialogsPinnedLimitDefault
+                MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitPremium.get() :
+                MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitDefault.get()
         );
         if (newOrder.size() > limit) {
             return false;
@@ -653,8 +655,8 @@ public class SavedMessagesController {
         ArrayList<Long> currentOrder = getCurrentPinnedOrder(allDialogs);
         int limit = (
             UserConfig.getInstance(currentAccount).isPremium() ?
-                MessagesController.getInstance(currentAccount).savedDialogsPinnedLimitPremium :
-                MessagesController.getInstance(currentAccount).savedDialogsPinnedLimitDefault
+                MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitPremium.get() :
+                MessagesController.getInstance(currentAccount).config.savedDialogsPinnedLimitDefault.get()
         );
         if (newOrder.size() > limit) {
             return false;
@@ -827,11 +829,18 @@ public class SavedMessagesController {
                     cursor2 = db.queryFinalized("SELECT data FROM messages_topics WHERE uid = ? AND mid = ? AND topic_id = ?", selfId, d.top_message_id, d.dialogId);
                     if (cursor2.next()) {
                         NativeByteBuffer buffer = cursor2.byteBufferValue(0);
-                        TLRPC.Message message = TLRPC.Message.TLdeserialize(buffer, buffer.readInt32(true), true);
-                        MessagesStorage.addUsersAndChatsFromMessage(message, usersToLoad, chatsToLoad, emojiToLoad);
-                        d.message = new MessageObject(currentAccount, message, null, null, null, null, null, false, false, 0, false, false, true);
+                        if (buffer != null) {
+                            try {
+                                TLRPC.Message message = TLRPC.Message.TLdeserialize(buffer, buffer.readInt32(true), true);
+                                MessagesStorage.addUsersAndChatsFromMessage(message, usersToLoad, chatsToLoad, emojiToLoad);
+                                d.message = new MessageObject(currentAccount, message, null, null, null, null, null, false, false, 0, false, false, true);
+                            } finally {
+                                buffer.reuse();
+                            }
+                        }
                     }
                     cursor2.dispose();
+                    cursor2 = null;
 
                     dialogs.add(d);
                 }
@@ -902,13 +911,20 @@ public class SavedMessagesController {
                     if (cursor.next()) {
                         int topMessageId = cursor.intValue(0);
                         NativeByteBuffer buffer = cursor.byteBufferValue(1);
-                        TLRPC.Message message = TLRPC.Message.TLdeserialize(buffer, buffer.readInt32(true), true);
-                        MessagesStorage.addUsersAndChatsFromMessage(message, usersToLoad, chatsToLoad, emojiToLoad);
-                        newMessages.put(d.dialogId, message);
+                        if (buffer != null) {
+                            try {
+                                TLRPC.Message message = TLRPC.Message.TLdeserialize(buffer, buffer.readInt32(true), true);
+                                MessagesStorage.addUsersAndChatsFromMessage(message, usersToLoad, chatsToLoad, emojiToLoad);
+                                newMessages.put(d.dialogId, message);
+                            } finally {
+                                buffer.reuse();
+                            }
+                        }
                     } else {
                         dialogsToDelete.add(d.dialogId);
                     }
                     cursor.dispose();
+                    cursor = null;
                 }
 
                 if (!usersToLoad.isEmpty()) {

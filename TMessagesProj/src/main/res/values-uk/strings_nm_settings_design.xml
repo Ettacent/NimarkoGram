@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Приклад у списку чатів</string>
+    <string name="NM_SettingsTemplate">Шаблон</string>
+    <string name="NM_SettingsNotSet">Не задано</string>
+    <string name="NM_SettingsWholeQuote">Уся цитата</string>
+    <string name="NM_SettingsQuoteMessages">Окремі повідомлення</string>
+    <string name="NM_SettingsMaskApplied">Приховано в цитаті</string>
+    <string name="NM_SettingsDiscardCategory">Зберегти зміни в цій категорії?</string>
+    <string name="NM_SettingsData">Дані</string>
+    <string name="NM_SettingsUnit">Одиниця вимірювання</string>
+    <string name="NM_SettingsTemplateOptions">Імпорт або надсилання</string>
+    <string name="NM_SettingsMatchingRule">Умова виділення</string>
+    <string name="NM_PluginReviewFirstIncomplete">Неповна перевірка вихідного коду</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">У цій категорії не вдалося перевірити деякі оголошення або звернення.</string>
+    <string name="NM_SettingsChatSearch">Пошук у чатах</string>
+    <string name="Save">Зберегти</string>
+    <string name="Discard">Відхилити</string>
+    <string name="AccDescrExpanded">Розгорнуто</string>
+    <string name="AccDescrCollapsed">Згорнуто</string>
+    <string name="Search">Пошук</string>
+    <string name="NM_SettingsChannels">Канали</string>
+</resources>

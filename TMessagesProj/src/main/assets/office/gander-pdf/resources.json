@@ -1004,8 +1004,8 @@
     },
     {
       "path": "engine/gander/pdf.mjs",
-      "bytes": 84201,
-      "sha256": "a0531149134181d7eb19a84c715072226c6cec4570ab895bce2194bcc94fa751"
+      "bytes": 85291,
+      "sha256": "7a3466018abdf8553a7380558bd8f20039b29734a7627aee2e66295a584a59ae"
     },
     {
       "path": "engine/gander/search-text.mjs",

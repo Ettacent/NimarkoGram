@@ -8,6 +8,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
@@ -31,6 +32,7 @@ import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CheckBox2;
 import app.nimarkogram.messenger.icons.CompactIconHelper;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Cells.BaseCell;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieImageView;
 
@@ -56,6 +58,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
     private boolean iconColorSet;
     private android.graphics.ColorFilter appliedIconFilter;
     private Drawable appliedSelectorBackground;
+    private boolean nativeSelector;
     int selectorRad = 12;
     boolean top;
     boolean bottom;
@@ -139,6 +142,10 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (itemHeight == LayoutHelper.WRAP_CONTENT) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            return;
+        }
         super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(dp(itemHeight), View.MeasureSpec.EXACTLY));
         if (expandIfMultiline && textView.getLayout().getLineCount() > 1) {
             super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(dp(itemHeight + 8), View.MeasureSpec.EXACTLY));
@@ -406,6 +413,10 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         subtextView.setText(text);
     }
 
+    public TextView getSubtextView() {
+        return subtextView;
+    }
+
     public AnimatedEmojiSpan.TextViewEmojis getTextView() {
         return textView;
     }
@@ -452,8 +463,24 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         updateBackground();
     }
 
+    public void useNativeSelector() {
+        if (nativeSelector) return;
+        nativeSelector = true;
+        updateBackground();
+    }
+
+    public static Drawable createNativeSelector(int color, int topRadius, int bottomRadius) {
+        return new BaseCell.RippleDrawableSafe(ColorStateList.valueOf(color), null,
+                new Theme.RippleRadMaskDrawable(topRadius, bottomRadius));
+    }
+
     public void updateBackground() {
-        setBackground(appliedSelectorBackground = Theme.createRadSelectorDrawable(selectorColor, top ? selectorRad : 0, bottom ? selectorRad : 0));
+        final int topRadius = top ? selectorRad : 0;
+        final int bottomRadius = bottom ? selectorRad : 0;
+        appliedSelectorBackground = nativeSelector
+                ? createNativeSelector(selectorColor, topRadius, bottomRadius)
+                : Theme.createRadSelectorDrawable(selectorColor, topRadius, bottomRadius);
+        setBackground(appliedSelectorBackground);
     }
 
     private int getThemedColor(int key) {

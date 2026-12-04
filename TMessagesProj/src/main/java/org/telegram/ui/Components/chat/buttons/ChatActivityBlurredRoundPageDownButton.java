@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Components.chat.buttons;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -11,6 +12,7 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.DrawableRes;
 
+import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CounterView;
 import org.telegram.ui.Components.LayoutHelper;
@@ -34,7 +36,6 @@ public class ChatActivityBlurredRoundPageDownButton extends FrameLayout {
     public void addButtonView(ChatActivityBlurredRoundButton button, int size) {
         this.buttonView = button;
         addView(button, LayoutHelper.createFrame(size, size, Gravity.BOTTOM));
-        button.setIconPadding(dp(2));
     }
 
 
@@ -95,8 +96,16 @@ public class ChatActivityBlurredRoundPageDownButton extends FrameLayout {
         @DrawableRes int res
     ) {
         ChatActivityBlurredRoundPageDownButton button = new ChatActivityBlurredRoundPageDownButton(context, resourcesProvider);
-        button.addButtonView(ChatActivityBlurredRoundButton.create(context, factory, colorProvider, resourcesProvider, res, iconSize), size);
-        ScaleStateListAnimator.apply(button, .13f, 2f);
+        ChatActivityBlurredRoundButton roundButton = ChatActivityBlurredRoundButton.create(
+            context, factory, colorProvider, resourcesProvider, res, iconSize);
+        if (res == R.drawable.pagedown) {
+            roundButton.setDuplicateParentStateEnabled(true);
+            ScaleStateListAnimator.apply(roundButton, .13f, 2f);
+        } else {
+            roundButton.setIconPadding(dp(2));
+            ScaleStateListAnimator.apply(button, .13f, 2f);
+        }
+        button.addButtonView(roundButton, size);
 
         return button;
     }

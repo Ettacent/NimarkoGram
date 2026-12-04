@@ -149,7 +149,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     private int currentAccount = UserConfig.selectedAccount;
     private InstantViewCameraContainer cameraContainer;
-    private Delegate delegate;
+    private final InstantCameraViewBase.Delegate delegate;
     private Paint paint;
     private Paint roundFocusPaint;
     private Paint roundFocusInnerPaint;
@@ -213,7 +213,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private volatile int cameraThreadGeneration;
     private Size[] previewSize = new Size[2];
     private Size pictureSize;
-    private Size aspectRatio = SharedConfig.roundCamera16to9 ? new Size(16, 9) : new Size(4, 3);
+    private Size aspectRatio = new Size(16, 9);
     private TextureView textureView;
     private BackupImageView textureOverlayView;
     private final boolean useCameraX =
@@ -645,6 +645,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     @SuppressLint("ClickableViewAccessibility")
     public InstantCameraView(Context context, Delegate delegate, Theme.ResourcesProvider resourcesProvider, boolean isNewDesign) {
+        this(context, (InstantCameraViewBase.Delegate) delegate, resourcesProvider, isNewDesign);
+    }
+
+    public InstantCameraView(Context context, InstantCameraViewBase.Delegate delegate, Theme.ResourcesProvider resourcesProvider, boolean isNewDesign) {
         super(context);
         buttonsSizePx = dp(isNewDesign ? 24 : 28);
 
@@ -894,7 +898,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         flashButton.setOnClickListener(v -> {
             flashing = !flashing;
             updateFlash();
-            // NimarkoGram (CG parity): consume one round-video flash hint per toggle.
             app.nimarkogram.messenger.AppConfig.decrementVideoMessagesHintCount();
         });
         updateFlash();
@@ -2101,13 +2104,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     private Camera2Session nmCreateRoundSession(boolean front) {
-        // NimarkoGram: pin the user's round-quality preset BEFORE deriving the session size. On the first
-        // cold-start round, mc.roundVideoSize still holds the server-injected round_video_encoding diameter
-        // (384); reading it raw would size the camera session for 384 while the encoder (startRecording re-reads
-        // getVideoMessagesResolutionPx) writes the user preset — a resolution desync on the very first circle.
-        final MessagesController mc = MessagesController.getInstance(UserConfig.selectedAccount);
-        mc.roundVideoSize = app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
-        final int size = mc.roundVideoSize;
+
+        final int size = app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
         final int capH = nmRoundCaptureHeight(size);
         final boolean preferLogical = !app.nimarkogram.messenger.AppConfig.roundCamLogicalDisabled && !nmRoundLogicalSlowThisSession;
         Camera2Session s = Camera2Session.create(front, size, size, preferLogical, capH, true);   // true: no JPEG still stream -> faster configure
@@ -2418,7 +2416,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     return;
                 }
                 try {
-                    final int reopenSize = MessagesController.getInstance(UserConfig.selectedAccount).roundVideoSize;
+                    final int reopenSize = app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
                     final Camera2Session replacement = Camera2Session.create(targetFront,
                             reopenSize, reopenSize, false, nmRoundCaptureHeight(reopenSize), true);
                     if (replacement == null) {
@@ -3057,7 +3055,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     @Deprecated // used for old Camera1 API only
     private boolean allowBigSizeCamera() {
-        if (SharedConfig.bigCameraForRound) {
+        if (MessagesController.getGlobalMainSettings().getBoolean("bigCameraForRound", false)) {
             return true;
         }
         if (SharedConfig.deviceIsAboveAverage()) {
@@ -5500,12 +5498,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             // would otherwise overwrite our preferred values at login.
                 setHeavyOperationsStopped(true);
             }
-            MessagesController mc = MessagesController.getInstance(currentAccount);
-            mc.roundVideoSize = app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
-            mc.roundVideoBitrate = app.nimarkogram.messenger.AppConfig.videoMessagesBitrateKbps;
-            mc.roundAudioBitrate = app.nimarkogram.messenger.AppConfig.videoMessagesAudioBitrateKbps;
-            int resolution = mc.roundVideoSize;
-            int bitrate = mc.roundVideoBitrate * 1024;
+
+
+
+            int resolution = app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
+            int bitrate = app.nimarkogram.messenger.AppConfig.videoMessagesBitrateKbps * 1024;
             recordedVideoBitrate = bitrate;
 
             videoFile = outputFile;
@@ -7112,7 +7109,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             audioFormat.setString(MediaFormat.KEY_MIME, AUDIO_MIME_TYPE);
             audioFormat.setInteger(MediaFormat.KEY_SAMPLE_RATE, audioSampleRate);
             audioFormat.setInteger(MediaFormat.KEY_CHANNEL_COUNT, audioOutputChannels);
-            audioFormat.setInteger(MediaFormat.KEY_BIT_RATE, MessagesController.getInstance(currentAccount).roundAudioBitrate * 1024 * audioOutputChannels);
+            audioFormat.setInteger(MediaFormat.KEY_BIT_RATE, app.nimarkogram.messenger.AppConfig.videoMessagesAudioBitrateKbps * 1024 * audioOutputChannels);
             audioFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 2048 * AudioBufferInfo.MAX_SAMPLES);
             audioEncoder = MediaCodec.createEncoderByType(AUDIO_MIME_TYPE);
             audioEncoder.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
@@ -7649,7 +7646,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     private String createFragmentShader(Size previewSize) {
-        if (SharedConfig.deviceIsLow() || !allowBigSizeCamera() || previewSize != null && Math.max(previewSize.getHeight(), previewSize.getWidth()) * 0.7f < MessagesController.getInstance(currentAccount).roundVideoSize) {
+        if (SharedConfig.deviceIsLow() || !allowBigSizeCamera() || previewSize != null && Math.max(previewSize.getHeight(), previewSize.getWidth()) * 0.7f < app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512)) {
             return "#extension GL_OES_EGL_image_external : require\n" +
                     "precision highp float;\n" +
                     "varying vec2 vTextureCoord;\n" +
@@ -7705,7 +7702,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     private String createFragmentShaderV2(Size previewSize, boolean cameraXTransition) {
-        if (SharedConfig.deviceIsLow() || !allowBigSizeCamera() || previewSize != null && Math.max(previewSize.getHeight(), previewSize.getWidth()) * 0.7f < MessagesController.getInstance(currentAccount).roundVideoSize) {
+        if (SharedConfig.deviceIsLow() || !allowBigSizeCamera() || previewSize != null && Math.max(previewSize.getHeight(), previewSize.getWidth()) * 0.7f < app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512)) {
             if (!cameraXTransition) {
                 return "#extension GL_OES_EGL_image_external : require\n" +
                         "precision highp float;\n" +
@@ -8351,7 +8348,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         cameraXPinchStartRatio = currentRoundZoomRatio();
     }
 
-    public interface Delegate {
+    public interface Delegate extends InstantCameraViewBase.Delegate {
 
         View getFragmentView();
         void sendMedia(MediaController.PhotoEntry entry, VideoEditedInfo videoEditedInfo, boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean b1, long stars);

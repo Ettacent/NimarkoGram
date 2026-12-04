@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="UseProxyWeb">وكيل WEB</string>
     <string name="UseProxyWebInfo">يستخدم وكيل WEB صفحة HTTPS داخل WebView منفصل. أدخل اسم المضيف دون بادئة البروتوكول أو المسار، ومفتاح MTProxy سريًا بطول 16 بايت. هذا تنفيذ تجريبي مخصص للاختبار أثناء تشغيل التطبيق في المقدمة، ويتطلب إصدارًا حديثًا من Android System WebView.</string>

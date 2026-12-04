@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Components.chat.layouts;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -5,7 +6,10 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 
 import androidx.annotation.DrawableRes;
@@ -14,6 +18,7 @@ import androidx.annotation.Nullable;
 
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
@@ -69,6 +74,27 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
 
     private ButtonOnClickListener onClickListener;
     private ButtonOnLongClickListener onLongClickListener;
+    private float searchButtonsViewportTop = Float.NEGATIVE_INFINITY;
+    private final View.AccessibilityDelegate searchButtonAccessibility = new View.AccessibilityDelegate() {
+        @Override
+        public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(host, info);
+            if (!isSearchButtonExposed(host)) {
+                info.setVisibleToUser(false);
+                info.setClickable(false);
+                info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+            }
+        }
+
+        @Override
+        public boolean performAccessibilityAction(View host, int action, Bundle arguments) {
+            if ((action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+                    && !isSearchButtonExposed(host)) {
+                return false;
+            }
+            return super.performAccessibilityAction(host, action, arguments);
+        }
+    };
 
     public ChatActivitySideControlsButtonsLayout(@NonNull Context context,
                                             Theme.ResourcesProvider resourcesProvider,
@@ -83,6 +109,43 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
     private int gravity = Gravity.LEFT | Gravity.BOTTOM;
     public void setGravity(int gravity) {
         this.gravity = gravity;
+    }
+
+    public void setSearchButtonsViewportTop(float top) {
+        searchButtonsViewportTop = top;
+        updateSearchButtonsAccessibility();
+    }
+
+    private boolean isSearchButtonExposed(View button) {
+        final int height = button.getHeight();
+        if (height <= 0) {
+            return true;
+        }
+        final float pivot = button.getPivotY();
+        final float bottom = getY() + button.getY() + pivot + (height - pivot) * button.getScaleY();
+        return bottom > searchButtonsViewportTop;
+    }
+
+    private void updateSearchButtonsAccessibility() {
+        updateSearchButtonAccessibility(buttonHolders[BUTTON_SEARCH_DOWN]);
+        updateSearchButtonAccessibility(buttonHolders[BUTTON_SEARCH_UP]);
+    }
+
+    private void updateSearchButtonAccessibility(ButtonHolder holder) {
+        if (holder == null || holder.button.getVisibility() != VISIBLE) {
+            return;
+        }
+        final int importance = isSearchButtonExposed(holder.button)
+                ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
+        if (holder.button.getImportantForAccessibility() != importance) {
+            holder.button.setImportantForAccessibility(importance);
+        }
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        updateSearchButtonsAccessibility();
     }
 
     public void setOnClickListener(ButtonOnClickListener onClickListener) {
@@ -116,7 +179,8 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
         }
 
         final ButtonHolder holder = getOrCreateButtonHolder(buttonId);
-        holder.visibilityAnimator.setValue(show, animated);
+        final boolean animate = animated && (buttonIcons[buttonId] != R.drawable.pagedown || SharedConfig.animationsEnabled());
+        holder.visibilityAnimator.setValue(show, animate);
     }
 
     public void setButtonCount(final int buttonId, int count, boolean animated) {
@@ -179,10 +243,12 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
 
             holder.button.setVisibility(visibility > 0 ? VISIBLE : GONE);
             holder.button.setAlpha(visibility);
-            holder.button.setScaleX(lerp(0.7f, 1f, visibility));
-            holder.button.setScaleY(lerp(0.7f, 1f, visibility));
+            final boolean arrow = buttonIcons[buttonId] == R.drawable.pagedown;
+            final float scale = lerp(arrow ? 0.86f : 0.7f, 1f, visibility);
+            holder.button.setScaleX(scale);
+            holder.button.setScaleY(scale);
             if (buttonId != BUTTON_ATTACH) {
-                holder.button.setTranslationY(dp(80) * (1f - visibility) - totalHeight);
+                holder.button.setTranslationY(dp(arrow ? 12 : 80) * (1f - visibility) - totalHeight);
             }
 
             final int height = dp(44);
@@ -190,6 +256,7 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
 
             totalHeight += (height + gap) * visibility;
         }
+        updateSearchButtonsAccessibility();
     }
 
 
@@ -224,7 +291,7 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
                 buttonId == BUTTON_ATTACH ? CubicBezierInterpolator.EASE_OUT_QUINT : AnimatorUtils.DECELERATE_INTERPOLATOR,
                 buttonId == BUTTON_ATTACH ? 300 : 280);
 
-            int size = 56, iconSize = 48;
+            int size = 56, iconSize = buttonIcons[buttonId] == R.drawable.pagedown ? 24 : 48;
             if (buttonId == BUTTON_ATTACH) {
                 size = ATTACH_BUTTON_SIZE_DP;
                 iconSize = 32;
@@ -242,6 +309,9 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
             button.setPivotY(dp(size / 2f + 8));
             button.setVisibility(GONE);
             button.setContentDescription(buttonDescriptions[buttonId]);
+            if (buttonId == BUTTON_SEARCH_DOWN || buttonId == BUTTON_SEARCH_UP) {
+                button.setAccessibilityDelegate(searchButtonAccessibility);
+            }
             button.setOnClickListener(v -> {
                 if (onClickListener != null) {
                     onClickListener.onClick(buttonId, v);

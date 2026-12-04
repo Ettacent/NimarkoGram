@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui;
 
 import android.animation.Animator;
@@ -46,8 +45,8 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ScrollSlidingTextTabStrip;
 
 import java.util.ArrayList;
-
 import java.util.HashSet;
+
 public class DialogOrContactPickerActivity extends BaseFragment {
 
     private static class ViewPage extends FrameLayout {
@@ -513,11 +512,11 @@ public class DialogOrContactPickerActivity extends BaseFragment {
                     ? viewPages[a].parentFragment.getSimpleActionBar() : viewPages[a].parentFragment.getActionBar();
             viewPages[a].addView(viewPages[a].fragmentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             if (viewPages[a].header != null) {
-            AndroidUtilities.removeFromParent(viewPages[a].header);
-            viewPages[a].addView(viewPages[a].header, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-            viewPages[a].header.setVisibility(View.GONE);
-
+                AndroidUtilities.removeFromParent(viewPages[a].header);
+                viewPages[a].addView(viewPages[a].header, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                viewPages[a].header.setVisibility(View.GONE);
             }
+
             for (int i = 0; i < 2; i++) {
                 RecyclerListView listView = i == 0 ? viewPages[a].listView : viewPages[a].listView2;
                 if (listView == null) {
@@ -703,6 +702,7 @@ public class DialogOrContactPickerActivity extends BaseFragment {
 
         return arrayList;
     }
+
     @Override
     public void addThemeColorKeys(HashSet<Integer> keys) {
         super.addThemeColorKeys(keys);

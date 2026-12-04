@@ -485,10 +485,15 @@ final class WalletGiftStickers extends View {
 
     void sync(GramWallet.CollectiblesList list) {
         for (TL_wallet.nftItem nft : list.collectibles) if (nft.gift != null) ensure(nft);
+        final boolean complete = !readOnly && notOwnedReported && list.isCompleteSince(cardLoadedAt);
+        if (complete) notOwnedReported = false;
+        final java.util.HashSet<String> listed = new java.util.HashSet<>();
+        if (complete) for (TL_wallet.nftItem nft : list.collectibles) listed.add(nft.address);
         boolean removed = false;
         for (java.util.Iterator<Sticker> it = stickers.values().iterator(); it.hasNext(); ) {
             final Sticker s = it.next();
-            if (s.state == DRAG || !list.isSending(s.key)) continue;
+            final boolean gone = complete && !listed.contains(s.key) && !list.has(s.key);
+            if (s.state == DRAG || !gone && !list.isSending(s.key)) continue;
             if (s.key.equals(styleKey) || s.key.equals(pendingStyle)) {
                 styleKey = pendingStyle = null;
                 startReveal(null, true);
@@ -1218,14 +1223,20 @@ final class WalletGiftStickers extends View {
         final long selfId = UserConfig.getInstance(account).getClientUserId();
         TLRPC.UserFull full = controller.getUserFull(selfId);
         if (full != null) {
+            cardLoadedAt = SystemClock.elapsedRealtime();
             applyCard(full.wallet_card == null ? new TL_wallet.card() : full.wallet_card);
             return;
         }
         controller.loadFullUser(controller.getUser(selfId), 0, true, loaded -> AndroidUtilities.runOnUIThread(() -> {
-            if (!disposed && loaded != null)
+            if (!disposed && loaded != null) {
+                cardLoadedAt = SystemClock.elapsedRealtime();
                 applyCard(loaded.wallet_card == null ? new TL_wallet.card() : loaded.wallet_card);
+            }
         }));
     }
+
+    private long cardLoadedAt;
+    private boolean notOwnedReported;
 
     private TL_wallet.cardSticker serverSticker(String key) {
         if (serverCard == null || serverCard.stickers == null) return null;
@@ -1328,6 +1339,10 @@ final class WalletGiftStickers extends View {
                 if (previous != null) updateUserFull(account, previous);
                 if (disposed) return;
                 if (error != null) BulletinFactory.of(fragment).showForError(error);
+                if (error != null && "WALLET_NFT_NOT_OWNED".equals(error.text)) {
+                    notOwnedReported = true;
+                    GramWallet.getInstance(account).getCollectibles().invalidate();
+                }
                 dirty = false;
                 if (serverCard != null) applyCard(serverCard);
             }

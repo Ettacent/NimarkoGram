@@ -299,6 +299,16 @@ public final class ViewPositionWatcher implements
         out[1] = top;
         return true;
     }
+    public interface GlassSourceCorrection {
+        float getGlassSourceCorrectionX();
+    }
+
+    public static float glassSourceCorrectionX(View view) {
+        if (view instanceof GlassSourceCorrection own) return own.getGlassSourceCorrectionX();
+        if (view.getParent() instanceof GlassSourceCorrection parent) return parent.getGlassSourceCorrectionX();
+        return 0f;
+    }
+
     public static boolean computeRectInParent(@NonNull View view,
                                                @NonNull View parentView,
                                                @NonNull RectF out) {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%1$d dari %2$d karakter</string>
+    <string name="NM_Feed_NameTooLong">Gunakan maksimal %1$d karakter untuk nama baru.</string>
+    <string name="NM_Feed_NameLegacy">Nama ini dapat dipertahankan. Nama baru dapat memuat hingga %1$d karakter.</string>
+    <string name="NM_Feed_SearchInCategory">Cari di %1$s</string>
+</resources>

@@ -1,218 +1,580 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
+import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
-import android.graphics.Bitmap;
+import android.os.Binder;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
 import android.os.SystemClock;
 
+import org.telegram.messenger.AppGlobalConfig;
+import org.telegram.messenger.BuildVars;
+import org.telegram.messenger.FileLog;
+import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
+
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicLong;
 
 final class WidgetRemoteEngine extends WidgetEngine {
     static final WidgetRemoteEngine INSTANCE = new WidgetRemoteEngine();
 
-    private static final long BIND_TIMEOUT_MS = 10_000, IDLE_UNBIND_MS = 30_000;
+    private static final long BIND_TIMEOUT_MS = 10_000, CREATE_TIMEOUT_MS = 15_000, IDLE_UNBIND_MS = 30_000,
+            REUSE_MS = 5_000, BACKGROUND_TRIM_MS = 30_000, SPARE_RETRY_MS = 60_000, EXPECT_MS = 4_000, REFILL_MS = 250;
+    private static final int EXTRA_SPARES = 3;
+    private static final int PROCESSES_LIMIT = 8, PROCESSES_DEFAULT = 6;
+    private static final int SPARE_FAILURES = 3;
     private static final int MAX_LARGE = 16 * 1024 * 1024;
     static final int MAX_TEXT = 256 * 1024;
+    private static final int SESSION_CALLS = 4, ALL_CALLS = 12;
+    private static final int SIGNALS_PER_SECOND = 1000, SIGNALS_BURST = 2000, MAX_SIGNAL = 1024 * 1024;
+
+    private static final Executor DIRECT = Runnable::run;
 
     private final Object lock = new Object();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private Connection connection;
+    private final ArrayList<EngineProcess> processes = new ArrayList<>();
+    private final ArrayList<EngineProcess> spares = new ArrayList<>();
+    private int expected;
+    private long expectUntil;
     private final ConcurrentHashMap<Long, Client> clients = new ConcurrentHashMap<>();
     private final AtomicLong nextId = new AtomicLong();
+    private final Semaphore calls = new Semaphore(ALL_CALLS);
     private Context context;
-    private boolean kept;
+    private boolean kept, foreground = true;
+    private int nextProcess, spareFailures;
+    private long spareRetryAt;
+    private long settledAt;
+    private static final long SETTLE_MS = 1_000;
+    private boolean forked = Build.VERSION.SDK_INT >= 29;
+    private Boolean lowRam;
+    private volatile boolean unsupported;
+
+    static volatile int debugMaxProcesses = -1;
+    static volatile boolean debugForked = true;
+    static volatile boolean debugNoSpare;
+    private volatile boolean debugNoFilter;
+
+    void debugNoFilter(boolean noFilter) {
+        if (debugNoFilter == noFilter) return;
+        debugNoFilter = noFilter;
+        unsupported = false;
+        debugDrop();
+    }
 
     private WidgetRemoteEngine() {}
+
+    void debugDrop() {
+        ArrayList<EngineProcess> all;
+        synchronized (lock) {
+            all = new ArrayList<>(processes);
+        }
+        for (EngineProcess process : all) lost(process, null);
+    }
+
+    int debugProcessOf(long session) {
+        Client client = clients.get(session);
+        return client == null || client.process.closed ? 0 : client.process.id;
+    }
+
+    String debugState() {
+        synchronized (lock) {
+            return processes.size() + " processes (" + spares.size() + " spare), " + clients.size() + " sessions"
+                    + (forked ? ", app zygote" : "");
+        }
+    }
+
+    private int maxProcesses() {
+        if (Build.VERSION.SDK_INT < 29) return 1;
+        int debug = debugMaxProcesses;
+        if (debug >= 0) return Math.max(1, Math.min(PROCESSES_LIMIT, debug));
+        if (lowRam == null && context != null) {
+            ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            lowRam = manager != null && manager.isLowRamDevice();
+        }
+        if (lowRam != null && lowRam) return 1;
+        int asked = PROCESSES_DEFAULT;
+        try {
+            asked = AppGlobalConfig.getInstance(UserConfig.selectedAccount).widgetsProcesses.get();
+        } catch (Exception ignored) {
+        }
+        return Math.max(1, Math.min(PROCESSES_LIMIT, asked));
+    }
 
     void prewarm(Context context) {
         synchronized (lock) {
             if (this.context == null) this.context = context.getApplicationContext();
             kept = true;
-            hold(connection());
+            foreground = true;
+            main.removeCallbacks(trim);
+            topUp();
         }
     }
 
-    private void hold(Connection binding) {
-        if (binding.held) return;
-        binding.held = true;
-        binding.live++;
-        main.removeCallbacks(binding.idleUnbind);
-        if (binding.engine != null) warmup(binding.engine);
-    }
-
-    private static void warmup(IWidgetEngine engine) {
-        try {
-            engine.warmup();
-        } catch (RemoteException ignored) {
+    void expect() {
+        synchronized (lock) {
+            if (!kept || !foreground || maxProcesses() <= 1) return;
+            long now = SystemClock.elapsedRealtime();
+            if (now >= expectUntil) expected = 1;
+            expected = Math.min(1 + EXTRA_SPARES, expected + 1);
+            expectUntil = now + EXPECT_MS;
+            topUp();
         }
+        main.removeCallbacks(refill);
+        main.postDelayed(refill, EXPECT_MS + 50);
     }
 
-    private final class Connection implements ServiceConnection {
-        IWidgetEngine engine;
-        int generation, live;
-        boolean bound, held;
-        final Runnable idleUnbind = () -> unbindIfIdle(this);
+    private final Runnable refill = () -> {
+        synchronized (lock) {
+            int wanted = SystemClock.elapsedRealtime() < expectUntil ? expected : 1;
+            while (spares.size() > wanted) close(spares.get(spares.size() - 1));
+            topUp();
+        }
+    };
+
+    void background() {
+        synchronized (lock) {
+            foreground = false;
+        }
+        main.removeCallbacks(trim);
+        main.postDelayed(trim, BACKGROUND_TRIM_MS);
+    }
+
+    private final Runnable trim = () -> {
+        synchronized (lock) {
+            if (foreground) return;
+            for (EngineProcess process : new ArrayList<>(processes)) {
+                if (process.live == 0) close(process);
+            }
+        }
+    };
+
+    private final class EngineProcess implements ServiceConnection, IBinder.DeathRecipient {
+        final int id;
+        final boolean fromZygote;
+        final boolean shared;
+        volatile IWidgetEngine engine;
+        int live, creating;
+        boolean used, closed, warm;
+        long key;
+        volatile int pid;
+        final long startedAt = SystemClock.uptimeMillis();
+        final Runnable idle = () -> {
+            synchronized (lock) {
+                if (closed || live > 0 || maxProcesses() <= 1 && kept && foreground) return;
+                close(this);
+                topUp();
+            }
+        };
+
+        EngineProcess(int id, boolean fromZygote, boolean shared) {
+            this.id = id;
+            this.fromZygote = fromZygote;
+            this.shared = shared;
+        }
+
+        boolean full() {
+            return !shared && live >= WidgetEngineService.SESSIONS_PER_PROCESS;
+        }
 
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             synchronized (lock) {
-                if (!bound) return;
-                int connected = ++generation;
+                if (closed) return;
                 try {
-                    binder.linkToDeath(() -> lost(this, connected), 0);
+                    binder.linkToDeath(this, 0);
                 } catch (RemoteException error) {
                     return;
                 }
-                engine = IWidgetEngine.Stub.asInterface(binder);
-                if (held) warmup(engine);
+                IWidgetEngine connected = IWidgetEngine.Stub.asInterface(binder);
+                try {
+                    connected.files(WidgetFileGate.instance());
+                } catch (RemoteException error) {
+                    return;
+                }
+                engine = connected;
+                if (BuildVars.LOGS_ENABLED)
+                    android.util.Log.d("WidgetEngine", "process " + id + " up in " + (SystemClock.uptimeMillis() - startedAt) + " ms"
+                            + (fromZygote ? " (app zygote)" : ""));
+                if (warm) {
+                    try {
+                        connected.warmup();
+                    } catch (RemoteException ignored) {
+                    }
+                }
                 lock.notifyAll();
             }
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
-            int dead;
-            synchronized (lock) {
-                dead = generation;
-            }
-            lost(this, dead);
+            lost(this, "died");
+        }
+
+        @Override
+        public void onBindingDied(ComponentName name) {
+            lost(this, "died");
+        }
+
+        @Override
+        public void onNullBinding(ComponentName name) {
+            lost(this, "no binding");
+        }
+
+        @Override
+        public void binderDied() {
+            lost(this, "died");
         }
     }
 
-    private Connection connection() {
-        if (connection != null) return connection;
-        Connection created = new Connection();
-        Intent intent = new Intent(context, WidgetEngineService.class);
-        if (!context.bindService(intent, created, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT)) {
-            context.unbindService(created);
+    private EngineProcess start(boolean warm) {
+        boolean zygote = forked && debugForked;
+        boolean shared = maxProcesses() <= 1;
+        EngineProcess created = new EngineProcess(++nextProcess, zygote, shared);
+        created.warm = warm;
+        Intent intent = new Intent(context, zygote ? WidgetEngineService.Forked.class : WidgetEngineService.class);
+        intent.putExtra(WidgetEngineService.EXTRA_SHARED, shared);
+        if (BuildVars.DEBUG_PRIVATE_VERSION && debugNoFilter) intent.putExtra("noFilter", true);
+        int flags = Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT;
+        boolean bound;
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                bound = context.bindIsolatedService(intent, flags, "w" + created.id, DIRECT, created);
+            } else {
+                bound = context.bindService(intent, created, flags);
+            }
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+            bound = false;
+        }
+        if (!bound) {
+            try {
+                context.unbindService(created);
+            } catch (RuntimeException ignored) {
+            }
+            if (zygote) {
+                forked = false;
+                return start(warm);
+            }
             throw new IllegalStateException("Widget engine service is unavailable");
         }
-        created.bound = true;
-        connection = created;
-        if (kept) hold(created);
+        processes.add(created);
         return created;
+    }
+
+    private void topUp() {
+        if (context == null || !kept || !foreground || debugNoSpare || unsupported) return;
+        int max = maxProcesses();
+        try {
+            long now = SystemClock.elapsedRealtime();
+            if (Build.VERSION.SDK_INT < 29 && now < settledAt) {
+                main.removeCallbacks(refill);
+                main.postDelayed(refill, settledAt - now + 20);
+                return;
+            }
+            if (max <= 1) {
+                if (processes.isEmpty()) start(true);
+                return;
+            }
+            int wanted = now < expectUntil ? expected : 1;
+            while (spares.size() < wanted && processes.size() < max && (spareFailures < SPARE_FAILURES || now >= spareRetryAt)) {
+                spares.add(start(true));
+            }
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+        }
+    }
+
+    private EngineProcess acquire(long key, ArrayList<Client> evicted) {
+        int max = maxProcesses();
+        EngineProcess process = null;
+        if (max > 1) {
+            if (key != 0) {
+                for (EngineProcess candidate : processes) {
+                    if (candidate.live == 0 && candidate.used && candidate.key == key && candidate.engine != null) {
+                        process = candidate;
+                        break;
+                    }
+                }
+            }
+            if (process == null && !spares.isEmpty()) {
+                process = spares.get(0);
+                for (EngineProcess candidate : spares) {
+                    if (candidate.engine != null) {
+                        process = candidate;
+                        break;
+                    }
+                }
+                spares.remove(process);
+            }
+            if (process == null) {
+                if (processes.size() >= max) {
+                    for (EngineProcess candidate : processes) {
+                        if (candidate.live == 0 && candidate.used) {
+                            close(candidate);
+                            break;
+                        }
+                    }
+                }
+                if (processes.size() < max) process = start(false);
+            }
+            if (process == null && key != 0) {
+                for (EngineProcess candidate : processes) {
+                    if (candidate.used && candidate.key == key && !candidate.full() && (process == null || candidate.live < process.live))
+                        process = candidate;
+                }
+            }
+            if (process == null) {
+                EngineProcess victim = victim();
+                if (victim == null) return null;
+                Iterator<Map.Entry<Long, Client>> it = clients.entrySet().iterator();
+                while (it.hasNext()) {
+                    Client client = it.next().getValue();
+                    if (client.process == victim) {
+                        evicted.add(client);
+                        it.remove();
+                    }
+                }
+                if (BuildVars.LOGS_ENABLED)
+                    android.util.Log.d("WidgetEngine", "process " + victim.id + " with " + victim.live + " sessions makes room for another bot");
+                close(victim);
+                process = start(false);
+            }
+        } else {
+            for (EngineProcess candidate : processes) {
+                if (!candidate.full()) {
+                    process = candidate;
+                    break;
+                }
+            }
+            if (process == null) {
+                long wait;
+                while (Build.VERSION.SDK_INT < 29 && (wait = settledAt - SystemClock.elapsedRealtime()) > 0) {
+                    try {
+                        lock.wait(wait);
+                    } catch (InterruptedException interrupted) {
+                        throw new IllegalStateException("Widget engine did not start");
+                    }
+                    if (!processes.isEmpty()) return acquire(key, evicted);
+                }
+                process = start(false);
+            }
+        }
+        main.removeCallbacks(process.idle);
+        if (!process.used) process.key = key;
+        else if (process.key != key) process.key = 0;
+        process.used = true;
+        process.live++;
+        process.creating++;
+        return process;
+    }
+
+    private EngineProcess victim() {
+        EngineProcess hidden = null, extra = null;
+        for (EngineProcess candidate : processes) {
+            if (!candidate.used || candidate.live == 0 || candidate.creating > 0) continue;
+            boolean shown = false;
+            for (Client client : clients.values()) {
+                if (client.process == candidate && client.backend.session().shown()) {
+                    shown = true;
+                    break;
+                }
+            }
+            if (!shown) {
+                if (hidden == null || candidate.live < hidden.live) hidden = candidate;
+                continue;
+            }
+            if (candidate.key == 0) continue;
+            int owned = 0;
+            for (EngineProcess other : processes) {
+                if (other.used && other.key == candidate.key) owned++;
+            }
+            if (owned > 1 && (extra == null || candidate.live < extra.live)) extra = candidate;
+        }
+        return hidden != null ? hidden : extra;
+    }
+
+    private void release(EngineProcess process) {
+        if (process.closed || --process.live > 0) return;
+        lock.notifyAll();
+        main.removeCallbacks(process.idle);
+        if (maxProcesses() <= 1) {
+            if (!(kept && foreground)) main.postDelayed(process.idle, IDLE_UNBIND_MS);
+        } else if (process.key != 0) {
+            main.postDelayed(process.idle, REUSE_MS);
+        } else {
+            close(process);
+            topUp();
+        }
+    }
+
+    private void close(EngineProcess process) {
+        if (process.closed) return;
+        process.closed = true;
+        if (process.engine != null && process.engine.asBinder().isBinderAlive()) settledAt = SystemClock.elapsedRealtime() + SETTLE_MS;
+        process.engine = null;
+        processes.remove(process);
+        spares.remove(process);
+        main.removeCallbacks(process.idle);
+        try {
+            context.unbindService(process);
+        } catch (RuntimeException ignored) {
+        }
+        lock.notifyAll();
+    }
+
+    private void lost(EngineProcess process, String why) {
+        ArrayList<Client> dead = new ArrayList<>();
+        synchronized (lock) {
+            if (process.closed) return;
+            Iterator<Map.Entry<Long, Client>> it = clients.entrySet().iterator();
+            while (it.hasNext()) {
+                Client client = it.next().getValue();
+                if (client.process == process) {
+                    dead.add(client);
+                    it.remove();
+                }
+            }
+            if (why != null) {
+                if (process.engine == null && process.fromZygote) forked = false;
+                if (!process.used && ++spareFailures >= SPARE_FAILURES) spareRetryAt = SystemClock.elapsedRealtime() + SPARE_RETRY_MS;
+            }
+            close(process);
+            topUp();
+        }
+        if (why != null) logExit(process, why, dead.size());
+        for (Client client : dead) client.backend.session().onEngineDied();
+    }
+
+    private void logExit(EngineProcess process, String why, int sessions) {
+        String line = "widget engine process " + process.id + " " + why + " with " + sessions + " sessions";
+        android.util.Log.w("WidgetEngine", line);
+        if (Build.VERSION.SDK_INT < 30 || process.pid == 0 || context == null) {
+            FileLog.d(line);
+            return;
+        }
+        Utilities.globalQueue.postRunnable(() -> {
+            String reason = "";
+            try {
+                ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+                List<android.app.ApplicationExitInfo> exits = manager.getHistoricalProcessExitReasons(context.getPackageName(), process.pid, 1);
+                if (!exits.isEmpty()) {
+                    android.app.ApplicationExitInfo exit = exits.get(0);
+                    reason = ": exit reason " + exit.getReason() + ", status " + exit.getStatus() + ", " + exit.getDescription()
+                            + ", rss " + (exit.getRss() >> 10) + " MB";
+                }
+            } catch (Exception ignored) {
+            }
+            android.util.Log.w("WidgetEngine", "process " + process.id + reason);
+            FileLog.d(line + reason);
+        }, 700);
     }
 
     @Override
     long create(Context context, String html, String theme, float width, float density,
             int cpuMultiplier, String locale, String storage, String sdk, String stoppedLabel, boolean visible,
             WidgetSandboxBackend backend) throws Exception {
-        Connection binding;
-        IWidgetEngine engine;
-        int generation;
+        if (unsupported) throw new IllegalStateException(WidgetEngineService.NO_FILTER);
         long start = SystemClock.uptimeMillis();
-        boolean cold;
-        synchronized (lock) {
-            if (this.context == null) this.context = context.getApplicationContext();
-            binding = connection();
-            main.removeCallbacks(binding.idleUnbind);
-            binding.live++;
-            cold = binding.engine == null;
-            try {
-                long deadline = SystemClock.elapsedRealtime() + BIND_TIMEOUT_MS;
-                while (binding.engine == null) {
-                    long left = deadline - SystemClock.elapsedRealtime();
-                    if (left <= 0) {
-                        drop(binding);
-                        throw new IllegalStateException("Widget engine did not start");
+        long key = backend.session().processKey;
+        EngineProcess process = null;
+        IWidgetEngine engine = null;
+        boolean cold = false;
+        ArrayList<Client> evicted = new ArrayList<>();
+        try {
+            synchronized (lock) {
+                if (this.context == null) this.context = context.getApplicationContext();
+                for (int attempt = 0; attempt < 2 && engine == null; attempt++) {
+                    long deadline = SystemClock.elapsedRealtime() + BIND_TIMEOUT_MS;
+                    while ((process = acquire(key, evicted)) == null) {
+                        long left = deadline - SystemClock.elapsedRealtime();
+                        if (left <= 0) throw new IllegalStateException("Widget engine: every process shows another bot's widget");
+                        lock.wait(Math.min(left, 500));
                     }
-                    lock.wait(left);
+                    cold |= process.engine == null;
+                    while (process.engine == null && !process.closed) {
+                        long left = deadline - SystemClock.elapsedRealtime();
+                        if (left <= 0) break;
+                        lock.wait(left);
+                    }
+                    engine = process.engine;
+                    if (engine == null) {
+                        process.creating--;
+                        if (!process.closed) {
+                            if (process.fromZygote) forked = false;
+                            close(process);
+                        }
+                    }
                 }
-            } catch (Exception error) {
-                released(binding);
-                throw error;
+                if (engine == null) throw new IllegalStateException("Widget engine did not start");
             }
-            engine = binding.engine;
-            generation = binding.generation;
+        } finally {
+            for (Client client : evicted) client.backend.session().onEngineEvicted();
         }
         long bound = SystemClock.uptimeMillis() - start;
-        Client client = new Client(binding, generation, backend);
+        main.removeCallbacks(refill);
+        main.postDelayed(refill, REFILL_MS);
+        Client client = new Client(process, backend);
+        final EngineProcess made = process;
+        Runnable stuck = () -> lost(made, "did not make a session in " + CREATE_TIMEOUT_MS + " ms");
+        main.postDelayed(stuck, CREATE_TIMEOUT_MS);
         long nativeId;
         try {
-            engine.debug(conformance, attackScan, limits);
+            if (BuildVars.DEBUG_PRIVATE_VERSION) engine.debug(conformance, false, limits);
             nativeId = engine.create(utf8(html), utf8(theme), width, density, cpuMultiplier, utf8(locale),
                     utf8(storage), utf8(sdk), utf8(stoppedLabel), visible, client);
         } catch (Exception error) {
+            boolean noFilter = error instanceof IllegalStateException && WidgetEngineService.NO_FILTER.equals(error.getMessage());
             synchronized (lock) {
-                released(binding);
-            }
-            throw error;
-        }
-        client.nativeId = nativeId;
-        if (org.telegram.messenger.BuildVars.LOGS_ENABLED)
-            android.util.Log.d("WidgetEngine", "create " + (SystemClock.uptimeMillis() - start) + " ms"
-                    + (cold ? " (engine started: " + bound + " ms to bind)" : ""));
-        long id = nextId.incrementAndGet();
-        clients.put(id, client);
-        synchronized (lock) {
-            if (binding.generation != generation || binding.engine == null) lost(binding, generation);
-        }
-        return id;
-    }
-
-    private void released(Connection binding) {
-        if (--binding.live > 0) return;
-        main.removeCallbacks(binding.idleUnbind);
-        main.postDelayed(binding.idleUnbind, IDLE_UNBIND_MS);
-    }
-
-    private void lost(Connection binding, int generation) {
-        ArrayList<Client> dead = new ArrayList<>();
-        synchronized (lock) {
-            Iterator<Map.Entry<Long, Client>> it = clients.entrySet().iterator();
-            while (it.hasNext()) {
-                Client client = it.next().getValue();
-                if (client.binding == binding && client.generation == generation) {
-                    dead.add(client);
-                    it.remove();
-                    released(binding);
+                process.creating--;
+                release(process);
+                if (noFilter && !unsupported) {
+                    unsupported = true;
+                    FileLog.e("widgets are off: the kernel has no seccomp filter for the engine's process");
+                    for (EngineProcess other : new ArrayList<>(processes)) {
+                        if (other.live == 0) close(other);
+                    }
                 }
             }
-            if (binding.generation == generation) drop(binding);
+            throw error;
+        } finally {
+            main.removeCallbacks(stuck);
         }
-        for (Client client : dead) client.backend.session().onEngineDied();
-    }
-
-    private void drop(Connection binding) {
-        binding.engine = null;
-        if (!binding.bound) return;
-        binding.bound = false;
-        main.removeCallbacks(binding.idleUnbind);
-        if (connection == binding) connection = null;
-        try {
-            context.unbindService(binding);
-        } catch (IllegalArgumentException ignored) {
-        }
-    }
-
-    private void unbindIfIdle(Connection binding) {
+        client.nativeId = nativeId;
+        if (BuildVars.LOGS_ENABLED)
+            android.util.Log.d("WidgetEngine", "create " + (SystemClock.uptimeMillis() - start) + " ms in process " + process.id
+                    + (cold ? " (" + bound + " ms to its start)" : ""));
+        long id = nextId.incrementAndGet();
+        clients.put(id, client);
+        boolean died;
         synchronized (lock) {
-            if (binding.live > 0 || !binding.bound) return;
-            binding.bound = false;
-            binding.engine = null;
-            if (connection == binding) connection = null;
-            context.unbindService(binding);
+            process.creating--;
+            spareFailures = 0;
+            died = process.closed && clients.remove(id) != null;
         }
+        if (died) backend.session().onEngineDied();
+        return id;
     }
 
     @Override
     void destroy(long session) {
         Client client = clients.remove(session);
         if (client == null) return;
-        IWidgetEngine engine = client.engine();
+        IWidgetEngine engine = client.process.engine;
         if (engine != null) {
             try {
                 engine.destroy(client.nativeId);
@@ -220,8 +582,14 @@ final class WidgetRemoteEngine extends WidgetEngine {
             }
         }
         synchronized (lock) {
-            released(client.binding);
+            release(client.process);
         }
+    }
+
+    @Override
+    void hung(long session) {
+        Client client = clients.get(session);
+        if (client != null) lost(client.process, "did not answer a tick");
     }
 
     private interface Call {
@@ -234,7 +602,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
 
     private void call(long session, Call call) {
         Client client = clients.get(session);
-        IWidgetEngine engine = client == null ? null : client.engine();
+        IWidgetEngine engine = client == null ? null : client.process.engine;
         if (engine == null) return;
         try {
             call.run(engine, client.nativeId);
@@ -294,29 +662,42 @@ final class WidgetRemoteEngine extends WidgetEngine {
     }
 
     private final class Client extends IWidgetEngineCallback.Stub {
-        final Connection binding;
-        final int generation;
+        final EngineProcess process;
         final WidgetSandboxBackend backend;
         volatile long nativeId;
         private final ByteArrayOutputStream large = new ByteArrayOutputStream();
+        private final Semaphore own = new Semaphore(SESSION_CALLS);
+        private double signals = SIGNALS_BURST;
+        private long signalsAt = SystemClock.elapsedRealtime();
 
-        Client(Connection binding, int generation, WidgetSandboxBackend backend) {
-            this.binding = binding;
-            this.generation = generation;
+        private synchronized boolean signalAllowed() {
+            long now = SystemClock.elapsedRealtime();
+            signals = Math.min(SIGNALS_BURST, signals + (now - signalsAt) * (SIGNALS_PER_SECOND / 1000.0));
+            signalsAt = now;
+            if (signals < 1) return false;
+            signals--;
+            return true;
+        }
+
+        Client(EngineProcess process, WidgetSandboxBackend backend) {
+            this.process = process;
             this.backend = backend;
         }
 
-        IWidgetEngine engine() {
-            synchronized (lock) {
-                return binding.generation == generation ? binding.engine : null;
-            }
-        }
-
         private <T> T guard(Body<T> body) {
+            if (process.pid == 0) process.pid = Binder.getCallingPid();
+            if (!own.tryAcquire()) throw new IllegalStateException("Widget engine: too many calls at once");
             try {
-                return body.run();
-            } catch (Exception error) {
-                throw new IllegalStateException(error.toString());
+                if (!calls.tryAcquire()) throw new IllegalStateException("Widget engine: too many calls at once");
+                try {
+                    return body.run();
+                } finally {
+                    calls.release();
+                }
+            } catch (Throwable error) {
+                throw new IllegalStateException(error.getClass().getSimpleName() + ": " + error.getMessage());
+            } finally {
+                own.release();
             }
         }
 
@@ -328,12 +709,17 @@ final class WidgetRemoteEngine extends WidgetEngine {
         }
 
         @Override
-        public synchronized void part(byte[] value) {
-            if (value == null || large.size() + value.length > MAX_LARGE) {
-                large.reset();
-                throw new IllegalStateException("Widget engine: argument too large");
-            }
-            large.write(value, 0, value.length);
+        public void part(byte[] value) {
+            guard(() -> {
+                synchronized (this) {
+                    if (value == null || large.size() + value.length > MAX_LARGE) {
+                        large.reset();
+                        throw new IllegalStateException("Widget engine: argument too large");
+                    }
+                    large.write(value, 0, value.length);
+                }
+                return null;
+            });
         }
 
         @Override
@@ -351,13 +737,16 @@ final class WidgetRemoteEngine extends WidgetEngine {
 
         @Override
         public void deleteFont(int id) {
-            backend.deleteFont(id);
+            guard(() -> {
+                backend.deleteFont(id);
+                return null;
+            });
         }
 
         @Override
-        public void defineImage(int id, Bitmap image) {
+        public void defineImage(int id, int width, int height, byte[] pixels) {
             guard(() -> {
-                backend.defineImage(id, image);
+                backend.defineImage(id, width, height, large(pixels));
                 return null;
             });
         }
@@ -365,8 +754,8 @@ final class WidgetRemoteEngine extends WidgetEngine {
         @Override
         public void record(byte[] list, byte[] composition, double clock, int width, int height, float density,
                 float layoutMs, int passes, int builds) {
-            byte[] whole = large(list);
             guard(() -> {
+                byte[] whole = large(list);
                 if (width < 0 || height < 0 || width > 16384 || height > 16384 || !(density > 0 && density <= 10))
                     throw new IllegalArgumentException("Frame size");
                 backend.record(whole, composition == null ? new byte[] {'{', '}'} : composition, clock, width, height,
@@ -377,29 +766,37 @@ final class WidgetRemoteEngine extends WidgetEngine {
 
         @Override
         public void recordLayer(int index, int version, byte[] list) {
-            byte[] whole = large(list);
             guard(() -> {
-                backend.recordLayer(index, version, whole);
+                backend.recordLayer(index, version, large(list));
                 return null;
             });
         }
 
         @Override
         public void selectableText(byte[] runs) {
-            byte[] whole = large(runs);
             guard(() -> {
-                backend.selectableText(whole);
+                backend.selectableText(large(runs));
                 return null;
             });
         }
 
         @Override
         public void signal(int kind, byte[] message) {
-            byte[] whole = large(message);
             guard(() -> {
+                byte[] whole = large(message);
+                if (whole.length > MAX_SIGNAL) throw new IllegalArgumentException("Signal too long");
+                if (!signalAllowed()) throw new IllegalStateException("Widget engine: too many signals");
                 backend.signal(kind, whole);
                 return null;
             });
+        }
+
+        @Override
+        public void state(int bits, float delay) {
+            try {
+                backend.state(bits, delay);
+            } catch (Throwable ignored) {
+            }
         }
 
         @Override

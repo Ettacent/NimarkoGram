@@ -754,7 +754,7 @@ class ChatMessagePoll {
                 instantTextWidth = Math.max(instantTextWidth, (int) Math.ceil(Theme.chat_instantViewPaint.measureText(str)));
             }
             int timeWidthTotal = cell.timeWidth + (messageObject.isOutOwner() ? dp(20) : 0) + cell.getExtraTimeX();
-            if (!cell.reactionsLayoutInBubble.isSmall && cell.reactionsLayoutInBubble.isEmpty && timeWidthTotal >= (cell.backgroundWidth - dp(76) - instantTextWidth) / 2) {
+            if (!cell.reactionsLayoutInBubble.isSmall && cell.reactionsLayoutInBubble.isEmpty && !cell.isCompactTimeInName() && timeWidthTotal >= (cell.backgroundWidth - dp(76) - instantTextWidth) / 2) {
                 cell.totalHeight += dp(18);
                 cell.instantTextNewLine = true;
             }
@@ -764,7 +764,7 @@ class ChatMessagePoll {
                 cell.reactionsLayoutInBubble.measure(maxWidth, Gravity.LEFT);
                 cell.totalHeight += cell.reactionsLayoutInBubble.height + dp(12);
                 int timeWidthTotal = cell.timeWidth + (messageObject.isOutOwner() ? dp(20) : 0) + cell.getExtraTimeX();
-                if (timeWidthTotal >= (cell.backgroundWidth - dp(24) - cell.reactionsLayoutInBubble.lastLineX)) {
+                if (!cell.isCompactTimeInName() && timeWidthTotal >= (cell.backgroundWidth - dp(24) - cell.reactionsLayoutInBubble.lastLineX)) {
                     cell.totalHeight += dp(16);
                     cell.reactionsLayoutInBubble.positionOffsetY -= dp(16);
                 }
@@ -1018,14 +1018,7 @@ class ChatMessagePoll {
                         cell.delegate.didPressVoteButtons(cell, answers, button.count, button.x + dp(50), button.y + cell.namesOffset);
                     } else {
                         if (cell.lastPoll != null && cell.lastPoll.multiple_choice) {
-                            if (cell.currentMessageObject.checkedVotes.contains(answer)) {
-                                cell.currentMessageObject.checkedVotes.remove(answer);
-                                cell.pollCheckBox[cell.pressedVoteButton].setChecked(false, true);
-                            } else {
-                                cell.currentMessageObject.checkedVotes.add(answer);
-                                cell.pollCheckBox[cell.pressedVoteButton].setChecked(true, true);
-                            }
-                            checkInstantButtonForPoll(true);
+                            toggleMultiChoiceAnswer(cell.pressedVoteButton, answer);
                         } else {
                             cell.pollVoteInProgressNum = cell.pressedVoteButton;
                             cell.pollVoteInProgress = true;
@@ -1055,6 +1048,14 @@ class ChatMessagePoll {
             resetPollButtonSelectors();
         }
         return result;
+    }
+
+    void toggleMultiChoiceAnswer(int index, TLRPC.PollAnswer answer) {
+        boolean checked = !cell.currentMessageObject.checkedVotes.remove(answer);
+        if (checked) cell.currentMessageObject.checkedVotes.add(answer);
+        cell.pollCheckBox[index].setChecked(checked, true);
+        checkInstantButtonForPoll(true);
+        cell.invalidate();
     }
 
     void resetPollButtonSelectors() {

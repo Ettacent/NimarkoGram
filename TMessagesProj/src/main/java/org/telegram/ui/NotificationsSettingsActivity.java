@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -70,8 +69,8 @@ import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
-
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -99,9 +98,9 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
     private ArrayList<NotificationException> exceptionChannels = null;
     private ArrayList<NotificationException> exceptionStories = null;
     private ArrayList<NotificationException> exceptionAutoStories = null;
-
     private long exceptionsGeneration;
     private boolean exceptionsReloadNeeded;
+
     private int accountsSectionRow;
     @Keep
     private int accountsAllRow;
@@ -268,7 +267,6 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                 if (key.startsWith("notify2_")) {
                     key = key.replace("notify2_", "");
                     if (key.contains("_")) {
-
                         continue;
                     }
 
@@ -466,6 +464,7 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
         exceptions.clear();
         return exceptions;
     }
+
     public NotificationsCustomSettingsActivity makeNotificationsCustomSettingsActivity(int type) {
         ArrayList<NotificationException> exceptions;
         ArrayList<NotificationException> autoExceptions = null;
@@ -672,9 +671,9 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                             if (adapter != null) adapter.notifyItemRangeChanged(0, rowCount);
                             loadExceptions(null);
                             if (UserConfig.selectedAccount == account && getParentActivity() != null) {
-                            Toast toast = Toast.makeText(getParentActivity(), getString("ResetNotificationsText", R.string.ResetNotificationsText), Toast.LENGTH_SHORT);
-                            toast.show();
-                        }
+                                Toast toast = Toast.makeText(getParentActivity(), getString("ResetNotificationsText", R.string.ResetNotificationsText), Toast.LENGTH_SHORT);
+                                toast.show();
+                            }
                         }
                         MessagesStorage.getInstance(account).updateMutedDialogsFiltersCounters();
                     }));
@@ -730,6 +729,11 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
 
                 });
             }
+
+
+
+
+
 
 else if (position == pinnedMessageRow) {
                 SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
@@ -1288,11 +1292,18 @@ else if (position == pinnedMessageRow) {
         ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
 
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CELLBACKGROUNDCOLOR, new Class[]{HeaderCell.class, TextCheckCell.class, TextDetailSettingsCell.class, TextSettingsCell.class, NotificationsCheckCell.class}, null, null, null, Theme.key_windowBackgroundWhite));
+
+
+
+
+
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{NotificationsCheckCell.class}, new String[]{"checkBox"}, null, null, null, Theme.key_switchTrack));
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{NotificationsCheckCell.class}, new String[]{"checkBox"}, null, null, null, Theme.key_switchTrackChecked));
 
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCheckCell.class}, new String[]{"checkBox"}, null, null, null, Theme.key_switchTrack));
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCheckCell.class}, new String[]{"checkBox"}, null, null, null, Theme.key_switchTrackChecked));
+
+
 
 
         return themeDescriptions;
@@ -1302,6 +1313,8 @@ else if (position == pinnedMessageRow) {
     public boolean isSupportEdgeToEdge() {
         return true;
     }
+
+
     @Override
     public void addThemeColorKeys(HashSet<Integer> keys) {
         super.addThemeColorKeys(keys);

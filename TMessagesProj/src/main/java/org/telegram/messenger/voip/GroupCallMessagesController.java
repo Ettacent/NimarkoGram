@@ -41,6 +41,12 @@ public class GroupCallMessagesController extends BaseController {
         final long callId = update.call.id;
         final long fromId = DialogObject.getPeerDialogId(update.message.from_id);
         final long id = update.message.id;
+
+        final VoIPService service = VoIPService.getSharedInstance();
+        if (service != null && service.getAccount() == currentAccount && service.isConference()) {
+            return;
+        }
+
         if (getUserConfig().clientUserId == fromId) {
             return;
         }

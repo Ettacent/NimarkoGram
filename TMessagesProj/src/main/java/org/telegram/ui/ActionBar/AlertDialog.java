@@ -248,6 +248,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
     private boolean focusable;
 
+    private boolean compactButtons;
     private boolean verticalButtons;
     private boolean twoRowsButtonsWhenNeeded;
     private boolean buttonsInTwoRows;
@@ -456,7 +457,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     int count = buttonsLayout.getChildCount();
                     for (int a = 0; a < count; a++) {
                         View child = buttonsLayout.getChildAt(a);
-                        if (child instanceof TextView) {
+                        if (child instanceof TextView && !(buttonsLayout instanceof CompactButtonsLayout)) {
                             TextView button = (TextView) child;
                             button.setMaxWidth(dp((availableWidth - dp(24)) / 2));
                         }
@@ -697,6 +698,110 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     throw e;
                 }
                 FileLog.e("NG: swallowed ColorSpace draw crash in AlertDialog", e);
+            }
+        }
+    }
+
+    private static class CompactButtonsLayout extends FrameLayout {
+        private static final int[] ROW_ORDER = {BUTTON_POSITIVE, BUTTON_NEGATIVE, BUTTON_NEUTRAL, BUTTON_NEGATIVE_2};
+        private static final int[] STACK_ORDER = {BUTTON_NEGATIVE_2, BUTTON_NEGATIVE, BUTTON_NEUTRAL, BUTTON_POSITIVE};
+        private boolean stacked;
+
+        CompactButtonsLayout(Context context) {
+            super(context);
+        }
+
+        private boolean isButton(View child) {
+            return child instanceof TextViewWithLoading && child.getTag() instanceof Integer;
+        }
+
+        @Override
+        public void onViewAdded(View child) {
+            super.onViewAdded(child);
+            if (isButton(child)) {
+                TextView button = (TextView) child;
+                button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                button.setSingleLine(false);
+                button.setEllipsize(null);
+                button.setMinHeight(dp(48));
+                button.setPadding(dp(8), dp(4), dp(8), dp(4));
+            }
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = MeasureSpec.getSize(widthMeasureSpec);
+            int available = Math.max(0, width - getPaddingLeft() - getPaddingRight());
+            int unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            int rowWidth = 0;
+            int contentHeight = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE || !isButton(child)) continue;
+                child.measure(unspecified, unspecified);
+                if (rowWidth > 0) rowWidth += dp(4);
+                rowWidth += child.getMeasuredWidth();
+                contentHeight = Math.max(contentHeight, child.getMeasuredHeight());
+            }
+
+            stacked = rowWidth > available;
+            if (stacked) {
+                contentHeight = 0;
+                int fullWidth = MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY);
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    if (child.getVisibility() == GONE || !isButton(child)) continue;
+                    child.measure(fullWidth, unspecified);
+                    if (contentHeight > 0) contentHeight += dp(6);
+                    contentHeight += child.getMeasuredHeight();
+                }
+            }
+
+            int height = getPaddingTop() + contentHeight + getPaddingBottom();
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() != GONE && !isButton(child)) {
+                    measureChild(child, widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+                }
+            }
+            setMeasuredDimension(width, height);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            int start = 0;
+            int end = getWidth() - getPaddingLeft() - getPaddingRight();
+            int y = getPaddingTop();
+            for (int type : stacked ? STACK_ORDER : ROW_ORDER) {
+                View button = findViewWithTag(type);
+                if (button == null || button.getVisibility() == GONE) continue;
+                int w = button.getMeasuredWidth();
+                int h = button.getMeasuredHeight();
+                int offset = 0;
+                if (!stacked) {
+                    if (type == BUTTON_POSITIVE || type == BUTTON_NEGATIVE) {
+                        offset = end - w;
+                        end = offset - dp(4);
+                    } else {
+                        offset = start;
+                        start += w + dp(4);
+                    }
+                }
+                int x = LocaleController.isRTL ? getWidth() - getPaddingRight() - offset - w : getPaddingLeft() + offset;
+                button.layout(x, y, x + w, y + h);
+                if (stacked) y += h + dp(6);
+            }
+
+            View positive = findViewWithTag(BUTTON_POSITIVE);
+            boolean anchorToButton = positive != null && positive.getVisibility() != GONE;
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE || isButton(child)) continue;
+                int w = child.getMeasuredWidth();
+                int h = child.getMeasuredHeight();
+                int x = anchorToButton ? positive.getLeft() + (positive.getWidth() - w) / 2 : (getWidth() - w) / 2;
+                int overlayY = anchorToButton ? positive.getTop() + (positive.getHeight() - h) / 2 : (getHeight() - h) / 2;
+                child.layout(x, overlayY, x + w, overlayY + h);
             }
         }
     }
@@ -1072,7 +1177,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             scrollContainer.addView(customView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, customViewHeight));
         }
         if (hasButtons) {
-            if (!verticalButtons) {
+            if (!verticalButtons && !compactButtons) {
                 int buttonsWidth = 0;
                 TextPaint paint = new app.nimarkogram.messenger.utils.ui.SystemTextPaint(0);
                 paint.setTextSize(dp(16));
@@ -1107,6 +1212,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 LinearLayout linearLayout = new LinearLayout(getContext());
                 linearLayout.setOrientation(LinearLayout.VERTICAL);
                 buttonsLayout = linearLayout;
+            } else if (compactButtons) {
+                buttonsLayout = new CompactButtonsLayout(getContext());
             } else {
                 buttonsLayout = new FrameLayout(getContext()) {
                     @Override
@@ -1246,7 +1353,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 buttonsLayout.setPadding(dp(8), dp(8), dp(8), dp(8));
             }
             containerView.addView(buttonsLayout, LayoutHelper.createLinear(
-                LayoutHelper.MATCH_PARENT, buttonsInTwoRows ? 96 : 52));
+                LayoutHelper.MATCH_PARENT, buttonsLayout instanceof CompactButtonsLayout ? LayoutHelper.WRAP_CONTENT : (buttonsInTwoRows ? 96 : 52)));
             if (topAnimationIsNew) {
                 buttonsLayout.setTranslationY(-dp(8));
             }
@@ -1951,6 +2058,11 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
         public Builder forceVerticalButtons() {
             alertDialog.verticalButtons = true;
+            return this;
+        }
+
+        public Builder setCompactButtons() {
+            alertDialog.compactButtons = true;
             return this;
         }
 

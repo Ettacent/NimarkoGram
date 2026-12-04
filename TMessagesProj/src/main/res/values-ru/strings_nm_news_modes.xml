@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_NewsModeMyFeed">Моя лента</string>
+    <string name="NM_NewsModeTelegram">Новости Telegram</string>
+</resources>

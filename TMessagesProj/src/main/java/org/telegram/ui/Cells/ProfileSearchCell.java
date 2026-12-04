@@ -73,6 +73,7 @@ import org.telegram.ui.Components.MessagePreviewCrossfade;
 import org.telegram.ui.Components.PhotoBubbleClip;
 import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.ui.Components.ScamDrawable;
 import org.telegram.ui.Components.Text;
 import org.telegram.ui.FilterCreateActivity;
 import org.telegram.ui.NotificationsSettingsActivity;
@@ -138,6 +139,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
 
     private boolean drawCheck;
     private boolean drawPremium;
+    private boolean drawSpam;
 
     private boolean showPremiumBlocked;
     private final AnimatedFloat premiumBlockedT = new AnimatedFloat(this, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -480,6 +482,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         drawNameLock = false;
         drawCheck = false;
         drawPremium = false;
+        drawSpam = false;
 
         if (encryptedChat != null) {
             drawNameLock = true;
@@ -516,10 +519,14 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
                 nameLeft = dp(11);
             }
             nameLockTop = dp(21);
-            drawCheck = user.verified;
+            drawSpam = isSpamMarked(user);
+            drawCheck = !drawSpam && user.verified;
 
-            drawPremium = !savedMessages && MessagesController.getInstance(currentAccount).isPremiumUser(user) && !app.nimarkogram.messenger.AppConfig.disablePremiumStatuses;
+            drawPremium = !drawSpam && !savedMessages && MessagesController.getInstance(currentAccount).isPremiumUser(user) && !app.nimarkogram.messenger.AppConfig.disablePremiumStatuses;
             updateStatus(drawCheck, user, null, !drawCheck);
+            if (drawSpam) {
+                Theme.dialogs_spamDrawable.checkText();
+            }
         } else if (contact != null) {
             dialog_id = 0;
             if (!LocaleController.isRTL) {
@@ -680,6 +687,13 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
 
             } else {
                 nameWidth -= statusDrawable.getIntrinsicWidth();
+            }
+        }
+        if (drawSpam) {
+            final int w = dp(6) + Theme.dialogs_spamDrawable.getIntrinsicWidth();
+            nameWidth -= w;
+            if (LocaleController.isRTL) {
+                nameLeft += w;
             }
         }
 
@@ -886,6 +900,10 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         canvas.restoreToCount(save);
     }
 
+    private boolean isSpamMarked(TLRPC.User user) {
+        return user != null && encryptedChat == null && !savedMessages && MessagesController.getInstance(currentAccount).isDialogSpam(user.id);
+    }
+
     public void updateStatus(boolean verified, TLRPC.User user, TLRPC.Chat chat, boolean animated) {
         animated = animated && statusBound && isAttachedToWindow();
         statusBound = true;
@@ -896,7 +914,10 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         final boolean showStatus = shouldAllowEmojiStatus();
 
         app.nimarkogram.messenger.api.dto.BadgeDTO nimarkoBadge = null;
-        if (showStatus && !savedMessages) {
+        if (isSpamMarked(user)) {
+            statusDrawable.set((Drawable) null, animated);
+            statusDrawable.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
+        } else if (showStatus && !savedMessages) {
             try {
                 org.telegram.tgnet.TLObject badgeTarget = user != null ? user : chat;
                 nimarkoBadge = app.nimarkogram.messenger.badges.BadgesController.getInstance().i(badgeTarget);
@@ -1134,6 +1155,22 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             }
             setDrawableBounds(statusDrawable, x, nameTop + (nameLayout.getHeight() - statusDrawable.getIntrinsicHeight()) / 2f);
             statusDrawable.draw(canvas);
+
+            if (drawSpam) {
+                final ScamDrawable spamDrawable = Theme.dialogs_spamDrawable;
+                if (LocaleController.isRTL) {
+                    if (nameLayout.getLineLeft(0) == 0) {
+                        x = nameLeft - dp(6) - spamDrawable.getIntrinsicWidth();
+                    } else {
+                        float w = nameLayout.getLineWidth(0);
+                        x = (int) (nameLeft + nameWidth - Math.ceil(w) - dp(6) - spamDrawable.getIntrinsicWidth());
+                    }
+                } else {
+                    x = (int) (nameLeft + nameLayout.getLineRight(0) + dp(6));
+                }
+                setDrawableBounds(spamDrawable, x, nameTop + (nameLayout.getHeight() - spamDrawable.getIntrinsicHeight()) / 2f);
+                spamDrawable.draw(canvas);
+            }
         }
 
         if (ad != null && adText != null && adBackgroundPaint != null) {

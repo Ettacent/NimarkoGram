@@ -124,6 +124,7 @@ import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.Components.PullForegroundDrawable;
 import org.telegram.ui.Components.QuoteSpan;
 import org.telegram.ui.Components.RLottieDrawable;
+import org.telegram.ui.Components.ScamDrawable;
 import org.telegram.ui.Components.Reactions.ReactionsLayoutInBubble;
 import org.telegram.ui.Components.StaticLayoutEx;
 import org.telegram.ui.Components.StatusDrawable;
@@ -758,6 +759,18 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botVerification;
 
     private int drawScam;
+    private static final int DRAW_SCAM_SPAM = 3;
+
+    private static ScamDrawable getScamDrawable(int drawScam) {
+        switch (drawScam) {
+            case 1:
+                return Theme.dialogs_scamDrawable;
+            case DRAW_SCAM_SPAM:
+                return Theme.dialogs_spamDrawable;
+            default:
+                return Theme.dialogs_fakeDrawable;
+        }
+    }
 
     private boolean isSelected;
     private boolean modernPressFeedback;
@@ -2126,16 +2139,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                             if (message != null) {
                                                 message.spoilLoginCode();
                                             }
-                                            // NimarkoGram: CG parity — when the chat is in LockedChats or is an encrypted dialog,
                                             // overlay the locked-chats entity mask (spoiler+strike) on the caption preview
-                                            // instead of the regular keyword spoilers. Mirrors CG DialogCell line ~1791
                                             // (parentFragment.getChatsPasswordHelper().isChatLocked/.isEncryptedChat).
                                             if (parentFragment != null
                                                     && (app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isChatLocked(message)
                                                         || app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isEncryptedChat(message))) {
                                                 MediaDataController.addTextStyleRuns(app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.checkLockedChatsEntities(message), message.caption, msgBuilder, TextStyleSpan.FLAG_STYLE_SPOILER | TextStyleSpan.FLAG_STYLE_STRIKE);
                                             } else {
-                                                // NM_MF: layer ported CG keyword spoilers over the caption preview.
                                                 MediaDataController.addTextStyleRuns(MessagesFilterHelper.INSTANCE.addSpoilerEntities(message, message.caption, message.messageOwner.entities), message.caption, msgBuilder, TextStyleSpan.FLAG_STYLE_SPOILER | TextStyleSpan.FLAG_STYLE_STRIKE);
                                             }
                                             MediaDataController.addAnimatedEmojiSpans(message.messageOwner.entities, msgBuilder, currentMessagePaint == null ? null : currentMessagePaint.getFontMetricsInt());
@@ -2562,7 +2572,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         nameAdditionalsForChannelSubscriber = 0;
-        final boolean reserveMuteSlot = (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0;
+        final boolean reserveMuteSlot = (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM);
         if (drawPremium && emojiStatus.getDrawable() != null) {
             int w = dp(6 + 24 + 6);
             if (reserveMuteSlot) {
@@ -2577,6 +2587,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             int w = dp(6) + Theme.dialogs_muteDrawable.getIntrinsicWidth();
             if (drawPremium) {
                 w += dp(6 + 24 + 6);
+            } else if (drawScam == DRAW_SCAM_SPAM) {
+                w += dp(6) + Theme.dialogs_spamDrawable.getIntrinsicWidth();
             }
             nameWidth -= w;
             nameAdditionalsForChannelSubscriber += w;
@@ -2598,7 +2610,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 nameLeft += w;
             }
         } else if (drawScam != 0) {
-            int w = dp(6) + (drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable).getIntrinsicWidth();
+            int w = dp(6) + getScamDrawable(drawScam).getIntrinsicWidth();
             nameWidth -= w;
             nameAdditionalsForChannelSubscriber += w;
             if (LocaleController.isRTL) {
@@ -3060,7 +3072,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (nameLayoutEllipsizeByGradient) {
                     widthpx = Math.min(nameWidth, widthpx);
                 }
-                if ((dialogMuted || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
+                if ((dialogMuted || drawUnmute || dialogMutedProgress > 0) && drawScam == DRAW_SCAM_SPAM) {
+                    nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - Theme.dialogs_spamDrawable.getIntrinsicWidth());
+                    nameMutedIconLeft = nameMuteLeft - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth();
+                } else if ((dialogMuted || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
                     if (drawPremium) {
                         nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx - left) - dp(24));
                         nameMutedIconLeft = nameMuteLeft - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth();
@@ -3073,7 +3088,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx - left) - dp(24));
                     nameMutedIconLeft = nameMuteLeft - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth();
                 } else if (drawScam != 0) {
-                    nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - (drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable).getIntrinsicWidth());
+                    nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - getScamDrawable(drawScam).getIntrinsicWidth());
                 } else {
                     nameMuteLeft = (int) (nameLeft + (nameWidth - widthpx) - dp(6) - Theme.dialogs_muteDrawable.getIntrinsicWidth());
                 }
@@ -3164,6 +3179,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     nameMuteLeft = (int) (nameLeft + left + dp(6));
                     if (drawPremium) {
                         nameMutedIconLeft = nameMuteLeft + dp(24 + 6);
+                    } else if (drawScam == DRAW_SCAM_SPAM) {
+                        nameMutedIconLeft = nameMuteLeft + Theme.dialogs_spamDrawable.getIntrinsicWidth() + dp(6);
                     }
                 }
             }
@@ -3606,6 +3623,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         } else if (user != null) {
             if (user.scam || user.fake) {
                 drawScam = user.scam ? 1 : 2;
+            } else if (encryptedChat == null && !DialogObject.isEncryptedDialog(currentDialogId) && MessagesController.getInstance(currentAccount).isDialogSpam(user.id)) {
+                drawScam = DRAW_SCAM_SPAM;
             } else {
                 drawVerified = !forbidVerified && user.verified;
                 botIcon = !forbidVerified && !UserObject.isUserSelf(user) ? DialogObject.getBotVerificationIcon(user) : 0;
@@ -3623,7 +3642,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
             }
         }
-        if (drawScam != 0) (drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable).checkText();
+        if (drawScam != 0) (drawScam == 1 ? Theme.dialogs_scamDrawable : drawScam == DRAW_SCAM_SPAM ? Theme.dialogs_spamDrawable : Theme.dialogs_fakeDrawable).checkText();
         if (badge != null) {
             drawPremium = true;
             drawVerified = false;
@@ -4264,7 +4283,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (isSliding && !swipeCanceled) {
             boolean prevValue = drawRevealBackground;
             drawRevealBackground = Math.abs(translationX) >= getMeasuredWidth() * 0.45f;
-            // NG: disableVibration gate on the reveal-background haptic (CG parity, DialogCell:3576).
             if (prevValue != drawRevealBackground && archiveHidden == SharedConfig.archiveHidden && !app.nimarkogram.messenger.AppConfig.disableVibration) {
                 try {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
@@ -5046,12 +5064,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     botVerification.draw(canvas);
                 }
             }
-            // NimarkoGram: extera-style — hide the muted-bell glyph next to
-            // the dialog name. The right side of the row is reserved for
-            // badges / emoji-status only. (Upstream 12.9.0 expression preserved
-            // in the disabled branch: drawUnmute || dialogMuted || isHiddenInCommunity.)
             boolean drawMuted = false;
-            if (false && dialogsType != 2 && (drawUnmute || dialogMuted || isHiddenInCommunity || dialogMutedProgress > 0) && !drawVerified && drawScam == 0) {
+            if (false && dialogsType != 2 && (drawUnmute || dialogMuted || isHiddenInCommunity || dialogMutedProgress > 0) && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM)) {
                 if (drawMuted && dialogMutedProgress != 1f) {
                     dialogMutedProgress += animationTimeDelta / 150f;
                     if (dialogMutedProgress > 1f) {
@@ -5067,7 +5081,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         invalidate();
                     }
                 }
-                int muteAnchor = drawPremium ? nameMutedIconLeft : nameMuteLeft;
+                int muteAnchor = drawPremium || drawScam == DRAW_SCAM_SPAM ? nameMutedIconLeft : nameMuteLeft;
                 float muteX = muteAnchor - dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 0 : 1);
                 float muteY = dp(SharedConfig.useThreeLinesLayout ? 13.5f : 17.5f);
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
@@ -5146,8 +5160,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if ((!(useForceThreeLines || SharedConfig.useThreeLinesLayout) || isForumCell()) && hasTags()) {
                     y -= dp(9);
                 }
-                setDrawableBounds((drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable), nameMuteLeft, y);
-                (drawScam == 1 ? Theme.dialogs_scamDrawable : Theme.dialogs_fakeDrawable).draw(canvas);
+                final ScamDrawable scamDrawable = getScamDrawable(drawScam);
+                setDrawableBounds(scamDrawable, nameMuteLeft, y);
+                scamDrawable.draw(canvas);
             }
 
             if (drawReorder || reorderIconProgress != 0) {
@@ -6585,16 +6600,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (message != null) {
                     message.spoilLoginCode();
                 }
-                // NimarkoGram: CG parity — when the chat is in LockedChats or is an encrypted dialog,
                 // overlay the locked-chats entity mask (spoiler+strike) on the dialog-list preview
-                // instead of the regular keyword spoilers. Mirrors CG DialogCell line ~5708
                 // (parentFragment.getChatsPasswordHelper().isChatLocked/.isEncryptedChat).
                 if (parentFragment != null
                         && (app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isChatLocked(message)
                             || app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isEncryptedChat(message))) {
                     MediaDataController.addTextStyleRuns(app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.checkLockedChatsEntities(message), mess, msgBuilder, TextStyleSpan.FLAG_STYLE_SPOILER | TextStyleSpan.FLAG_STYLE_STRIKE);
                 } else {
-                    // NM_MF: layer ported CG keyword spoilers over the dialog-list preview.
                     MediaDataController.addTextStyleRuns(MessagesFilterHelper.INSTANCE.addSpoilerEntities(message, mess, message.messageOwner != null ? message.messageOwner.entities : null), mess, msgBuilder, TextStyleSpan.FLAG_STYLE_SPOILER | TextStyleSpan.FLAG_STYLE_STRIKE);
                 }
                 if (message != null && message.messageOwner != null) {

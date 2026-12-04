@@ -31,6 +31,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.GroupCallActivity;
+import org.telegram.ui.RtmpStreamActivity;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.utils.pip.PipContent;
 import org.telegram.utils.pip.PipCoordinator;
@@ -64,6 +65,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
     private @Nullable PipEglRenderer floatingRenderer;
     private @Nullable StreamSystemView systemView;
     private @Nullable GroupCallActivity systemSheet;
+    private @Nullable RtmpStreamActivity systemScreen;
     private @Nullable StallPlaceholder stallPlaceholder;
     private final Runnable stallTick = new Runnable() {
         @Override
@@ -165,6 +167,9 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
         content.startStallWatch();
         if (GroupCallActivity.groupCallInstance != null) {
             GroupCallActivity.groupCallInstance.dismiss();
+        }
+        if (RtmpStreamActivity.instance != null) {
+            RtmpStreamActivity.instance.dismiss();
         }
         notifyVisibility();
         return true;
@@ -278,6 +283,10 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
         if (isCurrentOwner() && sheet != null && sheet == GroupCallActivity.groupCallInstance && sheet.getWindow() != null) {
             sheet.getWindow().getDecorView().setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
         }
+        final RtmpStreamActivity screen = systemScreen;
+        if (isCurrentOwner() && screen != null && screen == RtmpStreamActivity.instance && screen.getWindow() != null) {
+            screen.getWindow().getDecorView().setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
+        }
     }
 
     @Override
@@ -356,8 +365,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
 
     @Override
     public boolean isPrimaryVisible() {
-        final GroupCallActivity sheet = GroupCallActivity.groupCallInstance;
-        return isCurrentOwner() && sheet != null && GroupCallActivity.groupCallUiVisible && sheet.isRtmpStream();
+        return isCurrentOwner() && RtmpStreamActivity.instance != null && GroupCallActivity.groupCallUiVisible;
     }
 
     @Override
@@ -395,7 +403,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
             }
             return;
         }
-        if (GroupCallActivity.groupCallInstance == null) {
+        if (GroupCallActivity.groupCallInstance == null && RtmpStreamActivity.instance == null) {
             GroupCallActivity.create(activity, AccountInstance.getInstance(service.getAccount()), null, null, false, null);
         }
         closeFloatingForSheet();
@@ -421,6 +429,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
     public void onSystemEnter(@NonNull View view) {
         if (!isCurrentOwner()) return;
         systemSheet = GroupCallActivity.groupCallInstance;
+        systemScreen = RtmpStreamActivity.instance;
         systemView = (StreamSystemView) view;
         systemView.start();
         fanout.system = systemView.textureView.renderer;
@@ -436,6 +445,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
     public void onSystemExit(@NonNull View view) {
         setSheetHidden(false);
         systemSheet = null;
+        systemScreen = null;
         detachSystemView(view);
     }
 
@@ -446,6 +456,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
         }
         detachSystemView(view);
         systemSheet = null;
+        systemScreen = null;
         ((StreamSystemView) view).release();
     }
 

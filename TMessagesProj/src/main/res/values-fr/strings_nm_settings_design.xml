@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Aperçu dans la liste des discussions</string>
+    <string name="NM_SettingsTemplate">Modèle</string>
+    <string name="NM_SettingsNotSet">Non défini</string>
+    <string name="NM_SettingsWholeQuote">Citation entière</string>
+    <string name="NM_SettingsQuoteMessages">Messages individuels</string>
+    <string name="NM_SettingsMaskApplied">Masqué dans la citation</string>
+    <string name="NM_SettingsDiscardCategory">Enregistrer les modifications de cette catégorie ?</string>
+    <string name="NM_SettingsData">Données</string>
+    <string name="NM_SettingsUnit">Unité de mesure</string>
+    <string name="NM_SettingsTemplateOptions">Importer ou partager</string>
+    <string name="NM_SettingsMatchingRule">Règle de mise en évidence</string>
+    <string name="NM_PluginReviewFirstIncomplete">Vérification du code source incomplète</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Certaines déclarations ou références de cette catégorie n’ont pas pu être vérifiées.</string>
+    <string name="NM_SettingsChatSearch">Rechercher dans les discussions</string>
+    <string name="Save">Enregistrer</string>
+    <string name="Discard">Abandonner</string>
+    <string name="AccDescrExpanded">Développé</string>
+    <string name="AccDescrCollapsed">Réduit</string>
+    <string name="Search">Rechercher</string>
+    <string name="NM_SettingsChannels">Chaînes</string>
+</resources>

@@ -53,6 +53,7 @@ import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.Emoji;
+import org.telegram.messenger.LocalPeerSearch;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
@@ -788,7 +789,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                     GroupCreateSpan span = selectedContacts.get(id);
                     spansContainer.removeSpan(span);
                 } else {
-                    if (!(object instanceof String) && (!getUserConfig().isPremium() && selectedCount >= MessagesController.getInstance(currentAccount).dialogFiltersChatsLimitDefault) || selectedCount >= MessagesController.getInstance(currentAccount).dialogFiltersChatsLimitPremium) {
+                    if (!(object instanceof String) && (!getUserConfig().isPremium() && selectedCount >= MessagesController.getInstance(currentAccount).config.dialogFiltersChatsLimitDefault.get()) || selectedCount >= MessagesController.getInstance(currentAccount).config.dialogFiltersChatsLimitPremium.get()) {
                         LimitReachedBottomSheet limitReachedBottomSheet = new LimitReachedBottomSheet(this, context, LimitReachedBottomSheet.TYPE_CHATS_IN_FOLDER, currentAccount, null);
                         limitReachedBottomSheet.setCurrentValue(selectedCount);
                         showDialog(limitReachedBottomSheet);
@@ -1045,7 +1046,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
 
     private void updateHint() {
         if (type == TYPE_FILTER) {
-            int limit = getUserConfig().isPremium() ? getMessagesController().dialogFiltersChatsLimitPremium : getMessagesController().dialogFiltersChatsLimitDefault;
+            int limit = getUserConfig().isPremium() ? getMessagesController().config.dialogFiltersChatsLimitPremium.get() : getMessagesController().config.dialogFiltersChatsLimitDefault.get();
             if (selectedCount == 0) {
                 actionBar.setSubtitle(formatString("MembersCountZero", R.string.MembersCountZero, LocaleController.formatPluralString("Chats", limit)));
             } else {
@@ -1479,19 +1480,10 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                 Utilities.searchQueue.postRunnable(searchRunnable = () -> AndroidUtilities.runOnUIThread(() -> {
                     searchAdapterHelper.queryServerSearch(query, true, allowChats, allowBots, allowSelf, false, 0, false, 0, 0);
                     Utilities.searchQueue.postRunnable(searchRunnable = () -> {
-                        String search1 = query.trim().toLowerCase();
-                        if (search1.length() == 0) {
+                        LocalPeerSearch search = new LocalPeerSearch(query);
+                        if (search.isEmpty()) {
                             updateSearchResults(new ArrayList<>(), new ArrayList<>());
                             return;
-                        }
-                        String search2 = LocaleController.getInstance().getTranslitString(search1);
-                        if (search1.equals(search2) || search2.length() == 0) {
-                            search2 = null;
-                        }
-                        String[] search = new String[1 + (search2 != null ? 1 : 0)];
-                        search[0] = search1;
-                        if (search2 != null) {
-                            search[1] = search2;
                         }
 
                         ArrayList<Object> resultArray = new ArrayList<>();
@@ -1500,62 +1492,40 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                         for (int a = 0; a < contacts.size(); a++) {
                             TLObject object = contacts.get(a);
 
+                            String name;
+                            String alternateName = null;
                             String username;
-                            final String[] names = new String[3];
 
                             if (object instanceof TLRPC.User) {
                                 TLRPC.User user = (TLRPC.User) object;
-                                names[0] = ContactsController.formatName(user.first_name, user.last_name).toLowerCase();
+                                name = ContactsController.formatName(user.first_name, user.last_name);
                                 username = UserObject.getPublicUsername(user);
                                 if (UserObject.isReplyUser(user)) {
-                                    names[2] = getString(R.string.RepliesTitle).toLowerCase();
+                                    alternateName = getString(R.string.RepliesTitle);
                                 } else if (UserObject.isUserSelf(user)) {
                                     if (!allowSelf) continue;
-                                    names[2] = getString(R.string.SavedMessages).toLowerCase();
+                                    alternateName = getString(R.string.SavedMessages);
                                 } else if (user.bot && !allowBots) {
                                     continue;
                                 }
                             } else {
                                 TLRPC.Chat chat = (TLRPC.Chat) object;
-                                names[0] = chat.title.toLowerCase();
+                                name = chat.title;
                                 username = chat.username;
                                 if (!allowChats)
                                     continue;
                             }
-                            names[1] = LocaleController.getInstance().getTranslitString(names[0]);
-                            if (names[0].equals(names[1])) {
-                                names[1] = null;
+                            LocalPeerSearch.Match match = search.match(name, alternateName, username);
+                            if (match == null) continue;
+                            String term = match.query();
+                            if (match.byUsername()) {
+                                resultArrayNames.add(AndroidUtilities.generateSearchName("@" + username, null, "@" + term));
+                            } else if (object instanceof TLRPC.User user) {
+                                resultArrayNames.add(AndroidUtilities.generateSearchName(user.first_name, user.last_name, term));
+                            } else {
+                                resultArrayNames.add(AndroidUtilities.generateSearchName(name, null, term));
                             }
-
-                            int found = 0;
-                            for (String q : search) {
-                                for (int i = 0; i < names.length; i++) {
-                                    final String name = names[i];
-                                    if (name != null && (name.startsWith(q) || name.contains(" " + q))) {
-                                        found = 1;
-                                        break;
-                                    }
-                                }
-                                if (found == 0 && username != null && username.toLowerCase().startsWith(q)) {
-                                    found = 2;
-                                }
-
-                                if (found != 0) {
-                                    if (found == 1) {
-                                        if (object instanceof TLRPC.User) {
-                                            TLRPC.User user = (TLRPC.User) object;
-                                            resultArrayNames.add(AndroidUtilities.generateSearchName(user.first_name, user.last_name, q));
-                                        } else {
-                                            TLRPC.Chat chat = (TLRPC.Chat) object;
-                                            resultArrayNames.add(AndroidUtilities.generateSearchName(chat.title, null, q));
-                                        }
-                                    } else {
-                                        resultArrayNames.add(AndroidUtilities.generateSearchName("@" + username, null, "@" + q));
-                                    }
-                                    resultArray.add(object);
-                                    break;
-                                }
-                            }
+                            resultArray.add(object);
                         }
                         updateSearchResults(resultArray, resultArrayNames);
                     });

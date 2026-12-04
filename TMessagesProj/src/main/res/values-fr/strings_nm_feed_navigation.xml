@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Fil</string>
+    <string name="NM_BT_Feed_Desc">Publications des chaînes de votre choix.</string>
+    <string name="NM_Feed_EarlierHint">Cette partie du fil ne contient aucune publication. Faites défiler le fil pour rechercher des publications plus anciennes.</string>
+    <string name="AttachAudio">Message vocal</string>
+    <string name="AttachContact">Contact</string>
+    <string name="AttachDocument">Fichier</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Position</string>
+    <string name="AttachSticker">Autocollant</string>
+    <string name="AttachVideo">Vidéo</string>
+    <string name="NM_BT_ShowSourceButton">Afficher le bouton « %1$s »</string>
+    <string name="NM_BT_NoSourcesHint">Activez le fil des chaînes pour afficher ce bouton sur ce compte.</string>
+    <string name="NM_BT_SourceNavigation">Bouton du fil et des actualités</string>
+    <string name="NM_BT_News">Actualités</string>
+    <string name="NM_Feed_PullUpNext">Tirez vers le haut pour passer au fil suivant</string>
+    <string name="NM_Feed_PullDownNext">Tirez vers le bas pour passer au fil suivant</string>
+    <string name="NM_Feed_ReleaseNext">Relâchez pour passer au fil suivant</string>
+</resources>

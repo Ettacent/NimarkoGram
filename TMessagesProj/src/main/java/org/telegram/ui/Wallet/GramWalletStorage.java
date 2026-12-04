@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent. */
-
 /* Modifications Copyright (C) 2026 Ettacent */
 
 package org.telegram.ui.Wallet;
@@ -209,10 +207,18 @@ public class GramWalletStorage {
     }
 
     public void getSecretPhrase(byte[] publicKey, Utilities.Callback<SecretPhrase> whenDone, boolean markUsage, GramWalletStorageAuth.Owner authOwner) {
+        getSecretPhraseWithError(publicKey, (phrase, error) -> {
+            if (whenDone != null) whenDone.run(phrase);
+        }, markUsage, authOwner);
+    }
+
+    public void getSecretPhraseWithError(byte[] publicKey, Utilities.Callback2<SecretPhrase, String> whenDone,
+                                         boolean markUsage, GramWalletStorageAuth.Owner authOwner) {
         final String key = publicKey == null ? "" : hex(publicKey);
         final Operation epoch = beginOperation(UserConfig.getInstance(currentAccount).getClientUserId(), authOwner);
         WORKER.execute(() -> {
             SecretPhrase phrase = null;
+            String error = null;
             try {
                 lastError = null;
                 Wallet wallet;
@@ -235,14 +241,19 @@ public class GramWalletStorage {
                 }
             } catch (Exception e) {
                 failed(e);
+                error = e instanceof StorageException ? e.getMessage() : STORAGE_BROKEN;
                 if (phrase != null) phrase.close();
                 phrase = null;
             }
             final SecretPhrase result = phrase;
+            final String resultError = error;
             AndroidUtilities.runOnUIThread(() -> {
                 try {
                     SecretPhrase.deliver(result, value -> {
-                        if (whenDone != null) whenDone.run(isCurrent(epoch) ? value : null);
+                        if (whenDone != null) {
+                            if (isCurrent(epoch)) whenDone.run(value, resultError);
+                            else whenDone.run(null, "STORAGE_CANCELED");
+                        }
                     });
                 } finally { finishOperation(epoch); }
             });

@@ -70,6 +70,8 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.ui.ArticleViewer;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SectionsScrollView;
@@ -299,6 +301,8 @@ public abstract class BaseFragment {
             notificationInlinePanel = null;
         }
     }
+    protected boolean overlaysInAppNotifications() { return false; }
+
     public org.telegram.ui.Components.AnimatedLinearLayout getInAppNotificationPanel() {
         if (!(fragmentView instanceof android.widget.FrameLayout) || actionBar == null
                 || actionBar.getParent() == fragmentView || !actionBar.shouldAddToContainer()) return null;
@@ -314,7 +318,9 @@ public abstract class BaseFragment {
             }
             if (contents.isEmpty()) return null;
             notificationGlassContents = contents.toArray(new View[0]);
-            notificationInlinePanel = new app.nimarkogram.messenger.notifications.NotificationInlinePanel(this, root, notificationGlassContents);
+            notificationInlinePanel = overlaysInAppNotifications()
+                    ? new app.nimarkogram.messenger.notifications.NotificationInlinePanel(this, root).floatingNotice()
+                    : new app.nimarkogram.messenger.notifications.NotificationInlinePanel(this, root, notificationGlassContents);
         }
         return notificationInlinePanel;
     }
@@ -360,7 +366,7 @@ public abstract class BaseFragment {
             if (useFadeDrawableForActionBar() && header != null) {
                 header.setBackground(simpleGlass.createActionBarFadeDrawable(header));
             }
-            BaseFragmentSimpleGlass.setListViewParams(listViewForSimpleGlass, mSystemInsets.top, mSystemInsets.bottom, ActionBar.getCurrentActionBarHeight(), 0);
+            BaseFragmentSimpleGlass.setListViewParams(listViewForSimpleGlass, getSimpleGlassTopInset(), mSystemInsets.bottom, ActionBar.getCurrentActionBarHeight(), 0);
 
             if (drawEdgeNavigationBar()) {
                 navigationBarFadeView = new View(context);
@@ -516,7 +522,6 @@ public abstract class BaseFragment {
     public void setParentFragment(BaseFragment fragment) {
         setParentLayout(fragment.parentLayout);
         fragmentView = createView(parentLayout.getView().getContext());
-        // NimarkoGram (CG parity): when the user disabled vibration, recursively
         // mute haptic feedback on every child of this fragment's view so framework
         // gestures don't bypass our per-callsite guards.
         if (fragmentView != null && app.nimarkogram.messenger.AppConfig.disableVibration) {
@@ -580,6 +585,10 @@ public abstract class BaseFragment {
     }
 
     protected boolean useSimpleActionBar() {
+        return false;
+    }
+
+    public boolean clipsScrimUnderOccluders() {
         return false;
     }
 
@@ -932,6 +941,10 @@ public abstract class BaseFragment {
 
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
 
+    }
+
+    public boolean closeOpenMenuOverlay(boolean invoked) {
+        return handleMenuOverlayBack(invoked);
     }
 
     public boolean onBackPressed(boolean invoked) {
@@ -1402,6 +1415,14 @@ public abstract class BaseFragment {
                         if (!lastFragment.isSwipeBackEnabled(event)) {
                             return false;
                         }
+                        final View root = lastFragment.getFragmentView();
+                        if (event != null && root instanceof ViewGroup && root.isAttachedToWindow()) {
+                            final int[] location = new int[2];
+                            root.getLocationOnScreen(location);
+                            if (ActionBarLayout.findScrollingChild((ViewGroup) root, event.getRawX() - location[0], event.getRawY() - location[1]) != null) {
+                                return false;
+                            }
+                        }
                     }
                     return true;
                 }
@@ -1411,6 +1432,12 @@ public abstract class BaseFragment {
             @Override
             public void onBackPressed() {
                 if (actionBarLayout[0] == null || actionBarLayout[0].getFragmentStack().size() <= 1) {
+                    if (actionBarLayout[0] != null && !actionBarLayout[0].getFragmentStack().isEmpty()) {
+                        final BaseFragment fragment = actionBarLayout[0].getFragmentStack().get(0);
+                        if (fragment.closeOpenMenuOverlay(true) || fragment.simpleActionBar != null && fragment.simpleActionBar.onBackPressed()) {
+                            return;
+                        }
+                    }
                     super.onBackPressed();
                 } else {
                     actionBarLayout[0].onBackPressed();
@@ -1730,6 +1757,17 @@ public abstract class BaseFragment {
         return simpleGlass;
     }
 
+    public void setupBulletinGlass(@NonNull Bulletin bulletin) {
+        final Bulletin.Layout layout = bulletin.getLayout();
+        if (simpleGlass == null || fragmentView == null || layout == null || !layout.canHaveGlassBackground()) {
+            return;
+        }
+        final BlurredBackgroundDrawable glass = simpleGlass.factory.create(layout)
+            .setColorProvider(BlurredBackgroundProviderImpl.bulletin(getResourceProvider()))
+            .setRadius(dp(bulletin.isPillStyle() ? 24 : 16));
+        layout.setGlassBackground(glass, () -> glassEngine.unregisterDrawable(glass));
+    }
+
     public void setParentGlass(@Nullable RectF position, @Nullable Runnable onCaptured) {
         if (simpleGlass != null) {
             glassEngine.setExternalCapturePosition(position);
@@ -1761,7 +1799,6 @@ public abstract class BaseFragment {
             // NimarkoGram: pass gilroy=true so the connection-state overlay
             // ("Connecting...", "Updating...", etc.) preserves Gilroy ExtraBold
             // and doesn't flicker back to AndroidUtilities.bold() when shown/cleared
-            // over a folder title also set with gilroy=true (CG-parity).
             actionBar.setTitleOverlayText(title, titleId, true, action);
         }
     }
@@ -1869,11 +1906,19 @@ public abstract class BaseFragment {
     }
 
     protected Insets mSystemInsets = Insets.NONE;
+
+    private int getSimpleGlassTopInset() {
+        if (simpleActionBar != null && simpleActionBar.getOccupyStatusBar()) {
+            return Math.max(mSystemInsets.top, AndroidUtilities.statusBarHeight);
+        }
+        return mSystemInsets.top;
+    }
+
     public WindowInsetsCompat onInsetsInternal(@NonNull View view, @NonNull WindowInsetsCompat windowInsets) {
         final Insets insets = AndroidUtilities.getDefaultWindowInsets(windowInsets, false);
         mSystemInsets = insets;
         if (listViewForSimpleGlass != null) {
-            BaseFragmentSimpleGlass.setListViewParams(listViewForSimpleGlass, mSystemInsets.top, mSystemInsets.bottom, ActionBar.getCurrentActionBarHeight(), 0);
+            BaseFragmentSimpleGlass.setListViewParams(listViewForSimpleGlass, getSimpleGlassTopInset(), mSystemInsets.bottom, ActionBar.getCurrentActionBarHeight(), 0);
         }
         if (navigationBarFadeView != null) {
             final int visibility = mSystemInsets.bottom >= dp(40) ? View.VISIBLE : View.GONE;

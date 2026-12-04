@@ -1,21 +1,40 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.Build;
+
+import androidx.annotation.RequiresApi;
 
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.R;
 
-public class LauncherIconController {
-    public static void tryFixLauncherIconIfNeeded() {
-        for (LauncherIcon icon : LauncherIcon.values()) {
-            if (isEnabled(icon)) {
-                return;
-            }
-        }
+import java.util.ArrayList;
+import java.util.EnumSet;
 
-        setIcon(LauncherIcon.DEFAULT);
+public class LauncherIconController {
+    public static void scheduleLauncherIconRepair(Context context) {
+        new Thread(() -> repairLauncherIconIfNeeded(context), "launcher-icon-repair").start();
+    }
+
+    private static synchronized void repairLauncherIconIfNeeded(Context context) {
+        try {
+            PackageManager pm = context.getPackageManager();
+            Intent launcher = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setPackage(context.getPackageName());
+            int flags = PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
+            if (pm.queryIntentActivities(launcher, flags).isEmpty()) {
+                pm.setComponentEnabledSetting(LauncherIcon.DEFAULT.getComponentName(context),
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+            }
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
     }
 
     public static boolean isEnabled(LauncherIcon icon) {
@@ -25,11 +44,60 @@ public class LauncherIconController {
     }
 
     public static void setIcon(LauncherIcon icon) {
-        Context ctx = ApplicationLoader.applicationContext;
-        PackageManager pm = ctx.getPackageManager();
-        for (LauncherIcon i : LauncherIcon.values()) {
-            pm.setComponentEnabledSetting(i.getComponentName(ctx), i == icon ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED :
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+        trySetIcon(icon);
+    }
+
+    public static synchronized boolean trySetIcon(LauncherIcon icon) {
+        if (icon == null) return false;
+        try {
+            Context ctx = ApplicationLoader.applicationContext;
+            PackageManager pm = ctx.getPackageManager();
+            EnumSet<LauncherIcon> previous = EnumSet.noneOf(LauncherIcon.class);
+            for (LauncherIcon candidate : LauncherIcon.values()) {
+                if (isEnabled(candidate)) previous.add(candidate);
+            }
+            boolean enableTarget = !previous.remove(icon);
+            if (!enableTarget && previous.isEmpty()) return true;
+            if (Build.VERSION.SDK_INT >= 33) {
+                Api33.apply(pm, ctx, icon, enableTarget, previous);
+            } else {
+                if (enableTarget) pm.setComponentEnabledSetting(icon.getComponentName(ctx),
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+                try {
+                    for (LauncherIcon old : previous) pm.setComponentEnabledSetting(old.getComponentName(ctx),
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+                } catch (RuntimeException failure) {
+                    if (enableTarget) {
+                        try {
+                            for (LauncherIcon old : previous) {
+                                if (!isEnabled(old)) continue;
+                                pm.setComponentEnabledSetting(icon.getComponentName(ctx),
+                                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+                                break;
+                            }
+                        } catch (RuntimeException rollbackFailure) {
+                            FileLog.e(rollbackFailure);
+                        }
+                    }
+                    throw failure;
+                }
+            }
+            return true;
+        } catch (RuntimeException failure) {
+            FileLog.e(failure);
+            return false;
+        }
+    }
+
+    @RequiresApi(33)
+    private static final class Api33 {
+        static void apply(PackageManager pm, Context ctx, LauncherIcon icon, boolean enableTarget, EnumSet<LauncherIcon> previous) {
+            ArrayList<PackageManager.ComponentEnabledSetting> changes = new ArrayList<>(previous.size() + 1);
+            if (enableTarget) changes.add(new PackageManager.ComponentEnabledSetting(icon.getComponentName(ctx),
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP));
+            for (LauncherIcon old : previous) changes.add(new PackageManager.ComponentEnabledSetting(old.getComponentName(ctx),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP));
+            pm.setComponentEnabledSettings(changes);
         }
     }
 
@@ -48,13 +116,8 @@ public class LauncherIconController {
         public final int title;
         public final boolean premium;
 
-        private ComponentName componentName;
-
         public ComponentName getComponentName(Context ctx) {
-            if (componentName == null) {
-                componentName = new ComponentName(ctx.getPackageName(), "org.telegram.messenger." + key);
-            }
-            return componentName;
+            return new ComponentName(ctx.getPackageName(), "org.telegram.messenger." + key);
         }
 
         LauncherIcon(String key, int background, int foreground, int title) {

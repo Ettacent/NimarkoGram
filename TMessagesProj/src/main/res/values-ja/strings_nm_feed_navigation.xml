@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">フィード</string>
+    <string name="NM_BT_Feed_Desc">選択したチャンネルの投稿。</string>
+    <string name="NM_Feed_EarlierHint">この部分には投稿がありません。スクロールして以前の投稿を探せます。</string>
+    <string name="AttachAudio">ボイスメッセージ</string>
+    <string name="AttachContact">連絡先</string>
+    <string name="AttachDocument">ファイル</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">位置情報</string>
+    <string name="AttachSticker">ステッカー</string>
+    <string name="AttachVideo">動画</string>
+    <string name="NM_BT_ShowSourceButton">「%1$s」ボタンを表示</string>
+    <string name="NM_BT_NoSourcesHint">このアカウントでボタンを表示するにはチャンネルフィードを有効にしてください。</string>
+    <string name="NM_BT_SourceNavigation">フィードとニュースのボタン</string>
+    <string name="NM_BT_News">ニュース</string>
+    <string name="NM_Feed_PullUpNext">上に引いて次のフィードへ</string>
+    <string name="NM_Feed_PullDownNext">下に引いて次のフィードへ</string>
+    <string name="NM_Feed_ReleaseNext">指を離して次のフィードへ</string>
+</resources>

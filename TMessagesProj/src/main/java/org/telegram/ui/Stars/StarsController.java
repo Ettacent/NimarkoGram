@@ -214,7 +214,7 @@ public class StarsController {
                     MessagesController.getInstance(currentAccount).putUsers(r.users, false);
                     MessagesController.getInstance(currentAccount).putChats(r.chats, false);
 
-                    if (transactions[ALL_TRANSACTIONS].isEmpty()) {
+                    if (transactions[ALL_TRANSACTIONS].isEmpty() && !loading[ALL_TRANSACTIONS]) {
                         for (TL_stars.StarsTransaction t : r.history) {
                             transactions[ALL_TRANSACTIONS].add(t);
                             transactions[t.amount.amount > 0 ? INCOMING_TRANSACTIONS : OUTGOING_TRANSACTIONS].add(t);
@@ -573,7 +573,7 @@ public class StarsController {
     private void bulletinError(String err) {
         BaseFragment fragment = LaunchActivity.getLastFragment();
         BulletinFactory b = fragment != null && fragment.visibleDialog == null ? BulletinFactory.of(fragment) : BulletinFactory.global();
-        b.createSimpleBulletin(R.raw.error, formatString(R.string.UnknownErrorCode, err)).show();
+        b.createSimpleBulletin(R.raw.error, BulletinFactory.errorText(err)).show();
     }
 
 
@@ -1357,9 +1357,7 @@ public class StarsController {
                     return;
                 }
                 final boolean[] purchased = new boolean[] { false };
-                // NimarkoGram (CG parity, CherrygramCoreConfig.allowSafeStars):
                 // optimistically fire whenDone(true) so the caller can dismiss its
-                // sheet before the StarsNeededSheet is presented. CG default OFF.
                 if (whenDone != null && app.nimarkogram.messenger.AppConfig.allowSafeStars) {
                     whenDone.run(true);
                 }
@@ -1859,6 +1857,9 @@ public class StarsController {
             if (msg.messageOwner != null && (msg.messageOwner.isThreadMessage || msg.isForwardedChannelPost()) && msg.messageOwner.fwd_from != null) {
                 return new MessageId(msg.getFromChatId(), msg.messageOwner.fwd_from.saved_from_msg_id);
             } else {
+                if (msg.searchType == ChatActivity.SEARCH_FEED) {
+                    return msg.getDialogId() < 0 && msg.getRealId() > 0 ? new MessageId(msg.getDialogId(), msg.getRealId()) : null;
+                }
                 return new MessageId(msg.getDialogId(), msg.getId());
             }
         }
@@ -2094,6 +2095,19 @@ public class StarsController {
             if (committed || cancelled) {
                 return;
             }
+            if (messageObject.searchType == ChatActivity.SEARCH_FEED
+                    && !app.nimarkogram.messenger.feed.TimelinePosts.isCurrentPost(currentAccount, messageObject)) {
+                cancelled = true;
+                long appliedAmount = amount - not_added;
+                if (appliedAmount > 0) {
+                    messageObject.addPaidReactions((int) -appliedAmount, wasChosen, getPeerId());
+                    minus -= appliedAmount;
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starBalanceUpdated);
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.didUpdateReactions,
+                            messageObject.getDialogId(), messageObject.getId(), messageObject.messageOwner.reactions);
+                }
+                return;
+            }
 
             final StarsController starsController = StarsController.getInstance(currentAccount);
             final MessagesController messagesController = MessagesController.getInstance(currentAccount);
@@ -2202,12 +2216,14 @@ public class StarsController {
         Long peer
     ) {
         final MessageId key = MessageId.from(messageObject);
+        if (key == null || messageObject.searchType == ChatActivity.SEARCH_FEED
+                && !app.nimarkogram.messenger.feed.TimelinePosts.isCurrentPost(currentAccount, messageObject)) return null;
         final StarsController s = StarsController.getInstance(currentAccount);
         final long totalStars = amount;
         final Context context = getContext(chatActivity);
         if (context == null) return null;
         if (checkBalance && s.balanceAvailable() && s.getBalance(false) <= 0) {
-            final long dialogId = chatActivity.getDialogId();
+            final long dialogId = messageObject.searchType == ChatActivity.SEARCH_FEED ? key.did : chatActivity.getDialogId();
             String name;
             if (dialogId >= 0) {
                 TLRPC.User user = chatActivity.getMessagesController().getUser(dialogId);
@@ -2229,14 +2245,14 @@ public class StarsController {
             currentPendingReactions = new PendingPaidReactions(key, messageObject, chatActivity, ConnectionsManager.getInstance(currentAccount).getCurrentTime(), affect);
             currentPendingReactions.peer = peer;
         }
-        if (currentPendingReactions.amount + amount > MessagesController.getInstance(currentAccount).starsPaidReactionAmountMax) {
+        if (currentPendingReactions.amount + amount > MessagesController.getInstance(currentAccount).config.starsPaidReactionAmountMax.get()) {
             currentPendingReactions.close();
             currentPendingReactions = new PendingPaidReactions(key, messageObject, chatActivity, ConnectionsManager.getInstance(currentAccount).getCurrentTime(), affect);
         }
         final long totalStars2 = currentPendingReactions.amount + amount;
         if (checkBalance && s.balanceAvailable() && s.getBalance(false) < totalStars2) {
             currentPendingReactions.cancel();
-            final long dialogId = chatActivity.getDialogId();
+            final long dialogId = messageObject.searchType == ChatActivity.SEARCH_FEED ? key.did : chatActivity.getDialogId();
             String name;
             if (dialogId >= 0) {
                 TLRPC.User user = chatActivity.getMessagesController().getUser(dialogId);
@@ -2271,18 +2287,15 @@ public class StarsController {
         if (currentPendingReactions == null) return false;
         if (messageObject == null) return false;
         final MessageId key = MessageId.from(messageObject);
-        if (currentPendingReactions.message.did != key.did || currentPendingReactions.message.mid != key.mid) return false;
+        if (!currentPendingReactions.message.equals(key)) return false;
         if (!currentPendingReactions.applied) return false;
         return true;
     }
 
     public long getPendingPaidReactions(MessageObject messageObject) {
         if (messageObject == null || messageObject.messageOwner == null) return 0;
-        if ((messageObject.messageOwner.isThreadMessage || messageObject.isForwardedChannelPost()) && messageObject.messageOwner.fwd_from != null) {
-            return getPendingPaidReactions(messageObject.getFromChatId(), messageObject.messageOwner.fwd_from.saved_from_msg_id);
-        } else {
-            return getPendingPaidReactions(messageObject.getDialogId(), messageObject.getId());
-        }
+        final MessageId key = MessageId.from(messageObject);
+        return key == null ? 0 : getPendingPaidReactions(key.did, key.mid);
     }
 
     public long getPendingPaidReactions(long dialogId, int messageId) {
@@ -3093,6 +3106,41 @@ public class StarsController {
         }
     }
 
+    public void invalidateProfileGiftsWith(String slug) {
+        if (TextUtils.isEmpty(slug)) return;
+        final ArrayList<Long> dialogIds = new ArrayList<>();
+        for (int i = 0; i < giftLists.size(); ++i) {
+            if (giftLists.valueAt(i).hasUniqueGift(slug)) dialogIds.add(giftLists.keyAt(i));
+        }
+        for (int i = 0; i < giftCollections.size(); ++i) {
+            final GiftsCollections collections = giftCollections.valueAt(i);
+            boolean has = collections.all != null && collections.all.hasUniqueGift(slug);
+            for (final GiftsList list : collections.gifts.values()) {
+                has = has || list.hasUniqueGift(slug);
+            }
+            if (has && !dialogIds.contains(giftCollections.keyAt(i))) dialogIds.add(giftCollections.keyAt(i));
+        }
+        for (int i = 0; i < dialogIds.size(); ++i) {
+            invalidateProfileGifts(dialogIds.get(i));
+        }
+    }
+
+    public void replaceUniqueGiftLocally(TL_stars.TL_starGiftUnique gift) {
+        if (gift == null || TextUtils.isEmpty(gift.slug)) return;
+        for (int i = 0; i < giftLists.size(); ++i) {
+            giftLists.valueAt(i).replaceUniqueGiftLocally(gift);
+        }
+        for (int i = 0; i < giftCollections.size(); ++i) {
+            final GiftsCollections collections = giftCollections.valueAt(i);
+            if (collections.all != null) {
+                collections.all.replaceUniqueGiftLocally(gift);
+            }
+            for (final GiftsList list : collections.gifts.values()) {
+                list.replaceUniqueGiftLocally(gift);
+            }
+        }
+    }
+
     public void removeProfileGiftLocally(long dialogId, TL_stars.SavedStarGift gift) {
         if (gift == null) return;
         final GiftsList list = getProfileGiftsList(dialogId, false);
@@ -3567,6 +3615,29 @@ public class StarsController {
             }
         }
 
+        public void replaceUniqueGiftLocally(TL_stars.TL_starGiftUnique gift) {
+            boolean changed = false;
+            for (final TL_stars.SavedStarGift g : gifts) {
+                if (g.gift instanceof TL_stars.TL_starGiftUnique && g.gift != gift && TextUtils.equals(((TL_stars.TL_starGiftUnique) g.gift).slug, gift.slug)) {
+                    g.gift = gift;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                notifyUpdate();
+            }
+        }
+
+        public boolean hasUniqueGift(String slug) {
+            for (int i = 0; i < gifts.size(); ++i) {
+                final TL_stars.SavedStarGift saved = gifts.get(i);
+                if (saved != null && saved.gift instanceof TL_stars.TL_starGiftUnique && TextUtils.equals(saved.gift.slug, slug)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public boolean removeGiftLocally(TL_stars.SavedStarGift gift) {
             for (int i = 0; i < gifts.size(); ++i) {
                 if (StarsController.eq(gifts.get(i), gift)) {
@@ -3799,7 +3870,7 @@ public class StarsController {
                     req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
                 }
                 req.offset = first ? "" : lastOffset;
-                req.limit = first ? Math.max(MessagesController.getInstance(currentAccount).stargiftsPinnedToTopLimit, 15) : 30;
+                req.limit = first ? Math.max(MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get(), 15) : 30;
                 if (isCollection) {
                     req.flags |= 64;
                     req.collection_id = collectionId;
@@ -3948,10 +4019,10 @@ public class StarsController {
                 if (!pin) {
                     return false;
                 }
-                if (pinned.size() + 1 > MessagesController.getInstance(currentAccount).stargiftsPinnedToTopLimit) {
+                if (pinned.size() + 1 > MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get()) {
                     if (fixLimit) {
                         hitLimit = true;
-                        while (pinned.size() > 0 && pinned.size() + 1 > MessagesController.getInstance(currentAccount).stargiftsPinnedToTopLimit) {
+                        while (pinned.size() > 0 && pinned.size() + 1 > MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get()) {
                             TL_stars.SavedStarGift pinnedGift = pinned.remove(pinned.size() - 1);
                             pinnedGift.pinned_to_top = false;
                         }

@@ -63,9 +63,9 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
         R.drawable.msg_help,
         R.drawable.msg_help,
 
-        R.drawable.notifications_on_solar,
-        R.drawable.msg_mute_solar,
-        R.drawable.msg_discuss_solar
+        R.drawable.news_unmuted,
+        R.drawable.news_muted,
+        R.drawable.msg_discuss
     };
     private static final int[] buttonsOrderLeft = new int[] {
         BUTTON_SEARCH
@@ -77,7 +77,6 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
         BUTTON_RECENT_ACTIONS_INFO,
 
         BUTTON_MUTE,
-        BUTTON_UNMUTE,
         BUTTON_DISCUSS
     };
 
@@ -148,11 +147,16 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
                 button.setContentDescription(getString(R.string.Search));
             } else if (buttonId == BUTTON_GIGA_GROUP_INFO) {
                 button.setContentDescription(getString(R.string.BroadcastGroupInfo));
+            } else if (buttonId == BUTTON_MUTE || buttonId == BUTTON_UNMUTE) {
+                button.setContentDescription(getString(buttonId == BUTTON_MUTE ? R.string.ChannelDoNotNotify : R.string.ChannelNotify));
+            } else if (buttonId == BUTTON_DISCUSS) {
+                button.setContentDescription(getString(R.string.ProfileActionsDiscuss));
             }
 
             ScaleStateListAnimator.apply(button, .13f, 2f);
             button.setVisibility(GONE);
             button.setOnClickListener(v -> {
+                if ((buttonId == BUTTON_MUTE || buttonId == BUTTON_UNMUTE) && !isButtonVisible(buttonId)) return;
                 if (onClickListeners[buttonId] != null) {
                     onClickListeners[buttonId].onClick(v);
                 }
@@ -164,6 +168,14 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
         }
 
         buttonHolders[buttonId].visibilityAnimator.setValue(show, animated);
+    }
+
+    private boolean centerMenuVisible;
+
+    public void setCenterMenuVisible(boolean visible) {
+        centerMenuVisible = visible;
+        container.setAlpha(visible ? 0 : 1);
+        invalidate();
     }
 
     private BlurredBackgroundDrawable containerDrawable;
@@ -275,92 +287,113 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
 
     private float totalWidthLeft, totalWidthRight;
 
-    private void checkContainerPaddings(boolean canRequestLayout) {
-        int paddingLeft = dp(7), paddingRight = dp(7);
-        for (final int buttonId : buttonsOrderLeft) {
-            final ButtonHolder holder = buttonHolders[buttonId];
-            if (holder == null) {
-                continue;
-            }
-            paddingLeft += holder.visibilityAnimator.getValue() ? dp(44 + 10) : 0;
-        }
+    private int getRightButtonSplit() {
+        final int end = buttonsOrderRight.length;
+        int leftCount = countButtons(buttonsOrderLeft, 0, buttonsOrderLeft.length);
+        if (leftCount + countButtons(buttonsOrderRight, 0, end) != 4) return end;
 
-        for (final int buttonId : buttonsOrderRight) {
-            final ButtonHolder holder = buttonHolders[buttonId];
-            if (holder == null) {
-                continue;
-            }
-            paddingRight += holder.visibilityAnimator.getValue() ? dp(44 + 10) : 0;
+        int neededOnLeft = 2 - leftCount;
+        for (int i = end - 1; i >= 0; i--) {
+            int button = buttonsOrderRight[i];
+            if (isButtonSlotVisible(button) && --neededOnLeft == 0) return i;
         }
+        return end;
+    }
+
+    private int countButtons(int[] order, int start, int end) {
+        int count = 0;
+        for (int i = start; i < end; i++) {
+            if (isButtonSlotVisible(order[i])) count++;
+        }
+        return count;
+    }
+
+    private void checkContainerPaddings(boolean canRequestLayout) {
+        int split = getRightButtonSplit();
+        int buttonSpace = dp(44 + 10);
+        int leftCount = countButtons(buttonsOrderLeft, 0, buttonsOrderLeft.length)
+                + countButtons(buttonsOrderRight, split, buttonsOrderRight.length);
+        int rightCount = countButtons(buttonsOrderRight, 0, split);
+        int paddingLeft = dp(7) + buttonSpace * leftCount;
+        int paddingRight = dp(7) + buttonSpace * rightCount;
 
         final MarginLayoutParams lp = (MarginLayoutParams) container.getLayoutParams();
-
         if (lp.leftMargin != paddingLeft || lp.rightMargin != paddingRight) {
             lp.leftMargin = paddingLeft;
             lp.rightMargin = paddingRight;
-            if (canRequestLayout) {
-                container.requestLayout();
-            }
+            if (canRequestLayout) container.requestLayout();
         }
+    }
+
+    private boolean isButtonSlotVisible(int button) {
+        return isButtonVisible(button) || button == BUTTON_MUTE && isButtonVisible(BUTTON_UNMUTE);
+    }
+
+    private float placeButton(int button, float offset, boolean left) {
+        float visibility = positionButton(button, offset, left);
+        if (button == BUTTON_MUTE) {
+            visibility += positionButton(BUTTON_UNMUTE, offset, left);
+        }
+        return offset + Math.min(1f, visibility) * dp(44 + 10);
+    }
+
+    private float positionButton(int button, float offset, boolean left) {
+        ButtonHolder holder = buttonHolders[button];
+        if (holder == null) return 0;
+        int edge = dp(1);
+        holder.button.setTranslationX(left ? edge + offset
+                : getMeasuredWidth() - holder.button.getMeasuredWidth() - edge - offset);
+        return holder.visibilityAnimator.getFloatValue();
+    }
+
+    private void offsetButton(int button, float offset) {
+        offsetExistingButton(button, offset);
+        if (button == BUTTON_MUTE) offsetExistingButton(BUTTON_UNMUTE, offset);
+    }
+
+    private void offsetExistingButton(int button, float offset) {
+        ButtonHolder holder = buttonHolders[button];
+        if (holder != null) holder.button.setTranslationX(holder.button.getTranslationX() + offset);
     }
 
     private void checkButtonsPositionsAndVisibility() {
         totalWidthLeft = 0;
         totalWidthRight = 0;
 
-        for (final ButtonHolder holder: buttonHolders) {
-            if (holder == null) {
-                continue;
-            }
+        for (int button = 0; button < buttonHolders.length; button++) {
+            ButtonHolder holder = buttonHolders[button];
+            if (holder == null) continue;
 
-            final float visibility = holder.visibilityAnimator.getFloatValue() * totalVisibilityFactor;
+            float visibility = holder.visibilityAnimator.getFloatValue() * totalVisibilityFactor;
             holder.button.setVisibility(visibility > 0 ? VISIBLE : GONE);
             holder.button.setAlpha(visibility);
             holder.button.setScaleX(lerp(0.4f, 1f, visibility));
             holder.button.setScaleY(lerp(0.4f, 1f, visibility));
+            if (button == BUTTON_MUTE || button == BUTTON_UNMUTE) {
+                boolean interactive = holder.visibilityAnimator.getValue();
+                holder.button.setClickable(interactive);
+                holder.button.setImportantForAccessibility(interactive
+                        ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            }
         }
 
-        for (final int buttonId : buttonsOrderLeft) {
-            final ButtonHolder holder = buttonHolders[buttonId];
-            if (holder == null) {
-                continue;
-            }
-
-            final float width = holder.visibilityAnimator.getFloatValue() * dp(44 + 10);
-            holder.button.setTranslationX(dp(1) + totalWidthLeft);
-            totalWidthLeft += width;
+        int split = getRightButtonSplit();
+        for (int button : buttonsOrderLeft) {
+            totalWidthLeft = placeButton(button, totalWidthLeft, true);
         }
-
-        for (final int buttonId : buttonsOrderRight) {
-            final ButtonHolder holder = buttonHolders[buttonId];
-            if (holder == null) {
-                continue;
-            }
-
-            final float width = holder.visibilityAnimator.getFloatValue() * dp(44 + 10);
-            holder.button.setTranslationX(getMeasuredWidth() - holder.button.getMeasuredWidth() - dp(1) - totalWidthRight);
-            totalWidthRight += width;
+        for (int i = buttonsOrderRight.length - 1; i >= split; i--) {
+            totalWidthLeft = placeButton(buttonsOrderRight[i], totalWidthLeft, true);
+        }
+        for (int i = 0; i < split; i++) {
+            totalWidthRight = placeButton(buttonsOrderRight[i], totalWidthRight, false);
         }
 
         if (totalVisibilityFactor < 1) {
-            for (final int buttonId : buttonsOrderLeft) {
-                final ButtonHolder holder = buttonHolders[buttonId];
-                if (holder == null) {
-                    continue;
-                }
-
-                holder.button.setTranslationX(holder.button.getTranslationX() - totalWidthLeft * (1 - totalVisibilityFactor));
-            }
-
-            for (final int buttonId : buttonsOrderRight) {
-                final ButtonHolder holder = buttonHolders[buttonId];
-                if (holder == null) {
-                    continue;
-                }
-
-                holder.button.setTranslationX(holder.button.getTranslationX() + totalWidthRight * (1 - totalVisibilityFactor));
-            }
-
+            float leftOffset = -totalWidthLeft * (1 - totalVisibilityFactor);
+            float rightOffset = totalWidthRight * (1 - totalVisibilityFactor);
+            for (int button : buttonsOrderLeft) offsetButton(button, leftOffset);
+            for (int i = split; i < buttonsOrderRight.length; i++) offsetButton(buttonsOrderRight[i], leftOffset);
+            for (int i = 0; i < split; i++) offsetButton(buttonsOrderRight[i], rightOffset);
             totalWidthLeft *= totalVisibilityFactor;
             totalWidthRight *= totalVisibilityFactor;
         }
@@ -426,7 +459,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
 
     @Override
     protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
-        if (child == container && containerDrawable != null) {
+        if (child == container && containerDrawable != null && !centerMenuVisible) {
             tmpRect.set(
                 totalWidthLeft + dp(1), 0,
                 getMeasuredWidth() - dp(1) - totalWidthRight,
@@ -443,7 +476,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         final int accentAlpha = (int) (255 * totalVisibilityFactor * animatorCenterAccentBackground.getFloatValue());
-        if (accentAlpha > 0) {
+        if (accentAlpha > 0 && !centerMenuVisible) {
             tmpRect.set(
                 totalWidthLeft + dp(10),
                 dp(9),

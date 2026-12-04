@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -51,8 +50,8 @@ import android.widget.ScrollView;
 
 import androidx.annotation.NonNull;
 import androidx.core.view.ViewCompat;
-
 import androidx.annotation.Nullable;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ChatObject;
@@ -221,8 +220,8 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
 
     private boolean forum, canForum;
     private boolean forumTabs;
-
     private boolean forumSidebar;
+
     private boolean isChannel;
 
     private boolean historyHidden;
@@ -392,7 +391,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
             forum = currentChat.forum;
             forumTabs = currentChat.forum_tabs;
             forumSidebar = currentChat.forum_sidebar;
-            canForum = userId == 0 && (forum || Math.max(info == null ? 0 : info.participants_count, currentChat.participants_count) >= getMessagesController().forumUpgradeParticipantsMin) && (info == null || info.linked_chat_id == 0);
+            canForum = userId == 0 && (forum || Math.max(info == null ? 0 : info.participants_count, currentChat.participants_count) >= getMessagesController().config.forumUpgradeParticipantsMin.get()) && (info == null || info.linked_chat_id == 0);
             getNotificationCenter().addWeakObserver(this, NotificationCenter.chatInfoDidLoad);
             getNotificationCenter().addWeakObserver(this, NotificationCenter.chatSwitchedForum);
             getNotificationCenter().addWeakObserver(this, NotificationCenter.chatAvailableReactionsUpdated);
@@ -973,7 +972,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
                 autoTranslationCell.setTextAndCheckAndIcon(getString(R.string.ChannelAutotranslation), currentChat.autotranslation, R.drawable.msg_translate, false);
                 getMessagesController().getBoostsController().getBoostsStats(dialogId, boostsStatus -> {
                     if (!isFinished && boostsStatus != null) {
-                        autoTranslationCell.getCheckBox().setIcon(boostsStatus.level < getMessagesController().channelAutotranslationLevelMin ? R.drawable.permission_locked : 0);
+                        autoTranslationCell.getCheckBox().setIcon(boostsStatus.level < getMessagesController().config.channelAutotranslationLevelMin.get() ? R.drawable.permission_locked : 0);
                     }
                 });
                 typeEditContainer.addView(autoTranslationCell, LayoutHelper.createLinear(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1000,9 +999,9 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
                             currentChat.level = boostsStatus.level;
                             getMessagesController().putChat(currentChat, false);
                         }
-                        autoTranslationCell.getCheckBox().setIcon(boostsStatus.level < getMessagesController().channelAutotranslationLevelMin ? R.drawable.permission_locked : 0);
+                        autoTranslationCell.getCheckBox().setIcon(boostsStatus.level < getMessagesController().config.channelAutotranslationLevelMin.get() ? R.drawable.permission_locked : 0);
 
-                        if (newValue && boostsStatus.level < getMessagesController().channelAutotranslationLevelMin) {
+                        if (newValue && boostsStatus.level < getMessagesController().config.channelAutotranslationLevelMin.get()) {
                             autoTranslationCell.setChecked(false);
                             getMessagesController().getBoostsController().userCanBoostChannel(dialogId, boostsStatus, canApplyBoost -> {
                                 loading[0] = false;
@@ -1138,7 +1137,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
                         if (!(info == null || info.linked_chat_id == 0)) {
                             text = AndroidUtilities.replaceTags(getString("ChannelTopicsDiscussionForbidden", R.string.ChannelTopicsDiscussionForbidden));
                         } else {
-                            text = AndroidUtilities.replaceTags(LocaleController.formatPluralString("ChannelTopicsForbidden", getMessagesController().forumUpgradeParticipantsMin));
+                            text = AndroidUtilities.replaceTags(LocaleController.formatPluralString("ChannelTopicsForbidden", getMessagesController().config.forumUpgradeParticipantsMin.get()));
                         }
                         BulletinFactory.of(this).createSimpleBulletin(R.raw.topics, text).show();
                         try {
@@ -1344,7 +1343,6 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
             }
 
             // NimarkoGram: Permissions / Administrators / Members admin rows are filtered
-            // via NimarkoConfig flags so power users can declutter the chat-edit screen.
             if (!isChannel && !currentChat.gigagroup) {
                 if (app.nimarkogram.messenger.AppConfig.adminsPermissions) {
                     infoContainer.addView(blockCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
@@ -1379,7 +1377,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
             if (channelAffiliateProgramsCell != null) {
                 infoContainer.addView(channelAffiliateProgramsCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             }
-            if (channelAffiliateProgramsCell != null && getMessagesController().starrefConnectAllowed && ChatObject.isChannelAndNotMegaGroup(currentChat)) {
+            if (channelAffiliateProgramsCell != null && getMessagesController().config.starrefConnectAllowed.get() && ChatObject.isChannelAndNotMegaGroup(currentChat)) {
                 channelAffiliateProgramsCell.setVisibility(View.VISIBLE);
             }
             if (logCell != null) {
@@ -1411,7 +1409,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
             if (userInfo != null) {
                 botAffiliateProgramCell.setValue(userInfo.starref_program == null ? getString(R.string.AffiliateProgramBotOff) : String.format(Locale.US, "%.1f%%", userInfo.starref_program.commission_permille / 10.0f), false);
             }
-            if (!getMessagesController().starrefProgramAllowed) {
+            if (!getMessagesController().config.starrefProgramAllowed.get()) {
                 botAffiliateProgramCell.setVisibility(View.GONE);
             }
 
@@ -1673,6 +1671,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
         }
         setAvatar();
         updateFields(true, false);
+
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onInsetsInternal);
         ViewCompat.requestApplyInsets(fragmentView);
 
@@ -1839,7 +1838,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
         if (PhotoViewer.hasInstance() && PhotoViewer.getInstance().isVisible()) {
             PhotoViewer.getInstance().checkCurrentImageVisibility();
         }
-        if (channelAffiliateProgramsCell != null && getMessagesController().starrefConnectAllowed && ChatObject.isChannelAndNotMegaGroup(currentChat)) {
+        if (channelAffiliateProgramsCell != null && getMessagesController().config.starrefConnectAllowed.get() && ChatObject.isChannelAndNotMegaGroup(currentChat)) {
             channelAffiliateProgramsCell.setVisibility(View.VISIBLE);
         }
     }
@@ -1849,7 +1848,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
             canForum = false;
             return;
         }
-        canForum = (forum || Math.max(info == null ? 0 : info.participants_count, currentChat.participants_count) >= getMessagesController().forumUpgradeParticipantsMin) && (info == null || info.linked_chat_id == 0);
+        canForum = (forum || Math.max(info == null ? 0 : info.participants_count, currentChat.participants_count) >= getMessagesController().config.forumUpgradeParticipantsMin.get()) && (info == null || info.linked_chat_id == 0);
         if (forumsCell != null) {
             forumsCell.getCheckBox().setIcon(canForum ? 0 : R.drawable.permission_locked);
         }
@@ -2166,6 +2165,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
                     BulletinFactory.of(this).showForError(error);
                     return;
                 }
+
                 if ((req.flags & 8) != 0) {
                     TLRPC.User cachedUser = getMessagesController().getUser(userId);
                     if (cachedUser != null) {
@@ -2385,7 +2385,7 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
             availableReactions = info.available_reactions;
             preloadedReactions.clear();
             preloadedReactions.addAll(ReactionsUtils.startPreloadReactions(currentChat, info));
-            if (channelAffiliateProgramsCell != null && getMessagesController().starrefConnectAllowed && ChatObject.isChannelAndNotMegaGroup(currentChat)) {
+            if (channelAffiliateProgramsCell != null && getMessagesController().config.starrefConnectAllowed.get() && ChatObject.isChannelAndNotMegaGroup(currentChat)) {
                 channelAffiliateProgramsCell.setVisibility(View.VISIBLE);
             }
         }
@@ -2727,6 +2727,8 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
 
         ThemeDescription.ThemeDescriptionDelegate cellDelegate = this::cellDelegateThemeColors;
 
+
+
         themeDescriptions.add(new ThemeDescription(setAvatarCell, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
         themeDescriptions.add(new ThemeDescription(setAvatarCell, ThemeDescription.FLAG_TEXTCOLOR, new Class[]{TextCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueButton));
         themeDescriptions.add(new ThemeDescription(setAvatarCell, 0, new Class[]{TextCell.class}, new String[]{"imageView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueIcon));
@@ -2743,8 +2745,10 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
         themeDescriptions.add(new ThemeDescription(typeCell, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
         themeDescriptions.add(new ThemeDescription(historyCell, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
         themeDescriptions.add(new ThemeDescription(locationCell, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
+
         themeDescriptions.add(new ThemeDescription(nameTextView, ThemeDescription.FLAG_BACKGROUNDFILTER, null, null, null, null, Theme.key_windowBackgroundWhiteInputField));
         themeDescriptions.add(new ThemeDescription(nameTextView, ThemeDescription.FLAG_BACKGROUNDFILTER | ThemeDescription.FLAG_DRAWABLESELECTEDSTATE, null, null, null, null, Theme.key_windowBackgroundWhiteInputFieldActivated));
+
         themeDescriptions.add(new ThemeDescription(settingsContainer, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_windowBackgroundWhite));
         themeDescriptions.add(new ThemeDescription(typeEditContainer, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_windowBackgroundWhite));
         themeDescriptions.add(new ThemeDescription(deleteContainer, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_windowBackgroundWhite));
@@ -2760,6 +2764,9 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
         themeDescriptions.add(new ThemeDescription(deleteCell, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
         themeDescriptions.add(new ThemeDescription(deleteCell, ThemeDescription.FLAG_TEXTCOLOR, new Class[]{TextSettingsCell.class}, new String[]{"textView"}, null, null, null, Theme.key_text_RedRegular));
         themeDescriptions.add(new ThemeDescription(stickersCell, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
+
+
+
 
         themeDescriptions.add(new ThemeDescription(reactionsCell, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
 
@@ -2794,21 +2801,26 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
     public boolean isSupportEdgeToEdge() {
         return true;
     }
+
     @Override
     public boolean drawEdgeNavigationBar() {
         return false;
     }
+
+
     @Nullable
     @Override
     protected SectionsScrollView getScrollViewForSimpleGlass() {
         return scrollView;
     }
+
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         if (undoView != null) {
             undoView.setTranslationY(-bottom);
         }
     }
+
     @Override
     public void onThemeColorsChanged() {
         try {

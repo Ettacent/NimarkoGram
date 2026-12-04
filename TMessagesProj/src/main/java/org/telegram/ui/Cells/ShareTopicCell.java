@@ -156,8 +156,7 @@ public class ShareTopicCell extends FrameLayout {
             imageView.setAnimatedEmojiDrawable(null);
             ForumBubbleDrawable forumBubbleDrawable = new ForumBubbleDrawable(topic.icon_color);
             LetterDrawable letterDrawable = new LetterDrawable(null, LetterDrawable.STYLE_TOPIC_DRAWABLE);
-            String title = topic.title.trim().toUpperCase();
-            letterDrawable.setTitle(title.length() >= 1 ? title.substring(0, 1) : "");
+            letterDrawable.setTitle(topic.title.trim());
             letterDrawable.scale = 1.8f;
             CombinedDrawable combinedDrawable = new CombinedDrawable(forumBubbleDrawable, letterDrawable, 0, 0);
             combinedDrawable.setFullsize(true);

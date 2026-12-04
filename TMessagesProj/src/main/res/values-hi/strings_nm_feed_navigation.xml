@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">फ़ीड</string>
+    <string name="NM_BT_Feed_Desc">आपके चुने हुए चैनलों की पोस्ट।</string>
+    <string name="NM_Feed_EarlierHint">फ़ीड के इस हिस्से में कोई पोस्ट नहीं है। पुरानी पोस्ट खोजने के लिए स्क्रॉल करें।</string>
+    <string name="AttachAudio">वॉइस मैसेज</string>
+    <string name="AttachContact">संपर्क</string>
+    <string name="AttachDocument">फ़ाइल</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">स्थान</string>
+    <string name="AttachSticker">स्टिकर</string>
+    <string name="AttachVideo">वीडियो</string>
+    <string name="NM_BT_ShowSourceButton">“%1$s” बटन दिखाएँ</string>
+    <string name="NM_BT_NoSourcesHint">इस खाते में बटन दिखाने के लिए चैनल फ़ीड चालू करें।</string>
+    <string name="NM_BT_SourceNavigation">फ़ीड और खबरों का बटन</string>
+    <string name="NM_BT_News">खबरें</string>
+    <string name="NM_Feed_PullUpNext">अगली फ़ीड पर जाने के लिए ऊपर खींचें</string>
+    <string name="NM_Feed_PullDownNext">अगली फ़ीड पर जाने के लिए नीचे खींचें</string>
+    <string name="NM_Feed_ReleaseNext">अगली फ़ीड पर जाने के लिए छोड़ें</string>
+</resources>

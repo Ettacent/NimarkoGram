@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Geplant</string>
     <string name="NM_ScheduledOnlineStatusHidden">Nachricht nicht gesendet. Der Zuletzt-online-Status der anderen Person ist verborgen. Wähle stattdessen ein Datum und eine Uhrzeit.</string>
@@ -147,7 +146,7 @@
     <string name="NM_BT_MoveUp">Nach oben verschieben</string>
     <string name="NM_BT_OpenEditor">Tabs organisieren</string>
     <string name="NM_BT_ShowSearchInTabs">Suchschaltfläche neben den Tabs</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Zeigt eine runde Suchschaltfläche neben den unteren Tabs. Halte sie gedrückt, um archivierte Chats zu öffnen.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Halte die Schaltfläche gedrückt, um archivierte Chats zu öffnen.</string>
     <string name="NM_BT_ShowTabs">Tabs anzeigen</string>
     <string name="NM_BT_ShowTabsTitle">Tab-Beschriftungen anzeigen</string>
     <string name="NM_BT_TabDisabled">Deaktiviert</string>
@@ -525,7 +524,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Variable Breite für Sprachnachrichten</string>
     <string name="NM_MZ_MediaAmplifier">Fotos und Videos</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Fotos und Videos können auf die Chatbreite verkleinert werden.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Ist dies aktiviert, sucht die Schaltfläche immer in Chats. Andernfalls durchsucht sie die aktuelle Ansicht, etwa Einstellungen oder Kontakte.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Ist diese Option aus, wird die aktuelle Ansicht durchsucht.</string>
     <string name="NM_MainTabs_Header">Untere Tabs</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** ist bereits in der App integriert</string>
     <string name="NM_MediaGlow">Medienleuchten</string>

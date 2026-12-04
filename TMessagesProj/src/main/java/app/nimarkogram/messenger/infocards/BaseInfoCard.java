@@ -7,6 +7,7 @@ import android.text.TextUtils;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.animation.TimeInterpolator;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
@@ -19,6 +20,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -47,6 +49,7 @@ import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProviderBuilder;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.LaunchActivity;
@@ -73,6 +76,15 @@ public abstract class BaseInfoCard extends FrameLayout {
     private BlurredBackgroundDrawableViewFactory glassBackgroundFactory;
     private final Runnable glassSettingsChanged = this::updateGlassBackground;
     private boolean iconVisible = true;
+    private ValueAnimator appearanceAnimator;
+    private int displayedForeground = 0xffffffff;
+    private int targetTop, targetBottom, targetForeground;
+    private boolean foregroundOverridden;
+    private LayerDrawable iconPair;
+    private int alternateIconRes;
+    private boolean targetAlternateIcon;
+    private float iconProgress;
+    private boolean appearanceAttached;
 
     private int brandTop = 0xff2b2b2b, brandBottom = 0xff202020;
     private int colorMode = InfoCardsConfig.COLOR_MODE_CUSTOM;
@@ -84,6 +96,9 @@ public abstract class BaseInfoCard extends FrameLayout {
     private boolean deferredCarouselText;
     private int deferredCarouselIconRes = -1;
     private Boolean deferredCarouselIconVisibility;
+    private boolean deferredCarouselColors;
+    private int deferredCarouselTopColor;
+    private int deferredCarouselBottomColor;
     private boolean warmResumePending;
     private int warmResumeAccount;
     private String warmResumeCurrency;
@@ -115,9 +130,9 @@ public abstract class BaseInfoCard extends FrameLayout {
 
         background = new CardBackground(0xff2b2b2b, 0xff202020);
 
-        content = new LinearLayout(context);
+        content = new CardContent(context);
         content.setOrientation(LinearLayout.HORIZONTAL);
-        content.setGravity(Gravity.CENTER); // exteraGram bqa: linearLayout.setGravity(17)
+        content.setGravity(Gravity.CENTER);
         content.setClipChildren(true);
         content.setClipToPadding(false);
         content.setBackground(background);
@@ -206,22 +221,12 @@ public abstract class BaseInfoCard extends FrameLayout {
             background.glass.setAlpha(background.drawableAlpha);
             setLayerType(View.LAYER_TYPE_NONE, null);
         }
-        if (inlineFolderStyle || isFlat()) {
-            background.glass.setColorProvider(BlurredBackgroundProviderImpl.topPanel(resourcesProvider));
-        } else {
-            final int tint = Theme.multAlpha(ColorUtils.blendARGB(brandTop, brandBottom, .5f),
-                    background.brandedGlassOpacity);
-            background.glass.setColorProvider(new BlurredBackgroundProviderBuilder(resourcesProvider)
-                    .setBackgroundColor((r, dark) -> tint)
-                    .setStrokeColorTop(0x55FFFFFF, 0x35FFFFFF)
-                    .setStrokeColorBottom(0x18000000, 0x18FFFFFF)
-                    .setShadowColor(0, 0).setShadowLayer(0, 0, 0)
-                    .setStrokeWidth(AndroidUtilities.dpf2(.5f), AndroidUtilities.dpf2(.5f)).build());
-        }
+        background.updateGlassColors(resourcesProvider);
         content.invalidate();
     }
 
     public void setCardColors(int top, int bottom) {
+        deferredCarouselColors = false;
         brandTop = top;
         brandBottom = bottom;
         applyColorMode();
@@ -249,7 +254,36 @@ public abstract class BaseInfoCard extends FrameLayout {
         info.setClickable(true);
     }
 
+    protected void setIconPair(int normal, int alternate) {
+        iconPair = new LayerDrawable(new Drawable[] {
+                getContext().getDrawable(normal).mutate(), getContext().getDrawable(alternate).mutate()
+        });
+        iconPair.getDrawable(1).setAlpha(0);
+        iconView.setImageDrawable(iconPair);
+        iconView.setColorFilter(displayedForeground);
+        lastIconRes = normal;
+        alternateIconRes = alternate;
+    }
+
+    protected void setCardAppearance(int top, int bottom, int icon) {
+        if (shouldDeferWarmResumeData() || shouldDeferCarouselData()) {
+            deferredCarouselColors = true;
+            deferredCarouselTopColor = top;
+            deferredCarouselBottomColor = bottom;
+            deferredCarouselIconRes = icon;
+            deferredCarouselIconVisibility = true;
+            return;
+        }
+        updateIcon(icon);
+        setCardColors(top, bottom);
+    }
+
     protected void setIcon(int resId) {
+        updateIcon(resId);
+        if (iconPair != null) applyColorMode();
+    }
+
+    private void updateIcon(int resId) {
         if (shouldDeferWarmResumeData() || shouldDeferCarouselData()) {
             deferredCarouselIconRes = resId;
             deferredCarouselIconVisibility = true;
@@ -262,8 +296,9 @@ public abstract class BaseInfoCard extends FrameLayout {
         lastIconRes = resId;
         iconView.setVisibility(View.VISIBLE);
         applyMaxChipWidth();
-        iconView.setImageResource(resId);
-        iconView.setColorFilter(currentContentColor());
+        if (iconPair != null) return;
+        if (iconChanged) iconView.setImageResource(resId);
+        iconView.setColorFilter(displayedForeground);
         if (iconChanged && getVisibility() == VISIBLE && getTranslationX() == 0f && getTranslationY() == 0f) {
             content.requestLayout();
         }
@@ -285,11 +320,13 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     protected void applyColorMode() {
+        boolean wasFlat = isFlat();
         colorMode = InfoCardsConfig.getColorMode();
         background.brandedGlassOpacity = getBrandedGlassOpacity(
                 AndroidUtilities.computePerceivedBrightness(Theme.getColor(
                         Theme.key_windowBackgroundWhite, resourcesProvider)) < .721f);
         boolean flat = isFlat();
+        int top = brandTop, bottom = brandBottom;
         if (flat) {
             int text = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
             int fill = opaqueFlat
@@ -297,23 +334,95 @@ public abstract class BaseInfoCard extends FrameLayout {
                     : Theme.multAlpha(text, 0.09f);
             int ovFill = fillColorOverride();
             if (ovFill != 0) fill = ovFill;
-            background.setThemeMode(true);
-            background.setColors(fill, fill);
-        } else {
-            background.setThemeMode(false);
-            background.setColors(brandTop, brandBottom);
+            top = bottom = fill;
         }
-        content.setElevation(0f);
+        int override = contentColorOverride();
+        int foreground = override != 0 ? override : currentContentColor();
+        boolean alternate = iconPair != null && lastIconRes == alternateIconRes;
+        boolean localChange = wasFlat != flat || (!flat && (top != targetTop || bottom != targetBottom))
+                || foregroundOverridden != (override != 0) || alternate != targetAlternateIcon;
+        foregroundOverridden = override != 0;
         background.setShellColor(Theme.multAlpha(
                 Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), .12f));
-        updateGlassBackground();
-        int fg = currentContentColor();
-        int ov = contentColorOverride();
-        if (ov != 0) fg = ov;
-        textView.setTextColor(fg);
-        if (iconVisible) iconView.setColorFilter(fg);
-        content.invalidateOutline();
+
+        boolean sameTarget = top == targetTop && bottom == targetBottom && foreground == targetForeground
+                && wasFlat == flat && alternate == targetAlternateIcon;
+        boolean animate = (localChange || appearanceAnimator != null) && canAnimateAppearance();
+        if (appearanceAnimator != null) {
+            if (sameTarget && animate) return;
+            appearanceAnimator.cancel();
+            appearanceAnimator = null;
+        }
+        targetTop = top;
+        targetBottom = bottom;
+        targetForeground = foreground;
+        targetAlternateIcon = alternate;
+        float icon = alternate ? 1f : 0f;
+        float brand = flat ? 0f : 1f;
+        if (!localChange || !animate || (top == background.topColor && bottom == background.bottomColor
+                && foreground == displayedForeground && brand == background.brandFraction && icon == iconProgress)) {
+            paintAppearance(top, bottom, foreground, brand, icon);
+            return;
+        }
+        final int fromTop = background.topColor, fromBottom = background.bottomColor;
+        final int fromForeground = displayedForeground;
+        final float fromBrand = background.brandFraction, fromIcon = iconProgress;
+        appearanceAnimator = ValueAnimator.ofFloat(0f, 1f);
+        appearanceAnimator.setDuration(200);
+        appearanceAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+        appearanceAnimator.addUpdateListener(animation -> {
+            float t = (float) animation.getAnimatedValue();
+            paintAppearance(ColorUtils.blendARGB(fromTop, targetTop, t),
+                    ColorUtils.blendARGB(fromBottom, targetBottom, t),
+                    ColorUtils.blendARGB(fromForeground, targetForeground, t),
+                    AndroidUtilities.lerp(fromBrand, brand, t), AndroidUtilities.lerp(fromIcon, icon, t));
+            if (t == 1f) appearanceAnimator = null;
+        });
+        appearanceAnimator.start();
+    }
+
+    private boolean canAnimateAppearance() {
+        return appearanceAttached && !renderingInstantly && !warmResumePending && !UiAnimationClock.isPaused()
+                && isLaidOut() && isShown() && getWindowVisibility() == VISIBLE && getAlpha() == 1f
+                && getParent() instanceof InfoCardStripView && ((InfoCardStripView) getParent()).canAnimateCardResize()
+                && !Theme.isAnimatingColor() && SharedConfig.animationsEnabled()
+                && (Build.VERSION.SDK_INT >= 26 ? ValueAnimator.areAnimatorsEnabled()
+                        : AndroidUtilities.getAnimatorDurationScale() > 0f);
+    }
+
+    private void paintAppearance(int top, int bottom, int foreground, float brand, float icon) {
+        if (iconPair != null && iconProgress != icon) {
+            iconProgress = icon;
+            int alpha = Math.round(255 * icon);
+            iconPair.getDrawable(0).setAlpha(255 - alpha);
+            iconPair.getDrawable(1).setAlpha(alpha);
+        }
+        displayedForeground = foreground;
+        textView.setTextColor(foreground);
+        if (iconVisible) iconView.setColorFilter(foreground);
+        background.brandFraction = brand;
+        background.setColors(top, bottom);
+        if (background.glass != null) background.updateGlassColors(resourcesProvider);
         content.invalidate();
+    }
+
+    private final class CardContent extends LinearLayout implements Theme.Colorable {
+        CardContent(Context context) {
+            super(context);
+        }
+
+        @Override public void updateColors() {
+            applyColorMode();
+        }
+
+        @Override public void addColorKeys(java.util.HashSet<Integer> keys) {
+            keys.add(Theme.key_windowBackgroundWhite);
+            keys.add(Theme.key_windowBackgroundWhiteBlackText);
+            keys.add(Theme.key_windowBackgroundWhiteGreenText);
+            keys.add(Theme.key_glass_defaultText);
+            keys.add(Theme.key_actionBarDefaultSubtitle);
+            keys.add(Theme.key_glass_targetMainTopPanel);
+        }
     }
 
     public void setOpaqueFlat(boolean v) {
@@ -336,6 +445,7 @@ public abstract class BaseInfoCard extends FrameLayout {
         iconView.setLayoutParams(iconParams);
         applyMaxChipWidth();
         background.inlineFolderStyle = inline;
+        updateGlassBackground();
         background.setCornerRadius(getChipCornerRadius());
         content.invalidateOutline();
         if (loadingDrawable != null) loadingDrawable.setRadii(AndroidUtilities.dp(CORNER_RADIUS_DP));
@@ -400,6 +510,10 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     protected void setText(CharSequence text, boolean animated) {
+        setText(text, animated, false);
+    }
+
+    final void setText(CharSequence text, boolean animated, boolean allowDuringHostFade) {
         boolean deferWarmResume = shouldDeferWarmResumeData();
         accessibilityValue = text;
         updateAccessibilityDescription();
@@ -426,13 +540,15 @@ public abstract class BaseInfoCard extends FrameLayout {
                 && isAttachedToWindow()
                 && getWindowVisibility() == View.VISIBLE;
 
+        InfoCardStripView strip = getParent() instanceof InfoCardStripView
+                ? (InfoCardStripView) getParent() : null;
         boolean visibleResting = getVisibility() == VISIBLE && isShown()
                 && getTranslationX() == 0f && getTranslationY() == 0f
                 && getAlpha() > 0.999f
                 && Math.abs(getScaleX() - 1f) < 0.001f
                 && Math.abs(getScaleY() - 1f) < 0.001f
-                && (!(getParent() instanceof InfoCardStripView)
-                    || ((InfoCardStripView) getParent()).canAnimateCardResize());
+                && (strip == null || (allowDuringHostFade
+                    ? !strip.isLayoutSuppressed() : strip.canAnimateCardResize()));
 
         if (!visibleResting || !canAnimate) {
             textView.setText(text, false, false);
@@ -445,7 +561,7 @@ public abstract class BaseInfoCard extends FrameLayout {
 
         textView.setText(text, true);
     }
-    private boolean shouldDeferCarouselData() {
+    boolean shouldDeferCarouselData() {
         return !renderingInstantly && getVisibility() == VISIBLE && isShown() && getAlpha() > 0f
                 && getParent() instanceof InfoCardStripView
                 && ((InfoCardStripView) getParent()).isLayoutSuppressed();
@@ -492,18 +608,25 @@ public abstract class BaseInfoCard extends FrameLayout {
         if (!warmResumePending) return;
         if (UiAnimationClock.isPaused()) return;
         warmResumePending = false;
-        applyDeferredCarouselIcon();
+        applyDeferredCarouselAppearance();
         deferredCarouselText = false;
         textView.setText(accessibilityValue, true);
         textView.setAnimationPaused(false);
     }
-    private void applyDeferredCarouselIcon() {
+    private void applyDeferredCarouselAppearance() {
         int icon = deferredCarouselIconRes;
         Boolean visible = deferredCarouselIconVisibility;
+        final boolean colors = deferredCarouselColors;
         deferredCarouselIconRes = -1;
         deferredCarouselIconVisibility = null;
-        if (icon >= 0) setIcon(icon);
+        deferredCarouselColors = false;
+        if (colors) {
+            brandTop = deferredCarouselTopColor;
+            brandBottom = deferredCarouselBottomColor;
+        }
+        if (icon >= 0) updateIcon(icon);
         if (visible != null) setIconVisible(visible);
+        if (colors || icon >= 0 && iconPair != null) applyColorMode();
     }
     void applyDeferredCarouselData() {
         if (warmResumePending) {
@@ -511,7 +634,7 @@ public abstract class BaseInfoCard extends FrameLayout {
             return;
         }
         if (shouldDeferCarouselData()) return;
-        applyDeferredCarouselIcon();
+        applyDeferredCarouselAppearance();
         if (deferredCarouselText) {
             deferredCarouselText = false;
             setText(accessibilityValue, true);
@@ -534,13 +657,14 @@ public abstract class BaseInfoCard extends FrameLayout {
             hasRenderedValue = false;
             deferredCarouselIconRes = -1;
             deferredCarouselIconVisibility = null;
+            deferredCarouselColors = false;
             updateAccessibilityDescription();
         }
         warmResumePending = false;
         boolean previous = renderingInstantly;
         renderingInstantly = true;
         try {
-            applyDeferredCarouselIcon();
+            applyDeferredCarouselAppearance();
         } finally {
             renderingInstantly = previous;
         }
@@ -622,7 +746,7 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     protected void setTextColor(int color) {
-        if (colorMode == InfoCardsConfig.COLOR_MODE_THEME) return;
+        if (colorMode == InfoCardsConfig.COLOR_MODE_THEME || appearanceAnimator != null) return;
         textView.setTextColor(color);
     }
 
@@ -650,7 +774,7 @@ public abstract class BaseInfoCard extends FrameLayout {
         options.setGravity(InfoCardsConfig.isOnLeft() ? Gravity.LEFT : Gravity.RIGHT).show();
         return options.isShown();
     }
-    private BaseFragment getVisibleMenuFragment() {
+    protected final BaseFragment getVisibleMenuFragment() {
         if (!isAttachedToWindow() || !isShown() || getWindowVisibility() != VISIBLE) return null;
         BaseFragment fragment = LaunchActivity.getSafeLastFragment();
         if (fragment == null || fragment.getContext() == null || fragment.getParentLayout() == null) return null;
@@ -678,9 +802,11 @@ public abstract class BaseInfoCard extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         LiteMode.addOnGlassSettingsChangedListener(glassSettingsChanged);
+        updateGlassBackground();
         restoreRenderedValue();
         updateColors();
         applyColorMode();
+        appearanceAttached = true;
         if (isRefreshDue()) {
             onUpdateData(false);
         }
@@ -688,7 +814,15 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     @Override
+    public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        if (!visible && appearanceAnimator != null) appearanceAnimator.end();
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
+        appearanceAttached = false;
+        if (appearanceAnimator != null) appearanceAnimator.end();
         LiteMode.removeOnGlassSettingsChangedListener(glassSettingsChanged);
         finishResizeAnimation();
         releaseGlassBackground();
@@ -851,19 +985,47 @@ public abstract class BaseInfoCard extends FrameLayout {
         private int shellColorAlpha;
         private int drawableAlpha = 255;
         private int topColor, bottomColor;
-        private boolean themeMode;
+        private float brandFraction = 1f;
+        private BlurredBackgroundProvider panelGlass;
+        private BlurredBackgroundProviderBuilder mixedGlass;
 
         CardBackground(int top, int bottom) {
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(AndroidUtilities.dp(1));
             shellPaint.setStyle(Paint.Style.STROKE);
             shellPaint.setStrokeWidth(AndroidUtilities.dpf2(.5f));
+            float h = AndroidUtilities.dp(CHIP_HEIGHT_DP);
+            strokePaint.setShader(new LinearGradient(0, 0, 0, h,
+                    new int[]{0x4DFFFFFF, 0x00000000, 0x1AFFFFFF}, new float[]{0f, 0.5f, 1f},
+                    Shader.TileMode.CLAMP));
             setColors(top, bottom);
         }
 
-        void setThemeMode(boolean theme) {
-            this.themeMode = theme;
-            invalidateSelf();
+        void updateGlassColors(Theme.ResourcesProvider resources) {
+            if (panelGlass == null) panelGlass = BlurredBackgroundProviderImpl.topPanel(resources);
+            if (inlineFolderStyle || brandFraction == 0f) {
+                glass.setColorProvider(panelGlass);
+                return;
+            }
+            if (mixedGlass == null) {
+                mixedGlass = new BlurredBackgroundProviderBuilder(resources)
+                        .setBackgroundColor((r, dark) -> {
+                            int tint = Theme.multAlpha(ColorUtils.blendARGB(topColor, bottomColor, .5f), brandedGlassOpacity);
+                            return brandFraction == 1f ? tint : ColorUtils.blendARGB(panelGlass.getBackgroundColor(), tint, brandFraction);
+                        })
+                        .setStrokeColorTop((r, dark) -> ColorUtils.blendARGB(panelGlass.getStrokeColorTop(),
+                                dark ? 0x35FFFFFF : 0x55FFFFFF, brandFraction))
+                        .setStrokeColorBottom((r, dark) -> ColorUtils.blendARGB(panelGlass.getStrokeColorBottom(),
+                                dark ? 0x18FFFFFF : 0x18000000, brandFraction))
+                        .setShadowColor((r, dark) -> Theme.multAlpha(panelGlass.getShadowColor(), 1f - brandFraction));
+            }
+            float stroke = AndroidUtilities.dpf2(.5f);
+            mixedGlass.setStrokeWidth(AndroidUtilities.lerp(panelGlass.getStrokeWidthTop(), stroke, brandFraction),
+                    AndroidUtilities.lerp(panelGlass.getStrokeWidthBottom(), stroke, brandFraction));
+            float panel = 1f - brandFraction;
+            mixedGlass.setShadowLayer(panel * panelGlass.getShadowRadius(), panel * panelGlass.getShadowDx(),
+                    panel * panelGlass.getShadowDy());
+            glass.setColorProvider(mixedGlass);
         }
         void setShellColor(int color) {
             shellColorAlpha = color >>> 24;
@@ -879,14 +1041,11 @@ public abstract class BaseInfoCard extends FrameLayout {
         }
 
         void setColors(int top, int bottom) {
+            if (fillPaint.getShader() != null && topColor == top && bottomColor == bottom) return;
             this.topColor = top;
             this.bottomColor = bottom;
             float h = AndroidUtilities.dp(CHIP_HEIGHT_DP);
-            fillPaint.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{top, bottom}, new float[]{0f, 1f}, Shader.TileMode.CLAMP));
-            strokePaint.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0x4DFFFFFF, 0x00000000, 0x1AFFFFFF}, new float[]{0f, 0.5f, 1f},
-                    Shader.TileMode.CLAMP));
+            fillPaint.setShader(new LinearGradient(0, 0, 0, h, top, bottom, Shader.TileMode.CLAMP));
             invalidateSelf();
         }
 
@@ -900,9 +1059,9 @@ public abstract class BaseInfoCard extends FrameLayout {
             if (glass != null && canvas.isHardwareAccelerated()) {
                 glass.setBounds(bounds);
                 glass.draw(canvas);
-                if (!themeMode) {
+                if (brandFraction > 0f) {
                     int oldAlpha = fillPaint.getAlpha();
-                    fillPaint.setAlpha(Math.round(oldAlpha * .18f));
+                    fillPaint.setAlpha(Math.round(oldAlpha * .18f * brandFraction));
                     canvas.drawRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom,
                             cornerRadius, cornerRadius, fillPaint);
                     fillPaint.setAlpha(oldAlpha);
@@ -913,10 +1072,11 @@ public abstract class BaseInfoCard extends FrameLayout {
             RectF rf = AndroidUtilities.rectTmp;
             rf.set(bounds);
             canvas.drawRoundRect(rf, r, r, fillPaint);
-            if (themeMode) return;
+            if (brandFraction == 0f) return;
             Theme.ThemeInfo active = Theme.getActiveTheme();
             if (!Theme.isCurrentThemeDark() || (active != null && active.isMonet())) return;
             float sw = AndroidUtilities.dp(1);
+            strokePaint.setAlpha(Math.round(drawableAlpha * brandFraction));
             strokePaint.setStrokeWidth(sw);
             float half = sw / 2f;
             rf.inset(half, half);
@@ -938,7 +1098,7 @@ public abstract class BaseInfoCard extends FrameLayout {
             int save = canvas.save();
             canvas.translate(surfaceRect.left, surfaceRect.top);
             int oldAlpha = fillPaint.getAlpha();
-            if (liveGlass) fillPaint.setAlpha(Math.round(oldAlpha * (themeMode ? .18f : brandedGlassOpacity)));
+            if (liveGlass) fillPaint.setAlpha(Math.round(oldAlpha * AndroidUtilities.lerp(.18f, brandedGlassOpacity, brandFraction)));
             float radius = AndroidUtilities.dp(CORNER_RADIUS_DP);
             canvas.drawRoundRect(0, 0, surfaceRect.width(), surfaceRect.height(), radius, radius, fillPaint);
             fillPaint.setAlpha(oldAlpha);

@@ -565,7 +565,8 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         status.append(' ').append("\"").append(getString(R.string.SavedMessages)).append("\".");
 
         if (chatId == getUserConfig().clientUserId) {
-            userCell.setData("saved_cg", getString(R.string.SavedMessages), "", 0);
+            userCell.setSelfAsSavedMessages(true);
+            userCell.setData(getUserConfig().getCurrentUser(), getString(R.string.SavedMessages), "", 0);
         } else if (chat != null) {
             userCell.setData(chat, chat.title, status, 0);
         } else {

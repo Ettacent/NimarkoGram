@@ -85,7 +85,8 @@ final class RoundVideoCameraController {
         NONE,
         REOPEN,
         RETRY_SESSION,
-        CONTINUE_SWITCH
+        CONTINUE_SWITCH,
+        APPLY_REQUEST
     }
 
     private static final class CameraSelection {
@@ -524,7 +525,19 @@ final class RoundVideoCameraController {
         cameraHandler = new Handler(cameraThread.getLooper());
     }
 
-    private final Runnable applyZoomRunnable = this::applyRepeatingRequest;
+    private final Runnable applyZoomRunnable = this::applyZoomRequest;
+
+    private void applyZoomRequest() {
+        if (dualActiveMode && zoomProgress > 0f) {
+            if (!active || switchingCamera || captureSession == null
+                    || !activeDualSessionConfigured) {
+                return;
+            }
+            disableDualActive("zoom requested", null, AfterClose.APPLY_REQUEST);
+            return;
+        }
+        applyRepeatingRequest();
+    }
 
     private final TextureView.SurfaceTextureListener previewListener =
             new TextureView.SurfaceTextureListener() {
@@ -961,6 +974,9 @@ final class RoundVideoCameraController {
                 diagnostics.log("continuing pending switch after DUAL_ACTIVE fallback");
                 continueSequentialSwitch();
                 break;
+            case APPLY_REQUEST:
+                applyRepeatingRequest();
+                break;
             default:
                 break;
         }
@@ -1189,6 +1205,14 @@ final class RoundVideoCameraController {
     }
 
     private void disableDualActive(@NonNull String reason, @Nullable Exception error) {
+        disableDualActive(reason, error, AfterClose.NONE);
+    }
+
+    private void disableDualActive(
+            @NonNull String reason,
+            @Nullable Exception error,
+            @NonNull AfterClose afterStandbyClose
+    ) {
         dualDisabled = true;
         dualPairSupported = false;
         dualActiveMode = false;
@@ -1199,7 +1223,11 @@ final class RoundVideoCameraController {
         warmCameraDevice = null;
         warmCameraSelection = null;
         warmOpenRequest = null;
-        if (warm != null && warm != cameraDevice) closeDevice(warm, AfterClose.NONE);
+        if (warm != null && warm != cameraDevice) {
+            closeDevice(warm, afterStandbyClose);
+        } else if (afterStandbyClose == AfterClose.APPLY_REQUEST) {
+            applyRepeatingRequest();
+        }
     }
 
     private void createDualCaptureSessions() {
@@ -1829,7 +1857,7 @@ final class RoundVideoCameraController {
     }
 
     private void applyZoom(@NonNull CaptureRequest.Builder builder) {
-        float ratio = 1f + zoomProgress * (maximumZoomRatio - 1f);
+        float ratio = dualActiveMode ? 1f : 1f + zoomProgress * (maximumZoomRatio - 1f);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Range<Float> range = characteristics == null
                     ? null

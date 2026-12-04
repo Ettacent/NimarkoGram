@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">المجدولة</string>
     <string name="NM_ScheduledOnlineStatusHidden">لم تُرسل الرسالة. وقت آخر ظهور للمستلم مخفي. اختر تاريخًا ووقتًا للإرسال.</string>
@@ -148,7 +147,7 @@
     <string name="NM_BT_MoveUp">نقل لأعلى</string>
     <string name="NM_BT_OpenEditor">تنظيم التبويبات</string>
     <string name="NM_BT_ShowSearchInTabs">زر البحث بجوار التبويبات</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">يعرض زر بحث دائريًا بجوار التبويبات السفلية. اضغط عليه مطولًا لفتح المحادثات المؤرشفة.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">اضغط مطولًا على الزر لفتح المحادثات المؤرشفة.</string>
     <string name="NM_BT_ShowTabs">عرض التبويبات</string>
     <string name="NM_BT_ShowTabsTitle">عرض عناوين التبويبات</string>
     <string name="NM_BT_TabDisabled">معطّل</string>
@@ -446,10 +445,12 @@
     <string name="NM_LastSeenHours_few">آخر ظهور قبل %1$d ساعات</string>
     <string name="NM_LastSeenHours_many">آخر ظهور قبل %1$d ساعة</string>
     <string name="NM_LastSeenHours_one">آخر ظهور قبل %1$d ساعة</string>
+    <string name="NM_LastSeenHours_two">آخر ظهور قبل ساعتين</string>
     <string name="NM_LastSeenHours_other">آخر ظهور قبل %1$d ساعة</string>
     <string name="NM_LastSeenMinutes_few">آخر ظهور قبل %1$d دقائق</string>
     <string name="NM_LastSeenMinutes_many">آخر ظهور قبل %1$d دقيقة</string>
     <string name="NM_LastSeenMinutes_one">آخر ظهور قبل %1$d دقيقة</string>
+    <string name="NM_LastSeenMinutes_two">آخر ظهور قبل دقيقتين</string>
     <string name="NM_LastSeenMinutes_other">آخر ظهور قبل %1$d دقيقة</string>
     <string name="NM_LastSeenNow">آخر ظهور الآن</string>
     <string name="NM_LatexRendering">عرض صيغ LaTeX</string>
@@ -526,7 +527,7 @@
     <string name="NM_MZ_LargerVoiceMessages">عرض متكيّف للرسائل الصوتية</string>
     <string name="NM_MZ_MediaAmplifier">الصور والفيديوهات</string>
     <string name="NM_MZ_MediaAmplifier_Hint">قد تُصغّر الصور والفيديوهات لتناسب عرض المحادثة.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">عند تفعيله، يبحث الزر دائمًا في المحادثات. وإلا فيبحث في الشاشة الحالية، مثل الإعدادات أو جهات الاتصال.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">عند إيقاف هذا الخيار، يتم البحث في الشاشة الحالية.</string>
     <string name="NM_MainTabs_Header">التبويبات السفلية</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** مدمج بالفعل في التطبيق</string>
     <string name="NM_MediaGlow">توهّج الوسائط</string>

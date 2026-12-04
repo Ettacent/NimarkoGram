@@ -2,6 +2,8 @@
 
 package org.telegram.tgnet;
 
+import app.nimarkogram.messenger.notifications.InAppNotifications;
+
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
@@ -38,6 +40,8 @@ import com.google.android.play.core.integrity.IntegrityTokenResponse;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import app.nimarkogram.messenger.feed.ScopedPostRequests;
+
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -45,6 +49,7 @@ import org.telegram.messenger.BaseController;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.CaptchaController;
 import org.telegram.messenger.EmuDetector;
+import org.telegram.messenger.FeedReports;
 import org.telegram.messenger.FileLoadOperation;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
@@ -94,11 +99,11 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.atomic.AtomicReference;
+
 import javax.net.ssl.SSLException;
 public class ConnectionsManager extends BaseController {
 
@@ -107,10 +112,10 @@ public class ConnectionsManager extends BaseController {
     public final static int ConnectionTypeUpload = 4;
     public final static int ConnectionTypePush = 8;
     public final static int ConnectionTypeDownload2 = ConnectionTypeDownload | (1 << 16);
-
-    /** Client-side error used when a network response cannot be deserialized safely. */
     public final static int DownloadConnectionsCount = 8;
     public final static int UploadConnectionsCountPremium = 8;
+
+    /** Client-side error used when a network response cannot be deserialized safely. */
     public static final int ERROR_RESPONSE_DESERIALIZATION_FAILED = -1001;
     public static final String RESPONSE_DESERIALIZATION_FAILED = "RESPONSE_DESERIALIZATION_FAILED";
 
@@ -130,9 +135,9 @@ public class ConnectionsManager extends BaseController {
     public final static int RequestFlagDoNotWaitFloodWait = 1024;
     public final static int RequestFlagListenAfterCancel = 2048;
     public final static int RequestFlagFailOnServerErrorsExceptFloodWait = 65536;
-
     public final static int RequestFlagSmallDownload = 131072;
     public final static int RequestFlagDownloadByteBudget = 262144;
+
     public final static int ConnectionStateConnecting = 1;
     public final static int ConnectionStateWaitingForNetwork = 2;
     public final static int ConnectionStateConnected = 3;
@@ -173,7 +178,6 @@ public class ConnectionsManager extends BaseController {
     };
 
     private volatile boolean forceTryIpV6;
-
     private volatile boolean nativeInitialized;
     private volatile long nativeInitEpoch;
     private volatile int lastNetworkType;
@@ -184,6 +188,7 @@ public class ConnectionsManager extends BaseController {
     private volatile boolean ipAppliedOnline;
     private final AtomicLong connectionUpdateEpoch = new AtomicLong();
     private static final AtomicLongArray NATIVE_INIT_EPOCHS = new AtomicLongArray(UserConfig.MAX_ACCOUNT_COUNT);
+
     static {
         ThreadPoolExecutor threadPoolExecutor = new ThreadPoolExecutor(CORE_POOL_SIZE, MAXIMUM_POOL_SIZE, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS, sPoolWorkQueue, sThreadFactory);
         threadPoolExecutor.allowCoreThreadTimeOut(true);
@@ -238,6 +243,7 @@ public class ConnectionsManager extends BaseController {
     private static HashMap<String, ResolvedDomain> dnsCache = new HashMap<>();
 
     private static int lastClassGuid = 1;
+
     private static final ConnectionsManager[] Instance = new ConnectionsManager[UserConfig.MAX_ACCOUNT_COUNT];
     private static final AtomicReferenceArray<ConnectionsManager> INITIALIZED = new AtomicReferenceArray<>(UserConfig.MAX_ACCOUNT_COUNT);
     private static final AtomicReferenceArray<Runnable> INITIALIZATION_LISTENERS = new AtomicReferenceArray<>(UserConfig.MAX_ACCOUNT_COUNT);
@@ -276,6 +282,7 @@ public class ConnectionsManager extends BaseController {
             }
         }
     }
+
     public static ConnectionsManager getInstance(int num) {
         ConnectionsManager localInstance = INITIALIZED.get(num);
         boolean created = false;
@@ -355,7 +362,7 @@ public class ConnectionsManager extends BaseController {
         if (getUserConfig().getCurrentUser() != null) {
             userPremium = getUserConfig().getCurrentUser().premium;
         }
-        init(SharedConfig.buildVersion(), TLRPC.LAYER, BuildVars.APP_ID, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
+        init(protocolInitVersion(SharedConfig.buildVersion(), TLRPC.LAYER), TLRPC.LAYER, BuildVars.APP_ID, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
     }
 
     private String getRegId() {
@@ -423,8 +430,6 @@ public class ConnectionsManager extends BaseController {
         }, null, null, null, requestFlags, dcId, ConnectionTypeGeneric, true);
     }
 
-
-
     public static class RequestException extends RuntimeException {
         public final int code;
         public final String text;
@@ -446,6 +451,8 @@ public class ConnectionsManager extends BaseController {
             return text;
         }
     }
+
+
     public int sendRequestTypedAndProcessUpdates(TLMethod<TLRPC.Updates> method, Executor executor, Utilities.Callback2<TLRPC.Updates, TLRPC.TL_error> completionBlock) {
         return sendRequestTypedAndProcessUpdates(method, executor, completionBlock, DEFAULT_DATACENTER_ID, 0);
     }
@@ -467,6 +474,12 @@ public class ConnectionsManager extends BaseController {
     public interface RequestDelegateWithCancellation extends RequestDelegate {
         void onCancelled();
     }
+
+    static int protocolInitVersion(int versionCode, int layer) {
+        int versionBits = (versionCode << 10) | (versionCode >>> 21);
+        return Integer.MIN_VALUE | ((versionBits ^ layer) & Integer.MAX_VALUE);
+    }
+
     public int sendRequest(TLObject object, RequestDelegate completionBlock) {
         return sendRequest(object, completionBlock, null, 0);
     }
@@ -502,9 +515,9 @@ public class ConnectionsManager extends BaseController {
         final int requestToken = lastRequestToken.getAndIncrement();
         final RequestDelegate callback = prepareRequestCallback(onComplete);
         try {
-        if (!Utilities.stageQueue.postRunnable(() -> {
+            if (!Utilities.stageQueue.postRunnable(() -> {
                 sendRequestInternal(object, callback, onCompleteTimestamp, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate, requestToken);
-        })) {
+            })) {
                 cancelManagedRequestCallback(callback);
             }
         } catch (RuntimeException e) {
@@ -514,6 +527,7 @@ public class ConnectionsManager extends BaseController {
         }
         return requestToken;
     }
+
     private static void completeCancelledDialogsRequest(TLObject request, RequestDelegate callback) {
         if (request instanceof TLRPC.TL_messages_getDialogs && callback != null) {
             TLRPC.TL_error error = new TLRPC.TL_error();
@@ -549,11 +563,12 @@ public class ConnectionsManager extends BaseController {
             }
         }
     }
+
     private static final class ManagedRequestDelegate implements RequestDelegate {
         final ManagedResponseCallback callback;
         final RequestDelegate owner;
-
         final RequestCancellation cancellation;
+
         ManagedRequestDelegate(ManagedResponseCallback callback,
                 RequestDelegate owner,
                 RequestCancellation cancellation) {
@@ -633,22 +648,32 @@ public class ConnectionsManager extends BaseController {
                 return;
             }
         } else {
-        try {
-            requestName = objectIn != null ? objectIn.getClass().getSimpleName() : "";
+            try {
+                requestName = objectIn != null ? objectIn.getClass().getSimpleName() : "";
                 TLObject pre = app.nimarkogram.messenger.distribution.ClientPlugins
-                    .executePreRequestHook(requestName, currentAccount, objectIn);
-            if (pre == null) {
-                completeCancelledDialogsRequest(objectIn, onCompleteIn);
-                return;
+                        .executePreRequestHook(requestName, currentAccount, objectIn);
+                if (pre == null) {
+                    completeCancelledDialogsRequest(objectIn, onCompleteIn);
+                    return;
+                }
+                hookedObject = pre;
+            } catch (Throwable t) {
+                FileLog.e("nimarko: pre-request hook threw", t);
             }
-            hookedObject = pre;
-        } catch (Throwable t) {
-            FileLog.e("nimarko: pre-request hook threw", t);
         }
         // NimarkoGram: wrap onComplete with post-request hook (only when caller actually passed a callback)
-        }
         final RequestDelegate userOnComplete = onCompleteIn;
         final String finalRequestName = requestName;
+        if (hookedObject != objectIn && ScopedPostRequests.isBound(objectIn)
+                || ScopedPostRequests.normalize(currentAccount, objectIn) == null
+                || hookedObject != objectIn && ScopedPostRequests.normalize(currentAccount, hookedObject) == null) {
+            TLRPC.TL_error error = new TLRPC.TL_error();
+            error.code = -400;
+            error.text = "LOCAL_FEED_SOURCE_CHANGED";
+            if (onCompleteIn != null) runManagedResponseWithResources(onCompleteIn, null, error);
+            else if (onCompleteTimestamp != null) onCompleteTimestamp.run(null, error, 0);
+            return;
+        }
         final TLObject object = hookedObject;
         final RequestDelegate releaseOwner = managedRequestOwner(userOnComplete);
         final RequestCancellation cancellation = requestCancellation(userOnComplete);
@@ -731,7 +756,6 @@ public class ConnectionsManager extends BaseController {
                         if (BuildVars.LOGS_ENABLED && error.code != -2000) {
                             FileLog.e(object + " got error " + error.code + " " + error.text);
                         }
-                        // NimarkoGram (CG parity): surface RPC errors as toasts when debug flag is on.
                         if (app.nimarkogram.messenger.AppConfig.showRPCErrors && error.code != -2000) {
                             final int dbgCode = error.code;
                             final String dbgText = error.text;
@@ -867,7 +891,7 @@ public class ConnectionsManager extends BaseController {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
         RequestCallbacks callbacks = connectionsManager.requestCallbacks.remove(requestToken);
-            if (callbacks != null) {
+        if (callbacks != null) {
             try {
                 if (callbacks.releaseOwner != null) {
                     app.nimarkogram.messenger.distribution.ClientPlugins.cancelOwner(callbacks.releaseOwner);
@@ -876,12 +900,11 @@ public class ConnectionsManager extends BaseController {
                 try {
                     if (callbacks.cancellation != null) callbacks.cancellation.cancel();
                 } finally {
-                if (cancelled && callbacks.onCancelled != null) {
-                    callbacks.onCancelled.run();
+                    if (cancelled && callbacks.onCancelled != null) {
+                        callbacks.onCancelled.run();
                     }
                 }
             }
-//            FileLog.d("{rc} onRequestClear(" + currentAccount + ", " + requestToken + ", " + cancelled + "): " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
         }
     }
 
@@ -1105,12 +1128,14 @@ public class ConnectionsManager extends BaseController {
     public long checkProxy(String address, int port, String username, String password, String secret, RequestTimeDelegate requestTimeDelegate) {
         return checkProxy(legacyProxySettings(address, port, username, password, secret), requestTimeDelegate);
     }
+
     private static ProxySettings legacyProxySettings(String address, int port, String username, String password, String secret) {
         return ProxySettings.builder()
                 .setType(TextUtils.isEmpty(secret) ? ProxySettings.Type.SOCKS5 : ProxySettings.Type.MTPROTO)
                 .setAddress(address).setPort(port).setUser(username).setPassword(password).setSecret(secret)
                 .build();
     }
+
     public long checkProxy(ProxySettings settings, RequestTimeDelegate requestTimeDelegate) {
         if (settings == null || !settings.isValid()) {
             return 0;
@@ -1119,8 +1144,10 @@ public class ConnectionsManager extends BaseController {
             if (requestTimeDelegate != null) WebProxyChecks.enqueue(this, nativeInitEpoch, settings, requestTimeDelegate);
             return 0;
         }
+
         return native_checkProxy(currentAccount, settings.getAddress(), settings.getPort(), settings.getUser(), settings.getPassword(), settings.getSecret(), requestTimeDelegate);
     }
+
     private static final class WebProxyChecks {
         private static final int MAX_PENDING = 64;
         private static final ArrayDeque<WebCheck> pending = new ArrayDeque<>();
@@ -1329,6 +1356,7 @@ public class ConnectionsManager extends BaseController {
     public static void onConnectionStateChanged(final int state, final int currentAccount) {
         AndroidUtilities.runOnUIThread(() -> {
             getInstance(currentAccount).connectionState = state;
+            FeedReports.connectionChanged(currentAccount, state);
             AccountInstance.getInstance(currentAccount).getNotificationCenter().postNotificationName(NotificationCenter.didUpdateConnectionState);
         });
     }
@@ -1337,15 +1365,18 @@ public class ConnectionsManager extends BaseController {
         if (currentAccount < 0 || currentAccount >= UserConfig.MAX_ACCOUNT_COUNT) {
             return;
         }
-        final AccountInstance accountInstance = AccountInstance.getInstance(currentAccount);
-        final long loginSession = app.nimarkogram.messenger.notifications.InAppNotifications.session(currentAccount);
-        final long userId = accountInstance.getUserConfig().getClientUserId();
+        final long loginSession = InAppNotifications.session(currentAccount);
+        final long userId = UserConfig.getInstance(currentAccount).getClientUserId();
+        onLogout(currentAccount, userId, loginSession);
+    }
+
+    public static void onLogout(final int currentAccount, final long userId, final long loginSession) {
         if (userId == 0) {
             return;
         }
         AndroidUtilities.runOnUIThread(() -> {
-            if (app.nimarkogram.messenger.notifications.InAppNotifications.isCurrent(currentAccount, userId, loginSession)) {
-                accountInstance.getMessagesController().performLogout(0);
+            if (InAppNotifications.isCurrent(currentAccount, userId, loginSession)) {
+                AccountInstance.getInstance(currentAccount).getMessagesController().performLogout(0);
             }
         });
     }
@@ -1454,6 +1485,7 @@ public class ConnectionsManager extends BaseController {
     public static void onInternalPushReceived(final int currentAccount) {
         KeepAliveJob.startJob();
     }
+
     private static final ThreadLocal<ProxySettings> proxySettingsDispatch = new ThreadLocal<>();
 
     public static void setProxySettings(boolean enabled, String address, int port, String username, String password, String secret) {
@@ -1471,6 +1503,7 @@ public class ConnectionsManager extends BaseController {
             if (original != null) proxySettingsDispatch.set(original);
         }
     }
+
     public static void setProxySettings(boolean enabled, ProxySettings settings) {
         ProxySettings previous = proxySettingsDispatch.get();
         ProxySettings value = settings != null ? settings : ProxySettings.EMPTY;
@@ -1483,18 +1516,21 @@ public class ConnectionsManager extends BaseController {
             else proxySettingsDispatch.set(previous);
         }
     }
+
     private static void applyProxySettings(boolean enabled, ProxySettings settings) {
         String address = "";
         int port = 0;
         String username = "";
         String password = "";
         String secret = "";
+
         if (enabled && settings != null && settings.isValid()) {
             address = settings.getAddress();
             port = settings.getPort();
             username = settings.getUser();
             password = settings.getPassword();
             secret = settings.getSecret();
+
             if (settings.getType() == ProxySettings.Type.WEB) {
                 int localPort = WebProxyTransport.start(address, secret);
                 address = "127.0.0.1";
@@ -1673,6 +1709,7 @@ public class ConnectionsManager extends BaseController {
                         && Objects.equals(nat64, other.nat64);
             }
         }
+
         static {
             WORKER.allowCoreThreadTimeOut(true);
         }
@@ -1879,7 +1916,7 @@ public class ConnectionsManager extends BaseController {
                             }
                             if (retry) retryWork();
                             try {
-                            reconcile();
+                                reconcile();
                             } finally {
                                 synchronized (PUBLICATION_LOCK) {
                                     if (refreshAfterProbe && requestedGeneration == generation.get()) {
@@ -1890,7 +1927,7 @@ public class ConnectionsManager extends BaseController {
                                     refreshAfterProbe = false;
                                 }
                                 workOutstanding = false;
-                            ensureWork();
+                                ensureWork();
                             }
                         });
                     }
@@ -1951,6 +1988,7 @@ public class ConnectionsManager extends BaseController {
             return new IpFacts(ipv4, ipv6, clat);
         }
     }
+
     protected byte getIpStrategy() {
         IpSnapshot ready = IpStrategyCoordinator.snapshot;
         return ready != null && ready.generation == IpStrategyCoordinator.generation.get()
@@ -2001,6 +2039,7 @@ public class ConnectionsManager extends BaseController {
             }
             return v4.isEmpty() ? v6 : v4;
         }
+
         protected ResolvedDomain doInBackground(Void... voids) {
             ByteArrayOutputStream outbuf = null;
             InputStream httpConnectionStream = null;
@@ -2051,8 +2090,8 @@ public class ConnectionsManager extends BaseController {
             try {
                 ArrayList<String> resolved = systemAddresses(InetAddress.getAllByName(currentHostName));
                 if (!resolved.isEmpty()) return new ResolvedDomain(resolved, SystemClock.elapsedRealtime());
-                } catch (Exception e) {
-                    FileLog.e(e, false);
+            } catch (Exception e) {
+                FileLog.e(e, false);
             }
             return null;
         }
@@ -2382,5 +2421,8 @@ public class ConnectionsManager extends BaseController {
     public static void onCaptchaCheck(final int currentAccount, final int requestToken, final int generation, final String action, final String key_id) {
         AndroidUtilities.runOnUIThread(() -> CaptchaController.request(currentAccount, requestToken, generation, action, key_id));
     }
+
     public static native byte[] nativeTestGenerateClientHello(String domain);
+
+
 }

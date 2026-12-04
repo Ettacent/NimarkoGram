@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -160,9 +159,9 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public View createView(Context context) {
-
         SpannableStringBuilder ssb = new SpannableStringBuilder(LocaleController.getString(R.string.Page1Title));
         titles[0] = ssb;
+
 
         actionBar.setAddToContainer(false);
 
@@ -224,14 +223,12 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             darkThemeDrawable.setCustomEndFrame(toDark ? darkThemeDrawable.getFramesCount() - 1 : 0);
             themeIconView.playAnimation();
             themeIconView.setContentDescription(LocaleController.getString(toDark ? R.string.AccDescrSwitchToDayTheme : R.string.AccDescrSwitchToNightTheme));
+
             DialogsActivity.switchingTheme = true;
-
             Theme.ThemeInfo themeInfo = Theme.getTheme(toDark ? "Night" : "Blue");
-
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE;
             Theme.saveAutoNightThemeConfig();
             Theme.cancelAutoNightThemeCallbacks();
-
 
             int[] pos = new int[2];
             themeIconView.getLocationInWindow(pos);
@@ -379,7 +376,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 return;
             }
             startPressed = true;
-
             startMessaging();
         });
 
@@ -399,19 +395,18 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             AlertDialog loaderDialog = new AlertDialog(v.getContext(), AlertDialog.ALERT_TYPE_SPINNER);
             loaderDialog.setCanCancel(false);
             loaderDialog.showDelayed(1000);
-
             startLanguageDialog = loaderDialog;
 
             final Activity owner = getParentActivity();
             startLanguageObserver = (id, account, args) -> {
                 clearStartLanguageObserver();
-                        AndroidUtilities.runOnUIThread(()->{
+                AndroidUtilities.runOnUIThread(() -> {
                     if (getParentActivity() == owner) {
                         startMessaging();
                     } else {
                         startPressed = false;
                     }
-                        }, 100);
+                }, 100);
             };
             NotificationCenter.getGlobalInstance().addObserver(startLanguageObserver, NotificationCenter.reloadInterface);
             LocaleController.getInstance().applyLanguage(localeInfo, true, false, currentAccount);
@@ -454,6 +449,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         startLanguageDialog.dismiss();
         startLanguageDialog = null;
     }
+
     @SuppressLint("SourceLockedOrientationActivity")
     @Override
     public void onResume() {
@@ -686,6 +682,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         canvas.drawCircle(width * .5f, height * .5f, height * .5f, paint);
         return texture;
     }
+
     public class EGLThread extends DispatchQueue {
 
         private final static int EGL_CONTEXT_CLIENT_VERSION = 0x3098;
@@ -702,7 +699,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
         private float maxRefreshRate;
         private long lastDrawFrame;
-
 
         public EGLThread(SurfaceTexture surface) {
             this(surface, ApplicationLoader.applicationContext.getResources());
@@ -1004,7 +1000,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             return;
         }
         startMessagingButtonBackground.setColors(new int[]{getThemedColor(Theme.key_featuredStickers_addButton), getThemedColor(Theme.key_featuredStickers_addButton2)});
-
         if (logoDrawable != null) {
             logoDrawable.setColorFilter(Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f), PorterDuff.Mode.MULTIPLY);
         }
@@ -1029,7 +1024,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
     private void updatePageTextColors() {
         final int color = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText);
-            for (int i = 0; i < viewPager.getChildCount(); i++) {
+        for (int i = 0; i < viewPager.getChildCount(); i++) {
             View page = viewPager.getChildAt(i);
             TextView headerTextView = page.findViewWithTag(pagerHeaderTag);
             if (headerTextView != null) {
@@ -1118,10 +1113,10 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 return;
             }
             owner.loadBackgroundTextures(color, true);
-
-                Intro.setBackgroundColor(color);
-            });
+            Intro.setBackgroundColor(color);
+        });
     }
+
     @Override
     public boolean isLightStatusBar() {
         int color = Theme.getColor(Theme.key_windowBackgroundWhite, null, true);

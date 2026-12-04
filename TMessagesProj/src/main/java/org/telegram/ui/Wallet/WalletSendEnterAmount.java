@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent. */
-
 /* Modifications Copyright (C) 2026 Ettacent */
 
 package org.telegram.ui.Wallet;
@@ -1999,7 +1997,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
         if (recipientUser != null && TextUtils.isEmpty(recipientDomain)) {
             sendingToUser = true;
             wallet.send(recipientUser, recipientAddress, amount, comment, comment_encrypted ? getPublicKey() : null, null, error2 -> {
-                if ("PASSCODE_FAILED".equalsIgnoreCase(error2)) {
+                if (GramWallet.isCancelled(error2)) {
                     sendingToUser = false;
                     sendButton.setLoading(false);
                     return;
@@ -2033,6 +2031,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
                 WalletActivity.openTransactionSheet(getContext(), getCurrentAccount(), transaction, (comment, comment_encrypted, done) -> {
                     wallet.send(recipientUser, recipientAddress, amount, comment, comment_encrypted ? getPublicKey() : null, recipientDomain, error2 -> {
                         done.run(error2);
+                        if (GramWallet.isCancelled(error2)) return;
                         if (error2 == null) fragmentView.postDelayed(this::returnToWallet, 220);
                     }, queued -> queuedTransaction = queued);
                 }, (updatedComment, updatedCommentEncrypted) -> {
@@ -2058,6 +2057,7 @@ public class WalletSendEnterAmount extends UniversalFragment implements Notifica
                     WalletActivity.openTransactionSheet(getContext(), getCurrentAccount(), transaction, (comment, comment_encrypted, done) -> {
                         wallet.send(recipientUser, recipientAddress, amount, comment, comment_encrypted ? getPublicKey() : null, recipientDomain, error2 -> {
                             done.run(error2);
+                            if (GramWallet.isCancelled(error2)) return;
                             if (error2 == null) fragmentView.postDelayed(this::returnToWallet, 220);
                         }, queued -> queuedTransaction = queued);
                     }, (updatedComment, updatedCommentEncrypted) -> {

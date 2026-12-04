@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import android.content.Context;
@@ -16,15 +15,11 @@ import java.util.concurrent.Executors;
 public final class WidgetSandboxResources {
     static final ExecutorService IO =
             Executors.newFixedThreadPool(
-                    2,
+                    4,
                     runnable -> {
                         Thread thread =
                                 new Thread(
-                                        () -> {
-                                            android.os.Process.setThreadPriority(
-                                                    android.os.Process.THREAD_PRIORITY_BACKGROUND);
-                                            runnable.run();
-                                        },
+                                        runnable,
                                         "widget-sandbox-io");
                         thread.setDaemon(true);
                         return thread;

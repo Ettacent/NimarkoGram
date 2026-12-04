@@ -56,6 +56,9 @@ import org.telegram.ui.LaunchActivity;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.WeakHashMap;
+import java.util.HashSet;
+import java.util.concurrent.TimeUnit;
 
 public class FactCheckController {
 
@@ -87,158 +90,151 @@ public class FactCheckController {
     }
 
     private final LongSparseArray<TLRPC.TL_factCheck> localCache = new LongSparseArray<>();
-    private final LongSparseArray<HashMap<Key, Utilities.Callback<TLRPC.TL_factCheck>>> toload = new LongSparseArray<>();
-    private final ArrayList<Key> loading = new ArrayList<>();
-
-    public TLRPC.TL_factCheck getFactCheck(MessageObject messageObject) {
-        if (messageObject == null || messageObject.messageOwner == null) {
-            return null;
-        }
-        if (messageObject.messageOwner.factcheck == null) {
-            return null;
-        }
-        if (!messageObject.messageOwner.factcheck.need_check) {
-            if (localCache.get(messageObject.messageOwner.factcheck.hash) == null) {
-                localCache.put(messageObject.messageOwner.factcheck.hash, messageObject.messageOwner.factcheck);
-                saveToDatabase(messageObject.messageOwner.factcheck);
-            }
-            return messageObject.messageOwner.factcheck;
-        }
-
-        final Key key = Key.of(messageObject);
-        if (key == null) return null;
-        if (key.messageId < 0) return null;
-
-        TLRPC.TL_factCheck cached = localCache.get(key.hash);
-        if (cached != null) {
-            return messageObject.messageOwner.factcheck = cached;
-        }
-
-        if (loading.contains(key)) {
-            return messageObject.messageOwner.factcheck;
-        }
-
-        HashMap<Key, Utilities.Callback<TLRPC.TL_factCheck>> msgs = toload.get(key.dialogId);
-        if (msgs == null) {
-            toload.put(key.dialogId, msgs = new HashMap<>());
-        }
-        if (!msgs.containsKey(key)) {
-            msgs.put(key, factCheck -> {
-                localCache.put(key.hash, factCheck);
-                messageObject.messageOwner.factcheck = factCheck;
-            });
-            scheduleLoadMissing();
-        }
-
-        return messageObject.messageOwner.factcheck;
-    }
-
-    private void scheduleLoadMissing() {
-        AndroidUtilities.cancelRunOnUIThread(loadMissingRunnable);
-        AndroidUtilities.runOnUIThread(loadMissingRunnable, 80);
-    }
-
+    private final HashMap<Key, Pending> outstanding = new HashMap<>();
+    private final LongSparseArray<ArrayList<Pending>> queued = new LongSparseArray<>();
+    private long ownerId = Long.MIN_VALUE;
     private final Runnable loadMissingRunnable = this::loadMissing;
 
-    private void loadMissing() {
-        for (int i = 0; i < this.toload.size(); ++i) {
-            long dialogId = this.toload.keyAt(i);
-
-            HashMap<Key, Utilities.Callback<TLRPC.TL_factCheck>> msgs = this.toload.valueAt(i);
-            this.toload.removeAt(i);
-            i--;
-
-            ArrayList<Key> keys = new ArrayList<>(msgs.keySet());
-            loading.addAll(keys);
-            getFromDatabase(keys, results -> {
-                TLRPC.TL_getFactCheck req = new TLRPC.TL_getFactCheck();
-                req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-
-                ArrayList<Key> reqKeys = new ArrayList<>();
-
-                int processed = 0;
-                for (int k = 0; k < results.size(); ++k) {
-                    final Key key = keys.get(k);
-                    final TLRPC.TL_factCheck factCheck = results.get(k);
-                    if (factCheck == null) {
-                        reqKeys.add(key);
-                        req.msg_id.add(key.messageId);
-                    } else {
-                        loading.remove(key);
-                        final Utilities.Callback<TLRPC.TL_factCheck> callback = msgs.get(key);
-                        if (callback != null) {
-                            callback.run(factCheck);
-                            processed++;
-                        }
-                    }
-                }
-                if (processed > 0) {
-                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.factCheckLoaded);
-                }
-
-                if (!req.msg_id.isEmpty()) {
-                    ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                        ArrayList<TLRPC.TL_factCheck> factChecks = new ArrayList<>();
-                        if (res instanceof Vector) {
-                            ArrayList<Object> objects = ((Vector) res).objects;
-                            for (int k = 0; k < objects.size(); ++k) {
-                                if (objects.get(k) instanceof TLRPC.TL_factCheck) {
-                                    factChecks.add((TLRPC.TL_factCheck) objects.get(k));
-                                }
-                            }
-                        }
-
-                        HashMap<Integer, TLRPC.TL_factCheck> map = new HashMap<>();
-                        for (int k = 0; k < Math.min(req.msg_id.size(), factChecks.size()); ++k) {
-                            final int messageId = req.msg_id.get(k);
-                            final TLRPC.TL_factCheck factCheck = factChecks.get(k);
-                            map.put(messageId, factCheck);
-                        }
-
-                        int processed2 = 0;
-                        for (int k = 0; k < req.msg_id.size(); ++k) {
-                            final Key key = reqKeys.get(k);
-                            final int messageId = req.msg_id.get(k);
-                            final TLRPC.TL_factCheck factCheck = map.get(messageId);
-                            final Utilities.Callback<TLRPC.TL_factCheck> callback = msgs.get(key);
-                            if (factCheck != null && !factCheck.need_check && callback != null) {
-                                callback.run(factCheck);
-                                processed2++;
-                                loading.remove(key);
-                            }
-                        }
-
-                        if (processed2 > 0) {
-                            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.factCheckLoaded);
-                        }
-                    }));
-                }
-            });
-        }
-        this.toload.clear();
+    private void checkOwner() {
+        long id = UserConfig.getInstance(currentAccount).getClientUserId();
+        if (ownerId == id) return;
+        ownerId = id;
+        AndroidUtilities.cancelRunOnUIThread(loadMissingRunnable);
+        localCache.clear();
+        queued.clear();
+        outstanding.clear();
+        clearedExpiredInDatabase = false;
     }
 
-    private static class Key {
-        public final long dialogId;
-        public final int messageId;
-        public final long hash;
+    public TLRPC.TL_factCheck getFactCheck(MessageObject messageObject) {
+        if (messageObject == null || messageObject.messageOwner == null || messageObject.messageOwner.factcheck == null) return null;
+        checkOwner();
+        TLRPC.Message message = messageObject.messageOwner;
+        TLRPC.TL_factCheck value = message.factcheck;
+        if (!value.need_check) {
+            if (localCache.get(value.hash) == null) {
+                localCache.put(value.hash, value);
+                saveToDatabase(value);
+            }
+            return value;
+        }
+        if (messageObject.getId() < 0) return value;
+        TLRPC.TL_factCheck cached = localCache.get(value.hash);
+        if (cached != null) return message.factcheck = cached;
 
-        private Key(long did, int mid, long hash) {
-            dialogId = did;
-            messageId = mid;
+        Key key = new Key(messageObject.getDialogId(), messageObject.getId(), value.hash);
+        Pending request = outstanding.get(key);
+        if (request == null) {
+            request = new Pending(key);
+            outstanding.put(key, request);
+            boolean schedule = queued.size() == 0;
+            ArrayList<Pending> group = queued.get(key.dialogId);
+            if (group == null) queued.put(key.dialogId, group = new ArrayList<>());
+            group.add(request);
+            if (schedule) AndroidUtilities.runOnUIThread(loadMissingRunnable, 80);
+        }
+        request.targets.put(message, Boolean.TRUE);
+        return value;
+    }
+
+    private void loadMissing() {
+        checkOwner();
+        LongSparseArray<ArrayList<Pending>> batch = queued.clone();
+        queued.clear();
+        for (int i = 0; i < batch.size(); i++) {
+            final long dialogId = batch.keyAt(i);
+            final ArrayList<Pending> group = batch.valueAt(i);
+            ArrayList<Key> keys = new ArrayList<>(group.size());
+            for (Pending p : group) keys.add(p.key);
+            getFromDatabase(keys, values -> {
+                checkOwner();
+                ArrayList<Pending> missing = new ArrayList<>();
+                boolean changed = false;
+                for (int j = 0; j < group.size(); j++) {
+                    Pending p = group.get(j);
+                    if (outstanding.get(p.key) != p) continue;
+                    TLRPC.TL_factCheck value = j < values.size() ? values.get(j) : null;
+                    if (value == null || value.need_check) missing.add(p);
+                    else changed |= complete(p, value, false);
+                }
+                notifyChanged(changed);
+                if (!missing.isEmpty()) fetchMissing(dialogId, missing);
+            });
+        }
+    }
+
+    private void fetchMissing(long dialogId, ArrayList<Pending> group) {
+        checkOwner();
+        TLRPC.TL_getFactCheck req = new TLRPC.TL_getFactCheck();
+        HashMap<Integer, ArrayList<Pending>> byMessage = new HashMap<>();
+        for (Pending p : group) {
+            if (outstanding.get(p.key) != p) continue;
+            ArrayList<Pending> same = byMessage.get(p.key.messageId);
+            if (same == null) {
+                byMessage.put(p.key.messageId, same = new ArrayList<>());
+                req.msg_id.add(p.key.messageId);
+            }
+            same.add(p);
+        }
+        if (req.msg_id.isEmpty()) return;
+        try {
+            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                checkOwner();
+                boolean changed = false;
+                ArrayList<Object> values = err == null && res instanceof Vector ? ((Vector) res).objects : null;
+                for (int i = 0; i < req.msg_id.size(); i++) {
+                    Object item = values != null && i < values.size() ? values.get(i) : null;
+                    TLRPC.TL_factCheck value = item instanceof TLRPC.TL_factCheck ? (TLRPC.TL_factCheck) item : null;
+                    for (Pending p : byMessage.get(req.msg_id.get(i))) changed |= complete(p, value, true);
+                }
+                notifyChanged(changed);
+            }));
+        } catch (RuntimeException e) {
+            for (Pending p : group) complete(p, null, false);
+            FileLog.e(e);
+        }
+    }
+
+    private boolean complete(Pending p, TLRPC.TL_factCheck value, boolean fromNetwork) {
+        if (outstanding.get(p.key) != p) return false;
+        outstanding.remove(p.key);
+        if (value == null || value.need_check) return false;
+        if (fromNetwork && localCache.get(value.hash) == null) saveToDatabase(value);
+        localCache.put(value.hash, value);
+        for (TLRPC.Message target : p.targets.keySet()) {
+            if (target != null && target.factcheck != null && target.factcheck.need_check && target.factcheck.hash == p.key.hash) {
+                target.factcheck = value;
+            }
+        }
+        return true;
+    }
+
+    private void notifyChanged(boolean changed) {
+        if (changed) NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.factCheckLoaded);
+    }
+
+    private static final class Pending {
+        final Key key;
+        final WeakHashMap<TLRPC.Message, Boolean> targets = new WeakHashMap<>();
+        Pending(Key key) { this.key = key; }
+    }
+
+    private static final class Key {
+        final long dialogId, hash;
+        final int messageId;
+        Key(long dialogId, int messageId, long hash) {
+            this.dialogId = dialogId;
+            this.messageId = messageId;
             this.hash = hash;
         }
-
-        @Override
-        public int hashCode() {
-            return Long.hashCode(hash);
+        @Override public boolean equals(Object obj) {
+            if (!(obj instanceof Key)) return false;
+            Key k = (Key) obj;
+            return dialogId == k.dialogId && messageId == k.messageId && hash == k.hash;
         }
-
-        public static Key of(MessageObject msg) {
-            if (msg == null) return null;
-            if (msg.messageOwner == null) return null;
-            if (msg.messageOwner.factcheck == null) return null;
-            return new Key(msg.getDialogId(), msg.getId(), msg.messageOwner.factcheck.hash);
+        @Override public int hashCode() {
+            return (Long.hashCode(dialogId) * 31 + messageId) * 31 + Long.hashCode(hash);
         }
     }
 
@@ -252,40 +248,30 @@ public class FactCheckController {
         }
         final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
         storage.getStorageQueue().postRunnable(() -> {
-            ArrayList<TLRPC.TL_factCheck> result = new ArrayList<>();
+            final LongSparseArray<TLRPC.TL_factCheck> byHash = new LongSparseArray<>();
             SQLiteCursor cursor = null;
             try {
                 SQLiteDatabase db = storage.getDatabase();
 
-                ArrayList<Long> hashes = new ArrayList<>();
+                HashSet<Long> hashes = new HashSet<>();
                 for (Key key : keys) {
                     hashes.add(key.hash);
-                    result.add(null);
                 }
 
-                cursor = db.queryFinalized("SELECT data FROM fact_checks WHERE hash IN (" + TextUtils.join(", ", hashes) + ")");
+                cursor = db.queryFinalized("SELECT data FROM fact_checks WHERE expires > ? AND hash IN ("
+                        + TextUtils.join(", ", hashes) + ")", System.currentTimeMillis());
                 while (cursor.next()) {
                     NativeByteBuffer data = cursor.byteBufferValue(0);
-                    TLRPC.TL_factCheck factCheck = TLRPC.TL_factCheck.TLdeserialize(data, data.readInt32(false), false);
-                    if (factCheck == null) {
-                        continue;
+                    if (data == null) continue;
+                    try {
+                        TLRPC.TL_factCheck factCheck = TLRPC.TL_factCheck.TLdeserialize(data, data.readInt32(false), false);
+                        if (factCheck != null) byHash.put(factCheck.hash, factCheck);
+                    } catch (RuntimeException badRow) {
+                        FileLog.e(badRow);
+                    } finally {
+                        data.reuse();
                     }
-
-                    int index = -1;
-                    for (int i = 0; i < keys.size(); ++i) {
-                        final Key key = keys.get(i);
-                        if (factCheck.hash == key.hash) {
-                            index = i;
-                        }
-                    }
-                    if (index >= 0 && index < result.size()) {
-                        result.set(index, factCheck);
-                    }
-
-                    break;
                 }
-                cursor.dispose();
-                cursor = null;
 
             } catch (Exception e) {
                 FileLog.e(e);
@@ -295,36 +281,39 @@ public class FactCheckController {
                 }
             }
 
-            AndroidUtilities.runOnUIThread(() -> {
-                whenGot.run(result);
-            });
+            ArrayList<TLRPC.TL_factCheck> result = new ArrayList<>(keys.size());
+            for (Key key : keys) result.add(byHash.get(key.hash));
+            AndroidUtilities.runOnUIThread(() -> whenGot.run(result));
         });
     }
 
     private void saveToDatabase(TLRPC.TL_factCheck factCheck) {
         if (factCheck == null) return;
+        final long userId = UserConfig.getInstance(currentAccount).getClientUserId();
         final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
         storage.getStorageQueue().postRunnable(() -> {
+            if (userId != UserConfig.getInstance(currentAccount).getClientUserId()) return;
             SQLitePreparedStatement state = null;
+            NativeByteBuffer buffer = null;
             try {
                 SQLiteDatabase db = storage.getDatabase();
 
                 state = db.executeFast("REPLACE INTO fact_checks VALUES(?, ?, ?)");
                 state.requery();
                 state.bindLong(1, factCheck.hash);
-                NativeByteBuffer buffer = new NativeByteBuffer(factCheck.getObjectSize());
+                buffer = new NativeByteBuffer(factCheck.getObjectSize());
                 factCheck.serializeToStream(buffer);
                 state.bindByteBuffer(2, buffer);
-                state.bindLong(3, System.currentTimeMillis() + 1000 * 60 * 60 * 24 * 60);
+                state.bindLong(3, System.currentTimeMillis() + TimeUnit.DAYS.toMillis(60));
                 state.step();
-                state.dispose();
-                state = null;
 
             } catch (Exception e) {
                 FileLog.e(e);
             } finally {
-                if (state != null) {
-                    state.dispose();
+                try {
+                    if (state != null) state.dispose();
+                } finally {
+                    if (buffer != null) buffer.reuse();
                 }
             }
         });
@@ -340,7 +329,13 @@ public class FactCheckController {
         storage.getStorageQueue().postRunnable(() -> {
             try {
                 SQLiteDatabase db = storage.getDatabase();
-                db.executeFast("DELETE FROM fact_checks WHERE expires > " + System.currentTimeMillis()).stepThis().dispose();
+                SQLitePreparedStatement purge = db.executeFast("DELETE FROM fact_checks WHERE expires <= ?");
+                try {
+                    purge.bindLong(1, System.currentTimeMillis());
+                    purge.step();
+                } finally {
+                    purge.dispose();
+                }
             } catch (Exception e) {
                 FileLog.e(e);
             }
@@ -365,7 +360,7 @@ public class FactCheckController {
 
         final boolean creating = messageObject == null || messageObject.messageOwner == null || messageObject.messageOwner.factcheck == null;
         builder.setTitle(getString(R.string.FactCheckDialog));
-        final int MAX_LENGTH = MessagesController.getInstance(currentAccount).factcheckLengthLimit;
+        final int MAX_LENGTH = MessagesController.getInstance(currentAccount).config.factcheckLengthLimit.get();
         EditTextCaption editText = new EditTextCaption(context, resourcesProvider) {
             AnimatedColor limitColor = new AnimatedColor(this);
             private int limitCount;

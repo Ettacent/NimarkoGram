@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Lent</string>
+    <string name="NM_BT_Feed_Desc">Seçdiyiniz kanalların paylaşımları.</string>
+    <string name="NM_Feed_EarlierHint">Lentin bu hissəsində paylaşım yoxdur. Daha əvvəlki paylaşımları tapmaq üçün sürüşdürün.</string>
+    <string name="AttachAudio">Səsli mesaj</string>
+    <string name="AttachContact">Kontakt</string>
+    <string name="AttachDocument">Fayl</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Məkan</string>
+    <string name="AttachSticker">Stiker</string>
+    <string name="AttachVideo">Video</string>
+    <string name="NM_BT_ShowSourceButton">«%1$s» düyməsini göstər</string>
+    <string name="NM_BT_NoSourcesHint">Bu düyməni göstərmək üçün bu hesabda kanal lentini aktiv edin.</string>
+    <string name="NM_BT_SourceNavigation">Lent və xəbərlər düyməsi</string>
+    <string name="NM_BT_News">Xəbərlər</string>
+    <string name="NM_Feed_PullUpNext">Növbəti lentə keçmək üçün yuxarı çəkin</string>
+    <string name="NM_Feed_PullDownNext">Növbəti lentə keçmək üçün aşağı çəkin</string>
+    <string name="NM_Feed_ReleaseNext">Növbəti lentə keçmək üçün buraxın</string>
+</resources>

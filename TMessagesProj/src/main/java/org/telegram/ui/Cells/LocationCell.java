@@ -18,10 +18,10 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ShapeDrawable;
-import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -148,6 +148,7 @@ public class LocationCell extends FrameLayout {
 
     private float enterAlpha = 0f;
     private ValueAnimator enterAnimator;
+    private boolean loading;
     public void setLocation(TLRPC.TL_messageMediaVenue location, String label, int pos, boolean divider, boolean animated) {
         needDivider = divider;
         if (location != null) {
@@ -176,33 +177,61 @@ public class LocationCell extends FrameLayout {
         setWillNotDraw(false);
         setClickable(location == null);
 
-        if (enterAnimator != null)
+        if (enterAnimator != null) {
             enterAnimator.cancel();
+            enterAnimator = null;
+        }
 
-        boolean loading = location == null;
-        float fromEnterAlpha = enterAlpha,
-                toEnterAlpha = loading ? 0f : 1f;
-        long duration = (long) (Math.abs(fromEnterAlpha - toEnterAlpha) * 150);
-        enterAnimator = ValueAnimator.ofFloat(fromEnterAlpha, toEnterAlpha);
-        final long start = SystemClock.elapsedRealtime();
-        enterAnimator.addUpdateListener(a -> {
-            float t = Math.min(Math.max((float) (SystemClock.elapsedRealtime() - start) / duration, 0), 1);
-            if (duration <= 0)
-                t = 1f;
-            enterAlpha = AndroidUtilities.lerp(fromEnterAlpha, toEnterAlpha, t);
-            imageView.setAlpha(enterAlpha);
-            nameTextView.setAlpha(enterAlpha);
-            addressTextView.setAlpha(enterAlpha);
-            invalidate();
-        });
-        enterAnimator.setDuration(loading ? Long.MAX_VALUE : duration);
-        enterAnimator.start();
-
-        imageView.setAlpha(fromEnterAlpha);
-        nameTextView.setAlpha(fromEnterAlpha);
-        addressTextView.setAlpha(fromEnterAlpha);
+        loading = location == null;
+        float targetAlpha = loading ? 0f : 1f;
+        long duration = (long) (Math.abs(enterAlpha - targetAlpha) * 150);
+        if (duration > 0 && canAnimatePlaceholder()) {
+            enterAnimator = ValueAnimator.ofFloat(enterAlpha, targetAlpha);
+            enterAnimator.setDuration(duration);
+            enterAnimator.setInterpolator(new LinearInterpolator());
+            enterAnimator.addUpdateListener(a -> setEnterAlpha((float) a.getAnimatedValue()));
+            enterAnimator.start();
+        } else {
+            setEnterAlpha(targetAlpha);
+        }
         updateContentDescription(location, label);
         invalidate();
+    }
+
+    private boolean canAnimatePlaceholder() {
+        return isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE;
+    }
+
+    private void setEnterAlpha(float alpha) {
+        enterAlpha = alpha;
+        imageView.setAlpha(alpha);
+        nameTextView.setAlpha(alpha);
+        addressTextView.setAlpha(alpha);
+        invalidate();
+    }
+
+    private void finishEnterAnimation() {
+        if (enterAnimator != null) {
+            enterAnimator.cancel();
+            enterAnimator = null;
+            setEnterAlpha(loading ? 0f : 1f);
+        }
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        if (isVisible && loading) {
+            invalidate();
+        } else if (!isVisible) {
+            finishEnterAnimation();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        finishEnterAnimation();
+        super.onDetachedFromWindow();
     }
 
     private void updateContentDescription(TLRPC.TL_messageMediaVenue location, String label) {
@@ -248,6 +277,9 @@ public class LocationCell extends FrameLayout {
         globalGradientView.draw(canvas);
         canvas.restore();
         super.onDraw(canvas);
+        if (loading && canAnimatePlaceholder()) {
+            postInvalidateOnAnimation();
+        }
 
         if (needDivider) {
             Paint dividerPaint = resourcesProvider == null ? null : resourcesProvider.getPaint(Theme.key_paint_divider);

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Strøm</string>
+    <string name="NM_BT_Feed_Desc">Innlegg fra kanalene du velger.</string>
+    <string name="NM_Feed_EarlierHint">Det er ingen innlegg i denne delen av strømmen. Rull videre for å finne eldre innlegg.</string>
+    <string name="AttachAudio">Talemelding</string>
+    <string name="AttachContact">Kontakt</string>
+    <string name="AttachDocument">Fil</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Posisjon</string>
+    <string name="AttachSticker">Klistremerke</string>
+    <string name="AttachVideo">Video</string>
+    <string name="NM_BT_ShowSourceButton">Vis knappen «%1$s»</string>
+    <string name="NM_BT_NoSourcesHint">Slå på kanalstrømmen for å vise knappen på denne kontoen.</string>
+    <string name="NM_BT_SourceNavigation">Knapp for strøm og nyheter</string>
+    <string name="NM_BT_News">Nyheter</string>
+    <string name="NM_Feed_PullUpNext">Dra opp for å gå til neste strøm</string>
+    <string name="NM_Feed_PullDownNext">Dra ned for å gå til neste strøm</string>
+    <string name="NM_Feed_ReleaseNext">Slipp for å gå til neste strøm</string>
+</resources>

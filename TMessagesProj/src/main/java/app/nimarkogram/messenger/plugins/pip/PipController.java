@@ -696,12 +696,12 @@ public final class PipController {
                         ? matcher.group(3) : "0");
     }
 
-    private void refreshRuntimeMarkerEnvironment() {
+    private boolean refreshRuntimeMarkerEnvironment() {
         if (!isPythonRuntimeUsable()) {
             if (DEFAULT_PLATFORM_MACHINE.equals(platformMachine)) {
                 platformMachine = androidMachineFallback();
             }
-            return;
+            return false;
         }
         try {
             com.chaquo.python.Python python = getStartedPython();
@@ -723,12 +723,14 @@ public final class PipController {
             platformMachine = !detected.isEmpty()
                     ? normalizeMachine(detected)
                     : androidMachineFallback();
+            return !DEFAULT_PLATFORM_MACHINE.equals(platformMachine);
         } catch (Throwable failure) {
             FileLog.e("PipController could not read the exact "
                     + "Python marker environment", failure);
             if (DEFAULT_PLATFORM_MACHINE.equals(platformMachine)) {
                 platformMachine = androidMachineFallback();
             }
+            return false;
         }
     }
 
@@ -790,8 +792,12 @@ public final class PipController {
         }
     }
 
+    private File libsDirectory() {
+        return new File(PluginsController.getInstance().getPluginsDir().getParentFile(), "pip-libs");
+    }
+
     public File getLibsDir() {
-        File dir = new File(PluginsController.getInstance().getPluginsDir().getParentFile(), "pip-libs");
+        File dir = libsDirectory();
         if (!dir.exists()) dir.mkdirs();
         return dir;
     }
@@ -1238,9 +1244,9 @@ public final class PipController {
                 new LinkedHashSet<>();
         LinkedHashMap<String, String> importRootOwners =
                 new LinkedHashMap<>();
-        File site = new File(getLibsDir(), "site")
+        File site = new File(libsDirectory(), "site")
                 .getCanonicalFile();
-        File wheels = getWheelsDir().getCanonicalFile();
+        File wheels = new File(libsDirectory(), "wheels").getCanonicalFile();
         for (RegistryRootDisk raw : source) {
             if (raw == null
                     || raw.distribution == null
@@ -3023,10 +3029,15 @@ public final class PipController {
 
     private void requireNoPendingArtifactTransactions()
             throws IOException {
-        File[] journals = getLibsDir().listFiles((dir, name) ->
+        File directory = libsDirectory();
+        if (!directory.exists()) return;
+        File[] journals = directory.listFiles((dir, name) ->
                 DEFERRED_ARTIFACT_JOURNAL_PATTERN
                         .matcher(name).matches());
-        if (journals != null && journals.length > 0) {
+        if (journals == null) {
+            throw new IOException("Cannot inspect dependency transactions");
+        }
+        if (journals.length > 0) {
             throw new IOException(
                     "A dependency transaction is pending recovery");
         }
@@ -3273,7 +3284,7 @@ public final class PipController {
 
     private String relativeArtifactPath(File artifact)
             throws IOException {
-        String root = getLibsDir().getCanonicalPath();
+        String root = libsDirectory().getCanonicalPath();
         String path = artifact.getCanonicalPath();
         if (!path.startsWith(root + File.separator)) {
             throw new IOException(
@@ -3291,7 +3302,7 @@ public final class PipController {
             throw new IOException(
                     "Invalid dependency artifact path");
         }
-        File result = new File(getLibsDir(), relative);
+        File result = new File(libsDirectory(), relative);
         
         relativeArtifactPath(result);
         return result;
@@ -4692,6 +4703,52 @@ public final class PipController {
         return ownership == null || ownership.isEmpty();
     }
 
+    public synchronized void preflightDependencies(List<String> requirements, String pluginId)
+            throws IOException {
+        if (requirements.isEmpty()) return;
+        requirePipMutationAllowed();
+        if (!registryLoaded || recoveringLocalArtifactTransactions
+                || !activeDeferredArtifactTransactions.isEmpty()
+                || !pendingRollbackModuleEvictions.isEmpty()
+                || !pendingRollbackModuleEvictionFailures.isEmpty()) {
+            throw new IOException("Dependency state is unavailable for preflight");
+        }
+        requireNoPendingArtifactTransactions();
+        if (isPythonRuntimeUsable() && !refreshRuntimeMarkerEnvironment()) {
+            throw new IOException("Cannot verify the Python dependency environment");
+        }
+        try {
+            throwIfCancelled(null);
+            ResolutionState solved = resolveDependencies(requirements, pluginId, null, true);
+            if (solved == null) {
+                throw new IOException("Dependency constraints are unsatisfiable with verified local wheels");
+            }
+            validateSelectedImportRootCollisions(pluginId, solved);
+            for (RegistryRootDisk root : registryRuntimeRoots) {
+                if (solved.selected.containsKey(root.distribution)
+                        && hasOtherDistributionOwner(root.distribution, pluginId)) {
+                    validateRegistryRootRecords(Collections.singletonList(root), true);
+                }
+            }
+            throwIfCancelled(null);
+        } catch (InstallCancelledException cancelled) {
+            throw new IOException("Dependency preflight was cancelled", cancelled);
+        }
+    }
+
+    private ResolutionState resolveDependencies(List<String> requirements, String pluginId,
+                                                InstallerDelegate delegate, boolean preflight)
+            throws IOException, InstallCancelledException {
+        ResolutionState initial = new ResolutionState(
+                collectSharedVersionConstraints(pluginId, preflight), preflight);
+        for (String requirement : requirements) {
+            if (requirement != null) {
+                addRequirement(initial, requirement, Collections.emptySet());
+            }
+        }
+        return solve(initial, delegate);
+    }
+
     public synchronized List<String> installDependencies(List<String> requirements, String pluginId, InstallerDelegate delegate) {
         enterPipMutation();
         boolean resolverTouched = false;
@@ -4725,16 +4782,9 @@ public final class PipController {
         
         ConcurrentHashMap<String, Set<String>> staged = new ConcurrentHashMap<>();
         List<String> installed = new ArrayList<>();
-        ResolutionState initial = new ResolutionState(
-                collectSharedVersionConstraints(pluginId));
-        for (String requirement : requirements) {
-            if (requirement != null) {
-                addRequirement(initial, requirement, Collections.emptySet());
-            }
-        }
         ResolutionState solved;
         try {
-            solved = solve(initial, delegate);
+            solved = resolveDependencies(requirements, pluginId, delegate, false);
         } catch (InstallCancelledException cancelled) {
             FileLog.d("PipController.installDependencies cancelled by delegate");
             throw new InstallCancelledRuntimeException();
@@ -5101,6 +5151,7 @@ public final class PipController {
         final LinkedHashMap<String, WheelCandidate> selected = new LinkedHashMap<>();
         final HashMap<String, String> expanded = new HashMap<>();
         final Map<String, List<String[]>> sharedVersionConstraints;
+        final boolean preflight;
 
         ResolutionState() {
             this(Collections.emptyMap());
@@ -5108,15 +5159,21 @@ public final class PipController {
 
         ResolutionState(
                 Map<String, List<String[]>> sharedVersionConstraints) {
+            this(sharedVersionConstraints, false);
+        }
+
+        ResolutionState(Map<String, List<String[]>> sharedVersionConstraints,
+                        boolean preflight) {
             this.sharedVersionConstraints =
                     sharedVersionConstraints != null
                             ? sharedVersionConstraints
                             : Collections.emptyMap();
+            this.preflight = preflight;
         }
 
         ResolutionState copy() {
             ResolutionState copy =
-                    new ResolutionState(sharedVersionConstraints);
+                    new ResolutionState(sharedVersionConstraints, preflight);
             for (Map.Entry<String, RequirementState> entry : states.entrySet()) {
                 copy.states.put(entry.getKey(), entry.getValue().copy());
             }
@@ -5131,7 +5188,7 @@ public final class PipController {
         if (req == null || req.name == null) {
             throw new IllegalArgumentException("Unsupported or malformed requirement: " + raw);
         }
-        if (!markerApplies(req.marker, parentExtras)) return;
+        if (!markerApplies(req.marker, parentExtras, state.preflight)) return;
         String key = normalizePackageName(req.name);
         RequirementState requirement = state.states.computeIfAbsent(
                 key, ignored -> new RequirementState(req.name));
@@ -5141,7 +5198,8 @@ public final class PipController {
     }
 
     private Map<String, List<String[]>>
-            collectSharedVersionConstraints(String excludedPluginId) {
+            collectSharedVersionConstraints(String excludedPluginId, boolean preflight)
+            throws IOException {
         LinkedHashMap<String, List<String[]>> constraints =
                 new LinkedHashMap<>();
         for (Map.Entry<String, ConcurrentHashMap<String, Set<String>>> owner
@@ -5186,11 +5244,10 @@ public final class PipController {
                         }
                     }
                     if (active == null) {
-                        throw restartRequired(
-                                "shared dependency "
-                                        + packageKey
-                                        + " has no exact active "
-                                        + "registry root");
+                        String message = "shared dependency " + packageKey
+                                + " has no exact active registry root";
+                        if (preflight) throw new IOException(message);
+                        throw restartRequired(message);
                     }
                     packageConstraints.add(
                             new String[]{
@@ -5204,12 +5261,18 @@ public final class PipController {
 
     private ResolutionState solve(ResolutionState state, InstallerDelegate delegate)
             throws IOException, InstallCancelledException {
-        if (delegate != null && delegate.isCancelled()) throw new InstallCancelledException();
+        if (state.preflight) {
+            throwIfCancelled(delegate);
+        } else if (delegate != null && delegate.isCancelled()) {
+            throw new InstallCancelledException();
+        }
 
         for (Map.Entry<String, WheelCandidate> selected : state.selected.entrySet()) {
             RequirementState constraints = state.states.get(selected.getKey());
-            if (constraints != null && selected.getValue() != null
-                    && !satisfies(selected.getValue().version, constraints.specs)) {
+            WheelCandidate candidate = selected.getValue();
+            if (candidate == null) {
+                validateBundledRequirement(selected.getKey(), constraints, state.preflight);
+            } else if (!satisfies(candidate.version, constraints.specs)) {
                 return null;
             }
         }
@@ -5219,32 +5282,19 @@ public final class PipController {
             if (state.selected.containsKey(key)) continue;
             RequirementState requirement = entry.getValue();
             if (PREINSTALLED_PACKAGES.contains(key)) {
-                if (!requirement.specs.isEmpty()) {
-                    String bundledVersion = getPreinstalledVersion(key);
-                    if (bundledVersion == null
-                            || !satisfies(
-                                    bundledVersion,
-                                    requirement.specs)) {
-                        throw new IOException(
-                                "Bundled package " + requirement.name
-                                        + " does not satisfy "
-                                        + formatSpecs(requirement.specs)
-                                        + (bundledVersion != null
-                                        ? " (bundled " + bundledVersion + ")"
-                                        : " (version unavailable)"));
-                    }
-                }
+                validateBundledRequirement(key, requirement, state.preflight);
                 state.selected.put(key, null);
-                state.expanded.put(key, requirement.signature());
                 return solve(state, delegate);
             }
             if (delegate != null) {
                 try { delegate.onProgress("Resolving " + requirement.name + "..."); }
                 catch (Throwable ignored) {}
             }
-            List<WheelCandidate> candidates = resolveWheelCandidates(requirement.asParsedRequirement(), delegate);
-            String activeVersion =
-                    getRuntimeDistributionVersion(requirement.name);
+            ParsedRequirement parsed = requirement.asParsedRequirement();
+            List<WheelCandidate> candidates = state.preflight
+                    ? resolveLocalWheelCandidates(key, parsed, state.sharedVersionConstraints.containsKey(key))
+                    : resolveWheelCandidates(parsed, delegate);
+            String activeVersion = state.preflight ? null : getRuntimeDistributionVersion(requirement.name);
             if (activeVersion != null) {
                 candidates.sort((left, right) -> {
                     boolean leftActive =
@@ -5255,12 +5305,18 @@ public final class PipController {
                             ? 0 : (leftActive ? -1 : 1);
                 });
             }
+            BundledVersionConflict bundledConflict = null;
             for (WheelCandidate candidate : candidates) {
                 ResolutionState branch = state.copy();
                 branch.selected.put(key, candidate);
-                ResolutionState result = solve(branch, delegate);
-                if (result != null) return result;
+                try {
+                    ResolutionState result = solve(branch, delegate);
+                    if (result != null) return result;
+                } catch (BundledVersionConflict conflict) {
+                    bundledConflict = conflict;
+                }
             }
+            if (bundledConflict != null) throw bundledConflict;
             return null;
         }
 
@@ -5275,7 +5331,7 @@ public final class PipController {
             branch.expanded.put(key, signature);
             PureWheelInfo selectedWheel =
                     resolveSelectedWheelMetadata(
-                            requirement.name, candidate, delegate);
+                            requirement.name, candidate, delegate, state.preflight);
             for (String transitive : selectedWheel.requiresDist) {
                 addRequirement(branch, transitive, requirement.extras);
             }
@@ -5284,7 +5340,26 @@ public final class PipController {
         return state;
     }
 
-    private String getPreinstalledVersion(String normalizedName) {
+    private static final class BundledVersionConflict extends IOException {
+        BundledVersionConflict(String message) {
+            super(message);
+        }
+    }
+
+    private void validateBundledRequirement(String key, RequirementState requirement, boolean preflight)
+            throws BundledVersionConflict {
+        if (requirement.specs.isEmpty()) return;
+        String version = getPreinstalledVersion(key, preflight);
+        if (!satisfies(version, requirement.specs)) {
+            throw new BundledVersionConflict(
+                    "Bundled package " + requirement.name
+                            + " does not satisfy " + formatSpecs(requirement.specs)
+                            + (version != null ? " (bundled " + version + ")"
+                                    : " (version unavailable)"));
+        }
+    }
+
+    private String getPreinstalledVersion(String normalizedName, boolean preflight) {
         String cached = preinstalledVersions.get(normalizedName);
         if (cached != null) {
             return cached.isEmpty() ? null : cached;
@@ -5299,10 +5374,10 @@ public final class PipController {
                     .getModule("importlib.metadata")
                     .callAttr("version", distribution);
             String value = version != null ? version.toString().trim() : "";
-            preinstalledVersions.put(normalizedName, value);
+            if (!preflight) preinstalledVersions.put(normalizedName, value);
             return value.isEmpty() ? null : value;
         } catch (Throwable failure) {
-            preinstalledVersions.put(normalizedName, "");
+            if (!preflight) preinstalledVersions.put(normalizedName, "");
             return null;
         }
     }
@@ -5378,15 +5453,24 @@ public final class PipController {
     }
 
     private static boolean markerApplies(String marker, Set<String> parentExtras) {
+        return markerApplies(marker, parentExtras, false);
+    }
+
+    private static boolean markerApplies(String marker, Set<String> parentExtras, boolean strict) {
         if (marker == null || marker.trim().isEmpty()) return true;
         
         if (parentExtras != null && !parentExtras.isEmpty()) {
             for (String extra : parentExtras) {
-                if (new MarkerParser(marker, extra).parse()) return true;
+                if (evaluateMarker(marker, extra, strict)) return true;
             }
             return false;
         }
-        return new MarkerParser(marker, "").parse();
+        return evaluateMarker(marker, "", strict);
+    }
+
+    private static boolean evaluateMarker(String marker, String extra, boolean strict) {
+        MarkerParser parser = new MarkerParser(marker, extra, strict);
+        return strict ? parser.parseChecked() : parser.parse();
     }
 
     static boolean markerAppliesForTest(String marker, Set<String> parentExtras) {
@@ -5531,7 +5615,7 @@ public final class PipController {
 
     private PureWheelInfo resolveSelectedWheelMetadata(
             String packageName, WheelCandidate candidate,
-            InstallerDelegate delegate)
+            InstallerDelegate delegate, boolean preflight)
             throws IOException, InstallCancelledException {
         if (candidate == null
                 || candidate.expectedSha256 == null
@@ -5548,10 +5632,14 @@ public final class PipController {
             return cachedInfo;
         }
 
-        File installed = new File(
-                getWheelsDir(),
-                normalizePackageName(packageName) + "-"
-                        + candidate.version + ".whl");
+        File installed = preflight && cached != null ? cached
+                : wheelPath(normalizePackageName(packageName), candidate, preflight);
+        if (preflight) {
+            if (!installed.isFile() || !verifySha256(installed, candidate.expectedSha256)) {
+                throw new IOException("Cannot verify the local wheel for " + packageName);
+            }
+            return inspectSelectedWheel(packageName, candidate, installed);
+        }
         File resolved = installed.isFile()
                 && verifySha256(
                         installed, candidate.expectedSha256)
@@ -5589,19 +5677,7 @@ public final class PipController {
                             + packageName);
         }
         try {
-            PureWheelInfo info = inspectPureWheel(resolved);
-            String normalized =
-                    normalizePackageName(packageName);
-            if (!normalized.equals(info.distribution)
-                    || !versionsEquivalent(
-                            candidate.version, info.version)) {
-                throw new IOException(
-                        "Selected wheel METADATA identity mismatch "
-                                + "for " + packageName);
-            }
-            candidate.resolvedWheel = resolved;
-            candidate.resolvedInfo = info;
-            return info;
+            return inspectSelectedWheel(packageName, candidate, resolved);
         } catch (Throwable failure) {
             if (resolverTemporary) {
                 deleteArtifactAndVerify(resolved);
@@ -5613,6 +5689,23 @@ public final class PipController {
                     "Cannot inspect selected wheel for "
                             + packageName, failure);
         }
+    }
+
+    private File wheelPath(String distribution, WheelCandidate candidate, boolean preflight) {
+        File directory = preflight ? new File(libsDirectory(), "wheels") : getWheelsDir();
+        return new File(directory, distribution + "-" + candidate.version + ".whl");
+    }
+
+    private PureWheelInfo inspectSelectedWheel(String packageName, WheelCandidate candidate, File wheel)
+            throws IOException {
+        PureWheelInfo info = inspectPureWheel(wheel);
+        if (!normalizePackageName(packageName).equals(info.distribution)
+                || !versionsEquivalent(candidate.version, info.version)) {
+            throw new IOException("Selected wheel METADATA identity mismatch for " + packageName);
+        }
+        candidate.resolvedWheel = wheel;
+        candidate.resolvedInfo = info;
+        return info;
     }
 
     public WheelCandidate resolveWheel(ParsedRequirement req) throws IOException {
@@ -5635,6 +5728,35 @@ public final class PipController {
             body = httpGet(url, delegate);
             metadataCache.put(req.name, body);
         }
+        return wheelCandidatesFromIndex(req, body);
+    }
+
+    private List<WheelCandidate> resolveLocalWheelCandidates(String distribution,
+                                                             ParsedRequirement req, boolean shared)
+            throws IOException {
+        List<WheelCandidate> candidates = new ArrayList<>();
+        for (RegistryRootDisk root : registryRuntimeRoots) {
+            if (distribution.equals(root.distribution) && satisfies(root.version, req.specs)) {
+                WheelCandidate candidate = new WheelCandidate(root.version, null, root.sha256, true);
+                candidate.resolvedWheel = resolveArtifactPath(root.wheel);
+                candidates.add(candidate);
+                break;
+            }
+        }
+        if (!shared) {
+            String body = metadataCache.get(req.name);
+            if (body != null) {
+                for (WheelCandidate candidate : wheelCandidatesFromIndex(req, body)) {
+                    if (wheelPath(distribution, candidate, true).isFile()) {
+                        candidates.add(candidate);
+                    }
+                }
+            }
+        }
+        return candidates;
+    }
+
+    private List<WheelCandidate> wheelCandidatesFromIndex(ParsedRequirement req, String body) {
         JsonObject root = JsonParser.parseString(body).getAsJsonObject();
         JsonObject releases = root.has("releases") && root.get("releases").isJsonObject()
                 ? root.getAsJsonObject("releases") : null;
@@ -6799,6 +6921,7 @@ public final class PipController {
     public static final class MarkerParser {
         private final String marker;
         private final String activeExtra;
+        private final boolean strict;
         private int pos;
         private final String[] tokens;
 
@@ -6807,22 +6930,31 @@ public final class PipController {
         }
 
         public MarkerParser(String marker, String activeExtra) {
+            this(marker, activeExtra, false);
+        }
+
+        private MarkerParser(String marker, String activeExtra, boolean strict) {
             this.marker = marker == null ? "" : marker.trim();
             this.activeExtra = activeExtra == null ? "" : normalizePackageName(activeExtra);
+            this.strict = strict;
             this.tokens = tokenize(this.marker);
             this.pos = 0;
         }
 
         public boolean parse() {
-            if (marker.isEmpty()) return true;
             try {
-                boolean v = parseOr();
-                if (pos != tokens.length) throw new IllegalArgumentException("trailing marker tokens");
-                return v;
+                return parseChecked();
             } catch (Throwable t) {
                 FileLog.w("nimarko: marker '" + marker + "' parse failed: " + t);
                 return false; 
             }
+        }
+
+        private boolean parseChecked() {
+            if (marker.isEmpty()) return true;
+            boolean value = parseOr();
+            if (pos != tokens.length) throw new IllegalArgumentException("trailing marker tokens");
+            return value;
         }
 
         private boolean parseOr() {
@@ -6858,6 +6990,7 @@ public final class PipController {
                 consume();
                 boolean v = parseOr();
                 if (peek(")")) consume();
+                else if (strict) throw new IllegalArgumentException("missing marker parenthesis");
                 return v;
             }
             

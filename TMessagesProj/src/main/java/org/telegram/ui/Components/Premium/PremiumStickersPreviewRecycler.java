@@ -35,6 +35,7 @@ import java.util.Comparator;
 
 public class PremiumStickersPreviewRecycler extends RecyclerListView implements NotificationCenter.NotificationCenterDelegate, PagerHeaderView {
 
+    private static final long AUTO_SCROLL_DELAY_MS = 2700;
     private final ArrayList<TLRPC.Document> premiumStickers = new ArrayList<>();
     LinearLayoutManager layoutManager;
     boolean firstMeasure = true;
@@ -43,10 +44,11 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
 
     boolean hasSelectedView;
     boolean haptic;
-    Runnable autoScrollRunnable = new Runnable() {
+    private boolean visibleInWindow;
+    private final Runnable autoScrollRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!autoPlayEnabled) {
+            if (!canAutoScroll()) {
                 return;
             }
             if (!sortedView.isEmpty()) {
@@ -62,7 +64,7 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
                     }
                 }
             }
-            scheduleAutoScroll();
+            scheduleAutoScroll(AUTO_SCROLL_DELAY_MS);
         }
     };
 
@@ -99,6 +101,9 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
                     haptic = true;
                 }
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    if (!visibleInWindow || !isVisible) {
+                        return;
+                    }
                     StickerView scrollToView = null;
                     for (int i = 0; i < recyclerView.getChildCount(); i++) {
                         StickerView view = (StickerView) getChildAt(i);
@@ -111,7 +116,7 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
                         haptic = false;
                         smoothScrollBy(0, scrollToView.getTop() - (getMeasuredHeight() - scrollToView.getMeasuredHeight()) / 2, AndroidUtilities.overshootInterpolator);
                     }
-                    scheduleAutoScroll();
+                    scheduleAutoScroll(AUTO_SCROLL_DELAY_MS);
                 } else {
                     AndroidUtilities.cancelRunOnUIThread(autoScrollRunnable);
                 }
@@ -140,12 +145,15 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    private void scheduleAutoScroll() {
-        if (!autoPlayEnabled) {
-            return;
-        }
+    private boolean canAutoScroll() {
+        return autoPlayEnabled && isVisible && visibleInWindow && isAttachedToWindow();
+    }
+
+    private void scheduleAutoScroll(long delay) {
         AndroidUtilities.cancelRunOnUIThread(autoScrollRunnable);
-        AndroidUtilities.runOnUIThread(autoScrollRunnable, 2700);
+        if (canAutoScroll()) {
+            AndroidUtilities.runOnUIThread(autoScrollRunnable, delay);
+        }
     }
 
     private void drawEffectForView(View view, boolean animated) {
@@ -199,8 +207,11 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
             child.view.setTranslationX(-getMeasuredWidth() * 2f * (1f - interpolator.getInterpolation(p)));
             sortedView.add(child);
         }
+        if (sortedView.isEmpty()) {
+            return;
+        }
         Collections.sort(sortedView, comparator);
-        if ((firstDraw || checkEffect) && sortedView.size() > 0 && !premiumStickers.isEmpty()) {
+        if ((firstDraw || checkEffect) && !premiumStickers.isEmpty()) {
             drawEffectForView(oldSelectedView = sortedView.get(sortedView.size() - 1), !firstDraw);
             firstDraw = false;
             checkEffect = false;
@@ -229,10 +240,13 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
 
     @Override
     public void setOffset(float translationX) {
-        float p = Math.abs(translationX / (float) getMeasuredWidth());
-        boolean localVisible = p < 1f;
+        boolean localVisible = translationX == 0 || Math.abs(translationX) < getMeasuredWidth();
         if (isVisible != localVisible) {
             isVisible = localVisible;
+            scheduleAutoScroll(AUTO_SCROLL_DELAY_MS);
+            if (!isVisible) {
+                stopScroll();
+            }
             invalidate();
         }
     }
@@ -274,11 +288,24 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.premiumStickersPreviewLoaded);
-        scheduleAutoScroll();
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        if (visibleInWindow != isVisible) {
+            visibleInWindow = isVisible;
+            scheduleAutoScroll(AUTO_SCROLL_DELAY_MS);
+            if (!isVisible) {
+                stopScroll();
+            }
+        }
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        visibleInWindow = false;
+        AndroidUtilities.cancelRunOnUIThread(autoScrollRunnable);
         super.onDetachedFromWindow();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.premiumStickersPreviewLoaded);
     }
@@ -335,9 +362,8 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
                         if (effectImage.getLottieAnimation() != null) {
                             effectImage.getLottieAnimation().start();
                         }
-                        if (effectImage.getLottieAnimation() != null && effectImage.getLottieAnimation().isLastFrame() && autoPlayEnabled) {
-                            AndroidUtilities.cancelRunOnUIThread(autoScrollRunnable);
-                            AndroidUtilities.runOnUIThread(autoScrollRunnable, 0);
+                        if (effectImage.getLottieAnimation() != null && effectImage.getLottieAnimation().isLastFrame()) {
+                            scheduleAutoScroll(0);
                         }
                     } else {
                         if (effectImage.getLottieAnimation() != null) {
@@ -446,7 +472,7 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
         if (autoPlayEnabled != b) {
             autoPlayEnabled = b;
             if (autoPlayEnabled) {
-                scheduleAutoScroll();
+                scheduleAutoScroll(AUTO_SCROLL_DELAY_MS);
                 checkEffect = true;
                 invalidate();
             } else {

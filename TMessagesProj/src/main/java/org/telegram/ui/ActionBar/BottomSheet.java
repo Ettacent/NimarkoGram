@@ -353,11 +353,6 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         }
     }
 
-    // NimarkoGram: same drawable-bounds / text-colour fix as above, but for views a plugin ADDS to the
-    // customView ASYNCHRONOUSLY (after the one-shot pass already ran) — e.g. an exteraGram verdict
-    // injector that adds its chip views once a network check returns. Unlike the one-shot it invalidates
-    // ONLY nodes it actually fixes, so wiring it to a per-layout listener converges to a cheap no-op
-    // traversal (no blanket re-invalidate / redraw storm) once everything is corrected.
     private static void nimarkoFixLateViews(View view) {
         if (view == null) {
             return;
@@ -1214,7 +1209,11 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     }
 
     public void showSimpleMenu(View button, ItemOptions options) {
-        if (!(options.getLayout() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) || !button.isLaidOut() || !container.isAttachedToWindow()) {
+        showSimpleMenu(button, options, false);
+    }
+
+    public void showSimpleMenu(View button, ItemOptions options, boolean down) {
+        if (!(options.getLayout() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) || !button.isAttachedToWindow() || button.getWidth() <= 0 || !container.isAttachedToWindow()) {
             options.show();
             return;
         }
@@ -1230,6 +1229,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             simpleButtonMenuHost = new SimpleButtonMenuHost(overlay, simpleMenuGlass, resourcesProvider);
         }
         simpleButtonMenuHost.setButton(button);
+        simpleButtonMenuHost.setMenuDown(down);
         options.setOnDismiss(() -> overlay.close(true));
         overlay.open(simpleButtonMenuHost, (ActionBarPopupWindow.ActionBarPopupWindowLayout) options.getLayout());
     }
@@ -1946,6 +1946,11 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         customView = view;
     }
 
+    public void setNativeCustomView(View view) {
+        customView = view;
+        nativeCustomView = true;
+    }
+
     public void setTitle(CharSequence value) {
         setTitle(value, false);
     }
@@ -2556,8 +2561,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         }
 
         public Builder setNativeCustomView(View view) {
-            bottomSheet.customView = view;
-            bottomSheet.nativeCustomView = true;
+            bottomSheet.setNativeCustomView(view);
             return this;
         }
 

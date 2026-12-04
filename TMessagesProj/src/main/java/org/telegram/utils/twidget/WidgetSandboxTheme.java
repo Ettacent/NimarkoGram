@@ -85,6 +85,23 @@ public final class WidgetSandboxTheme {
         }
     }
 
+    public static String page(Theme.ResourcesProvider resourcesProvider) {
+        boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+        try {
+            JSONObject theme = new JSONObject();
+            theme.put("colorScheme", dark ? "dark" : "light");
+            JSONObject params = org.telegram.ui.bots.BotWebViewSheet.makeThemeParams(resourcesProvider, true);
+            if (params != null) theme.put("params", params);
+            JSONObject text = textTokens();
+            text.put("padding", "8px 16px");
+            theme.put("text", text);
+            return theme.toString();
+        } catch (Exception e) {
+            FileLog.e(e);
+            return scheme(dark);
+        }
+    }
+
     public static int signature(Theme.ResourcesProvider resourcesProvider, boolean out) {
         int hash = (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()) ? 1 : 0;
         hash = 31 * hash + (MonetHelper.isActiveMonetTheme() ? 1 : 0);

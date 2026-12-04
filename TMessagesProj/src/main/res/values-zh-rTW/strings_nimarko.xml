@@ -29,7 +29,6 @@
     <string name="NimarkoCameraType">相機類型</string>
     <string name="NimarkoCameraXOptimized">CameraX 最佳化模式</string>
     <string name="NimarkoCategoryAppearance">外觀</string>
-    <string name="NimarkoCategoryAyuGram">AyuGram</string>
     <string name="NimarkoCategoryCamera">相機</string>
     <string name="NimarkoCategoryChats">聊天</string>
     <string name="NimarkoCategoryDrawer">抽屜選單</string>
@@ -145,7 +144,6 @@
     <string name="NimarkoSaveEdited">儲存已編輯訊息</string>
     <string name="NimarkoSectionAppearance">🎨 外觀</string>
     <string name="NimarkoSectionArchive">封存 &amp; 滑動</string>
-    <string name="NimarkoSectionAyuGram">🕵 AyuGram</string>
     <string name="NimarkoSectionAyuPerf">效能</string>
     <string name="NimarkoSectionCallsAV">通話 &amp; 音訊／視訊</string>
     <string name="NimarkoSectionCamera">相機</string>

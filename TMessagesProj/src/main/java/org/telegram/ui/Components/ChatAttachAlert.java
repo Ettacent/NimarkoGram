@@ -1132,7 +1132,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
     protected FrameLayout buttonsRecyclerViewWrapper;
     protected RecyclerListView buttonsRecyclerView;
 
-    // extera-verbatim round bottom-right camera FAB (hideCameraTile companion)
     protected FrameLayout nimarkoFloatingButton;
 
     private boolean shouldShowNimarkoFloatingCamera() {
@@ -1274,7 +1273,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             currentId = id;
         }
 
-        // NG (CG parity): overload using a static drawable resource for buttons
         // without a matching TabAnimation entry (e.g. the cameraButton row added
         // when NimarkoConfig.disableAttachCamera is on — the camera icon is a
         // simple drawable, not an animated tab glyph).
@@ -2656,7 +2654,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         }
         containerView.addView(doneItem, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 48, Gravity.TOP | Gravity.RIGHT));
 
-        // extera-verbatim floating round camera button (bottom-right)
         nimarkoFloatingButton = new FrameLayout(context);
         int fabBgColor = getThemedColor(Theme.key_chats_actionBackground);
         int fabBgPressed = getThemedColor(Theme.key_chats_actionPressedBackground);
@@ -2696,7 +2693,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         nimarkoFloatingIcon.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_chats_actionIcon), PorterDuff.Mode.MULTIPLY));
         nimarkoFloatingIcon.setImageResource(R.drawable.outline_header_camera_plus_24);
         nimarkoFloatingButton.addView(nimarkoFloatingIcon, LayoutHelper.createFrame(24, 24, Gravity.CENTER));
-        // 84+14=98 dp in extera; user asked to lower by ~15% → 83 dp
         containerView.addView(nimarkoFloatingButton, LayoutHelper.createFrame(56, 56, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.BOTTOM, LocaleController.isRTL ? 8 : 0, 0, LocaleController.isRTL ? 0 : 8, 83));
 
         //actionBarShadow = new View(context);
@@ -2910,7 +2906,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                         showLayout(gramLayout);
                     }
                 } else if (num == 1390) {
-                    // NG (CG parity, ported from Cherrygram ChatAttachAlert
                     // num==1390 branch). cameraType != CAMERA_SYSTEM opens the
                     // in-app camera layout (Telegram/CameraX/Camera2 paths);
                     // CAMERA_SYSTEM dispatches to onLongClickCameraButton()
@@ -3079,7 +3074,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 onLongClickBotButton(button.attachMenuBot, button.currentUser);
                 return true;
             } else if (position == buttonsAdapter.cameraButton) {
-                // NG (CG parity, ported): long-press the camera attach button
                 // forces the system camera intent regardless of cameraType.
                 if (!photosEnabled && !videosEnabled) {
                     showLayout(restrictedLayout = new ChatAttachRestrictedLayout(1, this, getContext(), resourcesProvider));
@@ -3610,7 +3604,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                     writeButton.invalidate();
                 }
 
-                if (!captionLimitBulletinShown && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && !UserConfig.getInstance(currentAccount).isPremium() && codepointCount > MessagesController.getInstance(currentAccount).captionLengthLimitDefault && codepointCount < MessagesController.getInstance(currentAccount).captionLengthLimitPremium) {
+                if (!captionLimitBulletinShown && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && !UserConfig.getInstance(currentAccount).isPremium() && codepointCount > MessagesController.getInstance(currentAccount).config.captionLengthLimitDefault.get() && codepointCount < MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get()) {
                     captionLimitBulletinShown = true;
                     showCaptionLimitBulletin(parentFragment);
                 }
@@ -3792,7 +3786,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                     try {
                         writeButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                     } catch (Exception ignored) {}
-                    if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && MessagesController.getInstance(currentAccount).captionLengthLimitPremium > codepointCount) {
+                    if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get() > codepointCount) {
                         showCaptionLimitBulletin(parentFragment);
                     }
                     if (messageSendPreview != null) {
@@ -4444,7 +4438,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 writeButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
             } catch (Exception ignored) {}
 
-            if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && MessagesController.getInstance(currentAccount).captionLengthLimitPremium > codepointCount) {
+            if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get() > codepointCount) {
                 showCaptionLimitBulletin(baseFragment);
             }
             return;
@@ -4501,8 +4495,8 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         if (editingMessageObject == null || currentLimit - codepointCount >= 0) {
             return true;
         }
-        if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && MessagesController.getInstance(currentAccount).captionLengthLimitPremium > codepointCount) {
-            BulletinFactory.of(sizeNotifierFrameLayout, resourcesProvider).createCaptionLimitBulletin(MessagesController.getInstance(currentAccount).captionLengthLimitPremium, () -> {
+        if (!MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get() > codepointCount) {
+            BulletinFactory.of(sizeNotifierFrameLayout, resourcesProvider).createCaptionLimitBulletin(MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get(), () -> {
                 dismiss(true);
                 if (baseFragment != null) {
                     baseFragment.presentFragment(new PremiumPreviewFragment("caption_limit"));
@@ -4519,7 +4513,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             return;
         }
 
-        BulletinFactory.of(sizeNotifierFrameLayout, resourcesProvider).createCaptionLimitBulletin(MessagesController.getInstance(currentAccount).captionLengthLimitPremium, () -> {
+        BulletinFactory.of(sizeNotifierFrameLayout, resourcesProvider).createCaptionLimitBulletin(MessagesController.getInstance(currentAccount).config.captionLengthLimitPremium.get(), () -> {
             dismiss(true);
             if (parentFragment != null) {
                 parentFragment.presentFragment(new PremiumPreviewFragment("caption_limit"));
@@ -6971,9 +6965,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
 
         private Context mContext;
         private int galleryButton;
-        // NG (CG parity): cameraButton appears right next to galleryButton in
         // the attach buttons row when NimarkoConfig.disableAttachCamera is on
-        // (CG default). User asked: "кнопка камеры правее от слова Галерея".
         private int cameraButton;
 
         private int attachBotsStartRow;
@@ -7030,7 +7022,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                         attachButton.setTag(1);
                         err = !checkPhotoAndCameraPermission(mContext);
                     } else if (position == cameraButton) {
-                        // NG (CG parity): tag=1390 is CG's SYSTEM_CAMERA attach
                         // button id. Click is routed conditionally — non-SYSTEM
                         // cameraType opens the in-app camera layout, SYSTEM
                         // cameraType opens the system camera intent through
@@ -7748,7 +7739,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         }
     }
 
-    /* NG (CG parity, ported from Cherrygram ChatAttachAlert) start */
     private void openCameraLayout() {
         // NG (bug: the floating camera FAB and the attach-menu 1390 branch opened
         // the in-app fullscreen camera without ever requesting CAMERA — on a device
@@ -7786,7 +7776,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             });
         }
     }
-    /* NG (CG parity) finish */
 
     private void checkUi_fadeTopAlpha() {
         if (fadeView != null && actionBar != null) {

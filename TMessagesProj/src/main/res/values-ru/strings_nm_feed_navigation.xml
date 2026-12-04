@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Лента</string>
+    <string name="NM_BT_Feed_Desc">Публикации из выбранных вами каналов.</string>
+    <string name="NM_Feed_EarlierHint">В этой части ленты нет публикаций. Прокрутите дальше, чтобы найти более ранние.</string>
+    <string name="AttachAudio">Голосовое сообщение</string>
+    <string name="AttachContact">Контакт</string>
+    <string name="AttachDocument">Файл</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Геопозиция</string>
+    <string name="AttachSticker">Стикер</string>
+    <string name="AttachVideo">Видео</string>
+    <string name="NM_BT_ShowSourceButton">Показывать кнопку «%1$s»</string>
+    <string name="NM_BT_NoSourcesHint">Чтобы кнопка появилась на этом аккаунте, включите ленту каналов.</string>
+    <string name="NM_BT_SourceNavigation">Кнопка ленты и новостей</string>
+    <string name="NM_BT_News">Новости</string>
+    <string name="NM_Feed_PullUpNext">Потяните вверх, чтобы перейти к следующей ленте</string>
+    <string name="NM_Feed_PullDownNext">Потяните вниз, чтобы перейти к следующей ленте</string>
+    <string name="NM_Feed_ReleaseNext">Отпустите, чтобы перейти к следующей ленте</string>
+</resources>

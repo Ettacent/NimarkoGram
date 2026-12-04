@@ -78,7 +78,7 @@ import app.nimarkogram.messenger.AppResourcesHelper;
 import app.nimarkogram.messenger.preferences.helpers.PopupHelper;
 import app.nimarkogram.messenger.security.AppBiometricPrompt;
 import app.nimarkogram.messenger.ui.JsonBottomSheet;
-import app.nimarkogram.messenger.utils.CGCompat;
+import app.nimarkogram.messenger.utils.BiometricAccessGuard;
 import app.nimarkogram.messenger.utils.ProfileActivityHelper;
 import app.nimarkogram.messenger.utils.ResourcesUtils;
 
@@ -98,7 +98,7 @@ public final class ChatHelper2 {
             return;
         }
         boolean gateChat = AppConfig.askBiometricsToOpenChat
-                && CGCompat.isChatLocked(fragment.getCurrentAccount(), targetDialogId);
+                && BiometricAccessGuard.isChatLocked(fragment.getCurrentAccount(), targetDialogId);
         boolean gateSavedMessages = ChatsPasswordHelper.isSavedMessagesProtected(
                 fragment.getCurrentAccount(), targetDialogId);
         boolean gateEnc = AppConfig.askBiometricsToOpenEncrypted && encrypted;
@@ -543,7 +543,9 @@ public final class ChatHelper2 {
     }
 
     public static void showSearchMessageFilterSelector(ChatActivity chatActivity) {
-        if (chatActivity == null || chatActivity.getContext() == null) return;
+        if (chatActivity == null) return;
+        final var apply = chatActivity.captureSearchMediaFilterChoice();
+        if (apply == null) return;
 
         ArrayList<String> labels = new ArrayList<>();
         ArrayList<Integer> values = new ArrayList<>();
@@ -568,10 +570,7 @@ public final class ChatHelper2 {
                 getString(R.string.NM_CH_SearchFilter),
                 labels.toArray(new CharSequence[0]),
                 currentIndex,
-                i -> {
-                    AppConfig.setMessagesSearchFilter(values.get(i));
-                    chatActivity.hitSearch();
-                }
+                i -> apply.accept(values.get(i))
         );
     }
 

@@ -17,6 +17,7 @@ import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.broadcast.RtmpStreamPlayer;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -40,6 +41,9 @@ public class LiveStoryPipContent implements PipContent {
     private @Nullable LivePlayerView primaryView;
     private @Nullable View primaryWindow;
     private @Nullable VideoSink ownerSink;
+    private @Nullable RtmpStreamPlayer.VideoOutput ownerOutput;
+    private @Nullable LiveStreamPipOutput streamOutput;
+    private boolean streamTakenFromPrimary;
     private boolean primaryGone;
     private boolean retired;
     private boolean dismissed;
@@ -68,7 +72,41 @@ public class LiveStoryPipContent implements PipContent {
         primaryGeneration = viewer.livePlayerGeneration;
         primaryView = viewer.liveView;
         primaryWindow = viewer.windowView;
-        ownerSink = primaryView != null ? primaryView.getSink() : null;
+        if (player instanceof RtmpLivePlayer) {
+            ownerOutput = ((RtmpLivePlayer) player).getVideoOutput();
+        } else {
+            ownerSink = primaryView != null ? primaryView.getSink() : null;
+        }
+    }
+
+    private boolean hasPrimaryDisplay() {
+        if (player instanceof RtmpLivePlayer) return ((RtmpLivePlayer) player).getVideoOutput() == ownerOutput;
+        return ((RtcLivePlayer) player).getDisplaySink() == ownerSink;
+    }
+
+    private boolean hasPipDisplay() {
+        if (player instanceof RtmpLivePlayer) {
+            final RtmpStreamPlayer.VideoOutput output = ((RtmpLivePlayer) player).getVideoOutput();
+            return output != null && (output == streamOutput || systemView != null && systemView.isAttachedTo(player));
+        }
+        return ((RtcLivePlayer) player).getDisplaySink() == tap;
+    }
+
+    private boolean hasNoDisplay() {
+        if (player instanceof RtmpLivePlayer) return ((RtmpLivePlayer) player).getVideoOutput() == null;
+        return ((RtcLivePlayer) player).getDisplaySink() == null;
+    }
+
+    private void restoreOwnerDisplay() {
+        if (player instanceof RtmpLivePlayer) ((RtmpLivePlayer) player).setVideoOutput(ownerOutput);
+        else ((RtcLivePlayer) player).setDisplaySink(ownerSink);
+    }
+
+    private void releaseStreamOutput(@Nullable SurfaceTexture texture) {
+        final LiveStreamPipOutput output = streamOutput;
+        streamOutput = null;
+        if (output != null) output.release(texture);
+        else if (texture != null) texture.release();
     }
 
     private boolean isCurrent() {
@@ -89,6 +127,7 @@ public class LiveStoryPipContent implements PipContent {
         primaryView = null;
         primaryWindow = null;
         ownerSink = null;
+        ownerOutput = null;
         primarySink = null;
     }
 
@@ -101,6 +140,7 @@ public class LiveStoryPipContent implements PipContent {
     private void retire() {
         if (retired) return;
         retired = true;
+        if (player instanceof RtmpLivePlayer && !playerOwnedElsewhere()) ((RtmpLivePlayer) player).setOnVideoSizeChanged(null);
         setLeaveHintRegistered(false);
         tap.enabled = false;
         AndroidUtilities.cancelRunOnUIThread(tap.onSizeChanged);
@@ -141,6 +181,11 @@ public class LiveStoryPipContent implements PipContent {
         final LiveStoryPipContent content = new LiveStoryPipContent(viewer, player);
         instance = content;
         if (previous != null) previous.retire();
+        if (player instanceof RtmpLivePlayer) {
+            ((RtmpLivePlayer) player).setOnVideoSizeChanged(() -> {
+                if (content.isCurrent()) content.session.invalidate();
+            });
+        }
         return content;
     }
 
@@ -229,16 +274,21 @@ public class LiveStoryPipContent implements PipContent {
             return false;
         }
         try {
-            final PipEglRenderer renderer = new PipEglRenderer(target);
-            if (!content.isCurrent() || !content.ownsPrimary()) {
-                renderer.release();
-                content.retire();
-                return false;
+            if (player instanceof RtmpLivePlayer) {
+                content.streamOutput = new LiveStreamPipOutput(target);
+                ((RtmpLivePlayer) player).setVideoOutput(content.streamOutput);
+            } else {
+                final PipEglRenderer renderer = new PipEglRenderer(target);
+                if (!content.isCurrent() || !content.ownsPrimary()) {
+                    renderer.release();
+                    content.retire();
+                    return false;
+                }
+                content.floatingRenderer = renderer;
+                content.tap.target = renderer;
+                content.tap.enabled = true;
+                ((RtcLivePlayer) player).setDisplaySink(content.tap);
             }
-            content.floatingRenderer = renderer;
-            content.tap.target = renderer;
-            content.tap.enabled = true;
-            player.setDisplaySink(content.tap);
             player.setVolume(1f);
             content.primaryGone = true;
             content.setLeaveHintRegistered(false);
@@ -269,10 +319,16 @@ public class LiveStoryPipContent implements PipContent {
         tap.enabled = false;
         tap.target = null;
         AndroidUtilities.cancelRunOnUIThread(tap.onSizeChanged);
-        if (player.getDisplaySink() == tap) player.setDisplaySink(null);
+        if (hasPipDisplay()) player.clearDisplay();
         final PipEglRenderer renderer = floatingRenderer;
         floatingRenderer = null;
+        final LiveStreamPipOutput output = streamOutput;
+        streamOutput = null;
         previous.completeExpand(texture -> {
+            if (output != null) {
+                output.release(texture);
+                return;
+            }
             if (renderer != null) {
                 renderer.release();
             }
@@ -293,23 +349,31 @@ public class LiveStoryPipContent implements PipContent {
 
     @Override
     public int getContentWidth() {
+        if (player instanceof RtmpLivePlayer) {
+            int value = ((RtmpLivePlayer) player).getVideoWidth();
+            return value > 0 ? value : 9;
+        }
         if (tap.frameWidth > 0) {
             return tap.frameWidth;
         }
-        final org.webrtc.TextureViewRenderer renderer = getViewerRenderer();
+        final org.telegram.messenger.voip.render.TextureViewRenderer renderer = getViewerRenderer();
         return renderer != null && renderer.rotatedFrameWidth > 0 ? renderer.rotatedFrameWidth : 9;
     }
 
     @Override
     public int getContentHeight() {
+        if (player instanceof RtmpLivePlayer) {
+            int value = ((RtmpLivePlayer) player).getVideoHeight();
+            return value > 0 ? value : 16;
+        }
         if (tap.frameHeight > 0) {
             return tap.frameHeight;
         }
-        final org.webrtc.TextureViewRenderer renderer = getViewerRenderer();
+        final org.telegram.messenger.voip.render.TextureViewRenderer renderer = getViewerRenderer();
         return renderer != null && renderer.rotatedFrameHeight > 0 ? renderer.rotatedFrameHeight : 16;
     }
 
-    private @Nullable org.webrtc.TextureViewRenderer getViewerRenderer() {
+    private @Nullable org.telegram.messenger.voip.render.TextureViewRenderer getViewerRenderer() {
         final StoryViewer v = viewer;
         return ownsPrimary() && primaryView != null ? primaryView.textureView : null;
     }
@@ -384,7 +448,7 @@ public class LiveStoryPipContent implements PipContent {
     @Override
     public boolean isPrimaryVisible() {
         final StoryViewer v = viewer;
-        return isCurrent() && ownsPrimary() && v.isShown() && player.getDisplaySink() == ownerSink;
+        return isCurrent() && ownsPrimary() && v.isShown() && hasPrimaryDisplay();
     }
 
     @Override
@@ -394,22 +458,35 @@ public class LiveStoryPipContent implements PipContent {
 
     @Override
     public void releasePrimary(@NonNull PipTextureView target) {
-        if (!isCurrent() || !ownsPrimary() || player.getDisplaySink() != ownerSink) return;
+        if (!isCurrent() || !ownsPrimary() || !hasPrimaryDisplay()) return;
+        if (player instanceof RtmpLivePlayer) {
+            streamTakenFromPrimary = true;
+            streamOutput = new LiveStreamPipOutput(target);
+            ((RtmpLivePlayer) player).setVideoOutput(streamOutput);
+            return;
+        }
         floatingRenderer = new PipEglRenderer(target);
         tap.target = floatingRenderer;
         tap.enabled = true;
         primarySink = ownerSink;
-        player.setDisplaySink(tap);
+        ((RtcLivePlayer) player).setDisplaySink(tap);
     }
 
     @Override
     public void restorePrimary(@NonNull SurfaceTexture surfaceTexture) {
+        if (streamOutput != null) {
+            if (isCurrent() && ownsPrimary() && hasPipDisplay() && !playerOwnedElsewhere()) restoreOwnerDisplay();
+            else if (!playerOwnedElsewhere() && !playerTransferred && hasPipDisplay()) player.clearDisplay();
+            releaseStreamOutput(surfaceTexture);
+            streamTakenFromPrimary = false;
+            return;
+        }
         final PipEglRenderer renderer = floatingRenderer;
         floatingRenderer = null;
         tap.enabled = false;
         tap.target = null;
-        if (isCurrent() && ownsPrimary() && player.getDisplaySink() == tap && !playerOwnedElsewhere()) {
-            player.setDisplaySink(ownerSink);
+        if (isCurrent() && ownsPrimary() && hasPipDisplay() && !playerOwnedElsewhere()) {
+            restoreOwnerDisplay();
         }
         primarySink = null;
         if (renderer != null) {
@@ -450,9 +527,9 @@ public class LiveStoryPipContent implements PipContent {
     public void onDismissed() {
         if (dismissed) return;
         final boolean elsewhere = playerTransferred || playerOwnedElsewhere();
-        final boolean fromViewer = systemView != null || primarySink != null;
+        final boolean fromViewer = systemView != null || primarySink != null || streamTakenFromPrimary;
         final boolean restoreViewer = !elsewhere && ownsPrimary()
-                && (player.getDisplaySink() == tap || player.getDisplaySink() == ownerSink);
+                && (hasPipDisplay() || hasPrimaryDisplay());
         dismissed = true;
         retired = true;
         pausedInBackground = false;
@@ -464,14 +541,17 @@ public class LiveStoryPipContent implements PipContent {
         AndroidUtilities.cancelRunOnUIThread(tap.onSizeChanged);
         final LivePlayer p = player;
         final StoryViewer v = viewer;
-        if (!elsewhere && p.getDisplaySink() == tap) p.setDisplaySink(null);
+        if (!elsewhere && p instanceof RtmpLivePlayer) ((RtmpLivePlayer) p).setOnVideoSizeChanged(null);
+        if (!elsewhere && hasPipDisplay()) p.clearDisplay();
         if (floatingRenderer != null) {
             floatingRenderer.release();
             floatingRenderer = null;
         }
+        if (streamOutput != null) releaseStreamOutput(streamOutput.getView().takeSurfaceTexture());
+        streamTakenFromPrimary = false;
         if (fromViewer && restoreViewer && v != null) {
             setViewerHidden(false);
-            if (!p.destroyed) p.setDisplaySink(ownerSink);
+            if (!p.destroyed) restoreOwnerDisplay();
             primarySink = null;
             v.close(false);
             clearPrimaryOwner();
@@ -479,9 +559,9 @@ public class LiveStoryPipContent implements PipContent {
         }
         primarySink = null;
         if (!elsewhere && !p.destroyed && !ownsPrimary()
-                && (p.getDisplaySink() == null || p.getDisplaySink() == tap || p.getDisplaySink() == ownerSink)) {
+                && (hasNoDisplay() || hasPipDisplay() || hasPrimaryDisplay())) {
             if (p.outgoing || p == LivePlayer.recording) {
-                if (p.getDisplaySink() == tap || p.getDisplaySink() == ownerSink) p.setDisplaySink(null);
+                if (hasPipDisplay() || hasPrimaryDisplay()) p.clearDisplay();
             } else {
                 p.destroy();
             }
@@ -503,13 +583,18 @@ public class LiveStoryPipContent implements PipContent {
 
     @Override
     public void onSystemEntered(@NonNull View view) {
-        if (!isCurrent() || !ownsPrimary() || view != systemView || player.getDisplaySink() != ownerSink) {
+        if (!isCurrent() || !ownsPrimary() || view != systemView || !hasPrimaryDisplay()) {
             return;
         }
-        primarySink = ownerSink;
-        tap.target = systemView.getSink();
-        tap.enabled = true;
-        player.setDisplaySink(tap);
+        if (player instanceof RtmpLivePlayer) {
+            streamTakenFromPrimary = true;
+            systemView.attachPlayer(player);
+        } else {
+            primarySink = ownerSink;
+            tap.target = systemView.getSink();
+            tap.enabled = true;
+            ((RtcLivePlayer) player).setDisplaySink(tap);
+        }
         player.setVolume(1f);
         setViewerHidden(true);
     }
@@ -518,17 +603,18 @@ public class LiveStoryPipContent implements PipContent {
     public void onSystemExit(@NonNull View view) {
         if (view != systemView || view != createdSystemView) return;
         final boolean restore = isCurrent() && ownsPrimary() && !playerOwnedElsewhere()
-                && (player.getDisplaySink() == tap || player.getDisplaySink() == ownerSink);
+                && (hasPipDisplay() || hasPrimaryDisplay());
         if (restore) {
             setViewerHidden(false);
-            if (player.getDisplaySink() == tap) player.setDisplaySink(ownerSink);
-        } else if (!playerOwnedElsewhere() && !playerTransferred && player.getDisplaySink() == tap) {
-            player.setDisplaySink(null);
+            if (hasPipDisplay()) restoreOwnerDisplay();
+        } else if (!playerOwnedElsewhere() && !playerTransferred && hasPipDisplay()) {
+            player.clearDisplay();
         }
         tap.enabled = false;
         tap.target = null;
         primarySink = null;
         systemView = null;
+        streamTakenFromPrimary = false;
         if (!restore && session != null && session.isAlive() && session.content == this) session.dismiss();
     }
 

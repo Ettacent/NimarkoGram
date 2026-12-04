@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ClearFromCache">キャッシュから削除</string>
     <string name="NM_ClearedFromCache">キャッシュから削除しました</string>

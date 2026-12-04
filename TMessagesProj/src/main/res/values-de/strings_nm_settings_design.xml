@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Vorschau in der Chatliste</string>
+    <string name="NM_SettingsTemplate">Vorlage</string>
+    <string name="NM_SettingsNotSet">Nicht festgelegt</string>
+    <string name="NM_SettingsWholeQuote">Gesamtes Zitat</string>
+    <string name="NM_SettingsQuoteMessages">Einzelne Nachrichten</string>
+    <string name="NM_SettingsMaskApplied">Im Zitat ausgeblendet</string>
+    <string name="NM_SettingsDiscardCategory">Änderungen an dieser Kategorie speichern?</string>
+    <string name="NM_SettingsData">Daten</string>
+    <string name="NM_SettingsUnit">Anzeigeeinheit</string>
+    <string name="NM_SettingsTemplateOptions">Importieren oder teilen</string>
+    <string name="NM_SettingsMatchingRule">Hervorhebungsregel</string>
+    <string name="NM_PluginReviewFirstIncomplete">Unvollständige Quellcodeprüfung</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Einige Deklarationen oder Verweise in dieser Kategorie konnten nicht geprüft werden.</string>
+    <string name="NM_SettingsChatSearch">Chats durchsuchen</string>
+    <string name="Save">Speichern</string>
+    <string name="Discard">Verwerfen</string>
+    <string name="AccDescrExpanded">Ausgeklappt</string>
+    <string name="AccDescrCollapsed">Eingeklappt</string>
+    <string name="Search">Suchen</string>
+    <string name="NM_SettingsChannels">Kanäle</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%1$d van %2$d tekens</string>
+    <string name="NM_Feed_NameTooLong">Gebruik maximaal %1$d tekens voor een nieuwe naam.</string>
+    <string name="NM_Feed_NameLegacy">Je kunt deze naam behouden. Een nieuwe naam mag maximaal %1$d tekens bevatten.</string>
+    <string name="NM_Feed_SearchInCategory">Zoeken in %1$s</string>
+</resources>

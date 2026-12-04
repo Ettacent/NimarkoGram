@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Voorbeeld in de chatlijst</string>
+    <string name="NM_SettingsTemplate">Sjabloon</string>
+    <string name="NM_SettingsNotSet">Niet ingesteld</string>
+    <string name="NM_SettingsWholeQuote">Hele citaat</string>
+    <string name="NM_SettingsQuoteMessages">Afzonderlijke berichten</string>
+    <string name="NM_SettingsMaskApplied">Verborgen in het citaat</string>
+    <string name="NM_SettingsDiscardCategory">Wijzigingen in deze categorie opslaan?</string>
+    <string name="NM_SettingsData">Gegevens</string>
+    <string name="NM_SettingsUnit">Weergave-eenheid</string>
+    <string name="NM_SettingsTemplateOptions">Importeren of delen</string>
+    <string name="NM_SettingsMatchingRule">Markeringsregel</string>
+    <string name="NM_PluginReviewFirstIncomplete">Onvolledige controle van de broncode</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Sommige declaraties of verwijzingen in deze categorie konden niet worden gecontroleerd.</string>
+    <string name="NM_SettingsChatSearch">Chats doorzoeken</string>
+    <string name="Save">Opslaan</string>
+    <string name="Discard">Verwerpen</string>
+    <string name="AccDescrExpanded">Uitgeklapt</string>
+    <string name="AccDescrCollapsed">Ingeklapt</string>
+    <string name="Search">Zoeken</string>
+    <string name="NM_SettingsChannels">Kanalen</string>
+</resources>

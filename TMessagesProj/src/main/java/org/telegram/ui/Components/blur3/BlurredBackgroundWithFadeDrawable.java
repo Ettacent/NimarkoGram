@@ -46,7 +46,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
 
     private final Matrix matrixTmp = new Matrix();
 
-    private Shader gradientShader;
+    private Shader bitmapGradientShader;
     private BitmapShader bitmapShader;
     private Shader composeShader;
     private final Matrix bitmapMatrix = new Matrix();
@@ -89,8 +89,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
         this.opacity = opacity;
         maskFadeGradientPaint.setShader(shader = createGradient(Color.BLACK, opacity));
         colorStaticPaint.setShader(null);
-        gradientShader = null;
-        composeShader = null;
+        bitmapGradientShader = null;
 
         matrix.reset();
         matrix.setScale(1, fadeHeight);
@@ -127,10 +126,11 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
             // fast way - just draw gradient
 
             final int color = ((GlassSourceColor) source).getColor();
-            if (colorStaticLast != color ||gradientShader == null) {
-                gradientShader = createGradient(color, opacity);
+            Shader colorGradient = colorStaticPaint.getShader();
+            if (colorStaticLast != color || colorGradient == null) {
+                colorGradient = createGradient(color, opacity);
                 colorStaticLast = color;
-                colorStaticPaint.setShader(gradientShader);
+                colorStaticPaint.setShader(colorGradient);
             }
 
             int offset = 0;
@@ -140,7 +140,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
 
             matrixTmp.set(matrix);
             matrixTmp.postTranslate(bounds.left, bounds.top + offset);
-            gradientShader.setLocalMatrix(matrixTmp);
+            colorGradient.setLocalMatrix(matrixTmp);
 
             colorStaticPaint.setAlpha(alpha);
             canvas.drawRect(bounds, colorStaticPaint);
@@ -156,11 +156,9 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
                 return;
             }
 
-            final int color = Color.BLACK;
             boolean changed = false;
-            if (colorStaticLast != color || gradientShader == null) {
-                gradientShader = createGradient(color, opacity);
-                colorStaticLast = color;
+            if (bitmapGradientShader == null) {
+                bitmapGradientShader = createGradient(Color.BLACK, opacity);
                 changed = true;
             }
 
@@ -174,7 +172,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
             }
 
             if (changed || composeShader == null) {
-                composeShader = new ComposeShader(bitmapShader, gradientShader, PorterDuff.Mode.DST_IN);
+                composeShader = new ComposeShader(bitmapShader, bitmapGradientShader, PorterDuff.Mode.DST_IN);
                 bitmapPaint.setShader(composeShader);
             }
 
@@ -185,7 +183,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
 
             matrixTmp.set(matrix);
             matrixTmp.postTranslate(bounds.left, bounds.top + offset);
-            gradientShader.setLocalMatrix(matrixTmp);
+            bitmapGradientShader.setLocalMatrix(matrixTmp);
 
             bitmapMatrix.set(s.getMatrix());
             bitmapMatrix.postTranslate(-drawable.getSourceOffsetX(), -drawable.getSourceOffsetY());

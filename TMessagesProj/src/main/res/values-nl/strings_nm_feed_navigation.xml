@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Feed</string>
+    <string name="NM_BT_Feed_Desc">Berichten uit de kanalen die je kiest.</string>
+    <string name="NM_Feed_EarlierHint">Dit deel van de feed bevat geen berichten. Scrol verder om oudere berichten te zoeken.</string>
+    <string name="AttachAudio">Spraakbericht</string>
+    <string name="AttachContact">Contact</string>
+    <string name="AttachDocument">Bestand</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Locatie</string>
+    <string name="AttachSticker">Sticker</string>
+    <string name="AttachVideo">Video</string>
+    <string name="NM_BT_ShowSourceButton">Knop ‘%1$s’ tonen</string>
+    <string name="NM_BT_NoSourcesHint">Zet de kanaalfeed voor dit account aan om de knop te tonen.</string>
+    <string name="NM_BT_SourceNavigation">Knop voor feed en nieuws</string>
+    <string name="NM_BT_News">Nieuws</string>
+    <string name="NM_Feed_PullUpNext">Trek omhoog om naar de volgende feed te gaan</string>
+    <string name="NM_Feed_PullDownNext">Trek omlaag om naar de volgende feed te gaan</string>
+    <string name="NM_Feed_ReleaseNext">Laat los om naar de volgende feed te gaan</string>
+</resources>

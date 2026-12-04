@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -89,7 +88,7 @@ public class EncryptedFileInputStream extends FileInputStream {
             skip((temp[0] & 0xff) - 32);
         }
         int result = super.read(b, off, len);
-            Utilities.aesCbcEncryptionByteArraySafe(b, key, iv, off, len, fileOffset, 0);
+        Utilities.aesCbcEncryptionByteArraySafe(b, key, iv, off, len, fileOffset, 0);
         fileOffset += len;
         return result;
     }
@@ -97,7 +96,7 @@ public class EncryptedFileInputStream extends FileInputStream {
     @Override
     public long skip(long n) throws IOException {
         if (currentMode == MODE_CBC) {
-        fileOffset += n;
+            fileOffset += n;
         }
         return super.skip(n);
     }

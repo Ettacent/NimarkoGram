@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 #include <jni.h>
 #include "tgnet/ApiScheme.h"
 #include "tgnet/BuffersStorage.h"
@@ -68,7 +67,7 @@ jobject getJavaByteBuffer(JNIEnv *env, jclass c, jlong address) {
     if (buffer == nullptr) {
         return nullptr;
     }
-    return buffer->getJavaByteBuffer();
+    return buffer->getJavaByteBuffer(env);
 }
 
 static const char *NativeByteBufferClassPathName = "org/telegram/tgnet/NativeByteBuffer";

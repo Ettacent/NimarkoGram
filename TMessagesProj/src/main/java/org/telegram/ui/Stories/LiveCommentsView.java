@@ -110,6 +110,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 
 public class LiveCommentsView extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
 
@@ -263,6 +264,9 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
 
         this.shadowView = shadowView;
         this.storyViewer = storyViewer;
+        currentAccount = storyViewer.currentAccount;
+        accountUserId = UserConfig.getInstance(currentAccount).getClientUserId();
+        viewerGeneration = storyViewer.getViewerGeneration();
         this.topBulletinContainer = topBulletinContainer;
 
         shadowView.setAlpha(0.5f);
@@ -676,31 +680,39 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
     }
 
     private long dialogId;
-    private final int currentAccount = UserConfig.selectedAccount;
+    private final int currentAccount;
+    private final long accountUserId;
+    private final int viewerGeneration;
     private TLRPC.InputGroupCall inputCall;
     public boolean setup(long dialogId, final TLRPC.InputGroupCall inputCall) {
-        boolean changed = false;
-        if ((this.inputCall == null ? 0 : this.inputCall.id) != (inputCall == null ? 0 : inputCall.id)) {
-            this.clear();
-            changed = true;
+        if (sameInputCall(this.inputCall, inputCall) && (inputCall == null || this.dialogId == dialogId)) {
+            this.dialogId = dialogId;
+            this.inputCall = inputCall;
+            return false;
         }
+        stopStarsPolling();
         if (this.inputCall != null) {
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.liveStoryMessageUpdate);
         }
         this.dialogId = dialogId;
         this.inputCall = inputCall;
+        totalStars = 0;
+        sentStars = false;
+        topDonors = new ArrayList<>();
+        topPlaces.clear();
+        clear();
         if (this.inputCall != null) {
             NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.liveStoryMessageUpdate);
         }
-        if (changed) {
-            closeBulletin.run();
-            if (inputCall == null) {
-                AndroidUtilities.cancelRunOnUIThread(pollStarsRunnable);
-            } else {
-                pollStarsRunnable.run();
-            }
-        }
-        return changed;
+        closeBulletin.run();
+        pollStars();
+        return true;
+    }
+
+    private static boolean sameInputCall(TLRPC.InputGroupCall first, TLRPC.InputGroupCall second) {
+        return first == second || first != null && second != null && first.getClass() == second.getClass()
+                && first.id == second.id && first.access_hash == second.access_hash
+                && first.msg_id == second.msg_id && Objects.equals(first.slug, second.slug);
     }
 
     public void saveHistory() {
@@ -742,10 +754,8 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
 
     @Override
     protected void onDetachedFromWindow() {
+        stopStarsPolling();
         super.onDetachedFromWindow();
-        if (inputCall != null) {
-            AndroidUtilities.cancelRunOnUIThread(pollStarsRunnable);
-        }
     }
 
     private long totalStars;
@@ -753,19 +763,41 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
     private boolean sentStars;
     private ArrayList<TL_phone.groupCallDonor> topDonors = new ArrayList<>();
 
-    private boolean polling;
-    private Runnable pollStarsRunnable = () -> pollStars();
+    private TL_phone.getGroupCallStars starsRequest;
+    private int starsRequestId;
+    private final Runnable pollStarsRunnable = this::pollStars;
+
+    private boolean canPollStars() {
+        return isAttachedToWindow() && inputCall != null
+                && storyViewer.currentAccount == currentAccount
+                && storyViewer.getViewerGeneration() == viewerGeneration
+                && UserConfig.getInstance(currentAccount).getClientUserId() == accountUserId;
+    }
+
+    private void stopStarsPolling() {
+        AndroidUtilities.cancelRunOnUIThread(pollStarsRunnable);
+        starsRequest = null;
+        if (starsRequestId != 0) {
+            ConnectionsManager.getInstance(currentAccount).cancelRequest(starsRequestId, true);
+            starsRequestId = 0;
+        }
+    }
+
     private void pollStars() {
-        if (inputCall == null || polling) return;
+        if (!canPollStars() || starsRequest != null) return;
 
         AndroidUtilities.cancelRunOnUIThread(pollStarsRunnable);
-        polling = true;
 
         final TL_phone.getGroupCallStars req = new TL_phone.getGroupCallStars();
         req.call = inputCall;
-        ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
-            polling = false;
-            if (inputCall == null || inputCall.id != req.call.id) {
+        starsRequest = req;
+        starsRequestId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+            if (starsRequest != req) {
+                return;
+            }
+            starsRequestId = 0;
+            if (!canPollStars()) {
+                starsRequest = null;
                 return;
             }
 
@@ -788,12 +820,16 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
                 if (starsUpdated) {
                     onStarsCountUpdated();
                 }
-                updateMessagesPlaces();
+                if (starsRequest == req && canPollStars()) {
+                    updateMessagesPlaces();
+                }
             }
 
-            if (isAttachedToWindow()) {
-                AndroidUtilities.cancelRunOnUIThread(pollStarsRunnable);
-                AndroidUtilities.runOnUIThread(pollStarsRunnable, 5_000);
+            if (starsRequest == req) {
+                starsRequest = null;
+                if (canPollStars()) {
+                    AndroidUtilities.runOnUIThread(pollStarsRunnable, 5_000);
+                }
             }
         });
     }
@@ -1141,7 +1177,7 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
         req.random_id = Utilities.random.nextLong();
         req.flags |= TLObject.FLAG_1;
         req.send_as = MessagesController.getInstance(currentAccount).getInputPeer(send_as);
-        ConnectionsManager.getInstance(UserConfig.selectedAccount).sendRequest(req, (res, err) -> {
+        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> {
             if (res instanceof TLRPC.Updates) {
                 final TLRPC.Updates updates = (TLRPC.Updates) res;
                 for (TL_update.TL_updateMessageID u : findUpdatesAndRemove(updates, TL_update.TL_updateMessageID.class)) {
@@ -1187,7 +1223,7 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
         }
 
         push(
-            ConnectionsManager.getInstance(UserConfig.selectedAccount).getCurrentTime(),
+            ConnectionsManager.getInstance(currentAccount).getCurrentTime(),
             id,
             send_as == this.dialogId || isAdmin(),
             send_as,

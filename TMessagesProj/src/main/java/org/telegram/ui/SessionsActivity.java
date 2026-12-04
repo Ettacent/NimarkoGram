@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x
  * It is licensed under GNU GPL v. 2 or later.
@@ -92,8 +91,8 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.URLSpanNoUnderline;
 import org.telegram.ui.Components.UndoView;
 import org.telegram.ui.Components.voip.CellFlickerDrawable;
-
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Objects;
@@ -146,9 +145,9 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
     private int ttlDivideRow;
 
     private int repeatLoad = 0;
-
     private int sessionsLoadGeneration;
     private Runnable repeatLoadRunnable;
+
     private boolean highlightLinkDesktopDevice;
     private boolean fragmentOpened;
     private Delegate delegate;
@@ -593,6 +592,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         }
 
         updateRows();
+
         return fragmentView;
     }
 
@@ -600,7 +600,6 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
     protected RecyclerListView getListViewForSimpleGlass() {
         return listView;
     }
-
 
     private final class DeviceSessionScope {
         final int account = currentAccount;
@@ -672,6 +671,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         int label = R.string.NM_DeviceTerminateFailed;
         BulletinFactory.of(this).createErrorBulletin(getString(label)).show();
     }
+
     private void showSessionBottomSheet(TLRPC.TL_authorization authorization, boolean isCurrentSession) {
         if (authorization == null) {
             return;
@@ -817,16 +817,16 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void finishSessionLoad(int generation, int account, long userId, long loginSession, boolean silent) {
-                    updateRows();
+        updateRows();
         if (listAdapter != null) {
             listAdapter.notifyDataSetChanged();
         }
         if (!isSessionLoadCurrent(generation, account, userId, loginSession)) {
             return;
         }
-                    if (delegate != null) {
-                        delegate.sessionsLoaded();
-                    }
+        if (delegate != null) {
+            delegate.sessionsLoaded();
+        }
         if (!isSessionLoadCurrent(generation, account, userId, loginSession)) {
             return;
         }
@@ -896,7 +896,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         ttlRow = -1;
         ttlDivideRow = -1;
 
-        if (currentType == 0 && getMessagesController().qrLoginCamera) {
+        if (currentType == 0 && getMessagesController().config.qrLoginCamera.get()) {
             qrCodeRow = rowCount++;
             qrCodeDividerRow = rowCount++;
         }
@@ -1370,7 +1370,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                 FileLog.e(e);
             }
         }
-    }
+}
 
     private void openCameraScanActivity() {
         CameraScanActivity.showAsSheet(SessionsActivity.this, false, CameraScanActivity.TYPE_QR_LOGIN, new CameraScanActivity.CameraScanActivityDelegate() {
@@ -1441,12 +1441,18 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
 
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CELLBACKGROUNDCOLOR, new Class[]{TextSettingsCell.class, HeaderCell.class, SessionCell.class}, null, null, null, Theme.key_windowBackgroundWhite));
 
+
+
+
         themeDescriptions.add(new ThemeDescription(emptyView, ThemeDescription.FLAG_PROGRESSBAR, null, null, null, null, Theme.key_progressCircle));
 
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_TEXTCOLOR | ThemeDescription.FLAG_CHECKTAG, new Class[]{TextSettingsCell.class}, new String[]{"textView"}, null, null, null, Theme.key_text_RedRegular));
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_TEXTCOLOR | ThemeDescription.FLAG_CHECKTAG, new Class[]{TextSettingsCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueText4));
 
+
+
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CHECKTAG, new Class[]{SessionCell.class}, new String[]{"onlineTextView"}, null, null, null, Theme.key_windowBackgroundWhiteValueText));
+
         themeDescriptions.add(new ThemeDescription(undoView, 0, new Class[]{UndoView.class}, new String[]{"undoImageView"}, null, null, null, Theme.key_text_RedRegular));
 
         return themeDescriptions;
@@ -1498,12 +1504,14 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
     public boolean isSupportEdgeToEdge() {
         return true;
     }
+
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         if (undoView != null) {
             undoView.setTranslationY(-bottom);
         }
     }
+
     @Override
     public void addThemeColorKeys(HashSet<Integer> keys) {
         super.addThemeColorKeys(keys);

@@ -436,10 +436,10 @@ public class LocaleController {
     private String languageOverride;
     private boolean changingConfiguration = false;
     private boolean reloadLastFile;
-
     private final ArrayDeque<Runnable> remoteLocaleUpdates = new ArrayDeque<>();
     private final HashMap<String, Integer> remoteLocaleVersions = new HashMap<>();
     private DispatchQueue remoteLocaleQueue;
+
     private String currentSystemLocale;
 
     private HashMap<String, String> currencyValues;
@@ -1015,7 +1015,7 @@ public class LocaleController {
 
     public void checkForcePatchLangpack(int currentAccount, Runnable ifDone) {
         String lng = LocaleController.getCurrentLanguageName();
-        boolean shouldPatch = MessagesController.getInstance(currentAccount).checkResetLangpack > 0 && !MessagesController.getGlobalMainSettings().getBoolean("langpack_patched" + lng, false) && !patching;
+        boolean shouldPatch = MessagesController.getInstance(currentAccount).config.checkResetLangpack.get() > 0 && !MessagesController.getGlobalMainSettings().getBoolean("langpack_patched" + lng, false) && !patching;
         if (shouldPatch) {
             patching = true;
             reloadCurrentRemoteLocale(currentAccount, null, true, () -> AndroidUtilities.runOnUIThread(() -> {
@@ -1316,14 +1316,13 @@ public class LocaleController {
             try {
                 stream = new FileInputStream(file);
             } catch (FileNotFoundException e) {
-            if (!file.exists()) {
-                return new HashMap<>();
-            }
+                if (!file.exists()) {
+                    return new HashMap<>();
+                }
                 throw e;
             }
             stringMap = new HashMap<>(10_000);
             XmlPullParser parser = Xml.newPullParser();
-
             parser.setInput(stream, "UTF-8");
             int eventType = parser.getEventType();
             String name = null;
@@ -1378,7 +1377,7 @@ public class LocaleController {
             } catch (Exception e2) {}
             FileLog.e(e);
             if (setReloadFlag) {
-            FileLog.d("getLocaleFileStrings: error, reloadLastFile = true;");
+                FileLog.d("getLocaleFileStrings: error, reloadLastFile = true;");
                 reloadLastFile = true;
             }
             if (nullOnError) {
@@ -1485,6 +1484,7 @@ public class LocaleController {
         }
         return selected;
     }
+
     public int applyLanguage(LocaleInfo localeInfo, boolean override, boolean init, final int currentAccount) {
         return applyLanguage(localeInfo, override, init, false, false, currentAccount, null);
     }
@@ -2307,7 +2307,7 @@ public class LocaleController {
                     && (next != currentLocaleInfo || !Objects.equals(previousSystemLocale, systemDefaultLocale))) {
                 applyLanguage(next, false, false, UserConfig.selectedAccount);
             } else if (previous24HourFormat != is24HourFormat) {
-                    recreateFormatters();
+                recreateFormatters();
             }
         }
         String newSystemLocale = getSystemLocaleStringIso639();
@@ -3618,7 +3618,7 @@ public class LocaleController {
                 if (temporaryFile != null) {
                     deleteMalformedCopy(temporaryFile);
                     if (temporaryFile.exists()) {
-                    temporaryFile.delete();
+                        temporaryFile.delete();
                     }
                 }
             }
@@ -3780,6 +3780,7 @@ public class LocaleController {
             }
         }
     }
+
     private int applyRemoteLanguage(LocaleInfo localeInfo, String langCode, boolean force, final int currentAccount, Runnable onDone) {
         if (localeInfo == null || !localeInfo.isRemote() && !localeInfo.isUnofficial()) {
             return 0;
@@ -3822,10 +3823,10 @@ public class LocaleController {
                         }
                     }), ConnectionsManager.RequestFlagWithoutLogin);
                     request.token = requestId;
-            } else {
-                FileLog.d("applyRemoteLanguage getLangPack of base");
-                TLRPC.TL_langpack_getLangPack req = new TLRPC.TL_langpack_getLangPack();
-                req.lang_code = localeInfo.getBaseLangCode();
+                } else {
+                    FileLog.d("applyRemoteLanguage getLangPack of base");
+                    TLRPC.TL_langpack_getLangPack req = new TLRPC.TL_langpack_getLangPack();
+                    req.lang_code = localeInfo.getBaseLangCode();
                     requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (TLObject response, TLRPC.TL_error error) -> AndroidUtilities.runOnUIThread(() -> {
                         finishLangpackRequest(key, request);
                         if (response instanceof TLRPC.TL_langPackDifference) {
@@ -3841,7 +3842,7 @@ public class LocaleController {
         if (langCode == null || langCode.equals(localeInfo.shortName)) {
             final String key = localeInfo.getKey();
             final boolean full = localeInfo.version == 0 || force;
-                requested[0]++;
+            requested[0]++;
             final LangpackRequest request = startLangpackRequest(key, full, currentAccount, onPartlyDone);
             if (request != null) {
                 final Runnable onRequestDone = () -> {
@@ -3849,30 +3850,30 @@ public class LocaleController {
                     request.runWaiters();
                 };
                 if (!full) {
-                FileLog.d("applyRemoteLanguage getDifference");
-                TLRPC.TL_langpack_getDifference req = new TLRPC.TL_langpack_getDifference();
-                req.from_version = localeInfo.version;
-                req.lang_code = localeInfo.getLangCode();
-                req.lang_pack = "";
+                    FileLog.d("applyRemoteLanguage getDifference");
+                    TLRPC.TL_langpack_getDifference req = new TLRPC.TL_langpack_getDifference();
+                    req.from_version = localeInfo.version;
+                    req.lang_code = localeInfo.getLangCode();
+                    req.lang_pack = "";
                     requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                         finishLangpackRequest(key, request);
-                    if (response instanceof TLRPC.TL_langPackDifference) {
+                        if (response instanceof TLRPC.TL_langPackDifference) {
                             saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, true, onRequestDone);
                         } else {
                             onRequestDone.run();
                         }
                     }), ConnectionsManager.RequestFlagWithoutLogin);
                     request.token = requestId;
-            } else {
-                for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                    ConnectionsManager.setLangCode(localeInfo.getLangCode());
-                }
-                FileLog.d("applyRemoteLanguage getLangPack");
-                TLRPC.TL_langpack_getLangPack req = new TLRPC.TL_langpack_getLangPack();
-                req.lang_code = localeInfo.getLangCode();
+                } else {
+                    for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                        ConnectionsManager.setLangCode(localeInfo.getLangCode());
+                    }
+                    FileLog.d("applyRemoteLanguage getLangPack");
+                    TLRPC.TL_langpack_getLangPack req = new TLRPC.TL_langpack_getLangPack();
+                    req.lang_code = localeInfo.getLangCode();
                     requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (TLObject response, TLRPC.TL_error error) -> AndroidUtilities.runOnUIThread(() -> {
                         finishLangpackRequest(key, request);
-                    if (response instanceof TLRPC.TL_langPackDifference) {
+                        if (response instanceof TLRPC.TL_langPackDifference) {
                             saveRemoteLocaleStrings(localeInfo, (TLRPC.TL_langPackDifference) response, currentAccount, true, onRequestDone);
                         } else {
                             onRequestDone.run();
@@ -4781,7 +4782,7 @@ public class LocaleController {
                     : ApplicationLoader.applicationContext.getSharedPreferences("mainconfig" + account, Activity.MODE_PRIVATE);
             mustBeCount = settings.getInt("checkResetLangpack", 0);
         } else {
-            mustBeCount = MessagesController.getInstance(account).checkResetLangpack;
+            mustBeCount = MessagesController.getInstance(account).config.checkResetLangpack.get();
         }
         if (mustBeCount <= 0) {
             return false;
@@ -5180,6 +5181,7 @@ public class LocaleController {
         String translated = localizationInternal.getByResNameOrResId(context, key, res);
         return translated == null || translated.equals(english) ? external : translated;
     }
+
     @Nullable
     private String getStringV2(String key, @StringRes int stringRes, String fallback) {
         String value;

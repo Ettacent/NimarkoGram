@@ -38,6 +38,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Utilities;
+
 import android.annotation.SuppressLint;
 import android.content.res.Resources;
 import android.graphics.drawable.Drawable;
@@ -45,8 +46,8 @@ import android.graphics.drawable.Drawable;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-
 import java.util.function.BooleanSupplier;
+
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.icons.icon_replaces.BaseIconReplace;
 import app.nimarkogram.messenger.icons.icon_replaces.NoIconReplace;
@@ -58,16 +59,16 @@ import app.nimarkogram.messenger.icons.icon_replaces.PlumpyFullReplace;
 public class IconResources extends Resources {
 
     private static final int CACHE_LIMIT = 300;
-
     private static final Handler ICON_UI_HANDLER = new Handler(Looper.getMainLooper());
     private static final ExecutorService ICON_PREPARATION_QUEUE = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "ng-icon-prepare");
         thread.setPriority(Thread.NORM_PRIORITY - 1);
         return thread;
     });
-    private static final Set<Integer> RENDER_24DP_ICONS = new HashSet<>(
-            Arrays.asList(org.telegram.messenger.R.drawable.group_edit_profile));
 
+    private static final Set<Integer> RENDER_24DP_ICONS = new HashSet<>(Arrays.asList(
+            org.telegram.messenger.R.drawable.group_edit_profile,
+            org.telegram.messenger.R.drawable.pagedown));
 
     private static final Set<Integer> NON_SKINNABLE_DRAWABLES =
             new HashSet<>(Arrays.asList(
@@ -86,7 +87,6 @@ public class IconResources extends Resources {
         final BaseIconReplace replacement;
         final int selection;
         final long generation;
-
         final Configuration configuration;
         final int densityDpi;
         final float density;
@@ -113,9 +113,7 @@ public class IconResources extends Resources {
     private Bitmap backArrowBitmap;
     private boolean backArrowBitmapResolved;
     private final Object backArrowLock = new Object();
-
     private NavigationIcons navigationIcons;
-
     private NavigationIcons callButtonIcons;
     private static final int[][] CALL_BUTTON_IDS = {{
             org.telegram.messenger.R.drawable.calls_unmute, org.telegram.messenger.R.drawable.calls_mute_mini,
@@ -125,6 +123,7 @@ public class IconResources extends Resources {
     }};
     private boolean iconPreparationQueued;
     private final ArrayList<Runnable> appliedCallbacks = new ArrayList<>();
+
     public static final class PreparedIcon {
         public final Bitmap bitmap;
         public final boolean noTint;
@@ -176,6 +175,7 @@ public class IconResources extends Resources {
         NavigationIcons icons = activeNavigationIcons();
         return icons == null ? null : icons.getIcon(stockId);
     }
+
     public static IconResources forCallButton(Context context) {
         Resources res = context.getResources();
         if (!(res instanceof IconResources)) {
@@ -206,6 +206,7 @@ public class IconResources extends Resources {
             return callButtonIcons;
         }
     }
+
     @SuppressWarnings("deprecation")
     public IconResources(Resources wrapped) {
         this(wrapped, true);
@@ -640,7 +641,6 @@ public class IconResources extends Resources {
         final int density;
         final Theme theme;
         final long generation;
-
         final Configuration configuration;
         final int displayDensity;
 
@@ -772,6 +772,7 @@ public class IconResources extends Resources {
         String path = value.string.toString();
         return path.startsWith("res/") && path.endsWith(".webp") && !path.endsWith(".9.webp");
     }
+
     private Drawable getSkinnedDrawable(int id, int density, Theme theme) {
         while (true) {
             final ReplacementState state = refreshConfiguration();
@@ -812,13 +813,13 @@ public class IconResources extends Resources {
                 w = size.getWidth();
                 h = size.getHeight();
             } else {
-        try {
-            Drawable stock = loadRaw(stockId, density, theme);
-            if (stock != null && stock.getIntrinsicWidth() > 0 && stock.getIntrinsicHeight() > 0) {
-                w = stock.getIntrinsicWidth();
-                h = stock.getIntrinsicHeight();
-            }
-        } catch (Throwable ignore) {  }
+                try {
+                    Drawable stock = loadRaw(stockId, density, theme);
+                    if (stock != null && stock.getIntrinsicWidth() > 0 && stock.getIntrinsicHeight() > 0) {
+                        w = stock.getIntrinsicWidth();
+                        h = stock.getIntrinsicHeight();
+                    }
+                } catch (Throwable ignore) {   }
             }
         }
 
@@ -920,8 +921,6 @@ public class IconResources extends Resources {
         NoTintBitmapDrawable(Resources res, Bitmap bmp, int width, int height) {
             super(res, bmp, width, height);
         }
-
-
         @Override public void setColorFilter(ColorFilter colorFilter) {
             super.setColorFilter(null);
         }
@@ -945,6 +944,7 @@ public class IconResources extends Resources {
     public DisplayMetrics getDisplayMetrics() {
         return wrapped == null ? super.getDisplayMetrics() : wrapped.getDisplayMetrics();
     }
+
     @SuppressWarnings("deprecation")
     @Override
     public Drawable getDrawable(int id) throws NotFoundException {

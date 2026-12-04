@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%1$d av %2$d tegn</string>
+    <string name="NM_Feed_NameTooLong">Bruk inntil %1$d tegn i det nye navnet.</string>
+    <string name="NM_Feed_NameLegacy">Du kan beholde dette navnet. Et nytt navn kan ha inntil %1$d tegn.</string>
+    <string name="NM_Feed_SearchInCategory">Søk i %1$s</string>
+</resources>

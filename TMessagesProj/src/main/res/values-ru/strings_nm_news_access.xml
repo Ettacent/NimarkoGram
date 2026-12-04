@@ -1,0 +1,5 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_NewsAwaitingAccessTitle">Новости пока недоступны</string>
+    <string name="NM_NewsAwaitingAccessText">Telegram пока не открыл новостную ленту для этого аккаунта.</string>
+</resources>

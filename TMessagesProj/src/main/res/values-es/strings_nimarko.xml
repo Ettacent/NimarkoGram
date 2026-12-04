@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Programados</string>
     <string name="NM_ScheduledOnlineStatusHidden">No se envió el mensaje. La otra persona oculta su última conexión. Elige una fecha y una hora de envío.</string>
@@ -147,7 +146,7 @@
     <string name="NM_BT_MoveUp">Mover arriba</string>
     <string name="NM_BT_OpenEditor">Organizar pestañas</string>
     <string name="NM_BT_ShowSearchInTabs">Botón de búsqueda junto a las pestañas</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Muestra un botón de búsqueda redondo junto a las pestañas inferiores. Mantenlo pulsado para abrir el archivo.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Mantén pulsado el botón para abrir los chats archivados.</string>
     <string name="NM_BT_ShowTabs">Mostrar pestañas</string>
     <string name="NM_BT_ShowTabsTitle">Mostrar nombres de las pestañas</string>
     <string name="NM_BT_TabDisabled">Desactivada</string>
@@ -525,7 +524,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Longitud adaptable de mensajes de voz</string>
     <string name="NM_MZ_MediaAmplifier">Fotos y vídeos</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Las fotos y los vídeos pueden reducirse para caber en el chat.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Si está activado, el botón siempre busca en los chats. Si está desactivado, busca en la pantalla actual, como Ajustes o Contactos.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Si está desactivado, se busca en la pantalla actual.</string>
     <string name="NM_MainTabs_Header">Pestañas inferiores</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** ya está integrado en la aplicación</string>
     <string name="NM_MediaGlow">Halo multimedia</string>

@@ -13,6 +13,7 @@ package org.telegram.messenger;
 import app.nimarkogram.messenger.utils.AppMotionBlur;
 import app.nimarkogram.messenger.utils.UiAnimationClock;
 import app.nimarkogram.messenger.utils.UiAnimationLifecycle;
+
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Application;
@@ -55,8 +56,8 @@ import org.telegram.ui.LauncherIconController;
 
 import java.io.File;
 import java.util.Locale;
-
 import java.util.concurrent.atomic.AtomicBoolean;
+
 public class ApplicationLoader extends Application {
 
     public static ApplicationLoader applicationLoaderInstance;
@@ -87,8 +88,8 @@ public class ApplicationLoader extends Application {
     private static PushListenerController.IPushListenerServiceProvider pushProvider;
     private static IMapsProvider mapsProvider;
     private static ILocationServiceProvider locationServiceProvider;
-
     private boolean documentRendererProcess;
+
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
@@ -291,6 +292,7 @@ public class ApplicationLoader extends Application {
         }
 
         LiteMode.registerBatteryReceiver();
+
         try {
             PowerManager pm = (PowerManager) ApplicationLoader.applicationContext.getSystemService(Context.POWER_SERVICE);
             isScreenOn = pm.isScreenOn();
@@ -331,6 +333,7 @@ public class ApplicationLoader extends Application {
             if (user != null) {
                 MessagesController.getInstance(a).putUser(user, true);
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
+                FeedReports.resume(a);
             }
         }
 
@@ -466,7 +469,6 @@ public class ApplicationLoader extends Application {
         }
     }
 
-
     @Override
     public void onCreate() {
         if (documentRendererProcess) {
@@ -483,6 +485,7 @@ public class ApplicationLoader extends Application {
 
         app.nimarkogram.messenger.diagnostics.CrashDiagnostics.install(this);
         app.nimarkogram.messenger.diagnostics.CrashDiagnostics.recordEvent("startup", "on_create", "begin");
+
         try {
             app.nimarkogram.messenger.CrashHandler.install(this);
         } catch (Throwable ignored) {}
@@ -507,6 +510,7 @@ public class ApplicationLoader extends Application {
 
         app.nimarkogram.messenger.utils.ui.SystemTextPaint.configure(
                 nmRawResources().getConfiguration(), app.nimarkogram.messenger.AppConfig.systemFonts);
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 app.nimarkogram.messenger.distribution.ClientPlugins.exitDiagnostics();
@@ -562,8 +566,8 @@ public class ApplicationLoader extends Application {
 
         app.nimarkogram.messenger.diagnostics.CrashDiagnostics.recordEvent("startup", "native_library", "begin");
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
-
         app.nimarkogram.messenger.diagnostics.CrashDiagnostics.recordEvent("startup", "native_library", "complete");
+
         try {
             ConnectionsManager.native_setJava(false);
         } catch (UnsatisfiedLinkError error) {
@@ -592,10 +596,12 @@ public class ApplicationLoader extends Application {
 
         applicationHandler = new Handler(applicationContext.getMainLooper());
 
+
         app.nimarkogram.messenger.CrashContext.install(applicationContext);
+
         AndroidUtilities.runOnUIThread(ApplicationLoader::startPushService);
 
-        LauncherIconController.tryFixLauncherIconIfNeeded();
+        LauncherIconController.scheduleLauncherIconRepair(applicationContext);
         ProxyRotationController.init();
 
         try {
@@ -647,7 +653,6 @@ public class ApplicationLoader extends Application {
         AndroidUtilities.runOnUIThread(() -> {
             try {
                 Intent svc = new Intent(applicationContext, NotificationsService.class);
-
                 if (shouldStart) {
                     if (shouldRunForeground) {
                         applicationContext.startForegroundService(svc);
@@ -658,7 +663,6 @@ public class ApplicationLoader extends Application {
                     applicationContext.stopService(svc);
                 }
             } catch (Throwable ignore) {
-
             }
         });
     }
@@ -748,20 +752,21 @@ public class ApplicationLoader extends Application {
             new Thread(() -> {
                 try {
                     ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
-                            @Override
-                            public void onAvailable(@NonNull Network network) {
-                                lastKnownNetworkType = -1;
-                            }
+                        @Override
+                        public void onAvailable(@NonNull Network network) {
+                            lastKnownNetworkType = -1;
+                        }
 
-                            @Override
+                        @Override
                         public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities capabilities) {
-                                lastKnownNetworkType = -1;
-                            }
+                            lastKnownNetworkType = -1;
+                        }
+
                         @Override
                         public void onLost(@NonNull Network network) {
                             lastKnownNetworkType = -1;
                         }
-                        };
+                    };
                     manager.registerDefaultNetworkCallback(callback);
                     networkCallback = callback;
                 } catch (Exception error) {

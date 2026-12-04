@@ -17,11 +17,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+
 public class FilePathDatabase {
 
     public final static int FLAG_LOCALLY_CREATED = 1; //file is locally created, skip file size check in FileLoader
@@ -334,12 +334,8 @@ public class FilePathDatabase {
         long[] threadTime = new long[1];
         postToFrontRunnable(() -> {
             long threadTimeLocal = System.currentTimeMillis();
-            ensureDatabaseCreated();
             try {
-                for (int i = 0; i < arrayListFinal.size(); i++) {
-                    MessageObject messageObject = arrayListFinal.get(i);
-                    messageObject.checkMediaExistance(false);
-                }
+                checkMediaOnQueue(arrayListFinal);
                 threadTime[0] = System.currentTimeMillis() - threadTimeLocal;
             } catch (Throwable e) {
                 FileLog.e(e);
@@ -364,6 +360,25 @@ public class FilePathDatabase {
         }
     }
 
+    public boolean checkMediaExistanceAsync(ArrayList<MessageObject> rows, Runnable completed) {
+        return getQueue().postRunnable(() -> {
+            try {
+                if (!rows.isEmpty()) checkMediaOnQueue(rows);
+            } catch (Throwable error) {
+                FileLog.e(error);
+            } finally {
+                completed.run();
+            }
+        });
+    }
+
+    private void checkMediaOnQueue(ArrayList<MessageObject> rows) {
+        ensureDatabaseCreated();
+        for (int i = 0; i < rows.size(); i++) {
+            rows.get(i).checkMediaExistance(false);
+        }
+    }
+
     public void clear() {
         cache.clear();
         postRunnable(() -> {
@@ -378,9 +393,13 @@ public class FilePathDatabase {
     }
 
     boolean isDownloadPathMapped(String path) throws IOException {
-        FutureTask<Boolean> lookup = new FutureTask<>(() -> {
+        return queryPathIndex(250, "SELECT 1 FROM paths WHERE path = ? COLLATE NOCASE LIMIT 1", path) != null;
+    }
+
+    private Integer queryPathIndex(long timeoutMs, String sql, Object... args) throws IOException {
+        FutureTask<Integer> lookup = new FutureTask<>(() -> {
             ensureDatabaseCreated();
-            return database.executeInt("SELECT 1 FROM paths WHERE path = ? COLLATE NOCASE LIMIT 1", path) != null;
+            return database.executeInt(sql, args);
         });
         DispatchQueue2 queue = getQueue();
         if (Thread.currentThread() == queue) {
@@ -389,7 +408,7 @@ public class FilePathDatabase {
             throw new IOException("File path database queue unavailable");
         }
         try {
-            return lookup.get(250, TimeUnit.MILLISECONDS);
+            return lookup.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException(e);
@@ -401,29 +420,23 @@ public class FilePathDatabase {
             if (lookup.cancel(false)) queue.cancelRunnable(lookup);
         }
     }
-    public boolean hasAnotherRefOnFile(String path) {
-        CountDownLatch syncLatch = new CountDownLatch(1);
-        boolean[] res = new boolean[]{false};
-        postRunnable(() -> {
-            ensureDatabaseCreated();
-            try {
-                SQLiteCursor cursor = database.queryFinalized("SELECT document_id FROM paths WHERE path = '" + path + "'");
-                if (cursor.next()) {
-                    res[0] = true;
-                }
-            } catch (Exception e) {
-                FileLog.e(e);
-            } finally {
-                syncLatch.countDown();
-            }
-        });
 
+    public boolean hasAnotherRefOnFile(String path) {
+        return existingFileUse(path) != ExistingFileUse.UNMAPPED;
+    }
+
+    public enum ExistingFileUse { LOCAL, MAPPED, UNMAPPED, UNKNOWN }
+
+    ExistingFileUse existingFileUse(String path) {
+        if (path == null) return ExistingFileUse.UNKNOWN;
         try {
-            syncLatch.await();
-        } catch (InterruptedException e) {
+            Integer flag = queryPathIndex(2500, "SELECT MAX(COALESCE(flags, 0) & ?) FROM paths WHERE path = ? GROUP BY path",
+                    FLAG_LOCALLY_CREATED, path);
+            return flag == null ? ExistingFileUse.UNMAPPED : flag != 0 ? ExistingFileUse.LOCAL : ExistingFileUse.MAPPED;
+        } catch (IOException e) {
             FileLog.e(e);
+            return ExistingFileUse.UNKNOWN;
         }
-        return res[0];
     }
 
     public void saveFileDialogId(File file, FileMeta fileMeta) {
@@ -463,7 +476,7 @@ public class FilePathDatabase {
         int messageType = 0;
         SQLiteCursor cursor = null;
         try {
-            cursor = database.queryFinalized("SELECT dialog_id, message_id, message_type FROM paths_by_dialog_id WHERE path = '" + shield(file.getPath()) + "'");
+            cursor = database.queryFinalized("SELECT dialog_id, message_id, message_type FROM paths_by_dialog_id WHERE path = ?", shield(file.getPath()));
             if (cursor.next()) {
                 dialogId = cursor.longValue(0);
                 messageId = cursor.intValue(1);
@@ -588,28 +601,8 @@ public class FilePathDatabase {
     }
 
     public boolean isLocallyCreated(String path) {
-        CountDownLatch syncLatch = new CountDownLatch(1);
-        boolean[] res = new boolean[]{false};
-        postRunnable(() -> {
-            ensureDatabaseCreated();
-            try {
-                SQLiteCursor cursor = database.queryFinalized("SELECT flags FROM paths WHERE path = '" + path + "'");
-                if (cursor.next()) {
-                    res[0] = (cursor.intValue(0) & FLAG_LOCALLY_CREATED) != 0;
-                }
-            } catch (Exception e) {
-                FileLog.e(e);
-            } finally {
-                syncLatch.countDown();
-            }
-        });
-
-        try {
-            syncLatch.await();
-        } catch (InterruptedException e) {
-            FileLog.e(e);
-        }
-        return res[0];
+        ExistingFileUse use = existingFileUse(path);
+        return use == ExistingFileUse.LOCAL || use == ExistingFileUse.UNKNOWN;
     }
 
     public static class PathData {

@@ -39,6 +39,10 @@ sealed class TlSchemaParamType {
 
     companion object {
         fun parse(flags: Set<String>, typeName: String): TlSchemaParamType {
+            if (typeName.length > 2 && typeName.first() == '(' && typeName.last() == ')') {
+                return parse(flags, typeName.substring(1, typeName.length - 1))
+            }
+
             if (typeName == "#") {
                 return Flags
             }

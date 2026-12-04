@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="Continue">Kontynuuj</string>
     <string name="Retry">Spróbuj ponownie</string>
@@ -8,7 +7,6 @@
     <string name="UseProxyWebInfo">Proxy WEB korzysta ze strony HTTPS w oddzielnym WebView. Wpisz nazwę hosta bez schematu protokołu i ścieżki oraz 16-bajtowy sekret MTProxy. Ta eksperymentalna implementacja służy do testów z aplikacją na pierwszym planie i wymaga aktualnej wersji Android System WebView.</string>
     <string name="NM_Menu_TelegramPlus">Nowoczesne menu wiadomości</string>
     <string name="NM_Menu_TelegramPlus_Desc">Kompaktowe menu z efektem Liquid Glass, pogrupowanymi działaniami, animacjami sprężynowymi i dynamiczną reakcją. Układ kompaktowy pozostaje dostępny.</string>
-    <!-- NimarkoGram plugin strings ported from exteraGram (values-pl) -->
     <string name="EnableAfterInstallation">Włącz po instalacji</string>
     <string name="EnablePluginsEngine">Włącz silnik wtyczek</string>
     <string name="EnterValue">Wprowadź wartość</string>

@@ -10,6 +10,7 @@
 
 package org.telegram.messenger;
 
+
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -180,7 +181,6 @@ import org.telegram.ui.Components.ForegroundDetector;
 import org.telegram.ui.Components.HideViewAfterAnimation;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.MotionBackgroundDrawable;
-import org.telegram.ui.Components.PipRoundVideoView;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ShareAlert;
 import org.telegram.ui.Components.TableView;
@@ -196,6 +196,7 @@ import org.telegram.ui.Stories.StoryMediaAreasView;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 import org.telegram.ui.ThemePreviewActivity;
 import org.telegram.ui.WallpapersListActivity;
+import org.telegram.utils.pip.PipCoordinator;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -674,6 +675,7 @@ public class AndroidUtilities {
         return makeClickable(str, 0, runnable, null);
     }
 
+
     public static SpannableStringBuilder replaceMultipleTags(String str, Runnable ...runnables) {
         SpannableStringBuilder spannableStringBuilder = new SpannableStringBuilder(str);
         for (int i = 0; i < runnables.length; ++i) {
@@ -798,6 +800,7 @@ public class AndroidUtilities {
         }
         return spannableStringBuilder;
     }
+
     public static SpannableStringBuilder replaceSingleLinkBold(String str, int color) {
         return replaceSingleLinkBold(str, color, null);
     }
@@ -880,6 +883,7 @@ public class AndroidUtilities {
         if (link) {
             span.useLinkPaintColor = link;
         }
+
 
         SpannableString leftArrow = new SpannableString("<");
         leftArrow.setSpan(span, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1877,34 +1881,51 @@ public class AndroidUtilities {
     }
 
     public static Bitmap snapshotView(View v) {
-        Bitmap bm = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+        return snapshotView(v, v.getWidth(), v.getHeight());
+    }
+
+    public static Bitmap snapshotView(View v, int bitmapWidth, int bitmapHeight) {
+        Bitmap bm = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bm);
+        final float scaleX = bitmapWidth / (float) v.getWidth();
+        final float scaleY = bitmapHeight / (float) v.getHeight();
+        canvas.scale(scaleX, scaleY);
         v.draw(canvas);
 
         int[] loc = new int[2];
         v.getLocationInWindow(loc);
-        snapshotTextureViews(loc[0], loc[1], loc, canvas, v);
+        snapshotTextureViews(loc[0], loc[1], loc, canvas, v, scaleX, scaleY);
 
         return bm;
     }
 
-    private static void snapshotTextureViews(int rootX, int rootY, int[] loc, Canvas canvas, View v) {
+    private static void snapshotTextureViews(int rootX, int rootY, int[] loc, Canvas canvas, View v,
+                                             float scaleX, float scaleY) {
         if (v instanceof TextureView) {
             TextureView tv = (TextureView) v;
             tv.getLocationInWindow(loc);
 
-            Bitmap textureSnapshot = tv.getBitmap();
+            final boolean scaled = scaleX != 1f || scaleY != 1f;
+            Bitmap textureSnapshot = scaled
+                    ? tv.getBitmap(Math.max(1, (int) (tv.getWidth() * scaleX)),
+                            Math.max(1, (int) (tv.getHeight() * scaleY)))
+                    : tv.getBitmap();
             if (textureSnapshot != null) {
-                canvas.save();
-                canvas.drawBitmap(textureSnapshot, loc[0] - rootX, loc[1] - rootY, null);
-                canvas.restore();
+                final int left = loc[0] - rootX;
+                final int top = loc[1] - rootY;
+                if (scaled) {
+                    canvas.drawBitmap(textureSnapshot, null,
+                            new RectF(left, top, left + tv.getWidth(), top + tv.getHeight()), null);
+                } else {
+                    canvas.drawBitmap(textureSnapshot, left, top, null);
+                }
                 textureSnapshot.recycle();
             }
         }
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
             for (int i = 0; i < vg.getChildCount(); i++) {
-                snapshotTextureViews(rootX, rootY, loc, canvas, vg.getChildAt(i));
+                snapshotTextureViews(rootX, rootY, loc, canvas, vg.getChildAt(i), scaleX, scaleY);
             }
         }
     }
@@ -2134,6 +2155,7 @@ public class AndroidUtilities {
             FileLog.e(e);
         }
     }
+
 
     @SuppressLint("WrongConstant")
     public static void lockOrientation(Activity activity, int orientation) {
@@ -3165,6 +3187,7 @@ public class AndroidUtilities {
         }
         return UserConfig.selectedAccount;
     }
+
     public static float getPixelsInCM(float cm, boolean isX) {
         return (cm / 2.54f) * (isX ? displayMetrics.xdpi : displayMetrics.ydpi);
     }
@@ -3309,6 +3332,7 @@ public class AndroidUtilities {
         }
     }
 
+
     private static Runnable unregisterRunnable;
 
     @SuppressWarnings("unchecked")
@@ -3381,14 +3405,13 @@ public class AndroidUtilities {
         return true;
     }
 
-
     public static int getViewInset(View view) {
         if (view == null || view.getHeight() == AndroidUtilities.displaySize.y || view.getHeight() == AndroidUtilities.displaySize.y - statusBarHeight) {
             return 0;
         }
         try {
-                WindowInsets insets = view.getRootWindowInsets();
-                return insets != null ? insets.getStableInsetBottom() : 0;
+            WindowInsets insets = view.getRootWindowInsets();
+            return insets != null ? insets.getStableInsetBottom() : 0;
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -3787,6 +3810,8 @@ public class AndroidUtilities {
         view.setTag(R.id.spring_tag, springAnimation);
         springAnimation.start();
     }
+
+
 
     public static void appCenterLog(Throwable e) {
         ApplicationLoader.appCenterLog(e);
@@ -4414,11 +4439,11 @@ public class AndroidUtilities {
             } else {
                 try {
                     openForView(message, activity, parentFragment == null ? null : parentFragment.getResourceProvider(), false, parentFragment);
-                        } catch (Exception e) {
+                } catch (Exception e) {
                     if (activity != null) {
-                    AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+                        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
                         builder.setMessage(LocaleController.formatString("NoHandleAppInstalled", R.string.NoHandleAppInstalled, document.mime_type));
-                    builder.setPositiveButton(getString(R.string.OK), null);
+                        builder.setPositiveButton(getString(R.string.OK), null);
                         if (parentFragment != null) parentFragment.showDialog(builder.create()); else builder.show();
                     }
                 }
@@ -4840,11 +4865,13 @@ public class AndroidUtilities {
         if (settings == null || !settings.isValid()) {
             return;
         }
+
         final String address = settings.getAddress();
         final int port = settings.getPort();
         final String user = settings.getUser();
         final String password = settings.getPassword();
         final String secret = settings.getSecret();
+
         final BottomSheet.Builder builder = new BottomSheet.Builder(activity);
         builder.setApplyTopPadding(false);
         builder.setApplyBottomPadding(false);
@@ -5522,14 +5549,15 @@ public class AndroidUtilities {
         }
     }
 
-    public static void setLightStatusBar(Window window, boolean enable) {
-            final View decorView = window.getDecorView();
-            changeSetSystemUiVisibility(decorView, View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR, enable);
 
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                final int statusBarColor = Color.TRANSPARENT;
-                if (window.getStatusBarColor() != statusBarColor) {
-                    window.setStatusBarColor(statusBarColor);
+    public static void setLightStatusBar(Window window, boolean enable) {
+        final View decorView = window.getDecorView();
+        changeSetSystemUiVisibility(decorView, View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR, enable);
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            final int statusBarColor = Color.TRANSPARENT;
+            if (window.getStatusBarColor() != statusBarColor) {
+                window.setStatusBarColor(statusBarColor);
             }
         }
     }
@@ -5554,6 +5582,7 @@ public class AndroidUtilities {
             setLightNavigationBar(activity.getWindow(), enable);
         }
     }
+
 
     private static void setLightNavigationBar(Window window, boolean enable) {
         if (window != null) {
@@ -5737,7 +5766,6 @@ public class AndroidUtilities {
     }
 
     @RequiresApi(api = Build.VERSION_CODES.O)
-
     public static boolean isInPictureInPictureMode(Activity activity) {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity.isInPictureInPictureMode();
     }
@@ -6170,7 +6198,7 @@ public class AndroidUtilities {
             }
             if (!(
                 lastGlobalView instanceof AlertDialog.AlertDialogView ||
-                lastGlobalView instanceof PipRoundVideoView.PipFrameLayout
+                PipCoordinator.isFloatingWindow(lastGlobalView)
             )) break;
         }
         return lastGlobalView != getRootView(fragment.getParentLayout().getView());
@@ -6224,7 +6252,7 @@ public class AndroidUtilities {
             canvas.drawColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             for (int i = 0; i < finalViews.size(); ++i) {
                 View view = finalViews.get(i);
-                if (view instanceof PipRoundVideoView.PipFrameLayout || (exclude != null && exclude.contains(view))) {
+                if (PipCoordinator.isFloatingWindow(view) || (exclude != null && exclude.contains(view))) {
                     continue;
                 }
 
@@ -6853,15 +6881,15 @@ public class AndroidUtilities {
             if (ApplicationLoader.isStandaloneBuild()) {
                 abi = "direct " + Build.CPU_ABI + " " + Build.CPU_ABI2;
             } else {
-            switch (pInfo.versionCode % 10) {
-                case 1:
-                case 2:
-                    abi = "store bundled " + Build.CPU_ABI + " " + Build.CPU_ABI2;
-                    break;
-                default:
+                switch (pInfo.versionCode % 10) {
+                    case 1:
+                    case 2:
+                        abi = "store bundled " + Build.CPU_ABI + " " + Build.CPU_ABI2;
+                        break;
+                    default:
                         abi = "universal " + Build.CPU_ABI + " " + Build.CPU_ABI2;
-                    break;
-            }
+                        break;
+                }
             }
             return formatString("TelegramVersion", R.string.TelegramVersion, String.format(Locale.US, multiline ? "v%s (%d)\n%s" : "v%s (%d) %s", pInfo.versionName, code, abi));
         } catch (Exception e) {
@@ -6869,6 +6897,7 @@ public class AndroidUtilities {
         }
         return null;
     }
+
     public static StackTraceElement[] dumpStackTrace() {
         return Thread.currentThread().getStackTrace();
     }
@@ -6881,10 +6910,12 @@ public class AndroidUtilities {
         StackTraceElement[] elements = Thread.currentThread().getStackTrace();
         printStackTrace(elements, tag);
     }
+
     public static void printStackTrace(StackTraceElement[] elements, String tag) {
         if (!BuildConfig.DEBUG_PRIVATE_VERSION) {
             return;
         }
+
         final String t = "[" + tag + "]";
         for (int a = 3, N = Math.min(elements.length, 14); a < N; a++) {
             FileLog.d(t + " " + elements[a]);
@@ -6962,6 +6993,9 @@ public class AndroidUtilities {
                 view.getMeasuredWidth(), view.getY() + view.getMeasuredHeight(), navbarProtactionPaint);
     }
 
+
+
+
     @NonNull
     public static WindowInsets fixedDispatchApplyWindowInsets(@NonNull WindowInsets insets, ViewGroup view) {
         for (int a = 0, N = view.getChildCount(); a < N; a++) {
@@ -6970,6 +7004,9 @@ public class AndroidUtilities {
         }
         return insets;
     }
+
+
+
 
     public static void enableEdgeToEdge(Activity activity) {
         final Window window = activity.getWindow();
@@ -7014,6 +7051,8 @@ public class AndroidUtilities {
                     : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
     }
+
+
 
     public static Insets getDefaultWindowInsets(WindowInsetsCompat insets, boolean withIme) {
         final int insetsType = org.telegram.messenger.WindowInsetsCompatibility.systemBars() | WindowInsetsCompat.Type.displayCutout();
@@ -7108,7 +7147,7 @@ public class AndroidUtilities {
         if (context instanceof Activity) {
             final Activity activity = (Activity) context;
             if (activity.isFinishing()) return false;
-                if (activity.isDestroyed()) return false;
+            if (activity.isDestroyed()) return false;
             return true;
         }
         if (context instanceof ContextWrapper) {

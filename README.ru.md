@@ -51,7 +51,7 @@ NimarkoGram расширяет возможности [Telegram для Android](
 | --- | --- |
 | JDK | 17 |
 | Android SDK / Build Tools | 36 / 36.0.0 |
-| Android NDK | 26.3.11579264 |
+| Android NDK | 27.2.12479018 |
 | CMake | 3.22.1 |
 | Python | 3.11 для среды сборки Chaquopy |
 
@@ -88,7 +88,7 @@ TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk
 
 Реализация плагинов расположена в `TMessagesProj/src/main/java/app/nimarkogram/messenger/plugins` и `TMessagesProj/src/main/python`. В неё входят среда Python, мост перехватов, управление пакетами, UI-модели плагинов, загрузка DEX и координация жизненного цикла.
 
-Пакеты в пространстве имён `com.exteragram` и связанные Python-псевдонимы являются мостами совместимости со сторонними плагинами. Они не меняют идентификатор приложения или бренд NimarkoGram.
+Пакеты совместимости и псевдонимы Python позволяют запускать существующие сторонние плагины в NimarkoGram.
 
 ## Telegram API
 
@@ -112,7 +112,6 @@ TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk
 ## Благодарности
 
 - [Telegram для Android](https://github.com/DrKLO/Telegram) — исходный клиент.
-- [Cherrygram](https://github.com/arsLan4k1390/Cherrygram) — отдельные открытые компоненты интерфейса, сохранённые с указанием происхождения в коде.
 - [Pine](https://github.com/canyie/pine) — движок, используемый средой перехватов.
 - Авторы открытых библиотек, чьи лицензии и уведомления сохранены в репозитории.
 

@@ -1,10 +1,8 @@
 diff --git a/tgcalls/platform/android/VideoCameraCapturer.cpp b/tgcalls/platform/android/VideoCameraCapturer.cpp
-index f84828f404fb..856950c1730c 100644
+index 54ce0f4..8edcb42 100644
 --- a/tgcalls/platform/android/VideoCameraCapturer.cpp
 +++ b/tgcalls/platform/android/VideoCameraCapturer.cpp
-@@ -1,62 +1,203 @@
- #include "VideoCameraCapturer.h"
-
+@@ -3,37 +3,183 @@
  #include <stdint.h>
  #include <memory>
  #include <algorithm>
@@ -23,7 +21,7 @@ index f84828f404fb..856950c1730c 100644
 +public:
 +    explicit CaptureStateReporter(std::function<void(VideoState)> update) : _update(std::move(update)) {}
 
--VideoCameraCapturer::VideoCameraCapturer(rtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::shared_ptr<PlatformContext> platformContext) : _source(source), _stateUpdated(stateUpdated), _platformContext(platformContext) {
+-VideoCameraCapturer::VideoCameraCapturer(webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::shared_ptr<PlatformContext> platformContext) : _source(source), _stateUpdated(stateUpdated), _platformContext(platformContext) {
 +    void publish(VideoState state) {
 +        _state = state;
 +        if (_update) _update(state);
@@ -42,8 +40,8 @@ index f84828f404fb..856950c1730c 100644
 +namespace {
 +
 +struct CaptureSourceLease {
-+    rtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source;
-+    rtc::Thread *releaseThread;
++    webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source;
++    webrtc::Thread *releaseThread;
 +    std::weak_ptr<tgcalls::CaptureStateReporter> reporter;
 +};
 +
@@ -65,12 +63,12 @@ index f84828f404fb..856950c1730c 100644
 +    return captureException(env, name) ? nullptr : method;
 +}
 +
-+jlong retainCaptureSource(rtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source,
++jlong retainCaptureSource(webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source,
 +                          const std::shared_ptr<tgcalls::CaptureStateReporter> &reporter) {
 +    auto lease = std::make_unique<CaptureSourceLease>();
 +    lease->source = std::move(source);
 +    lease->reporter = reporter;
-+    lease->releaseThread = rtc::Thread::Current();
++    lease->releaseThread = webrtc::Thread::Current();
 +    if (lease->releaseThread == nullptr) {
 +        return 0;
 +    }
@@ -105,7 +103,7 @@ index f84828f404fb..856950c1730c 100644
 +
 +namespace tgcalls {
 +
-+VideoCameraCapturer::VideoCameraCapturer(rtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::shared_ptr<PlatformContext> platformContext) : _source(source), _reporter(std::make_shared<CaptureStateReporter>(std::move(stateUpdated))), _platformContext(platformContext) {
++VideoCameraCapturer::VideoCameraCapturer(webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::shared_ptr<PlatformContext> platformContext) : _source(source), _reporter(std::make_shared<CaptureStateReporter>(std::move(stateUpdated))), _platformContext(platformContext) {
      AndroidContext *context = (AndroidContext *) platformContext.get();
      JNIEnv *env = webrtc::AttachCurrentThreadIfNeeded();
 -    jmethodID methodId = env->GetMethodID(context->getJavaCapturerClass(), "init", "(JLjava/lang/String;)V");
@@ -125,7 +123,7 @@ index f84828f404fb..856950c1730c 100644
 +    if (captureException(env, "observer") || !observer.obj()) {
 +        return;
 +    }
-+    webrtc::ScopedJavaLocalRef<jstring> name(env, env->NewStringUTF(deviceId.c_str()));
++    auto name = webrtc::ScopedJavaLocalRef<jstring>::Adopt(env, env->NewStringUTF(deviceId.c_str()));
 +    if (captureException(env, "device name") || !name.obj()) {
 +        return;
 +    }
@@ -197,13 +195,8 @@ index f84828f404fb..856950c1730c 100644
 +    captureException(env, "aspect");
  }
 
- void VideoCameraCapturer::setUncroppedSink(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> sink) {
-     if (_uncroppedSink != nullptr) {
-         _source->RemoveSink(_uncroppedSink.get());
-     }
-     if (sink != nullptr) {
-         _source->AddOrUpdateSink(sink.get(), rtc::VideoSinkWants());
-     }
+ void VideoCameraCapturer::setUncroppedSink(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink) {
+@@ -46,17 +192,12 @@ void VideoCameraCapturer::setUncroppedSink(std::shared_ptr<webrtc::VideoSinkInte
      _uncroppedSink = sink;
  }
 
@@ -226,53 +219,101 @@ index f84828f404fb..856950c1730c 100644
 \ No newline at end of file
 +}
 diff --git a/tgcalls/platform/android/VideoCameraCapturer.h b/tgcalls/platform/android/VideoCameraCapturer.h
-index 2615703c0913..7da8bfecfdc1 100644
 --- a/tgcalls/platform/android/VideoCameraCapturer.h
 +++ b/tgcalls/platform/android/VideoCameraCapturer.h
-@@ -13,29 +13,34 @@
- #include <stddef.h>
- #include <jni.h>
-
- namespace tgcalls {
-
- class VideoCameraCapturer;
-+class CaptureStateReporter;
-
- class VideoCameraCapturer {
-
- public:
--	VideoCameraCapturer(rtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::shared_ptr<PlatformContext> platformContext);
-+	VideoCameraCapturer(rtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::shared_ptr<PlatformContext> platformContext);
-+	~VideoCameraCapturer();
-
+@@ -1,45 +1,50 @@
+-#ifndef TGCALLS_VIDEO_CAMERA_CAPTURER_H
+-#define TGCALLS_VIDEO_CAMERA_CAPTURER_H
+-
+-#include "api/scoped_refptr.h"
+-#include "api/media_stream_interface.h"
+-#include "modules/video_capture/video_capture.h"
+-#include "sdk/android/native_api/jni/scoped_java_ref.h"
+-#include "sdk/android/native_api/video/video_source.h"
+-#include "VideoCaptureInterface.h"
+-
+-#include <memory>
+-#include <vector>
+-#include <stddef.h>
+-#include <jni.h>
+-
+-namespace tgcalls {
+-
+-class VideoCameraCapturer;
+-
+-class VideoCameraCapturer {
+-
+-public:
+-	VideoCameraCapturer(webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::shared_ptr<PlatformContext> platformContext);
+-
 -	void setState(VideoState state);
-+	void setState(VideoState state);
 -	void setPreferredCaptureAspectRatio(float aspectRatio);
-+	void setPreferredCaptureAspectRatio(float aspectRatio);
--	void setUncroppedSink(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> sink);
-+	void setUncroppedSink(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> sink);
-
+-	void setUncroppedSink(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink);
+-
 -    webrtc::ScopedJavaLocalRef<jobject> GetJavaVideoCapturerObserver(JNIEnv* env);
 -
- private:
+-private:
+-	webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> _source;
+-
+-	std::function<void(VideoState)> _stateUpdated;
+-	VideoState _state;
+-
+-	std::shared_ptr<PlatformContext> _platformContext;
+-
+-	float _aspectRatio;
+-	std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
+-};
+-
+-}  // namespace tgcalls
+-
+-#endif
++#ifndef TGCALLS_VIDEO_CAMERA_CAPTURER_H
++#define TGCALLS_VIDEO_CAMERA_CAPTURER_H
++
++#include "api/scoped_refptr.h"
++#include "api/media_stream_interface.h"
++#include "modules/video_capture/video_capture.h"
++#include "sdk/android/native_api/jni/scoped_java_ref.h"
++#include "sdk/android/native_api/video/video_source.h"
++#include "VideoCaptureInterface.h"
++
++#include <memory>
++#include <vector>
++#include <stddef.h>
++#include <jni.h>
++
++namespace tgcalls {
++
++class VideoCameraCapturer;
++class CaptureStateReporter;
++
++class VideoCameraCapturer {
++
++public:
++	VideoCameraCapturer(webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::shared_ptr<PlatformContext> platformContext);
++	~VideoCameraCapturer();
++
++	void setState(VideoState state);
++	void setPreferredCaptureAspectRatio(float aspectRatio);
++	void setUncroppedSink(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink);
++
++private:
 +	void retireCapture();
--	rtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> _source;
-+	rtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> _source;
++	webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> _source;
 +	jlong _bindingId = 0;
 +	jlong _pendingRetirementId = 0;
 +	jmethodID _retireMethod = nullptr;
 +	jmethodID _stateMethod = nullptr;
 +	jmethodID _aspectMethod = nullptr;
-
--	std::function<void(VideoState)> _stateUpdated;
--	VideoState _state;
++
 +	std::shared_ptr<CaptureStateReporter> _reporter;
-
--	std::shared_ptr<PlatformContext> _platformContext;
++
 +	std::shared_ptr<PlatformContext> _platformContext;
-
--	float _aspectRatio;
++
 +	float _aspectRatio;
--	std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
-+	std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
- };
++	std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
++};
++
++}  // namespace tgcalls
++
++#endif

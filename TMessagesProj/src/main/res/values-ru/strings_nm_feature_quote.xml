@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Quote_Privacy">Приватность цитаты</string>
+    <string name="NM_Quote_Label">Цитата</string>
+    <string name="NM_Quote_Undo">Отменить правку</string>
+    <string name="NM_Quote_HideAvatars">Скрыть аватары и имена</string>
+    <string name="NM_Quote_HideDates">Скрыть дату и время</string>
+    <string name="NM_Quote_HideReplies">Скрыть цитаты в ответах</string>
+    <string name="NM_Quote_Message">Сообщение %1$d</string>
+    <string name="NM_Quote_SelectHint">Нажмите и удерживайте текст, затем выберите «Скрыть выделенное».</string>
+    <string name="NM_Quote_MaskSelection">Скрыть выделенное</string>
+    <string name="NM_Quote_MaskMessage">Скрыть сообщение</string>
+    <string name="NM_Quote_Masked">Сообщение скрыто</string>
+    <string name="NM_Quote_Attachment">Вложение</string>
+    <string name="NM_Quote_CancelExport">Отменить экспорт</string>
+</resources>

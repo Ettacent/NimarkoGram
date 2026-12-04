@@ -97,7 +97,10 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 
 import app.nimarkogram.messenger.infocards.InfoCardStripView;
+import app.nimarkogram.messenger.infocards.custom.CustomCardEditorActivity;
+import app.nimarkogram.messenger.infocards.custom.InfoCardSystemBack;
 import app.nimarkogram.messenger.utils.AppResumeFade;
+
 import com.google.android.gms.common.api.Status;
 import com.google.common.primitives.Longs;
 import com.google.firebase.appindexing.Action;
@@ -154,6 +157,7 @@ import org.telegram.messenger.utils.FrameMetricsOverlayView;
 import org.telegram.messenger.utils.LeakDetector;
 import org.telegram.messenger.utils.WindowVisibilityManager;
 import org.telegram.messenger.video.VideoAds;
+import org.telegram.messenger.voip.CallAudioDevice;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.messenger.voip.VoIPGroupNotification;
 import org.telegram.messenger.voip.VoIPPendingCall;
@@ -206,11 +210,10 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.PasscodeView;
 import org.telegram.ui.Components.PasscodeViewDialog;
 import org.telegram.ui.Components.PhonebookShareAlert;
-import org.telegram.ui.Components.PipRoundVideoView;
 import org.telegram.ui.Components.Premium.LimitReachedBottomSheet;
 import org.telegram.ui.Components.Premium.boosts.BoostPagerBottomSheet;
 import org.telegram.ui.Components.Premium.boosts.GiftInfoBottomSheet;
-import org.telegram.ui.Components.Premium.boosts.UserSelectorBottomSheet;
+import org.telegram.ui.Gifts.GiftRecipientSheet;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RLottieImageView;
 import org.telegram.ui.Components.SearchTagsList;
@@ -248,7 +251,6 @@ import org.telegram.ui.Wallet.GramWalletStorageAuth;
 import org.telegram.ui.bots.BotWebViewAttachedSheet;
 import org.telegram.ui.bots.BotWebViewSheet;
 import org.telegram.ui.bots.WebViewRequestProps;
-import org.webrtc.voiceengine.WebRtcAudioTrack;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -271,7 +273,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-
 import java.util.HashSet;
 
 public class LaunchActivity extends BasePermissionsActivity implements INavigationLayout.INavigationLayoutDelegate, NotificationCenter.NotificationCenterDelegate, DialogsActivity.DialogsActivityDelegate {
@@ -338,6 +339,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     private boolean wasMutedByAdminRaisedHand;
 
+
     private ThemeRevealView themeSwitchImageView;
     private ImageView themeSwitchSunView;
     public ActionBarLayout actionBarLayout;
@@ -385,8 +387,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private boolean passcodeSaveIntentIsRestore;
 
     private boolean tabletFullSize;
-
     private boolean checkLayoutPending;
+
     private String loadingThemeFileName;
     private String loadingThemeWallpaperName;
     private TLRPC.TL_wallPaper loadingThemeWallpaper;
@@ -506,7 +508,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 getWindow().setColorMode(android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT);
             } catch (Throwable ignore) {}
         }
-        // NimarkoGram (CG parity): force edge-to-edge layout when the experimental flag is on.
         if (app.nimarkogram.messenger.AppConfig.edgeToEdgeMode) {
             try {
                 androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -816,7 +817,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // NimarkoGram: subscribe to overlay changes so Monet themes refresh when the
-            // user changes wallpaper / dynamic-colour source. Matches CG MonetHelper flow.
             app.nimarkogram.messenger.utils.ui.MonetHelper.registerReceiver(this);
             getWindow().getDecorView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
                         @Override
@@ -855,6 +855,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
                     private boolean started = false;
                     private boolean invoked = false;
+                    private InfoCardSystemBack cardBack;
 
                     @Override
                     public void onBackInvoked() {
@@ -866,6 +867,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             locked = false;
                         }
 
+                        if (cardBack != null) {
+                            InfoCardSystemBack gesture = cardBack;
+                            cardBack = null;
+                            gesture.invoke();
+                            return;
+                        }
                         if (AndroidUtilities.isTablet()) {
                             onBackPressed();
                             return;
@@ -886,6 +893,22 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         started = true;
                         invoked = false;
                         predictiveBackStarted = false;
+                        if (cardBack != null) {
+                            cardBack.cancel();
+                            cardBack = null;
+                        }
+                        final ActionBarLayout pane = actionBarLayout;
+                        final int edge = backEvent.getSwipeEdge();
+                        if (!AndroidUtilities.isTablet() && pane != null
+                                && (edge == BackEvent.EDGE_LEFT || edge == BackEvent.EDGE_RIGHT)
+                                && pane.getLastFragment() instanceof CustomCardEditorActivity) {
+                            CustomCardEditorActivity editor = (CustomCardEditorActivity) pane.getLastFragment();
+                            cardBack = editor.startSystemBack(edge == BackEvent.EDGE_LEFT ? 1 : -1,
+                                    () -> pane == actionBarLayout && editor.getParentLayout() == pane
+                                            && pane.getLastFragment() == editor
+                                            && visibleActionMode == null && !pane.hasShownLayoutSheet()
+                                            && !GroupCallPip.isShowing() && onBackPressed(false));
+                        }
                     }
 
                     private void onBackStartedInternal(BackEvent backEvent) {
@@ -910,12 +933,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         if (started && invoked) return;
 
                         final float progress = backEvent.getProgress();
+                        final float fixedProgress = Math.max(0, progress - LAZY_START) / (1 - LAZY_START);
+                        if (cardBack != null) {
+                            cardBack.move(fixedProgress, backEvent.getTouchY());
+                            return;
+                        }
                         if (!predictiveBackStarted && progress > LAZY_START) {
                             predictiveBackStarted = true;
                             onBackStartedInternal(backEvent);
                         }
-
-                        final float fixedProgress = Math.max(0, progress - LAZY_START) / (1 - LAZY_START);
 
                         if (AndroidUtilities.isTablet()) return;
                         if (actionBarLayout != null) {
@@ -933,6 +959,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             locked = false;
                         }
 
+                        if (cardBack != null) {
+                            InfoCardSystemBack gesture = cardBack;
+                            cardBack = null;
+                            gesture.cancelFromSystem();
+                            return;
+                        }
                         if (AndroidUtilities.isTablet()) return;
                         if (actionBarLayout != null) {
                             actionBarLayout.onBackCancelled();
@@ -1302,8 +1334,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 int color = currentFragment != null && useCurrentFragment ? currentFragment.getNavigationBarColor() : Theme.getColor(Theme.key_windowBackgroundGray, null, true);
 
                 int mode = 0; // 0 - default, 1 - light, 2 - dark
-                if (currentFragment instanceof ChatActivity) {
-                    ChatActivity chatActivity = (ChatActivity) currentFragment;
+                ChatActivity chatActivity = getVisibleNativeChat(currentFragment);
+                if (chatActivity != null) {
                     mode = chatActivity.isShouldHaveLightNavigationBarIcons() ? 2 : 1;
                 }
 
@@ -1416,8 +1448,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         UserConfig.getInstance(0).saveConfig(false);
 
         try { app.nimarkogram.messenger.banners.BannerRenderer.getInstance().onAccountSwitched(account); } catch (Throwable ignored) {}
-        // NimarkoGram: the new account may live on a different DC (e.g. RU DC2 <-> asian DC5), so re-decide
-        // the relay region for the process-global bypass rather than keeping the previous account's pick.
         app.nimarkogram.messenger.distribution.ClientRelays.onAccountSwitch(account);
 
         checkCurrentAccount();
@@ -1556,6 +1586,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private boolean isTabletSplitMode() {
         return !AndroidUtilities.isInMultiwindow && (!AndroidUtilities.isSmallTablet() || getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE);
     }
+
     private void checkLayout() {
         if (!AndroidUtilities.isTablet() || rightActionBarLayout == null || AndroidUtilities.getWasTablet() != null && AndroidUtilities.getWasTablet() != AndroidUtilities.isTabletForce()) {
             return;
@@ -1724,14 +1755,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             actionBarLayout.updateTitleOverlay();
             if (AndroidUtilities.isTablet()) {
                 if (layersActionBarLayout != null) {
-                layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                if (layersActionBarLayout.getView().getVisibility() == View.INVISIBLE) {
-                    layersActionBarLayout.getView().setVisibility(View.VISIBLE);
-                }
+                    layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
+                    if (layersActionBarLayout.getView().getVisibility() == View.INVISIBLE) {
+                        layersActionBarLayout.getView().setVisibility(View.VISIBLE);
+                    }
                 }
                 if (rightActionBarLayout != null) {
                     rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                rightActionBarLayout.getView().setVisibility(View.VISIBLE);
+                    rightActionBarLayout.getView().setVisibility(View.VISIBLE);
                 }
             }
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.passcodeDismissed, view);
@@ -1926,9 +1957,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return account >= 0 && account < UserConfig.MAX_ACCOUNT_COUNT
                 && (account == UserConfig.selectedAccount || UserConfig.isValidAccount(account));
     }
+
     private static boolean isCurrentGroupCallAction(Intent action) {
         return VoIPPreNotificationService.isCurrentServiceAction(VoIPService.getSharedInstance(), action);
     }
+
     @SuppressLint("Range")
     private boolean handleIntent(Intent incomingIntent, boolean isNew, boolean restore, boolean fromPassword, Browser.Progress progress, boolean rebuildFragments, boolean openedTelegram) {
         if (incomingIntent != null && !incomingIntent.hasExtra("group_call_invite_msg_id")
@@ -1951,7 +1984,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (!rejectedAccount && GiftInfoBottomSheet.handleIntent(intent, progress)) {
             return true;
         }
-        if (!rejectedAccount && UserSelectorBottomSheet.handleIntent(intent, progress)) {
+        if (!rejectedAccount && GiftRecipientSheet.handleIntent(intent, progress)) {
             return true;
         }
         // NimarkoGram: tapping the OTA download notification opens the app on the update sheet (progress /
@@ -1961,9 +1994,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             AndroidUtilities.runOnUIThread(() -> {
                 try {
                     org.telegram.ui.ActionBar.BaseFragment last = actionBarLayout != null ? actionBarLayout.getLastFragment() : null;
-                    // lastUpdate is a process-lifetime static; after a low-memory kill it's null even
-                    // though the notification (and its persisted Update fields) survived. Rehydrate it
-                    // from prefs so the deep-link still opens the sheet instead of doing nothing.
                     app.nimarkogram.messenger.distribution.ClientUpdates.openNotification(last);
                 } catch (Throwable ignore) {}
             }, 350);
@@ -1989,14 +2019,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         String action = intent.getAction();
         final int[] intentAccount = new int[]{intent.getIntExtra("currentAccount", UserConfig.selectedAccount)};
         if (!rejectedAccount) {
-        switchToAccount(intentAccount[0], true);
+            switchToAccount(intentAccount[0], true);
         }
         final long intentNavigationGeneration = rejectedAccount
                 ? navigationRequestGeneration.get() : navigationRequestGeneration.incrementAndGet();
         if (!rejectedAccount) {
-        bannerNavigationOwner = intent.getLongExtra("nm_banner_owner", 0);
-        bannerNavigationSession = intent.getLongExtra("nm_banner_session", -1);
-        bannerNavigationGeneration = intentNavigationGeneration;
+            bannerNavigationOwner = intent.getLongExtra("nm_banner_owner", 0);
+            bannerNavigationSession = intent.getLongExtra("nm_banner_session", -1);
+            bannerNavigationGeneration = intentNavigationGeneration;
         }
         final boolean animateInAppNavigation = !rejectedAccount && bannerNavigationOwner != 0 && isNew && !restore;
         final boolean isVoipIntent = action != null && action.equals("voip");
@@ -2009,9 +2039,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             UserConfig.getInstance(currentAccount).saveConfig(false);
             if (!isVoipIntent && !isVoipAnswerIntent) {
                 if (!rejectedAccount) {
-                passcodeSaveIntent = intent;
-                passcodeSaveIntentIsNew = isNew;
-                passcodeSaveIntentIsRestore = restore;
+                    passcodeSaveIntent = intent;
+                    passcodeSaveIntentIsNew = isNew;
+                    passcodeSaveIntentIsRestore = restore;
                 }
                 return false;
             }
@@ -2168,7 +2198,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         if (BuildVars.LOGS_ENABLED) {
                                             FileLog.d("export path = " + originalPath);
                                         }
-                                        Set<String> exportUris = MessagesController.getInstance(intentAccount[0]).exportUri;
+                                        Set<String> exportUris = MessagesController.getInstance(intentAccount[0]).config.exportUri.get();
                                         String fileName = FileLoader.fixFileName(MediaController.getFileName(uri));
                                         for (String u : exportUris) {
                                             try {
@@ -2281,7 +2311,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                     photoPathsArray.add(info);
                                 }
                             } else {
-                                Set<String> exportUris = MessagesController.getInstance(intentAccount[0]).exportUri;
+                                Set<String> exportUris = MessagesController.getInstance(intentAccount[0]).config.exportUri.get();
                                 for (int a = 0; a < uris.size(); a++) {
                                     Parcelable parcelable = uris.get(a);
                                     if (!(parcelable instanceof Uri)) {
@@ -3119,8 +3149,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                             url.startsWith("tg:restart") || url.startsWith("tg://restart") || url.startsWith("tg:reboot") || url.startsWith("tg://reboot") ||
                                             url.startsWith("tg://nimarko_")
                                     ) {
-                                        // NG port of CG DeeplinkHelper dispatch (Cherrygram-main/.../core/helpers/DeeplinkHelper.java).
-                                        // CG-server endpoints (donate / support / about / updater / username-limits / stars / premium)
                                         // intentionally dropped — NG has no remote backend or premium flavour, so those slugs would
                                         // dead-end. Settings nav + restart are kept and "cg_" was renamed to "nimarko_".
                                         url = url.replace("tg://", "//t.me/").replace("tg:", "//t.me/");
@@ -3230,7 +3258,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         if (progress != null) {
                                             progress.end();
                                         }
-                                        presentFragment(new TONIntroActivity());
+                                        if (MessagesController.getInstance(intentAccount[0]).config.walletAvailable.get()) {
+                                            presentFragment(new org.telegram.ui.Wallet.WalletActivity(intentAccount[0]));
+                                        } else {
+                                            presentFragment(new TONIntroActivity());
+                                        }
                                         return pushOpened;
                                     } else if (url.startsWith("tg:stars") || url.startsWith("tg://stars")) {
                                         if (progress != null) {
@@ -3248,7 +3280,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                             if (progress != null) {
                                                 progress.end();
                                             }
-                                            UserSelectorBottomSheet.open(0, BirthdayController.getInstance(currentAccount).getState());
+                                            GiftRecipientSheet.open(BirthdayController.getInstance(currentAccount).getState());
                                             return pushOpened;
                                         }
 
@@ -3366,7 +3398,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         prepareIntentRoot(searchQuery, rebuildFragments);
                                         intentRootPrepared = true;
                                     }
-                                runLinkRequest(intentAccount[0], username, group, sticker, emoji, botUser, botChat, botChannel, botChatAdminParams, message, contactToken, folderSlug, text, hasUrl, messageId, channelId, threadId, commentId, game, auth, lang, unsupportedUrl, code, login, wallPaper, inputInvoiceSlug, uniqueGiftSlug, theme, voicechat, videochat, livestream, 0, videoTimestamp, setAsAttachBot, attachMenuBotToOpen, attachMenuBotChoose, botAppMaybe, startApp, progress, forceNotInternalForApps, storyId, liveStory, storyAlbumId, giftCollectionId, auctionSlug, stargiftPreviewSlug, isBoost, chatLinkSlug, botCompact, botFullscreen, openedTelegram, openProfile, forceRequest, referrer, taskId, openDirect, optionId);
+                                    runLinkRequest(intentAccount[0], username, group, sticker, emoji, botUser, botChat, botChannel, botChatAdminParams, message, contactToken, folderSlug, text, hasUrl, messageId, channelId, threadId, commentId, game, auth, lang, unsupportedUrl, code, login, wallPaper, inputInvoiceSlug, uniqueGiftSlug, theme, voicechat, videochat, livestream, 0, videoTimestamp, setAsAttachBot, attachMenuBotToOpen, attachMenuBotChoose, botAppMaybe, startApp, progress, forceNotInternalForApps, storyId, liveStory, storyAlbumId, giftCollectionId, auctionSlug, stargiftPreviewSlug, isBoost, chatLinkSlug, botCompact, botFullscreen, openedTelegram, openProfile, forceRequest, referrer, taskId, openDirect, optionId);
                                 }
                             } else {
                                 try (Cursor cursor = getContentResolver().query(intent.getData(), null, null, null, null)) {
@@ -3771,7 +3803,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 } else if (open_settings == 14) {
                     fragment = new PrivacyControlActivity(ContactsController.PRIVACY_RULES_TYPE_PHONE);
                 } else if (open_settings == 15) {
-
                     final int emailAccount = currentAccount;
                     final java.util.function.BooleanSupplier emailRequestCurrent = captureLoginEmailRequest(emailAccount);
                     final WeakReference<LaunchActivity> emailActivity = new WeakReference<>(this);
@@ -3878,8 +3909,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             } else if (showGroupVoip) {
                 if (currentAccount == intentAccount[0] && isCurrentGroupCallAction(intent)) {
                     GroupCallActivity.create(this, AccountInstance.getInstance(intentAccount[0]), null, null, false, null);
-                if (GroupCallActivity.groupCallInstance != null) {
-                    GroupCallActivity.groupCallUiVisible = true;
+                    if (GroupCallActivity.groupCallInstance != null) {
+                        GroupCallActivity.groupCallUiVisible = true;
                     }
                 }
             } else if (newContactAlert) {
@@ -3935,6 +3966,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (!showGroupVoip && (intent == null || !Intent.ACTION_MAIN.equals(intent.getAction())) && GroupCallActivity.groupCallInstance != null) {
             GroupCallActivity.groupCallInstance.dismiss();
         }
+        if (!showGroupVoip && (intent == null || !Intent.ACTION_MAIN.equals(intent.getAction())) && RtmpStreamActivity.instance != null) {
+            RtmpStreamActivity.instance.dismiss();
+        }
 
         intent.setAction(null);
 
@@ -3943,35 +3977,36 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void prepareIntentRoot(String searchQuery, boolean rebuildFragments) {
-            if (AndroidUtilities.isTablet()) {
-                if (!UserConfig.getInstance(currentAccount).isClientActivated()) {
-                    if (layersActionBarLayout.getFragmentStack().isEmpty()) {
-                        layersActionBarLayout.addFragmentToStack(getClientNotActivatedFragment(), INavigationLayout.FORCE_NOT_ATTACH_VIEW);
-                    }
+        if (AndroidUtilities.isTablet()) {
+            if (!UserConfig.getInstance(currentAccount).isClientActivated()) {
+                if (layersActionBarLayout.getFragmentStack().isEmpty()) {
+                    layersActionBarLayout.addFragmentToStack(getClientNotActivatedFragment(), INavigationLayout.FORCE_NOT_ATTACH_VIEW);
+                }
             } else if (actionBarLayout.getFragmentStack().isEmpty()) {
-                        MainTabsActivity mainTabsActivity = new MainTabsActivity();
-                        DialogsActivity dialogsActivity = mainTabsActivity.prepareDialogsActivity(null);
+                MainTabsActivity mainTabsActivity = new MainTabsActivity();
+                DialogsActivity dialogsActivity = mainTabsActivity.prepareDialogsActivity(null);
                 if (searchQuery != null) dialogsActivity.setInitialSearchString(searchQuery);
-                        actionBarLayout.addFragmentToStack(mainTabsActivity, INavigationLayout.FORCE_NOT_ATTACH_VIEW);
-                    }
-        } else if (actionBarLayout.getFragmentStack().isEmpty()) {
-                    if (!UserConfig.getInstance(currentAccount).isClientActivated()) {
-                        actionBarLayout.addFragmentToStack(getClientNotActivatedFragment(), INavigationLayout.FORCE_NOT_ATTACH_VIEW);
-                    } else {
-                        MainTabsActivity mainTabsActivity = new MainTabsActivity();
-                        DialogsActivity dialogsActivity = mainTabsActivity.prepareDialogsActivity(null);
-                if (searchQuery != null) dialogsActivity.setInitialSearchString(searchQuery);
-                        actionBarLayout.addFragmentToStack(mainTabsActivity, INavigationLayout.FORCE_NOT_ATTACH_VIEW);
-                }
+                actionBarLayout.addFragmentToStack(mainTabsActivity, INavigationLayout.FORCE_NOT_ATTACH_VIEW);
             }
-            if (rebuildFragments) {
-                actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                if (AndroidUtilities.isTablet()) {
-                    layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                    rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
-                }
+        } else if (actionBarLayout.getFragmentStack().isEmpty()) {
+            if (!UserConfig.getInstance(currentAccount).isClientActivated()) {
+                actionBarLayout.addFragmentToStack(getClientNotActivatedFragment(), INavigationLayout.FORCE_NOT_ATTACH_VIEW);
+            } else {
+                MainTabsActivity mainTabsActivity = new MainTabsActivity();
+                DialogsActivity dialogsActivity = mainTabsActivity.prepareDialogsActivity(null);
+                if (searchQuery != null) dialogsActivity.setInitialSearchString(searchQuery);
+                actionBarLayout.addFragmentToStack(mainTabsActivity, INavigationLayout.FORCE_NOT_ATTACH_VIEW);
             }
         }
+        if (rebuildFragments) {
+            actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
+            if (AndroidUtilities.isTablet()) {
+                layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
+                rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
+            }
+        }
+    }
+
     private static BaseFragment getLastFragmentIncludeMainTabs(INavigationLayout layout) {
         BaseFragment fragment = layout == null ? null : layout.getLastFragment();
         return fragment instanceof MainTabsActivity
@@ -4034,12 +4069,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 } catch (Exception ignored) {}
             }
         });
-
         loginActivity.setCurrentAccount(account);
         final Runnable confirm = () -> {
             LaunchActivity activity = activityRef.get();
             if (activity != null && requestCurrent.getAsBoolean()) activity.presentFragment(loginActivity);
         };
+
         if (currentPassword != null && currentPassword.login_email_pattern != null) {
             SpannableStringBuilder spannable = SpannableStringBuilder.valueOf(currentPassword.login_email_pattern);
             int startIndex = currentPassword.login_email_pattern.indexOf('*');
@@ -4169,6 +4204,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         StoryRecorder.destroyInstance();
         if (GroupCallActivity.groupCallInstance != null) {
             GroupCallActivity.groupCallInstance.dismiss();
+        }
+        if (RtmpStreamActivity.instance != null) {
+            RtmpStreamActivity.instance.dismiss();
         }
 
         if (!animated) {
@@ -4520,7 +4558,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_IMPORT_HISTORY_GROUPS);
                     } else {
                         String uri = importUri.toString();
-                        Set<String> uris = MessagesController.getInstance(intentAccount).exportPrivateUri;
+                        Set<String> uris = MessagesController.getInstance(intentAccount).config.exportPrivateUri.get();
                         boolean ok = false;
                         for (String u : uris) {
                             if (uri.contains(u)) {
@@ -4530,7 +4568,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             }
                         }
                         if (!ok) {
-                            uris = MessagesController.getInstance(intentAccount).exportGroupUri;
+                            uris = MessagesController.getInstance(intentAccount).config.exportGroupUri.get();
                             for (String u : uris) {
                                 if (uri.contains(u)) {
                                     args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_IMPORT_HISTORY_GROUPS);
@@ -4554,6 +4592,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     StoryRecorder.destroyInstance();
                     if (GroupCallActivity.groupCallInstance != null) {
                         GroupCallActivity.groupCallInstance.dismiss();
+                    }
+                    if (RtmpStreamActivity.instance != null) {
+                        RtmpStreamActivity.instance.dismiss();
                     }
 
                     if (AndroidUtilities.isTablet()) {
@@ -4603,95 +4644,117 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         VoIPHelper.startCall(chat, null, hash, false, this, mainFragmentsStack.get(mainFragmentsStack.size() - 1), accountInstance);
     }
 
-    public void openMessage(long dialogId, int messageId, String quote, final Browser.Progress progress, int fromMessageId, final int quoteOffset, Integer task_id, byte[] pollOption) {
-        if (dialogId < 0) {
-            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
-            if (chat != null && ChatObject.isForum(chat)) {
-                if (progress != null) {
-                    progress.init();
-                }
-                openForumFromLink(dialogId, messageId, quote, task_id, pollOption, () -> {
-                    if (progress != null) {
-                        progress.end();
-                    }
-                }, fromMessageId, quoteOffset);
-                return;
-            }
-        }
-        if (progress != null) {
-            progress.init();
-        }
-        Bundle args = new Bundle();
-        if (dialogId >= 0) {
-            args.putLong("user_id", dialogId);
+    public void openMessage(long dialogId, int messageId, String quote, Browser.Progress progress, int fromMessageId, int quoteOffset, Integer taskId, byte[] pollOption) {
+        openMessage(currentAccount, null, null, dialogId, messageId, quote, progress, fromMessageId, quoteOffset, taskId, pollOption);
+    }
+
+    static void openFeedReply(ChatActivity owner, long dialogId, int messageId, String quote,
+                              Browser.Progress progress, int fromMessageId, int quoteOffset,
+                              Integer taskId, byte[] pollOption, java.util.function.BooleanSupplier stillCurrent) {
+        final int account = owner.getCurrentAccount();
+        if (dialogId >= 0 || messageId <= 0 || !stillCurrent.getAsBoolean()) return;
+        if (owner.getParentActivity() instanceof LaunchActivity launcher) {
+            launcher.openMessage(account, owner, stillCurrent, dialogId, messageId, quote, progress, fromMessageId, quoteOffset, taskId, pollOption);
         } else {
-            TLRPC.Chat chatLocal = MessagesController.getInstance(currentAccount).getChat(-dialogId);
-            if (chatLocal != null && chatLocal.forum) {
-                openForumFromLink(dialogId, messageId, quote, task_id, pollOption, () -> {
-                    if (progress != null) {
-                        progress.end();
-                    }
-                }, fromMessageId, quoteOffset);
+            if (progress != null) progress.init();
+            Bundle args = messageAnchorArgs(dialogId, messageId, account);
+            if (MessagesController.getInstance(account).checkCanOpenChat(args, owner)
+                    && owner.getCurrentAccount() == account && stillCurrent.getAsBoolean()) {
+                owner.presentFragment(createMessageAnchor(account, args, messageId, quote, quoteOffset, taskId, pollOption));
+            }
+            if (progress != null) progress.end();
+        }
+    }
+
+    private static Bundle messageAnchorArgs(long dialogId, int messageId, int feedAccount) {
+        Bundle args = new Bundle();
+        if (dialogId >= 0) args.putLong("user_id", dialogId);
+        else args.putLong("chat_id", -dialogId);
+        args.putInt("message_id", messageId);
+        if (feedAccount >= 0) {
+            args.putInt("feed_origin_account", feedAccount);
+            args.putBoolean("need_remove_previous_same_chat_activity", false);
+        }
+        return args;
+    }
+
+    private static ChatActivity createMessageAnchor(int account, Bundle args, int messageId, String quote,
+                                                  int quoteOffset, Integer taskId, byte[] pollOption) {
+        ChatActivity chat = new ChatActivity(args);
+        chat.setCurrentAccount(account);
+        chat.setOpenMessageHighlight(messageId, quote, quoteOffset, taskId, pollOption);
+        return chat;
+    }
+
+    private void openMessage(final int account, ChatActivity feedOwner, java.util.function.BooleanSupplier stillCurrent,
+                             long dialogId, int messageId, String quote, Browser.Progress progress, int fromMessageId,
+                             int quoteOffset, Integer taskId, byte[] pollOption) {
+        final boolean fromFeed = feedOwner != null;
+        final java.util.function.BooleanSupplier canOpen = () -> !fromFeed
+                || currentAccount == account && feedOwner.getCurrentAccount() == account && stillCurrent.getAsBoolean();
+        if (!canOpen.getAsBoolean()) return;
+        final MessagesController messages = MessagesController.getInstance(account);
+        TLRPC.Chat channel = dialogId < 0 ? messages.getChat(-dialogId) : null;
+        if (channel != null && (ChatObject.isForum(channel) || channel.forum)) {
+            if (fromFeed) return;
+            if (progress != null) progress.init();
+            openForumFromLink(dialogId, messageId, quote, taskId, pollOption, () -> {
+                if (progress != null) progress.end();
+            }, fromMessageId, quoteOffset);
+            return;
+        }
+        if (progress != null) progress.init();
+        Bundle args = messageAnchorArgs(dialogId, messageId, fromFeed ? account : -1);
+        BaseFragment lastFragment = fromFeed ? feedOwner
+                : mainFragmentsStack.isEmpty() ? null : mainFragmentsStack.get(mainFragmentsStack.size() - 1);
+        if (lastFragment != null && !messages.checkCanOpenChat(args, lastFragment)) {
+            if (fromFeed && progress != null) progress.end();
+            return;
+        }
+        AndroidUtilities.runOnUIThread(() -> {
+            if (!canOpen.getAsBoolean()) {
+                if (progress != null) progress.end();
                 return;
             }
-            args.putLong("chat_id", -dialogId);
-        }
-        args.putInt("message_id", messageId);
-        BaseFragment lastFragment = !mainFragmentsStack.isEmpty() ? mainFragmentsStack.get(mainFragmentsStack.size() - 1) : null;
-        if (lastFragment == null || MessagesController.getInstance(currentAccount).checkCanOpenChat(args, lastFragment)) {
-            AndroidUtilities.runOnUIThread(() -> {
-                ChatActivity chatActivity = new ChatActivity(args);
-                if (pollOption != null) {
-                    chatActivity.highlightPollOptionId = pollOption;
-                    chatActivity.setHighlightMessageId(messageId);
-                } else if (task_id != null) {
-                    chatActivity.highlightTaskId = task_id;
-                    chatActivity.setHighlightMessageId(messageId);
-                } else {
-                    chatActivity.setHighlightQuote(messageId, quote, quoteOffset);
-                }
-                if (!(AndroidUtilities.isTablet() ? rightActionBarLayout : getActionBarLayout()).presentFragment(chatActivity) && dialogId < 0) {
-                    TLRPC.TL_channels_getChannels req = new TLRPC.TL_channels_getChannels();
-                    TLRPC.TL_inputChannel inputChannel = new TLRPC.TL_inputChannel();
-                    inputChannel.channel_id = -dialogId;
-                    req.id.add(inputChannel);
-                    final int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (progress != null) {
-                            progress.end();
-                        }
-                        boolean notFound = true;
-                        if (response instanceof TLRPC.TL_messages_chats) {
-                            TLRPC.TL_messages_chats res = (TLRPC.TL_messages_chats) response;
-                            if (!res.chats.isEmpty()) {
-                                notFound = false;
-                                MessagesController.getInstance(currentAccount).putChats(res.chats, false);
-                                TLRPC.Chat chat = res.chats.get(0);
-                                if (chat != null && chat.forum) {
-                                    openForumFromLink(-dialogId, messageId, null, task_id, pollOption, null, 0, -1);
-                                }
-                                if (lastFragment == null || MessagesController.getInstance(currentAccount).checkCanOpenChat(args, lastFragment)) {
-                                    ChatActivity chatActivity2 = new ChatActivity(args);
-                                    chatActivity.setHighlightQuote(messageId, quote, quoteOffset);
-                                    getActionBarLayout().presentFragment(chatActivity2);
-                                }
-                            }
-                        }
-                        if (notFound) {
-                            showAlertDialog(AlertsCreator.createNoAccessAlert(LaunchActivity.this, LocaleController.getString(R.string.DialogNotAvailable), LocaleController.getString(R.string.LinkNotFound), null));
-                        }
-                    }));
-                    if (progress != null) {
-                        progress.onCancel(() -> {
-                            ConnectionsManager.getInstance(currentAccount).cancelRequest(reqId, true);
-                        });
+            ChatActivity destination = createMessageAnchor(account, args, messageId, quote, quoteOffset, taskId, pollOption);
+            boolean presented = fromFeed ? feedOwner.presentFragment(destination)
+                    : (AndroidUtilities.isTablet() ? rightActionBarLayout : getActionBarLayout()).presentFragment(destination);
+            if (presented || dialogId >= 0) {
+                if (progress != null) progress.end();
+                return;
+            }
+
+            TLRPC.InputChannel inputChannel = fromFeed ? messages.getInputChannel(-dialogId) : new TLRPC.TL_inputChannel();
+            if (fromFeed && (!canOpen.getAsBoolean() || !(inputChannel instanceof TLRPC.TL_inputChannel)
+                    || inputChannel.channel_id != -dialogId || inputChannel.access_hash == 0)) {
+                if (progress != null) progress.end();
+                return;
+            }
+            if (!fromFeed) inputChannel.channel_id = -dialogId;
+            TLRPC.TL_channels_getChannels request = new TLRPC.TL_channels_getChannels();
+            request.id.add(inputChannel);
+            ConnectionsManager connections = ConnectionsManager.getInstance(account);
+            int reqId = connections.sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                if (progress != null) progress.end();
+                if (!canOpen.getAsBoolean()) return;
+                if (response instanceof TLRPC.TL_messages_chats res && !res.chats.isEmpty()) {
+                    TLRPC.Chat chat = res.chats.get(0);
+                    if (fromFeed && (chat == null || chat.id != -dialogId || chat.forum)) return;
+                    messages.putChats(res.chats, false);
+                    if (!fromFeed && chat != null && chat.forum) {
+                        openForumFromLink(-dialogId, messageId, null, taskId, pollOption, null, 0, -1);
+                    }
+                    if (canOpen.getAsBoolean() && (lastFragment == null || messages.checkCanOpenChat(args, lastFragment))) {
+                        ChatActivity replacement = createMessageAnchor(account, args, messageId, quote, quoteOffset, taskId, pollOption);
+                        if (fromFeed) feedOwner.presentFragment(replacement);
+                        else getActionBarLayout().presentFragment(replacement);
                     }
                 } else {
-                    if (progress != null) {
-                        progress.end();
-                    }
+                    showAlertDialog(AlertsCreator.createNoAccessAlert(LaunchActivity.this, LocaleController.getString(R.string.DialogNotAvailable), LocaleController.getString(R.string.LinkNotFound), null));
                 }
-            });
-        }
+            }));
+            if (progress != null) progress.onCancel(() -> connections.cancelRequest(reqId, true));
+        });
     }
 
     private void openNoPaidMessagesLink(final int account, final String username, final String token, final Browser.Progress progress) {
@@ -5366,6 +5429,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             if (GroupCallActivity.groupCallInstance != null) {
                                 GroupCallActivity.groupCallInstance.dismiss();
                             }
+                            if (RtmpStreamActivity.instance != null) {
+                                RtmpStreamActivity.instance.dismiss();
+                            }
                             if (AndroidUtilities.isTablet()) {
                                 actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
                                 rightActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
@@ -5648,7 +5714,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                                 profile_args.putBoolean("my_profile", true);
                                             }
                                         }
-                                        getActionBarLayout().presentFragment(new ProfileActivity(profile_args));
+                                        BotProfileWidgetActivity botPage = giftCollectionId > 0 ? null : BotProfileWidgetActivity.of(currentAccount, peerId);
+                                        getActionBarLayout().presentFragment(botPage != null ? botPage : new ProfileActivity(profile_args));
                                     } else if (chat != null && chat.forum) {
                                         Long topicId = threadId;
                                         if (topicId == null && messageId != null) {
@@ -7043,6 +7110,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     @Override
     public void onNewIntent(Intent intent) {
+
         final long launcherReasons = launcherReturnReasons(intent);
         final boolean deferLauncher = canDeferLauncherReturn(launcherReasons);
         if (!deferLauncher) app.nimarkogram.messenger.notifications.InAppNotifications.dismiss();
@@ -7271,6 +7339,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     public void onNewIntent(Intent intent, Browser.Progress progress) {
+
         final long launcherReasons = launcherReturnReasons(intent);
         final boolean deferLauncher = canDeferLauncherReturn(launcherReasons);
         if (!deferLauncher) app.nimarkogram.messenger.notifications.InAppNotifications.dismiss();
@@ -7706,8 +7775,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             return;
         }
         finished = true;
-
         pendingPasscodeShow = null;
+
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
@@ -7784,6 +7853,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 if (ApplicationLoader.canDrawOverlays = Settings.canDrawOverlays(this)) {
                     if (GroupCallActivity.groupCallInstance != null) {
                         GroupCallActivity.groupCallInstance.dismissInternal();
+                    }
+                    if (RtmpStreamActivity.instance != null) {
+                        RtmpStreamActivity.instance.dismissInternal();
                     }
                     AndroidUtilities.runOnUIThread(() -> {
                         GroupCallPip.clearForce();
@@ -8025,16 +8097,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (GroupCallActivity.groupCallInstance != null) {
             GroupCallActivity.groupCallInstance.onResume();
         }
+        if (RtmpStreamActivity.instance != null) {
+            RtmpStreamActivity.instance.onResume();
+        }
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        GramWalletStorageAuth.onActivityStopped(this);
         // NimarkoGram SECURITY (H1): clear all biometric "recently verified" tokens when the app is
         // genuinely no longer visible (onStop, NOT onPause — onPause fires on transient excursions like the
         // photo picker / share sheet and would wrongly wipe the configurable locked-chats TTL grace). So
         // locked chats / archive / delete re-prompt after real backgrounding while in-session grace survives.
-        GramWalletStorageAuth.onActivityStopped(this);
         try { app.nimarkogram.messenger.security.AppBiometricPrompt.onAppBackgrounded(); } catch (Throwable ignore) {}
         // NimarkoGram plugin engine event hook.
         try {
@@ -8050,6 +8125,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         GroupCallPip.updateVisibility(this);
         if (GroupCallActivity.groupCallInstance != null) {
             GroupCallActivity.groupCallInstance.onPause();
+        }
+        if (RtmpStreamActivity.instance != null) {
+            RtmpStreamActivity.instance.onPause();
         }
     }
 
@@ -8072,6 +8150,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         PipCoordinator.getInstance().onPictureInPictureModeChanged(isInPictureInPictureMode);
 
         if (!isInPictureInPictureMode && !isStarted) {
+
 
             if (PhotoViewer.getPipInstance() != null) {
                 PhotoViewer.getPipInstance().destroyPhotoViewer();
@@ -8154,6 +8233,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, pos, -1, toDark, null);
         }
     }
+
     @Override
     protected void onDestroy() {
         clearPendingChatRestore();
@@ -8250,9 +8330,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (GroupCallActivity.groupCallInstance != null) {
             GroupCallActivity.groupCallInstance.dismissInternal();
         }
-        PipRoundVideoView pipRoundVideoView = PipRoundVideoView.getInstance();
-        if (pipRoundVideoView != null) {
-            pipRoundVideoView.close(false);
+        if (RtmpStreamActivity.instance != null) {
+            RtmpStreamActivity.instance.dismissInternal();
         }
         Theme.destroyResources();
 
@@ -8290,6 +8369,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (appResumeFade != null) appResumeFade.onEnterAnimationComplete();
         app.nimarkogram.messenger.notifications.InAppNotifications.onEnterAnimationComplete(this);
     }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -8364,8 +8444,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             hideContentForPasscode();
             if (passcodeDialog != null && passcodeDialog.isShowing()) {
                 passcodeDialog.passcodeView.onResume();
-
             }
+
             for (PasscodeView overlay : overlayPasscodeViews) {
                 overlay.onResume();
             }
@@ -8377,13 +8457,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             PhotoViewer.getInstance().onResume();
         }
         StoryRecorder.onResume();
-        PipRoundVideoView pipRoundVideoView = PipRoundVideoView.getInstance();
-        if (pipRoundVideoView != null && MediaController.getInstance().isMessagePaused()) {
-            MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
-            if (messageObject != null) {
-                MediaController.getInstance().seekToProgress(messageObject, messageObject.audioProgress);
-            }
-        }
         if (UserConfig.getInstance(UserConfig.selectedAccount).unacceptedTermsOfService != null) {
             showTosActivity(UserConfig.selectedAccount, UserConfig.getInstance(UserConfig.selectedAccount).unacceptedTermsOfService);
         } else if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY && !ApplicationLoader.isStandaloneBuild()
@@ -8416,11 +8489,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             // Re-check if the user updated their email from another client
             MessagesController.getInstance(currentAccount).checkPromoInfo(true);
         }
+        nmIconRefreshResumed = true;
+        startIconRefreshWatch();
         //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
         //    refreshRateController.start();
         //}
-        nmIconRefreshResumed = true;
-        startIconRefreshWatch();
     }
 
     private boolean isAppResumeFadeSafe() {
@@ -8583,6 +8656,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public OrientationController getOrientationController() {
         return orientationController;
     }
+
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         accountSwitchTransition.cancel();
@@ -8597,10 +8671,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         invalidateTabletMode();
         checkLayout();
         AndroidUtilities.runOnUIThread(() -> AndroidUtilities.applyPendingOrientationUnlock(this));
-        PipRoundVideoView pipRoundVideoView = PipRoundVideoView.getInstance();
-        if (pipRoundVideoView != null) {
-            pipRoundVideoView.onConfigurationChanged();
-        }
         EmbedBottomSheet embedBottomSheet = EmbedBottomSheet.getInstance();
         if (embedBottomSheet != null) {
             embedBottomSheet.onConfigurationChanged(newConfig);
@@ -8876,7 +8946,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     themeSwitchImageView = new ThemeRevealView(this);
                     final RLottieDrawable drawable = darkThemeView != null ? darkThemeView.getAnimatedDrawable() : null;
                     frameLayout.addView(themeSwitchImageView, 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-                        themeSwitchSunView.setVisibility(View.GONE);
+                    themeSwitchSunView.setVisibility(View.GONE);
                     if (darkThemeView != null) {
                         themeSwitchImageView.setIcon(darkThemeView, drawable != null ? drawable.getColorFilter() : null);
                     }
@@ -9067,6 +9137,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 BaseFragment fragment = null;
                 if (GroupCallActivity.groupCallUiVisible && GroupCallActivity.groupCallInstance != null) {
                     container = GroupCallActivity.groupCallInstance.getContainer();
+                }
+                if (GroupCallActivity.groupCallUiVisible && RtmpStreamActivity.instance != null) {
+                    container = RtmpStreamActivity.instance.getContainer();
                 }
 
                 if (container == null) {
@@ -9943,6 +10016,21 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return false;
     }
 
+    private boolean maybePlayVideoInVisibleChat(BaseFragment fragment) {
+        if (fragment == null || BaseFragment.hasSheets(fragment)) return false;
+        ChatActivity chat = getVisibleNativeChat(fragment);
+        return chat != null && !BaseFragment.hasSheets(chat) && chat.maybePlayVisibleVideo();
+    }
+
+    private static ChatActivity getVisibleNativeChat(BaseFragment fragment) {
+        if (fragment instanceof MainTabsActivity tabs) {
+            if (tabs.isPageTransitionRunning()) return null;
+            fragment = tabs.getCurrentVisibleFragment();
+        }
+        return fragment instanceof ChatActivity chat ? chat
+                : fragment instanceof app.nimarkogram.messenger.feed.ChannelFeedActivity feed ? feed.getVisibleNativeChat() : null;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (appResumeFade != null && event.getAction() == KeyEvent.ACTION_DOWN) appResumeFade.onUserInteraction();
@@ -9957,12 +10045,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (event.getAction() == KeyEvent.ACTION_DOWN && (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP || event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (VoIPService.getSharedInstance() != null) {
                 if (Build.VERSION.SDK_INT >= 32) {
-                    boolean oldValue = WebRtcAudioTrack.isSpeakerMuted();
+                    boolean oldValue = CallAudioDevice.isSpeakerMuted();
                     AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
                     int minVolume = am.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL);
                     boolean mute = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL) == minVolume && event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN;
-                    WebRtcAudioTrack.setSpeakerMute(mute);
-                    if (oldValue != WebRtcAudioTrack.isSpeakerMuted()) {
+                    CallAudioDevice.setSpeakerMute(mute);
+                    if (oldValue != CallAudioDevice.isSpeakerMuted()) {
                         showVoiceChatTooltip(mute ? UndoView.ACTION_VOIP_SOUND_MUTED : UndoView.ACTION_VOIP_SOUND_UNMUTED);
                     }
                 }
@@ -9970,23 +10058,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     && !mainFragmentsStack.isEmpty()
                     && (!PhotoViewer.hasInstance() || !PhotoViewer.getInstance().isVisible())
                     && event.getRepeatCount() == 0) {
-                // NimarkoGram (CG parity): when playVideoOnVolume is enabled,
                 // pressing a volume key while the focused chat has a visible
                 // inline video should start playing it instead of just changing
-                // the stream volume. Mirrors CG LaunchActivity#dispatchKeyEvent.
                 BaseFragment fragment = mainFragmentsStack.get(mainFragmentsStack.size() - 1);
-                if (fragment instanceof ChatActivity && !BaseFragment.hasSheets(fragment)) {
-                    if (((ChatActivity) fragment).maybePlayVisibleVideo()) {
-                        return true;
-                    }
-                }
+                if (maybePlayVideoInVisibleChat(fragment)) return true;
                 if (AndroidUtilities.isTablet() && !rightFragmentsStack.isEmpty()) {
                     fragment = rightFragmentsStack.get(rightFragmentsStack.size() - 1);
-                    if (fragment instanceof ChatActivity && !BaseFragment.hasSheets(fragment)) {
-                        if (((ChatActivity) fragment).maybePlayVisibleVideo()) {
-                            return true;
-                        }
-                    }
+                    if (maybePlayVideoInVisibleChat(fragment)) return true;
                 }
             }
         }
@@ -10693,12 +10771,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return mainFragmentsStack.size();
     }
 
+
     // ------------------------------------------------------------------
-    // NimarkoGram icon-pack runtime (ported from CG LaunchActivity)
     //
     // Activity#getResources() is the single chokepoint through which every
     // Telegram subsystem (Theme, ActionBar, custom drawables, vector fillers)
-    // loads its bitmaps. By returning a NimarkoIconResources wrapper we get
     // automatic Solar-icon swapping with zero per-call-site edits.
     // ------------------------------------------------------------------
     // C12: volatile + double-checked locking. getResources() is called from background threads (drawable
@@ -10709,7 +10786,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private final Object nmIconResourcesLock = new Object();
     private final java.util.concurrent.atomic.AtomicLong nmIconReloadGeneration =
             new java.util.concurrent.atomic.AtomicLong();
-
     private long nmPendingIconRebuildGeneration;
     private boolean nmIconRefreshResumed;
     private boolean nmIconTouchInProgress;
@@ -10718,6 +10794,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private View nmIconRefreshView;
     private ViewTreeObserver nmIconRefreshObserver;
     private final ViewTreeObserver.OnPreDrawListener nmIconRefreshListener = this::refreshPendingIconViews;
+
     @Override
     public Resources getResources() {
         Resources base = super.getResources();

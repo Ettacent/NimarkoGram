@@ -306,19 +306,19 @@ public class ClippingImageView extends View {
     }
 
     public void setImageBitmap(ImageReceiver.BitmapHolder bitmap) {
-        if (bmp != null) {
+        if (bmp != null && (bmp != bitmap || bmp.isRecycled())) {
             bmp.release();
-            bitmapShader = null;
         }
         if (bitmap != null && bitmap.isRecycled()) {
             bitmap = null;
         }
         bmp = bitmap;
-        if (bitmap != null && bitmap.bitmap != null) {
+        bitmapShader = null;
+        if (bitmap != null) {
             bitmapRect.set(0, 0, bitmap.getWidth(), bitmap.getHeight());
             bitmapShader = new BitmapShader(bmp.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            roundPaint.setShader(bitmapShader);
         }
+        roundPaint.setShader(bitmapShader);
         invalidate();
     }
 

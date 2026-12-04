@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -187,7 +186,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     int totalTiersGradientHeight;
 
     FillLastLinearLayoutManager layoutManager;
-
     Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     Shader shader, strokeShader;
     Matrix matrix = new Matrix();
@@ -477,7 +475,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         this.source = source;
 
         iBlur3Source = new GlassSource() {
-
             private final Paint p = new Paint();
 
             @Override
@@ -993,7 +990,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         MessagesController messagesController = MessagesController.getInstance(currentAccount);
 
         premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_LIMITS, R.drawable.msg_premium_limits, getString(R.string.PremiumPreviewLimits), LocaleController.formatString(R.string.PremiumPreviewLimitsDescription,
-                messagesController.channelsLimitPremium, messagesController.dialogFiltersLimitPremium, messagesController.dialogFiltersPinnedLimitPremium, messagesController.publicLinksLimitPremium, 4)));
+                messagesController.config.channelsLimitPremium.get(), messagesController.config.dialogFiltersLimitPremium.get(), messagesController.config.dialogFiltersPinnedLimitPremium.get(), messagesController.config.publicLinksLimitPremium.get(), 4)));
         premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_STORIES, R.drawable.msg_filled_stories, getString(R.string.PremiumPreviewStories), LocaleController.formatString(R.string.PremiumPreviewStoriesDescription)));
         premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_UPLOAD_LIMIT, R.drawable.msg_premium_uploads, getString(R.string.PremiumPreviewUploads), getString(R.string.PremiumPreviewUploadsDescription)));
         premiumFeatures.add(new PremiumFeatureData(PREMIUM_FEATURE_DOWNLOAD_SPEED, R.drawable.msg_premium_speed, getString(R.string.PremiumPreviewDownloadSpeed), getString(R.string.PremiumPreviewDownloadSpeedDescription)));
@@ -1081,7 +1078,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         spannableStringBuilder.setSpan(span, spannableStringBuilder.length() - 1, spannableStringBuilder.length(), 0);
         return spannableStringBuilder;
     }
-
     public static CharSequence applyNewSpanTimed(CharSequence str, int since) {
         if (ConnectionsManager.getInstance(UserConfig.selectedAccount).getCurrentTime() - since > 4 * 7 * 24 * 60 * 60)
             return str;
@@ -1092,8 +1088,10 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         spannableStringBuilder.setSpan(span, spannableStringBuilder.length() - 1, spannableStringBuilder.length(), 0);
         return spannableStringBuilder;
     }
+
     private Object whiteBackgroundBitmapFor;
     private int whiteBackgroundBitmapColor;
+
     private void updateBackgroundImage() {
         if (contentView.getMeasuredWidth() == 0 || contentView.getMeasuredHeight() == 0 || backgroundView == null || backgroundView.imageView == null) {
             return;
@@ -1136,7 +1134,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     }
 
     public static void buyPremium(BaseFragment fragment, SubscriptionTier tier, String source, boolean forcePremium, BillingFlowParams.SubscriptionUpdateParams updateParams) {
-
         if (BuildVars.IS_BILLING_UNAVAILABLE && !app.nimarkogram.messenger.AppConfig.allowSafeStars) {
             if (fragment == null) {
                 new PremiumNotAvailableBottomSheet(fragment).show();
@@ -1168,7 +1165,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         SubscriptionTier selectedTier = tier;
 
         if (selectedTier != null && selectedTier.isSafeStars) {
-
             return;
         }
 
@@ -1180,11 +1176,11 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                 final LaunchActivity launchActivity = (LaunchActivity) activity;
                 if (selectedTier == null || selectedTier.subscriptionOption == null || selectedTier.subscriptionOption.bot_url == null) {
                     final MessagesController messagesController = MessagesController.getInstance(account);
-                    if (!TextUtils.isEmpty(messagesController.premiumBotUsername)) {
+                    if (!TextUtils.isEmpty(messagesController.config.premiumBotUsername.get())) {
                         launchActivity.setNavigateToPremiumBot(true);
-                        launchActivity.onNewIntent(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/" + messagesController.premiumBotUsername + "?start=" + source)), (Browser.Progress) null);
-                    } else if (!TextUtils.isEmpty(messagesController.premiumInvoiceSlug)) {
-                        launchActivity.onNewIntent(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/$" + messagesController.premiumInvoiceSlug)), (Browser.Progress) null);
+                        launchActivity.onNewIntent(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/" + messagesController.config.premiumBotUsername.get() + "?start=" + source)), (Browser.Progress) null);
+                    } else if (!TextUtils.isEmpty(messagesController.config.premiumInvoiceSlug.get())) {
+                        launchActivity.onNewIntent(new Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/$" + messagesController.config.premiumInvoiceSlug.get())), (Browser.Progress) null);
                     }
                 } else {
                     final Uri uri = Uri.parse(selectedTier.subscriptionOption.bot_url);
@@ -1308,11 +1304,9 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     }
 
     public static String getPremiumButtonText(int currentAccount, SubscriptionTier tier) {
-
         if (tier != null && tier.isSafeStars) {
             return getString(R.string.NM_SafeStars_BuyPremiumButton);
         }
-
         if (BuildVars.IS_BILLING_UNAVAILABLE && !app.nimarkogram.messenger.AppConfig.allowSafeStars) {
             return getString(R.string.SubscribeToPremiumNotAvailable);
         }
@@ -1338,7 +1332,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
 
                     final String price;
                     if (selectedOption.months == 12) {
-                        if (MessagesController.getInstance(currentAccount).showAnnualPerMonth) {
+                        if (MessagesController.getInstance(currentAccount).config.showAnnualPerMonth.get()) {
                             price = BillingController.getInstance().formatCurrency(selectedOption.amount / 12, selectedOption.currency);
                         } else {
                             stringResId = R.string.SubscribeToPremiumPerYear;
@@ -1363,7 +1357,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                         if (phase.getBillingPeriod().equals("P1M")) {
                             price = phase.getFormattedPrice();
                         } else if (phase.getBillingPeriod().equals("P1Y")) {
-                            if (MessagesController.getInstance(currentAccount).showAnnualPerMonth) {
+                            if (MessagesController.getInstance(currentAccount).config.showAnnualPerMonth.get()) {
                                 price = BillingController.getInstance().formatCurrency(phase.getPriceAmountMicros() / 12L, phase.getPriceCurrencyCode(), 6);
                             } else {
                                 stringResId = R.string.SubscribeToPremiumPerYear;
@@ -1393,7 +1387,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                 resId = isYearTier ? R.string.UpgradePremiumPerYear : R.string.UpgradePremiumPerMonth;
             } else {
                 if (isYearTier) {
-                    if (MessagesController.getInstance(currentAccount).showAnnualPerMonth) {
+                    if (MessagesController.getInstance(currentAccount).config.showAnnualPerMonth.get()) {
                         resId = R.string.SubscribeToPremium;
                         price = tier.getFormattedPricePerMonth();
                     } else {
@@ -1401,7 +1395,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                         price = tier.getFormattedPrice();
                     }
                 } else if (isManyYearsTier) {
-                    if (MessagesController.getInstance(currentAccount).showAnnualPerMonth) {
+                    if (MessagesController.getInstance(currentAccount).config.showAnnualPerMonth.get()) {
                         resId = R.string.SubscribeToPremium;
                         price = tier.getFormattedPricePerMonth();
                     } else {
@@ -1697,7 +1691,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                             spannableString.setSpan(new TextStyleSpan(run), run.start, run.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         }
                     }
-
                     privacyCell.setText(spannableString);
                 }
             } else if (position == moreHeaderRow) {
@@ -2028,7 +2021,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                 safeStarsOption.months = 1390;
                 safeStarsOption.currency = "USD";
                 safeStarsOption.amount = 0;
-                safeStarsOption.bot_url = getMessagesController().premiumBotUsername;
+                safeStarsOption.bot_url = getMessagesController().config.premiumBotUsername.get();
                 safeStarsOption.store_product = null;
 
                 SubscriptionTier safeStarsTier = new SubscriptionTier(safeStarsOption);
@@ -2186,7 +2179,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                 if (currentSubscriptionTier != null && currentSubscriptionTier.subscriptionOption != null && currentSubscriptionTier.subscriptionOption.transaction != null) {
                     updateParams = BillingFlowParams.SubscriptionUpdateParams.newBuilder()
                             .setOldPurchaseToken(BillingController.getInstance().getLastPremiumToken())
-
                             .setSubscriptionReplacementMode(BillingFlowParams.SubscriptionUpdateParams.ReplacementMode.CHARGE_FULL_PRICE)
                             .build();
                 }
@@ -2244,6 +2236,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     }
 
     private int appliedItemsColor;
+
     private void updateColors() {
         if (backgroundView == null || actionBar == null) {
             return;
@@ -2264,7 +2257,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
             backgroundView.subtitleView.setTextColor(Theme.getColor(whiteBackground ? Theme.key_windowBackgroundWhiteBlackText : Theme.key_premiumGradientBackgroundOverlay));
             if (backgroundView.imageView != null && backgroundView.imageView.mRenderer != null) {
                 if (whiteBackground) {
-
                     backgroundView.imageView.mRenderer.colorKey1 = Theme.key_premiumCoinGradient1;
                     backgroundView.imageView.mRenderer.colorKey2 = Theme.key_premiumCoinGradient2;
                 }
@@ -2646,6 +2638,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         return WindowInsetsCompat.CONSUMED;
     }
 
+
     private BlurredBackgroundWithFadeDrawable navbarProtectionDrawable;
     private final @Nullable DownscaleScrollableNoiseSuppressor scrollableViewNoiseSuppressor;
     private final @Nullable GlassSourceRenderNode iBlur3SourceGlassFrosted;
@@ -2654,6 +2647,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     private final @NonNull BlurredBackgroundDrawableViewFactory iBlur3FactoryBg;
 
     private IBlur3Capture iBlur3Capture;
+
 
     private final ArrayList<RectF> iBlur3Positions = new ArrayList<>();
     private final RectF iBlur3PositionMainTabs = new RectF(); {
@@ -2672,6 +2666,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         scrollableViewNoiseSuppressor.setupRenderNodes(iBlur3Positions, 1);
         scrollableViewNoiseSuppressor.invalidateResultRenderNodes(iBlur3Capture, fragmentView.getMeasuredWidth(), fragmentView.getMeasuredHeight());
     }
+
     private Drawable lastShadowDrawable;
     private int lastShadowColor;
 

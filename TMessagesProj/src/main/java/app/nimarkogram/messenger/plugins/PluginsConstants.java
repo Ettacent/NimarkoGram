@@ -16,6 +16,7 @@ public final class PluginsConstants {
     public static final String PLUGINS = "plugins";
     public static final String PLUGINS_EXT = ".plugin";
     public static final String PYTHON = "python";
+    public static final String NIMARKOGRAM_SDK_VERSION = "1.0";
     public static final String REQUEST = "request";
     public static final String RESPONSE = "response";
     public static final String SEND_MESSAGE_HOOK = "send_message_hook";

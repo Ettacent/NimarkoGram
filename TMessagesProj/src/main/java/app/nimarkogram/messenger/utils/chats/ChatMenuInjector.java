@@ -240,7 +240,7 @@ public final class ChatMenuInjector {
     public static void injectGifts(ItemOptions io, int currentAccount, Context context) {
         if (io == null || context == null) return;
         final MessagesController mc = MessagesController.getInstance(currentAccount);
-        final boolean available = mc != null && mc.starsGiftsEnabled && !mc.premiumFeaturesBlocked();
+        final boolean available = mc != null && mc.config.starsGiftsEnabled.get() && !mc.premiumFeaturesBlocked();
         if (!available) return;
         io.addGap();
         io.add(R.drawable.menu_gift, getString(R.string.Gift2TitleSelf1), () -> {

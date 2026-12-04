@@ -51,6 +51,7 @@ public class UnreadCounterTextView extends View {
     CharSequence lastText;
 
     private boolean textInfo;
+    private ChannelMembershipLabel membershipLabel;
     private boolean presented;
     private CharSequence pendingText;
     private boolean pendingFromBottom;
@@ -88,6 +89,7 @@ public class UnreadCounterTextView extends View {
     }
 
     public void setText(CharSequence text, boolean animatedFromBottom) {
+        membershipLabel = null;
         if (presented && isAttachedToWindow()
                 && (UiAnimationClock.isPaused() || getWindowVisibility() != VISIBLE)) {
             if (pendingText == null && (textInfo || !android.text.TextUtils.equals(lastText, text))
@@ -136,7 +138,7 @@ public class UnreadCounterTextView extends View {
         textLayoutOut = textLayout;
         iconOut = icon;
         layoutPaint.setTypeface(AndroidUtilities.bold());
-        layoutTextWidth = (int) Math.ceil(layoutPaint.measureText(text, 0, text.length()));
+        layoutTextWidth = (int) Math.ceil(Layout.getDesiredWidth(text, layoutPaint));
         icon = null;
         textLayout = new StaticLayout(text, layoutPaint, layoutTextWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
         setContentDescription(text);
@@ -165,6 +167,7 @@ public class UnreadCounterTextView extends View {
     }
 
     public void setText(CharSequence text) {
+        membershipLabel = null;
         if (snapshot != null) snapshot.finish();
         pendingText = null;
         removeCallbacks(resumeText);
@@ -174,10 +177,17 @@ public class UnreadCounterTextView extends View {
         lastText = text;
         textInfo = false;
         layoutPaint.setTypeface(AndroidUtilities.bold());
-        layoutTextWidth = (int) Math.ceil(layoutPaint.measureText(text, 0, text.length()));
+        layoutTextWidth = (int) Math.ceil(Layout.getDesiredWidth(text, layoutPaint));
         icon = null;
         textLayout = new StaticLayout(text, layoutPaint, layoutTextWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
         setContentDescription(text);
+        invalidate();
+    }
+
+    public void setChannelMembershipText(CharSequence text, CharSequence compactText, int leading, int chevron) {
+        if (membershipLabel != null && membershipLabel.matches(text, compactText, leading, chevron)) return;
+        setText(text);
+        membershipLabel = new ChannelMembershipLabel(getContext(), text, compactText, leading, chevron);
         invalidate();
     }
 
@@ -186,6 +196,7 @@ public class UnreadCounterTextView extends View {
     }
 
     public void setTextInfo(CharSequence text) {
+        membershipLabel = null;
         if (snapshot != null) snapshot.finish();
         pendingText = null;
         removeCallbacks(resumeText);
@@ -194,7 +205,7 @@ public class UnreadCounterTextView extends View {
         lastText = text;
         textInfo = true;
         layoutPaint.setTypeface(null);
-        layoutTextWidth = (int) Math.ceil(layoutPaint.measureText(text, 0, text.length()));
+        layoutTextWidth = (int) Math.ceil(Layout.getDesiredWidth(text, layoutPaint));
         icon = null;
         textLayout = new StaticLayout(text, layoutPaint, layoutTextWidth + 1, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
         setContentDescription(text);
@@ -202,6 +213,7 @@ public class UnreadCounterTextView extends View {
     }
 
     public void setTextInfo(Drawable icon, CharSequence text) {
+        membershipLabel = null;
         if (snapshot != null) snapshot.finish();
         pendingText = null;
         removeCallbacks(resumeText);
@@ -210,7 +222,7 @@ public class UnreadCounterTextView extends View {
         lastText = text;
         textInfo = true;
         layoutPaint.setTypeface(null);
-        layoutTextWidth = (int) Math.ceil(layoutPaint.measureText(text, 0, text.length()));
+        layoutTextWidth = (int) Math.ceil(Layout.getDesiredWidth(text, layoutPaint));
         this.icon = icon;
         textLayout = new StaticLayout(text, layoutPaint, layoutTextWidth + 1, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
         setContentDescription(text);
@@ -373,6 +385,10 @@ public class UnreadCounterTextView extends View {
                     end, getMeasuredHeight() / 2 + contentWidth / 2
             );
             selectableBackground.draw(canvas);
+        }
+        if (membershipLabel != null) {
+            membershipLabel.draw(canvas, getMeasuredWidth(), getMeasuredHeight(), textColor, getTopOffset());
+            return;
         }
         if (textLayout != null) {
             canvas.save();

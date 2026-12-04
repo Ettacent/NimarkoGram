@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 #include <stdio.h>
 #include <string.h>
 #include <jni.h>

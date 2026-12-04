@@ -37,12 +37,31 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
     private int anchorTop;
     private float clipHeight = -1;
     private IntSupplier overlayAnchor;
+    private boolean exactOverlayAnchor;
     private IntSupplier leadingContentReservation;
     private IntConsumer reservationListener;
     private Runnable reservationLayout;
     private IntConsumer overlayPositionListener;
     private boolean attached;
     private boolean released;
+    private boolean floatingNotice;
+
+    public NotificationInlinePanel floatingNotice() {
+        if (!isOverlay()) throw new IllegalStateException("A floating notice must not own content insets");
+        floatingNotice = true;
+        updateStacking();
+        return this;
+    }
+
+    private void updateStacking() {
+        float highest = 0;
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View sibling = root.getChildAt(i);
+            if (sibling != this && sibling.getVisibility() == VISIBLE) highest = Math.max(highest, sibling.getZ());
+        }
+        float z = highest + AndroidUtilities.dp(1);
+        if (getZ() != z) setZ(z);
+    }
     public NotificationInlinePanel withOverlayPositionListener(IntConsumer listener) {
         if (released) return this;
         IntConsumer previous = overlayPositionListener;
@@ -81,7 +100,18 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         return this;
     }
     public NotificationInlinePanel withOverlayAnchor(IntSupplier anchor) {
-        if (!released) overlayAnchor = anchor;
+        if (!released) {
+            overlayAnchor = anchor;
+            exactOverlayAnchor = false;
+        }
+        return this;
+    }
+
+    public NotificationInlinePanel withExactOverlayAnchor(IntSupplier anchor) {
+        if (!released) {
+            overlayAnchor = anchor;
+            exactOverlayAnchor = anchor != null;
+        }
         return this;
     }
     @Override public float getAnimatedHeightWithPadding() {
@@ -91,7 +121,17 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         return contents.length == 0;
     }
     private int overlayTop() {
+        if (exactOverlayAnchor) return Math.max(0, overlayAnchor.getAsInt());
         View content = fragment.getFragmentView();
+        if (floatingNotice && root == content) {
+            View header = fragment.getSimpleActionBar() != null ? fragment.getSimpleActionBar() : fragment.getActionBar();
+            if (header == null || !header.isShown()) return 0;
+            header.getLocationOnScreen(location);
+            int bottom = location[1] + header.getHeight();
+            root.getLocationOnScreen(location);
+            int toolbarBottom = Math.max(0, bottom - location[1]);
+            return overlayAnchor == null ? toolbarBottom : Math.max(toolbarBottom, overlayAnchor.getAsInt());
+        }
         ActionBar bar = fragment.getActionBar();
         int top = content != null && content.getParent() == root ? content.getTop() : 0;
         int toolbarBottom = top + ActionBar.getCurrentActionBarHeight()
@@ -103,6 +143,12 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
     }
     public int getAvailableContentHeight(int viewportBottom) {
         int bottom = Math.min(root.getHeight(), viewportBottom);
+        if (floatingNotice) {
+            View pane = fragment.getFragmentView();
+            int top = exactOverlayAnchor ? overlayTop()
+                    : pane != null && pane.getParent() == root ? Math.round(pane.getY()) : overlayTop();
+            return Math.max(AndroidUtilities.dp(68), bottom - top - getPaddingTop() - getPaddingBottom());
+        }
         int available = bottom - overlayTop() - getPaddingTop() - getPaddingBottom() - AndroidUtilities.dp(64);
         int limit = Math.min(AndroidUtilities.dp(260), Math.max(AndroidUtilities.dp(120), Math.round(root.getHeight() * .4f)));
         return Math.max(AndroidUtilities.dp(68), Math.min(limit, available));
@@ -141,6 +187,7 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         reservationListener = null;
         reservationLayout = null;
         overlayAnchor = null;
+        exactOverlayAnchor = false;
         leadingContentReservation = null;
         restoreContentInsets();
         if (positionListener != null) positionListener.accept(-1);
@@ -226,12 +273,20 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
     @Override public boolean onPreDraw() {
         if (released || !attached) return true;
         if (isOverlay()) {
+            if (floatingNotice) updateStacking();
+            if (exactOverlayAnchor) {
+                anchorTop = overlayTop();
+                float translation = anchorTop - getTop();
+                if (getTranslationY() != translation) setTranslationY(translation);
+            }
             updateReservedHeight();
             if (released || !attached) return true;
             if (reservationLayout != null) reservationLayout.run();
             if (released || !attached) return true;
-            anchorTop = overlayTop();
-            if (getTranslationY() != anchorTop) setTranslationY(anchorTop);
+            if (!exactOverlayAnchor) {
+                anchorTop = overlayTop();
+                if (getTranslationY() != anchorTop) setTranslationY(anchorTop);
+            }
             if (overlayPositionListener != null) overlayPositionListener.accept(anchorTop);
             return true;
         }
@@ -258,6 +313,10 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
+        if (floatingNotice) {
+            super.dispatchDraw(canvas);
+            return;
+        }
         int save = canvas.save();
         canvas.clipRect(0, 0, getWidth(), getAnimatedHeightWithPadding());
         super.dispatchDraw(canvas);

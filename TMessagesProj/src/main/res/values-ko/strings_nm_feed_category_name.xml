@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%2$d자 중 %1$d자</string>
+    <string name="NM_Feed_NameTooLong">새 이름은 %1$d자 이하로 입력하세요.</string>
+    <string name="NM_Feed_NameLegacy">이 이름을 유지할 수 있습니다. 새 이름은 %1$d자 이하로 입력하세요.</string>
+    <string name="NM_Feed_SearchInCategory">‘%1$s’에서 검색</string>
+</resources>

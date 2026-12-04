@@ -22,6 +22,7 @@ import android.view.WindowInsets;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -85,6 +86,14 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
 
     public boolean drawInputBackground = true;
     private boolean drawInputCenterBackground = true;
+
+    public interface IslandDrawer {
+        void draw(@NonNull Canvas canvas, Rect island);
+    }
+
+    public IslandDrawer dictationDrawer;
+    public IslandDrawer voiceRimDrawer;
+    public IslandDrawer aiGlowDrawer;
     public BlurredBackgroundDrawable blurredBackgroundDrawable;
     private BlurredBackgroundDrawable leadingComposerDrawable;
     private BlurredBackgroundDrawable trailingComposerDrawable;
@@ -205,7 +214,11 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     private boolean needDrawInAppKeyboard;
 
     public void checkInsets() {
-        maxBottomInset = windowInsetsProvider.getAnimatedMaxBottomInset();
+        checkInsets(windowInsetsProvider.getAnimatedMaxBottomInset());
+    }
+
+    public void checkInsets(float bottomInset) {
+        maxBottomInset = bottomInset;
         imeBottomInset = windowInsetsProvider.getAnimatedImeBottomInset();
 
         needDrawInAppKeyboard = windowInsetsProvider.inAppViewIsVisible();
@@ -493,7 +506,7 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
             syncComposerDrawableAlphas();
         }
     }
-    private void updateComposerBackground(Canvas canvas, int alpha) {
+    private void updateComposerBackground(@Nullable Canvas canvas, int alpha) {
         if (blurredBackgroundDrawable == null || alpha <= 0) {
             syncComposerDrawableAlphas();
             inputCenterTouchBounds.setEmpty();
@@ -509,10 +522,20 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         inputCenterTouchBounds.set(tmpRect);
         inputCenterTouchBounds.inset(drawablePadding, drawablePadding);
 
-        blurredBackgroundDrawable.setAlpha(drawInputCenterBackground ? alpha : 0);
+        final int centerAlpha = getCenterComposerAlpha(alpha);
+        blurredBackgroundDrawable.setAlpha(centerAlpha);
         blurredBackgroundDrawable.setBounds(tmpRect);
-        if (canvas != null && drawInputCenterBackground) {
+        if (canvas != null && centerAlpha > 0) {
             blurredBackgroundDrawable.draw(canvas);
+            if (dictationDrawer != null) {
+                dictationDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
+            }
+            if (aiGlowDrawer != null) {
+                aiGlowDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
+            }
+        }
+        if (canvas != null && voiceRimDrawer != null && drawInputBackground) {
+            voiceRimDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
         }
 
         if (separatedComposerProgress > 0f) {
@@ -579,6 +602,10 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         syncComposerDrawableAlphas();
         blurredBackgroundDrawable.setBounds(tmpRect);
     }
+    private int getCenterComposerAlpha(int alpha) {
+        return drawInputCenterBackground ? Math.round(alpha * inputBubbleExtraAlpha) : 0;
+    }
+
     private int getLeadingComposerAlpha(int alpha) {
         final float surfaceVisibility = Math.max(getLeadingComposerVisibility(),
                 1f - leadingComposerExpansionProgress);
@@ -594,7 +621,7 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     public void syncComposerDrawableAlphas() {
         final int alpha = drawInputBackground ? inputBubbleAlpha : 0;
         if (blurredBackgroundDrawable != null) {
-            blurredBackgroundDrawable.setAlpha(drawInputCenterBackground ? alpha : 0);
+            blurredBackgroundDrawable.setAlpha(getCenterComposerAlpha(alpha));
         }
         if (leadingComposerDrawable != null && leadingComposerDrawable != blurredBackgroundDrawable) {
             leadingComposerDrawable.setAlpha(getLeadingComposerAlpha(alpha));
@@ -687,6 +714,17 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     public void setInputBubbleTranslationY(float translationY) {
         this.bubbleInputTranlationY = translationY;
         invalidate();
+    }
+
+    private float inputBubbleExtraAlpha = 1f;
+
+    public void setInputBubbleExtraAlpha(float extraAlpha) {
+        extraAlpha = Math.max(0f, Math.min(1f, extraAlpha));
+        if (inputBubbleExtraAlpha != extraAlpha) {
+            inputBubbleExtraAlpha = extraAlpha;
+            syncComposerDrawableAlphas();
+            invalidate();
+        }
     }
 
     public void setInputBubbleAlpha(int alpha) {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">الموجز</string>
+    <string name="NM_BT_Feed_Desc">منشورات القنوات التي تختارها.</string>
+    <string name="NM_Feed_EarlierHint">لا توجد منشورات في هذا الجزء من الخلاصة. مرّر للبحث عن منشورات أقدم.</string>
+    <string name="NM_BT_ShowSourceButton">إظهار زر «%1$s»</string>
+    <string name="NM_BT_NoSourcesHint">فعّل موجز القنوات لإظهار هذا الزر في هذا الحساب.</string>
+    <string name="NM_BT_SourceNavigation">زر الموجز والأخبار</string>
+    <string name="NM_BT_News">الأخبار</string>
+    <string name="NM_Feed_PullUpNext">اسحب لأعلى للانتقال إلى الموجز التالي</string>
+    <string name="NM_Feed_PullDownNext">اسحب لأسفل للانتقال إلى الموجز التالي</string>
+    <string name="NM_Feed_ReleaseNext">أفلت للانتقال إلى الموجز التالي</string>
+</resources>

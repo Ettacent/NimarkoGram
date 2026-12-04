@@ -15,6 +15,7 @@ import app.nimarkogram.messenger.badges.BadgesController;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.WindowInsetsCompatibility;
 import org.telegram.ui.ViewPagerActivity;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -80,10 +81,14 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.ActionBarLayout;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.DialogsActivity;
+import org.telegram.ui.MainTabsActivity;
+import org.telegram.ui.NewsActivity;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedLinearLayout;
@@ -93,12 +98,16 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.MessagePreviewCrossfade;
 import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.LaunchActivity;
+import app.nimarkogram.messenger.quotes.QuoteCreator;
 
 public final class InAppNotifications {
     private static volatile WeakReference<LaunchActivity> host = new WeakReference<>(null);
     private static WeakReference<LaunchActivity> lifecycleOwner = new WeakReference<>(null);
     private static volatile long generation;
     private static volatile boolean focused;
+    private static volatile boolean focusLostToDialog;
+    private static volatile WeakReference<AnimatedLinearLayout> quotePanel = new WeakReference<>(null);
+    private static volatile long quoteFocusEpoch;
     private static volatile boolean resumeDismissPending;
     private static ResumeDismissal resumeDismissal;
     private static boolean resumeEnterComplete;
@@ -124,18 +133,40 @@ public final class InAppNotifications {
         out.offset(-resumeFadeRootLocation[0], -resumeFadeRootLocation[1]);
         if (!out.intersect(0, 0, root.getWidth(), root.getHeight())) out.setEmpty();
     }
+
     public static void onContentTouch(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) contentGesture = true;
         else if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) contentGesture = false;
     }
 
+    private static boolean dialogShowing(BaseFragment fragment) {
+        return fragment != null && (fragment.visibleDialog != null && fragment.visibleDialog.isShowing()
+                || fragment.getParentLayout() != null && fragment.getParentLayout().isSheet());
+    }
+
+    private static BaseFragment visibleLayer(LaunchActivity activity) {
+        INavigationLayout layers = activity == null ? null : activity.getLayersActionBarLayout();
+        return layers != null && layers.getView().isShown() ? layers.getLastFragment() : null;
+    }
+
+    private static boolean sheetOrDialogShowing(BaseFragment fragment, boolean focusedQuote) {
+        return fragment != null && (!focusedQuote && dialogShowing(fragment) || fragment.hasShownSheet()
+                || fragment.getParentLayout() instanceof ActionBarLayout
+                && ((ActionBarLayout) fragment.getParentLayout()).hasShownLayoutSheet());
+    }
+
     private static boolean navigationRunning(BaseFragment fragment) {
         BaseFragment root = LaunchActivity.getLastFragment();
-        return fragment == null || fragment.isInPreviewMode() || fragment.hasShownSheet()
-                || fragment.visibleDialog != null && fragment.visibleDialog.isShowing()
-                || root != null && root != fragment && (root.isInPreviewMode() || root.hasShownSheet()
-                || root.visibleDialog != null && root.visibleDialog.isShowing())
+        LaunchActivity activity = host.get();
+        BaseFragment layer = visibleLayer(activity);
+        boolean quote = currentQuotePanel(fragment) != null;
+        return fragment == null || fragment.isInPreviewMode() || sheetOrDialogShowing(fragment, quote)
+                || layer != null && layer.getParentLayout() != fragment.getParentLayout()
+                || activity != null && activity.getVisibleDialog() != null
+                || root != null && root != fragment && (root.isInPreviewMode() || sheetOrDialogShowing(root, false))
                 || root instanceof ViewPagerActivity && ((ViewPagerActivity) root).isPageTransitionRunning()
+                || root instanceof MainTabsActivity && ((MainTabsActivity) root).isNewsSourceTransitionRunningForNotifications()
+                || fragment instanceof NewsActivity && ((NewsActivity) fragment).isNewsNotificationPageTransitionRunning()
                 || fragment.getParentLayout() != null && (fragment.getParentLayout().isTransitionAnimationInProgress()
                 || fragment.getParentLayout().isSwipeInProgress());
     }
@@ -147,6 +178,9 @@ public final class InAppNotifications {
     private static AnimatedLinearLayout resolvePanel(Banner request) {
         BaseFragment fragment = LaunchActivity.getLastFragmentIncludeMainTabs();
         if (navigationRunning(fragment)) return null;
+        if (dialogShowing(fragment)) {
+            return request != null && request.sample ? null : currentQuotePanel(fragment);
+        }
         AnimatedLinearLayout panel = fragment.getInAppNotificationPanel();
         return panel != null && panel.isAttachedToWindow() && panel.isShown() ? panel : null;
     }
@@ -355,6 +389,7 @@ public final class InAppNotifications {
             this.title = title; this.text = text; this.preview = preview;
         }
     }
+
     public static final class Delivery {
         private static final int COMPLETE = 1, CANCELED = 2, HANDLED = 4;
         private final AtomicInteger state = new AtomicInteger();
@@ -439,7 +474,9 @@ public final class InAppNotifications {
         host = new WeakReference<>(activity);
         lifecycleOwner = new WeakReference<>(activity);
         resumeEnterComplete = false;
+        focusLostToDialog = false;
         focused = activity.hasWindowFocus();
+        onQuotePanelFocusChanged(activity, true);
         focusLostAt = -1;
         pruneRetainedBanners();
         dismissForResume();
@@ -456,6 +493,8 @@ public final class InAppNotifications {
             resumeEnterComplete = false;
             resumeDismissPending = true;
             host.clear();
+            setQuotePanel(null);
+            focusLostToDialog = false;
             focused = false;
             focusLostAt = -1;
             generation++;
@@ -487,6 +526,10 @@ public final class InAppNotifications {
 
     public static void onWindowFocusChanged(LaunchActivity activity, boolean hasFocus) {
         if (host.get() != activity || focused == hasFocus) return;
+        focusLostToDialog = !hasFocus && (activity.getVisibleDialog() != null
+                || dialogShowing(visibleLayer(activity))
+                || dialogShowing(LaunchActivity.getLastFragmentIncludeMainTabs())
+                || dialogShowing(LaunchActivity.getLastFragment()));
         focused = hasFocus;
         if (!hasFocus) {
             if (resumeDismissal != null) {
@@ -507,7 +550,51 @@ public final class InAppNotifications {
     }
 
     public static boolean isAvailable() {
-        return focused && isHostVisible();
+        return (focused || quotePanel.get() != null) && isHostVisible();
+    }
+
+    public static void onQuotePanelFocusChanged(LaunchActivity activity, boolean hasFocus) {
+        if (host.get() != activity) return;
+        setQuotePanel(lookupQuotePanel(LaunchActivity.getLastFragmentIncludeMainTabs()));
+    }
+
+    private static void setQuotePanel(AnimatedLinearLayout next) {
+        if (quotePanel.get() == next) return;
+        quotePanel = new WeakReference<>(next);
+        quoteFocusEpoch++;
+        if (banner != null && !banner.hasCurrentQuoteHost()) {
+            Banner old = banner;
+            banner = null;
+            remove(old);
+        }
+        if (retiringBanner != null && !retiringBanner.hasCurrentQuoteHost()) {
+            Banner old = retiringBanner;
+            retiringBanner = null;
+            remove(old);
+        }
+    }
+
+    private static AnimatedLinearLayout lookupQuotePanel(BaseFragment owner) {
+        if (owner instanceof app.nimarkogram.messenger.feed.ChannelFeedActivity feed) owner = feed.getVisibleNativeChat();
+        LaunchActivity activity = host.get();
+        if (!(owner instanceof ChatActivity) || activity == null || !isHostVisible() || owner.getParentActivity() != activity
+                || owner.getCurrentAccount() != UserConfig.selectedAccount || owner.getParentLayout() == null
+                || owner.getParentLayout().isSheet() || owner.hasShownSheet() || activity.getVisibleDialog() != null
+                || owner.getParentLayout() instanceof ActionBarLayout
+                && ((ActionBarLayout) owner.getParentLayout()).hasShownLayoutSheet()) return null;
+        BaseFragment layer = visibleLayer(activity);
+        if (layer != null && layer.getParentLayout() != owner.getParentLayout()) return null;
+        AnimatedLinearLayout panel = QuoteCreator.getNotificationPanel(owner);
+        return panel != null && panel.isAttachedToWindow() && panel.isShown() && panel.hasWindowFocus() ? panel : null;
+    }
+
+    private static AnimatedLinearLayout currentQuotePanel(BaseFragment owner) {
+        AnimatedLinearLayout expected = quotePanel.get();
+        return expected != null && lookupQuotePanel(owner) == expected ? expected : null;
+    }
+
+    public static boolean canFinishPendingDelivery() {
+        return isAvailable() || focusLostToDialog && isHostVisible();
     }
 
     private static boolean isHostVisible() {
@@ -534,6 +621,7 @@ public final class InAppNotifications {
                 + NotificationsController.getSharedPrefKey(dialogId, topicId), 0)
                 < org.telegram.tgnet.ConnectionsManager.getInstance(account).getCurrentTime());
     }
+
     public static boolean canPreview(int account, long dialogId, long topicId) {
         return canPreview(account, dialogId, topicId, null);
     }
@@ -560,6 +648,7 @@ public final class InAppNotifications {
                 || !canNotify(account, dialogId, topicId, channelHint)
                 || !SharedConfig.showNotificationsForAllAccounts && account != UserConfig.selectedAccount) return false;
         final long session = generation;
+        final long quoteEpoch = quoteFocusEpoch;
         final long deadline = SystemClock.elapsedRealtime() + 4000;
         Runnable present = new Runnable() {
             long archiveWaitStarted = -1;
@@ -570,7 +659,8 @@ public final class InAppNotifications {
                 boolean handled = false;
                 boolean deferred = false;
                 try {
-                    if (!delivery.isActive() || !delivery.canRetainPrivacy() || session != generation || !isCurrent(account, owner, loginSession)
+                    if (!delivery.isActive() || !delivery.canRetainPrivacy() || session != generation || quoteEpoch != quoteFocusEpoch
+                            || !isCurrent(account, owner, loginSession)
                             || !canNotify(account, dialogId, topicId, channelHint) || !allowed(account, owner, dialogId, topicId, false)) return;
                     long now = SystemClock.elapsedRealtime();
                     if (archiveWaitStarted >= 0) {
@@ -665,7 +755,11 @@ public final class InAppNotifications {
 
     private static boolean allowed(int account, long owner, long dialogId, long topicId, boolean sample) {
         LaunchActivity activity = host.get();
-        return focused && activity != null && activity.hasWindowFocus() && mayRemain(account, owner, dialogId, topicId, sample);
+        if (activity == null || !mayRemain(account, owner, dialogId, topicId, sample)) return false;
+        if (quotePanel.get() != null) {
+            return !sample && currentQuotePanel(LaunchActivity.getLastFragmentIncludeMainTabs()) != null;
+        }
+        return focused && activity.hasWindowFocus();
     }
 
     private static boolean mayRemain(int account, long owner, long dialogId, long topicId, boolean sample) {
@@ -716,6 +810,7 @@ public final class InAppNotifications {
             remove(previous);
         }
     }
+
     private static boolean show(Banner next) {
         LaunchActivity activity = host.get();
         AnimatedLinearLayout panel = resolvePanel(next);
@@ -748,6 +843,7 @@ public final class InAppNotifications {
         next.setTranslationY(-dp(8));
         next.setScaleX(.97f);
         next.setScaleY(.97f);
+        next.quoteHosted = panel == quotePanel.get();
         Slot.obtain(panel).attach(next);
 
         next.animate().alpha(1f).translationY(0).scaleX(1f).scaleY(1f).setDuration(360)
@@ -830,6 +926,7 @@ public final class InAppNotifications {
         return contentGesture || archivePullGestureInProgress()
                 || navigationRunning(LaunchActivity.getLastFragmentIncludeMainTabs());
     }
+
     private static long enterFallbackDelay(LaunchActivity activity) {
         float scale = 1f;
         for (String key : new String[]{Settings.Global.WINDOW_ANIMATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE}) {
@@ -1042,6 +1139,7 @@ public final class InAppNotifications {
                     remove(old);
                 }).start();
     }
+
     private static void removeCurrent() {
         cancelResumeDismissal();
         resumeDismissPending = false;
@@ -1098,7 +1196,12 @@ public final class InAppNotifications {
         }
     }
 
-    private static final class Banner extends FrameLayout {
+    private static final class Banner extends FrameLayout implements ViewTreeObserver.OnPreDrawListener {
+        private boolean quoteHosted;
+
+        boolean hasCurrentQuoteHost() {
+            return !quoteHosted || slot != null && slot.panel == currentQuotePanel(LaunchActivity.getLastFragmentIncludeMainTabs());
+        }
         final int account;
         int messageId;
         long contentRevision;
@@ -1188,7 +1291,7 @@ public final class InAppNotifications {
                         || !sample && preview && !canPreview(account, dialogId, topicId, delivery == null ? null : delivery.channelHint)) {
 
                     removeCurrent();
-                } else if (focused && !touching && !contentGesture && !archivePullGestureInProgress()
+                } else if ((focused || quoteHosted) && !touching && !contentGesture && !archivePullGestureInProgress()
                         && !navigationRunning(LaunchActivity.getLastFragmentIncludeMainTabs()) && SystemClock.elapsedRealtime() >= expiresAt) {
                     hide();
                 } else {
@@ -1268,8 +1371,8 @@ public final class InAppNotifications {
             final MessagePreviewCrossfade crossfade =
                     new MessagePreviewCrossfade(this, this::onCrossfadeFrame);
             int retainedHeight;
-
             int naturalHeight;
+
             NotificationTextLayout(LaunchActivity activity) {
                 super(activity);
             }
@@ -1341,6 +1444,7 @@ public final class InAppNotifications {
             if (replaceMessage(account, owner, loginSession, dialogId, topicId, content.messageId,
                     content.title, content.text, content.preview, delivery)) boundContent = content;
         }
+
         boolean sameConversation(int account, long owner, long loginSession, long dialogId, long topicId) {
             return this.account == account && this.owner == owner && this.loginSession == loginSession
                     && this.dialogId == dialogId && this.topicId == topicId;
@@ -1350,9 +1454,9 @@ public final class InAppNotifications {
                                String heading, String message, boolean preview, Delivery delivery) {
             if (sample || closing || opening || touching || banner != this || this.preview != preview
                     || !sameConversation(account, owner, loginSession, dialogId, topicId)) return false;
+            if (slot == null || !isAttachedToWindow() || slot.panel != resolvePanel()) return false;
             if (this.messageId > 0 && messageId > 0 && messageId < this.messageId
                     && (this.delivery == null || this.delivery.isActive())) return true;
-            if (slot == null || !isAttachedToWindow() || slot.panel != resolvePanel()) return false;
             onBannerContentUpdated(this);
             contentRevision++;
             this.delivery = delivery;
@@ -1943,7 +2047,7 @@ public final class InAppNotifications {
             if (sample || activity == null) {
                 removeCurrent(); return;
             }
-            if (account == UserConfig.selectedAccount) {
+            if (!quoteHosted && account == UserConfig.selectedAccount) {
                 removeCurrent();
             }
             Intent intent = new Intent(activity, LaunchActivity.class).setAction("com.tmessages.openchat")
@@ -1952,12 +2056,42 @@ public final class InAppNotifications {
             if (DialogObject.isEncryptedDialog(dialogId)) intent.putExtra("encId", DialogObject.getEncryptedChatId(dialogId));
             else if (dialogId > 0) intent.putExtra("userId", dialogId);
             else intent.putExtra("chatId", -dialogId).putExtra("topicId", topicId);
+            if (quoteHosted) {
+                openAfterQuoteDismiss(activity, intent);
+                return;
+            }
             activity.openInAppNotification(intent);
             if (banner == this) {
 
                 pauseInteraction();
                 expiresAt = SystemClock.elapsedRealtime() + (expanded ? 8000 : 5000);
             }
+        }
+
+        private void openAfterQuoteDismiss(LaunchActivity activity, Intent intent) {
+            BaseFragment source = LaunchActivity.getLastFragmentIncludeMainTabs();
+            if (source == null || source.visibleDialog == null || !hasCurrentQuoteHost()) return;
+            android.app.Dialog dialog = source.visibleDialog;
+            BooleanSupplier requestCurrent = navigationRequestCurrent;
+            long deadline = SystemClock.elapsedRealtime() + 1500;
+            dialog.dismiss();
+            AndroidUtilities.runOnUIThread(new Runnable() {
+                @Override public void run() {
+                    if (host.get() != activity || !isHostVisible() || !mayRetain(Banner.this)
+                            || source != LaunchActivity.getLastFragmentIncludeMainTabs()
+                            || source.visibleDialog != null && source.visibleDialog != dialog
+                            || SystemClock.elapsedRealtime() >= deadline) return;
+                    if (dialog.isShowing() || !focused || !activity.hasWindowFocus()) {
+                        AndroidUtilities.runOnUIThread(this, 32);
+                        return;
+                    }
+                    if (requestCurrent != null && requestCurrent.getAsBoolean()) {
+                        Content content = delivery.getContent();
+                        if (content != null) intent.putExtra("message_id", Math.max(0, content.messageId));
+                        activity.openInAppNotification(intent);
+                    }
+                }
+            });
         }
 
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
@@ -2094,15 +2228,32 @@ public final class InAppNotifications {
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             viewportWidth = -1;
+            getViewTreeObserver().addOnPreDrawListener(this);
             avatar.getImageReceiver().setForceCrossfade(true);
             surface.attach();
+        }
+
+        @Override public boolean onPreDraw() {
+            if (!hasCurrentQuoteHost()) {
+                if (banner == this) banner = null;
+                if (retiringBanner == this) retiringBanner = null;
+                remove(this);
+                return false;
+            }
+            if ((banner == this || retiringBanner == this) && !mayRetain(this)) {
+                pruneRetainedBanners();
+                return false;
+            }
+            return true;
         }
 
         @Override protected void onWindowVisibilityChanged(int visibility) {
             super.onWindowVisibilityChanged(visibility);
             onBannerWindowVisibilityChanged(this, visibility);
         }
+
         @Override protected void onDetachedFromWindow() {
+            getViewTreeObserver().removeOnPreDrawListener(this);
             avatar.getImageReceiver().setForceCrossfade(false);
             surface.detach();
             if (!moving) {

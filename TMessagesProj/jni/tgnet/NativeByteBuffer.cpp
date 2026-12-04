@@ -67,7 +67,7 @@ NativeByteBuffer::NativeByteBuffer(uint32_t size) {
             failJavaByteBuffer("can't get NativeByteBuffer Java view address");
         }
         bufferOwner = false;
-        javaByteBuffer = globalRef;
+        javaAllocation = globalRef;
         DEBUG_REF("nativebytebuffer");
     } else {
 #endif
@@ -96,11 +96,11 @@ NativeByteBuffer::NativeByteBuffer(uint8_t *buff, uint32_t length) {
 
 NativeByteBuffer::~NativeByteBuffer() {
 #ifdef ANDROID
-    if (javaByteBuffer != nullptr) {
+    if (javaAllocation != nullptr) {
         JNIEnv *env = requireJavaByteBufferEnv();
         DEBUG_DELREF("nativebytebuffer");
-        env->DeleteGlobalRef(javaByteBuffer);
-        javaByteBuffer = nullptr;
+        env->DeleteGlobalRef(javaAllocation);
+        javaAllocation = nullptr;
     }
 #endif
     if (bufferOwner && !sliced && buffer != nullptr) {
@@ -775,17 +775,20 @@ void NativeByteBuffer::markInUse() {
 }
 
 #ifdef ANDROID
-jobject NativeByteBuffer::getJavaByteBuffer() {
-    std::lock_guard<std::mutex> lock(javaByteBufferMutex);
-    if (javaByteBuffer == nullptr && javaVm != nullptr) {
-        JNIEnv *env = requireJavaByteBufferEnv();
-        if (env->ExceptionCheck()) {
-            failJavaByteBuffer("pending JNI exception before NativeByteBuffer view creation");
-        }
-        const jobject localRef = env->NewDirectByteBuffer(buffer, _capacity);
-        javaByteBuffer = retainJavaByteBuffer(env, localRef);
-        DEBUG_REF("nativebytebuffer");
+jobject NativeByteBuffer::getJavaByteBuffer(JNIEnv *env) const {
+    if (javaVm == nullptr) {
+        return nullptr;
     }
-    return javaByteBuffer;
+    if (env->ExceptionCheck()) {
+        failJavaByteBuffer("pending JNI exception before NativeByteBuffer view creation");
+    }
+    const jobject localRef = javaAllocation != nullptr
+            ? env->NewLocalRef(javaAllocation)
+            : env->NewDirectByteBuffer(buffer, _capacity);
+    if (localRef == nullptr || env->ExceptionCheck()) {
+        env->DeleteLocalRef(localRef);
+        failJavaByteBuffer("can't create NativeByteBuffer Java view");
+    }
+    return localRef;
 }
 #endif

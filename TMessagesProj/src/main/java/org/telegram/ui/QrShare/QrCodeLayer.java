@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.QrShare;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -43,6 +42,7 @@ public final class QrCodeLayer {
         float[] hcx, hcy, hdelay;
         boolean[] hon;
         int[] hsrc;
+
         public Code() {
             this(null);
         }
@@ -540,6 +540,7 @@ public final class QrCodeLayer {
         }
         drawFinders(canvas, c, left, top, size, p);
     }
+
 
     private static float fract(float v) {return v - (float) Math.floor(v);}
 

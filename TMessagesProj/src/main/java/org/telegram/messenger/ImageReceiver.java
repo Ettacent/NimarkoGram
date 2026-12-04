@@ -37,6 +37,7 @@ import android.view.View;
 import androidx.annotation.Keep;
 
 
+
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
@@ -59,6 +60,7 @@ import java.util.Objects;
 import java.util.WeakHashMap;
 
 public class ImageReceiver implements NotificationCenter.NotificationCenterDelegate, AnimatedEmojiSpan.InvalidateHolder {
+
     private static final PorterDuffXfermode CROSSFADE_ADD = new PorterDuffXfermode(PorterDuff.Mode.ADD);
     private final Paint crossfadePaint = new Paint();
     private volatile int loadingPresentationGeneration;
@@ -71,14 +73,17 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private float roundPreviewPreviousAlpha = 1f;
     private boolean roundPreviewWithThumb;
     private boolean roundPreviewFromThumb;
+
     private static final class PreviewAppearance {
         static final int UNSEEN = 0, PREVIEW = 1, FINAL_ONLY = 2;
         final int duration;
         private long startTime;
         private volatile int phase;
+
         PreviewAppearance(int duration) {
             this.duration = duration;
         }
+
         int begin(boolean preview, long now) {
             if (phase == UNSEEN) {
                 synchronized (this) {
@@ -90,14 +95,17 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             }
             return phase;
         }
+
         float alpha(long now) {
             return Math.max(0f, Math.min(1f, (now - startTime) / (float) duration));
         }
+
         boolean complete(long now, boolean finalFadeComplete) {
             return phase == PREVIEW && now - startTime >= duration
                     || phase == FINAL_ONLY && finalFadeComplete;
         }
     }
+
     public void markLoadingPlaceholderPresented() {
         if (canCrossfadeOnReady() && overrideAlpha > 0
                 && !(currentMediaDrawable != null && isDrawableReadyForDraw(currentMediaDrawable))
@@ -110,6 +118,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             }
         }
     }
+
     private void resetLoadingPresentation() {
         loadingPresentationGeneration++;
         loadingPlaceholderGeneration = -1;
@@ -235,8 +244,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 drawable = null;
                 return;
             }
-            boolean canDelete = ImageLoader.getInstance().decrementUseCount(key);
-            if (!ImageLoader.getInstance().isInMemCache(key, false)) {
+            String useKey = ImageLoader.getInstance().getBitmapUseKey(key);
+            boolean canDelete = ImageLoader.getInstance().decrementUseCount(useKey);
+            if (!ImageLoader.getInstance().isInMemCache(useKey, false)) {
                 if (canDelete) {
                     if (bitmap != null) {
                         bitmap.recycle();
@@ -304,10 +314,12 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private StickerLoadRecoveryState stickerLoadRecoveryState;
 
     private static final WeakHashMap<Drawable, StickerFirstFrameWait> stickerFirstFrameWaits = new WeakHashMap<>();
+
     private static final class StickerFirstFrameWait {
         int checks;
         long lastCheckTime;
     }
+
     private static int countStickerFirstFrameCheck(Drawable drawable) {
         StickerFirstFrameWait wait = stickerFirstFrameWaits.get(drawable);
         if (wait == null) {
@@ -321,6 +333,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         }
         return wait.checks;
     }
+
     private static final class StickerLoadRecoveryState {
         final Runnable[] retryRunnables = new Runnable[LOAD_TYPE_COUNT];
         final String[] keys = new String[LOAD_TYPE_COUNT];
@@ -334,6 +347,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private int param;
     private Object currentParentObject;
     private boolean canceledLoading;
+    private boolean reloadAfterCacheKeyReplacement;
     private boolean keepOnlyPreviewAfterCancel;
     private static PorterDuffColorFilter selectedColorFilter = new PorterDuffColorFilter(0xffdddddd, PorterDuff.Mode.MULTIPLY);
     private static PorterDuffColorFilter selectedGroupColorFilter = new PorterDuffColorFilter(0xffbbbbbb, PorterDuff.Mode.MULTIPLY);
@@ -392,7 +406,6 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private boolean ignoreImageSet;
 
     private int currentGuid;
-
     private volatile ImageLoadRequest imageLoadRequest;
     private volatile boolean thumbLoadCancelled;
 
@@ -467,6 +480,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         if (!request.isCurrentBinding(type) || currentGuid != request.guid || !request.owner.isCurrent()) return;
         loadImage(request.owner);
     }
+
     private long currentSize;
     private int currentCacheType;
     private boolean allowLottieVibration = true;
@@ -537,7 +551,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private int animateFromIsPressed;
     private long lastPressedAnimationTime;
     private String uniqKeyPrefix;
-    private ArrayList<Runnable> loadingOperations = new ArrayList<>();
+    private final ArrayList<Runnable> loadingOperations = new ArrayList<>();
     private boolean attachedToWindow;
     private boolean videoThumbIsSame;
     private boolean allowLoadingOnAttachedOnly = false;
@@ -779,9 +793,11 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     public void setImage(ImageLocation fileLocation, String fileFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType) {
         setImage(null, null, fileLocation, fileFilter, thumbLocation, thumbFilter, thumb, size, ext, parentObject, cacheType);
     }
+
     private boolean sameLoadingLocation(ImageLocation a, Object aParent, ImageLocation b, Object bParent) {
         return a == b || a != null && b != null && Objects.equals(a.getKey(aParent, null, false), b.getKey(bParent, null, false));
     }
+
     private boolean sameLoadingParent(Object first, Object second) {
         if (first == second) return true;
         if (first instanceof String && second instanceof String) {
@@ -951,6 +967,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             imageKey = currentImageKey;
             thumbKey = currentThumbKey;
         }
+
         final boolean retainThumbPresentation = !crossfadeWithOldImage
                 && currentImageKey == null && currentMediaKey == null
                 && thumbKey != null && thumbKey.equals(currentThumbKey)
@@ -982,7 +999,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             boolean retryExhausted = sameImageRequest && isFailedLoadRetryExhausted(imageKey, TYPE_IMAGE)
                     || sameMediaRequest && isFailedLoadRetryExhausted(mediaKey, TYPE_MEDIA)
                     || sameThumbOnlyRequest && isFailedLoadRetryExhausted(thumbKey, TYPE_THUMB);
-            if (!canceledLoading && !retryExhausted) {
+            if (!canceledLoading && !retryExhausted && !reloadAfterCacheKeyReplacement) {
                 if (parentObject instanceof MessageObject && attachedToWindow && isVisible
                         && allowStartAnimation && currentOpenedLayerFlags == 0) {
                     MessageObject messageObject = (MessageObject) parentObject;
@@ -1092,7 +1109,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             crossfadeShader = null;
         }
 
-        imageLoadRequest = null;
+        invalidateImageLoadRequest();
         currentImageLocation = imageLocation;
         currentImageFilter = imageFilter;
         currentImageKey = imageKey;
@@ -1146,6 +1163,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
 
     private void loadImage(FileLoader.TransferOwner owner) {
         canceledLoading = false;
+        reloadAfterCacheKeyReplacement = false;
         if (owner == null) ImageLoader.getInstance().loadImageForImageReceiver(this, preloadReceivers);
         else ImageLoader.getInstance().loadImageForImageReceiver(this, preloadReceivers, owner);
         invalidate();
@@ -1254,7 +1272,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         return type == TYPE_IMAGE || type == TYPE_THUMB || type == TYPE_MEDIA;
     }
 
-    private String getKeyForType(int type) {
+    String getKeyForType(int type) {
         if (type == TYPE_THUMB) {
             return currentThumbKey;
         } else if (type == TYPE_MEDIA) {
@@ -1300,6 +1318,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         }
         return true;
     }
+
     private boolean isDrawableReadyForDraw(Drawable drawable) {
         if (drawable instanceof AnimatedFileDrawable && (crossfadeOnReady || crossfadeWithOldImage
                 || currentMediaDrawable != null && drawable == currentImageDrawable)) {
@@ -1308,6 +1327,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         return drawable instanceof RLottieDrawable
                 ? ((RLottieDrawable) drawable).hasRenderingBitmap() : isAnimatedDrawableReady(drawable);
     }
+
     public void setCrossfadeOnReady(boolean value) {
         if (crossfadeOnReady == value) return;
         crossfadeOnReady = value;
@@ -1317,9 +1337,11 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             crossfadeFromImage = false;
         }
     }
+
     public void setCrossfadeOnReadyWithOldImage(boolean value) {
         crossfadeOnReadyWithOldImage = value;
     }
+
     public void setCrossfadeOnReadyWithPreview(boolean value) {
         crossfadeOnReadyWithPreview = value;
     }
@@ -1330,15 +1352,18 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 || currentMediaLocation == null && currentImageDrawable != null
                 && currentThumbDrawable != null && isDrawableReadyForDraw(currentThumbDrawable));
     }
+
     private boolean canCrossfadeOnReady() {
         return crossfadeOnReady && canAnimateLoadingTransition();
     }
+
     private boolean hasRoundVideoPreview() {
         return crossfadeOnReady && (isRoundVideo || crossfadeOnReadyWithOldImage && crossfadeWithOldImage)
                 && currentMediaDrawable != null
                 && (currentImageDrawable != null && isDrawableReadyForDraw(currentImageDrawable)
                 || isRoundVideo && currentImageDrawable == null && currentThumbDrawable != null && isDrawableReadyForDraw(currentThumbDrawable));
     }
+
     private boolean isOutgoingGifReadyFade() {
         return crossfadeOnReady && currentParentObject instanceof MessageObject
                 && ((MessageObject) currentParentObject).isGif()
@@ -1350,11 +1375,13 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 && (currentImageDrawable != null && isDrawableReadyForDraw(currentImageDrawable)
                 || currentImageDrawable == null && currentThumbDrawable != null && isDrawableReadyForDraw(currentThumbDrawable));
     }
+
     private boolean canAnimateLoadingTransition() {
         return !manualAlphaAnimator && crossfadeAlpha != 0
                 && crossfadeDuration > 0 && isVisible && !forcePreview
                 && (!crossfadeWithOldImage || crossfadeOnReadyWithOldImage && crossfadeOnReady);
     }
+
     private void trackCrossfadeOnReady(Drawable drawable, int type, boolean memCache) {
         if (!canCrossfadeOnReady()) {
             return;
@@ -1379,6 +1406,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             crossfadeWithThumb = crossfadeImage != null || currentThumbDrawable != null || staticThumbDrawable != null;
         }
     }
+
     private boolean prepareCrossfadeOnReady() {
         if (previewAppearance != null && previewAppearance.complete(app.nimarkogram.messenger.utils.UiAnimationClock.now(),
                 currentAlpha >= 1f && crossfadeOnReadyDrawable == null)) {
@@ -1422,6 +1450,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         }
         return false;
     }
+
     private boolean prepareDrawAlpha(boolean drawInBackground) {
         final AnimatedFileDrawable animation = getAnimation();
         final RLottieDrawable lottie = getLottieAnimation();
@@ -1472,6 +1501,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         checkAlphaAnimation(startedReadyFade || startedImageHandoff || skipAlpha);
         return animationNotReady;
     }
+
 
     private void trackStickerFirstFrame(String key, int type, int guid, Drawable drawable) {
         if (!isStickerRequest(type) || !(drawable instanceof AnimatedFileDrawable || drawable instanceof RLottieDrawable)) {
@@ -1876,6 +1906,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
 
     public void clearImage() {
         imageLoadRequest = null;
+        reloadAfterCacheKeyReplacement = false;
         resetLoadingPresentation();
         crossfadeOnReadyDrawable = null;
         crossfadeFromImage = false;
@@ -1972,6 +2003,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         }
         return false;
     }
+
     private NotificationCenter.ObserversGroup observersGroup;
 
     public boolean onAttachedToWindow() {
@@ -2658,6 +2690,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     public boolean draw(Canvas canvas) {
         return draw(canvas, null);
     }
+
     public boolean drawWithoutLoadFade(Canvas canvas) {
         final boolean previous = drawWithoutLoadFade;
         drawWithoutLoadFade = true;
@@ -2667,6 +2700,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             drawWithoutLoadFade = previous;
         }
     }
+
     public boolean drawIgnoringVisibility(Canvas canvas) {
         final boolean wasVisible = isVisible;
         isVisible = true;
@@ -2859,6 +2893,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 orientation = thumbOrientation;
                 invert = thumbInvert;
             }
+
+
             if (appearance != null && canCrossfadeOnReady() && !(drawWithoutLoadFade && !drawInBackground)
                     && isVisible && overrideAlpha > 0 && (drawable != null || staticThumbDrawable != null)) {
                 boolean drawsPreview = drawable == null || drawable == staticThumbDrawable
@@ -3407,6 +3443,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     public boolean hasImageLoaded() {
         return currentImageDrawable != null || currentMediaDrawable != null;
     }
+
     @androidx.annotation.UiThread
     public void prepareImageFrameForDraw() {
         Drawable target = currentMediaLocation != null && !forcePreview && !forceNotMedia
@@ -3418,11 +3455,13 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             }
         }
     }
+
     public boolean hasReadyImage() {
         Drawable target = currentMediaLocation != null && !forcePreview && !forceNotMedia
                 ? currentMediaDrawable : currentImageDrawable;
         return target != null && isDrawableReadyForDraw(target);
     }
+
     public boolean hasFullyVisibleImage() {
         Drawable target = currentMediaLocation != null && !forcePreview && !forceNotMedia
                 ? currentMediaDrawable : currentImageDrawable;
@@ -3614,8 +3653,16 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     public int getNewGuid() {
-        imageLoadRequest = null;
+        invalidateImageLoadRequest();
         return ++currentGuid;
+    }
+
+    private void invalidateImageLoadRequest() {
+        ImageLoadRequest previous = imageLoadRequest;
+        imageLoadRequest = null;
+        if (previous != null && previous.currentKeyQuality) {
+            ImageLoader.getInstance().cancelObsoleteQualityThumbs(this);
+        }
     }
 
     public String getImageKey() {
@@ -3972,6 +4019,11 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         return null;
     }
 
+
+
+
+
+
     public RLottieDrawable getLottieAnimation() {
         if (currentMediaDrawable instanceof RLottieDrawable) {
             return (RLottieDrawable) currentMediaDrawable;
@@ -4279,11 +4331,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         if (type == TYPE_IMAGE || type == TYPE_MEDIA) {
             crossfadeFromImage = false;
         }
-        if (key != null && (key.startsWith("-") || key.startsWith("strippedmessage-"))) {
-            String replacedKey = ImageLoader.getInstance().getReplacedKey(key);
-            if (replacedKey != null) {
-                key = replacedKey;
-            }
+        if (key != null && image != null) {
+            key = ImageLoader.getInstance().getBitmapUseKey(key);
         }
         if (image instanceof RLottieDrawable) {
             RLottieDrawable lottieDrawable = (RLottieDrawable) image;
@@ -4361,30 +4410,56 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         crossfadeByScale = value;
     }
 
+    private static String getReplacementKey(String key, String oldKey, String newKey, String filterPrefix) {
+        if (oldKey.equals(key)) {
+            return newKey;
+        }
+        if (key != null && filterPrefix != null && key.startsWith(filterPrefix)) {
+            return newKey + key.substring(oldKey.length());
+        }
+        return null;
+    }
+
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.didReplacedPhotoInMemCache) {
             String oldKey = (String) args[0];
-            if (currentMediaKey != null && currentMediaKey.equals(oldKey)) {
-                currentMediaKey = (String) args[1];
-                currentMediaLocation = (ImageLocation) args[2];
+            String newKey = (String) args[1];
+            ImageLocation newLocation = (ImageLocation) args[2];
+            String filterPrefix = oldKey.indexOf('@') < 0 && newKey.indexOf('@') < 0 ? oldKey + "@" : null;
+            String replacement = getReplacementKey(currentMediaKey, oldKey, newKey, filterPrefix);
+            boolean mediaReady = !forcePreview && !forceNotMedia && currentMediaDrawable != null
+                    && isDrawableReadyForDraw(currentMediaDrawable);
+            if (replacement != null) {
+                reloadAfterCacheKeyReplacement |= !replacement.equals(currentMediaKey) && currentMediaDrawable == null;
+                currentMediaKey = replacement;
+                currentMediaLocation = newLocation;
                 if (setImageBackup != null) {
-                    setImageBackup.mediaLocation = (ImageLocation) args[2];
+                    setImageBackup.mediaLocation = newLocation;
                 }
             }
-            if (currentImageKey != null && currentImageKey.equals(oldKey)) {
-                currentImageKey = (String) args[1];
-                currentImageLocation = (ImageLocation) args[2];
+            replacement = getReplacementKey(currentImageKey, oldKey, newKey, filterPrefix);
+            if (replacement != null) {
+                reloadAfterCacheKeyReplacement |= !replacement.equals(currentImageKey) && currentImageDrawable == null && !mediaReady;
+                currentImageKey = replacement;
+                currentImageLocation = newLocation;
                 if (setImageBackup != null) {
-                    setImageBackup.imageLocation = (ImageLocation) args[2];
+                    setImageBackup.imageLocation = newLocation;
                 }
             }
-            if (currentThumbKey != null && currentThumbKey.equals(oldKey)) {
-                currentThumbKey = (String) args[1];
-                currentThumbLocation = (ImageLocation) args[2];
+            replacement = getReplacementKey(currentThumbKey, oldKey, newKey, filterPrefix);
+            if (replacement != null) {
+                reloadAfterCacheKeyReplacement |= !replacement.equals(currentThumbKey) && currentThumbDrawable == null
+                        && !mediaReady && (forcePreview || currentImageDrawable == null || !isDrawableReadyForDraw(currentImageDrawable));
+                currentThumbKey = replacement;
+                currentThumbLocation = newLocation;
                 if (setImageBackup != null) {
-                    setImageBackup.thumbLocation = (ImageLocation) args[2];
+                    setImageBackup.thumbLocation = newLocation;
                 }
+            }
+            replacement = getReplacementKey(crossfadeKey, oldKey, newKey, filterPrefix);
+            if (replacement != null) {
+                crossfadeKey = replacement;
             }
         } else if (id == NotificationCenter.stopAllHeavyOperations) {
             Integer layer = (Integer) args[0];
@@ -4500,9 +4575,11 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     public void setSkipUpdateFrame(boolean skipUpdateFrame) {
         this.skipUpdateFrame = skipUpdateFrame;
     }
+
     public boolean getSkipUpdateFrame() {
         return skipUpdateFrame;
     }
+
 
     public void setCurrentTime(long time) {
         this.currentTime = time;

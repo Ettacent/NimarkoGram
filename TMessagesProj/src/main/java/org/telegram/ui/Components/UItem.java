@@ -1,6 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.Components;
+
 
 import android.content.Context;
 import android.graphics.drawable.Drawable;
@@ -39,7 +39,6 @@ public class UItem extends AdapterWithDiffUtils.Item {
     public int pad;
     public boolean hideDivider;
     public int iconResId;
-
     public boolean colorfulIcon;
     public int iconColorTop, iconColorBottom;
     public Drawable drawable;
@@ -145,6 +144,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
         i.view = view;
         return i;
     }
+
     public static UItem asFullscreenCustom(View view, int minusHeight) {
         return asFullscreenCustom(view, minusHeight, false);
     }
@@ -253,6 +253,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
         i.locked = true;
         return i;
     }
+
     public static UItem asButton(int id, int iconResId, CharSequence text) {
         UItem i = new UItem(UniversalAdapter.VIEW_TYPE_TEXT, false);
         i.id = id;
@@ -371,6 +372,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
     public static UItem asShadow() {
         return asShadow(null);
     }
+
     public static UItem asShadow(CharSequence text) {
         UItem i = new UItem(UniversalAdapter.VIEW_TYPE_SHADOW, false);
         i.text = text;
@@ -661,6 +663,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
         return item;
     }
 
+
     public UItem withUsername(boolean value) {
         withUsername = value;
         return this;
@@ -751,6 +754,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
     public UItem setLinkAlias(String alias, com.exteragram.messenger.preferences.BasePreferencesActivity owner) {
         return setLinkAlias(alias, (Object) owner);
     }
+
     public UItem setLinkAlias(String alias, Object owner) {
         linkAlias = alias;
         if (owner instanceof BaseFragment) searchOwner = (BaseFragment) owner;
@@ -762,7 +766,6 @@ public class UItem extends AdapterWithDiffUtils.Item {
     }
     public String getLinkAlias()                                 { return linkAlias; }
     public UItem setCheckBoxIcon(int iconResId)                    { this.iconResId = iconResId; return this; }
-
     public UItem setTransparent(boolean transparent)               { this.transparent = transparent; return this; }
 
     public UItem setColorfulIcon(int iconResId, int color) {

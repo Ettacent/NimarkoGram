@@ -5,6 +5,7 @@ package app.nimarkogram.messenger.preferences.components;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.PorterDuff;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -28,6 +29,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
@@ -68,7 +70,7 @@ public class AvatarCornersPreviewCell extends FrameLayout {
         super(context);
         this.fragment = fragment;
         setWillNotDraw(false);
-        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        ThemeBind.backgroundColor(this, Theme.key_windowBackgroundWhite);
 
         LinearLayout header = new LinearLayout(context);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -77,13 +79,16 @@ public class AvatarCornersPreviewCell extends FrameLayout {
         TextView title = new TextView(context);
         title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         title.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
-        title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader));
+        ThemeBind.textColor(title, Theme.key_windowBackgroundWhiteBlueHeader);
         title.setText(getString(R.string.NM_AvatarCorners));
         header.addView(title, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
 
         valueChip = new AnimatedTextView(context, false, true, true) {
-            final Drawable bg = Theme.createRoundRectDrawable(AndroidUtilities.dp(4),
-                    Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader), 0.15f));
+            final Drawable bg = Theme.createRoundRectDrawable(AndroidUtilities.dp(4), Color.WHITE);
+            {
+                ThemeBind.drawableColorFilter(this, bg,
+                        ThemeBind.multAlpha(Theme.key_windowBackgroundWhiteBlueHeader, 0.15f), PorterDuff.Mode.SRC_IN);
+            }
             @Override
             protected void onDraw(Canvas canvas) {
                 bg.setBounds(0, 0, (int) (getPaddingLeft() + getDrawable().getCurrentWidth() + getPaddingRight()), getMeasuredHeight());
@@ -95,7 +100,7 @@ public class AvatarCornersPreviewCell extends FrameLayout {
         valueChip.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
         valueChip.setPadding(AndroidUtilities.dp(5.33f), AndroidUtilities.dp(2), AndroidUtilities.dp(5.33f), AndroidUtilities.dp(2));
         valueChip.setTextSize(AndroidUtilities.dp(12));
-        valueChip.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader));
+        ThemeBind.textColor(valueChip, Theme.key_windowBackgroundWhiteBlueHeader);
         header.addView(valueChip, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 17, Gravity.CENTER_VERTICAL, 6, 1, 0, 0));
 
         addView(header, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, 21, 15, 21, 0));
@@ -127,18 +132,17 @@ public class AvatarCornersPreviewCell extends FrameLayout {
 
         leftLabel = new TextView(context);
         leftLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        leftLabel.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        ThemeBind.textColor(leftLabel, Theme.key_windowBackgroundWhiteGrayText);
         leftLabel.setText(getString(R.string.NM_AvatarCornersSquare));
-        addView(leftLabel, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.START, 21, 84, 21, 0));
+        addView(leftLabel, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 21, 84, 21, 0));
 
         rightLabel = new TextView(context);
         rightLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        rightLabel.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        ThemeBind.textColor(rightLabel, Theme.key_windowBackgroundWhiteGrayText);
         rightLabel.setText(getString(R.string.NM_AvatarCornersCircle));
-        addView(rightLabel, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.END, 21, 84, 21, 0));
+        addView(rightLabel, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.RIGHT, 21, 84, 21, 0));
 
         outlinePaint.setStyle(Paint.Style.STROKE);
-        outlinePaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_switchTrack), 0x3F));
         outlinePaint.setStrokeWidth(Math.max(2, AndroidUtilities.dp(1f)));
 
         initialsPaint.setColor(Color.WHITE);
@@ -146,9 +150,23 @@ public class AvatarCornersPreviewCell extends FrameLayout {
         initialsPaint.setTextAlign(Paint.Align.CENTER);
         initialsPaint.setTextSize(AndroidUtilities.dp(22));
 
-        float progress = (AppConfig.avatarCorners - min) / (float) (max - min);
-        seekBar.setProgress(LocaleController.isRTL ? 1f - progress : progress);
+        syncSliderProgress();
         onValueChanged(Math.round(AppConfig.avatarCorners), false);
+    }
+
+    private void syncSliderProgress() {
+        float progress = (AppConfig.avatarCorners - min) / (max - min);
+        seekBar.setProgress(LocaleController.isRTL ? 1f - progress : progress);
+    }
+
+    private boolean layoutSliderEndpoints() {
+        final int minSide = Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+        final LayoutParams minLabel = (LayoutParams) leftLabel.getLayoutParams();
+        if (minLabel.gravity == minSide) return false;
+        minLabel.gravity = minSide;
+        ((LayoutParams) rightLabel.getLayoutParams()).gravity =
+                Gravity.TOP | (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT);
+        return true;
     }
 
     private void onValueChanged(int value) {
@@ -214,6 +232,7 @@ public class AvatarCornersPreviewCell extends FrameLayout {
         final float bottom = getMeasuredHeight() - AndroidUtilities.dp(needDivider ? 22 : 21);
 
         int track = Theme.getColor(Theme.key_switchTrack);
+        outlinePaint.setColor(ColorUtils.setAlphaComponent(track, 0x3F));
         cardPaint.setColor(Color.argb(20, Color.red(track), Color.green(track), Color.blue(track)));
         rect.set(left, top, right, bottom);
         canvas.drawRoundRect(rect, AndroidUtilities.dp(12), AndroidUtilities.dp(12), cardPaint);
@@ -281,8 +300,11 @@ public class AvatarCornersPreviewCell extends FrameLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        final boolean changedDirection = layoutSliderEndpoints();
+        final int previousSeekWidth = seekBar.getMeasuredWidth();
         super.onMeasure(
                 MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(116 + 88 + 16), MeasureSpec.EXACTLY));
+        if (changedDirection || previousSeekWidth != seekBar.getMeasuredWidth()) syncSliderProgress();
     }
 }

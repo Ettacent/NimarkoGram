@@ -12,3 +12,4 @@
 *.a binary
 *.jar binary
 *.aar binary
+TMessagesProj/src/main/assets/WidgetSandbox/WidgetJS/sandbox-bundle.js whitespace=-blank-at-eol

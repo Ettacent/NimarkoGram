@@ -6,6 +6,7 @@ import android.widget.FrameLayout;
 import app.nimarkogram.messenger.infocards.preferences.InfoCardsPreferencesActivity;
 import app.nimarkogram.messenger.distribution.ClientUpdates;
 import org.telegram.messenger.browser.Browser;
+
 import android.content.Context;
 import android.text.TextUtils;
 import android.view.View;
@@ -14,6 +15,7 @@ import android.widget.EditText;
 import app.nimarkogram.messenger.distribution.ClientPlugins;
 import app.nimarkogram.messenger.utils.AppRestartHelper;
 import app.nimarkogram.messenger.distribution.ClientRelays;
+
 import java.util.ArrayList;
 
 import org.telegram.messenger.LocaleController;
@@ -44,7 +46,6 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     public static final int ID_DEBUG          = 21;
     private static final int ID_EXPERIMENTAL   = 22;
     public static final int ID_NIMARKO_MEDIA  = 23;
-    private static final int ID_CHERRYGRAM_FORK = 24;
     public static final int ID_BANNERS        = 25;
     public static final int ID_UPDATES        = 26;
     public static final int ID_WSBYPASS       = 27;
@@ -135,13 +136,13 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         arrayList.add(UItem.asShadow(null));
 
         if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY) {
-        arrayList.add(UItem.asHeader(LocaleController.getString(R.string.NM_SettingsSectionPrivacyNetwork)));
+            arrayList.add(UItem.asHeader(LocaleController.getString(R.string.NM_SettingsSectionPrivacyNetwork)));
             arrayList.add(privacyCategory());
-        arrayList.add(category(ID_WSBYPASS, IconBackgroundColors.BLUE_DEEP,
-                R.drawable.msg_satellite_solar, R.string.NM_WSB_Title, R.string.NM_SettingsSummaryBypass, "nimarko_wsbypass"));
-        arrayList.add(UItem.asShadow(null));
-
+            arrayList.add(category(ID_WSBYPASS, IconBackgroundColors.BLUE_DEEP,
+                    R.drawable.msg_satellite_solar, R.string.NM_WSB_Title, R.string.NM_SettingsSummaryBypass, "nimarko_wsbypass"));
+            arrayList.add(UItem.asShadow(null));
         }
+
         arrayList.add(UItem.asHeader(LocaleController.getString(R.string.NM_SettingsSectionFeatures)));
         if (ClientPlugins.supported()) {
             arrayList.add(category(ID_PLUGINS, IconBackgroundColors.PURPLE,
@@ -159,8 +160,8 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
 
         arrayList.add(UItem.asHeader(LocaleController.getString(R.string.NM_SettingsSectionApp)));
         if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY) {
-        arrayList.add(category(ID_UPDATES, IconBackgroundColors.BLUE,
-                R.drawable.msg_info_solar, R.string.UP_CheckForUpdates, R.string.NM_SettingsSummaryUpdates, "nimarko_updates"));
+            arrayList.add(category(ID_UPDATES, IconBackgroundColors.BLUE,
+                    R.drawable.msg_info_solar, R.string.UP_CheckForUpdates, R.string.NM_SettingsSummaryUpdates, "nimarko_updates"));
         }
         arrayList.add(category(ID_DEBUG, IconBackgroundColors.GRAY,
                 R.drawable.msg_log_solar, R.string.NM_SettingsAdvanced, R.string.NM_SettingsSummaryAdvanced, "nimarko_debug"));
@@ -220,21 +221,28 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             @Override
             public void run() {
                 if (searchRefresh != this) return;
-            searchRefreshHost = null;
-            searchRefresh = null;
+                searchRefreshHost = null;
+                searchRefresh = null;
                 if (listView == host && !isFinished) updateSearchList(true);
             }
         };
         host.postOnAnimation(searchRefresh);
     }
+
     private void updateSearchList(boolean animated) {
         if (listView != null && listView.adapter != null) {
+            listView.cancelClickRunnables(true);
+            for (int i = 0; i < listView.getChildCount(); i++) {
+                View row = listView.getChildAt(i);
+                if (row.isPressed()) row.setPressed(false);
+            }
             listView.adapter.update(animated);
             if (listView.layoutManager != null) {
                 listView.layoutManager.scrollToPositionWithOffset(0, 0);
             }
         }
     }
+
     private void cancelSearchRefresh() {
         if (searchRefreshHost != null && searchRefresh != null) {
             searchRefreshHost.removeCallbacks(searchRefresh);
@@ -242,6 +250,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         searchRefreshHost = null;
         searchRefresh = null;
     }
+
     @Override
     public void onFragmentDestroy() {
         cancelSearchRefresh();
@@ -408,10 +417,6 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                 Browser.openUrl(
                         getParentActivity() != null ? getParentActivity() : getContext(),
                         SOURCE_REPOSITORY_URL);
-                break;
-            case ID_CHERRYGRAM_FORK:
-                Browser.openUrl(getParentActivity(),
-                        "https://github.com/arslan4k1390/Cherrygram");
                 break;
             default:
                 break;

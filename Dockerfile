@@ -1,4 +1,4 @@
-FROM gradle:8.13-jdk17 AS gradle-dist
+FROM gradle:9.9.2-jdk17 AS gradle-dist
 FROM python:3.11-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -50,9 +50,7 @@ CMD mkdir -p /home/source/TMessagesProj/build/outputs/apk && \
     mkdir -p /home/source/TMessagesProj/build/outputs/mapping/TMessagesProj_App \
              /home/source/TMessagesProj/build/outputs/mapping/TMessagesProj_AppHuawei \
              /home/source/TMessagesProj/build/outputs/mapping/TMessagesProj_AppStandalone && \
-    tar -C /home/source \
-        --exclude=./.git --exclude=.cxx --exclude=build --exclude=.gradle --exclude=./local.properties \
-        -cf - . | tar -C /home/gradle -xf - && \
+    cp -R /home/source/. /home/gradle && \
     cd /home/gradle && \
     gradle --parallel \
         :TMessagesProj_App:bundleBundleAfatRelease \

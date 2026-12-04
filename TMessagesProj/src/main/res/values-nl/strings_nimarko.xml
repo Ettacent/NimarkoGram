@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Gepland</string>
     <string name="NM_ScheduledOnlineStatusHidden">Bericht niet verzonden. De ontvanger verbergt wanneer die voor het laatst online was. Kies een datum en tijd voor verzending.</string>
@@ -133,7 +132,7 @@
     <string name="NM_BT_MoveUp">Omhoog verplaatsen</string>
     <string name="NM_BT_OpenEditor">Tabbladen indelen</string>
     <string name="NM_BT_ShowSearchInTabs">Zoekknop naast tabbladen</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Toont een ronde zoekknop naast de onderste tabbladen. Houd hem ingedrukt om gearchiveerde chats te openen.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Houd de knop ingedrukt om gearchiveerde chats te openen.</string>
     <string name="NM_BT_ShowTabs">Tabbladen tonen</string>
     <string name="NM_BT_ShowTabsTitle">Tabbladnamen tonen</string>
     <string name="NM_BT_TabDisabled">Uitgeschakeld</string>
@@ -483,7 +482,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Variabele breedte van spraakberichten</string>
     <string name="NM_MZ_MediaAmplifier">Foto’s en video’s</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Foto’s en video’s kunnen worden verkleind zodat ze in de chat passen.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Als dit aanstaat, zoekt de knop altijd in chats. Anders zoekt hij op het huidige scherm, bijvoorbeeld in Instellingen of Contacten.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Als dit uitstaat, zoekt de knop op het huidige scherm.</string>
     <string name="NM_MainTabs_Header">Onderste tabbladen</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** is al ingebouwd in de app</string>
     <string name="NM_MediaGlow">Gloed rond media</string>

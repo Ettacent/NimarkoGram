@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import android.content.Context;
@@ -19,6 +18,7 @@ public final class WidgetSandboxMessage implements WidgetSandboxSession.Listener
         default void onEngineDied(WidgetSandboxMessage message, boolean restart) {
             if (restart) message.activate();
         }
+
         default void onResized(WidgetSandboxMessage message) {}
 
         default void onLoadedFrame(WidgetSandboxMessage message) {}
@@ -111,7 +111,14 @@ public final class WidgetSandboxMessage implements WidgetSandboxSession.Listener
         created.setOwner(this::isCurrent);
         created.setSdk("{\"data\":" + data + ",\"context\":" + contextJson + "}");
         created.setSafeArea(safeArea);
+        created.setProcessKey(processKey);
         return created;
+    }
+
+    private long processKey;
+
+    public void setProcessKey(long key) {
+        processKey = key;
     }
 
     public void setContext(String context) {
@@ -137,6 +144,20 @@ public final class WidgetSandboxMessage implements WidgetSandboxSession.Listener
         safeArea = area;
         AndroidUtilities.runOnUIThread(() -> {
             if (isCurrent() && session != null) session.setSafeArea(safeArea);
+        });
+    }
+
+    public synchronized void setPageGeometry(float top, float bottom, float left, float right, float chromeTop, float chromeBottom, float viewportHeight) {
+        String area = String.format(java.util.Locale.US,
+                "{\"device\":{\"top\":%.2f,\"right\":%.2f,\"bottom\":%.2f,\"left\":%.2f},"
+                        + "\"content\":{\"top\":%.2f,\"right\":0,\"bottom\":%.2f,\"left\":0,\"cornerLeft\":0,\"cornerRight\":0},"
+                        + "\"viewportHeight\":%.2f}",
+                top, right, bottom, left, chromeTop, chromeBottom, viewportHeight);
+        if (area.equals(safeArea)) return;
+        safeArea = area;
+        safeAreaExact = true;
+        AndroidUtilities.runOnUIThread(() -> {
+            if (session != null) session.setSafeArea(safeArea);
         });
     }
 
@@ -442,6 +463,7 @@ public final class WidgetSandboxMessage implements WidgetSandboxSession.Listener
         return session == null ? null : session.failure();
     }
 
+
     @Override
     public void onFrame(WidgetSandboxSession from) {
         if (!isCurrent()) return;
@@ -536,6 +558,16 @@ public final class WidgetSandboxMessage implements WidgetSandboxSession.Listener
         else if (restart) activate();
         if (!restart) onFailure("Widget engine stopped");
     }
+
+    @Override
+    public void onEngineEvicted() {
+        boolean restart = active && visible && !paused;
+        unload();
+        if (!restart) return;
+        if (events != null) events.onEngineDied(this, true);
+        else activate();
+    }
+
     @Override
     public void onAction(JSONObject action) {
         if (!isCurrent()) return;

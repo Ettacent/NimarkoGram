@@ -1149,7 +1149,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             if (uploadAfterSelect) {
                 NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.appDidLogout);
                 if (avatarObject != null && avatarObject.videoEditedInfo != null) {
-                    if (vectorMarkup != null && supportEmojiMarkup && !MessagesController.getInstance(currentAccount).uploadMarkupVideo) {
+                    if (vectorMarkup != null && supportEmojiMarkup && !MessagesController.getInstance(currentAccount).config.uploadMarkupVideo.get()) {
                         if (delegate != null) {
                             delegate.didStartUpload(fromAvatarConstructor, true);
                         }

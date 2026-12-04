@@ -11,7 +11,9 @@
 package org.telegram.ui.ActionBar;
 
 import app.nimarkogram.messenger.utils.UiAnimationClock;
+
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
@@ -96,6 +98,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
     private boolean textDoesNotFit;
     private float textOverflow;
     private float scrollingOffset;
+    private boolean marqueeFromRight;
     private float lastDrawnScrollingOffset;
     private long lastUpdateTime;
     private int currentScrollDelay;
@@ -196,6 +199,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         lastUpdateTime = 0;
         emojiStack = AnimatedEmojiSpan.update(emojiCacheType, this, emojiStack, layout);
     }
+
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
@@ -297,6 +301,14 @@ public class SimpleTextView extends View implements Drawable.Callback {
         checkUi_layerType();
     }
 
+    protected boolean useLogicalMarqueeStart() {
+        return false;
+    }
+
+    private float getMarqueeTranslationX() {
+        return marqueeFromRight ? scrollingOffset : -scrollingOffset;
+    }
+
     public void setEllipsizeByGradient(boolean value) {
         setEllipsizeByGradient(value, null);
     }
@@ -396,6 +408,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         return !(drawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable)
                 || ((AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable) drawable).hasRenderableContent();
     }
+
     private boolean isRightDrawableInteractive(Drawable drawable) {
         return !rightDrawableHidden && drawable != null && rightDrawableScale > 0f
                 && (!(drawable instanceof AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable)
@@ -411,6 +424,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         int width = getScaledRightDrawableWidth(drawable);
         return width > 0 ? width + drawablePadding : 0;
     }
+
     private void updateRightDrawableLayoutIfNeeded() {
         int width = getRightDrawableSlotWidth(rightDrawable);
         int width2 = getRightDrawableSlotWidth(rightDrawable2);
@@ -442,6 +456,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 ? outsideRightDrawableTextClipInset : 0;
     }
 
+    protected int getDrawableContentWidth() {
+        return getMeasuredWidth();
+    }
+
     /**
      * Returns the start of the complete outside trailing-drawable block.
      *
@@ -452,9 +470,6 @@ public class SimpleTextView extends View implements Drawable.Callback {
      * the view's trailing content edge.  A fitting title keeps the block next
      * to the text; a marquee pins it to the reserved trailing slot.
      */
-    protected int getDrawableContentWidth() {
-        return getMeasuredWidth();
-    }
     protected int getOutsideRightDrawablesStartX(int textOffsetX) {
         final int slotsWidth = getOutsideRightDrawablesWidth();
         final int contentRight = Math.max(0, getDrawableContentWidth() - paddingRight);
@@ -488,7 +503,17 @@ public class SimpleTextView extends View implements Drawable.Callback {
 
             int rightDrawableWidth = rightDrawableInside && !rightDrawableOutside
                     ? getRightDrawablesWidth() : 0;
-            if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL) {
+            final int horizontalGravity = gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
+            final boolean overflows = textWidth + rightDrawableWidth > width - paddingRight;
+            final boolean logicalStart = useLogicalMarqueeStart();
+            marqueeFromRight = logicalStart && scrollNonFitText && overflows
+                    && layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT;
+            if (logicalStart && scrollNonFitText && overflows) {
+                final int start = marqueeFromRight ? width - textWidth - rightDrawableWidth : 0;
+                offsetX = start - (int) firstLineLeft;
+            } else if (logicalStart && horizontalGravity == Gravity.RIGHT) {
+                offsetX = width - textWidth - rightDrawableWidth - (int) firstLineLeft;
+            } else if (horizontalGravity == Gravity.CENTER_HORIZONTAL) {
                 offsetX = (width - textWidth - rightDrawableWidth) / 2 - (int) firstLineLeft;
                 if (scrollNonFitText && textWidth + rightDrawableWidth > width - paddingRight) {
                     offsetX = -(int) firstLineLeft;
@@ -512,7 +537,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 offsetX = -dp(8);
             }
             offsetX += getPaddingLeft();
-            textDoesNotFit = textWidth + rightDrawableWidth > (width - paddingRight);
+            textDoesNotFit = overflows;
             textOverflow = Math.max(0f, firstLineWidth + rightDrawableWidth - (width - paddingRight));
             checkUi_layerType();
 
@@ -634,10 +659,6 @@ public class SimpleTextView extends View implements Drawable.Callback {
                         invalidate();
                         return false;
                     }
-                    /*if (layout != null && TextUtils.equals(layout.getText(), string)) {
-                        calcOffset(width);
-                        return false;
-                    }*/
                     layout = new StaticLayout(string, 0, string.length(), textPaint, scrollNonFitText || ellipsizeByGradient ? dp(2000) : width + dp(8), getAlignment(), 1.0f, 0.0f, false);
                     if (cacheNaturalLayout) {
                         if (naturalLayoutPaint == null) {
@@ -895,11 +916,11 @@ public class SimpleTextView extends View implements Drawable.Callback {
         }
         text = value;
         naturalLayout = false;
-        // A marquee draws a second copy while scrollingOffset is non-zero.
-        // Keeping the old offset when the text changes makes the replacement
-        // title appear twice until that obsolete marquee cycle completes.
-        // Every new value must start a fresh cycle from its natural position.
         if (!sameTextContent) {
+            // A marquee draws a second copy while scrollingOffset is non-zero.
+            // Keeping the old offset when the text changes makes the replacement
+            // title appear twice until that obsolete marquee cycle completes.
+            // Every new value must start a fresh cycle from its natural position.
             scrollingOffset = 0;
             currentScrollDelay = SCROLL_DELAY_MS;
             marqueeResumePending = false;
@@ -936,6 +957,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         for (int i = 0; i < length; i++) characters[i] = value.charAt(i);
         return new String(characters);
     }
+
     public void resetScrolling() {
         scrollingOffset = 0;
         lastDrawnScrollingOffset = 0f;
@@ -1080,7 +1102,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
     public boolean getProfileTextDrawAnchor(float[] out) {
         if (layout == null || layout.getLineCount() != 1 || fullAlpha > 0f) return false;
         int horizontal = gravity & Gravity.HORIZONTAL_GRAVITY_MASK;
-        float x = offsetX - scrollingOffset;
+        float x = offsetX + getMarqueeTranslationX();
         if (leftDrawable != null && (leftDrawableOutside
                 || horizontal == Gravity.LEFT || horizontal == Gravity.CENTER_HORIZONTAL)) {
             x += drawablePadding + leftDrawable.getIntrinsicWidth();
@@ -1157,6 +1179,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         layoutY = 0;
 
         boolean fade = scrollNonFitText && (textDoesNotFit || scrollingOffset != 0);
+        final float scrollX = getMarqueeTranslationX();
         final int scrollingLeft = leftDrawableOutside && leftDrawable != null
                 ? drawablePadding + leftDrawable.getIntrinsicWidth() : 0;
         final int scrollingRight = Math.max(scrollingLeft, getMaxTextWidth() - paddingRight
@@ -1167,7 +1190,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         }
         totalWidth = textWidth;
         if (leftDrawable != null && !leftDrawableOutside) {
-            int x = (int) -scrollingOffset;
+            int x = (int) scrollX;
             if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL) {
                 x += offsetX;
             }
@@ -1187,7 +1210,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
             textOffsetX += drawablePadding + leftDrawable.getIntrinsicWidth();
         }
         if (replacedDrawable != null && replacedText != null) {
-            int x = (int) (-scrollingOffset + replacingDrawableTextOffset);
+            int x = (int) (scrollX + replacingDrawableTextOffset);
             if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL) {
                 x += offsetX;
             }
@@ -1208,7 +1231,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         }
 
         if (isRightDrawableVisible(rightDrawable) && !rightDrawableHidden && !rightDrawableOutside && !rightDrawableInside) {
-            int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset;
+            int x = textOffsetX + textWidth + drawablePadding + (int) scrollX;
             if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL ||
                     (gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT) {
                 x += offsetX;
@@ -1228,7 +1251,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
             totalWidth += drawablePadding + dw;
         }
         if (isRightDrawableVisible(rightDrawable2) && !rightDrawableHidden && !rightDrawableOutside && !rightDrawableInside) {
-            int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset;
+            int x = textOffsetX + textWidth + drawablePadding + (int) scrollX;
             if (isRightDrawableVisible(rightDrawable)) {
                 x += (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
             }
@@ -1248,11 +1271,11 @@ public class SimpleTextView extends View implements Drawable.Callback {
             rightDrawable2.draw(canvas);
             totalWidth += drawablePadding + dw;
         }
-        int nextScrollX = totalWidth + dp(DIST_BETWEEN_SCROLLING_TEXT);
+        int nextScrollX = (marqueeFromRight ? -1 : 1) * (totalWidth + dp(DIST_BETWEEN_SCROLLING_TEXT));
 
         if (scrollingOffset != 0) {
             if (leftDrawable != null && !leftDrawableOutside) {
-                int x = (int) -scrollingOffset + nextScrollX;
+                int x = (int) scrollX + nextScrollX;
                 if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL) {
                     x += offsetX;
                 }
@@ -1268,7 +1291,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
             if (isRightDrawableVisible(rightDrawable) && !rightDrawableHidden && !rightDrawableOutside && !rightDrawableInside) {
                 int dw = (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale);
                 int dh = (int) (rightDrawable.getIntrinsicHeight() * rightDrawableScale);
-                int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset + nextScrollX;
+                int x = textOffsetX + textWidth + drawablePadding + (int) scrollX + nextScrollX;
                 // NimarkoGram: marquee branch must honour center/right offset like the non-scrolling
                 // path, else a centered title's right badge is drawn at the left (looks "behind" the text).
                 if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL ||
@@ -1289,7 +1312,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
             if (isRightDrawableVisible(rightDrawable2) && !rightDrawableHidden && !rightDrawableOutside && !rightDrawableInside) {
                 int dw = (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale);
                 int dh = (int) (rightDrawable2.getIntrinsicHeight() * rightDrawableScale);
-                int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset + nextScrollX;
+                int x = textOffsetX + textWidth + drawablePadding + (int) scrollX + nextScrollX;
                 if (isRightDrawableVisible(rightDrawable)) {
                     x += (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
                 }
@@ -1316,7 +1339,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
             }
             Emoji.emojiDrawingUseAlpha = usaAlphaForEmoji;
             if (wrapBackgroundDrawable != null) {
-                int cx = (int) (offsetX + textOffsetX - scrollingOffset) + textWidth / 2;
+                int cx = (int) (offsetX + textOffsetX + scrollX) + textWidth / 2;
                 int w = Math.max(textWidth + getPaddingLeft() + getPaddingRight(), minWidth);
                 int x = cx - w / 2;
                 wrapBackgroundDrawable.setBounds(x, 0, x + w, getMeasuredHeight());
@@ -1324,8 +1347,8 @@ public class SimpleTextView extends View implements Drawable.Callback {
             }
             if (offsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
                 canvas.save();
-                canvas.translate(offsetX + textOffsetX - scrollingOffset, offsetY);
-                layoutX += offsetX + textOffsetX - scrollingOffset;
+                canvas.translate(offsetX + textOffsetX + scrollX, offsetY);
+                layoutX += offsetX + textOffsetX + scrollX;
                 layoutY += offsetY;
             }
             drawLayout(canvas);
@@ -1343,6 +1366,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                     canvas.translate(layout.getLineWidth(0) - partOffset, 0);
                 }
                 canvas.translate(-fullLayoutLeftOffset * fullAlpha + fullLayoutLeftCharactersOffset * fullAlpha, 0);
+
                 partLayout.draw(canvas);
                 canvas.restore();
                 textPaint.setAlpha(prevAlpha);
@@ -1352,6 +1376,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 textPaint.setAlpha((int) (255 * fullAlpha));
 
                 canvas.translate(-fullLayoutLeftOffset * fullAlpha + fullLayoutLeftCharactersOffset * fullAlpha - fullLayoutLeftCharactersOffset, 0);
+
                 fullLayout.draw(canvas);
                 textPaint.setAlpha(prevAlpha);
             }
@@ -1363,7 +1388,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 canvas.restore();
             }
             if (isRightDrawableVisible(rightDrawable) && !rightDrawableHidden && !rightDrawableOutside && rightDrawableInside) {
-                int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset;
+                int x = textOffsetX + textWidth + drawablePadding + (int) scrollX;
                 if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL ||
                         (gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT) {
                     x += offsetX;
@@ -1383,7 +1408,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 totalWidth += drawablePadding + dw;
             }
             if (isRightDrawableVisible(rightDrawable2) && !rightDrawableHidden && !rightDrawableOutside && rightDrawableInside) {
-                int x = textOffsetX + textWidth + drawablePadding + (int) -scrollingOffset;
+                int x = textOffsetX + textWidth + drawablePadding + (int) scrollX;
                 if (isRightDrawableVisible(rightDrawable)) {
                     x += (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
                 }
@@ -1404,14 +1429,17 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 totalWidth += drawablePadding + dw;
             }
             if (fade) {
+                final int leadingFadeAlpha;
                 if (scrollingOffset < dp(10)) {
-                    fadePaint.setAlpha((int) (255 * (scrollingOffset / dp(10))));
+                    leadingFadeAlpha = (int) (255 * (scrollingOffset / dp(10)));
                 } else if (scrollingOffset > totalWidth + dp(DIST_BETWEEN_SCROLLING_TEXT) - dp(10)) {
                     float dist = scrollingOffset - (totalWidth + dp(DIST_BETWEEN_SCROLLING_TEXT) - dp(10));
-                    fadePaint.setAlpha((int) (255 * (1.0f - dist / dp(10))));
+                    leadingFadeAlpha = (int) (255 * (1.0f - dist / dp(10)));
                 } else {
-                    fadePaint.setAlpha(255);
+                    leadingFadeAlpha = 255;
                 }
+                fadePaint.setAlpha(marqueeFromRight ? 255 : leadingFadeAlpha);
+                fadePaintBack.setAlpha(marqueeFromRight ? leadingFadeAlpha : 255);
                 canvas.save();
                 canvas.translate(scrollingLeft, 0);
                 canvas.drawRect(0, 0, dp(6), getMeasuredHeight(), fadePaint);
@@ -1532,6 +1560,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
             if (emojiStack != null) {
                 emojiStack.clearPositions();
             }
+
             layout.draw(canvas);
             canvas.restore();
 
@@ -1544,6 +1573,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
             if (emojiStack != null) {
                 emojiStack.clearPositions();
             }
+
             layout.draw(canvas);
             canvas.restore();
 

@@ -50,6 +50,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private VelocityTracker velocityTracker;
     private boolean dragging;
     private boolean touchActive;
+    private int gesturePointerId = MotionEvent.INVALID_POINTER_ID;
     private float downX, downY;
     private float dragProgress;   // 0..1
     private boolean dragUp;       // swiping up => move to the next pill
@@ -146,11 +147,13 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             return;
         }
         if (pills.isEmpty()) { rebuild(); return; }
+        if (!InfoCardRegistry.prepareForDisplay()) return;
         List<Integer> active = InfoCardsConfig.getActiveCards();
         if (active.size() == pills.size()) {
             boolean same = true;
             for (int i = 0; i < active.size(); i++) {
-                if (pills.get(i).getCardId() != active.get(i)) { same = false; break; }
+                BaseInfoCard pill = pills.get(i);
+                if (pill.getCardId() != active.get(i) || !isCurrentDefinition(pill)) { same = false; break; }
             }
             if (same) {
                 updateColors();
@@ -158,6 +161,11 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             }
         }
         rebuild();
+    }
+
+    private static boolean isCurrentDefinition(BaseInfoCard pill) {
+        return !(pill instanceof app.nimarkogram.messenger.infocards.custom.UserMetricCard)
+                || ((app.nimarkogram.messenger.infocards.custom.UserMetricCard) pill).isCurrentDefinition();
     }
 
     private void updateCardSide() {
@@ -186,6 +194,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         invalidate();
     }
     public void rebuild() {
+        if (!InfoCardRegistry.prepareForDisplay()) return;
         updateCardSide();
         for (BaseInfoCard pill : pills) {
             if (pill.isWarmResumePending()) pill.finishResizeAnimation();
@@ -215,6 +224,10 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         List<Integer> active = InfoCardsConfig.getActiveCards();
         for (int id : active) {
             BaseInfoCard pill = reusable.remove(id);
+            if (pill != null && !isCurrentDefinition(pill)) {
+                removeView(pill);
+                pill = null;
+            }
             if (pill == null) {
                 pill = InfoCardRegistry.create(id, getContext(), resourcesProvider);
             }
@@ -462,7 +475,9 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             case MotionEvent.ACTION_DOWN:
                 return true;
             case MotionEvent.ACTION_MOVE:
-                float dy = ev.getY() - downY, dx = ev.getX() - downX;
+                int pointerIndex = ev.findPointerIndex(gesturePointerId);
+                if (pointerIndex < 0) return dragging;
+                float dy = ev.getY(pointerIndex) - downY, dx = ev.getX(pointerIndex) - downX;
                 if (!dragging && pills.size() >= 2 && Math.abs(dy) > touchSlop && Math.abs(dy) >= Math.abs(dx)) {
                     beginDrag();
                     return true;
@@ -475,19 +490,31 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         if (pills.isEmpty()) return false;
-        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
             releaseTracker();
+            gesturePointerId = ev.getPointerId(0);
         } else if (!touchActive) {
             return true;
         }
         if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
         velocityTracker.addMovement(ev);
+        final int pointerIndex = ev.findPointerIndex(gesturePointerId);
+        if (pointerIndex < 0) {
+            action = MotionEvent.ACTION_CANCEL;
+        } else if (action == MotionEvent.ACTION_POINTER_UP) {
+            if (ev.getActionIndex() != pointerIndex) return true;
+            action = MotionEvent.ACTION_UP;
+        }
+        if (action == MotionEvent.ACTION_UP && (ev.getFlags() & MotionEvent.FLAG_CANCELED) != 0) {
+            action = MotionEvent.ACTION_CANCEL;
+        }
         float h = dragHeight();
-        switch (ev.getActionMasked()) {
+        switch (action) {
             case MotionEvent.ACTION_DOWN:
                 setTouchActive(true);
-                downY = ev.getY();
-                downX = ev.getX();
+                downY = ev.getY(pointerIndex);
+                downX = ev.getX(pointerIndex);
                 releaseVelocity = 0f;
                 dragging = incomingIndex >= 0 || dragProgress > 0f;
                 cancelAnimResume();
@@ -508,10 +535,17 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                 removeCallbacks(longPressRunnable);
                 if (potentialTap) postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
                 return true;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (potentialTap) {
+                    potentialTap = false;
+                    removeCallbacks(longPressRunnable);
+                    setCardsPressed(false);
+                }
+                break;
             case MotionEvent.ACTION_MOVE: {
                 if (longPressFired) break;
                 if (!dragging) {
-                    float dy = ev.getY() - downY, dx = ev.getX() - downX;
+                    float dy = ev.getY(pointerIndex) - downY, dx = ev.getX(pointerIndex) - downX;
                     if (Math.abs(dy) > touchSlop || Math.abs(dx) > touchSlop) {
                         if (potentialTap) {
                             potentialTap = false;
@@ -525,7 +559,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                         break;
                     }
                 }
-                float dy = ev.getY() - downY;
+                float dy = ev.getY(pointerIndex) - downY;
                 boolean up = dy < 0;
                 int nb = up == dragUp && incomingIndex >= 0 ? incomingIndex : neighbor(up);
                 dragUp = up;
@@ -543,7 +577,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                     ensureIncomingPrepared(next);
                     currentIndex = next;
                     downY += (dragUp ? -1f : 1f) * pages * h;
-                    dy = ev.getY() - downY;
+                    dy = ev.getY(pointerIndex) - downY;
                     dragProgress = 0f;
                     applyResting(false);
                     dragCrossedCard = true;
@@ -563,37 +597,41 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
+                final boolean released = action == MotionEvent.ACTION_UP;
+                final float endY = released ? ev.getY(pointerIndex) - downY : 0f;
+                final boolean tapInsideSlop = released && Math.abs(endY) <= touchSlop
+                        && Math.abs(ev.getX(pointerIndex) - downX) <= touchSlop;
+                final float vy;
+                if (released && dragging) {
+                    velocityTracker.computeCurrentVelocity(1000);
+                    vy = velocityTracker.getYVelocity(gesturePointerId);
+                } else {
+                    vy = 0f;
+                }
+                releaseTracker();
                 setTouchActive(false);
                 removeCallbacks(longPressRunnable);
-                if (ev.getActionMasked() == MotionEvent.ACTION_UP
-                        && potentialTap && !dragging && !longPressFired) {
+                if (tapInsideSlop && potentialTap && !dragging && !longPressFired) {
                     BaseInfoCard cur = current();
                     setCardsPressed(false);
                     if (cur != null) cur.onCardClicked();
                     potentialTap = false;
-                    releaseTracker();
                     return true;
                 }
                 potentialTap = false;
                 setCardsPressed(false);
-                if (!dragging) {
-                    releaseTracker();
-                    return true;
-                }
-                velocityTracker.computeCurrentVelocity(1000);
-                float vy = velocityTracker.getYVelocity();
-                releaseTracker();
+                if (!dragging) return true;
                 int nb = incomingIndex;
                 final boolean fling = Math.abs(vy) > AndroidUtilities.dp(FLING_DP_PER_S);
                 final boolean flingMatches = fling && (vy < 0) == dragUp;
                 final boolean flingReturns = fling && !flingMatches;
-                releaseVelocity = ev.getActionMasked() == MotionEvent.ACTION_UP
-                        ? (dragUp ? -vy : vy) / h : 0f;
+                releaseVelocity = (dragUp ? -vy : vy) / h;
                 if (nb < 0) {
                     releaseVelocity *= 0.18f * (1f - dragProgress) * (1f - dragProgress);
                 }
-                boolean commit = ev.getActionMasked() == MotionEvent.ACTION_UP && dragging && nb >= 0
-                        && !flingReturns && (dragProgress > COMMIT_FRACTION || flingMatches);
+                final float releasedTravel = (dragUp ? -endY : endY) / h;
+                boolean commit = released && nb >= 0 && releasedTravel > 0f
+                        && !flingReturns && (releasedTravel > COMMIT_FRACTION || flingMatches);
                 dragging = false;
                 if (commit) animateCommit(nb);
                 else animateSnapBack(nb);
@@ -839,6 +877,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             setPendingActiveCard(-1);
             disarmGlobalTicker();
         } else {
+            gesturePointerId = MotionEvent.INVALID_POINTER_ID;
             activeTouchCount--;
             if (activeTouchCount == 0) restartGlobalTicker();
         }
@@ -901,6 +940,10 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private static final Runnable GLOBAL_AUTOSCROLL = () -> {
         globalTickerArmed = false;
         if (!InfoCardsConfig.isEnabled() || !InfoCardsConfig.isAutoScroll() || activeTouchCount > 0) return;
+        if (!InfoCardRegistry.prepareForDisplay()) {
+            armGlobalTicker();
+            return;
+        }
         List<Integer> active = InfoCardsConfig.getActiveCards();
         if (active.size() >= 2) {
             int curId = InfoCardsConfig.getLastActiveCardId();
@@ -934,7 +977,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private static final Runnable GLOBAL_RATE_REFRESH = () -> {
         rateTickerArmed = false;
         if (!InfoCardsConfig.isEnabled()) return; // off — break the chain
-        if (hasActiveCryptoCard()) {
+        if (InfoCardRegistry.prepareForDisplay() && hasActiveCryptoCard()) {
             InfoCardRates.fetch(false, null); // keep the shared snapshot warm; network floor enforced inside
         }
         armRateTicker(); // schedule the next tick

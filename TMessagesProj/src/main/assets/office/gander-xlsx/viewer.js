@@ -1,6 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
-/* Modifications Copyright (C) 2026 Ettacent */
 import { XlsxViewer } from './engine/gander-xlsx.mjs';
 import { sheetZoom } from './engine/sheet-zoom.mjs';
 const root = document.documentElement,container = document.getElementById('viewer'),status = document.getElementById('status');

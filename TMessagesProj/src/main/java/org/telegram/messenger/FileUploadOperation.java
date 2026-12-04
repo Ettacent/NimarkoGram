@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -27,8 +26,8 @@ import java.io.FileDescriptor;
 import java.io.RandomAccessFile;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-
 import java.util.Arrays;
+
 public class FileUploadOperation {
 
     private static class UploadCachedResult {
@@ -139,6 +138,7 @@ public class FileUploadOperation {
     boolean isPending() {
         return state <= 1;
     }
+
     public void setDelegate(FileUploadOperationDelegate fileUploadOperationDelegate) {
         delegate = fileUploadOperationDelegate;
     }
@@ -149,10 +149,10 @@ public class FileUploadOperation {
             return;
         }
         synchronized (uploadLock) {
-        if (state != 0) {
-            return;
-        }
-        state = 1;
+            if (state != 0) {
+                return;
+            }
+            state = 1;
             retainSourceFile();
         }
         if (!postStageTask(() -> {
@@ -279,7 +279,7 @@ public class FileUploadOperation {
     boolean cancelIfPending() {
         synchronized (uploadLock) {
             if (state > 1) return false;
-        state = 2;
+            state = 2;
             operationGuid++;
             try {
                 cancelRequests();
@@ -315,16 +315,16 @@ public class FileUploadOperation {
     private void cleanup(boolean releaseSourceFile) {
         try {
             if (fileKey != null) {
-        if (preferences == null) {
-            preferences = ApplicationLoader.applicationContext.getSharedPreferences("uploadinfo", Activity.MODE_PRIVATE);
-        }
-        preferences.edit().remove(fileKey + "_time").
-                remove(fileKey + "_size").
-                remove(fileKey + "_uploaded").
-                remove(fileKey + "_id").
-                remove(fileKey + "_iv").
-                remove(fileKey + "_key").
-                remove(fileKey + "_ivc").commit();
+                if (preferences == null) {
+                    preferences = ApplicationLoader.applicationContext.getSharedPreferences("uploadinfo", Activity.MODE_PRIVATE);
+                }
+                preferences.edit().remove(fileKey + "_time").
+                        remove(fileKey + "_size").
+                        remove(fileKey + "_uploaded").
+                        remove(fileKey + "_id").
+                        remove(fileKey + "_iv").
+                        remove(fileKey + "_key").
+                        remove(fileKey + "_ivc").commit();
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -450,9 +450,9 @@ public class FileUploadOperation {
                     isBigFile = true;
                 }
 
-                long maxUploadParts = MessagesController.getInstance(currentAccount).uploadMaxFileParts;
+                long maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFileParts.get();
                 if (AccountInstance.getInstance(currentAccount).getUserConfig().isPremium() && totalFileSize > FileLoader.DEFAULT_MAX_FILE_SIZE) {
-                    maxUploadParts = MessagesController.getInstance(currentAccount).uploadMaxFilePartsPremium;
+                    maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFilePartsPremium.get();
                 }
                 uploadChunkSize = (int) Math.max(slowNetwork ? minUploadChunkSlowNetworkSize : isBigFile ? minUploadChunkSizeBig : app.nimarkogram.messenger.AppConfig.uploadSpeedBoost ? minUploadChunkSizeBoost : minUploadChunkSize, (totalFileSize + 1024L * maxUploadParts - 1) / (1024L * maxUploadParts));
                 if (1024 % uploadChunkSize != 0) {
@@ -463,8 +463,8 @@ public class FileUploadOperation {
                     uploadChunkSize = chunkSize;
                 }
                 maxRequestsCount = Math.max(1, (slowNetwork ? maxUploadingSlowNetworkKBytes : maxUploadingKBytes) / uploadChunkSize);
-
                 uploadConnectionsCount = AccountInstance.getInstance(currentAccount).getUserConfig().isPremium() ? ConnectionsManager.UploadConnectionsCountPremium : 4;
+
                 if (isEncrypted) {
                     freeRequestIvs = new ArrayList<>(maxRequestsCount);
                     for (int a = 0; a < maxRequestsCount; a++) {
@@ -603,6 +603,7 @@ public class FileUploadOperation {
                     currentPartNum = 1;
                 }
             }
+
             if (currentUploadRequetsCount >= maxRequestsCount) {
                 return;
             }

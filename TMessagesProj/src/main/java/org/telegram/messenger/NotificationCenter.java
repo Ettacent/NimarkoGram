@@ -24,6 +24,7 @@ import androidx.annotation.UiThread;
 import androidx.collection.MutableIntList;
 
 import app.nimarkogram.messenger.diagnostics.RawProxyDiagnostics;
+
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 
@@ -65,6 +66,7 @@ public class NotificationCenter {
     public static final int contactsDidLoad = totalEvents++;
     public static final int contactsImported = totalEvents++;
     public static final int hasNewContactsToImport = totalEvents++;
+    public static final int channelNewsUpdated = totalEvents++;
     public static final int chatDidCreated = totalEvents++;
     public static final int chatDidFailCreate = totalEvents++;
     public static final int chatInfoDidLoad = totalEvents++;
@@ -222,6 +224,8 @@ public class NotificationCenter {
     public static final int themeUploadedToServer = totalEvents++;
     public static final int themeUploadError = totalEvents++;
     public static final int dialogFiltersUpdated = totalEvents++;
+    public static final int dialogFiltersUnreadOnlyChanged = totalEvents++;
+    public static final int dialogsReadKeptReleased = totalEvents++;
     public static final int filterSettingsUpdated = totalEvents++;
     public static final int suggestedFiltersLoaded = totalEvents++;
     public static final int updateBotMenuButton = totalEvents++;
@@ -270,6 +274,7 @@ public class NotificationCenter {
     public static final int starUserGiftsLoaded = totalEvents++;
     public static final int starUserGiftCollectionsLoaded = totalEvents++;
     public static final int starGiftSoldOut = totalEvents++;
+    public static final int onchainOfferBusyChanged = totalEvents++;
     public static final int updateStories = totalEvents++;
     public static final int botDownloadsUpdate = totalEvents++;
     public static final int channelSuggestedBotsUpdate = totalEvents++;
@@ -288,9 +293,9 @@ public class NotificationCenter {
     public static final int joinedGroup = totalEvents++;
     public static final int loadedAiComposeTones = totalEvents++;
     public static final int updatedChatbot = totalEvents++;
-
     public static final int walletUpdate = totalEvents++;
     public static final int walletTransactionsUpdate = totalEvents++;
+
     public static final int activeAccountChanged = totalEvents++;
     public static final int pushMessagesUpdated = totalEvents++;
     public static final int wallpapersDidLoad = totalEvents++;
@@ -387,6 +392,7 @@ public class NotificationCenter {
     public static final int webBrowserSettingsUpdate = totalEvents++;
     public static final int communityPendingRequestsUpdate = totalEvents++;
     public static final int communitySwitchedCollapsed = totalEvents++;
+    public static final int aiChatStyleUpdated = totalEvents++;
 
     public static final int cgUpdateSearchFiledVisibility = totalEvents++;
 
@@ -412,10 +418,14 @@ public class NotificationCenter {
     public static final int messagePlayingMetadataChanged = totalEvents++;
     public static final int nimarkoBannerDisplayChanged = totalEvents++;
     public static final int nimarkoChatProtectionChanged = totalEvents++;
-
     public static final int peerColorsUpdated = totalEvents++;
     public static final int messageWaveformDidLoad = totalEvents++;
     public static final int reactionPreferencesUpdated = totalEvents++;
+
+    public static final int feedNeedReload = totalEvents++;
+    public static final int feedRowsChanged = totalEvents++;
+    public static final int feedInitialNetworkWait = totalEvents++;
+
     public static boolean alreadyLogged;
 
     private final SparseArray<ArrayList<NotificationCenterDelegate>> observers = new SparseArray<>();
@@ -450,6 +460,7 @@ public class NotificationCenter {
         }
         return false;
     }
+
     private static class DelayedPost {
 
         private DelayedPost(int id, Object[] args) {
@@ -463,7 +474,6 @@ public class NotificationCenter {
         }
 
         private final boolean animationBlocked;
-
         private int id;
         private Object[] args;
     }
@@ -472,9 +482,9 @@ public class NotificationCenter {
     private int currentHeavyOperationFlags;
     private static volatile NotificationCenter[] Instance = new NotificationCenter[UserConfig.MAX_ACCOUNT_COUNT];
     private static volatile NotificationCenter globalInstance;
-
     private static volatile NotificationCenter invalidAccountInstance;
     private static volatile boolean invalidAccountLogged;
+
     @UiThread
     public static NotificationCenter getInstance(int num) {
         if (num < 0 || num >= Instance.length) {
@@ -684,9 +694,9 @@ public class NotificationCenter {
         }
         drainingDelayed = true;
         try {
-        if (!delayedPosts.isEmpty()) {
-            delayedPostsTmp.addAll(delayedPosts);
-            delayedPosts.clear();
+            if (!delayedPosts.isEmpty()) {
+                delayedPostsTmp.addAll(delayedPosts);
+                delayedPosts.clear();
                 int next = 0;
                 try {
                     while (next < delayedPostsTmp.size() && !isAnimationInProgress()) {
@@ -696,19 +706,18 @@ public class NotificationCenter {
                 } finally {
                     if (next < delayedPostsTmp.size()) {
                         delayedPosts.addAll(0, delayedPostsTmp.subList(next, delayedPostsTmp.size()));
-            }
-            delayedPostsTmp.clear();
-        }
-
+                    }
+                    delayedPostsTmp.clear();
+                }
             }
             if (!isAnimationInProgress() && !(delayedDrainRequested && !delayedPosts.isEmpty())
                     && !delayedRunnables.isEmpty()) {
-            delayedRunnablesTmp.addAll(delayedRunnables);
-            delayedRunnables.clear();
-            for (int a = 0; a < delayedRunnablesTmp.size(); a++) {
-                AndroidUtilities.runOnUIThread(delayedRunnablesTmp.get(a));
-            }
-            delayedRunnablesTmp.clear();
+                delayedRunnablesTmp.addAll(delayedRunnables);
+                delayedRunnables.clear();
+                for (int a = 0; a < delayedRunnablesTmp.size(); a++) {
+                    AndroidUtilities.runOnUIThread(delayedRunnablesTmp.get(a));
+                }
+                delayedRunnablesTmp.clear();
             }
         } finally {
             drainingDelayed = false;
@@ -894,19 +903,19 @@ public class NotificationCenter {
         Throwable deliveryFailure = null;
         broadcasting++;
         try {
-        ArrayList<NotificationCenterDelegate> objects = observers.get(id);
-        if (objects != null && !objects.isEmpty()) {
-            for (int a = 0; a < objects.size(); a++) {
-                NotificationCenterDelegate obj = objects.get(a);
-                deliverNotification(obj, id, currentAccount, args);
+            ArrayList<NotificationCenterDelegate> objects = observers.get(id);
+            if (objects != null && !objects.isEmpty()) {
+                for (int a = 0; a < objects.size(); a++) {
+                    NotificationCenterDelegate obj = objects.get(a);
+                    deliverNotification(obj, id, currentAccount, args);
+                }
             }
-        }
         } catch (RuntimeException | Error failure) {
             deliveryFailure = failure;
             throw failure;
         } finally {
-        broadcasting--;
-        if (broadcasting == 0) {
+            broadcasting--;
+            if (broadcasting == 0) {
                 if (deliveryFailure == null) {
                     drainPendingObservers();
                 } else {
@@ -923,36 +932,36 @@ public class NotificationCenter {
     }
 
     private void drainPendingObservers() {
-            if (removeAfterBroadcast.size() != 0) {
-                for (int a = 0; a < removeAfterBroadcast.size(); a++) {
-                    int key = removeAfterBroadcast.keyAt(a);
-                    ArrayList<NotificationCenterDelegate> arrayList = removeAfterBroadcast.get(key);
-                    for (int b = 0; b < arrayList.size(); b++) {
-                        NotificationCenterDelegate observer = arrayList.get(b);
-                        long token = RawProxyDiagnostics.begin(diagnosticObserver(observer), RawProxyDiagnostics.Phase.DRAIN_REMOVE);
-                        try {
-                            removeObserver(observer, key);
-                        } catch (RuntimeException | Error failure) {
-                            RawProxyDiagnostics.failure(token, failure);
-                            throw failure;
-                        } finally {
-                            RawProxyDiagnostics.end(token);
-                        }
+        if (removeAfterBroadcast.size() != 0) {
+            for (int a = 0; a < removeAfterBroadcast.size(); a++) {
+                int key = removeAfterBroadcast.keyAt(a);
+                ArrayList<NotificationCenterDelegate> arrayList = removeAfterBroadcast.get(key);
+                for (int b = 0; b < arrayList.size(); b++) {
+                    NotificationCenterDelegate observer = arrayList.get(b);
+                    long token = RawProxyDiagnostics.begin(diagnosticObserver(observer), RawProxyDiagnostics.Phase.DRAIN_REMOVE);
+                    try {
+                        removeObserver(observer, key);
+                    } catch (RuntimeException | Error failure) {
+                        RawProxyDiagnostics.failure(token, failure);
+                        throw failure;
+                    } finally {
+                        RawProxyDiagnostics.end(token);
                     }
                 }
-                removeAfterBroadcast.clear();
             }
-            if (addAfterBroadcast.size() != 0) {
-                for (int a = 0; a < addAfterBroadcast.size(); a++) {
-                    int key = addAfterBroadcast.keyAt(a);
-                    ArrayList<NotificationCenterDelegate> arrayList = addAfterBroadcast.get(key);
-                    for (int b = 0; b < arrayList.size(); b++) {
-                        addObserverInternal(arrayList.get(b), key, true);
-                    }
-                }
-                addAfterBroadcast.clear();
-            }
+            removeAfterBroadcast.clear();
         }
+        if (addAfterBroadcast.size() != 0) {
+            for (int a = 0; a < addAfterBroadcast.size(); a++) {
+                int key = addAfterBroadcast.keyAt(a);
+                ArrayList<NotificationCenterDelegate> arrayList = addAfterBroadcast.get(key);
+                for (int b = 0; b < arrayList.size(); b++) {
+                    addObserverInternal(arrayList.get(b), key, true);
+                }
+            }
+            addAfterBroadcast.clear();
+        }
+    }
 
     private static void deliverNotification(NotificationCenterDelegate observer, int id, int account, Object[] args) {
         long token = RawProxyDiagnostics.begin(observer, RawProxyDiagnostics.Phase.DELIVERY);
@@ -1152,6 +1161,7 @@ public class NotificationCenter {
         }
         return false;
     }
+
     private void addObserverInternal(NotificationCenterDelegate observer, int id) {
         addObserverInternal(observer, id, false);
     }
@@ -1166,29 +1176,29 @@ public class NotificationCenter {
                 ? RawProxyDiagnostics.Phase.DEFER_ADD
                 : draining ? RawProxyDiagnostics.Phase.DRAIN_ADD : RawProxyDiagnostics.Phase.ADD);
         try {
-        if (broadcasting != 0) {
-            ArrayList<NotificationCenterDelegate> arrayList = addAfterBroadcast.get(id);
-            if (arrayList == null) {
-                arrayList = new ArrayList<>();
-                addAfterBroadcast.put(id, arrayList);
+            if (broadcasting != 0) {
+                ArrayList<NotificationCenterDelegate> arrayList = addAfterBroadcast.get(id);
+                if (arrayList == null) {
+                    arrayList = new ArrayList<>();
+                    addAfterBroadcast.put(id, arrayList);
+                }
+                arrayList.add(observer);
+                return;
             }
-            arrayList.add(observer);
-            return;
-        }
-        ArrayList<NotificationCenterDelegate> objects = observers.get(id);
-        if (objects == null) {
-            observers.put(id, (objects = createArrayForId(id)));
-        }
+            ArrayList<NotificationCenterDelegate> objects = observers.get(id);
+            if (objects == null) {
+                observers.put(id, (objects = createArrayForId(id)));
+            }
             if (containsObserver(objects, observer)) {
-            return;
-        }
-        objects.add(observer);
-        if (BuildVars.DEBUG_VERSION && !alreadyLogged) {
-            if (objects.size() > 1000) {
-                alreadyLogged = true;
-                FileLog.e(new RuntimeException("Total observers more than 1000, need check for memory leak. " + id), true);
+                return;
             }
-        }
+            objects.add(observer);
+            if (BuildVars.DEBUG_VERSION && !alreadyLogged) {
+                if (objects.size() > 1000) {
+                    alreadyLogged = true;
+                    FileLog.e(new RuntimeException("Total observers more than 1000, need check for memory leak. " + id), true);
+                }
+            }
         } catch (RuntimeException | Error failure) {
             RawProxyDiagnostics.failure(token, failure);
             throw failure;
@@ -1218,20 +1228,20 @@ public class NotificationCenter {
         long token = RawProxyDiagnostics.begin(diagnosticObserver(observer), broadcasting != 0
                 ? RawProxyDiagnostics.Phase.DEFER_REMOVE : RawProxyDiagnostics.Phase.REMOVE);
         try {
-        if (broadcasting != 0) {
-            ArrayList<NotificationCenterDelegate> arrayList = removeAfterBroadcast.get(id);
-            if (arrayList == null) {
-                arrayList = new ArrayList<>();
-                removeAfterBroadcast.put(id, arrayList);
+            if (broadcasting != 0) {
+                ArrayList<NotificationCenterDelegate> arrayList = removeAfterBroadcast.get(id);
+                if (arrayList == null) {
+                    arrayList = new ArrayList<>();
+                    removeAfterBroadcast.put(id, arrayList);
+                }
+                arrayList.add(observer);
+                return;
             }
-            arrayList.add(observer);
-            return;
-        }
-        ArrayList<NotificationCenterDelegate> objects = observers.get(id);
-        if (objects != null) {
+            ArrayList<NotificationCenterDelegate> objects = observers.get(id);
+            if (objects != null) {
                 final NotificationCenterDelegate target = unwrap(observer);
                 if (objects instanceof UniqArrayList) {
-            objects.remove(observer);
+                    objects.remove(observer);
                     if (target != null) {
                         objects.remove(target);
                         objects.remove(new WeakDelegate(null, target));
@@ -1249,7 +1259,7 @@ public class NotificationCenter {
                         }
                     }
                 }
-        }
+            }
         } catch (RuntimeException | Error failure) {
             RawProxyDiagnostics.failure(token, failure);
             throw failure;
@@ -1270,8 +1280,8 @@ public class NotificationCenter {
         }
         long token = RawProxyDiagnostics.begin(callback, RawProxyDiagnostics.Phase.POSTPONE_ADD);
         try {
-        if (!postponeCallbackList.contains(callback)) {
-            postponeCallbackList.add(callback);
+            if (!postponeCallbackList.contains(callback)) {
+                postponeCallbackList.add(callback);
             }
         } catch (RuntimeException | Error failure) {
             RawProxyDiagnostics.failure(token, failure);

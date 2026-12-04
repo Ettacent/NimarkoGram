@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.Components.Premium;
 
 import android.annotation.SuppressLint;
@@ -268,11 +267,9 @@ public class PremiumTierCell extends ViewGroup {
             case 1:
                 titleView.setText(LocaleController.getString(R.string.PremiumTierMonthly));
                 break;
-
             case 1390:
                 titleView.setText(LocaleController.getString(R.string.NM_SafeStars_buy));
                 break;
-
         }
 
         isDrawingGradient = !BuildVars.useInvoiceBilling() && (!BillingController.getInstance().isReady() || tier.getOfferDetails() == null);

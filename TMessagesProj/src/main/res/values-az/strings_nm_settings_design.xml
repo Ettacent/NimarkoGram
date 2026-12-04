@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Söhbət siyahısında görünüş</string>
+    <string name="NM_SettingsTemplate">Şablon</string>
+    <string name="NM_SettingsNotSet">Təyin edilməyib</string>
+    <string name="NM_SettingsWholeQuote">Bütün sitat</string>
+    <string name="NM_SettingsQuoteMessages">Ayrı-ayrı mesajlar</string>
+    <string name="NM_SettingsMaskApplied">Sitatda gizlədildi</string>
+    <string name="NM_SettingsDiscardCategory">Bu kateqoriyadakı dəyişikliklər saxlanılsın?</string>
+    <string name="NM_SettingsData">Məlumatlar</string>
+    <string name="NM_SettingsUnit">Ölçü vahidi</string>
+    <string name="NM_SettingsTemplateOptions">İdxal et və ya paylaş</string>
+    <string name="NM_SettingsMatchingRule">Vurğulama qaydası</string>
+    <string name="NM_PluginReviewFirstIncomplete">Mənbə kodunun yoxlanması tamamlanmadı</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Bu kateqoriyada bəzi elanları və ya istinadları yoxlamaq mümkün olmadı.</string>
+    <string name="NM_SettingsChatSearch">Söhbətlərdə axtar</string>
+    <string name="Save">Saxla</string>
+    <string name="Discard">Ləğv et</string>
+    <string name="AccDescrExpanded">Genişləndirilib</string>
+    <string name="AccDescrCollapsed">Yığılıb</string>
+    <string name="Search">Axtarış</string>
+    <string name="NM_SettingsChannels">Kanallar</string>
+</resources>

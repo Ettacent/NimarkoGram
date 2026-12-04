@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
@@ -27,6 +28,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageLocation;
+import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
@@ -39,10 +41,13 @@ import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieDrawable;
+import org.telegram.ui.Stories.LivePlayer;
 import org.telegram.ui.Stories.PeerStoriesView.VideoPlayerSharedScope;
+import org.telegram.ui.Stories.RtcLivePlayer;
+import org.telegram.ui.Stories.RtmpLivePlayer;
 import org.webrtc.RendererCommon;
 import org.webrtc.SurfaceViewRenderer;
-import org.webrtc.TextureViewRenderer;
+import org.telegram.messenger.voip.render.TextureViewRenderer;
 import org.webrtc.VideoSink;
 
 import java.io.File;
@@ -50,49 +55,176 @@ import java.io.FileOutputStream;
 
 public class LivePlayerView extends FrameLayout implements RendererCommon.RendererEvents, NotificationCenter.NotificationCenterDelegate {
 
+    private static final long STREAM_BLUR_INTERVAL_MS = 100;
+    private static final int STREAM_BLUR_SIZE = 48;
+
     private int currentAccount;
+    private final boolean isSurfaceView;
     public final EmptyView emptyView;
 
-    public final SurfaceViewRenderer surfaceView;
-    public final TextureViewRenderer textureView;
-    public final BackupImageView thumb;
+    public SurfaceViewRenderer surfaceView;
+    public TextureViewRenderer textureView;
+    private TextureView blurRenderer;
 
-    private final TextureView blurRenderer;
+    private LiveStreamTextureView streamView;
+    private StreamBlurView streamBlurView;
+    private Bitmap streamBlurBitmap;
+    private long streamBlurTakenAt;
+
+    private boolean streamMode;
+
+    public final BackupImageView thumb;
 
     public LivePlayerView(Context context, int account, boolean isSurfaceView) {
         super(context);
         this.currentAccount = account;
+        this.isSurfaceView = isSurfaceView;
 
         thumb = new BackupImageView(context);
         thumb.setAlpha(0.75f);
         addView(thumb, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
-        blurRenderer = new TextureView(context);
-        addView(blurRenderer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        emptyView = new EmptyView(context);
+        emptyView.setAlpha(0);
+        emptyView.setVisibility(View.GONE);
+        addView(emptyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+    }
+
+
+    public void attachPlayer(LivePlayer player) {
+        if (player instanceof RtmpLivePlayer) {
+            setStreamMode(true);
+            ((RtmpLivePlayer) player).setVideoOutput(streamView);
+        } else if (player instanceof RtcLivePlayer) {
+            setStreamMode(false);
+            ((RtcLivePlayer) player).setDisplaySink(getSink());
+        }
+    }
+
+    public boolean isAttachedTo(LivePlayer player) {
+        if (player instanceof RtmpLivePlayer) {
+            return streamView != null && ((RtmpLivePlayer) player).getVideoOutput() == streamView;
+        } else if (player instanceof RtcLivePlayer) {
+            final VideoSink sink = textureView != null ? textureView : surfaceView;
+            return sink != null && ((RtcLivePlayer) player).getDisplaySink() == sink;
+        }
+        return false;
+    }
+
+    private void setStreamMode(boolean stream) {
+        if (stream) {
+            ensureStreamViews();
+        } else {
+            ensureRendererViews();
+        }
+        if (streamView != null) {
+            streamView.setVisibility(stream ? View.VISIBLE : View.GONE);
+            streamBlurView.setVisibility(stream ? View.VISIBLE : View.GONE);
+        }
+        final View renderer = textureView != null ? textureView : surfaceView;
+        if (renderer != null) {
+            renderer.setVisibility(stream ? View.GONE : View.VISIBLE);
+            blurRenderer.setVisibility(stream ? View.GONE : View.VISIBLE);
+        }
+        if (streamMode != stream) {
+            streamMode = stream;
+            firstFrameRendered = false;
+            setTextureVisible(false, false);
+            requestLayout();
+        }
+    }
+
+    private void ensureRendererViews() {
+        if (blurRenderer != null) return;
+        final int index = indexOfChild(emptyView);
+        blurRenderer = new TextureView(getContext());
+        addView(blurRenderer, index, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         if (isSurfaceView) {
-            surfaceView = new SurfaceViewRenderer(context);
-            addView(surfaceView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+            surfaceView = new SurfaceViewRenderer(getContext());
+            addView(surfaceView, index + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
             surfaceView.setAlpha(1);
-
-            textureView = null;
         } else {
-            textureView = new TextureViewRenderer(context);
+            textureView = new TextureViewRenderer(getContext());
             textureView.setOpaque(false);
             textureView.setEnableHardwareScaler(true);
             textureView.setIsCamera(true);
             textureView.setRotateTextureWithScreen(true);
             textureView.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT);
-            addView(textureView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+            addView(textureView, index + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
             textureView.setAlpha(1);
-
-            surfaceView = null;
         }
+        if (isAttachedToWindow()) {
+            initRenderer();
+        }
+    }
 
-        emptyView = new EmptyView(context);
-        emptyView.setAlpha(0);
-        emptyView.setVisibility(View.GONE);
-        addView(emptyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+    private void initRenderer() {
+        if (surfaceView != null) {
+            surfaceView.init(VideoCapturerDevice.getEglBase().getEglBaseContext(), this);
+            // TODO: support blur on surfaceView
+        }
+        if (textureView != null) {
+            textureView.init(VideoCapturerDevice.getEglBase().getEglBaseContext(), this);
+            textureView.setBackgroundRenderer(blurRenderer);
+        }
+    }
+
+    private void ensureStreamViews() {
+        if (streamView != null) return;
+        final int index = indexOfChild(emptyView);
+        streamBlurView = new StreamBlurView(getContext());
+        addView(streamBlurView, index, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        streamView = new LiveStreamTextureView(getContext(), new LiveStreamTextureView.Listener() {
+            @Override
+            public void onFrame() {
+                if (!firstFrameRendered) {
+                    onFirstFrameRendered();
+                }
+                updateStreamBlur();
+            }
+
+            @Override
+            public void onVideoSizeChanged() {
+                streamBlurTakenAt = 0;
+            }
+        });
+        addView(streamView, index + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        streamView.setAlpha(0);
+    }
+
+    private void updateStreamBlur() {
+        if (streamView == null || !streamView.isAvailable() || !LiteMode.isEnabled(LiteMode.FLAG_CALLS_ANIMATIONS)) {
+            return;
+        }
+        final int vw = streamView.getVideoWidth(), vh = streamView.getVideoHeight();
+        if (vw <= 0 || vh <= 0 || streamView.getMeasuredWidth() >= getMeasuredWidth() && streamView.getMeasuredHeight() >= getMeasuredHeight()) {
+            return;
+        }
+        final long now = SystemClock.elapsedRealtime();
+        if (now - streamBlurTakenAt < STREAM_BLUR_INTERVAL_MS) {
+            return;
+        }
+        streamBlurTakenAt = now;
+        final int bw, bh;
+        if (vw >= vh) {
+            bw = STREAM_BLUR_SIZE;
+            bh = Math.max(1, Math.round(STREAM_BLUR_SIZE * vh / (float) vw));
+        } else {
+            bh = STREAM_BLUR_SIZE;
+            bw = Math.max(1, Math.round(STREAM_BLUR_SIZE * vw / (float) vh));
+        }
+        if (streamBlurBitmap == null || streamBlurBitmap.getWidth() != bw || streamBlurBitmap.getHeight() != bh) {
+            streamBlurBitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+        }
+        try {
+            streamView.getBitmap(streamBlurBitmap);
+            Utilities.stackBlurBitmap(streamBlurBitmap, 3);
+        } catch (Exception e) {
+            FileLog.e(e);
+            return;
+        }
+        streamBlurView.setBitmap(streamBlurBitmap);
     }
 
     private View placeholderView;
@@ -118,14 +250,7 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (surfaceView != null) {
-            surfaceView.init(VideoCapturerDevice.getEglBase().getEglBaseContext(), this);
-            // TODO: support blur on surfaceView
-        }
-        if (textureView != null) {
-            textureView.init(VideoCapturerDevice.getEglBase().getEglBaseContext(), this);
-            textureView.setBackgroundRenderer(blurRenderer);
-        }
+        initRenderer();
 
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.liveStoryUpdated);
     }
@@ -180,10 +305,11 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     private long dialogId;
     private VideoPlayerSharedScope scope;
     public void setScope(long dialogId, VideoPlayerSharedScope scope) {
-        if (scope == null && this.dialogId != 0 && firstFrameRendered && textureView != null) {
+        final TextureView videoTextureView = getVideoTextureView();
+        if (scope == null && this.dialogId != 0 && firstFrameRendered && videoTextureView != null) {
             final long thisDialogId = this.dialogId;
             final File thumbFile = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), "live" + thisDialogId + ".jpg");
-            final Bitmap bitmap = textureView.getBitmap();
+            final Bitmap bitmap = videoTextureView.getBitmap();
             if (bitmap != null) {
                 final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                 final int w, h;
@@ -240,6 +366,7 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     }
 
     public VideoSink getSink() {
+        setStreamMode(false);
         if (textureView != null) {
             return textureView;
         }
@@ -250,6 +377,9 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     }
 
     public View getTextureView() {
+        if (streamMode) {
+            return streamView;
+        }
         if (textureView != null) {
             return textureView;
         }
@@ -259,7 +389,14 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         return null;
     }
 
+    public TextureView getVideoTextureView() {
+        return streamMode ? streamView : textureView;
+    }
+
     public boolean isAvailable() {
+        if (streamMode) {
+            return streamView != null && streamView.isAvailable();
+        }
         if (textureView != null) {
             return textureView.isAvailable();
         }
@@ -270,11 +407,9 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     }
 
     public Bitmap getBitmap() {
-        if (textureView != null) {
-            return textureView.getBitmap();
-        }
-        if (surfaceView != null) {
-            return null;
+        final TextureView view = getVideoTextureView();
+        if (view != null) {
+            return view.getBitmap();
         }
         return null;
     }
@@ -295,6 +430,10 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         }
         if (textureView != null) {
             textureView.clearImage();
+        }
+        if (streamView != null) {
+            streamView.resetVideoSize();
+            streamBlurView.setBitmap(null);
         }
         firstFrameRendered = false;
         setTextureVisible(false, false);
@@ -322,6 +461,10 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (streamMode || blurRenderer == null) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            return;
+        }
         ignoreLayout = true;
         final Display display = ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay();
         if (textureView != null) {
@@ -355,9 +498,15 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         if (placeholderView != null) {
             placeholderView.layout(0, 0, W, H);
         }
-        blurRenderer.layout(0, 0, blurRenderer.getMeasuredWidth(), blurRenderer.getMeasuredHeight());
-        final View view = textureView != null ? textureView : surfaceView;
-        view.layout(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight());
+        if (blurRenderer != null) {
+            blurRenderer.layout(0, 0, blurRenderer.getMeasuredWidth(), blurRenderer.getMeasuredHeight());
+            final View view = textureView != null ? textureView : surfaceView;
+            view.layout(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight());
+        }
+        if (streamView != null) {
+            streamBlurView.layout(0, 0, W, H);
+            streamView.layout(0, 0, streamView.getMeasuredWidth(), streamView.getMeasuredHeight());
+        }
 
         updateTranslations();
     }
@@ -367,6 +516,14 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         final int H = getMeasuredHeight();
 
         if (!isAttachedToWindow() || W <= 0 || H <= 0) return;
+
+        if (streamMode) {
+            if (streamView == null) return;
+            streamBlurView.setTranslationY(-keyboardOffset / 2f);
+            center(streamView, W, H);
+            return;
+        }
+        if (blurRenderer == null) return;
         final View view = textureView != null ? textureView : surfaceView;
 
         int w, h;
@@ -381,9 +538,13 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         blurRenderer.setTranslationX((W - w * scale) / 2f);
         blurRenderer.setTranslationY((H - h * scale) / 2f - keyboardOffset / 2f);
 
-        w = view.getMeasuredWidth();
-        h = view.getMeasuredHeight();
-        scale = Math.max((float) w / W, (float) h / H);
+        center(view, W, H);
+    }
+
+    private void center(View view, int W, int H) {
+        final int w = view.getMeasuredWidth();
+        final int h = view.getMeasuredHeight();
+        final float scale = Math.max((float) w / W, (float) h / H);
         view.setScaleX(scale);
         view.setScaleY(scale);
         view.setTranslationX((W - w * scale) / 2f);
@@ -399,23 +560,13 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     @Override
     protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
         if (AndroidUtilities.makingGlobalBlurBitmap) {
-            if (child == textureView) {
-                final Bitmap bitmap = textureView.getBitmap();
+            if (child instanceof TextureView && child.getVisibility() == View.VISIBLE) {
+                final TextureView view = (TextureView) child;
+                final Bitmap bitmap = view.getBitmap();
                 if (bitmap != null) {
                     canvas.save();
-                    canvas.translate(textureView.getX(), textureView.getY());
-                    canvas.scale(textureView.getWidth() * textureView.getScaleX() / bitmap.getWidth(), textureView.getHeight() * textureView.getScaleY() / bitmap.getHeight());
-                    canvas.drawBitmap(bitmap, 0, 0, null);
-                    canvas.restore();
-                }
-                return true;
-            }
-            if (child == blurRenderer) {
-                final Bitmap bitmap = blurRenderer.getBitmap();
-                if (bitmap != null) {
-                    canvas.save();
-                    canvas.translate(blurRenderer.getX(), blurRenderer.getY());
-                    canvas.scale(blurRenderer.getWidth() * blurRenderer.getScaleX() / bitmap.getWidth(), blurRenderer.getHeight() * blurRenderer.getScaleY() / bitmap.getHeight());
+                    canvas.translate(view.getX(), view.getY());
+                    canvas.scale(view.getWidth() * view.getScaleX() / bitmap.getWidth(), view.getHeight() * view.getScaleY() / bitmap.getHeight());
                     canvas.drawBitmap(bitmap, 0, 0, null);
                     canvas.restore();
                 }
@@ -428,7 +579,14 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     @Override
     public void draw(@NonNull Canvas canvas) {
         if (AndroidUtilities.makingGlobalBlurBitmap) {
-            if (blurRenderer != null) {
+            if (streamMode) {
+                if (streamBlurView != null) {
+                    canvas.save();
+                    canvas.translate(streamBlurView.getX(), streamBlurView.getY());
+                    streamBlurView.draw(canvas);
+                    canvas.restore();
+                }
+            } else if (blurRenderer != null) {
                 final Bitmap bitmap = blurRenderer.getBitmap();
                 if (bitmap != null) {
                     canvas.save();
@@ -473,15 +631,43 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     private boolean textureVisible;
     public void setTextureVisible(boolean visible, boolean animated) {
         if (textureVisible == visible && animated) return;
+        final View view = getTextureView();
+        if (view == null) return;
         if (animated) {
-            getTextureView().animate()
+            view.animate()
                 .alpha(visible ? 1 : 0)
                 .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
                 .setDuration(320)
                 .start();
         } else {
-            getTextureView().animate().cancel();
-            getTextureView().setAlpha(visible ? 1 : 0);
+            view.animate().cancel();
+            view.setAlpha(visible ? 1 : 0);
+        }
+    }
+
+    private static class StreamBlurView extends View {
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private Bitmap bitmap;
+
+        StreamBlurView(Context context) {
+            super(context);
+        }
+
+        void setBitmap(Bitmap bitmap) {
+            this.bitmap = bitmap;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(@NonNull Canvas canvas) {
+            if (bitmap == null || bitmap.isRecycled()) return;
+            final int W = getWidth(), H = getHeight();
+            final float scale = Math.max(W / (float) bitmap.getWidth(), H / (float) bitmap.getHeight());
+            canvas.save();
+            canvas.translate((W - bitmap.getWidth() * scale) / 2f, (H - bitmap.getHeight() * scale) / 2f);
+            canvas.scale(scale, scale);
+            canvas.drawBitmap(bitmap, 0, 0, paint);
+            canvas.restore();
         }
     }
 

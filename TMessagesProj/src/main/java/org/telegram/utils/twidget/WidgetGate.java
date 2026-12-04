@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import android.os.SystemClock;
@@ -50,7 +49,8 @@ final class WidgetGate {
         long now = SystemClock.elapsedRealtime();
         if (visible && pressAvailable(now)) {
             usedPress = presses;
-            granting = withWallet;
+            grantAt = Long.MIN_VALUE / 2;
+            granting = true;
         } else {
             if (!backgroundQuery || withWallet || now - lastBackground < BACKGROUND_MS) return false;
             lastBackground = now;
@@ -64,6 +64,8 @@ final class WidgetGate {
         long now = SystemClock.elapsedRealtime();
         if (pressAvailable(now)) usedPress = presses;
         else if (now - grantAt > PRESS_MS) return false;
+        grantAt = Long.MIN_VALUE / 2;
+        granting = true;
         requestInFlight = true;
         return true;
     }

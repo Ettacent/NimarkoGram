@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%1$d מתוך %2$d תווים</string>
+    <string name="NM_Feed_NameTooLong">אפשר להזין עד %1$d תווים בשם החדש.</string>
+    <string name="NM_Feed_NameLegacy">אפשר לשמור את השם הזה. שם חדש יכול להכיל עד %1$d תווים.</string>
+    <string name="NM_Feed_SearchInCategory">חיפוש ב־%1$s</string>
+</resources>

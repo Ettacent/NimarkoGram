@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent. */
-
 /* Modifications Copyright (C) 2026 Ettacent */
 
 package app.nimarkogram.messenger.documents;
@@ -18,6 +16,7 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.ui.ActionBar.SimpleActionBarMenuOverlay;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.blur3.drawable.GlassRim;
@@ -38,10 +37,13 @@ final class DocumentGlassFactory extends BlurredBackgroundDrawableViewFactory {
     private final Progress progress;
     private final ArrayList<WeakReference<Material>> materials = new ArrayList<>();
     private boolean primeScanPending;
+    private final Runnable menuCaptureChanged;
+    private final Rect reserved = new Rect();
 
-    DocumentGlassFactory(GlassSource source, GlassSourceColor fallback, Progress progress) {
+    DocumentGlassFactory(GlassSource source, GlassSourceColor fallback, Progress progress, Runnable menuCaptureChanged) {
         super(source);
         this.fallback = fallback;
+        this.menuCaptureChanged = menuCaptureChanged;
         this.progress = progress;
     }
 
@@ -51,6 +53,18 @@ final class DocumentGlassFactory extends BlurredBackgroundDrawableViewFactory {
         materials.add(new WeakReference<>(material));
         primeScanPending = true;
         return material;
+    }
+
+    int appendReservedCapture(ArrayList<RectF> regions, int count, int bleed) {
+        for (int i = 0; i < materials.size(); i++) {
+            Material material = materials.get(i).get();
+            if (material == null || material.released || material.menuCapture == null || material.menuCapture.isEmpty()) continue;
+            if (count == regions.size()) regions.add(new RectF());
+            RectF region = regions.get(count++);
+            region.set(material.menuCapture);
+            region.inset(-bleed, -bleed);
+        }
+        return count;
     }
 
     void invalidateMaterialViews() {
@@ -108,7 +122,7 @@ final class DocumentGlassFactory extends BlurredBackgroundDrawableViewFactory {
         primeScanPending = false;
     }
 
-    private static final class Material extends BlurredBackgroundDrawable implements android.graphics.drawable.Drawable.Callback {
+    private final class Material extends BlurredBackgroundDrawable implements android.graphics.drawable.Drawable.Callback {
         final WeakReference<View> view;
         final BlurredBackgroundDrawable live, flat;
         private final Progress progress;
@@ -116,11 +130,13 @@ final class DocumentGlassFactory extends BlurredBackgroundDrawableViewFactory {
         private final RectF layer = new RectF();
         private float extent;
         private boolean primed;
+        private final RectF menuCapture;
         boolean released;
 
         Material(View view, BlurredBackgroundDrawable live, BlurredBackgroundDrawable flat, Progress progress) {
             super(GlassSourceEmpty.INSTANCE);
             this.view = new WeakReference<>(view);
+            menuCapture = view instanceof SimpleActionBarMenuOverlay ? new RectF() : null;
             this.live = live;
             this.flat = flat;
             this.progress = progress;
@@ -129,7 +145,23 @@ final class DocumentGlassFactory extends BlurredBackgroundDrawableViewFactory {
             flat.setCallback(this);
         }
 
+        private void syncMenuCapture() {
+            if (menuCapture == null || released) return;
+            if (!getReservedBounds(reserved)) {
+                if (menuCapture.isEmpty()) return;
+                menuCapture.setEmpty();
+            } else {
+                float x = getSourceOffsetX(), y = getSourceOffsetY();
+                float left = reserved.left + x, top = reserved.top + y;
+                float right = reserved.right + x, bottom = reserved.bottom + y;
+                if (menuCapture.left == left && menuCapture.top == top && menuCapture.right == right && menuCapture.bottom == bottom) return;
+                menuCapture.set(left, top, right, bottom);
+            }
+            menuCaptureChanged.run();
+        }
+
         @Override public void draw(Canvas canvas) {
+            syncMenuCapture();
             if (released || live.getAlpha() == 0 || live.getPaddedBounds().isEmpty()) return;
             float p = canvas.isHardwareAccelerated() ? progress.value(view.get()) : 1f;
             if (p >= 1f) { live.draw(canvas); return; }
@@ -168,12 +200,16 @@ final class DocumentGlassFactory extends BlurredBackgroundDrawableViewFactory {
             super.setBounds(left, top, right, bottom);
             live.setBounds(left, top, right, bottom);
             flat.setBounds(left, top, right, bottom);
+            if (left >= right || top >= bottom) syncMenuCapture();
         }
         @Override public void setBounds(Rect bounds) { setBounds(bounds.left, bounds.top, bounds.right, bounds.bottom); }
         @Override public GlassSource getSource() { return live.getSource(); }
         @Override public GlassSource getUnwrappedSource() { return live.getUnwrappedSource(); }
         @Override public void getPositionRelativeSource(RectF bounds) { live.getPositionRelativeSource(bounds); }
-        @Override protected void onSourceOffsetChange(float x,float y) { live.setSourceOffset(x,y); flat.setSourceOffset(x,y); }
+        @Override protected void onSourceOffsetChange(float x,float y) {
+            live.setSourceOffset(x,y); flat.setSourceOffset(x,y);
+            syncMenuCapture();
+        }
         @Override protected void onAlphaChanged(int oldAlpha,int alpha) { live.setAlpha(alpha); flat.setAlpha(alpha); }
         @Override protected void onGlassSettingsChanged(GlassSettings settings) {
             live.setGlassSettings(settings);

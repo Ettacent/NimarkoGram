@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Forhåndsvisning i chattelisten</string>
+    <string name="NM_SettingsTemplate">Mal</string>
+    <string name="NM_SettingsNotSet">Ikke angitt</string>
+    <string name="NM_SettingsWholeQuote">Hele sitatet</string>
+    <string name="NM_SettingsQuoteMessages">Enkeltmeldinger</string>
+    <string name="NM_SettingsMaskApplied">Skjult i sitatet</string>
+    <string name="NM_SettingsDiscardCategory">Lagre endringene i denne kategorien?</string>
+    <string name="NM_SettingsData">Data</string>
+    <string name="NM_SettingsUnit">Måleenhet</string>
+    <string name="NM_SettingsTemplateOptions">Importer eller del</string>
+    <string name="NM_SettingsMatchingRule">Regel for fremheving</string>
+    <string name="NM_PluginReviewFirstIncomplete">Ufullstendig gjennomgang av kildekoden</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">Noen deklarasjoner eller referanser i denne kategorien kunne ikke kontrolleres.</string>
+    <string name="NM_SettingsChatSearch">Søk i chatter</string>
+    <string name="Save">Lagre</string>
+    <string name="Discard">Forkast</string>
+    <string name="AccDescrExpanded">Utvidet</string>
+    <string name="AccDescrCollapsed">Sammenfoldet</string>
+    <string name="Search">Søk</string>
+    <string name="NM_SettingsChannels">Kanaler</string>
+</resources>

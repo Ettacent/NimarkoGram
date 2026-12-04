@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Akış</string>
+    <string name="NM_BT_Feed_Desc">Seçtiğiniz kanalların gönderileri.</string>
+    <string name="NM_Feed_EarlierHint">Akışın bu bölümünde gönderi yok. Daha eski gönderileri aramak için kaydırın.</string>
+    <string name="AttachAudio">Sesli mesaj</string>
+    <string name="AttachContact">Kişi</string>
+    <string name="AttachDocument">Dosya</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Konum</string>
+    <string name="AttachSticker">Çıkartma</string>
+    <string name="AttachVideo">Video</string>
+    <string name="NM_BT_ShowSourceButton">“%1$s” düğmesini göster</string>
+    <string name="NM_BT_NoSourcesHint">Bu düğmeyi göstermek için bu hesapta kanal akışını açın.</string>
+    <string name="NM_BT_SourceNavigation">Akış ve haberler düğmesi</string>
+    <string name="NM_BT_News">Haberler</string>
+    <string name="NM_Feed_PullUpNext">Sonraki akışa geçmek için yukarı çekin</string>
+    <string name="NM_Feed_PullDownNext">Sonraki akışa geçmek için aşağı çekin</string>
+    <string name="NM_Feed_ReleaseNext">Sonraki akışa geçmek için bırakın</string>
+</resources>

@@ -18,6 +18,7 @@ import static org.telegram.messenger.MessagesController.LOAD_FROM_UNREAD;
 
 import android.appwidget.AppWidgetManager;
 import android.content.SharedPreferences;
+import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
@@ -83,6 +84,50 @@ import java.util.function.Consumer;
 import me.vkryl.core.BitwiseUtils;
 
 public class MessagesStorage extends BaseController {
+    public static final String FEED_MESSAGE_ROW_COLUMNS =
+            "data, mid, date, uid, read_state, media, ttl, mention, imp, forwards, replies_data, custom_params, send_state";
+
+    private record StoredMessageColumns(int read, int views, int ttl, int mention, int important,
+            int forwards, int replies, int custom) {}
+    private static final StoredMessageColumns CHAT_MESSAGE_COLUMNS = new StoredMessageColumns(0, 7, 8, 9, 10, 11, 12, 13);
+    private static final StoredMessageColumns FEED_MESSAGE_COLUMNS = new StoredMessageColumns(4, 5, 6, 7, 8, 9, 10, 11);
+
+    public static void restoreFeedMessageRowMetadata(SQLiteCursor cursor, TLRPC.Message message) throws SQLiteException {
+        message.send_state = cursor.intValue(12);
+        if (message.id > 0 && message.send_state != 0 && message.send_state != 3) message.send_state = 0;
+        restoreStoredMessageMetadata(cursor, message, FEED_MESSAGE_COLUMNS);
+    }
+
+    private static void restoreStoredMessageMetadata(SQLiteCursor cursor, TLRPC.Message message, StoredMessageColumns columns)
+            throws SQLiteException {
+        MessageObject.setUnreadFlags(message, cursor.intValue(columns.read));
+        if ((message.flags & TLRPC.MESSAGE_FLAG_HAS_VIEWS) != 0) {
+            message.views = cursor.intValue(columns.views);
+            message.forwards = cursor.intValue(columns.forwards);
+        }
+        NativeByteBuffer repliesData = cursor.byteBufferValue(columns.replies);
+        if (repliesData != null) {
+            try {
+                TLRPC.MessageReplies replies = TLRPC.MessageReplies.TLdeserialize(repliesData, repliesData.readInt32(false), false);
+                if (replies != null) message.replies = replies;
+            } finally {
+                repliesData.reuse();
+            }
+        }
+        if (!DialogObject.isEncryptedDialog(message.dialog_id) && message.ttl == 0) message.ttl = cursor.intValue(columns.ttl);
+        if (cursor.intValue(columns.mention) != 0) message.mentioned = true;
+        int flags = cursor.intValue(columns.important);
+        if ((flags & 1) != 0) message.stickerVerified = 0;
+        else if ((flags & 2) != 0) message.stickerVerified = 2;
+        NativeByteBuffer customParams = cursor.byteBufferValue(columns.custom);
+        if (customParams != null) {
+            try {
+                MessageCustomParamsHelper.readLocalParams(message, customParams);
+            } finally {
+                customParams.reuse();
+            }
+        }
+    }
 
     private DispatchQueue2 storageQueue;
     private SQLiteDatabase database;
@@ -124,7 +169,7 @@ public class MessagesStorage extends BaseController {
         }
     }
 
-    public final static int LAST_DB_VERSION = 181;
+    public final static int LAST_DB_VERSION = 182;
     private boolean databaseMigrationInProgress;
     public boolean showClearDatabaseAlert;
 
@@ -392,7 +437,6 @@ public class MessagesStorage extends BaseController {
                     }
                 }
                 try {
-                    // NG (CG parity): folder emoticon column for already-installed DBs.
                     // Safe-idempotent: ALTER fails silently if column already exists,
                     // we just swallow the exception (existing rows get NULL emoticon).
                     database.executeFast("ALTER TABLE dialog_filter ADD COLUMN emoticon TEXT").stepThis().dispose();
@@ -417,11 +461,11 @@ public class MessagesStorage extends BaseController {
             if (openTries < 3 && e.getMessage() != null && e.getMessage().contains("malformed")) {
                 try {
                     cleanupInternal(openTries == 2);
-                if (openTries == 2) {
-                    clearLoadingDialogsOffsets();
+                    if (openTries == 2) {
+                        clearLoadingDialogsOffsets();
                     }
                     openDatabase(openTries == 1 ? 2 : 3, notifyOpened);
-                return;
+                    return;
                 } catch (Exception cleanupError) {
                     e.addSuppressed(cleanupError);
                 }
@@ -448,7 +492,6 @@ public class MessagesStorage extends BaseController {
         if (request != null && !request.isCurrent()) {
             return;
         }
-
         AndroidUtilities.runOnUIThread(() -> {
             if (request != null && !request.isCurrent()) {
                 return;
@@ -468,10 +511,10 @@ public class MessagesStorage extends BaseController {
         }
 
         AndroidUtilities.runOnUIThread(() -> {
-            //TODO add progress view and uncomment
             if (request != null && !request.isCurrent()) {
                 return;
             }
+            //TODO add progress view and uncomment
             showClearDatabaseAlert = false;//getDatabaseSize() > 150 * 1024 * 1024;
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseOpened);
         });
@@ -490,18 +533,18 @@ public class MessagesStorage extends BaseController {
         try {
             database.closeForDestruction();
             boolean restored = DatabaseMigrationHelper.recoverDatabaseChecked(cacheFile, walCacheFile, shmCacheFile, currentAccount);
-        FileLog.e("Database restored = " + restored);
-        if (restored) {
+            FileLog.e("Database restored = " + restored);
+            if (restored) {
                 openDatabase(3);
             } else {
-            cleanupInternal(true);
-            openDatabase(1);
+                cleanupInternal(true);
+                openDatabase(1);
             }
             restored = databaseCreated;
-        if (restored) {
-            reset();
-        }
-        return restored;
+            if (restored) {
+                reset();
+            }
+            return restored;
         } catch (Exception e) {
             FileLog.e(e);
             return false;
@@ -827,6 +870,9 @@ public class MessagesStorage extends BaseController {
 
         database.executeFast("CREATE TABLE widget_state(uid INTEGER, mid INTEGER, local TEXT, PRIMARY KEY(uid, mid));").stepThis().dispose();
         database.executeFast("CREATE TABLE widget_heights(uid INTEGER, mid INTEGER, width INTEGER, height INTEGER, date INTEGER, anchor INTEGER default 0, PRIMARY KEY(uid, mid, width));").stepThis().dispose();
+
+        database.executeFast("CREATE TABLE onchain_offer_intents(slug TEXT, amount INTEGER, duration INTEGER, random_id INTEGER, used_at INTEGER, PRIMARY KEY(slug, amount, duration));").stepThis().dispose();
+
         database.executeFast("PRAGMA user_version = " + MessagesStorage.LAST_DB_VERSION).stepThis().dispose();
 
     }
@@ -872,7 +918,6 @@ public class MessagesStorage extends BaseController {
     private static void deleteDatabaseFile(File file) throws IOException {
         if (file != null && file.exists() && !file.delete()) {
             throw new IOException("Unable to delete database file " + file.getName());
-
         }
     }
 
@@ -912,7 +957,6 @@ public class MessagesStorage extends BaseController {
     }
 
     private final AtomicReference<CleanupRequest> currentCleanup = new AtomicReference<>();
-
     private final AtomicReference<Object> unreadMessagesGeneration = new AtomicReference<>(new Object());
     private final AtomicLong widgetGeneration = new AtomicLong();
 
@@ -966,6 +1010,10 @@ public class MessagesStorage extends BaseController {
         unreadMessagesGeneration.set(new Object());
     }
 
+    UnreadMessagesToken getUnreadMessagesToken() {
+        return new UnreadMessagesToken(currentCleanup.get());
+    }
+
     public final class UnreadMessagesToken {
         private final Object generation = unreadMessagesGeneration.get();
         private final long userId = getUserConfig().getClientUserId();
@@ -1004,6 +1052,7 @@ public class MessagesStorage extends BaseController {
             }
         }
     }
+
     public final class CleanupRequest {
         private final boolean login;
         private final boolean fullReset;
@@ -1723,15 +1772,15 @@ public class MessagesStorage extends BaseController {
                     deleteState.dispose();
                     state = database.executeFast("REPLACE INTO story_pushes VALUES(?, ?, ?, ?, ?, ?)");
                     for (StoryPushRow row : snapshot.rows) {
-                    state.requery();
+                        state.requery();
                         state.bindLong(1, snapshot.dialogId);
                         state.bindInteger(2, row.id);
                         state.bindLong(3, row.date);
                         state.bindString(4, snapshot.localName);
                         state.bindInteger(5, snapshot.hidden ? 1 : 0);
                         state.bindLong(6, row.expireDate);
-                    state.step();
-                }
+                        state.step();
+                    }
                 } catch (Throwable e) {
                     failure = e;
                     throw e;
@@ -1793,7 +1842,14 @@ public class MessagesStorage extends BaseController {
     }
 
     public void putPushMessage(MessageObject message) {
+        putPushMessage(message, null);
+    }
+
+    void putPushMessage(MessageObject message, UnreadMessagesToken token) {
         storageQueue.postRunnable(() -> {
+            if (token != null && !token.isCurrent(this)) {
+                return;
+            }
             try {
                 NativeByteBuffer data = new NativeByteBuffer(message.messageOwner.getObjectSize());
                 message.messageOwner.serializeToStream(data);
@@ -1837,6 +1893,59 @@ public class MessagesStorage extends BaseController {
                 state.dispose();
             } catch (Exception e) {
                 checkSQLException(e);
+            }
+        });
+    }
+
+    public void getOnchainOfferIntent(String slug, long amount, int duration, long ttlMs, long newRandomId, Utilities.Callback<Long> done) {
+        storageQueue.postRunnable(() -> {
+            long randomId = newRandomId;
+            final long now = System.currentTimeMillis();
+            SQLiteCursor cursor = null;
+            SQLitePreparedStatement state = null;
+            try {
+                database.executeFast("DELETE FROM onchain_offer_intents WHERE used_at < " + (now - ttlMs) + " OR used_at > " + now).stepThis().dispose();
+                cursor = database.queryFinalized("SELECT random_id FROM onchain_offer_intents WHERE slug = ? AND amount = ? AND duration = ?", slug, amount, duration);
+                if (cursor.next()) {
+                    randomId = cursor.longValue(0);
+                }
+                cursor.dispose();
+                cursor = null;
+                state = database.executeFast("REPLACE INTO onchain_offer_intents VALUES(?, ?, ?, ?, ?)");
+                state.bindString(1, slug);
+                state.bindLong(2, amount);
+                state.bindInteger(3, duration);
+                state.bindLong(4, randomId);
+                state.bindLong(5, now);
+                state.step();
+            } catch (Exception e) {
+                checkSQLException(e);
+            } finally {
+                if (cursor != null) {
+                    cursor.dispose();
+                }
+                if (state != null) {
+                    state.dispose();
+                }
+            }
+            final long result = randomId;
+            AndroidUtilities.runOnUIThread(() -> done.run(result));
+        });
+    }
+
+    public void removeOnchainOfferIntents(String slug) {
+        storageQueue.postRunnable(() -> {
+            SQLitePreparedStatement state = null;
+            try {
+                state = database.executeFast("DELETE FROM onchain_offer_intents WHERE slug = ?");
+                state.bindString(1, slug);
+                state.step();
+            } catch (Exception e) {
+                checkSQLException(e);
+            } finally {
+                if (state != null) {
+                    state.dispose();
+                }
             }
         });
     }
@@ -1942,6 +2051,7 @@ public class MessagesStorage extends BaseController {
             WidgetMedia.onHeightsCleared(currentAccount, token);
         });
     }
+
     public void clearLocalDatabase() {
         storageQueue.postRunnable(() -> {
             WidgetMedia.onStateCleared(currentAccount);
@@ -2233,7 +2343,7 @@ public class MessagesStorage extends BaseController {
                     try {
                         state_holes = database.executeFast("REPLACE INTO messages_holes_topics VALUES(?, ?, ?, ?)");
                         state_media_holes = database.executeFast("REPLACE INTO media_holes_topics VALUES(?, ?, ?, ?, ?)");
-                    createFirstHoles(dialogId, state_holes, state_media_holes, topic.top_message, topicId);
+                        createFirstHoles(dialogId, state_holes, state_media_holes, topic.top_message, topicId);
                     } finally {
                         try {
                             if (state_holes != null) state_holes.dispose();
@@ -2809,7 +2919,6 @@ public class MessagesStorage extends BaseController {
 
     public CleanupRequest fullReset(Consumer<CleanupResult> completion) {
         return startCleanup(false, true, completion);
-
     }
 
     private static class ReadDialog {
@@ -3746,7 +3855,6 @@ public class MessagesStorage extends BaseController {
             entitiesVector.serializeToStream(entitiesBuffer);
             state.bindByteBuffer(7, entitiesBuffer);
             state.bindInteger(8, filter.title_noanimate ? 1 : 0);
-            // NG (CG parity): persist folder emoticon to SQLite. Without this the
             // icon is only kept in MessagesController's in-memory cache and is
             // wiped on next checkLoadedRemoteFilters merge / app restart.
             if (filter.emoticon != null) {
@@ -3899,7 +4007,6 @@ public class MessagesStorage extends BaseController {
                             changed = true;
                             filter.title_noanimate= newFilter.title_noanimate;
                         }
-                        // NG (CG parity): copy server-echoed emoticon into the cached
                         // filter. Without this the icon is overwritten with null when
                         // Telegram broadcasts the filter list back to us after our own
                         // update — root cause of the "icon reverts on re-entry" bug.
@@ -3992,7 +4099,7 @@ public class MessagesStorage extends BaseController {
                             }
                         }
                         if (secretChatsMap != null) {
-                            for (LinkedHashMap.Entry<Integer, Long> entry : secretChatsMap.entrySet()) {
+                            for (java.util.Map.Entry<Integer, Long> entry : secretChatsMap.entrySet()) {
                                 filter.pinnedDialogs.put(entry.getValue(), filter.pinnedDialogs.size());
                             }
                         }
@@ -4370,13 +4477,14 @@ public class MessagesStorage extends BaseController {
 
     private void loadUnreadMessages(CleanupRequest cleanupRequest) {
         final UnreadMessagesToken token = new UnreadMessagesToken(cleanupRequest);
-        storageQueue.postRunnable(() -> {
-            if (!token.isCurrent()) {
-                return;
-            }
+        final Runnable read = () -> {
             SQLiteCursor cursor = null;
             int magic = 0;
+            boolean delivered = false;
             try {
+                if (!token.isCurrent()) {
+                    return;
+                }
                 ArrayList<Long> usersToLoad = new ArrayList<>();
                 ArrayList<Long> chatsToLoad = new ArrayList<>();
                 ArrayList<Integer> encryptedChatIds = new ArrayList<>();
@@ -4428,7 +4536,11 @@ public class MessagesStorage extends BaseController {
                 ArrayList<TLRPC.EncryptedChat> encryptedChats = new ArrayList<>();
                 int maxDate = 0;
                 if (ids.length() > 0) {
-                    cursor = database.queryFinalized("SELECT read_state, data, send_state, mid, date, uid, replydata FROM messages_v2 WHERE uid IN (" + ids.toString() + ") AND out = 0 AND read_state IN(0,2) ORDER BY date DESC LIMIT 50");
+                    cursor = database.queryFinalized("SELECT m.read_state, m.data, m.send_state, m.mid, m.date, m.uid, m.replydata, "
+                            + "(SELECT r.random_id FROM randoms_v2 AS r WHERE r.mid = m.mid AND r.uid = m.uid LIMIT 1) "
+                            + "FROM (SELECT read_state, data, send_state, mid, date, uid, replydata FROM messages_v2 "
+                            + "WHERE uid IN (" + ids.toString() + ") AND out = 0 AND read_state IN(0,2) ORDER BY date DESC LIMIT 50) AS m "
+                            + "ORDER BY m.date DESC");
                     while (cursor.next()) {
                         NativeByteBuffer data = cursor.byteBufferValue(1);
                         if (data != null) {
@@ -4448,8 +4560,8 @@ public class MessagesStorage extends BaseController {
                             if (message.peer_id.channel_id == 0 && !MessageObject.isUnread(message) && !DialogObject.isEncryptedDialog(message.dialog_id) || message.id > 0) {
                                 message.send_state = 0;
                             }
-                            if (DialogObject.isEncryptedDialog(message.dialog_id) && !cursor.isNull(5)) {
-                                message.random_id = cursor.longValue(5);
+                            if (!cursor.isNull(7)) {
+                                message.random_id = cursor.longValue(7);
                             }
 
                             try {
@@ -4604,17 +4716,25 @@ public class MessagesStorage extends BaseController {
                     getChatsInternal(TextUtils.join(",", chatsToLoad), chats);
                 }
 
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (token.isCurrent()) {
-                        getNotificationsController().processLoadedUnreadMessages(pushDialogs, messages, pushMessages, users, chats, encryptedChats, storyPushes.values(), token);
-                    }
-                });
+                Handler uiHandler = ApplicationLoader.applicationHandler;
+                if (uiHandler != null) {
+                    delivered = uiHandler.post(() ->
+                            getNotificationsController().processLoadedUnreadMessages(pushDialogs, messages, pushMessages, users, chats, encryptedChats, storyPushes.values(), token));
+                }
             } catch (Exception e) {
                 checkSQLException(e);
             } finally {
+                if (!delivered) {
+                    getNotificationsController().cancelUnreadSnapshot(token);
+                }
                 if (cursor != null) {
                     cursor.dispose();
                 }
+            }
+        };
+        storageQueue.postRunnable(() -> {
+            if (token.isCurrent()) {
+                getNotificationsController().requestUnreadSnapshot(token, () -> storageQueue.postRunnable(read));
             }
         });
     }
@@ -6122,11 +6242,14 @@ public class MessagesStorage extends BaseController {
 
     public void updateMessageVoiceTranscriptionOpen(long dialogId, int msgId, TLRPC.Message saveFromMessage) {
         storageQueue.postRunnable(() -> {
+            final int realMessageId = app.nimarkogram.messenger.feed.TimelineController.storageMessageId(
+                    currentAccount, dialogId, msgId, saveFromMessage);
+            if (realMessageId == 0) return;
             SQLitePreparedStatement state = null;
             final SQLiteDatabase transactionDatabase = database;
             try {
                 database.beginTransaction();
-                TLRPC.Message message = getMessageWithCustomParamsOnlyInternal(msgId, dialogId);
+                TLRPC.Message message = getMessageWithCustomParamsOnlyInternal(realMessageId, dialogId);
                 message.voiceTranscriptionOpen = saveFromMessage.voiceTranscriptionOpen;
                 message.voiceTranscriptionRated = saveFromMessage.voiceTranscriptionRated;
                 message.voiceTranscriptionFinal = saveFromMessage.voiceTranscriptionFinal;
@@ -6146,7 +6269,7 @@ public class MessagesStorage extends BaseController {
                     } else {
                         state.bindNull(1);
                     }
-                    state.bindInteger(2, msgId);
+                    state.bindInteger(2, realMessageId);
                     state.bindLong(3, dialogId);
                     state.step();
                     state.dispose();
@@ -6179,6 +6302,8 @@ public class MessagesStorage extends BaseController {
                 message.voiceTranscriptionFinal = isFinal;
                 message.voiceTranscriptionId = transcriptionId;
                 message.voiceTranscription = text;
+                message.voiceTranscriptionLocal = false;
+                message.voiceTranscriptionWords = null;
 
                 state = database.executeFast("UPDATE messages_v2 SET custom_params = ? WHERE mid = ? AND uid = ?");
                 state.requery();
@@ -6212,17 +6337,22 @@ public class MessagesStorage extends BaseController {
 
     public void updateMessageVoiceTranscription(long dialogId, int messageId, String text, TLRPC.Message saveFromMessage) {
         storageQueue.postRunnable(() -> {
+            final int realMessageId = app.nimarkogram.messenger.feed.TimelineController.storageMessageId(
+                    currentAccount, dialogId, messageId, saveFromMessage);
+            if (realMessageId == 0) return;
             SQLitePreparedStatement state = null;
             final SQLiteDatabase transactionDatabase = database;
             try {
                 database.beginTransaction();
-                TLRPC.Message message = getMessageWithCustomParamsOnlyInternal(messageId, dialogId);
+                TLRPC.Message message = getMessageWithCustomParamsOnlyInternal(realMessageId, dialogId);
                 message.voiceTranscriptionOpen = saveFromMessage.voiceTranscriptionOpen;
                 message.voiceTranscriptionRated = saveFromMessage.voiceTranscriptionRated;
                 message.voiceTranscriptionFinal = saveFromMessage.voiceTranscriptionFinal;
                 message.voiceTranscriptionForce = saveFromMessage.voiceTranscriptionForce;
                 message.voiceTranscriptionId = saveFromMessage.voiceTranscriptionId;
                 message.voiceTranscription = text;
+                message.voiceTranscriptionLocal = saveFromMessage.voiceTranscriptionLocal;
+                message.voiceTranscriptionWords = saveFromMessage.voiceTranscriptionWords;
 
                 for (int i = 0; i < 2; i++) {
                     if (i == 0) {
@@ -6237,7 +6367,7 @@ public class MessagesStorage extends BaseController {
                     } else {
                         state.bindNull(1);
                     }
-                    state.bindInteger(2, messageId);
+                    state.bindInteger(2, realMessageId);
                     state.bindLong(3, dialogId);
                     state.step();
                     state.dispose();
@@ -6260,13 +6390,87 @@ public class MessagesStorage extends BaseController {
         });
     }
 
-    public void updateMessageCustomParams(long dialogId, TLRPC.Message saveFromMessage) {
+    public void deleteLocalVoiceTranscriptions(Utilities.Callback<Integer> done) {
         storageQueue.postRunnable(() -> {
+            int count = 0;
+            SQLiteCursor cursor = null;
+            SQLitePreparedStatement state = null;
+            try {
+                database.beginTransaction();
+                for (String table : new String[] {"messages_v2", "messages_topics"}) {
+                    final ArrayList<long[]> ids = new ArrayList<>();
+                    final ArrayList<TLRPC.Message> messages = new ArrayList<>();
+                    cursor = database.queryFinalized("SELECT mid, uid, custom_params FROM " + table + " WHERE custom_params IS NOT NULL");
+                    while (cursor.next()) {
+                        final NativeByteBuffer data = cursor.byteBufferValue(2);
+                        if (data == null) continue;
+                        final TLRPC.Message message = new TLRPC.TL_message();
+                        MessageCustomParamsHelper.readLocalParams(message, data);
+                        data.reuse();
+                        if (!message.voiceTranscriptionLocal) continue;
+                        message.voiceTranscription = null;
+                        message.voiceTranscriptionWords = null;
+                        message.voiceTranscriptionLocal = false;
+                        message.voiceTranscriptionOpen = false;
+                        message.voiceTranscriptionFinal = false;
+                        message.voiceTranscriptionId = 0;
+                        ids.add(new long[] {cursor.intValue(0), cursor.longValue(1)});
+                        messages.add(message);
+                    }
+                    cursor.dispose();
+                    cursor = null;
+                    state = database.executeFast("UPDATE " + table + " SET custom_params = ? WHERE mid = ? AND uid = ?");
+                    for (int i = 0; i < ids.size(); i++) {
+                        state.requery();
+                        final NativeByteBuffer buffer = MessageCustomParamsHelper.writeLocalParams(messages.get(i));
+                        if (buffer != null) {
+                            state.bindByteBuffer(1, buffer);
+                        } else {
+                            state.bindNull(1);
+                        }
+                        state.bindInteger(2, (int) ids.get(i)[0]);
+                        state.bindLong(3, ids.get(i)[1]);
+                        state.step();
+                        if (buffer != null) {
+                            buffer.reuse();
+                        }
+                    }
+                    state.dispose();
+                    state = null;
+                    if (table.equals("messages_v2")) count = ids.size();
+                }
+            } catch (Exception e) {
+                checkSQLException(e);
+            } finally {
+                if (database != null) {
+                    database.commitTransaction();
+                }
+                if (cursor != null) {
+                    cursor.dispose();
+                }
+                if (state != null) {
+                    state.dispose();
+                }
+            }
+            final int deleted = count;
+            AndroidUtilities.runOnUIThread(() -> done.run(deleted));
+        });
+    }
+
+    public void updateMessageCustomParams(long dialogId, TLRPC.Message saveFromMessage) {
+        updateMessageCustomParams(dialogId, saveFromMessage, saveFromMessage.id);
+    }
+
+    public void updateMessageCustomParams(long dialogId, TLRPC.Message saveFromMessage, int messageId) {
+        storageQueue.postRunnable(() -> {
+            final int realMessageId = app.nimarkogram.messenger.feed.TimelineController.storageMessageId(
+                    currentAccount, dialogId, messageId, saveFromMessage);
+            if (realMessageId == 0) return;
             SQLitePreparedStatement state = null;
             final SQLiteDatabase transactionDatabase = database;
             try {
                 database.beginTransaction();
-                TLRPC.Message message = getMessageWithCustomParamsOnlyInternal(saveFromMessage.id, dialogId);
+                TLRPC.Message message = getMessageWithCustomParamsOnlyInternal(realMessageId, dialogId);
                 MessageCustomParamsHelper.copyParams(saveFromMessage, message);
 
                 for (int i = 0; i < 2; i++) {
@@ -6282,7 +6486,7 @@ public class MessagesStorage extends BaseController {
                     } else {
                         state.bindNull(1);
                     }
-                    state.bindInteger(2, saveFromMessage.id);
+                    state.bindInteger(2, realMessageId);
                     state.bindLong(3, dialogId);
                     state.step();
                     state.dispose();
@@ -6312,7 +6516,14 @@ public class MessagesStorage extends BaseController {
             cursor = database.queryFinalized("SELECT custom_params FROM messages_v2 WHERE mid = ? AND uid = ?", messageId, dialogId);
             boolean read = false;
             if (cursor.next()) {
-                MessageCustomParamsHelper.readLocalParams(message, cursor.byteBufferValue(0));
+                NativeByteBuffer buffer = cursor.byteBufferValue(0);
+                try {
+                    MessageCustomParamsHelper.readLocalParams(message, buffer);
+                } finally {
+                    if (buffer != null) {
+                        buffer.reuse();
+                    }
+                }
                 read = true;
             }
             cursor.dispose();
@@ -6320,7 +6531,14 @@ public class MessagesStorage extends BaseController {
             if (!read) {
                 cursor = database.queryFinalized("SELECT custom_params FROM messages_topics WHERE mid = ? AND uid = ?", messageId, dialogId);
                 if (cursor.next()) {
-                    MessageCustomParamsHelper.readLocalParams(message, cursor.byteBufferValue(0));
+                    NativeByteBuffer buffer = cursor.byteBufferValue(0);
+                    try {
+                        MessageCustomParamsHelper.readLocalParams(message, buffer);
+                    } finally {
+                        if (buffer != null) {
+                            buffer.reuse();
+                        }
+                    }
                     read = true;
                 }
                 cursor.dispose();
@@ -7931,6 +8149,24 @@ public class MessagesStorage extends BaseController {
                     AndroidUtilities.runOnUIThread(() -> {
                         getMessagesController().putChats(chats, true);
                     });
+                }
+                ArrayList<Long> usersToLoad = new ArrayList<>();
+                if (info != null && info.settings != null) {
+                    if (info.settings.bot_inviter_id != 0) {
+                        usersToLoad.add(info.settings.bot_inviter_id);
+                    }
+                    if (info.settings.bot_owner_id != 0 && !usersToLoad.contains(info.settings.bot_owner_id)) {
+                        usersToLoad.add(info.settings.bot_owner_id);
+                    }
+                }
+                if (!usersToLoad.isEmpty()) {
+                    ArrayList<TLRPC.User> users = new ArrayList<>();
+                    getUsersInternal(usersToLoad, users);
+                    if (!users.isEmpty()) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            getMessagesController().putUsers(users, true);
+                        });
+                    }
                 }
             } catch (Exception e) {
                 checkSQLException(e);
@@ -10378,42 +10614,13 @@ public class MessagesStorage extends BaseController {
                         }
                         message.readAttachPath(data, currentUserId);
                         data.reuse();
-                        MessageObject.setUnreadFlags(message, cursor.intValue(0));
                         if (message.id > 0) {
                             minId = Math.min(message.id, minId);
                             maxId = Math.max(message.id, maxId);
                         }
                         message.date = cursor.intValue(4);
                         message.dialog_id = dialogId;
-                        if ((message.flags & TLRPC.MESSAGE_FLAG_HAS_VIEWS) != 0) {
-                            message.views = cursor.intValue(7);
-                            message.forwards = cursor.intValue(11);
-                        }
-                        NativeByteBuffer repliesData = cursor.byteBufferValue(12);
-                        if (repliesData != null) {
-                            TLRPC.MessageReplies replies = TLRPC.MessageReplies.TLdeserialize(repliesData, repliesData.readInt32(false), false);
-                            if (replies != null) {
-                                message.replies = replies;
-                            }
-                            repliesData.reuse();
-                        }
-                        if (!DialogObject.isEncryptedDialog(dialogId) && message.ttl == 0) {
-                            message.ttl = cursor.intValue(8);
-                        }
-                        if (cursor.intValue(9) != 0) {
-                            message.mentioned = true;
-                        }
-                        int flags = cursor.intValue(10);
-                        if ((flags & 1) != 0) {
-                            message.stickerVerified = 0;
-                        } else if ((flags & 2) != 0) {
-                            message.stickerVerified = 2;
-                        }
-                        NativeByteBuffer customParams = cursor.byteBufferValue(13);
-                        if (customParams != null) {
-                            MessageCustomParamsHelper.readLocalParams(message, customParams);
-                            customParams.reuse();
-                        }
+                        restoreStoredMessageMetadata(cursor, message, CHAT_MESSAGE_COLUMNS);
                         res.messages.add(message);
 
                         addUsersAndChatsFromMessage(message, usersToLoad, chatsToLoad, animatedEmojiToLoad);
@@ -10887,7 +11094,7 @@ public class MessagesStorage extends BaseController {
                     if (bindingCurrent != null) {
                         ensureDefaultWidgetSubscription(widgetId);
                     }
-            ArrayList<Long> dids = new ArrayList<>();
+                    ArrayList<Long> dids = new ArrayList<>();
                     count = readWidgetDialogIds(widgetId, type, dids, null, null, false) ? dids.size() : -1;
                 }
             } catch (Exception e) {
@@ -10942,77 +11149,77 @@ public class MessagesStorage extends BaseController {
     }
 
     private boolean readWidgetDialogIds(int widgetId, int type, ArrayList<Long> dids, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, boolean edit) {
-            SQLiteCursor cursor = null;
+        SQLiteCursor cursor = null;
         boolean success = false;
-            try {
-                ArrayList<Long> usersToLoad = new ArrayList<>();
-                ArrayList<Long> chatsToLoad = new ArrayList<>();
-                cursor = database.queryFinalized(String.format(Locale.US, "SELECT did FROM shortcut_widget WHERE id = %d ORDER BY ord ASC", widgetId));
-                while (cursor.next()) {
-                    long id = cursor.longValue(0);
-                    if (id == -1) {
-                        continue;
-                    }
-                    dids.add(id);
-                    if (users != null && chats != null) {
-                        if (DialogObject.isUserDialog(id)) {
-                            usersToLoad.add(id);
-                        } else {
-                            chatsToLoad.add(-id);
-                        }
-                    }
+        try {
+            ArrayList<Long> usersToLoad = new ArrayList<>();
+            ArrayList<Long> chatsToLoad = new ArrayList<>();
+            cursor = database.queryFinalized(String.format(Locale.US, "SELECT did FROM shortcut_widget WHERE id = %d ORDER BY ord ASC", widgetId));
+            while (cursor.next()) {
+                long id = cursor.longValue(0);
+                if (id == -1) {
+                    continue;
                 }
-                cursor.dispose();
-                cursor = null;
-                if (!edit && dids.isEmpty()) {
-                    if (type == EditWidgetActivity.TYPE_CHATS) {
-                        cursor = database.queryFinalized("SELECT did FROM dialogs WHERE folder_id = 0 ORDER BY pinned DESC, date DESC LIMIT 0,10");
-                        while (cursor.next()) {
-                            long dialogId = cursor.longValue(0);
-                            if (DialogObject.isFolderDialogId(dialogId)) {
-                                continue;
-                            }
-                            dids.add(dialogId);
-                            if (users != null && chats != null) {
-                                if (DialogObject.isUserDialog(dialogId)) {
-                                    usersToLoad.add(dialogId);
-                                } else {
-                                    chatsToLoad.add(-dialogId);
-                                }
-                            }
-                        }
-                        cursor.dispose();
-                        cursor = null;
-                    } else {
-                        cursor = getMessagesStorage().getDatabase().queryFinalized("SELECT did FROM chat_hints WHERE type = 0 ORDER BY rating DESC LIMIT 4");
-                        while (cursor.next()) {
-                            long dialogId = cursor.longValue(0);
-                            dids.add(dialogId);
-                            if (users != null && chats != null) {
-                                if (DialogObject.isUserDialog(dialogId)) {
-                                    usersToLoad.add(dialogId);
-                                } else {
-                                    chatsToLoad.add(-dialogId);
-                                }
-                            }
-                        }
-                        cursor.dispose();
-                        cursor = null;
-                    }
-                }
+                dids.add(id);
                 if (users != null && chats != null) {
-                    if (!chatsToLoad.isEmpty()) {
-                        getChatsInternal(TextUtils.join(",", chatsToLoad), chats);
-                    }
-                    if (!usersToLoad.isEmpty()) {
-                        getUsersInternal(usersToLoad, users);
+                    if (DialogObject.isUserDialog(id)) {
+                        usersToLoad.add(id);
+                    } else {
+                        chatsToLoad.add(-id);
                     }
                 }
+            }
+            cursor.dispose();
+            cursor = null;
+            if (!edit && dids.isEmpty()) {
+                if (type == EditWidgetActivity.TYPE_CHATS) {
+                    cursor = database.queryFinalized("SELECT did FROM dialogs WHERE folder_id = 0 ORDER BY pinned DESC, date DESC LIMIT 0,10");
+                    while (cursor.next()) {
+                        long dialogId = cursor.longValue(0);
+                        if (DialogObject.isFolderDialogId(dialogId)) {
+                            continue;
+                        }
+                        dids.add(dialogId);
+                        if (users != null && chats != null) {
+                            if (DialogObject.isUserDialog(dialogId)) {
+                                usersToLoad.add(dialogId);
+                            } else {
+                                chatsToLoad.add(-dialogId);
+                            }
+                        }
+                    }
+                    cursor.dispose();
+                    cursor = null;
+                } else {
+                    cursor = getMessagesStorage().getDatabase().queryFinalized("SELECT did FROM chat_hints WHERE type = 0 ORDER BY rating DESC LIMIT 4");
+                    while (cursor.next()) {
+                        long dialogId = cursor.longValue(0);
+                        dids.add(dialogId);
+                        if (users != null && chats != null) {
+                            if (DialogObject.isUserDialog(dialogId)) {
+                                usersToLoad.add(dialogId);
+                            } else {
+                                chatsToLoad.add(-dialogId);
+                            }
+                        }
+                    }
+                    cursor.dispose();
+                    cursor = null;
+                }
+            }
+            if (users != null && chats != null) {
+                if (!chatsToLoad.isEmpty()) {
+                    getChatsInternal(TextUtils.join(",", chatsToLoad), chats);
+                }
+                if (!usersToLoad.isEmpty()) {
+                    getUsersInternal(usersToLoad, users);
+                }
+            }
             success = true;
-            } catch (Exception e) {
-                checkSQLException(e);
-            } finally {
-                if (cursor != null) {
+        } catch (Exception e) {
+            checkSQLException(e);
+        } finally {
+            if (cursor != null) {
                 try {
                     cursor.dispose();
                 } catch (Exception e) {
@@ -11139,15 +11346,15 @@ public class MessagesStorage extends BaseController {
                 checkSQLException(e);
             } finally {
                 try {
-                if (cursor != null) {
-                    cursor.dispose();
-                }
+                    if (cursor != null) {
+                        cursor.dispose();
+                    }
                 } catch (Exception e) {
                     success[0] = false;
                     checkSQLException(e);
                 } finally {
-                countDownLatch.countDown();
-            }
+                    countDownLatch.countDown();
+                }
             }
         })) {
             return false;
@@ -12455,6 +12662,7 @@ public class MessagesStorage extends BaseController {
             }
         }
     }
+
     public void putWebPages(LongSparseArray<TLRPC.WebPage> webPages) {
         if (isEmpty(webPages)) {
             return;
@@ -17922,6 +18130,12 @@ public class MessagesStorage extends BaseController {
             if (message.action instanceof TLRPC.TL_messageActionManagedBotCreated) {
                 final TLRPC.TL_messageActionManagedBotCreated action = (TLRPC.TL_messageActionManagedBotCreated) message.action;
                 usersToLoad.add(action.bot_id);
+            }
+            if (message.action instanceof TLRPC.TL_messageActionBotInvite) {
+                final TLRPC.TL_messageActionBotInvite action = (TLRPC.TL_messageActionBotInvite) message.action;
+                if (action.inviter_id != 0 && !usersToLoad.contains(action.inviter_id)) {
+                    usersToLoad.add(action.inviter_id);
+                }
             }
             if (message.action instanceof TLRPC.TL_messageActionChangeCommunity) {
                 final TLRPC.TL_messageActionChangeCommunity action = (TLRPC.TL_messageActionChangeCommunity) message.action;

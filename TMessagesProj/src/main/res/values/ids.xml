@@ -40,6 +40,8 @@
     <item name="acc_action_right_drawable2" type="id"/>
     <item name="acc_action_move_left" type="id"/>
     <item name="acc_action_move_right" type="id"/>
+    <item name="acc_action_speech_update" type="id"/>
+    <item name="acc_action_speech_variants" type="id"/>
     <item name="shake_animation" type="id"/>
     <item name="dragging" type="id"/>
     <item name="view_reparent_token_tag" type="id"/>

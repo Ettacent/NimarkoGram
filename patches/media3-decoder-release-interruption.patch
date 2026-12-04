@@ -1,7 +1,7 @@
 diff --git a/libraries/decoder/src/main/java/androidx/media3/decoder/SimpleDecoder.java b/libraries/decoder/src/main/java/androidx/media3/decoder/SimpleDecoder.java
 --- a/libraries/decoder/src/main/java/androidx/media3/decoder/SimpleDecoder.java
 +++ b/libraries/decoder/src/main/java/androidx/media3/decoder/SimpleDecoder.java
-@@ -198,9 +198,16 @@
+@@ -214,9 +214,16 @@
        released = true;
        lock.notify();
      }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_NewsModeMyFeed">我的动态</string>
+    <string name="NM_NewsModeTelegram">Telegram 新闻</string>
+    <string name="NM_NewsAwaitingAccessTitle">新闻暂不可用</string>
+    <string name="NM_NewsAwaitingAccessText">Telegram 尚未为此账号启用新闻动态。</string>
+</resources>

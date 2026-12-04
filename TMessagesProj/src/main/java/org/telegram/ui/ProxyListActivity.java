@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -343,12 +342,14 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             });
             statusAnimator.start();
         }
+
         private void applyStatusColor(int value) {
             valueTextView.setTextColor(value);
             if (checkDrawable != null) {
                 checkDrawable.setColorFilter(new PorterDuffColorFilter(value, PorterDuff.Mode.MULTIPLY));
             }
         }
+
         private void cancelStatusAnimator() {
             if (statusAnimator != null) {
                 ValueAnimator animator = statusAnimator;
@@ -400,6 +401,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 animator.cancel();
             }
         }
+
         private void applySelectionProgress(float progress) {
             selectionProgress = progress;
             float x = (LocaleController.isRTL ? -AndroidUtilities.dp(32) : AndroidUtilities.dp(32)) * progress;
@@ -414,6 +416,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             checkImageView.setScaleY(1f - progress * 0.5f);
             checkImageView.setAlpha(1f - progress);
         }
+
         public void setItemSelected(boolean selected, boolean animated) {
             if (selected == isSelected) {
                 return;
@@ -449,6 +452,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             });
             checkAnimator.start();
         }
+
         private void cancelCheckAnimator() {
             if (checkAnimator != null) {
                 ValueAnimator animator = checkAnimator;
@@ -456,6 +460,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 animator.cancel();
             }
         }
+
         private void applyCheckProgress(float progress) {
             checkProgress = progress;
             valueTextView.setCompoundDrawablePadding(Math.round(AndroidUtilities.dp(6) * progress));
@@ -476,23 +481,28 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                         icon.draw(canvas);
                         canvas.restoreToCount(save);
                     }
+
                     @Override
                     public void setAlpha(int alpha) {
                         icon.setAlpha(alpha);
                     }
+
                     @Override
                     public void setColorFilter(ColorFilter colorFilter) {
                         icon.setColorFilter(colorFilter);
                         invalidateSelf();
                     }
+
                     @Override
                     public int getOpacity() {
                         return PixelFormat.TRANSLUCENT;
                     }
+
                     @Override
                     public int getIntrinsicWidth() {
                         return icon.getIntrinsicWidth();
                     }
+
                     @Override
                     public int getIntrinsicHeight() {
                         return icon.getIntrinsicHeight();
@@ -533,6 +543,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             checkBox.setVisibility(isSelectionEnabled ? VISIBLE : GONE);
             super.onDetachedFromWindow();
         }
+
         @Override
         protected void onDraw(Canvas canvas) {
             canvas.drawLine(LocaleController.isRTL ? 0 : AndroidUtilities.dp(20), getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? AndroidUtilities.dp(20) : 0), getMeasuredHeight() - 1, Theme.dividerPaint);
@@ -873,6 +884,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         int index = position - start;
         return start >= 0 && position < proxyEndRow && index >= 0 && index < snapshot.size() ? snapshot.get(index) : null;
     }
+
     private void updateRows(boolean notify) {
         if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
             AndroidUtilities.runOnUIThread(() -> updateRows(notify));
@@ -1100,6 +1112,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             useProxyForCalls = false;
         }
     }
+
     private boolean canUseProxyForCalls() {
         SharedConfig.ProxyInfo current = SharedConfig.currentProxy;
         if (!useProxySettings || current == null) {
@@ -1108,6 +1121,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         ProxySettings settings = current.getSettings();
         return settings.getType() == ProxySettings.Type.SOCKS5 && settings.isValid();
     }
+
     private static String callsString(String key, String fallback) {
         String value = LocaleController.getString(key);
         return TextUtils.isEmpty(value) || value.startsWith("LOC_ERR") ? fallback : value;
@@ -1261,7 +1275,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 }
                 case VIEW_TYPE_PROMO: {
                     TextCell cell = (TextCell) holder.itemView;
-                        cell.setTextAndColorfulIcon(getString(R.string.NM_ProxyVpnPromo),
+                    cell.setTextAndColorfulIcon(getString(R.string.NM_ProxyVpnPromo),
                             R.drawable.pill_proxy, Theme.getColor(Theme.key_statisticChartLine_green), false);
                     break;
                 }
@@ -1493,16 +1507,24 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
     public ArrayList<ThemeDescription> getThemeDescriptions() {
         ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
 
+
+
+
+
+
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_TEXTCOLOR | ThemeDescription.FLAG_CHECKTAG | ThemeDescription.FLAG_IMAGECOLOR, new Class[]{TextDetailProxyCell.class}, new String[]{"valueTextView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueText6));
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_TEXTCOLOR | ThemeDescription.FLAG_CHECKTAG | ThemeDescription.FLAG_IMAGECOLOR, new Class[]{TextDetailProxyCell.class}, new String[]{"valueTextView"}, null, null, null, Theme.key_windowBackgroundWhiteGrayText2));
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_TEXTCOLOR | ThemeDescription.FLAG_CHECKTAG | ThemeDescription.FLAG_IMAGECOLOR, new Class[]{TextDetailProxyCell.class}, new String[]{"valueTextView"}, null, null, null, Theme.key_windowBackgroundWhiteGreenText));
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_TEXTCOLOR | ThemeDescription.FLAG_CHECKTAG | ThemeDescription.FLAG_IMAGECOLOR, new Class[]{TextDetailProxyCell.class}, new String[]{"valueTextView"}, null, null, null, Theme.key_text_RedRegular));
+
+
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCheckCell.class}, new String[]{"checkBox"}, null, null, null, Theme.key_switchTrack));
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCheckCell.class}, new String[]{"checkBox"}, null, null, null, Theme.key_switchTrackChecked));
 
 
         return themeDescriptions;
     }
+
     @Override
     public void addThemeColorKeys(HashSet<Integer> keys) {
         super.addThemeColorKeys(keys);

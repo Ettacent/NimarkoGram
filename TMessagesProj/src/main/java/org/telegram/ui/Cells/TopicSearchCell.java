@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.Cells;
 
 import android.content.Context;
@@ -32,9 +31,9 @@ public class TopicSearchCell extends FrameLayout implements Theme.Colorable {
     TextView textView;
     TLRPC.TL_forumTopic topic;
     public boolean drawDivider;
-
     private final int searchAccount;
     private final Theme.ResourcesProvider resourcesProvider;
+
     public TopicSearchCell(@NonNull Context context) {
         this(context, -1, null);
     }
@@ -122,6 +121,7 @@ public class TopicSearchCell extends FrameLayout implements Theme.Colorable {
             FileLog.e(e);
         }
     }
+
     public TLRPC.TL_forumTopic getTopic() {
         return topic;
     }

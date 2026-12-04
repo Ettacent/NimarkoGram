@@ -11,10 +11,12 @@ final class ReviewedIconReplacements {
 
     static void apply(BaseIconReplace pack, boolean liquid) {
         pack.addAlias(R.drawable.ic_ab_close, R.drawable.msg_close);
+        pack.addAlias(R.drawable.nm_quote_privacy, R.drawable.menu_privacy);
         pack.addAlias(R.drawable.tabs_link_24, R.drawable.msg_link);
         pack.addAlias(R.drawable.mini_inline_copy_16, R.drawable.msg_copy);
         pack.addAlias(R.drawable.outline_poll_attach_24, R.drawable.input_attach);
         if (liquid) {
+            pack.addAlias(R.drawable.nm_quote_undo, R.drawable.chats_undo);
             pack.addAlias(R.drawable.filled_premium_bots, R.drawable.msg_bot);
             pack.addAlias(R.drawable.filled_premium_business, R.drawable.menu_shop);
             pack.addAlias(R.drawable.filled_premium_hours, R.drawable.menu_premium_clock);
@@ -42,6 +44,8 @@ final class ReviewedIconReplacements {
             replace(pack, R.drawable.settings_arrow, R.drawable.ng_slot_settings_arrow_liquid);
         } else {
             replace(pack, R.drawable.ic_ab_new, R.drawable.ng_slot_ic_ab_new_plumpy);
+            replace(pack, R.drawable.pagedown, R.drawable.ng_slot_pagedown_plumpy);
+            replace(pack, R.drawable.nm_quote_undo, R.drawable.nm_quote_undo_plumpy);
             pack.addAlias(R.drawable.ic_chevron_right_black_18dp, R.drawable.msg_arrowright);
             pack.addAlias(R.drawable.mentionbutton, R.drawable.filled_username);
             pack.addAlias(R.drawable.mini_like_filled, R.drawable.msg_reactions_filled);

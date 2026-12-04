@@ -48,7 +48,7 @@ import org.json.JSONObject;
 import org.telegram.DispatchQueuePriority;
 import org.telegram.messenger.secretmedia.EncryptedFileInputStream;
 import org.telegram.messenger.utils.BitmapsCache;
-import org.telegram.messenger.wallpaper.WallpaperGiftBitmapDrawable;
+import org.telegram.utils.wallpaper.WallpaperGiftBitmapDrawable;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -113,8 +113,8 @@ public class ImageLoader {
     public ConcurrentHashMap<String, CacheImage> imageLoadingByKeys = new ConcurrentHashMap<>();
     public HashSet<String> imageLoadingKeys = new HashSet<>();
     private SparseArray<CacheImage> imageLoadingByTag = new SparseArray<>();
-    private HashMap<String, ThumbGenerateInfo> waitingForQualityThumb = new HashMap<>();
-    private SparseArray<String> waitingForQualityThumbByTag = new SparseArray<>();
+    private final HashMap<String, ArrayList<ThumbGenerateInfo>> waitingForQualityThumb = new HashMap<>();
+    private final SparseArray<QualityThumbWaiter> waitingForQualityThumbByTag = new SparseArray<>();
     private LinkedList<HttpImageTask> httpTasks = new LinkedList<>();
     private LinkedList<ArtworkLoadTask> artworkTasks = new LinkedList<>();
     private DispatchQueuePriority cacheOutQueue = new DispatchQueuePriority("cacheOutQueue");
@@ -183,7 +183,6 @@ public class ImageLoader {
         }
         completion.run();
     }
-    private HashMap<String, ThumbGenerateTask> thumbGenerateTasks = new HashMap<>();
     private HashMap<String, Integer> forceLoadingImages = new HashMap<>();
     private static final int MAX_RETAINED_IMAGE_BUFFER_SIZE = 256 * 1024;
     private static ThreadLocal<byte[]> bytesLocal = new ThreadLocal<>();
@@ -204,7 +203,7 @@ public class ImageLoader {
     private String ignoreRemoval = null;
 
     private volatile long lastCacheOutTime = 0;
-    private int lastImageNum = 0;
+    private int lastImageNum = 1;
 
     private File telegramPath = null;
 
@@ -278,11 +277,31 @@ public class ImageLoader {
     }
 
     private static class ThumbGenerateInfo {
-        private TLRPC.Document parentDocument;
-        private String filter;
-        private ArrayList<ImageReceiver> imageReceiverArray = new ArrayList<>();
-        private ArrayList<Integer> imageReceiverGuidsArray = new ArrayList<>();
-        private boolean big;
+        final String location;
+        final FileLoader.TransferOwner owner;
+        final TLRPC.Document parentDocument;
+        final boolean big;
+        final ArrayList<QualityThumbWaiter> waiters = new ArrayList<>();
+        boolean generating;
+
+        ThumbGenerateInfo(String location, FileLoader.TransferOwner owner, TLRPC.Document parentDocument, boolean big) {
+            this.location = location;
+            this.owner = owner;
+            this.parentDocument = parentDocument;
+            this.big = big;
+        }
+    }
+
+    private static class QualityThumbWaiter {
+        final int tag;
+        final ImageSubscriber subscriber;
+        final ThumbGenerateInfo info;
+
+        QualityThumbWaiter(int tag, ImageSubscriber subscriber, ThumbGenerateInfo info) {
+            this.tag = tag;
+            this.subscriber = subscriber;
+            this.info = info;
+        }
     }
 
     private class HttpFileTask extends AsyncTask<Void, Void, Boolean> {
@@ -800,9 +819,9 @@ public class ImageLoader {
 
     private class ThumbGenerateTask implements Runnable {
 
-        private File originalPath;
-        private int mediaType;
-        private ThumbGenerateInfo info;
+        private final File originalPath;
+        private final int mediaType;
+        private final ThumbGenerateInfo info;
 
         public ThumbGenerateTask(int type, File path, ThumbGenerateInfo i) {
             mediaType = type;
@@ -810,25 +829,21 @@ public class ImageLoader {
             info = i;
         }
 
-        private void removeTask() {
-            if (info == null) {
-                return;
-            }
-            final String name = FileLoader.getAttachFileName(info.parentDocument);
-            imageLoadQueue.postRunnable(() -> thumbGenerateTasks.remove(name));
-        }
-
         @Override
         public void run() {
+            BitmapDrawable result = null;
             try {
-                if (info == null) {
-                    removeTask();
-                    return;
-                }
+                if (!info.owner.isCurrent()) return;
                 final String key = "q_" + info.parentDocument.dc_id + "_" + info.parentDocument.id;
                 File thumbFile = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), key + ".jpg");
-                if (thumbFile.exists() || !originalPath.exists()) {
-                    removeTask();
+                if (thumbFile.exists()) {
+                    Bitmap cached = BitmapFactory.decodeFile(thumbFile.getAbsolutePath());
+                    if (cached != null) {
+                        result = new BitmapDrawable(cached);
+                        return;
+                    }
+                }
+                if (!originalPath.exists()) {
                     return;
                 }
                 int size = info.big ? Math.max(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y) : Math.min(180, Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y) / 4);
@@ -846,14 +861,12 @@ public class ImageLoader {
                     }
                 }
                 if (originalBitmap == null) {
-                    removeTask();
                     return;
                 }
 
                 int w = originalBitmap.getWidth();
                 int h = originalBitmap.getHeight();
                 if (w == 0 || h == 0) {
-                    removeTask();
                     return;
                 }
                 float scaleFactor = Math.min((float) w / size, (float) h / size);
@@ -864,35 +877,15 @@ public class ImageLoader {
                         originalBitmap = scaledBitmap;
                     }
                 }
-                FileOutputStream stream = new FileOutputStream(thumbFile);
-                originalBitmap.compress(Bitmap.CompressFormat.JPEG, info.big ? 83 : 60, stream);
-                try {
-                    stream.close();
-                } catch (Exception e) {
-                    FileLog.e(e);
+                try (FileOutputStream stream = new FileOutputStream(thumbFile)) {
+                    originalBitmap.compress(Bitmap.CompressFormat.JPEG, info.big ? 83 : 60, stream);
                 }
-                final BitmapDrawable bitmapDrawable = new BitmapDrawable(originalBitmap);
-                final ArrayList<ImageReceiver> finalImageReceiverArray = new ArrayList<>(info.imageReceiverArray);
-                final ArrayList<Integer> finalImageReceiverGuidsArray = new ArrayList<>(info.imageReceiverGuidsArray);
-                AndroidUtilities.runOnUIThread(() -> {
-                    removeTask();
-
-                    String kf = key;
-                    if (info.filter != null) {
-                        kf += "@" + info.filter;
-                    }
-
-                    for (int a = 0; a < finalImageReceiverArray.size(); a++) {
-                        ImageReceiver imgView = finalImageReceiverArray.get(a);
-                        imgView.setImageBitmapByKey(bitmapDrawable, kf, ImageReceiver.TYPE_IMAGE, false, finalImageReceiverGuidsArray.get(a));
-                    }
-
-                    if (!kf.contains("nocache"))
-                        memCache.put(kf, bitmapDrawable);
-                });
+                result = new BitmapDrawable(originalBitmap);
             } catch (Throwable e) {
                 FileLog.e(e);
-                removeTask();
+            } finally {
+                BitmapDrawable drawable = result;
+                imageLoadQueue.postRunnable(() -> finishQualityThumb(info, drawable));
             }
         }
     }
@@ -3194,37 +3187,49 @@ public class ImageLoader {
         return replacedBitmaps.get(oldKey);
     }
 
+    String getBitmapUseKey(String key) {
+        while (key != null && !bitmapUseCounts.containsKey(key)) {
+            String replacement = getReplacedKey(key);
+            if (replacement == null) {
+                break;
+            }
+            key = replacement;
+        }
+        return key;
+    }
+
     private void performReplace(String oldKey, String newKey) {
-        LruCache<BitmapDrawable> currentCache = memCache;
-        BitmapDrawable b = currentCache.get(oldKey);
-        if (b == null) {
-            currentCache = smallImagesMemCache;
-            b = currentCache.get(oldKey);
+        if (oldKey.equals(newKey)) {
+            return;
         }
-        replacedBitmaps.put(oldKey, newKey);
-        if (b != null) {
-            BitmapDrawable oldBitmap = currentCache.get(newKey);
-            boolean dontChange = false;
-            if (oldBitmap != null && oldBitmap.getBitmap() != null && b.getBitmap() != null) {
-                Bitmap oldBitmapObject = oldBitmap.getBitmap();
-                Bitmap newBitmapObject = b.getBitmap();
-                if (oldBitmapObject.getWidth() > newBitmapObject.getWidth() || oldBitmapObject.getHeight() > newBitmapObject.getHeight()) {
-                    dontChange = true;
-                }
-            }
-            if (!dontChange) {
-                ignoreRemoval = oldKey;
-                currentCache.remove(oldKey);
-                currentCache.put(newKey, b);
-                ignoreRemoval = null;
-            } else {
-                currentCache.remove(oldKey);
-            }
+        moveCachedBitmap(memCache, oldKey, newKey);
+        moveCachedBitmap(smallImagesMemCache, oldKey, newKey);
+        Integer count = bitmapUseCounts.remove(oldKey);
+        if (count != null) {
+            replacedBitmaps.remove(newKey);
+            replacedBitmaps.put(oldKey, newKey);
+            bitmapUseCounts.merge(newKey, count, Integer::sum);
         }
-        Integer val = bitmapUseCounts.get(oldKey);
-        if (val != null) {
-            bitmapUseCounts.put(newKey, val);
-            bitmapUseCounts.remove(oldKey);
+    }
+
+    private void moveCachedBitmap(LruCache<BitmapDrawable> currentCache, String oldKey, String newKey) {
+        BitmapDrawable source = currentCache.get(oldKey);
+        if (source == null) {
+            return;
+        }
+        BitmapDrawable destination = currentCache.get(newKey);
+        Bitmap sourceBitmap = source.getBitmap();
+        Bitmap destinationBitmap = destination != null ? destination.getBitmap() : null;
+        boolean sharedBitmap = source == destination || sourceBitmap != null && sourceBitmap == destinationBitmap;
+        boolean keepDestination = sharedBitmap || destinationBitmap != null && sourceBitmap != null
+                && (destinationBitmap.getWidth() > sourceBitmap.getWidth() || destinationBitmap.getHeight() > sourceBitmap.getHeight());
+        if (!keepDestination || sharedBitmap) {
+            ignoreRemoval = oldKey;
+        }
+        currentCache.remove(oldKey);
+        ignoreRemoval = null;
+        if (!keepDestination) {
+            currentCache.put(newKey, source);
         }
     }
 
@@ -3238,6 +3243,7 @@ public class ImageLoader {
     }
 
     public boolean decrementUseCount(String key) {
+        key = getBitmapUseKey(key);
         Integer count = bitmapUseCounts.get(key);
         if (count == null) {
             return true;
@@ -3277,22 +3283,73 @@ public class ImageLoader {
         lottieMemCache.evictAll();
     }
 
-    private void removeFromWaitingForThumb(int TAG, ImageReceiver imageReceiver) {
-        String location = waitingForQualityThumbByTag.get(TAG);
-        if (location != null) {
-            ThumbGenerateInfo info = waitingForQualityThumb.get(location);
-            if (info != null) {
-                int index = info.imageReceiverArray.indexOf(imageReceiver);
-                if (index >= 0) {
-                    info.imageReceiverArray.remove(index);
-                    info.imageReceiverGuidsArray.remove(index);
-                }
-                if (info.imageReceiverArray.isEmpty()) {
-                    waitingForQualityThumb.remove(location);
-                }
+    private ThumbGenerateInfo findQualityThumbInfo(String location, FileLoader.TransferOwner owner) {
+        ArrayList<ThumbGenerateInfo> groups = waitingForQualityThumb.get(location);
+        if (groups != null) {
+            for (ThumbGenerateInfo info : groups) {
+                if (owner.matches(info.owner)) return info;
             }
-            waitingForQualityThumbByTag.remove(TAG);
         }
+        return null;
+    }
+
+    private void removeEmptyQualityThumbInfo(ThumbGenerateInfo info) {
+        if (info.generating || !info.waiters.isEmpty()) return;
+        ArrayList<ThumbGenerateInfo> groups = waitingForQualityThumb.get(info.location);
+        if (groups != null && groups.remove(info) && groups.isEmpty()) {
+            waitingForQualityThumb.remove(info.location);
+        }
+    }
+
+    private void removeFromWaitingForThumb(QualityThumbWaiter waiter) {
+        if (waitingForQualityThumbByTag.get(waiter.tag) == waiter) {
+            waitingForQualityThumbByTag.remove(waiter.tag);
+        }
+        waiter.info.waiters.remove(waiter);
+        removeEmptyQualityThumbInfo(waiter.info);
+    }
+
+    private ThumbGenerateInfo registerQualityThumbWaiter(String location, TLRPC.Document document, boolean big,
+            int tag, ImageSubscriber subscriber) {
+        FileLoader.TransferOwner owner = subscriber.request.owner;
+        if (!subscriber.request.isCurrentBinding(subscriber.type) || !owner.isCurrent()
+                || subscriber.receiver.getTag(subscriber.type) != tag) return null;
+        QualityThumbWaiter previous = waitingForQualityThumbByTag.get(tag);
+        if (previous != null) {
+            if (previous.subscriber.request == subscriber.request && previous.subscriber.type == subscriber.type
+                    && previous.subscriber.key.equals(subscriber.key) && previous.info.location.equals(location)) {
+                return previous.info;
+            }
+            removeFromWaitingForThumb(previous);
+        }
+        ThumbGenerateInfo info = findQualityThumbInfo(location, owner);
+        if (info == null) {
+            info = new ThumbGenerateInfo(location, owner, document, big);
+            waitingForQualityThumb.computeIfAbsent(location, unused -> new ArrayList<>()).add(info);
+        }
+        QualityThumbWaiter waiter = new QualityThumbWaiter(tag, subscriber, info);
+        info.waiters.add(waiter);
+        waitingForQualityThumbByTag.put(tag, waiter);
+        return info;
+    }
+
+    private void removeObsoleteQualityThumbWaiter(int tag, ImageReceiver receiver, int type) {
+        QualityThumbWaiter waiter = waitingForQualityThumbByTag.get(tag);
+        if (waiter != null && waiter.subscriber.receiver == receiver && waiter.subscriber.type == type
+                && !waiter.subscriber.request.isCurrentBinding(type)) {
+            removeFromWaitingForThumb(waiter);
+        }
+    }
+
+    void cancelObsoleteQualityThumbs(ImageReceiver receiver) {
+        int thumbTag = receiver.getTag(ImageReceiver.TYPE_THUMB);
+        int imageTag = receiver.getTag(ImageReceiver.TYPE_IMAGE);
+        int mediaTag = receiver.getTag(ImageReceiver.TYPE_MEDIA);
+        imageLoadQueue.postRunnable(() -> {
+            removeObsoleteQualityThumbWaiter(thumbTag, receiver, ImageReceiver.TYPE_THUMB);
+            removeObsoleteQualityThumbWaiter(imageTag, receiver, ImageReceiver.TYPE_IMAGE);
+            removeObsoleteQualityThumbWaiter(mediaTag, receiver, ImageReceiver.TYPE_MEDIA);
+        });
     }
 
     public void changeFileLoadingPriorityForImageReceiver(ImageReceiver imageReceiver) {
@@ -3321,46 +3378,41 @@ public class ImageLoader {
     }
 
     public void cancelLoadingForImageReceiver(final ImageReceiver imageReceiver, final boolean cancelAll) {
-        cancelLoadingForImageReceiver(imageReceiver, cancelAll, false);
+        cancelLoadingForImageReceiver(imageReceiver, cancelAll, null);
     }
 
-    private void cancelLoadingForImageReceiver(final ImageReceiver imageReceiver, final boolean cancelAll, boolean preserveRequest) {
+    private void cancelLoadingForImageReceiver(final ImageReceiver imageReceiver, final boolean cancelAll, ImageReceiver.ImageLoadRequest preservedRequest) {
         if (imageReceiver == null) {
             return;
         }
-        if (!preserveRequest) imageReceiver.cancelImageLoadRequest(cancelAll);
-        WebInstantView.cancelLoadPhoto(imageReceiver);
         ArrayList<Runnable> runnables = imageReceiver.getLoadingOperations();
-        if (!runnables.isEmpty()) {
+        final int[] types = cancelAll
+                ? new int[]{ImageReceiver.TYPE_THUMB, ImageReceiver.TYPE_IMAGE, ImageReceiver.TYPE_MEDIA}
+                : new int[]{ImageReceiver.TYPE_THUMB};
+        final int[] tags = new int[types.length];
+        synchronized (runnables) {
+            if (preservedRequest != null && !preservedRequest.isCurrentBinding()) return;
+            if (preservedRequest == null) imageReceiver.cancelImageLoadRequest(cancelAll);
             for (int i = 0; i < runnables.size(); i++) {
                 imageLoadQueue.cancelRunnable(runnables.get(i));
             }
             runnables.clear();
+            for (int i = 0; i < types.length; i++) {
+                tags[i] = imageReceiver.getTag(types[i]);
+            }
         }
-        imageReceiver.addLoadingImageRunnable(null);
+        WebInstantView.cancelLoadPhoto(imageReceiver);
         imageLoadQueue.postRunnable(() -> {
             for (RetiredImageLoad handoff : retiringImageLoads.values()) {
                 handoff.subscribers.removeIf(subscriber -> subscriber.receiver == imageReceiver
                         && !subscriber.request.isCurrentBinding(subscriber.type));
             }
-            for (int a = 0; a < 3; a++) {
-                int type;
-                if (a > 0 && !cancelAll) {
-                    return;
-                }
-                if (a == 0) {
-                    type = ImageReceiver.TYPE_THUMB;
-                } else if (a == 1) {
-                    type = ImageReceiver.TYPE_IMAGE;
-                } else {
-                    type = ImageReceiver.TYPE_MEDIA;
-                }
-                int TAG = imageReceiver.getTag(type);
-                if (TAG != 0) {
-                    if (a == 0) {
-                        removeFromWaitingForThumb(TAG, imageReceiver);
-                    }
-                    CacheImage ei = imageLoadingByTag.get(TAG);
+            for (int i = 0; i < types.length; i++) {
+                int type = types[i];
+                int tag = tags[i];
+                if (tag != 0) {
+                    removeObsoleteQualityThumbWaiter(tag, imageReceiver, type);
+                    CacheImage ei = imageLoadingByTag.get(tag);
                     if (ei != null) {
                         ei.removeCancelledImageReceiver(imageReceiver, type);
                     }
@@ -3398,24 +3450,29 @@ public class ImageLoader {
     }
 
     private void replaceImageInCacheInternal(final String oldKey, final String newKey, final ImageLocation newLocation) {
-        for (int i = 0; i < 2; i++) {
-            ArrayList<String> arr;
-            if (i == 0) {
-                arr = memCache.getFilterKeys(oldKey);
-            } else {
-                arr = smallImagesMemCache.getFilterKeys(oldKey);
-            }
-            if (arr != null) {
-                for (int a = 0; a < arr.size(); a++) {
-                    String filter = arr.get(a);
-                    String oldK = oldKey + "@" + filter;
-                    String newK = newKey + "@" + filter;
-                    performReplace(oldK, newK);
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didReplacedPhotoInMemCache, oldK, newK, newLocation);
+        if (oldKey.indexOf('@') < 0 && newKey.indexOf('@') < 0 && !oldKey.equals(newKey)) {
+            String filterPrefix = oldKey + "@";
+            HashSet<String> filteredKeys = new HashSet<>();
+            addCachedFilterKeys(filteredKeys, memCache, oldKey);
+            addCachedFilterKeys(filteredKeys, smallImagesMemCache, oldKey);
+            for (String key : bitmapUseCounts.keySet()) {
+                if (key != null && key.startsWith(filterPrefix)) {
+                    filteredKeys.add(key);
                 }
-            } else {
-                performReplace(oldKey, newKey);
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didReplacedPhotoInMemCache, oldKey, newKey, newLocation);
+            }
+            for (String key : filteredKeys) {
+                performReplace(key, newKey + key.substring(oldKey.length()));
+            }
+        }
+        performReplace(oldKey, newKey);
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didReplacedPhotoInMemCache, oldKey, newKey, newLocation);
+    }
+
+    private void addCachedFilterKeys(HashSet<String> keys, LruCache<BitmapDrawable> cache, String baseKey) {
+        ArrayList<String> filters = cache.getFilterKeys(baseKey);
+        if (filters != null) {
+            for (String filter : filters) {
+                keys.add(baseKey + "@" + filter);
             }
         }
     }
@@ -3446,15 +3503,68 @@ public class ImageLoader {
     }
 
     private void generateThumb(int mediaType, File originalPath, ThumbGenerateInfo info) {
-        if (mediaType != FileLoader.MEDIA_DIR_IMAGE && mediaType != FileLoader.MEDIA_DIR_VIDEO && mediaType != FileLoader.MEDIA_DIR_DOCUMENT || originalPath == null || info == null) {
+        if (info == null || info.generating) return;
+        for (int i = info.waiters.size() - 1; i >= 0; i--) {
+            QualityThumbWaiter waiter = info.waiters.get(i);
+            ImageSubscriber subscriber = waiter.subscriber;
+            if (!subscriber.request.isCurrentBinding(subscriber.type) || !subscriber.request.owner.isCurrent()) {
+                removeFromWaitingForThumb(waiter);
+            }
+        }
+        if (info.waiters.isEmpty() || originalPath == null
+                || mediaType != FileLoader.MEDIA_DIR_IMAGE && mediaType != FileLoader.MEDIA_DIR_VIDEO && mediaType != FileLoader.MEDIA_DIR_DOCUMENT) {
             return;
         }
-        String name = FileLoader.getAttachFileName(info.parentDocument);
-        ThumbGenerateTask task = thumbGenerateTasks.get(name);
-        if (task == null) {
-            task = new ThumbGenerateTask(mediaType, originalPath, info);
-            thumbGeneratingQueue.postRunnable(task);
+        info.generating = true;
+        if (!thumbGeneratingQueue.postRunnable(new ThumbGenerateTask(mediaType, originalPath, info))) {
+            finishQualityThumb(info, null);
         }
+    }
+
+    private boolean canDeliverQualityThumb(QualityThumbWaiter waiter) {
+        ImageSubscriber subscriber = waiter.subscriber;
+        return subscriber.request.isCurrentBinding(subscriber.type) && subscriber.request.owner.isCurrent()
+                && subscriber.receiver.getTag(subscriber.type) == waiter.tag
+                && subscriber.key.equals(subscriber.receiver.getKeyForType(subscriber.type));
+    }
+
+    private void finishQualityThumb(ThumbGenerateInfo info, BitmapDrawable drawable) {
+        ArrayList<QualityThumbWaiter> waiters = new ArrayList<>(info.waiters);
+        for (QualityThumbWaiter waiter : waiters) {
+            removeFromWaitingForThumb(waiter);
+        }
+        info.generating = false;
+        removeEmptyQualityThumbInfo(info);
+        if (drawable == null || waiters.isEmpty()) return;
+        AndroidUtilities.runOnUIThread(() -> {
+            HashMap<String, BitmapDrawable> drawablesByKey = new HashMap<>();
+            for (QualityThumbWaiter waiter : waiters) {
+                String key = waiter.subscriber.key;
+                if (drawablesByKey.containsKey(key) || !canDeliverQualityThumb(waiter)) continue;
+                BitmapDrawable keyedDrawable = memCache.get(key);
+                if (keyedDrawable == null) {
+                    if (drawablesByKey.isEmpty()) {
+                        keyedDrawable = drawable;
+                    } else {
+                        Bitmap copy = drawable.getBitmap().copy(Bitmap.Config.ARGB_8888, false);
+                        if (copy == null) continue;
+                        keyedDrawable = new BitmapDrawable(copy);
+                    }
+                }
+                drawablesByKey.put(key, keyedDrawable);
+            }
+            for (QualityThumbWaiter waiter : waiters) {
+                if (!canDeliverQualityThumb(waiter)) continue;
+                ImageSubscriber subscriber = waiter.subscriber;
+                String key = subscriber.key;
+                BitmapDrawable keyedDrawable = drawablesByKey.get(key);
+                if (keyedDrawable == null) continue;
+                if (!key.contains("nocache") && memCache.get(key) != keyedDrawable) {
+                    memCache.put(key, keyedDrawable);
+                }
+                subscriber.receiver.setImageBitmapByKey(keyedDrawable, key, subscriber.type, false, subscriber.guid);
+            }
+        });
     }
 
     public void cancelForceLoadingForImageReceiver(final ImageReceiver imageReceiver) {
@@ -3472,16 +3582,18 @@ public class ImageLoader {
         if (imageReceiver == null || url == null || key == null || imageLocation == null || request == null || !request.isCurrentBinding(type)) {
             return;
         }
-        int TAG = imageReceiver.getTag(type);
-        if (TAG == 0) {
-            imageReceiver.setTag(TAG = lastImageNum, type);
-            lastImageNum++;
-            if (lastImageNum == Integer.MAX_VALUE) {
-                lastImageNum = 0;
+        final int finalTag;
+        synchronized (this) {
+            int tag = imageReceiver.getTag(type);
+            if (tag == 0) {
+                imageReceiver.setTag(tag = lastImageNum++, type);
+                if (lastImageNum == Integer.MAX_VALUE) {
+                    lastImageNum = 1;
+                }
             }
+            finalTag = tag;
         }
 
-        final int finalTag = TAG;
         final boolean finalIsNeedsQualityThumb = request.needsQualityThumb;
         final Object parentObject = request.parentObject;
         final TLRPC.Document qualityDocument = request.qualityDocument;
@@ -3496,21 +3608,21 @@ public class ImageLoader {
             if (transferOwner.userId != 0 && !transferOwner.isCurrent()) return;
             boolean added = false;
             if (thumb != 2) {
-                retireImageOwner(imageLoadingByUrl.get(url));
+                if (!currentKeyQuality) retireImageOwner(imageLoadingByUrl.get(url));
                 retireImageOwner(imageLoadingByKeys.get(key));
                 retireImageOwner(imageLoadingByTag.get(finalTag));
-                HashSet<NativeImageLoad> nativeLoads = imageLocation.path == null ? nativeImageLoads.get(url) : null;
+                HashSet<NativeImageLoad> nativeLoads = imageLocation.path == null && !currentKeyQuality ? nativeImageLoads.get(url) : null;
                 if (nativeLoads != null) {
                     for (NativeImageLoad load : new ArrayList<>(nativeLoads)) {
                         if (!load.owner.isCurrent()) retireNativeImageLoad(load, null);
                     }
                 }
-                RetiredImageLoad handoff = imageLocation.path == null ? retiringImageLoads.get(url) : null;
+                RetiredImageLoad handoff = imageLocation.path == null && !currentKeyQuality ? retiringImageLoads.get(url) : null;
                 if (handoff != null) {
                     handoff.addSubscriber(subscriber);
                     return;
                 }
-                CacheImage alreadyLoadingUrl = imageLoadingByUrl.get(url);
+                CacheImage alreadyLoadingUrl = currentKeyQuality ? null : imageLoadingByUrl.get(url);
                 CacheImage alreadyLoadingCache = imageLoadingByKeys.get(key);
                 CacheImage alreadyLoadingImage = imageLoadingByTag.get(finalTag);
                 if (alreadyLoadingImage != null) {
@@ -3569,11 +3681,9 @@ public class ImageLoader {
                     TLRPC.Document parentDocument;
                     String localPath;
                     File cachePath;
-                    boolean forceCache;
-                    String fileName;
                     int mediaType;
                     boolean bigThumb;
-                    if (parentObject instanceof MessageObject) {
+                    if (qualityDocument == null && parentObject instanceof MessageObject) {
                         MessageObject parentMessageObject = (MessageObject) parentObject;
                         parentDocument = parentMessageObject.getDocument();
                         localPath = parentMessageObject.messageOwner.attachPath;
@@ -3598,7 +3708,9 @@ public class ImageLoader {
                         bigThumb = false;
                     }
                     if (parentDocument != null) {
-                        if (finalIsNeedsQualityThumb) {
+                        String location = FileLoader.getAttachFileName(parentDocument);
+                        ThumbGenerateInfo info = findQualityThumbInfo(location, transferOwner);
+                        if (finalIsNeedsQualityThumb && (info == null || !info.generating)) {
                             cacheFile = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), "q_" + parentDocument.dc_id + "_" + parentDocument.id + ".jpg");
                             if (!cacheFile.exists()) {
                                 cacheFile = null;
@@ -3619,21 +3731,8 @@ public class ImageLoader {
                         }
 
                         if (cacheFile == null) {
-                            String location = FileLoader.getAttachFileName(parentDocument);
-                            ThumbGenerateInfo info = waitingForQualityThumb.get(location);
-                            if (info == null) {
-                                info = new ThumbGenerateInfo();
-                                info.parentDocument = parentDocument;
-                                info.filter = filter;
-                                info.big = bigThumb;
-                                waitingForQualityThumb.put(location, info);
-                            }
-                            if (!info.imageReceiverArray.contains(imageReceiver)) {
-                                info.imageReceiverArray.add(imageReceiver);
-                                info.imageReceiverGuidsArray.add(guid);
-                            }
-                            waitingForQualityThumbByTag.put(finalTag, location);
-                            if (attachPath.exists() && shouldGenerateQualityThumb) {
+                            info = registerQualityThumbWaiter(location, parentDocument, bigThumb, finalTag, subscriber);
+                            if (shouldGenerateQualityThumb && attachPath != null && attachPath.exists()) {
                                 generateThumb(mediaType, attachPath, info);
                             }
                             return;
@@ -3840,8 +3939,28 @@ public class ImageLoader {
                 }
             }
         };
-        imageLoadQueue.postRunnable(loadOperationRunnable, imageReceiver.getFileLoadingPriority() == FileLoader.PRIORITY_LOW ? 0 : 1);
-        imageReceiver.addLoadingImageRunnable(loadOperationRunnable);
+        queueImageLoadOperation(imageReceiver, request, type, loadOperationRunnable);
+    }
+
+    private void queueImageLoadOperation(ImageReceiver imageReceiver, ImageReceiver.ImageLoadRequest request,
+            int type, Runnable loadOperationRunnable) {
+        ArrayList<Runnable> runnables = imageReceiver.getLoadingOperations();
+        synchronized (runnables) {
+            if (!request.isCurrentBinding(type)) return;
+            Runnable queuedOperation = new Runnable() {
+                @Override
+                public void run() {
+                    synchronized (runnables) {
+                        runnables.remove(this);
+                    }
+                    loadOperationRunnable.run();
+                }
+            };
+            imageReceiver.addLoadingImageRunnable(queuedOperation);
+            if (!imageLoadQueue.postRunnable(queuedOperation, imageReceiver.getFileLoadingPriority() == FileLoader.PRIORITY_LOW ? 0 : 1)) {
+                runnables.remove(queuedOperation);
+            }
+        }
     }
 
     public void preloadArtwork(String athumbUrl) {
@@ -3926,7 +4045,7 @@ public class ImageLoader {
                 hasBitmap = ((AnimatedFileDrawable) drawable).hasRenderingBitmap();
             }
             if (hasBitmap && drawable != null) {
-                cancelLoadingForImageReceiver(imageReceiver, true, true);
+                cancelLoadingForImageReceiver(imageReceiver, true, request);
                 imageReceiver.setImageBitmapByKey(drawable, mediaKey, ImageReceiver.TYPE_MEDIA, true, guid);
                 imageSet = true;
                 if (!imageReceiver.isForcePreview()) {
@@ -3963,7 +4082,7 @@ public class ImageLoader {
                 }
             }
             if (drawable != null) {
-                cancelLoadingForImageReceiver(imageReceiver, true, true);
+                cancelLoadingForImageReceiver(imageReceiver, true, request);
                 imageReceiver.setImageBitmapByKey(drawable, imageKey, ImageReceiver.TYPE_IMAGE, true, guid);
                 imageSet = true;
                 boolean readyForDraw = true;
@@ -4005,7 +4124,7 @@ public class ImageLoader {
             }
             if (drawable != null) {
                 imageReceiver.setImageBitmapByKey(drawable, thumbKey, ImageReceiver.TYPE_THUMB, true, guid);
-                cancelLoadingForImageReceiver(imageReceiver, false, true);
+                cancelLoadingForImageReceiver(imageReceiver, false, request);
                 if (imageSet && imageReceiver.isForcePreview()) {
                     return;
                 }
@@ -4024,12 +4143,12 @@ public class ImageLoader {
         String imageFilter = imageReceiver.getImageFilter();
         ImageLocation imageLocation = originalImageLocation;
         if (imageLocation == null && imageReceiver.isNeedsQualityThumb() && imageReceiver.isCurrentKeyQuality()) {
-            if (parentObject instanceof MessageObject) {
+            if (qualityDocument != null) {
+                imageLocation = ImageLocation.getForDocument(qualityDocument);
+                qualityThumb = true;
+            } else if (parentObject instanceof MessageObject) {
                 MessageObject messageObject = (MessageObject) parentObject;
                 imageLocation = ImageLocation.getForDocument(messageObject.getDocument());
-                qualityThumb = true;
-            } else if (qualityDocument != null) {
-                imageLocation = ImageLocation.getForDocument(qualityDocument);
                 qualityThumb = true;
             }
         }
@@ -4318,12 +4437,10 @@ public class ImageLoader {
                 retireImageTransfer(location, owner, operation);
                 return;
             }
-            if (owner != null && current != null && !owner.matches(current.transferOwner)) return;
-            ThumbGenerateInfo info = waitingForQualityThumb.get(location);
-            if (info != null && info.parentDocument != null) {
-                generateThumb(mediaType, finalFile, info);
-                waitingForQualityThumb.remove(location);
+            if (owner != null) {
+                generateThumb(mediaType, finalFile, findQualityThumbInfo(location, owner));
             }
+            if (owner != null && current != null && !owner.matches(current.transferOwner)) return;
             CacheImage img = imageLoadingByUrl.get(location);
             if (img == null) {
                 return;

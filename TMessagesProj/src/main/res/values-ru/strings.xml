@@ -463,7 +463,6 @@
     <string name="NM_MM_CompactView_Desc">Отображает основные действия сообщения в компактном виде в нижней части меню.</string>
     <string name="NM_MM_CompactView_Dot">Точка рядом с кнопкой означает, что у неё есть действие по долгому нажатию.</string>
 
-    <!-- CG-faithful additions -->
     <string name="NM_AP_IconReplacements">Пакет иконок</string>
     <string name="NM_AP_Folders">Папки</string>
     <string name="NM_AP_BottomTabs">Органайзер нижних вкладок</string>
@@ -542,7 +541,7 @@
     <string name="NM_MS_PremiumHeader">Telegram Premium</string>
     <string name="NM_MS_ActionsHeader">Действия</string>
 
-    <string name="NM_MM_MessageMenuItems">Элементы меню сообщения</string>
+    <string name="NM_MM_MessageMenuItems">Пункты меню</string>
     <string name="NM_MM_Miscellaneous">Прочее</string>
 
     <string name="NM_CA_TypeHeader">Тип камеры</string>
@@ -559,8 +558,6 @@
     <string name="NM_HUB_Header_Misc">Разное</string>
     <string name="NM_HUB_Restart">Перезапустить приложение</string>
     <string name="NM_HUB_SourceCode">Исходный код</string>
-    <string name="NM_HUB_ForkedFromCherrygram">Портировано из Cherrygram</string>
-    <string name="NM_HUB_ForkedFromCherrygramSub">NimarkoGram построен на официальном клиенте Telegram; фичи портированы из &lt;a href="https://github.com/arslan4k1390/Cherrygram"&gt;Cherrygram&lt;/a&gt; — благодарим оригинальный проект.</string>
     <string name="NM_HUB_Debug">Отладка</string>
     <string name="NM_HUB_Experimental">Экспериментальные</string>
 
@@ -623,7 +620,6 @@
     <string name="NM_FO_FoldersAtBottom">Показывать папки снизу</string>
     <string name="NM_FO_FoldersAtBottom_Desc">Переносит вкладки папок вниз списка чатов.</string>
 
-    <!-- NG-extension: per-folder customisation (no CG analog) -->
     <string name="NM_Folder_Color">Цвет папки</string>
     <string name="NM_Folder_Color_Desc">Выберите цвет акцента для индикатора активной вкладки. Оставьте пустым, чтобы использовать цвет темы.</string>
     <string name="NM_Folder_Color_Reset">Сбросить до цвета темы</string>
@@ -651,7 +647,7 @@
     <string name="NM_BT_ForceOpenChats_Desc">Кнопка поиска всегда ищет по чатам.</string>
     <string name="NM_BT_LayoutFooterDesc">Нажмите, чтобы включить/отключить, удерживайте и перетаскивайте, чтобы изменить порядок.</string>
     <string name="NM_BT_ShowSearchInTabs">Поиск рядом с вкладками</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Показывать круглую кнопку поиска рядом с нижней панелью вкладок. Долгое нажатие открывает архив чатов.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Удерживайте кнопку, чтобы открыть архив чатов.</string>
     <string name="NM_BT_EditorHeader">Вкладки</string>
     <string name="NM_BT_EditorFooter">Нажмите на вкладку, чтобы включить или выключить её. Долгое нажатие — перетащить.</string>
     <string name="NM_BT_ResetOrder">Сбросить порядок</string>
@@ -721,7 +717,6 @@
     <string name="NM_MI_ClearFromCache">Очистить из кэша</string>
     <string name="NM_MI_ClearedFromCache">Файл удалён из кэша</string>
 
-    <!-- NimarkoGram OTA updater (дизайн из Cherrygram) -->
     <string name="UP_UpdateAvailable">Доступно обновление!</string>
     <string name="UP_Version">Версия</string>
     <string name="UP_CurrentVersion">Текущая версия</string>
@@ -936,7 +931,6 @@
     <string name="NM_PR_LockedChatsTtl_15Min">Через 15 минут</string>
     <string name="NM_PR_LockedChatsTtl_UntilRestart">До перезапуска</string>
 
-    <!-- Misc CG flag-gap audit (Wave-N) -->
     <string name="NM_CH_UnarchiveOnSwipe">Разархивировать чат по свайпу</string>
     <string name="NM_CH_SortByUnread">Сначала непрочитанные</string>
     <string name="NM_CH_ShowSearchInTabs">Показать поиск в табах</string>
@@ -970,7 +964,6 @@
     <string name="NM_CH_SearchFilter_Geolocation">Геолокация</string>
     <string name="NM_CH_SearchFilter_Contacts">Контакты</string>
     <string name="NM_CH_SearchFilter_MyMentions">Мои упоминания</string>
-    <!-- NG: CG-parity additions (auto-injected; matches cg_strings.xml verbatim) -->
     <!-- Appearance -->
     <string name="AP_Header_Appearance">Внешний вид</string>
     <string name="AP_Header">Заголовок</string>
@@ -1141,8 +1134,6 @@
     <string name="NM_ChooseFolderIcon">Выбрать иконку</string>
 
     <!-- ============================================================= -->
-    <!-- CG strings ported from Cherrygram res-cherrygram/cg_strings.xml -->
-    <!-- (verbatim, generic / non-branded entries only; ported 2026-05-22) -->
     <!-- ============================================================= -->
     <string name="NM_ClearFromCache">Удалить из кеша</string>
     <string name="NM_ClearedFromCache">Удалено из кеша</string>
@@ -1220,7 +1211,7 @@
     <string name="NM_LargeVoiceMessages_Desc">Длина пузыря аудиосообщения будет зависеть от продолжительности записи и автоматически подстраиваться под ширину экрана.</string>
     <string name="NM_MainTabs_DoubleTap_Desc">Двойное нажатие на вкладку чатов открывает "Избранное". Двойное нажатие на вкладку профиля (или на Настройки, если вкладка профиля скрыта) переключает аккаунт.</string>
     <string name="NM_MainTabs_ForceOpenChats">Всегда искать в чатах</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Если включено, кнопка всегда открывает поиск по чатам. Если выключено - открывается поиск, доступный на текущем экране (например, по настройкам или контактам).</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Когда выключено, поиск идёт по открытому экрану.</string>
     <string name="NM_MainTabs_Layout">Вкладки</string>
     <string name="NM_MainTabs_Layout_Desc">Нажмите, чтобы включить/отключить, удерживайте и перетаскивайте, чтобы изменить порядок.</string>
     <string name="NM_MainTabs_OpenSettings">Открывать настройки свайпом</string>
@@ -1269,7 +1260,6 @@
     <string name="NM_Slider_MediaAmplifier">Фото и видео</string>
     <string name="NM_Slider_MediaAmplifier_Hint">Не работает с альбомами</string>
 
-    <!-- Cherrygram-style relative last-seen strings (formatDateOnlineIOS / formatUserStatusIOS) -->
     <string name="NM_LastSeenNow">был(а) только что</string>
     <string name="NM_LastSeenMinutes_one">был(а) %1$d минуту назад</string>
     <string name="NM_LastSeenMinutes_few">был(а) %1$d минуты назад</string>
@@ -1279,7 +1269,6 @@
     <string name="NM_LastSeenHours_few">был(а) %1$d часа назад</string>
     <string name="NM_LastSeenHours_many">был(а) %1$d часов назад</string>
     <string name="NM_LastSeenHours_other">был(а) %1$d часов назад</string>
-    <!-- NimarkoGram start (ported from Cherrygram): SafeStars -->
     <string name="NM_SafeStars_buy">Купить через SafeStars</string>
     <string name="NM_SafeStars_Desc">Мультичейн и без KYC</string>
     <string name="NM_SafeStars_BuyPremiumButton">Проверить на сайте</string>
@@ -1292,7 +1281,6 @@
     <string name="NM_Camera_Exposure">Экспозиция</string>
     <string name="NM_Camera_AELocked">Экспозиция зафиксирована</string>
     <string name="NM_Camera_AFLocked">Фокус зафиксирован</string>
-    <!-- exteraGram-ported components: QR login (QrCodeLoginView) + subtitle picker (ChooseSubtitlesLayout) -->
     <string name="LoginQrTitle">Вход по QR-коду</string>
     <string name="LoginQrSubtitle">Откройте Telegram на телефоне, перейдите в Настройки &gt; Устройства &gt; Подключить устройство и отсканируйте этот код.</string>
     <string name="ChooseSubtitles">Выбрать субтитры</string>

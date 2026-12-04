@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%1$d de %2$d caracteres</string>
+    <string name="NM_Feed_NameTooLong">Usa hasta %1$d caracteres para el nuevo nombre.</string>
+    <string name="NM_Feed_NameLegacy">Puedes conservar este nombre. El nuevo nombre puede tener hasta %1$d caracteres.</string>
+    <string name="NM_Feed_SearchInCategory">Buscar en «%1$s»</string>
+</resources>

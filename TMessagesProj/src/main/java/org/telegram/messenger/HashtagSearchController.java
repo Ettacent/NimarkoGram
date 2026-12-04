@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger;
 
 import android.app.Activity;
@@ -129,6 +131,12 @@ public class HashtagSearchController {
         return getSearchResult(searchType).messages;
     }
 
+    public Integer getGeneratedMessageId(int searchType, long dialogId, int serverId) {
+        if (searchType != ChatActivity.SEARCH_MY_MESSAGES && searchType != ChatActivity.SEARCH_PUBLIC_POSTS
+                && searchType != ChatActivity.SEARCH_CHANNEL_POSTS) return null;
+        return getSearchResult(searchType).generatedIds.get(new MessageCompositeID(dialogId, serverId));
+    }
+
     public int getCount(int searchType) {
         return getSearchResult(searchType).count;
     }
@@ -137,62 +145,56 @@ public class HashtagSearchController {
         return getSearchResult(searchType).endReached;
     }
 
-    public void searchHashtag(String _query, int guid, int searchType, int loadIndex) {
+    public void searchHashtag(String query, int guid, int searchType, int loadIndex) {
+        trySearchHashtag(query, guid, searchType, loadIndex);
+    }
+
+    public boolean trySearchHashtag(String query, int guid, int searchType, int loadIndex) {
         SearchResult search = getSearchResult(searchType);
-        if (search.lastHashtag == null && _query == null) {
-            return;
+        final String fullQuery = query == null ? search.lastHashtag : query;
+        if (TextUtils.isEmpty(fullQuery)) {
+            return false;
         }
-
-        if (_query != null && _query.isEmpty()) {
-            return;
-        }
-
-        if (_query == null) {
-            _query = search.lastHashtag;
-        } else if (!TextUtils.equals(_query, search.lastHashtag)) {
+        if (!TextUtils.equals(fullQuery, search.lastHashtag)) {
             search.clear();
-        } else if (search.loading) {
-            return;
+        } else if (search.loading || search.endReached) {
+            return false;
         }
-        search.lastHashtag = _query;
-        final String query = _query;
-
-        String _username = null;
-        int atIndex = _query.indexOf('@');
-        if (atIndex >= 0) {
-            _username = _query.substring(atIndex + 1);
-            _query = _query.substring(0, atIndex);
-        }
-        final String hashtag = _query;
-        final String username = _username;
+        search.lastHashtag = fullQuery;
         search.loading = true;
+        final long generation = ++search.generation;
 
-        TLObject chat = null;
-        if (!TextUtils.isEmpty(username)) {
-            chat = MessagesController.getInstance(currentAccount).getUserOrChat(username);
-            if (chat == null) {
-                Runnable[] cancel = new Runnable[1];
-                cancel[0] = search.cancel = MessagesController.getInstance(currentAccount).getUserNameResolver().resolve(username, resolvedChatId -> {
-                    if (!TextUtils.equals(search.lastHashtag, query)) return;
-                    final TLObject resolvedChat = MessagesController.getInstance(currentAccount).getUserOrChat(username);
-                    if (resolvedChat == null) {
-                        if (cancel[0] == search.cancel) {
-                            search.cancel = null;
-                        } else {
-                            return;
-                        }
-                        search.loading = false;
-                        search.endReached = true;
-                        search.count = 0;
-                        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.hashtagSearchUpdated, guid, search.count, search.endReached, search.getMask(), search.selectedIndex, 0);
-                        return;
-                    }
-                    searchHashtag(query, guid, searchType, loadIndex);
-                });
-                return;
-            }
+        int atIndex = fullQuery.indexOf('@');
+        final String hashtag = atIndex < 0 ? fullQuery : fullQuery.substring(0, atIndex);
+        final String username = atIndex < 0 ? "" : fullQuery.substring(atIndex + 1);
+        final MessagesController messagesController = MessagesController.getInstance(currentAccount);
+        final TLObject chat = username.isEmpty() ? null : messagesController.getUserOrChat(username);
+        if (!username.isEmpty() && chat == null) {
+            search.cancel = () -> {
+                if (!search.isLoading(generation) || search.cancel == null) return;
+                search.cancel = null;
+                search.generation++;
+                finishSearchWithError(search, guid, loadIndex);
+            };
+            messagesController.getUserNameResolver().resolve(username, resolvedChatId -> {
+                if (!search.isLoading(generation)) {
+                    return;
+                }
+                search.cancel = null;
+                final TLObject resolvedChat = messagesController.getUserOrChat(username);
+                if (resolvedChat == null) {
+                    finishSearchWithError(search, guid, loadIndex);
+                } else {
+                    requestPage(search, generation, fullQuery, hashtag, resolvedChat, guid, searchType, loadIndex);
+                }
+            });
+        } else {
+            requestPage(search, generation, fullQuery, hashtag, chat, guid, searchType, loadIndex);
         }
+        return true;
+    }
 
+    private void requestPage(SearchResult search, long generation, String query, String hashtag, TLObject chat, int guid, int searchType, int loadIndex) {
         int limit = 21;
         TLObject request;
         if (searchType == ChatActivity.SEARCH_MY_MESSAGES) {
@@ -232,9 +234,8 @@ public class HashtagSearchController {
                 request = req;
             }
         }
-        final int[] reqId = new int[1];
-        reqId[0] = search.reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(request, (res, err) -> {
-            if (res instanceof TLRPC.messages_Messages) {
+        search.reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(request, (res, err) -> {
+            if (err == null && res instanceof TLRPC.messages_Messages) {
                 TLRPC.messages_Messages messages = (TLRPC.messages_Messages) res;
                 ArrayList<MessageObject> messageObjects = new ArrayList<>();
                 for (TLRPC.Message msg : messages.messages) {
@@ -247,11 +248,10 @@ public class HashtagSearchController {
                 }
 
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (reqId[0] == search.reqId) {
-                        search.reqId = -1;
-                    } else {
+                    if (!search.isLoading(generation)) {
                         return;
                     }
+                    search.reqId = -1;
                     search.loading = false;
                     search.lastOffsetRate = messages.next_rate;
 
@@ -278,13 +278,33 @@ public class HashtagSearchController {
                     MessagesController.getInstance(currentAccount).putChats(messages.chats, false);
 
                     search.endReached = messages.messages.size() < limit;
-                    search.count = Math.max(messages.count, messages.messages.size());
+                    search.count = Math.max(messages.count, search.messages.size());
 
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messagesDidLoad, 0L, messageObjects.size(), messageObjects, false, 0, 0, 0, 0, 2, true, guid, loadIndex, 0, 0, ChatActivity.MODE_SEARCH);
-                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.hashtagSearchUpdated, guid, search.count, search.endReached, search.getMask(), search.selectedIndex, 0);
+                    if (search.generation == generation) {
+                        postSearchCompletion(search, guid, loadIndex, false);
+                    }
+                });
+            } else {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (search.isLoading(generation)) {
+                        finishSearchWithError(search, guid, loadIndex);
+                    }
                 });
             }
-        });
+        }, ConnectionsManager.RequestFlagFailOnServerErrors
+                | ConnectionsManager.RequestFlagFailOnServerErrorsExceptFloodWait);
+    }
+
+    private void finishSearchWithError(SearchResult search, int guid, int loadIndex) {
+        search.reqId = -1;
+        search.loading = false;
+        postSearchCompletion(search, guid, loadIndex, true);
+    }
+
+    private void postSearchCompletion(SearchResult search, int guid, int loadIndex, boolean failed) {
+        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.hashtagSearchUpdated,
+                guid, search.count, search.endReached, search.getMask(), search.selectedIndex, 0, loadIndex, failed);
     }
 
     public void jumpToMessage(int guid, int index, int searchType) {
@@ -343,6 +363,7 @@ public class HashtagSearchController {
 
         public int reqId = -1;
         public Runnable cancel;
+        private long generation;
         public boolean loading;
         public int lastOffsetRate;
         public int lastOffsetId;
@@ -364,15 +385,17 @@ public class HashtagSearchController {
             return mask;
         }
 
+        private boolean isLoading(long generation) {
+            return loading && this.generation == generation;
+        }
+
         void clear() {
-            if (reqId >= 0) {
-                ConnectionsManager.getInstance(currentAccount).cancelRequest(reqId, true);
-                reqId = -1;
-            }
-            if (cancel != null) {
-                cancel.run();
-                cancel = null;
-            }
+            generation++;
+            loading = false;
+            Runnable cancelLookup = cancel;
+            cancel = null;
+            final int requestToCancel = reqId;
+            reqId = -1;
             messages.clear();
             generatedIds.clear();
             lastOffsetRate = 0;
@@ -383,6 +406,10 @@ public class HashtagSearchController {
             selectedIndex = 0;
             count = 0;
             endReached = false;
+            if (requestToCancel >= 0) {
+                ConnectionsManager.getInstance(currentAccount).cancelRequest(requestToCancel, true);
+            }
+            if (cancelLookup != null) cancelLookup.run();
         }
     }
 }

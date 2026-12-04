@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Programmés</string>
     <string name="NM_ScheduledOnlineStatusHidden">Le message n’a pas été envoyé. Le destinataire masque sa dernière connexion. Choisissez plutôt une date et une heure d’envoi.</string>
@@ -156,7 +155,7 @@
     <string name="NM_BT_MoveUp">Déplacer vers le haut</string>
     <string name="NM_BT_OpenEditor">Organiser les onglets</string>
     <string name="NM_BT_ShowSearchInTabs">Bouton de recherche près des onglets</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Affiche un bouton rond près des onglets du bas. Faites un appui long dessus pour ouvrir les discussions archivées.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Maintenez le bouton enfoncé pour ouvrir les discussions archivées.</string>
     <string name="NM_BT_ShowTabs">Afficher les onglets</string>
     <string name="NM_BT_ShowTabsTitle">Afficher les titres des onglets</string>
     <string name="NM_BT_TabDisabled">Désactivé</string>
@@ -534,7 +533,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Largeur adaptative des messages vocaux</string>
     <string name="NM_MZ_MediaAmplifier">Photos et vidéos</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Les photos et vidéos peuvent être réduites pour tenir dans la discussion.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Si cette option est activée, le bouton recherche toujours dans les discussions. Sinon, il recherche dans l’écran actuel, par exemple les Paramètres ou les Contacts.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Si l’option est désactivée, la recherche se fait dans l’écran actuel.</string>
     <string name="NM_MainTabs_Header">Onglets du bas</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** est déjà intégré à l’application</string>
     <string name="NM_MediaGlow">Halo des médias</string>

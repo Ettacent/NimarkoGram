@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="Continue">Doorgaan</string>
     <string name="Retry">Opnieuw proberen</string>

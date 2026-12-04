@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">채팅 목록 미리보기</string>
+    <string name="NM_SettingsTemplate">템플릿</string>
+    <string name="NM_SettingsNotSet">설정되지 않음</string>
+    <string name="NM_SettingsWholeQuote">인용문 전체</string>
+    <string name="NM_SettingsQuoteMessages">개별 메시지</string>
+    <string name="NM_SettingsMaskApplied">인용문에서 숨겼습니다</string>
+    <string name="NM_SettingsDiscardCategory">이 카테고리의 변경 사항을 저장할까요?</string>
+    <string name="NM_SettingsData">데이터</string>
+    <string name="NM_SettingsUnit">표시 단위</string>
+    <string name="NM_SettingsTemplateOptions">가져오기 또는 공유</string>
+    <string name="NM_SettingsMatchingRule">강조 조건</string>
+    <string name="NM_PluginReviewFirstIncomplete">소스 코드를 모두 검토하지 못했습니다</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">이 카테고리의 일부 선언이나 참조를 검토할 수 없습니다.</string>
+    <string name="NM_SettingsChatSearch">채팅 검색</string>
+    <string name="Save">저장</string>
+    <string name="Discard">버리기</string>
+    <string name="AccDescrExpanded">펼쳐짐</string>
+    <string name="AccDescrCollapsed">접힘</string>
+    <string name="Search">검색</string>
+    <string name="NM_SettingsChannels">채널</string>
+</resources>

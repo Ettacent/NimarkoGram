@@ -30,16 +30,16 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ViewPagerFixed;
 
 import java.util.ArrayList;
-
 import java.util.HashSet;
+
 public abstract class ViewPagerActivity extends BaseFragment {
     protected final SparseArray<FragmentState> fragmentsArr = new SparseArray<>();
 
     protected FrameLayout contentView;
     protected ViewPagerActivityPagerLayout viewPager;
     private int initialFragmentPosition = -1;
-
     private WindowInsetsCompat fragmentInsets;
+
     abstract protected int getStartPosition();
 
     abstract protected int getFragmentsCount();
@@ -47,8 +47,12 @@ public abstract class ViewPagerActivity extends BaseFragment {
     protected int getFragmentViewType(int position) {
         return 0;
     }
+
     abstract protected BaseFragment createBaseFragmentAt(int position);
 
+
+    protected void onFragmentViewBound(BaseFragment fragment) {
+    }
 
     protected void onViewPagerScrollEnd() {
 
@@ -92,40 +96,12 @@ public abstract class ViewPagerActivity extends BaseFragment {
 
             @Override
             public void bindView(View view, int position, int viewType) {
-                FragmentState state = fragmentsArr.get(position);
-                final BaseFragment fragment;
-                if (state != null) {
-                    fragment = state.fragment;
-                } else {
-                    fragment = createBaseFragmentAt(position);
-
-
-                // Defense in depth: getFragmentsCount()/createBaseFragmentAt() are kept consistent by the tab
-                // manager's CHATS invariant, so this should never be null — but a null here used to crash
-                // startup with an onFragmentCreate() NPE. Skip the bind gracefully instead of taking down the
-                // whole app if any future config/subclass ever returns null for a position.
+                final FrameLayout container = (FrameLayout) view;
+                final BaseFragment fragment = prepareFragmentView(position, context);
                 if (fragment == null) {
-                    FileLog.e("ViewPagerActivity: null fragment at position " + position + " (skipping bind)");
+                    container.removeAllViews();
                     return;
-                    }
-                    state = new FragmentState(fragment);
-                    fragmentsArr.put(position, state);
                 }
-
-                if (!state.onCreateCalled) {
-                    fragment.onFragmentCreate();
-                    state.onCreateCalled = true;
-                }
-
-                fragment.setParentLayout(getParentLayout());
-                fragment.setSimpleMenuOverlayHost(ViewPagerActivity.this);
-                if (fragment.getFragmentView() == null) {
-                    fragment.performCreateView(context);
-                    fragment.setTitleOverlayText(titleOverlay, titleOverlayId, titleOverlayAction);
-                }
-
-                FrameLayout container = (FrameLayout) view;
-
                 final View fragmentView = fragment.getFragmentView();
                 final ActionBar fragmentActionBar = fragment.getActionBar();
                 final boolean separateActionBar = fragmentActionBar != null && fragmentActionBar.shouldAddToContainer();
@@ -134,10 +110,6 @@ public abstract class ViewPagerActivity extends BaseFragment {
                 final boolean alreadyBound = fragmentView.getParent() == container
                         && container.getChildCount() == (separateActionBar ? 2 : 1) + (hasSiblingNotificationPanel ? 1 : 0)
                         && (!separateActionBar || fragmentActionBar.getParent() == container);
-                if (!fragment.hasOwnBackground() && fragmentView.getBackground() == null) {
-                    ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
-                }
-
                 if (!alreadyBound) {
                     container.removeAllViews();
                     AndroidUtilities.removeFromParent(fragmentView);
@@ -146,12 +118,10 @@ public abstract class ViewPagerActivity extends BaseFragment {
                         AndroidUtilities.removeFromParent(fragmentActionBar);
                         container.addView(fragmentActionBar);
                     }
-                    if (fragmentInsets != null) {
-                        ViewCompat.dispatchApplyWindowInsets(fragmentView, fragmentInsets);
-                    }
+                    applyPageInsets(fragmentView);
                     ViewCompat.requestApplyInsets(container);
                 }
-
+                onFragmentViewBound(fragment);
                 checkSystemBarColors();
             }
         });
@@ -162,6 +132,47 @@ public abstract class ViewPagerActivity extends BaseFragment {
         fragmentView = contentView;
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);
         return fragmentView;
+    }
+
+    protected final BaseFragment prepareFragmentView(int position, Context context) {
+        FragmentState state = fragmentsArr.get(position);
+        final BaseFragment fragment;
+        if (state != null) {
+            fragment = state.fragment;
+        } else {
+            fragment = createBaseFragmentAt(position);
+            if (fragment == null) {
+                FileLog.e("ViewPagerActivity: null fragment at position " + position + " (skipping bind)");
+                return null;
+            }
+            state = new FragmentState(fragment);
+            fragmentsArr.put(position, state);
+        }
+
+        if (!state.onCreateCalled) {
+            if (!fragment.onFragmentCreate()) {
+                fragmentsArr.remove(position);
+                return null;
+            }
+            state.onCreateCalled = true;
+        }
+
+        fragment.setParentLayout(getParentLayout());
+        fragment.setSimpleMenuOverlayHost(ViewPagerActivity.this);
+        if (fragment.getFragmentView() == null) {
+            fragment.performCreateView(context);
+            fragment.setTitleOverlayText(titleOverlay, titleOverlayId, titleOverlayAction);
+        }
+
+        final View root = fragment.getFragmentView();
+        if (root != null && !fragment.hasOwnBackground() && root.getBackground() == null) {
+            ThemeBind.backgroundColor(root, Theme.key_windowBackgroundWhite);
+        }
+        return root == null ? null : fragment;
+    }
+
+    protected final void applyPageInsets(View root) {
+        if (fragmentInsets != null) ViewCompat.dispatchApplyWindowInsets(root, fragmentInsets);
     }
 
     protected void putFragmentAtPosition(int position, BaseFragment fragment) {
@@ -178,6 +189,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
             viewPager.rebindCurrentPage(position);
         }
     }
+
     protected boolean canScrollBackward(MotionEvent ev) {
         return true;
     }
@@ -215,6 +227,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
 
         return WindowInsetsCompat.CONSUMED;
     }
+
     public boolean isPageTransitionRunning() {
         return viewPager != null && viewPager.isPageTransitionRunning();
     }
@@ -378,6 +391,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
             fragment.onConfigurationChanged(newConfig);
         }
     }
+
     @Override
     public void onPause() {
         super.onPause();
@@ -417,7 +431,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
         checkSystemBarColors();
     }
 
-    private void checkFragmentsVisibility() {
+    protected final void checkFragmentsVisibility() {
         if (viewPager == null) {
             return;
         }
@@ -452,7 +466,7 @@ public abstract class ViewPagerActivity extends BaseFragment {
             state.fragment.onFragmentDestroy();
         }
         state.fragment.setSimpleMenuOverlayHost(null);
-            state.fragment.setParentLayout(null);
+        state.fragment.setParentLayout(null);
         AndroidUtilities.removeFromParent(state.fragment.getFragmentView());
         AndroidUtilities.removeFromParent(state.fragment.getActionBar());
     }
@@ -508,8 +522,13 @@ public abstract class ViewPagerActivity extends BaseFragment {
         private boolean isInAnimation;
 
         private float lastVisibility;
+        private float lastVisibilityByViewPage;
 
         public void setVisibility(float visibilityByViewPage, float visibilityByParent, boolean parentIsFullyVisible, boolean parentIsResumed) {
+            if (lastVisibilityByViewPage <= 0 && visibilityByViewPage > 0 && parentIsResumed && fragment instanceof MainTabsActivity.TabFragmentDelegate) {
+                ((MainTabsActivity.TabFragmentDelegate) fragment).onParentTabAppear();
+            }
+            lastVisibilityByViewPage = visibilityByViewPage;
             final float oldVisibility = lastVisibility;
             final float newVisibility = visibilityByViewPage * visibilityByParent;
             lastVisibility = newVisibility;
@@ -634,7 +653,15 @@ public abstract class ViewPagerActivity extends BaseFragment {
         }
     }
 
-    private static class ViewPagerFragmentRootLayout extends FrameLayout {
+    protected void drawPageChrome(FrameLayout page, Canvas canvas) {
+    }
+
+    private class ViewPagerFragmentRootLayout extends FrameLayout {
+        @Override protected void dispatchDraw(Canvas canvas) {
+            super.dispatchDraw(canvas);
+            drawPageChrome(this, canvas);
+        }
+
         public ViewPagerFragmentRootLayout(@NonNull Context context) {
             super(context);
         }

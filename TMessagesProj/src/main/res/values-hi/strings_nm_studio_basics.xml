@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">वापस</string>
+    <string name="Close">बंद करें</string>
+    <string name="Loading">लोड हो रहा है…</string>
+    <string name="AttachPhoto">फ़ोटो</string>
+    <string name="Retry">फिर कोशिश करें</string>
+    <string name="AccDescrMoreOptions">ज़्यादा विकल्प</string>
+    <string name="Cancel">रद्द करें</string>
+    <string name="Delete">हटाएँ</string>
+    <string name="DiscardChanges">बदलाव छोड़ें</string>
+    <string name="OK">ठीक है</string>
+    <string name="Paste">चिपकाएँ</string>
+    <string name="AccActionPlay">चलाएँ</string>
+    <string name="AccActionPause">रोकें</string>
+    <string name="AccDescrPlayerDuration">%2$s में से %1$s</string>
+    <string name="Done">हो गया</string>
+    <string name="NoResult">कोई नतीजा नहीं</string>
+</resources>

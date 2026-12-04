@@ -3,6 +3,7 @@
 package org.telegram.ui.Stories;
 
 import app.nimarkogram.messenger.utils.AppMotionBlur;
+
 import static android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -300,6 +301,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             AndroidUtilities.cancelRunOnUIThread(callback);
         }
     }
+
     private void setLongPressed(boolean b) {
         if (isLongpressed != b) {
             final StoriesViewPager pager = storiesViewPager;
@@ -1320,6 +1322,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                 private boolean isCurrent() {
                     return isPagerOwner(pager, playerRequestGeneration, playerRequestAccount, playerRequestUserId);
                 }
+
                 @Override
                 public void onPeerSelected(long dialogId, int position) {
                     if (!isCurrent()) return;
@@ -1469,7 +1472,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                         if (livePlayer != null && livePlayer != fromPip) {
                             if (livePlayer.currentAccount == currentAccount
                                     && (livePlayer.outgoing || LiveStoryPipContent.keepsPlayer(livePlayer))
-                                    && fromPip == null && liveView != null && livePlayer.getDisplaySink() == liveView.getSink()) return;
+                                    && fromPip == null && liveView != null && liveView.isAttachedTo(livePlayer)) return;
                             releaseLivePlayer();
                         }
                         if (fromPip != null) {
@@ -1496,16 +1499,16 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                                     && LivePlayer.recording.currentAccount == currentAccount && LivePlayer.recording.equals(call)) {
                                 livePlayer = LivePlayer.recording;
                             } else {
-                                livePlayer = new LivePlayer(context, currentAccount, storyItem, dialogId, storyId, rtmp_stream, call);
+                                livePlayer = LivePlayer.create(context, currentAccount, storyItem, dialogId, storyId, rtmp_stream, call);
                             }
                         }
                         ++livePlayerGeneration;
-                            livePlayer.setDisplaySink(liveView.getSink());
+                        liveView.attachPlayer(livePlayer);
                         LiveStoryPipContent.onPrimary(StoryViewer.this, livePlayer);
                         currentPlayerScope = scope;
                         currentPlayerScope.firstFrameRendered = false;
                         currentPlayerScope.renderView = aspectRatioFrameLayout;
-                        currentPlayerScope.textureView = liveView.textureView;
+                        currentPlayerScope.textureView = liveView.getVideoTextureView();
                         currentPlayerScope.surfaceView = liveView.surfaceView;
                         currentPlayerScope.livePlayer = livePlayer;
                         liveView.setScope(dialogId, currentPlayerScope);
@@ -1829,8 +1832,8 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             containerView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
             AndroidUtilities.setPreferredMaxRefreshRate(windowManager, windowView, windowLayoutParams);
             windowManager.addView(windowView, windowLayoutParams);
-
             AppMotionBlur.attachRoot(windowView);
+
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 final OnBackInvokedDispatcher dispatcher = windowView.findOnBackInvokedDispatcher();
                 final View backWindow = windowView;
@@ -2369,6 +2372,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             ATTACH_TO_FRAGMENT && fragment != null && fragment.getLastStoryViewer() != this
         );
     }
+
     private void ensureVideoOutput(Context context) {
         if (USE_SURFACE_VIEW ? surfaceView != null : textureView != null) {
             return;
@@ -2830,7 +2834,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                     isShowing = false;
                     foundViewToClose = false;
                     final Runnable closeListener = onCloseListener;
-                        onCloseListener = null;
+                    onCloseListener = null;
                     if (closeListener != null) closeListener.run();
                 }
             });
@@ -2845,6 +2849,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             storiesViewPager.onDestroy();
         }
     }
+
     int getViewerGeneration() {
         return viewerGeneration;
     }
@@ -2854,6 +2859,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                 && account == currentAccount && userId == UserConfig.getInstance(account).getClientUserId()
                 && windowView != null && isShowing;
     }
+
     @Override
     public void release() {
         cancelLongPress();
@@ -3193,8 +3199,9 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             registered = false;
             for (int id : WINDOW_NOTIFICATIONS) NotificationCenter.getInstance(account).removeObserver(this, id);
         }
-    @Override
-    public void didReceivedNotification(int id, int account, Object... args) {
+
+        @Override
+        public void didReceivedNotification(int id, int account, Object... args) {
             if (registered && windowNotificationObserver == this && account == this.account
                     && canReceiveWindowNotification(window, generation, account)) {
                 StoryViewer.this.didReceivedNotification(id, account, args);
@@ -3339,10 +3346,10 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         livePlayer = null;
         ++livePlayerGeneration;
         if (player == null || keep || player.destroyed) return;
-        final boolean ownsSink = liveView != null && player.getDisplaySink() == liveView.getSink();
+        final boolean ownsSink = liveView != null && liveView.isAttachedTo(player);
         if (player.outgoing || player == LivePlayer.recording) {
-            if (ownsSink) player.setDisplaySink(null);
-        } else if (ownsSink || player.getDisplaySink() == null) {
+            if (ownsSink) player.clearDisplay();
+        } else if (ownsSink || (player instanceof RtcLivePlayer && ((RtcLivePlayer) player).getDisplaySink() == null || player instanceof RtmpLivePlayer && ((RtmpLivePlayer) player).getVideoOutput() == null)) {
             player.destroy();
         }
     }
@@ -3521,7 +3528,6 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         }
     }
 
-
     public void switchToPip() {
         if (livePlayer == null || fragment == null || liveView == null) {
             return;
@@ -3540,5 +3546,4 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             dismiss();
         }
     }
-
 }

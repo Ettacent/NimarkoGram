@@ -97,7 +97,6 @@ import org.telegram.ui.Components.FlickerLoadingView;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
-import org.telegram.ui.Components.Premium.boosts.UserSelectorBottomSheet;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ScaleStateListAnimator;
@@ -767,7 +766,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     }
                     if (list.togglePinned(userGift, newPinned, true)) {
                         BulletinFactory.of(parent.fragment)
-                            .createSimpleBulletin(R.raw.chats_infotip, LocaleController.formatPluralStringComma("GiftsPinLimit", MessagesController.getInstance(currentAccount).stargiftsPinnedToTopLimit))
+                            .createSimpleBulletin(R.raw.chats_infotip, LocaleController.formatPluralStringComma("GiftsPinLimit", MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get()))
                             .show();
                     }
                     if (newPinned) {
@@ -1465,7 +1464,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                         .setBirthday(BirthdayController.getInstance(currentAccount).isToday(dialogId))
                         .show();
                 } else {
-                    UserSelectorBottomSheet.open(UserSelectorBottomSheet.TYPE_STAR_GIFT, 0, BirthdayController.getInstance(currentAccount).getState());
+                    GiftRecipientSheet.open(BirthdayController.getInstance(currentAccount).getState());
                 }
             } else {
                 addGifts();

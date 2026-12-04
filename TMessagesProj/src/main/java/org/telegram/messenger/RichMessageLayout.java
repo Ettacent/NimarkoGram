@@ -1237,7 +1237,7 @@ public class RichMessageLayout {
         return null;
     }
 
-    private static String orderedListMarker(TL_iv.pageBlockOrderedList list, TL_iv.PageListOrderedItem item, int index) {
+    public static String orderedListMarker(TL_iv.pageBlockOrderedList list, TL_iv.PageListOrderedItem item, int index) {
         if (!TextUtils.isEmpty(item.num)) {
             return item.num.endsWith(".") ? item.num : item.num + ".";
         } else if (hasFlag(item.flags, TLObject.FLAG_3)) {
@@ -2089,6 +2089,12 @@ public class RichMessageLayout {
         run.flags = flags;
         return run;
     }
+    private static TextStyleSpan.TextStyleRun contactRun(TLRPC.MessageEntity entity) {
+        TextStyleSpan.TextStyleRun run = getTextStyleRun(TextStyleSpan.FLAG_STYLE_TEXT_URL);
+        run.urlEntity = entity;
+        return run;
+    }
+
     public CharSequence formatText(TL_iv.RichText text, SpannableStringBuilder out, int flags) {
         final int start = out.length();
         formatTextNode(text, out, flags);
@@ -2135,7 +2141,7 @@ public class RichMessageLayout {
         } else if (text instanceof TL_iv.textEmail) {
             final TL_iv.textEmail textEmail = (TL_iv.textEmail) text;
             formatTextAndSetSpan(text.text, out, flags,
-                new URLSpanReplacement("mailto:" + textEmail.email, getTextStyleRun(TextStyleSpan.FLAG_STYLE_TEXT_URL)));
+                new URLSpanReplacement("mailto:" + textEmail.email, contactRun(new TLRPC.TL_messageEntityEmail())));
         } else if (text instanceof TL_iv.textConcat) {
             for (int i = 0; i < text.texts.size(); ++i) {
                 formatText(text.texts.get(i), out, flags);
@@ -2155,7 +2161,7 @@ public class RichMessageLayout {
             if (textPhone.phone.startsWith("+")) {
                 tel = "+" + tel;
             }
-            formatTextAndSetSpan(text.text, out, flags, new URLSpanReplacement("tel:" + tel, getTextStyleRun(TextStyleSpan.FLAG_STYLE_TEXT_URL)));
+            formatTextAndSetSpan(text.text, out, flags, new URLSpanReplacement("tel:" + tel, contactRun(new TLRPC.TL_messageEntityPhone())));
         } else if (text instanceof TL_iv.textAnchor) {
             final TL_iv.textAnchor anchor = (TL_iv.textAnchor) text;
             if (anchor.name != null) {
@@ -2233,14 +2239,14 @@ public class RichMessageLayout {
             formatTextAndSetSpan(text.text, out, flags, new URLSpanReplacement(getString(text), getTextStyleRun(TextStyleSpan.FLAG_STYLE_TEXT_URL)));
         } else if (text instanceof TL_iv.textAutoEmail) {
             final String email = getString(text);
-            formatTextAndSetSpan(text.text, out, flags, new URLSpanReplacement("mailto:" + email, getTextStyleRun(TextStyleSpan.FLAG_STYLE_TEXT_URL)));
+            formatTextAndSetSpan(text.text, out, flags, new URLSpanReplacement("mailto:" + email, contactRun(new TLRPC.TL_messageEntityEmail())));
         } else if (text instanceof TL_iv.textAutoPhone) {
             final String phone = getString(text);
             String tel = PhoneFormat.stripExceptNumbers(phone);
             if (phone.startsWith("+")) {
                 tel = "+" + tel;
             }
-            formatTextAndSetSpan(text.text, out, flags, new URLSpanReplacement("tel:" + tel, getTextStyleRun(TextStyleSpan.FLAG_STYLE_TEXT_URL)));
+            formatTextAndSetSpan(text.text, out, flags, new URLSpanReplacement("tel:" + tel, contactRun(new TLRPC.TL_messageEntityPhone())));
         } else if (text instanceof TL_iv.textTonAddress) {
             final String address = getString(text);
             formatTextAndSetSpan(text.text, out, flags, new URLSpanNoUnderline("tonaddress:" + address));
@@ -7911,7 +7917,8 @@ public class RichMessageLayout {
                 final Integer mid = (Integer) args[0];
                 if (currentMessageObject.getId() == mid) {
                     final MessageObject player = MediaController.getInstance().getPlayingMessageObject();
-                    if (player != null) {
+                    if (player != null && MediaController.getInstance().isPlayingMessage(currentMessageObject)
+                            && player.currentAccount == currentMessageObject.currentAccount && player.getDialogId() == currentMessageObject.getDialogId()) {
                         currentMessageObject.audioProgress = player.audioProgress;
                         currentMessageObject.audioProgressSec = player.audioProgressSec;
                         currentMessageObject.audioPlayerDuration = player.audioPlayerDuration;

@@ -36,6 +36,7 @@ import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Adapters.MessagesSearchAdapter;
@@ -92,7 +93,72 @@ public class HashtagActivity extends BaseFragment implements NotificationCenter.
         getMessagesController().getStoriesController().attachedSearchLists.remove(storiesList);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesListUpdated);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.hashtagSearchUpdated);
+        destroySearchViews();
         super.onFragmentDestroy();
+    }
+
+    @Override
+    public void clearViews() {
+        destroySearchViews();
+        super.clearViews();
+    }
+
+    @Override
+    public void setParentLayout(INavigationLayout layout) {
+        super.setParentLayout(layout);
+        if (fragmentView == null) {
+            destroySearchViews();
+        }
+    }
+
+    private void destroySearchViews() {
+        if (transitAnimator != null) {
+            transitAnimator.removeAllListeners();
+            transitAnimator.removeAllUpdateListeners();
+            transitAnimator.cancel();
+            transitAnimator = null;
+        }
+        if (contentViewAnimator != null) {
+            contentViewAnimator.removeAllListeners();
+            contentViewAnimator.removeAllUpdateListeners();
+            contentViewAnimator.cancel();
+            contentViewAnimator = null;
+        }
+        if (storiesView != null) {
+            storiesView.animate().cancel();
+            storiesView.setOnClickListener(null);
+            storiesView = null;
+        }
+        storiesTotalTextView = null;
+        storiesTotal = null;
+        contentView = null;
+        if (sharedMediaLayout != null) {
+            getBaseSimpleGlass().setCapture(null);
+            sharedMediaLayout.onDestroy();
+            sharedMediaLayout = null;
+            sharedMediaLayoutContainer = null;
+        }
+        if (chatContainer != null) {
+            ChatActivityContainer retiredContainer = chatContainer;
+            chatContainer = null;
+            retiredContainer.onDestroy();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (chatContainer != null) {
+            chatContainer.onPause();
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (chatContainer != null) {
+            chatContainer.onResume();
+        }
     }
 
     @Override
@@ -140,6 +206,7 @@ public class HashtagActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public View createView(Context context) {
+        destroySearchViews();
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
         simpleActionBar.setTitle(query);
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
@@ -172,16 +239,10 @@ public class HashtagActivity extends BaseFragment implements NotificationCenter.
         args.putInt("chatMode", ChatActivity.MODE_SEARCH);
         args.putInt("searchType", ChatActivity.SEARCH_CHANNEL_POSTS);
         args.putString("searchHashtag", query);
-        chatContainer = new ChatActivityContainer(context, getParentLayout(), args) {
-            boolean activityCreated = false;
-            @Override
-            protected void initChatActivity() {
-                if (!activityCreated) {
-                    activityCreated = true;
-                    super.initChatActivity();
-                }
-            }
-        };
+        chatContainer = new ChatActivityContainer(context, getParentLayout(), args);
+        if (isPaused()) {
+            chatContainer.onPause();
+        }
 
         contentView.addView(chatContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
@@ -306,7 +367,11 @@ public class HashtagActivity extends BaseFragment implements NotificationCenter.
 
         final BaseFragmentSimpleGlass glass = getBaseSimpleGlass();
         glass.setViews(frameLayout, simpleActionBar, getResourceProvider());
-        glass.setCapture((canvas, position) -> sharedMediaLayout.capturePages(canvas, position, frameLayout));
+        glass.setCapture((canvas, position) -> {
+            if (fragmentView == frameLayout && sharedMediaLayout != null) {
+                sharedMediaLayout.capturePages(canvas, position, frameLayout);
+            }
+        });
         sharedMediaLayout.setPagesGlassEngine(glassEngine);
         simpleActionBar.setBackground(glass.createActionBarFadeDrawable(simpleActionBar));
         transit(false, false);
@@ -322,16 +387,18 @@ public class HashtagActivity extends BaseFragment implements NotificationCenter.
             contentViewAnimator.cancel();
         }
         if (!animated) {
+            contentViewValue = visible ? 1.0f : 0.0f;
             storiesView.setVisibility(visible ? View.VISIBLE : View.GONE);
             storiesView.setTranslationY(visible ? 0 : -dp(48));
             contentView.setTranslationY(visible ? dp(48) : 0);
             contentView.setPadding(0, 0, 0, visible ? dp(48) : 0);
             return;
         }
-        storiesView.setVisibility(View.VISIBLE);
-        storiesView.animate().translationY(visible ? 0 : -dp(48)).withEndAction(() -> {
+        MessagesSearchAdapter.StoriesView view = storiesView;
+        view.setVisibility(View.VISIBLE);
+        view.animate().translationY(visible ? 0 : -dp(48)).withEndAction(() -> {
             if (!visible) {
-                storiesView.setVisibility(View.GONE);
+                view.setVisibility(View.GONE);
             }
         }).setDuration(320).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
         contentViewAnimator = ValueAnimator.ofFloat(contentViewValue, visible ? 1.0f : 0.0f);

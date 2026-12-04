@@ -220,7 +220,7 @@ public final class GramWalletWidget {
         confirm.setOnClickListener(v -> {
             if (window.guarded() || window.busy) return;
             if (state[0] == 2) {
-                WalletActivity.openOnramp(account, transaction.total - wallet.getBalance(), error -> {});
+                WalletActivity.openWalletQRAlert(context, account, resourcesProvider);
                 return;
             }
             if (state[0] != 1) return;

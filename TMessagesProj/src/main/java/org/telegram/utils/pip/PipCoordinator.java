@@ -105,7 +105,7 @@ public final class PipCoordinator {
     void dismissOtherFloating(PipSession except) {
         for (PipSession session : new ArrayList<>(sessions)) {
             if (!isRegistered(session)) continue;
-            if (session != except && session.isFloating()) {
+            if (session != except && session.isFloating() && session.content.getFloatingShape() == except.content.getFloatingShape()) {
                 session.dismiss();
             }
         }
@@ -121,10 +121,6 @@ public final class PipCoordinator {
 
     boolean enterSystemPip(PipSession session) {
         return systemHost.enterNow(session);
-    }
-
-    public static boolean canEnterSystemPip() {
-        return PipEnvironment.canUseSystemPip(ApplicationLoader.applicationContext);
     }
 
     void invalidateSystem() {
@@ -149,6 +145,7 @@ public final class PipCoordinator {
         }
         return true;
     }
+
 
     public void onActivityCreate(@NonNull Activity activity, @Nullable WindowVisibilityManager.Controller contentVisibility) {
         final int generation = ++activityGeneration;
@@ -182,7 +179,7 @@ public final class PipCoordinator {
         for (PipSession session : new ArrayList<>(sessions)) {
             if (this.activity != activity) return;
             if (!isRegistered(session)) continue;
-            if (session.state == PipSession.STATE_FLOATING && session.floating != null && !session.floating.isOverlay()) {
+            if (session.state == PipSession.STATE_FLOATING && session.floating != null && !session.floating.isOverlay() && session.content.pausesWhenAppHidden()) {
                 session.floating.onAppShown();
             }
         }
@@ -225,7 +222,7 @@ public final class PipCoordinator {
         for (PipSession session : new ArrayList<>(sessions)) {
             if (this.activity != activity) return;
             if (!isRegistered(session)) continue;
-            if (session.state == PipSession.STATE_FLOATING && session.floating != null && !session.floating.isOverlay()) {
+            if (session.state == PipSession.STATE_FLOATING && session.floating != null && !session.floating.isOverlay() && session.content.pausesWhenAppHidden()) {
                 session.floating.onAppHidden();
             }
         }
@@ -240,7 +237,7 @@ public final class PipCoordinator {
         for (PipSession session : new ArrayList<>(sessions)) {
             if (this.activity != activity) return;
             if (!isRegistered(session)) continue;
-            if (session.state == PipSession.STATE_FLOATING && session.floating != null && !session.floating.isOverlay()) {
+            if (session.state == PipSession.STATE_FLOATING && session.floating != null && !session.floating.isOverlay() && session.content.pausesWhenAppHidden()) {
                 session.content.pauseForAppBackground();
                 session.invalidate();
             }
@@ -290,6 +287,10 @@ public final class PipCoordinator {
                 session.floating.onConfigurationChanged();
             }
         }
+    }
+
+    public static boolean isFloatingWindow(@Nullable android.view.View view) {
+        return FloatingHost.isWindowRoot(view);
     }
 
     static void log(String message) {

@@ -7,7 +7,7 @@ This guide builds the standalone NimarkoGram APK from a clean checkout.
 - JDK 17
 - Android SDK 36
 - Android Build Tools 36.0.0
-- Android NDK 26.3.11579264
+- Android NDK 27.2.12479018
 - CMake 3.22.1
 - Python 3.11 for Chaquopy build tasks
 
@@ -84,13 +84,21 @@ TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk
 
 The repository pins Pine at `216d910f18b18430a5d21c510affb221a9833a55` as the `third_party/pine` submodule. The normal app build uses `TMessagesProj/libs/pine-core-16kb.jar` and the matching ARM binaries in `TMessagesProj/jni`; it does not rebuild Pine automatically.
 
-To prepare the source for rebuilding Pine, apply both patches in order to a clean submodule checkout:
+To prepare the source for rebuilding Pine, apply the six patches in order to a clean submodule checkout:
 
 ```bash
 git -C third_party/pine apply --check ../../patches/pine-nimarkogram.patch
 git -C third_party/pine apply ../../patches/pine-nimarkogram.patch
 git -C third_party/pine apply --check ../../patches/pine-callback-snapshot.patch
 git -C third_party/pine apply ../../patches/pine-callback-snapshot.patch
+git -C third_party/pine apply --check ../../patches/pine-backup-publication.patch
+git -C third_party/pine apply ../../patches/pine-backup-publication.patch
+git -C third_party/pine apply --check ../../patches/pine-runtime-probe-read.patch
+git -C third_party/pine apply ../../patches/pine-runtime-probe-read.patch
+git -C third_party/pine apply --check ../../patches/pine-arm64-stack-slots.patch
+git -C third_party/pine apply ../../patches/pine-arm64-stack-slots.patch
+git -C third_party/pine apply --check ../../patches/pine-managed-entry.patch
+git -C third_party/pine apply ../../patches/pine-managed-entry.patch
 ```
 
 ## Troubleshooting

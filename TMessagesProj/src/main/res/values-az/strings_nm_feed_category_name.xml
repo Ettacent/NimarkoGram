@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%2$d simvoldan %1$d</string>
+    <string name="NM_Feed_NameTooLong">Yeni ad üçün ən çox %1$d simvol istifadə edin.</string>
+    <string name="NM_Feed_NameLegacy">Bu adı saxlaya bilərsiniz. Yeni ad ən çox %1$d simvoldan ibarət ola bilər.</string>
+    <string name="NM_Feed_SearchInCategory">“%1$s” üzrə axtarış</string>
+</resources>

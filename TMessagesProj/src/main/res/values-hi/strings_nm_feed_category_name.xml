@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%2$d में से %1$d अक्षर</string>
+    <string name="NM_Feed_NameTooLong">नए नाम में अधिकतम %1$d अक्षर रखें।</string>
+    <string name="NM_Feed_NameLegacy">आप यह नाम रख सकते हैं। नए नाम में अधिकतम %1$d अक्षर हो सकते हैं।</string>
+    <string name="NM_Feed_SearchInCategory">“%1$s” में खोजें</string>
+</resources>

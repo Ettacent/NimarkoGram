@@ -37,12 +37,12 @@ dependencies {
 }
 
 android {
-    compileSdkVersion 36
+    compileSdk 36
     buildToolsVersion '36.0.0'
     // Keep the application and native library modules on the same installed
     // toolchain. A mismatched/missing NDK made AGP package unstripped JNI
     // libraries and silently inflated standalone APKs.
-    ndkVersion = "26.3.11579264"
+    ndkVersion = "27.2.12479018"
 
     defaultConfig.applicationId = APP_PACKAGE
 
@@ -54,15 +54,13 @@ android {
         }
     }
 
-    lintOptions {
-        disable 'MissingTranslation'
-        disable 'ExtraTranslation'
-        disable 'BlockedPrivateApi'
+    lint {
+        disable += ['MissingTranslation', 'ExtraTranslation', 'BlockedPrivateApi']
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
 
         coreLibraryDesugaringEnabled = true
     }
@@ -146,16 +144,13 @@ android {
         manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
     }
 
-    flavorDimensions "minApi"
+    flavorDimensions = ["minApi"]
 
     productFlavors {
         afat {
             ndk {
                 // Hybrid ARM-only APK covering 64-bit and 32-bit ARM devices.
                 abiFilters "arm64-v8a", "armeabi-v7a"
-            }
-            ext {
-                abiVersionCode = 1
             }
             sourceSets.standalone {
                 manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
@@ -170,25 +165,9 @@ android {
 
     defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE)
 
-    applicationVariants.all { variant ->
-        variant.outputs.all { output ->
-            outputFileName = "app.apk"
-            output.versionCodeOverride = project.hasProperty('APP_VERSION_CODE_OVERRIDE')
-                    ? Integer.parseInt(APP_VERSION_CODE_OVERRIDE)
-                    : defaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode
-        }
-    }
-
-    variantFilter { variant ->
-        def names = variant.flavors*.name
-        if (variant.buildType.name != "release" && !names.contains("afat")) {
-            setIgnore(true)
-        }
-    }
-
     defaultConfig {
-        minSdkVersion 24
-        targetSdkVersion 36
+        minSdk 24
+        targetSdk 36
         versionName APP_VERSION_NAME
 
         multiDexEnabled = true
@@ -209,7 +188,7 @@ android {
     }
     namespace = 'org.telegram.messenger.web'
 
-    lintOptions {
+    lint {
         checkReleaseBuilds = false
     }
 }
@@ -257,4 +236,8 @@ androidComponents {
             finalizedBy "uploadCrashlyticsMappingFile${variantName}", "uploadCrashlyticsSymbolFile${variantName}"
         }
     }
+}
+
+telegramApp {
+    apkName = "app.apk"
 }

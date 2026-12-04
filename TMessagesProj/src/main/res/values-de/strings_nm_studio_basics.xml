@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">Zurück</string>
+    <string name="Close">Schließen</string>
+    <string name="AccDescrMoreOptions">Weitere Optionen</string>
+    <string name="Cancel">Abbrechen</string>
+    <string name="Delete">Löschen</string>
+    <string name="OK">OK</string>
+    <string name="AccActionPlay">Wiedergeben</string>
+    <string name="AccActionPause">Pausieren</string>
+    <string name="AccDescrPlayerDuration">%1$s von %2$s</string>
+    <string name="Done">Fertig</string>
+    <string name="NoResult">Keine Ergebnisse</string>
+</resources>

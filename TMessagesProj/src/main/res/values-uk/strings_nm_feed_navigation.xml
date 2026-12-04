@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Стрічка</string>
+    <string name="NM_BT_Feed_Desc">Дописи з вибраних вами каналів.</string>
+    <string name="NM_Feed_EarlierHint">У цій частині стрічки немає дописів. Прокрутіть далі, щоб знайти попередні.</string>
+    <string name="AttachAudio">Голосове повідомлення</string>
+    <string name="AttachContact">Контакт</string>
+    <string name="AttachDocument">Файл</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Розташування</string>
+    <string name="AttachSticker">Наліпка</string>
+    <string name="AttachVideo">Відео</string>
+    <string name="NM_BT_ShowSourceButton">Показувати кнопку «%1$s»</string>
+    <string name="NM_BT_NoSourcesHint">Щоб кнопка з’явилася в цьому обліковому записі, увімкніть стрічку каналів.</string>
+    <string name="NM_BT_SourceNavigation">Кнопка стрічки й новин</string>
+    <string name="NM_BT_News">Новини</string>
+    <string name="NM_Feed_PullUpNext">Потягніть угору, щоб перейти до наступної стрічки</string>
+    <string name="NM_Feed_PullDownNext">Потягніть униз, щоб перейти до наступної стрічки</string>
+    <string name="NM_Feed_ReleaseNext">Відпустіть, щоб перейти до наступної стрічки</string>
+</resources>

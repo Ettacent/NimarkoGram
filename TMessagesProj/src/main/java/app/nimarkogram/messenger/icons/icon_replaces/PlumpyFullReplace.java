@@ -657,6 +657,7 @@ public final class PlumpyFullReplace extends BaseIconReplace {
         IconReplaceUtils.put(replaces, R.drawable.msg_call_speaker, R.drawable.msg_call_speaker_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_callback, R.drawable.msg_callback_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_calls, R.drawable.msg_calls_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.msg_call_minimize_shadow, R.drawable.msg_calls_minimize_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_calls_minimize, R.drawable.msg_calls_minimize_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_calls_regular, R.drawable.msg_calls_regular_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_calls_regular_solar, R.drawable.msg_calls_regular_plumpy);
@@ -714,6 +715,16 @@ public final class PlumpyFullReplace extends BaseIconReplace {
         IconReplaceUtils.put(replaces, R.drawable.msg_discuss, R.drawable.msg_discuss_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_discuss_solar, R.drawable.msg_discuss_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_discussion, R.drawable.msg_discussion_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.tabs_news_24, R.drawable.tabs_news_24_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_muted, R.drawable.input_notify_off_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_unmuted, R.drawable.msg2_notifications_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_plus, R.drawable.msg_add_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_menu_arrow, R.drawable.arrow_more_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_compact, R.drawable.ic_outfullscreen_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_expanded, R.drawable.ic_gofullscreen_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_added, R.drawable.tabs_news_24_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_chats, R.drawable.msg_discuss_plumpy);
+        IconReplaceUtils.put(replaces, R.drawable.news_removed, R.drawable.msg_leave_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_discussion_solar, R.drawable.msg_discussion_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_download, R.drawable.msg_download_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.msg_download_settings, R.drawable.msg_download_settings_plumpy);

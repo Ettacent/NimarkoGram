@@ -234,7 +234,7 @@ public class BlurredBackgroundDrawableViewFactory {
         }
         if (trackPosition && (engine == null || multiwindow) && viewPositionWatcher != null && parent != null && view != null) {
             viewPositionWatcher.subscribe(view, parent, (v, pos) -> {
-                drawable.setSourceOffset(pos.left, pos.top);
+                drawable.setSourceOffset(pos.left + ViewPositionWatcher.glassSourceCorrectionX(v), pos.top);
                 v.invalidate();
             }, multiwindow);
         }

@@ -51,7 +51,7 @@ NimarkoGram 在保留官方客户端使用体验的基础上扩展了 [Telegram 
 | --- | --- |
 | JDK | 17 |
 | Android SDK / Build Tools | 36 / 36.0.0 |
-| Android NDK | 26.3.11579264 |
+| Android NDK | 27.2.12479018 |
 | CMake | 3.22.1 |
 | Python | 3.11，用于 Chaquopy 构建环境 |
 
@@ -88,7 +88,7 @@ TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk
 
 插件实现位于 `TMessagesProj/src/main/java/app/nimarkogram/messenger/plugins` 和 `TMessagesProj/src/main/python`。其中包含 Python 运行时、钩子桥接、包管理、插件 UI 模型、DEX 加载以及生命周期协调。
 
-`com.exteragram` 命名空间下的包和相关 Python 别名仅用于兼容现有第三方插件，不会改变 NimarkoGram 的应用 ID 或品牌。
+兼容包和 Python 别名使现有的第三方插件能够在 NimarkoGram 中运行。
 
 ## Telegram API
 
@@ -112,7 +112,6 @@ TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk
 ## 致谢
 
 - [Telegram for Android](https://github.com/DrKLO/Telegram)，本项目的上游客户端。
-- [Cherrygram](https://github.com/arsLan4k1390/Cherrygram)，部分保留源码归属说明的开源界面组件来源。
 - [Pine](https://github.com/canyie/pine)，钩子运行时所使用的引擎。
 - 本仓库中保留了许可证和版权声明的所有开源库维护者。
 

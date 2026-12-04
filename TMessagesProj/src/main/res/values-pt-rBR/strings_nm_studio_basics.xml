@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="AccDescrMoreOptions">Mais opções</string>
+    <string name="DiscardChanges">Descartar alterações</string>
+    <string name="AccActionPlay">Reproduzir</string>
+    <string name="AccActionPause">Pausar</string>
+    <string name="AccDescrPlayerDuration">%1$s de %2$s</string>
+    <string name="NoResult">Nenhum resultado</string>
+</resources>

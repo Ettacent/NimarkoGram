@@ -11,6 +11,8 @@ changes.
 
 import functools
 import sys
+import threading
+import traceback
 
 
 _MODULE_TOKEN_KEY = "__nimarko_runtime_token__"
@@ -20,6 +22,120 @@ _TIMER_PATCHED = globals().get("_TIMER_PATCHED", False)
 _EXECUTOR_PATCHED = globals().get("_EXECUTOR_PATCHED", False)
 _LOW_LEVEL_THREAD_PATCHED = globals().get(
     "_LOW_LEVEL_THREAD_PATCHED", False)
+
+
+class _StopEvent:
+    def __init__(self, owner):
+        self._owner = owner
+
+    def is_set(self):
+        return bool(self._owner.isStopEventSet())
+
+    isSet = is_set
+
+    def set(self):
+        self._owner.setStopEvent()
+
+    def clear(self):
+        self._owner.clearStopEvent()
+
+    def wait(self, timeout=None):
+        nanos = -1 if timeout is None else max(0, int(timeout * 1_000_000_000))
+        return bool(self._owner.awaitStopEvent(nanos))
+
+
+_cleanup_lock = globals().get("_cleanup_lock", threading.Lock())
+_cleanups = globals().get("_cleanups", {})
+
+
+def _cleanup_caller_matches(controller, owner):
+    scoped = controller.captureCurrentPluginRuntime()
+    worker = getattr(threading.current_thread(), "_nimarko_runtime_token", None)
+    return scoped in (None, owner) and worker in (None, owner)
+
+
+def _invoke_cleanup(cleanup):
+    try:
+        cleanup()
+    except BaseException:
+        try:
+            traceback.print_exc()
+        except BaseException:
+            pass
+
+
+class _CleanupHandle:
+    def __init__(self, event):
+        self._event = event
+
+    @property
+    def cancelled(self):
+        if self._event.is_set():
+            return True
+        with _cleanup_lock:
+            return self not in _cleanups.get(self._event._owner, {})
+
+    def cancel(self):
+        from app.nimarkogram.messenger.plugins import PluginsController
+        controller = PluginsController.getInstance()
+        owner = self._event._owner
+        if (not _cleanup_caller_matches(controller, owner)
+                or not controller.enterPluginRuntime(owner)):
+            return
+        try:
+            with _cleanup_lock:
+                pending = _cleanups.get(owner)
+                cleanup = pending.pop(self, None) if pending else None
+                if pending is not None and not pending:
+                    del _cleanups[owner]
+            if cleanup is not None:
+                _invoke_cleanup(cleanup)
+        finally:
+            controller.exitPluginRuntime(owner)
+
+
+def _register_cleanup(event, cleanup):
+    if not callable(cleanup):
+        raise TypeError("cleanup must be callable")
+    from app.nimarkogram.messenger.plugins import PluginsController
+    controller = PluginsController.getInstance()
+    owner = event._owner
+    handle = _CleanupHandle(event)
+    if not _cleanup_caller_matches(controller, owner):
+        raise RuntimeError("Cleanup belongs to a different plugin runtime")
+    if owner.isCleanupThread():
+        _invoke_cleanup(cleanup)
+        return handle
+    if not controller.enterPluginRuntime(owner):
+        raise RuntimeError("The plugin runtime has retired")
+    try:
+        if event.is_set():
+            _invoke_cleanup(cleanup)
+        else:
+            with _cleanup_lock:
+                _cleanups.setdefault(owner, {})[handle] = cleanup
+            owner.markCleanupPending()
+        return handle
+    finally:
+        controller.exitPluginRuntime(owner)
+
+
+def _retire_cleanups(owner):
+    if not owner.isCleanupThread():
+        return
+    with _cleanup_lock:
+        pending = _cleanups.pop(owner, {})
+    thread = threading.current_thread()
+    previous = getattr(thread, "_nimarko_runtime_token", _UNSET)
+    thread._nimarko_runtime_token = owner
+    try:
+        for cleanup in pending.values():
+            _invoke_cleanup(cleanup)
+    finally:
+        if previous is _UNSET:
+            del thread._nimarko_runtime_token
+        else:
+            thread._nimarko_runtime_token = previous
 
 
 def _token_from_globals(namespace):

@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 1.3.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -929,7 +928,6 @@ public class ContactsController extends BaseController {
                 FileLog.e(e);
             }
         }
-
         return contactsMap != null ? contactsMap : new HashMap<>();
     }
 
@@ -1251,7 +1249,6 @@ public class ContactsController extends BaseController {
                 if (!toImport.isEmpty()) {
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.e("start import contacts");
-
                     }
 
                     final int checkType;
@@ -1500,7 +1497,6 @@ public class ContactsController extends BaseController {
     }
 
     public void processLoadedContacts(final ArrayList<TLRPC.TL_contact> contactsArr, final ArrayList<TLRPC.User> usersArr, final int from) {
-
         AndroidUtilities.runOnUIThread(() -> {
             getMessagesController().putUsers(usersArr, from == 1);
 
@@ -1523,7 +1519,6 @@ public class ContactsController extends BaseController {
                 TLRPC.User user = getMessagesController().getUser(contactsArr.get(a).user_id);
                 if (user != null) {
                     usersDict.put(user.id, user);
-
                 }
             }
 
@@ -2899,7 +2894,6 @@ public class ContactsController extends BaseController {
             int groupID;
             if (cursor != null && cursor.moveToFirst()) {
                 groupID = cursor.getInt(0);
-
             } else {
                 ContentValues values = new ContentValues();
                 values.put(ContactsContract.Groups.ACCOUNT_TYPE, systemAccount.type);
@@ -2947,7 +2941,6 @@ public class ContactsController extends BaseController {
                         .withValue(ContactsContract.CommonDataKinds.StructuredName.GIVEN_NAME, firstName)
                         .withValue(ContactsContract.CommonDataKinds.StructuredName.FAMILY_NAME, lastName)
                         .build());
-
                 ops.add(ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
                         .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, backRef)
                         .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
@@ -3000,7 +2993,6 @@ public class ContactsController extends BaseController {
                 return;
             }
             resolver.delete(ContactsContract.RawContacts.CONTENT_URI, ContactsContract.RawContacts._ID + "=?", new String[]{contactID + ""});
-
         } catch (Exception x) {
             FileLog.e(x);
         }
@@ -3032,7 +3024,6 @@ public class ContactsController extends BaseController {
 
     @NonNull
     public static String formatName(String firstName, String lastName, int maxLength) {
-
         if (firstName != null) {
             firstName = firstName.trim();
         }
@@ -3095,6 +3086,7 @@ public class ContactsController extends BaseController {
         String name;
         String phone;
     }
+
 
     public static <T extends TLRPC.PrivacyRule> T findRule(ArrayList<TLRPC.PrivacyRule> rules, Class<T> clazz) {
         if (rules == null) {

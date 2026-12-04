@@ -1,6 +1,6 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Components.chat;
 
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 

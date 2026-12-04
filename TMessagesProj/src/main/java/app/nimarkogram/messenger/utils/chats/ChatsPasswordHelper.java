@@ -20,7 +20,7 @@ import java.util.ArrayList;
 
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.security.AppBiometricPrompt;
-import app.nimarkogram.messenger.utils.CGCompat;
+import app.nimarkogram.messenger.utils.BiometricAccessGuard;
 import app.nimarkogram.messenger.utils.LockedChats;
 
 public final class ChatsPasswordHelper {
@@ -37,7 +37,7 @@ public final class ChatsPasswordHelper {
 
     public static boolean isChatLocked(int currentAccount, long dialogId) {
         if (isSavedMessagesProtected(currentAccount, dialogId)) return true;
-        return CGCompat.isChatLocked(currentAccount, dialogId);
+        return BiometricAccessGuard.isChatLocked(currentAccount, dialogId);
     }
 
     public static boolean isChatLocked(@Nullable MessageObject messageObject) {

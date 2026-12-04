@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">پیش‌نمایش در فهرست گفتگوها</string>
+    <string name="NM_SettingsTemplate">الگو</string>
+    <string name="NM_SettingsNotSet">تنظیم نشده</string>
+    <string name="NM_SettingsWholeQuote">کل نقل‌قول</string>
+    <string name="NM_SettingsQuoteMessages">پیام‌های جداگانه</string>
+    <string name="NM_SettingsMaskApplied">در نقل‌قول پنهان شد</string>
+    <string name="NM_SettingsDiscardCategory">تغییرات این دسته ذخیره شود؟</string>
+    <string name="NM_SettingsData">داده‌ها</string>
+    <string name="NM_SettingsUnit">واحد نمایش</string>
+    <string name="NM_SettingsTemplateOptions">وارد کردن یا اشتراک‌گذاری</string>
+    <string name="NM_SettingsMatchingRule">شرط برجسته‌سازی</string>
+    <string name="NM_PluginReviewFirstIncomplete">بررسی کد منبع کامل نیست</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">برخی اعلان‌ها یا ارجاع‌های این دسته قابل بررسی نبودند.</string>
+    <string name="NM_SettingsChatSearch">جستجو در گفتگوها</string>
+    <string name="Save">ذخیره</string>
+    <string name="Discard">کنار گذاشتن</string>
+    <string name="AccDescrExpanded">بازشده</string>
+    <string name="AccDescrCollapsed">بسته‌شده</string>
+    <string name="Search">جستجو</string>
+    <string name="NM_SettingsChannels">کانال‌ها</string>
+</resources>

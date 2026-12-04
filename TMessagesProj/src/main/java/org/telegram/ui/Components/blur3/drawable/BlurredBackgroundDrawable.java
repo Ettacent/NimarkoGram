@@ -261,6 +261,10 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     private float outlineWidth;
     private float defaultShadowRadius = -1, defaultShadowDx, defaultShadowDy;
 
+    public BlurredBackgroundColorProvider getColorProvider() {
+        return colorProvider;
+    }
+
     public BlurredBackgroundDrawable setColorProvider(BlurredBackgroundColorProvider colorProvider) {
         this.colorProvider = colorProvider;
 
@@ -314,11 +318,6 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
         backgroundColor = colorProvider.getBackgroundColor();
         shadowColor = colorProvider.getShadowColor();
-        // NG (extera-port "GlareOnElements"): when ON, draw two halo halves
-        // (top brighter, bottom subtler) like Liquid Glass. When OFF, fall
-        // back to a single uniform `strokeColorFull` stroke (extera parity —
-        // their `useFullStroke` branch). Zero `strokeColorTop/Bottom` so the
-        // halo halves are skipped in drawStrokeInternalIfNeeded.
         if (app.nimarkogram.messenger.AppConfig.glareOnElements) {
             strokeColorTop = colorProvider.getStrokeColorTop();
             strokeColorBottom = colorProvider.getStrokeColorBottom();

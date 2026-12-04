@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">戻る</string>
+    <string name="Close">閉じる</string>
+    <string name="Loading">読み込み中…</string>
+    <string name="AttachPhoto">写真</string>
+    <string name="AccDescrMoreOptions">その他のオプション</string>
+    <string name="Cancel">キャンセル</string>
+    <string name="Delete">削除</string>
+    <string name="DiscardChanges">変更を破棄</string>
+    <string name="OK">OK</string>
+    <string name="Paste">貼り付け</string>
+    <string name="AccActionPlay">再生</string>
+    <string name="AccActionPause">一時停止</string>
+    <string name="AccDescrPlayerDuration">%1$s / %2$s</string>
+    <string name="Done">完了</string>
+    <string name="NoResult">結果が見つかりません</string>
+</resources>

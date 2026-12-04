@@ -156,7 +156,7 @@ import org.telegram.ui.Components.EditTextCaption;
 import org.telegram.ui.Components.EmojiPacksAlert;
 import org.telegram.ui.Components.HashtagActivity;
 import org.telegram.ui.Components.HintView;
-import org.telegram.ui.Components.InstantCameraView;
+import org.telegram.ui.Components.InstantCameraViewBase;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LoadingDrawable;
@@ -297,11 +297,11 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
     private int shiftDp = -5;
     ActionBarMenuSubItem editStoryItem;
     CustomPopupMenu popupMenu;
-
     private int popupMenuGeneration;
     private boolean popupMenuImmediateDismiss;
     private Runnable popupMenuResumeRunnable;
     private static final WeakHashMap<Delegate, WeakReference<PeerStoriesView>> popupMenuPauseOwners = new WeakHashMap<>();
+
     TL_stories.PeerStories userStories;
     final ArrayList<TL_stories.StoryItem> storyItems;
     final ArrayList<StoriesController.UploadingStory> uploadingStories;
@@ -381,7 +381,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
     private boolean isRecording;
     private float animatingKeyboardHeight;
     private ChatAttachAlert chatAttachAlert;
-    private InstantCameraView instantCameraView;
+    private InstantCameraViewBase instantCameraView;
     private int enterViewBottomOffset;
     private boolean isLongPressed;
 
@@ -2318,8 +2318,8 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                                     if (popupMenuGeneration == popupGeneration && popupMenu == null && delegate == popupDelegate) {
                                         releasePopupMenuPause(popupDelegate, popupGeneration);
                                     }
-                }
-            };
+                                }
+                            };
                             AndroidUtilities.runOnUIThread(popupMenuResumeRunnable);
                         }
                     }
@@ -5119,7 +5119,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         if (storyViewer != null && storyViewer.livePlayer != null && storyViewer.livePlayer.sendAsDisabled()) {
             sendAsPeersObj = null;
         } else {
-        sendAsPeersObj = MessagesController.getInstance(currentAccount).getSendAsPeers(dialogId, true);
+            sendAsPeersObj = MessagesController.getInstance(currentAccount).getSendAsPeers(dialogId, true);
         }
         if (chatActivityEnterView != null) {
             chatActivityEnterView.updateSendAsButton(animatedUpdate);
@@ -5394,8 +5394,8 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             emojiAnimationsOverlay.clear();
             currentImageTime = 0;
             switchEventSent = false;
-
             switchEventGeneration++;
+
             if (currentStory.uploadingStory != null) {
                 if (headerView.radialProgress != null) {
                     headerView.radialProgress.setProgress(currentStory.uploadingStory.progress, false);
@@ -6297,6 +6297,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         }
 //        imageReceiver.setImage(ImageLocation.getForPath(uploadingStory.path), ImageLoader.AUTOPLAY_FILTER, null, null, /*messageObject.strippedThumb*/null, 0, null, null, 0);
     }
+
     void ensureVideoPlayerAfterOpening() {
         if (isActive && (currentStory.isLive() ? playerSharedScope.livePlayer == null
                 : currentStory.isVideo() && playerSharedScope.player == null)) {
@@ -7392,7 +7393,20 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             }
             if (storyItem != null) {
                 if (storyItem.media != null && storyItem.media.getDocument() != null) {
-                    return FileLoader.getInstance(currentAccount).getPathToAttach(storyItem.media.getDocument());
+                    FileLoader fileLoader = FileLoader.getInstance(currentAccount);
+                    File file = fileLoader.getPathToAttach(StoriesController.getStoryVideoDocument(currentAccount, storyItem));
+                    if (file.exists()) {
+                        return file;
+                    }
+                    if (storyItem.media.document != null && (file = fileLoader.getPathToAttach(storyItem.media.document)).exists()) {
+                        return file;
+                    }
+                    for (TLRPC.Document document : storyItem.media.alt_documents) {
+                        if (document != null && (file = fileLoader.getPathToAttach(document)).exists()) {
+                            return file;
+                        }
+                    }
+                    return fileLoader.getPathToAttach(storyItem.media.getDocument());
                 } else if (storyItem.media != null && storyItem.media.photo != null) {
                     TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(storyItem.media.photo.sizes, Integer.MAX_VALUE);
                     File file = FileLoader.getInstance(currentAccount).getPathToAttach(size, true);
@@ -8095,7 +8109,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         if (instantCameraView != null || !CameraView.isCameraAllowed()) {
             return;
         }
-        instantCameraView = new InstantCameraView(getContext(), new InstantCameraView.Delegate() {
+        instantCameraView = InstantCameraViewBase.create(getContext(), new InstantCameraViewBase.Delegate() {
             @Override
             public View getFragmentView() {
                 return PeerStoriesView.this;
@@ -8585,6 +8599,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             }
             return new PorterDuffColorFilter(0xFFFF2E38, PorterDuff.Mode.MULTIPLY);
         }
+
         public void setIconMuted(boolean muted, boolean animated) {
             if (!animated) {
                 muteDrawable.setCurrentFrame(muted ? 20 : 0, false);

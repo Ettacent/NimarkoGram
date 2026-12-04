@@ -203,7 +203,14 @@ public class FragmentSearchField extends FrameLayout implements FactorAnimator.T
 
             setClipChildren(false);
             setClipToPadding(false);
-            infoCards = new app.nimarkogram.messenger.infocards.InfoCardStripView(context, resourcesProvider);
+            infoCards = new app.nimarkogram.messenger.infocards.InfoCardStripView(context, resourcesProvider) {
+                @Override
+                public boolean dispatchTouchEvent(MotionEvent event) {
+                    if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                            && (!animatorInfoCardsVisible.getValue() || infoCardsSuppressed)) return false;
+                    return super.dispatchTouchEvent(event);
+                }
+            };
             infoCards.setVisibilityFactor(1f);
 
             addView(infoCards, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT,
@@ -432,6 +439,14 @@ public class FragmentSearchField extends FrameLayout implements FactorAnimator.T
 
     private Runnable onCloseSearch;
 
+    public void useAccessibleSearchControls() {
+        editText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        closeIcon.setContentDescription(LocaleController.getString(R.string.Close));
+        closeIcon.setLayoutParams(LayoutHelper.createFrame(48, 48, Gravity.CENTER_VERTICAL
+                | (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT), -4, 0, -4, 0));
+        searchIcon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
     public void setCloseButtonOnClickListener(Runnable onCloseSearch) {
         this.onCloseSearch = onCloseSearch;
     }
@@ -449,10 +464,29 @@ public class FragmentSearchField extends FrameLayout implements FactorAnimator.T
         checkUi_editTextPaddings();
     }
 
+    private long closeButtonHideDuration = -1;
+
+    public void setCloseButtonHideDuration(long duration) {
+        closeButtonHideDuration = duration;
+    }
+
     private void checkCloseButtonVisible() {
         boolean searching = closeButtonForcedVisible || editText.length() > 0;
+        boolean cancelCardTouch = searching && infoCards != null && animatorInfoCardsVisible.getValue();
+        if (closeButtonHideDuration > 0 && searching != animatorCloseIconVisible.getValue()) {
+            animatorCloseIconVisible.setDuration(searching ? 380 : closeButtonHideDuration);
+            animatorCloseIconVisible.setInterpolator(searching ? CubicBezierInterpolator.EASE_OUT_QUINT : CubicBezierInterpolator.EASE_OUT);
+        }
         animatorCloseIconVisible.setValue(searching, true);
         animatorInfoCardsVisible.setValue(!searching, true);
+        if (cancelCardTouch) {
+            MotionEvent cancel = AndroidUtilities.emptyMotionEvent();
+            try {
+                infoCards.dispatchTouchEvent(cancel);
+            } finally {
+                cancel.recycle();
+            }
+        }
     }
 
     @Override

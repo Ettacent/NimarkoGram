@@ -169,7 +169,7 @@ class ChatMessageBotButtons {
                     }
                     CharSequence buttonText;
                     TextPaint buttonPaint = (TextPaint) cell.getThemedPaint(Theme.key_paint_chatBotButton);
-                    if (TLKeyboardHelper.isType(botButton.button, TL_keyboard.TL_inlineButtonTypeBuy.class) && (MessageObject.getMedia(messageObject.messageOwner).flags & 4) != 0) {
+                    if (TLKeyboardHelper.isType(botButton.button, TL_keyboard.TL_inlineButtonTypeBuy.class) && MessageObject.getMedia(messageObject.messageOwner) != null && (MessageObject.getMedia(messageObject.messageOwner).flags & 4) != 0) {
                         buttonText = getString(R.string.PaymentReceipt);
                     } else {
                         buttonText = inlineButton.getText();

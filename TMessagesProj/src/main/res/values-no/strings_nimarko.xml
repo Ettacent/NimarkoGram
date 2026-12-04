@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Planlagt</string>
     <string name="NM_ScheduledOnlineStatusHidden">Meldingen ble ikke sendt. Mottakeren skjuler når de sist var pålogget. Velg en dato og et klokkeslett for sending.</string>
@@ -138,7 +137,7 @@
     <string name="NM_BT_MoveUp">Flytt opp</string>
     <string name="NM_BT_OpenEditor">Ordne faner</string>
     <string name="NM_BT_ShowSearchInTabs">Søkeknapp ved fanene</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Viser en rund søkeknapp ved de nedre fanene. Hold den inne for å åpne arkivet.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Hold knappen inne for å åpne arkiverte chatter.</string>
     <string name="NM_BT_ShowTabs">Vis faner</string>
     <string name="NM_BT_ShowTabsTitle">Vis fanenavn</string>
     <string name="NM_BT_TabDisabled">Av</string>
@@ -490,7 +489,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Variabel bredde for talemeldinger</string>
     <string name="NM_MZ_MediaAmplifier">Bilder og videoer</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Bilder og videoer kan forminskes for å passe inn i chatten.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Når valget er på, søker knappen alltid i chatter. Ellers søker den på gjeldende skjerm, f.eks. i Innstillinger eller Kontakter.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Når valget er av, søker knappen på gjeldende skjerm.</string>
     <string name="NM_MainTabs_Header">Nedre faner</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** er allerede innebygd i appen</string>
     <string name="NM_MediaGlow">Glød rundt medier</string>

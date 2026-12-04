@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.messenger;
 
 import android.annotation.SuppressLint;
@@ -101,6 +100,7 @@ public class TelegramMediaSession {
             return null;
         }
     }
+
     private TelegramMediaSession(Context appContext) {
         this.appContext = appContext;
         this.currentAccount = UserConfig.selectedAccount;
@@ -272,14 +272,17 @@ public class TelegramMediaSession {
             if (onLoaded != null) onLoaded.run();
         });
     }
+
     private static final class PendingBrowseRequest {
         final String parentMediaId;
         final BrowseChildrenCallback callback;
+
         PendingBrowseRequest(String parentMediaId, BrowseChildrenCallback callback) {
             this.parentMediaId = parentMediaId;
             this.callback = callback;
         }
     }
+
     private final ArrayList<PendingBrowseRequest> pendingBrowseRequests = new ArrayList<>();
 
     public void loadBrowseChildren(String parentMediaId, BrowseChildrenCallback callback) {
@@ -288,18 +291,22 @@ public class TelegramMediaSession {
             loadChats();
             return;
         }
+
         long did = getDialogIdFromMediaId(parentMediaId);
         if (did != 0 && musicObjects.get(did) == null) {
             loadMusicForDialog(did, () -> callback.onResult(loadChildrenSync(parentMediaId)));
             return;
         }
+
         callback.onResult(loadChildrenSync(parentMediaId));
     }
+
     private void loadChats() {
         if (loadingChats) {
             return;
         }
         loadingChats = true;
+
         final int account = currentAccount;
         MessagesStorage messagesStorage = MessagesStorage.getInstance(account);
         messagesStorage.getStorageQueue().postRunnable(() -> {
@@ -323,6 +330,7 @@ public class TelegramMediaSession {
                     }
                 }
                 cursor.dispose();
+
                 if (!usersToLoad.isEmpty()) {
                     ArrayList<TLRPC.User> usersArrayList = new ArrayList<>();
                     messagesStorage.getUsersInternal(usersToLoad, usersArrayList);
@@ -340,6 +348,7 @@ public class TelegramMediaSession {
             } catch (Exception e) {
                 FileLog.e(e);
             }
+
             AndroidUtilities.runOnUIThread(() -> {
                 if (account != currentAccount) {
                     return;
@@ -359,6 +368,7 @@ public class TelegramMediaSession {
                 if (lastSelectedDialog == 0 && !dialogs.isEmpty()) {
                     lastSelectedDialog = dialogs.get(0);
                 }
+
                 ArrayList<PendingBrowseRequest> requests = new ArrayList<>(pendingBrowseRequests);
                 pendingBrowseRequests.clear();
                 for (int i = 0; i < requests.size(); i++) {
@@ -368,6 +378,7 @@ public class TelegramMediaSession {
             });
         });
     }
+
     private void loadMusicForDialog(long did, Runnable onLoaded) {
         ArrayList<Runnable> callbacks = pendingMusicLoads.get(did);
         if (callbacks != null) {
@@ -376,11 +387,13 @@ public class TelegramMediaSession {
             }
             return;
         }
+
         callbacks = new ArrayList<>();
         if (onLoaded != null) {
             callbacks.add(onLoaded);
         }
         pendingMusicLoads.put(did, callbacks);
+
         final int account = currentAccount;
         MessagesStorage messagesStorage = MessagesStorage.getInstance(account);
         messagesStorage.getStorageQueue().postRunnable(() -> {
@@ -399,6 +412,7 @@ public class TelegramMediaSession {
                     if (!MessageObject.isMusicMessage(message)) {
                         continue;
                     }
+
                     message.id = cursor.intValue(1);
                     message.dialog_id = did;
                     MessageObject messageObject = new MessageObject(account, message, false, true);
@@ -415,6 +429,7 @@ public class TelegramMediaSession {
             } catch (Exception e) {
                 FileLog.e(e);
             }
+
             AndroidUtilities.runOnUIThread(() -> {
                 if (account != currentAccount) {
                     return;
@@ -434,6 +449,7 @@ public class TelegramMediaSession {
             });
         });
     }
+
     private long getDialogIdFromMediaId(String parentMediaId) {
         if (parentMediaId == null || !parentMediaId.startsWith(MEDIA_ID_CHAT_PREFIX)) {
             return 0;

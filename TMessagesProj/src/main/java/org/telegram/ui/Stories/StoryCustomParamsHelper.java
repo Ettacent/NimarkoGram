@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Stories;
 
 import org.telegram.tgnet.AbstractSerializedData;
@@ -44,8 +45,16 @@ public class StoryCustomParamsHelper {
         TLObject params = new Params_v1(storyItem);
         try {
             NativeByteBuffer nativeByteBuffer = new NativeByteBuffer(params.getObjectSize());
-            params.serializeToStream(nativeByteBuffer);
-            return nativeByteBuffer;
+            boolean serialized = false;
+            try {
+                params.serializeToStream(nativeByteBuffer);
+                serialized = true;
+                return nativeByteBuffer;
+            } finally {
+                if (!serialized) {
+                    nativeByteBuffer.reuse();
+                }
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }

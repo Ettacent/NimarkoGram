@@ -298,11 +298,12 @@ function officePresent(slot, canvas, previous) {
 
   try {
     var bounds = window.officePdfVisibleBounds();
-    if (officeDidReady && !officeClosed && !officePaused && !document.hidden &&
-    bounds.behavior === "smooth" && officeReveals.size < OFFICE_MAX_REVEALS &&
-    typeof canvas.animate === "function") {
+    if (officeDidReady && !officeClosed && !officePaused && !document.hidden) {
       var r = canvas.getBoundingClientRect();
-      if (r.bottom > bounds.top && r.top < bounds.bottom && r.right > bounds.left && r.left < bounds.right) {
+      var visible = r.bottom > bounds.top && r.top < bounds.bottom && r.right > bounds.left && r.left < bounds.right;
+      if (visible) reportPage();
+      if (visible && bounds.behavior === "smooth" && officeReveals.size < OFFICE_MAX_REVEALS &&
+          typeof canvas.animate === "function") {
         var tile = canvas.className === "tile";
         var replacing = previous && previous.canvas.width > 0 && !officeLostCanvases.has(previous.canvas);
         var duration = tile || replacing ? 140 : 200;
@@ -452,9 +453,22 @@ function officeReservePixels(extra, keep) {
   if (officeRasterPixels() + extra > OFFICE_MAX_PIXELS) throw new Error('Raster budget');
 }
 
+var officePendingViewportRestore = null;
+function officeRestoreViewport(token) {
+  if (!Number.isSafeInteger(token) || officeClosed) return false;
+  officePendingViewportRestore = token;
+  officeVisible();
+  return officePendingViewportRestore === null;
+}
+
 function officeVisible() {
   if (!doc || officeClosed || officePaused) return;
   var vv = window.visualViewport;
+  var restoreToken = officePendingViewportRestore;
+  if (restoreToken !== null) {
+    if (document.hidden || !(vv && vv.width > 0 && vv.height > 0)) return;
+    if (officeDidReady) officeLayoutChanged();else restoreToken = null;
+  }
   var top = vv ? vv.offsetTop : 0;
   var bottom = top + (vv ? vv.height : innerHeight);
   var lo = 0,hi = slots.length - 1,from = slots.length;
@@ -463,9 +477,21 @@ function officeVisible() {
     if (officePageRect(slots[mid]).bottom > top) {from = mid;hi = mid - 1;} else
     lo = mid + 1;
   }
+  var seen = false;
   for (var i = from; i < slots.length; i++) {
-    if (officePageRect(slots[i]).top >= bottom) break;
-    want(slots[i]);
+    var slot = slots[i];
+    if (officePageRect(slot).top >= bottom) break;
+    seen = true;
+    var restore = restoreToken !== null && slot.restoreToken !== restoreToken;
+    if (restore) {
+      slot.restoreToken = restoreToken;
+      if (slot.tile) slot.tile.needsRepaint = true;
+    }
+    want(slot, restore);
+  }
+  if (seen && restoreToken !== null) {
+    officePendingViewportRestore = null;
+    scheduleRefine();
   }
   pump();
 }
@@ -513,6 +539,7 @@ function officePause(on) {
   if (officeClosed || officePaused === on) return;
   officePaused = on;
   if (on) {
+    officePendingViewportRestore = null;
     officeRasterBudget.clear();
     officeInitialPlacement = null;
     officeNightPipe.cancel();
@@ -604,6 +631,7 @@ function officeReadingMode(on, preserve, changed) {
 function officeInstall() {
   window.OfficePdf = Object.freeze({
     setPaused: officePause,
+    restoreViewport: officeRestoreViewport,
     finishPresentation: officeFinishReveals,
     close: officeClose,
     night: setNight,
@@ -1071,13 +1099,13 @@ function distance(slot) {
   return Math.abs(r.top + r.height / 2 - window.innerHeight / 2);
 }
 
-function want(slot) {
+function want(slot, restore) {
   if (!officeClosed && !officePaused && slot.state === "drawn" && !slot.textReady &&
   !slot.textJob && slot.page && slot.unscaled) {
     officeQueueText(slot, slot.page, slot.unscaled.clone({ scale: PAGE_WIDTH / slot.unscaled.width }));
   }
   if (officeClosed || officePaused || slot.state !== "blank" &&
-  !(slot.state === "drawn" && officeBaseNeedsRefresh(slot))) return;
+  !(slot.state === "drawn" && (restore || officeBaseNeedsRefresh(slot)))) return;
   if (officePreviews.has(slot)) {
     var p = officePreviews.get(slot);officePreviews.delete(slot);officePreviews.set(slot, p);
 
@@ -1601,7 +1629,10 @@ function refine() {
   for (i = 0; i < chosen.length; i++) {
     var slot = chosen[i].slot;
     var box = chosen[i].box;
-    if (slot.state !== "drawn" || !slot.unscaled) {dropTile(slot);continue;}
+    if (slot.state !== "drawn" || !slot.unscaled) {
+      if (!slot.baseComplete) dropTile(slot);
+      continue;
+    }
     if (officeLostCanvases.has(slot.canvas)) {dropTile(slot);continue;}
     if (slot.tile && officeLostCanvases.get(slot.tile.canvas) === false) continue;
 
@@ -1640,7 +1671,7 @@ function refine() {
 }
 
 function covers(tile, vx, vy, vw, vh, k) {
-  if (!tile || officeLostCanvases.has(tile.canvas)) return false;
+  if (!tile || tile.needsRepaint || officeLostCanvases.has(tile.canvas)) return false;
   if (Math.abs(tile.k - k) > tile.k * 0.15) return false;
   return tile.x <= vx + 0.5 && tile.y <= vy + 0.5 &&
   tile.x + tile.w >= vx + vw - 0.5 && tile.y + tile.h >= vy + vh - 0.5;

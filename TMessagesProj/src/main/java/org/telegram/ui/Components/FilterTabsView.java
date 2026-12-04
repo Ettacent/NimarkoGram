@@ -47,6 +47,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ImageView;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -128,6 +132,10 @@ public class FilterTabsView extends FrameLayout {
         boolean canPerformActions();
     }
 
+    protected int getTabDisplayMode() {
+        return app.nimarkogram.messenger.AppConfig.tabMode;
+    }
+
     public class Tab {
         public int id;
         public CharSequence title;
@@ -146,7 +154,7 @@ public class FilterTabsView extends FrameLayout {
 
         public Tab(int i, CharSequence title, boolean noanimate, String emoticon) {
             this.id = i;
-            this.title = (app.nimarkogram.messenger.AppConfig.tabMode == app.nimarkogram.messenger.AppConfig.TAB_TYPE_ICON) ? "" : title;
+            this.title = (getTabDisplayMode() == app.nimarkogram.messenger.AppConfig.TAB_TYPE_ICON) ? "" : title;
             this.realTitle = title;
             this.noanimate = noanimate;
             this.emoticon = (emoticon != null ? emoticon : "");
@@ -156,8 +164,10 @@ public class FilterTabsView extends FrameLayout {
         }
 
         public int getWidth(boolean store) {
-            iconWidth = app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.getTotalIconWidth();
-            int width = titleWidth = (int) Math.ceil(HintView2.measureCorrectly(title, textPaint));
+            iconWidth = getTabDisplayMode() == app.nimarkogram.messenger.AppConfig.TAB_TYPE_TEXT
+                    ? 0 : app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.getTotalIconWidth();
+            int width = (int) Math.ceil(HintView2.measureCorrectly(title, textPaint));
+            titleWidth = width = accessiblePageControls && pageLabelPixelLimit > 0 ? Math.min(width, pageLabelPixelLimit) : width;
             width += iconWidth;
             int c;
             if (store) {
@@ -190,7 +200,7 @@ public class FilterTabsView extends FrameLayout {
             if (TextUtils.equals(title, newTitle)) {
                 return false;
             }
-            title = app.nimarkogram.messenger.AppConfig.tabMode != app.nimarkogram.messenger.AppConfig.TAB_TYPE_ICON ? new SpannableStringBuilder(newTitle) : (CharSequence) "";
+            title = getTabDisplayMode() != app.nimarkogram.messenger.AppConfig.TAB_TYPE_ICON ? new SpannableStringBuilder(newTitle) : (CharSequence) "";
             realTitle = newTitle;
             title = Emoji.replaceEmoji(title, textPaint.getFontMetricsInt(), false);
             title = MessageObject.replaceAnimatedEmoji(title, newEntities, textPaint.getFontMetricsInt());
@@ -202,6 +212,20 @@ public class FilterTabsView extends FrameLayout {
     private static final float TAB_PADDING_WIDTH = 24;
     private static final float TAB_INTERNAL_PADDING = 12.5f;
     private static final float TAB_COUNTER_HEIGHT = 17.333f;
+
+    private boolean accessiblePageControls;
+    private int pageLabelPixelLimit;
+
+    public void setAccessiblePageControls() {
+        accessiblePageControls = true;
+        textPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f,
+                getResources().getDisplayMetrics()));
+        requestLayout();
+    }
+
+    public void setPageLabelPixelLimit(int width) {
+        pageLabelPixelLimit = width;
+    }
 
     public class TabView extends View {
 
@@ -282,7 +306,7 @@ public class FilterTabsView extends FrameLayout {
 
         private void ensureFolderIconDrawable() {
             if (currentTab == null
-                    || app.nimarkogram.messenger.AppConfig.tabMode
+                    || getTabDisplayMode()
                     == app.nimarkogram.messenger.AppConfig.TAB_TYPE_TEXT) {
                 currentEmoticon = null;
                 icon = null;
@@ -313,7 +337,7 @@ public class FilterTabsView extends FrameLayout {
             currentPosition = position;
             setContentDescription(tab.title);
             ensureFolderIconDrawable();
-            final int tabMode = app.nimarkogram.messenger.AppConfig.tabMode;
+            final int tabMode = getTabDisplayMode();
             final int tabWidth = tab.getWidth(false);
             if (boundTabWidth != tabWidth || boundTabMode != tabMode) {
                 boundTabWidth = tabWidth;
@@ -469,7 +493,7 @@ public class FilterTabsView extends FrameLayout {
             }
 
             tabCounterVisible = (countWidth != 0 && !animateCounterRemove) ? (counterText != null ? 1.0f : editingStartAnimationProgress) : 0;
-            int nmTabMode = app.nimarkogram.messenger.AppConfig.tabMode;
+            int nmTabMode = getTabDisplayMode();
             if (nmTabMode == app.nimarkogram.messenger.AppConfig.TAB_TYPE_ICON) {
                 tabWidth = currentTab.iconWidth + ((countWidth != 0 && !animateCounterRemove) ? countWidth + dp(-2 * (counterText != null ? 1.0f : editingStartAnimationProgress)) : 0);
             } else if (nmTabMode == app.nimarkogram.messenger.AppConfig.TAB_TYPE_TEXT) {
@@ -482,8 +506,14 @@ public class FilterTabsView extends FrameLayout {
                 textX = textX * changeProgress + animateFromTextX * (1f - changeProgress);
             }
 
-            if (!TextUtils.equals(currentTab.title, currentText)) {
-                currentText = currentTab.title;
+            CharSequence displayTitle = accessiblePageControls && pageLabelPixelLimit > 0
+                    ? TextUtils.ellipsize(currentTab.title, textPaint, pageLabelPixelLimit, TextUtils.TruncateAt.END)
+                    : currentTab.title;
+            if (accessiblePageControls) {
+                textX = (getMeasuredWidth() - HintView2.measureCorrectly(displayTitle, textPaint)) / 2f;
+            }
+            if (!TextUtils.equals(displayTitle, currentText)) {
+                currentText = displayTitle;
                 textLayout = new StaticLayout(currentText, textPaint, dp(400), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0, false);
                 textLayoutEmojis = AnimatedEmojiSpan.update(currentTab.noanimate ? AnimatedEmojiDrawable.CACHE_TYPE_NOANIMATE_FOLDER : AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, this, textLayoutEmojis, textLayout);
                 textHeight = textLayout.getHeight();
@@ -792,7 +822,7 @@ public class FilterTabsView extends FrameLayout {
             } else {
                 countWidth = 0;
             }
-            int nmTabModeAC = app.nimarkogram.messenger.AppConfig.tabMode;
+            int nmTabModeAC = getTabDisplayMode();
             int tabWidth;
             if (nmTabModeAC != app.nimarkogram.messenger.AppConfig.TAB_TYPE_ICON) {
                 tabWidth = currentTab.iconWidth + currentTab.titleWidth + (countWidth != 0 ? countWidth + dp(-2 * (counterText != null ? 1.0f : editingStartAnimationProgress)) : 0);
@@ -898,8 +928,15 @@ public class FilterTabsView extends FrameLayout {
         public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
             info.setSelected(currentTab != null && selectedTabId != -1 && currentTab.id == selectedTabId);
-            info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
-            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, LocaleController.getString(R.string.AccDescrOpenMenu2)));
+            if (accessiblePageControls) {
+                boolean actionable = canSelectPageTab(currentTab);
+                info.setClassName("android.widget.Button");
+                info.setClickable(actionable);
+                if (actionable) info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+            } else {
+                info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, LocaleController.getString(R.string.AccDescrOpenMenu2)));
+            }
             if (currentTab != null) {
                 StringBuilder sb = new StringBuilder();
                 sb.append(currentTab.title);
@@ -910,6 +947,13 @@ public class FilterTabsView extends FrameLayout {
                 }
                 info.setContentDescription(sb);
             }
+        }
+
+        @Override public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+            if (accessiblePageControls && action == AccessibilityNodeInfo.ACTION_CLICK) {
+                return activatePageTab(currentTab);
+            }
+            return super.performAccessibilityAction(action, arguments);
         }
 
         public void clearTransitionParams() {
@@ -980,6 +1024,14 @@ public class FilterTabsView extends FrameLayout {
     private int allTabsWidth;
 
     private int additionalTabWidth;
+    private int extraTabWidth;
+
+    public void setExtraTabWidth(int width) {
+        if (extraTabWidth != width) {
+            extraTabWidth = width;
+            requestLayout();
+        }
+    }
 
     private boolean animatingIndicator;
     private float animatingIndicatorProgress;
@@ -1004,6 +1056,7 @@ public class FilterTabsView extends FrameLayout {
 
     private boolean invalidated;
 
+    public static final int PAGE_SELECT_DURATION_MS = 320;
     private final CubicBezierInterpolator interpolator = CubicBezierInterpolator.EASE_OUT_QUINT;
 
     private final SparseIntArray positionToId = new SparseIntArray(5);
@@ -1038,7 +1091,7 @@ public class FilterTabsView extends FrameLayout {
             long newTime = SystemClock.elapsedRealtime();
             long dt = Math.max(0, newTime - lastAnimationTime);
             lastAnimationTime = newTime;
-            animationTime = Math.min(1.0f, animationTime + dt / 320.0f);
+            animationTime = Math.min(1.0f, animationTime + dt / (float) PAGE_SELECT_DURATION_MS);
             if (animationTime < 1.0f) {
                 postOnAnimation(animationRunnable);
             } else {
@@ -1318,6 +1371,10 @@ public class FilterTabsView extends FrameLayout {
             }
             TabView tabView = (TabView) view;
             final Tab tab = tabView.currentTab;
+            if (accessiblePageControls) {
+                activatePageTab(tab);
+                return;
+            }
             final int tabPosition = tabs.indexOf(tab);
             if (tabPosition < 0) return;
             if (isEditing) {
@@ -1355,7 +1412,131 @@ public class FilterTabsView extends FrameLayout {
             }
         });
         listView.setAdaptiveOverScroll();
-        addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, TABS_HEIGHT_DP, Gravity.TOP));
+    }
+
+    public static final int TABS_HEIGHT_DP = 36;
+    public static final int UNREAD_ONLY_BANNER_HEIGHT_DP = 48;
+
+    private UnreadOnlyBanner unreadOnlyBanner;
+    private boolean unreadOnlyBannerVisible;
+    private float unreadOnlyBannerProgress;
+    private ValueAnimator unreadOnlyBannerAnimator;
+    private Runnable onUnreadOnlyBannerClick;
+    private Runnable onUnreadOnlyBannerHeightChanged;
+
+    private class UnreadOnlyBanner extends FrameLayout {
+        private final ImageView iconView;
+        private final TextView titleView;
+        private final TextView subtitleView;
+
+        UnreadOnlyBanner(Context context) {
+            super(context);
+            iconView = new ImageView(context);
+            iconView.setScaleType(ImageView.ScaleType.CENTER);
+            iconView.setImageResource(R.drawable.msg_markunread);
+            addView(iconView, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.CENTER_VERTICAL, 6, 0, 0, 0));
+
+            final LinearLayout textLayout = new LinearLayout(context);
+            textLayout.setOrientation(LinearLayout.VERTICAL);
+            textLayout.setGravity(Gravity.CENTER_HORIZONTAL);
+
+            titleView = new TextView(context);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+            titleView.setTypeface(AndroidUtilities.bold());
+            titleView.setSingleLine();
+            titleView.setEllipsize(TextUtils.TruncateAt.END);
+            titleView.setText(LocaleController.getString(R.string.FilterShowAllChats));
+            textLayout.addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+
+            subtitleView = new TextView(context);
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            subtitleView.setSingleLine();
+            subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+            subtitleView.setText(LocaleController.getString(R.string.FilterUnreadOnlyShown));
+            textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 1, 0, 0));
+
+            addView(textLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 56, 0, 56, 0));
+
+            setContentDescription(LocaleController.getString(R.string.FilterShowAllChats) + ", " + LocaleController.getString(R.string.FilterUnreadOnlyShown));
+            setOnClickListener(v -> {
+                if (unreadOnlyBannerVisible && onUnreadOnlyBannerClick != null) {
+                    onUnreadOnlyBannerClick.run();
+                }
+            });
+            updateColors();
+        }
+
+        void updateColors() {
+            final int textColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+            iconView.setColorFilter(new PorterDuffColorFilter(textColor, PorterDuff.Mode.SRC_IN));
+            titleView.setTextColor(textColor);
+            subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
+            setBackground(Theme.getSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), false));
+        }
+    }
+
+    public void setOnUnreadOnlyBannerListeners(Runnable onClick, Runnable onHeightChanged) {
+        onUnreadOnlyBannerClick = onClick;
+        onUnreadOnlyBannerHeightChanged = onHeightChanged;
+    }
+
+    public void setUnreadOnlyBannerVisible(boolean visible, boolean animated) {
+        if (unreadOnlyBannerVisible == visible && (animated || unreadOnlyBannerAnimator == null)) {
+            return;
+        }
+        unreadOnlyBannerVisible = visible;
+        if (visible && unreadOnlyBanner == null) {
+            unreadOnlyBanner = new UnreadOnlyBanner(getContext());
+            addView(unreadOnlyBanner, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, UNREAD_ONLY_BANNER_HEIGHT_DP, Gravity.TOP, 0, TABS_HEIGHT_DP, 0, 0));
+        }
+        if (unreadOnlyBannerAnimator != null) {
+            unreadOnlyBannerAnimator.cancel();
+            unreadOnlyBannerAnimator = null;
+        }
+        final float to = visible ? 1f : 0f;
+        if (!animated || unreadOnlyBannerProgress == to) {
+            setUnreadOnlyBannerProgress(to);
+            return;
+        }
+        unreadOnlyBannerAnimator = ValueAnimator.ofFloat(unreadOnlyBannerProgress, to);
+        unreadOnlyBannerAnimator.addUpdateListener(a -> setUnreadOnlyBannerProgress((float) a.getAnimatedValue()));
+        unreadOnlyBannerAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (unreadOnlyBannerAnimator == animation) {
+                    unreadOnlyBannerAnimator = null;
+                }
+            }
+        });
+        unreadOnlyBannerAnimator.setDuration(320);
+        unreadOnlyBannerAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        unreadOnlyBannerAnimator.start();
+    }
+
+    private void setUnreadOnlyBannerProgress(float progress) {
+        if (unreadOnlyBannerProgress == progress) {
+            return;
+        }
+        unreadOnlyBannerProgress = progress;
+        if (unreadOnlyBanner != null) {
+            unreadOnlyBanner.setAlpha(progress);
+            unreadOnlyBanner.setVisibility(progress > 0 ? VISIBLE : GONE);
+            unreadOnlyBanner.setClickable(unreadOnlyBannerVisible);
+        }
+        requestLayout();
+        invalidate();
+        if (onUnreadOnlyBannerHeightChanged != null) {
+            onUnreadOnlyBannerHeightChanged.run();
+        }
+    }
+
+    public boolean isUnreadOnlyBannerVisible() {
+        return unreadOnlyBannerVisible;
+    }
+
+    public float getUnreadOnlyBannerHeight() {
+        return dp(UNREAD_ONLY_BANNER_HEIGHT_DP) * unreadOnlyBannerProgress;
     }
 
     public void setDelegate(FilterTabsViewDelegate filterTabsViewDelegate) {
@@ -1455,8 +1636,24 @@ public class FilterTabsView extends FrameLayout {
 
     BlurredBackgroundDrawable blurredBackgroundDrawable;
 
+    public void drawSourceTitleContent(Canvas canvas) {
+        dispatchDraw(canvas);
+    }
+
     public void setBlurredBackground(BlurredBackgroundDrawable drawable) {
         setBackground(blurredBackgroundDrawable = drawable);
+    }
+
+    private boolean canSelectPageTab(Tab tab) {
+        return !destroyed && isEnabled() && delegate != null && !isEditing && tabs.contains(tab) && delegate.canPerformActions();
+    }
+
+    private boolean activatePageTab(Tab tab) {
+        if (!canSelectPageTab(tab)) return false;
+        int position = tabs.indexOf(tab);
+        if (position == currentPosition) delegate.onSamePageSelected();
+        else scrollToTab(tab, position);
+        return true;
     }
 
     public void scrollToTab(Tab tab, int position) {
@@ -1863,8 +2060,10 @@ public class FilterTabsView extends FrameLayout {
                     (visibleRight - translation - pivot) / scale + pivot);
             if (right <= left) return;
 
-            final int y = height / 2 - dp(14);
-            final float offsetY = visibleLeft == -Float.MAX_VALUE ? 0f : (height - dp(28)) / 2f - y;
+            final int rowTop = listView.getTop();
+            final int rowHeight = listView.getMeasuredHeight();
+            final int y = rowTop + rowHeight / 2 - dp(14);
+            final float offsetY = visibleLeft == -Float.MAX_VALUE ? 0f : rowTop + (rowHeight - dp(28)) / 2f - y;
             canvas.save();
             canvas.translate(translation, offsetY);
             canvas.scale(scale, 1f, pivot, listView.getPivotY());
@@ -1890,6 +2089,13 @@ public class FilterTabsView extends FrameLayout {
         canvas.save();
         canvas.clipPath(clipPath);
         super.dispatchDraw(canvas);
+        if (unreadOnlyBannerProgress > 0 && unreadOnlyBanner != null) {
+            final int wasAlpha = Theme.dividerPaint.getAlpha();
+            Theme.dividerPaint.setAlpha((int) (wasAlpha * unreadOnlyBannerProgress));
+            final float y = unreadOnlyBanner.getTop();
+            canvas.drawLine(dp(9), y, getMeasuredWidth() - dp(9), y, Theme.dividerPaint);
+            Theme.dividerPaint.setAlpha(wasAlpha);
+        }
         canvas.restore();
     }
 
@@ -1903,6 +2109,9 @@ public class FilterTabsView extends FrameLayout {
         listView.setSelectorDrawableColor(Theme.getColor(selectorColorKey, resourcesProvider));
         listView.invalidateViews();
         listView.invalidate();
+        if (unreadOnlyBanner != null) {
+            unreadOnlyBanner.updateColors();
+        }
         invalidate();
     }
 
@@ -1917,9 +2126,21 @@ public class FilterTabsView extends FrameLayout {
                 adapter.notifyDataSetChanged();
                 listView.setItemAnimator(animator);
                 ignoreLayout = false;
+            } else {
+                if (additionalTabWidth != extraTabWidth) {
+                    additionalTabWidth = extraTabWidth;
+                    ignoreLayout = true;
+                    RecyclerView.ItemAnimator animator = listView.getItemAnimator();
+                    listView.setItemAnimator(null);
+                    adapter.notifyDataSetChanged();
+                    listView.setItemAnimator(animator);
+                    ignoreLayout = false;
+                }
+                updateTabsWidths();
             }
         }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        final int height = getPaddingTop() + dp(TABS_HEIGHT_DP) + getPaddingBottom() + (int) getUnreadOnlyBannerHeight();
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
     }
 
     private int getTabsAvailableWidth(int width) {

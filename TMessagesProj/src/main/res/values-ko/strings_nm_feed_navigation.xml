@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">피드</string>
+    <string name="NM_BT_Feed_Desc">선택한 채널의 게시물입니다.</string>
+    <string name="NM_Feed_EarlierHint">피드의 이 부분에는 게시물이 없습니다. 스크롤하여 이전 게시물을 찾아보세요.</string>
+    <string name="AttachAudio">음성 메시지</string>
+    <string name="AttachContact">연락처</string>
+    <string name="AttachDocument">파일</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">위치</string>
+    <string name="AttachSticker">스티커</string>
+    <string name="AttachVideo">동영상</string>
+    <string name="NM_BT_ShowSourceButton">‘%1$s’ 버튼 표시</string>
+    <string name="NM_BT_NoSourcesHint">이 계정에서 버튼을 표시하려면 채널 피드를 켜세요.</string>
+    <string name="NM_BT_SourceNavigation">피드 및 뉴스 버튼</string>
+    <string name="NM_BT_News">뉴스</string>
+    <string name="NM_Feed_PullUpNext">위로 당겨 다음 피드로 이동</string>
+    <string name="NM_Feed_PullDownNext">아래로 당겨 다음 피드로 이동</string>
+    <string name="NM_Feed_ReleaseNext">손을 떼어 다음 피드로 이동</string>
+</resources>

@@ -108,12 +108,12 @@ class DocumentChromeLayout extends FrameLayout {
             source = new GlassSourceRenderNode(fallback);
             source.setUnderSource(fallback);
             source.setScrollableNoiseSuppressor(capture, DownscaleScrollableNoiseSuppressor.DRAW_GLASS);
-            factory = new DocumentGlassFactory(source, fallback, this::materialProgress);
+            factory = new DocumentGlassFactory(source, fallback, this::materialProgress, this::onMenuCaptureChanged);
             factory.setLiquidGlassEffectAllowed(true);
         } else {
             capture = null;
             source = null;
-            factory = new DocumentGlassFactory(fallback, fallback, this::materialProgress);
+            factory = new DocumentGlassFactory(fallback, fallback, this::materialProgress, this::onMenuCaptureChanged);
         }
         positions = new ViewPositionWatcher(this);
         factory.setSourceRootView(positions, this);
@@ -173,6 +173,10 @@ class DocumentChromeLayout extends FrameLayout {
         content = view;
         contentGeneration++;
         addView(view, 0, LayoutHelper.createFrame(-1, -1));
+    }
+
+    private void onMenuCaptureChanged() {
+        if (active && !released) postInvalidateOnAnimation();
     }
 
     void invalidateContentForGlass(View owner) {
@@ -358,7 +362,9 @@ class DocumentChromeLayout extends FrameLayout {
             final boolean hadCapture = source.isDisplayListReady();
             if (header != null) header.prepareGlassForCapture();
             if (content instanceof OfficeDocumentView) capture.resetScrollPhase();
-            int count = source.getVisiblePositions(glassRegions, 0, AndroidUtilities.dp(48));
+            int bleed = AndroidUtilities.dp(48);
+            int count = source.getVisiblePositions(glassRegions, 0, bleed);
+            count = factory.appendReservedCapture(glassRegions, count, bleed);
             capture.setupRenderNodes(glassRegions, count);
             capturingContent = true;
             try {

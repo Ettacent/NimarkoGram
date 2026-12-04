@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.Components.voip;
 
 import android.animation.Animator;
@@ -193,9 +192,7 @@ public class VoIpSwitchLayout extends FrameLayout {
                 }
                 break;
             case SPEAKER:
-                if (this.type == Type.BLUETOOTH) {
-                    ignoreSetState = animateRouteIcon(newType, isSelected, R.raw.speaker_to_bt, size);
-                } else if (this.type == Type.CAMERA) {
+                if (this.type == Type.BLUETOOTH || this.type == Type.CAMERA) {
                     ignoreSetState = true;
                     attachNewButton(R.raw.speaker_to_bt, size, isSelected, newType);
                 } else if (this.type != Type.SPEAKER) {
@@ -203,9 +200,7 @@ public class VoIpSwitchLayout extends FrameLayout {
                 }
                 break;
             case BLUETOOTH:
-                if (this.type == Type.SPEAKER) {
-                    ignoreSetState = animateRouteIcon(newType, isSelected, R.raw.bt_to_speaker, size);
-                } else if (this.type == Type.CAMERA) {
+                if (this.type == Type.SPEAKER || this.type == Type.CAMERA) {
                     ignoreSetState = true;
                     attachNewButton(R.raw.bt_to_speaker, size, isSelected, newType);
                 } else if (this.type != Type.BLUETOOTH) {
@@ -219,23 +214,6 @@ public class VoIpSwitchLayout extends FrameLayout {
         }
         setText(newType, isSelected);
         this.type = newType;
-    }
-
-    private boolean animateRouteIcon(Type destination, boolean selected, int idleIconRes, int size) {
-        VoIpButtonView button = voIpButtonView;
-        RLottieDrawable icon = selected ? button.selectedIcon : button.unSelectedIcon;
-        if (icon.hasPrivateCallArtwork()) {
-            attachNewButton(idleIconRes, size, selected, destination);
-            return true;
-        }
-        icon.setOnAnimationEndListener(() -> AndroidUtilities.runOnUIThread(() -> {
-            if (type == destination && voIpButtonView == button &&
-                    (button.selectedIcon == icon || button.unSelectedIcon == icon)) {
-                button.setIcons(idleIconRes, size);
-            }
-        }));
-        icon.start();
-        return selected == button.isSelectedState;
     }
 
     public static class VoIpButtonView extends View {
@@ -283,6 +261,7 @@ public class VoIpSwitchLayout extends FrameLayout {
             icon.setInvalidateOnProgressSet(packed);
             icon.setCurrentFrame(frame, packed);
         }
+
         public void setSelectedState(boolean selectedState, boolean animate, Type type) {
             if (animator != null && animator.isRunning()) {
                 animator.removeAllUpdateListeners();
@@ -327,8 +306,10 @@ public class VoIpSwitchLayout extends FrameLayout {
                         });
                         animator.setDuration(200);
                         animator.start();
-                        seekIcon(selectedIcon, 0);
-                        selectedIcon.start();
+                        if (type == Type.VIDEO || type == Type.MICRO) {
+                            seekIcon(selectedIcon, 0);
+                            selectedIcon.start();
+                        }
                     } else {
                         selectedRadius = maxRadius;
                         animator.addUpdateListener(animation -> {
@@ -377,8 +358,8 @@ public class VoIpSwitchLayout extends FrameLayout {
             this.backgroundProvider = backgroundProvider;
             setLayerType(View.LAYER_TYPE_SOFTWARE, null);
             whiteCirclePaint.setColor(Color.WHITE);
-
             selectedPackPaint.setColorFilter(new PorterDuffColorFilter(0xff263747, PorterDuff.Mode.SRC_IN));
+
             maskPaint.setColor(Color.BLACK);
             maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
 
@@ -398,6 +379,7 @@ public class VoIpSwitchLayout extends FrameLayout {
             backgroundProvider.detach(this);
             super.onDetachedFromWindow();
         }
+
         private ValueAnimator pressedScaleAnimator;
         private float pressedScale = 1.0f;
 
@@ -450,8 +432,8 @@ public class VoIpSwitchLayout extends FrameLayout {
                         selectedPackPaint.setAlpha(255);
                         singleIcon.setAlpha(255);
                     } else {
-                    singleIcon.draw(canvas, maskPaint);
-                    singleIcon.draw(canvas, darkPaint); //dimming icons
+                        singleIcon.draw(canvas, maskPaint);
+                        singleIcon.draw(canvas, darkPaint);
                     }
                 } else {
                     canvas.drawCircle(cx, cy, maxRadius, backgroundProvider.getLightPaint()); //add a light background

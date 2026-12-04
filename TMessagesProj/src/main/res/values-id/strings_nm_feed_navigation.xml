@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Feed</string>
+    <string name="NM_BT_Feed_Desc">Postingan dari saluran yang Anda pilih.</string>
+    <string name="NM_Feed_EarlierHint">Tidak ada postingan di bagian umpan ini. Gulir untuk mencari postingan yang lebih lama.</string>
+    <string name="AttachAudio">Pesan suara</string>
+    <string name="AttachContact">Kontak</string>
+    <string name="AttachDocument">Berkas</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Lokasi</string>
+    <string name="AttachSticker">Stiker</string>
+    <string name="AttachVideo">Video</string>
+    <string name="NM_BT_ShowSourceButton">Tampilkan tombol “%1$s”</string>
+    <string name="NM_BT_NoSourcesHint">Aktifkan feed kanal untuk menampilkan tombol ini di akun ini.</string>
+    <string name="NM_BT_SourceNavigation">Tombol feed dan berita</string>
+    <string name="NM_BT_News">Berita</string>
+    <string name="NM_Feed_PullUpNext">Tarik ke atas untuk beralih ke feed berikutnya</string>
+    <string name="NM_Feed_PullDownNext">Tarik ke bawah untuk beralih ke feed berikutnya</string>
+    <string name="NM_Feed_ReleaseNext">Lepaskan untuk beralih ke feed berikutnya</string>
+</resources>

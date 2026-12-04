@@ -51,7 +51,7 @@ NimarkoGram extends [Telegram for Android](https://github.com/DrKLO/Telegram) wh
 | --- | --- |
 | JDK | 17 |
 | Android SDK / Build Tools | 36 / 36.0.0 |
-| Android NDK | 26.3.11579264 |
+| Android NDK | 27.2.12479018 |
 | CMake | 3.22.1 |
 | Python | 3.11 for the Chaquopy build environment |
 
@@ -88,7 +88,7 @@ For a faster local ARM64-only build, add `-PngArm64Only`. See the [complete buil
 
 The plugin implementation lives in `TMessagesProj/src/main/java/app/nimarkogram/messenger/plugins` and `TMessagesProj/src/main/python`. It includes the Python runtime, hook bridge, package management, plugin UI models, DEX loading and lifecycle coordination.
 
-Packages under `com.exteragram` and related Python aliases are interoperability shims for existing third-party plugins. They do not change the NimarkoGram application ID or branding.
+Compatibility packages and Python aliases let existing third-party plugins run in NimarkoGram.
 
 ## Telegram API
 
@@ -112,7 +112,6 @@ Bug reports and focused pull requests are welcome in English, Russian or Chinese
 ## Credits
 
 - [Telegram for Android](https://github.com/DrKLO/Telegram), the upstream client.
-- [Cherrygram](https://github.com/arsLan4k1390/Cherrygram), for selected open-source interface components retained with source attribution.
 - [Pine](https://github.com/canyie/pine), used by the hook runtime.
 - The maintainers of the open-source libraries whose licenses and notices are retained in this repository.
 

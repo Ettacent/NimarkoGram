@@ -20,12 +20,11 @@ import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.PopupSwipeBackLayout;
 import org.telegram.ui.Stories.DarkThemeResourceProvider;
 
-import com.exteragram.messenger.utils.system.SystemUtils;
+import app.nimarkogram.messenger.utils.system.SystemUtils;
 
 public class SearchPhotoPopupWrapper {
 
     private static final String GOOGLE_LENS_PACKAGE = "com.google.android.googlequicksearchbox";
-
 
     public ActionBarMenuSubItem lensItem;
     public ActionBarPopupWindow.ActionBarPopupWindowLayout searchSwipeBackLayout;
@@ -83,7 +82,6 @@ public class SearchPhotoPopupWrapper {
         info.setTextColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuItem, new DarkThemeResourceProvider()));
         info.setMovementMethod(LinkMovementMethod.getInstance());
         info.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText, new DarkThemeResourceProvider()));
-
         info.setText(LocaleController.getString(R.string.NM_SearchPhotoHint));
         searchSwipeBackLayout.addView(info, LayoutHelper.createLinear(-1, -2, 0.0f, 0, 0, 8, 0, 0));
     }

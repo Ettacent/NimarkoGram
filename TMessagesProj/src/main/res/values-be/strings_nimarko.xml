@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Адкладзеныя</string>
     <string name="NM_ScheduledOnlineStatusHidden">Паведамленне не адпраўлена. Час апошняга наведвання суразмоўцы схаваны. Выберыце дату і час адпраўкі.</string>
@@ -138,7 +137,7 @@
     <string name="NM_BT_MoveUp">Перамясціць угору</string>
     <string name="NM_BT_OpenEditor">Упарадкаваць укладкі</string>
     <string name="NM_BT_ShowSearchInTabs">Кнопка пошуку побач з укладкамі</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Паказвае круглую кнопку пошуку побач з ніжнімі ўкладкамі. Утрымлівайце яе, каб адкрыць архіў.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Утрымлівайце кнопку, каб адкрыць архіў чатаў.</string>
     <string name="NM_BT_ShowTabs">Паказваць укладкі</string>
     <string name="NM_BT_ShowTabsTitle">Паказваць назвы ўкладак</string>
     <string name="NM_BT_TabDisabled">Выключана</string>
@@ -490,7 +489,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Зменная шырыня галасавых паведамленняў</string>
     <string name="NM_MZ_MediaAmplifier">Фота і відэа</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Фота і відэа могуць змяншацца, каб змясціцца ў чаце.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Калі ўключана, кнопка заўсёды шукае ў чатах. Іначай — на бягучым экране, напрыклад у наладах або кантактах.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Калі опцыя выключана, пошук ідзе на бягучым экране.</string>
     <string name="NM_MainTabs_Header">Ніжнія ўкладкі</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** ўжо ўбудаваны ў праграму</string>
     <string name="NM_MediaGlow">Падсвятленне медыя</string>

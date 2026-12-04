@@ -139,6 +139,8 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
     private int renderingWidth;
     private final boolean loop;
     private final boolean precache;
+    private final boolean fittedWebmStickerCache;
+    private static final Paint CACHE_FRAME_PAINT = new Paint(Paint.FILTER_BITMAP_FLAG);
     private float scaleFactor = 1f;
     public boolean isWebmSticker;
     private final TLRPC.Document document;
@@ -175,7 +177,7 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
             invalidateAfter = 0;
         }
         scheduleNextGetFrame();
-        if (nonLoopEofGeneration == nonLoopPlaybackGeneration) {
+        if (cacheFallbackSourceFailed || nonLoopEofGeneration == nonLoopPlaybackGeneration) {
             checkChoreographerInternal();
         }
         invalidateInternal();
@@ -185,11 +187,16 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
     boolean generatingCache;
     private CacheGenerationTask cacheGenRunnable;
     private volatile boolean cacheGenerationFailed;
+    private volatile boolean cacheFallbackSourceFailed;
     private final Runnable uiRunnableGenerateCache = this::uiRunnableGenerateCacheImpl;
 
     @UiThread
     private void uiRunnableGenerateCacheImpl() {
-        if (!isRecycled && !destroyWhenDone && !generatingCache && cacheGenRunnable == null && !cacheGenerationFailed) {
+        if (isRecycled || destroyWhenDone) {
+            uiRunnableNoFrameImpl();
+            return;
+        }
+        if (!generatingCache && cacheGenRunnable == null && !cacheGenerationFailed) {
             if (RLottieDrawable.lottieCacheGenerateQueue == null) {
                 RLottieDrawable.createCacheGenQueue();
             }
@@ -389,13 +396,13 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
         }
         try {
             final long frameGeneration = gifPlaybackGeneration;
+            boolean readCacheFailed = false;
             if (bitmapsCache != null && !cacheGenerationFailed) {
-                if (backgroundBuffer == null) {
-                    backgroundBuffer = takeUnusedBuffer();
-                    if (backgroundBuffer == null) {
-                        backgroundBuffer = AnimatedFileBuffer.of(renderingWidth, renderingHeight);
-                    }
+                if (bitmapsCache.needGenCache()) {
+                    AndroidUtilities.runOnUIThread(uiRunnableGenerateCache);
+                    return;
                 }
+                ensureDecodeBuffer(renderingWidth, renderingHeight);
                 if (cacheMetadata == null) {
                     cacheMetadata = new BitmapsCache.Metadata();
                 }
@@ -403,38 +410,29 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
                 lastFrameDecodeTime = System.currentTimeMillis();
                 int lastFrame = cacheMetadata.frame;
                 int result = bitmapsCache.getFrame(backgroundBuffer.bitmap, cacheMetadata);
-                if (result != -1 && cacheMetadata.frame < lastFrame) {
-                    isRestarted = true;
-                }
-                metaData[3] = backgroundBuffer.time = cacheMetadata.frame * Math.max(16, metaData[4] / Math.max(1, bitmapsCache.getFrameCount()));
-                backgroundBuffer.opaque = false; // unknown
-                backgroundBuffer.startsGifLoop = false;
-                backgroundBuffer.gifPlaybackGeneration = frameGeneration;
-
-                if (bitmapsCache.needGenCache()) {
-                    AndroidUtilities.runOnUIThread(uiRunnableGenerateCache);
-                } else if (result == -1) {
-                    cacheGenerationFailed = true;
-                }
-                if (result == -1) {
-                    AndroidUtilities.runOnUIThread(uiRunnableNoFrame);
-                } else {
+                if (result == BitmapsCache.FRAME_RESULT_OK) {
+                    if (cacheMetadata.frame < lastFrame) {
+                        isRestarted = true;
+                    }
+                    metaData[3] = backgroundBuffer.time = cacheMetadata.frame * Math.max(16, metaData[4] / Math.max(1, bitmapsCache.getFrameCount()));
+                    backgroundBuffer.opaque = false; // unknown
+                    backgroundBuffer.startsGifLoop = false;
+                    backgroundBuffer.gifPlaybackGeneration = frameGeneration;
                     backgroundBuffer.hasFrame = true;
                     AndroidUtilities.runOnUIThread(uiRunnable);
+                    return;
                 }
-                return;
+                cacheGenerationFailed = readCacheFailed = true;
+                if (fittedWebmStickerCache) {
+                    bitmapsCache.recycle();
+                    backgroundBuffer.recycle();
+                    backgroundBuffer = null;
+                }
             }
 
             if (mDecoder != null || metaData[0] == 0 || metaData[1] == 0) {
-                if (backgroundBuffer == null && metaData[0] > 0 && metaData[1] > 0) {
-                    try {
-                        backgroundBuffer = takeUnusedBuffer();
-                        if (backgroundBuffer == null) {
-                            backgroundBuffer = AnimatedFileBuffer.of((int) (metaData[0] * scaleFactor), (int) (metaData[1] * scaleFactor));
-                        }
-                    } catch (Throwable e) {
-                        FileLog.e(e);
-                    }
+                if (mDecoder != null && metaData[0] > 0 && metaData[1] > 0) {
+                    ensureDecodeBuffer((int) (metaData[0] * scaleFactor), (int) (metaData[1] * scaleFactor));
                 }
                 final long playbackGeneration;
                 final long seekTo;
@@ -468,6 +466,10 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
                                     nonLoopEofGeneration = playbackGeneration;
                                 }
                             }
+                        } else if (fittedWebmStickerCache && cacheGenerationFailed && stream == null) {
+                            synchronized (sync) {
+                                cacheFallbackSourceFailed = pendingSeekTo < 0;
+                            }
                         }
                         AndroidUtilities.runOnUIThread(uiRunnableNoFrame);
                         return;
@@ -475,7 +477,7 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
                     if (loop && !isStaticVideoDetected) {
                         isStaticVideoDetected = mDecoder.isStaticVideoDetected();
                     }
-                    final boolean timestampWrapped = !seekWas && metaData[3] < lastTimeStamp;
+                    final boolean timestampWrapped = !seekWas && !readCacheFailed && metaData[3] < lastTimeStamp;
                     if (timestampWrapped && (!gifLoopBlendEnabled || isWebmSticker
                             || frameGeneration == lastDecodedGifGeneration && frameGeneration == gifPlaybackGeneration
                             && pendingSeekTo < 0 && pendingSeekToUI < 0)) {
@@ -483,7 +485,7 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
                         backgroundBuffer.startsGifLoop = loop && frameGeneration == gifPlaybackGeneration
                             && pendingSeekTo < 0 && pendingSeekToUI < 0;
                     }
-                    if (seekWas) {
+                    if (seekWas || readCacheFailed) {
                         lastTimeStamp = metaData[3];
                     }
                     lastDecodedGifGeneration = frameGeneration;
@@ -559,6 +561,7 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
         renderingWidth = w;
         this.loop = loop;
         this.precache = cacheOptions != null && renderingWidth > 0 && renderingHeight > 0;
+        fittedWebmStickerCache = this.precache && MessageObject.isVideoSticker(document);
         this.document = document;
         videoPreviewLoopBlendEligible = loop && !preview && !this.precache;
         gifLoopBlendEnabled = loop && !preview && !this.precache
@@ -582,11 +585,23 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
         if (this.precache) {
             mDecoder = AnimatedFileNative.createDecoderFrom(file.getAbsolutePath(), metaData, currentAccount, streamFileSize, stream, preview);
             ptrFail = mDecoder == null && (!isWebmSticker || decoderTryCount > MAX_TRIES);
-            if (mDecoder != null && (metaData[0] > 3840 || metaData[1] > 3840)) {
+            if (mDecoder != null && (metaData[0] > 3840 || metaData[1] > 3840
+                    || fittedWebmStickerCache && (metaData[0] <= 0 || metaData[1] <= 0))) {
                 mDecoder.recycle();
                 mDecoder = null;
-            } else {
-                bitmapsCache = new BitmapsCache(file, this, cacheOptions, renderingWidth, renderingHeight, !limitFps);
+            } else if (!fittedWebmStickerCache || mDecoder != null) {
+                if (fittedWebmStickerCache) {
+                    final boolean rotated = metaData[2] == 90 || metaData[2] == 270;
+                    final float fit = Math.min((rotated ? h : w) / (float) metaData[0],
+                            (rotated ? w : h) / (float) metaData[1]);
+                    renderingWidth = Math.max(1, Math.round(metaData[0] * fit));
+                    renderingHeight = Math.max(1, Math.round(metaData[1] * fit));
+                }
+                bitmapsCache = new BitmapsCache(file, this, cacheOptions, renderingWidth, renderingHeight, !limitFps, fittedWebmStickerCache);
+            }
+            if (fittedWebmStickerCache) {
+                decoderCreated = true;
+                ptrFail = mDecoder == null;
             }
         }
         this.bitmapsCache = bitmapsCache;
@@ -813,6 +828,9 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
     }
     private void releaseResourcesLocked() {
         clearGifLoopBlend();
+        if (fittedWebmStickerCache && bitmapsCache != null) {
+            bitmapsCache.recycle();
+        }
         if (mDecoder != null) {
             mDecoder.recycle();
             mDecoder = null;
@@ -941,6 +959,7 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
             || (!PRERENDER_FRAME || nextRenderingBuffer2 != null && !(!scheduledForSeek && pendingSeekToUI >= 0)) && nextRenderingBuffer != null
             || renderingBuffer != null && isStaticVideoDetected
             || nonLoopEofGeneration == nonLoopPlaybackGeneration
+            || cacheFallbackSourceFailed
             || !canLoadFrames()
             || destroyWhenDone
             || !isRunning && (!decodeSingleFrame || singleFrameDecoded)
@@ -1380,9 +1399,11 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
             return backgroundBuffer != null && backgroundBuffer.hasFrame ? backgroundBuffer.bitmap : null;
         }
         if (backgroundBuffer == null) {
-            backgroundBuffer = takeUnusedBuffer();
+            int width = (int) (metaData[0] * scaleFactor);
+            int height = (int) (metaData[1] * scaleFactor);
+            backgroundBuffer = takeUnusedBuffer(width, height);
             if (backgroundBuffer == null) {
-                backgroundBuffer = AnimatedFileBuffer.of((int) (metaData[0] * scaleFactor), (int) (metaData[1] * scaleFactor));
+                backgroundBuffer = AnimatedFileBuffer.of(width, height);
             }
         }
         backgroundBuffer.hasFrame = false;
@@ -1419,13 +1440,18 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
     long cacheGenerateTimestamp;
     Bitmap generatingCacheBitmap;
     AnimatedFileNative cacheGenerateDecoder;
+    private int[] cacheGenerateMetaData;
     int tryCount;
     int lastMetadata;
 
     @Override
     @AnyThread
     public void prepareForGenerateCache() {
-        cacheGenerateDecoder = AnimatedFileNative.createDecoderFrom(path.getAbsolutePath(), metaData, currentAccount, streamFileSize, stream, false);
+        cacheGenerateMetaData = new int[metaData.length];
+        cacheGenerateDecoder = AnimatedFileNative.createDecoderFrom(path.getAbsolutePath(), cacheGenerateMetaData, currentAccount, streamFileSize, stream, false);
+        cacheGenerateTimestamp = 0;
+        tryCount = 0;
+        lastMetadata = 0;
     }
 
     @Override
@@ -1435,6 +1461,11 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
             cacheGenerateDecoder.recycle();
             cacheGenerateDecoder = null;
         }
+        if (generatingCacheBitmap != null) {
+            generatingCacheBitmap.recycle();
+            generatingCacheBitmap = null;
+        }
+        cacheGenerateMetaData = null;
     }
 
     @Override
@@ -1443,31 +1474,38 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
         if (cacheGenerateDecoder == null) {
             return -1;
         }
-        Canvas canvas = new Canvas(bitmap);
         if (generatingCacheBitmap == null) {
-            generatingCacheBitmap = Bitmap.createBitmap(metaData[0], metaData[1], Bitmap.Config.ARGB_8888);
+            generatingCacheBitmap = Bitmap.createBitmap(cacheGenerateMetaData[0], cacheGenerateMetaData[1], Bitmap.Config.ARGB_8888);
         }
         if (cacheGenerateDecoder.getVideoFrame(generatingCacheBitmap, false, startTime, endTime, this.loop) == 0) {
             return 0;
         }
-        if (cacheGenerateTimestamp != 0 && (metaData[3] == 0 || cacheGenerateTimestamp > metaData[3])) {
+        final int timestamp = cacheGenerateMetaData[3];
+        if (cacheGenerateTimestamp != 0 && (timestamp == 0 || cacheGenerateTimestamp > timestamp)) {
             return 0;
         }
-        if (lastMetadata == metaData[3]) {
+        if (lastMetadata == timestamp) {
             tryCount++;
             if (tryCount > 5) {
                 return 0;
             }
         }
-        lastMetadata = metaData[3];
-        bitmap.eraseColor(Color.TRANSPARENT);
-        canvas.save();
-        float s = (float) renderingWidth / generatingCacheBitmap.getWidth();
-        canvas.scale(s, s);
-        canvas.drawBitmap(generatingCacheBitmap, 0, 0, null);
-        canvas.restore();
-        cacheGenerateTimestamp = metaData[3];
+        lastMetadata = timestamp;
+        drawCacheFrame(generatingCacheBitmap, bitmap);
+        cacheGenerateTimestamp = timestamp;
         return 1;
+    }
+
+    private void drawCacheFrame(Bitmap source, Bitmap target) {
+        target.eraseColor(Color.TRANSPARENT);
+        Canvas canvas = new Canvas(target);
+        if (fittedWebmStickerCache) {
+            canvas.drawBitmap(source, null, new Rect(0, 0, target.getWidth(), target.getHeight()), CACHE_FRAME_PAINT);
+        } else {
+            float scale = (float) renderingWidth / source.getWidth();
+            canvas.scale(scale, scale);
+            canvas.drawBitmap(source, 0, 0, null);
+        }
     }
 
     @AnyThread
@@ -1475,7 +1513,6 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
         if (bitmap == null) {
             bitmap = Bitmap.createBitmap(renderingWidth, renderingHeight, Bitmap.Config.ARGB_8888);
         }
-        Canvas canvas = new Canvas(bitmap);
 
         int[] firstFrameMetaData = new int[metaData.length];
         AnimatedFileNative tempDecoder = AnimatedFileNative.createDecoderFrom(path.getAbsolutePath(), firstFrameMetaData, currentAccount, streamFileSize, stream, false);
@@ -1492,17 +1529,8 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
             } finally {
         tempDecoder.recycle();
             }
-        bitmap.eraseColor(Color.TRANSPARENT);
-        canvas.save();
-            try {
-                float s = (float) renderingWidth / firstFrameBitmap.getWidth();
-        canvas.scale(s, s);
-                canvas.drawBitmap(firstFrameBitmap, 0, 0, null);
-            } finally {
-        canvas.restore();
-
-            }
-        return bitmap;
+            drawCacheFrame(firstFrameBitmap, bitmap);
+            return bitmap;
         } finally {
             if (firstFrameBitmap != null) {
                 firstFrameBitmap.recycle();
@@ -1560,6 +1588,10 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
         } else if (renderingBuffer != null) {
             returnUnusedBuffer(renderingBuffer);
         }
+        if (renderingBuffer == null || renderingBuffer.width != nextRenderingBuffer.width
+                || renderingBuffer.height != nextRenderingBuffer.height) {
+            applyTransformation = true;
+        }
         renderingBuffer = nextRenderingBuffer;
         nextRenderingBuffer = nextRenderingBuffer2;
         nextRenderingBuffer2 = null;
@@ -1569,13 +1601,31 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
             checkChoreographerInternal();
         }
     }
-    private AnimatedFileBuffer takeUnusedBuffer() {
-        synchronized (unusedBuffers) {
-            AnimatedFileBuffer buffer = unusedBuffers.isEmpty() ? null : unusedBuffers.remove(0);
-            if (buffer != null) {
-                buffer.hasFrame = false;
+    @WorkerThread
+    private void ensureDecodeBuffer(int width, int height) {
+        if (backgroundBuffer != null && (backgroundBuffer.width != width || backgroundBuffer.height != height)) {
+            backgroundBuffer.recycle();
+            backgroundBuffer = null;
+        }
+        if (backgroundBuffer == null) {
+            backgroundBuffer = takeUnusedBuffer(width, height);
+            if (backgroundBuffer == null) {
+                backgroundBuffer = AnimatedFileBuffer.of(width, height);
             }
-            return buffer;
+        }
+    }
+
+    private AnimatedFileBuffer takeUnusedBuffer(int width, int height) {
+        synchronized (unusedBuffers) {
+            while (!unusedBuffers.isEmpty()) {
+                AnimatedFileBuffer buffer = unusedBuffers.remove(0);
+                if (buffer.width == width && buffer.height == height) {
+                    buffer.hasFrame = false;
+                    return buffer;
+                }
+                buffer.recycle();
+            }
+            return null;
         }
     }
     private void returnUnusedBuffer(AnimatedFileBuffer buffer) {
@@ -1673,7 +1723,7 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
 
     @UiThread
     private void checkChoreographerInternal() {
-        if (isRunning && !isPaused && !isStaticVideoDetected
+        if (isRunning && !isPaused && !isStaticVideoDetected && !cacheFallbackSourceFailed
                 && (nonLoopEofGeneration != nonLoopPlaybackGeneration
                     || nextRenderingBuffer != null || nextRenderingBuffer2 != null)) {
             if (!isChoreographerRegistered) {

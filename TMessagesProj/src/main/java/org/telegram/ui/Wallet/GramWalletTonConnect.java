@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent. */
-
 /* Modifications Copyright (C) 2026 Ettacent */
 
 package org.telegram.ui.Wallet;
@@ -544,7 +542,7 @@ public class GramWalletTonConnect {
                 items.put(new JSONObject().put("name", name).put("error", protocolError(400, "Method is not supported")));
             }
         }
-        JSONObject device = new JSONObject().put("platform", "android").put("appName", "gramwallet")
+        JSONObject device = new JSONObject().put("platform", "android").put("appName", "telegram")
                 .put("appVersion", BuildVars.BUILD_VERSION_STRING).put("maxProtocolVersion", 2)
                 .put("features", supportedFeatures());
         JSONObject event = new JSONObject().put("event", "connect").put("id", challenge.event_id)

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">Retour</string>
+    <string name="Close">Fermer</string>
+    <string name="Loading">Chargement…</string>
+    <string name="AttachPhoto">Photo</string>
+    <string name="AccDescrMoreOptions">Plus d’options</string>
+    <string name="Cancel">Annuler</string>
+    <string name="Delete">Supprimer</string>
+    <string name="DiscardChanges">Abandonner les modifications</string>
+    <string name="OK">OK</string>
+    <string name="Paste">Coller</string>
+    <string name="AccActionPlay">Lire</string>
+    <string name="AccActionPause">Mettre en pause</string>
+    <string name="AccDescrPlayerDuration">%1$s sur %2$s</string>
+    <string name="Done">Terminé</string>
+    <string name="NoResult">Aucun résultat</string>
+</resources>

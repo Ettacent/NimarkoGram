@@ -120,7 +120,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
     int highlightStartPosition = -1, highlightEndPosition = -1;
     private AnimatedFloat highlightAlpha;
 
-    private ContentPreviewViewer.ContentPreviewViewerDelegate previewDelegate = new ContentPreviewViewer.ContentPreviewViewerDelegate() {
+    private final ContentPreviewViewer.ContentPreviewViewerDelegate previewDelegate = new ContentPreviewViewer.ContentPreviewViewerDelegate() {
         @Override
         public boolean can() {
             return true;
@@ -273,7 +273,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent event) {
-                boolean result = ContentPreviewViewer.getInstance().onInterceptTouchEvent(event, listView, 0, previewDelegate, resourcesProvider);
+                boolean result = !isDismissed() && ContentPreviewViewer.getInstance().onInterceptTouchEvent(event, listView, 0, previewDelegate, resourcesProvider);
                 return super.onInterceptTouchEvent(event) || result;
             }
 
@@ -474,7 +474,8 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
             }
             return false;
         });
-        listView.setOnTouchListener((v, event) -> ContentPreviewViewer.getInstance().onTouch(event, listView, 0, stickersOnItemClickListener, previewDelegate, resourcesProvider));
+        listView.setOnTouchListener((v, event) -> !isDismissed()
+                && ContentPreviewViewer.getInstance().onTouch(event, listView, 0, stickersOnItemClickListener, previewDelegate, resourcesProvider));
         gridLayoutManager.setReverseLayout(false);
         gridLayoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override
@@ -544,8 +545,7 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
 
     @Override
     public void onBackPressed() {
-        if (ContentPreviewViewer.getInstance().isVisible()) {
-            ContentPreviewViewer.getInstance().closeWithMenu();
+        if (ContentPreviewViewer.closeWithMenuIfOwned(previewDelegate)) {
             return;
         }
         super.onBackPressed();
@@ -1275,7 +1275,14 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
         dismiss();
     }
     @Override
+    public void onDismissAnimationStart() {
+        super.onDismissAnimationStart();
+        ContentPreviewViewer.dismissPreview(previewDelegate);
+    }
+
+    @Override
     public void dismissInternal() {
+        ContentPreviewViewer.dismissPreview(previewDelegate);
         super.dismissInternal();
         TLRPC.TL_messages_stickerSet set = pendingStickerSet;
         if (set != null) {

@@ -3,29 +3,45 @@
 package app.nimarkogram.messenger.infocards.preferences;
 
 import android.content.Context;
+import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.util.SparseArray;
+import android.view.KeyEvent;
 import android.view.View;
 
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+
+import androidx.recyclerview.widget.LinearSmoothScroller;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.ContentPageMotion;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Cells.HeaderCell;
+import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.SettingsActivity;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
+import org.telegram.ui.Components.UniversalRecyclerView;
+import org.telegram.ui.Components.RecyclerListView;
 
 import app.nimarkogram.messenger.preferences.BasePreferencesActivity;
 import app.nimarkogram.messenger.preferences.helpers.PopupHelper;
+import app.nimarkogram.messenger.infocards.InfoCardBackSwipe;
 import app.nimarkogram.messenger.infocards.InfoCardRegistry;
+import app.nimarkogram.messenger.infocards.custom.CustomCardEditorActivity;
+import app.nimarkogram.messenger.infocards.custom.UserCards;
 import app.nimarkogram.messenger.infocards.InfoCardType;
 import app.nimarkogram.messenger.infocards.InfoCardsConfig;
 
@@ -38,8 +54,12 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
 
     private static final int ID_SIDE               = 103;
     private static final int ID_CARD_BASE          = 1000;
+    private static final int ID_CREATE_CUSTOM      = 104;
 
     private int activeReorderSectionId = -1;
+    private boolean waitingForCatalog, createWhenReady;
+    private int createdCardId;
+    private final Runnable revealCreatedCard = this::revealCreatedCard;
 
     private static final String[] CURRENCIES = {
             "AUTO", "USD", "EUR", "RUB", "GBP", "UAH", "KZT", "PLN", "TRY", "CNY", "JPY", "BYN", "INR"
@@ -53,11 +73,19 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
     public boolean onFragmentCreate() {
         if (!super.onFragmentCreate()) return false;
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.didSetNewTheme);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.infoCardsLayoutChanged);
         return true;
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.infoCardsLayoutChanged) {
+            if ((waitingForCatalog || createWhenReady) && listView != null && InfoCardRegistry.prepareForDisplay()) {
+                if (waitingForCatalog) listView.adapter.update(true);
+                if (createWhenReady) createCard();
+            }
+            return;
+        }
         if (id != NotificationCenter.didSetNewTheme || fragmentView == null || Theme.isAnimatingColor()) return;
         AndroidUtilities.cancelRunOnUIThread(refreshOverlayColors);
         AndroidUtilities.runOnUIThread(refreshOverlayColors);
@@ -111,12 +139,35 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
         View view = super.createView(context);
         listView.listenReorder(this::onReordered);
         listView.allowReorder(true);
+        listView.addOnItemTouchListener(new InfoCardBackSwipe(this,
+                () -> fragmentView == view && !listView.isReordering()
+                        && listView.getScrollState() == RecyclerListView.SCROLL_STATE_IDLE ? view : null));
         return view;
+    }
+
+    @Override
+    protected boolean overlaysInAppNotifications() {
+        return true;
+    }
+
+    @Override
+    protected boolean diffItemsOnResume() {
+        return true;
+    }
+
+    @Override
+    public void onInsets(int left, int top, int right, int bottom) {
+        if (listView != null) {
+            listView.setPadding(listView.getPaddingLeft(), listView.getPaddingTop(), listView.getPaddingRight(), bottom);
+            listView.setClipToPadding(false);
+        }
     }
 
     @Override
     public void onFragmentDestroy() {
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.didSetNewTheme);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.infoCardsLayoutChanged);
+        cancelPendingCardActions();
         AndroidUtilities.cancelRunOnUIThread(refreshOverlayColors);
         rows.clear();
         super.onFragmentDestroy();
@@ -130,7 +181,7 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
             rows.put(info.id, row);
         }
 
-        row.bind(info, active, active && hasOptions(info.id));
+        row.bind(info, active, InfoCardRegistry.isUserCard(info.id) || active && hasOptions(info.id));
         return row;
     }
 
@@ -141,6 +192,10 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         final boolean enabled = InfoCardsConfig.isEnabled();
+        waitingForCatalog = !InfoCardRegistry.prepareForDisplay();
+        for (int i = rows.size() - 1; !waitingForCatalog && i >= 0; i--) {
+            if (!InfoCardRegistry.isRegistered(rows.keyAt(i))) rows.removeAt(i);
+        }
 
         items.add(UItem.asHeader(-1, LocaleController.getString(R.string.NM_CARDS_GeneralHeader)));
         items.add(UItem.asCheck(ID_ENABLED, LocaleController.getString(R.string.NM_CARDS_Enable))
@@ -164,7 +219,23 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
                         ? R.string.NM_CARDS_SideLeft : R.string.NM_CARDS_SideRight));
         items.add(SettingsActivity.SettingCell.Factory.withDividers(sideItem));
 
-        if (enabled) {
+        items.add(UItem.asShadow(-7, null));
+        items.add(UItem.asHeader(-8, LocaleController.getString(R.string.NM_CardsCustom_MyCards)));
+        UItem lastCardAction = CardActionCell.Factory.item(ID_CREATE_CUSTOM, R.drawable.msg_add,
+                LocaleController.getString(R.string.NM_CardsCustom_Create));
+        items.add(lastCardAction);
+        if (!enabled && !waitingForCatalog) {
+            for (InfoCardRegistry.CardInfo card : InfoCardRegistry.all()) {
+                if (InfoCardRegistry.isUserCard(card.id)) {
+                    lastCardAction = CardActionCell.Factory.item(ID_CARD_BASE + card.id,
+                            R.drawable.msg_stats, card.getName());
+                    items.add(lastCardAction);
+                }
+            }
+        }
+        lastCardAction.hideDivider = true;
+
+        if (enabled && !waitingForCatalog) {
             final List<Integer> active = InfoCardsConfig.getActiveCards();
             final List<Integer> hidden = InfoCardsConfig.getHiddenCards();
 
@@ -198,7 +269,11 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
         if (item == null) return;
         final int id = item.id;
 
-        if (id == ID_ENABLED) {
+        if (id == ID_CREATE_CUSTOM) {
+            createCard();
+        } else if (id >= ID_CARD_BASE + UserCards.FIRST_ID && InfoCardRegistry.isUserCard(id - ID_CARD_BASE)) {
+            openSavedCard(id - ID_CARD_BASE);
+        } else if (id == ID_ENABLED) {
             InfoCardsConfig.setEnabled(!InfoCardsConfig.isEnabled());
             updateCheckState(view, InfoCardsConfig.isEnabled());
             reload();
@@ -225,20 +300,177 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
 
     @Override
     public void onToggle(int pillId, boolean active) {
-        if (active) {
-            moveToActive(pillId);
-        } else {
-            moveToHidden(pillId);
-        }
-
+        if (!(active ? moveToActive(pillId) : moveToHidden(pillId))) return;
+        InfoCardRowView row = rows.get(pillId);
+        if (row != null) row.animateAcceptedToggle(active);
         reload();
     }
 
     @Override
     public void onBodyTap(int pillId) {
+        if (InfoCardRegistry.isUserCard(pillId)) {
+            openSavedCard(pillId);
+            return;
+        }
 
         if (!InfoCardsConfig.isCardActive(pillId) || !hasOptions(pillId)) return;
         showCurrencyPicker(pillId);
+    }
+
+    private void createCard() {
+        if (!InfoCardRegistry.prepareForDisplay()) {
+            waitingForCatalog = true;
+            createWhenReady = true;
+            return;
+        }
+        createWhenReady = false;
+        CustomCardEditorActivity editor = CustomCardEditorActivity.fromQuickInfo(this, this::showCreateCardRejection);
+        if (editor != null) presentFragment(editor);
+    }
+
+    public void onCardCreated(int id) {
+        createdCardId = id;
+    }
+
+    @Override public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        if (createdCardId != 0 && listView != null) listView.postOnAnimation(revealCreatedCard);
+    }
+
+    private void revealCreatedCard() {
+        int id = createdCardId;
+        createdCardId = 0;
+        if (id == 0 || isPaused() || !isLastFragment() || listView == null || !listView.isAttachedToWindow()) return;
+        int position = listView.findPositionByItemId(ID_CARD_BASE + id);
+        if (position < 0 || position >= layoutManager.findFirstCompletelyVisibleItemPosition()
+                && position <= layoutManager.findLastCompletelyVisibleItemPosition()) return;
+        if (!ContentPageMotion.enabled()) {
+            layoutManager.scrollToPosition(position);
+            return;
+        }
+        LinearSmoothScroller scroller = new LinearSmoothScroller(listView.getContext()) {
+            @Override
+            protected float calculateSpeedPerPixel(DisplayMetrics metrics) {
+                return 55f / metrics.densityDpi;
+            }
+        };
+        scroller.setTargetPosition(position);
+        layoutManager.startSmoothScroll(scroller);
+    }
+
+    @Override public void onPause() {
+        cancelPendingCardActions();
+        super.onPause();
+    }
+
+    private void cancelPendingCardActions() {
+        createWhenReady = false;
+        createdCardId = 0;
+        if (listView != null) listView.removeCallbacks(revealCreatedCard);
+    }
+
+    private void showCreateCardRejection(int message) {
+        Context context = getContext();
+        if (context == null) return;
+        showDialog(new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle(LocaleController.getString(R.string.NM_CardsCustom_Create))
+                .setMessage(LocaleController.getString(message))
+                .setPositiveButton(LocaleController.getString(R.string.OK), null)
+                .create());
+    }
+
+    private static final class CardActionCell extends TextCell {
+        private UniversalRecyclerView list;
+        private int itemId;
+
+        CardActionCell(Context context, Theme.ResourcesProvider resources) {
+            super(context, 21, false, false, resources);
+            setFocusable(true);
+        }
+
+        private int currentActionPosition() {
+            if (list == null || getParent() != list || !isAttachedToWindow() || !isShown()
+                    || getWindowVisibility() != View.VISIBLE || !isEnabled()) return -1;
+            int position = list.getChildAdapterPosition(this);
+            UItem item = list.adapter.getItem(position);
+            return item != null && item.id == itemId && item.enabled ? position : -1;
+        }
+
+        private boolean activateCardAction() {
+            int position = currentActionPosition();
+            if (position < 0) return false;
+            list.clickItem(this, position);
+            return true;
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            boolean available = currentActionPosition() >= 0;
+            info.setClassName(Button.class.getName());
+            info.setClickable(available);
+            if (!available) info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+        }
+
+        @Override public boolean performAccessibilityAction(int action, Bundle arguments) {
+            if (action == AccessibilityNodeInfo.ACTION_CLICK) return activateCardAction();
+            return super.performAccessibilityAction(action, arguments);
+        }
+
+        private static boolean isActivationKey(int keyCode) {
+            return keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_SPACE
+                    || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        }
+
+        @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+            if (isActivationKey(keyCode) && event.hasNoModifiers() && currentActionPosition() >= 0) return true;
+            return super.onKeyDown(keyCode, event);
+        }
+
+        @Override public boolean onKeyUp(int keyCode, KeyEvent event) {
+            if (isActivationKey(keyCode) && event.hasNoModifiers() && !event.isCanceled()) return activateCardAction();
+            return super.onKeyUp(keyCode, event);
+        }
+
+        private static final class Factory extends UItem.UItemFactory<CardActionCell> {
+            static { setup(new Factory()); }
+
+            static UItem item(int id, int icon, CharSequence label) {
+                UItem item = UItem.ofFactory(Factory.class);
+                item.id = id;
+                item.text = label;
+                item.iconResId = icon;
+                return item;
+            }
+
+            @Override public boolean equals(UItem a, UItem b) {
+                return a.id == b.id;
+            }
+
+            @Override public boolean contentsEquals(UItem a, UItem b) {
+                return a.enabled == b.enabled && a.itemEquals(b);
+            }
+
+            @Override public CardActionCell createView(Context context, RecyclerListView recycler, int account,
+                    int guid, Theme.ResourcesProvider resources) {
+                return new CardActionCell(context, resources);
+            }
+
+            @Override public void bindView(View view, UItem item, boolean divider, UniversalAdapter adapter,
+                    UniversalRecyclerView recycler) {
+                CardActionCell cell = (CardActionCell) view;
+                cell.list = recycler;
+                cell.itemId = item.id;
+                cell.setTextAndIcon(item.text, item.iconResId, divider);
+                cell.setColors(Theme.key_windowBackgroundWhiteGrayIcon, Theme.key_windowBackgroundWhiteBlackText);
+                cell.setEnabled(item.enabled, true);
+            }
+        }
+    }
+
+    private void openSavedCard(int pillId) {
+        CustomCardEditorActivity editor = new CustomCardEditorActivity(pillId);
+        editor.setCurrentAccount(getCurrentAccount());
+        presentFragment(editor);
     }
 
     private void showCurrencyPicker(int pillId) {
@@ -255,36 +487,46 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
         });
     }
 
-    private void moveToHidden(int pillId) {
+    private boolean moveToHidden(int pillId) {
         List<Integer> active = InfoCardsConfig.getActiveCards();
         List<Integer> hidden = InfoCardsConfig.getHiddenCards();
-        if (active.size() <= 1) return;
-        if (!active.remove((Integer) pillId)) return;
+        if (active.size() <= 1 || !active.remove((Integer) pillId)) return false;
         if (!hidden.contains(pillId)) hidden.add(pillId);
         InfoCardsConfig.setLayout(active, hidden);
+        return true;
     }
 
-    private void moveToActive(int pillId) {
+    private boolean moveToActive(int pillId) {
         List<Integer> active = InfoCardsConfig.getActiveCards();
         List<Integer> hidden = InfoCardsConfig.getHiddenCards();
-        if (!hidden.remove((Integer) pillId)) return;
+        if (!hidden.remove((Integer) pillId)) return false;
         if (!active.contains(pillId)) active.add(pillId);
         InfoCardsConfig.setLayout(active, hidden);
+        return true;
     }
 
     private void onReordered(int sectionId, ArrayList<UItem> reordered) {
-        if (sectionId != activeReorderSectionId) return;
+        if (sectionId != activeReorderSectionId || !InfoCardsConfig.isEnabled()) return;
+        List<Integer> currentActive = InfoCardsConfig.getActiveCards();
+        HashSet<Integer> remaining = new HashSet<>(currentActive);
         ArrayList<Integer> newActive = new ArrayList<>();
         for (UItem it : reordered) {
-            if (it.id >= ID_CARD_BASE && it.id < ID_CARD_BASE + 1000) {
+            if (it.id >= ID_CARD_BASE && remaining.remove(it.id - ID_CARD_BASE)) {
                 newActive.add(it.id - ID_CARD_BASE);
             }
         }
         if (newActive.isEmpty()) return;
-        InfoCardsConfig.setLayout(newActive, InfoCardsConfig.getHiddenCards());
+        for (int id : currentActive) {
+            if (remaining.contains(id)) newActive.add(id);
+        }
+        if (!currentActive.equals(newActive)) {
+            InfoCardsConfig.setLayout(newActive, InfoCardsConfig.getHiddenCards());
+        }
     }
 
     private void reload() {
+        if (listView == null) return;
+        listView.adapter.reorderDone();
         updateItemsAfterToggle();
     }
 

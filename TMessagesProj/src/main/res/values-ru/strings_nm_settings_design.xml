@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">Пример в списке чатов</string>
+    <string name="NM_SettingsTemplate">Шаблон</string>
+    <string name="NM_SettingsNotSet">Не задано</string>
+    <string name="NM_SettingsWholeQuote">Вся цитата</string>
+    <string name="NM_SettingsQuoteMessages">Отдельные сообщения</string>
+    <string name="NM_SettingsMaskApplied">Скрыто в цитате</string>
+    <string name="NM_SettingsDiscardCategory">Сохранить изменения в категории?</string>
+    <string name="NM_SettingsData">Данные</string>
+    <string name="NM_SettingsUnit">Единица измерения</string>
+    <string name="NM_SettingsTemplateOptions">Импорт и отправка</string>
+    <string name="NM_SettingsMatchingRule">Условие выделения</string>
+    <string name="NM_PluginReviewFirstIncomplete">Неполная проверка исходного кода</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">В этой категории не удалось проверить некоторые объявления или обращения.</string>
+    <string name="NM_SettingsChatSearch">Поиск по чатам</string>
+    <string name="Save">Сохранить</string>
+    <string name="Discard">Отбросить</string>
+    <string name="AccDescrExpanded">Развёрнуто</string>
+    <string name="AccDescrCollapsed">Свёрнуто</string>
+    <string name="Search">Поиск</string>
+    <string name="NM_SettingsChannels">Каналы</string>
+</resources>

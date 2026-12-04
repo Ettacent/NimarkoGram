@@ -24,5 +24,7 @@ final class WidgetClientNative {
 
     static native double arbiterHoldDeadline(long arbiter);
 
+    static native byte[] statPath(String path, int kind, int flags, int mask, int[] error);
+
     private WidgetClientNative() {}
 }

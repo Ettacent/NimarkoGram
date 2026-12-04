@@ -69,10 +69,10 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         cancelPendingListWork();
         initializeOptionStrings();
         // CherryGram parity: animated morphing back arrow (matches
-        // UniversalFragment.createView L34 and every CG *PreferencesEntry).
         // Replaces the older static R.drawable.ic_ab_back image.
         this.actionBar.setBackButtonDrawable(new BackDrawable(false));
         this.actionBar.setAllowOverlayTitle(false);
+        this.actionBar.setAllowWideSettingsTitle(true);
         this.actionBar.setTitle(getTitle());
         this.actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -95,8 +95,6 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         this.listView = universalRecyclerView;
         prepareListCallbacks();
         universalRecyclerView.setTranslateSelector(true);
-        // MD3 island rendering — match Cherrygram's UniversalFragment 1:1
-        // (CG UniversalFragment.java lines 71-74, isMD3Enabled branch):
         //   listView.setSections(true);
         //   listView.adapter.setApplyBackground(false);
         //   actionBar.setAdaptiveBackground(listView);
@@ -105,7 +103,6 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         // islands on the gradient, not over a stale white background.
         // Keep the LinearLayoutManager that UniversalRecyclerView's ctor installed
         // (it carries the getExtraLayoutSpace override needed for doNotDetachViews).
-        // Don't call setClipToPadding(false) here — CG leaves the default (true).
         universalRecyclerView.setSections(true);
         this.listView.adapter.setApplyBackground(false);
         this.actionBar.setAdaptiveBackground(this.listView);
@@ -191,11 +188,15 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         Bulletin.removeDelegate(this);
     }
 
+    protected boolean diffItemsOnResume() {
+        return false;
+    }
+
     @Override
     public void onResume() {
         super.onResume();
         if (this.listView != null) {
-            this.listView.adapter.update(false);
+            this.listView.adapter.update(diffItemsOnResume());
         }
         Bulletin.addDelegate(this, new Bulletin.Delegate() {
             @Override
@@ -294,15 +295,6 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         }, getResourceProvider(), z);
     }
 
-    /**
-     * Mirrors CherryGram's CGBulletinCreator.createRestartBulletin — shows a
-     * lottie-info bulletin with a "Restart" action button that hands off to
-     * {@link AppRestartHelper#triggerRebirth(Context)} (which is the same
-     * trampoline-based restart used by the plugin engine watchdog).
-     *
-     * Called by preference rows that change a flag the app only reads at
-     * startup (e.g. systemFonts, springAnimation, snowflakes…).
-     */
     public void showRestartBulletin() {
         RestartBulletin.show(this);
     }
@@ -322,13 +314,6 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         updateItemsAfterToggle();
     }
 
-    /**
-     * Mirrors CherryGram's SettingsHelper.updateCheckState — accepts either a
-     * {@link NotificationsCheckCell} (two-line CG-style subtitle row) or a
-     * {@link TextCheckCell} (single-line row). Activities now call this from
-     * their {@code onClick} handlers instead of casting only to TextCheckCell,
-     * which silently dropped the visual flip on subtitled rows.
-     */
     public static void updateCheckState(View view, boolean isChecked) {
         if (view instanceof NotificationsCheckCell) {
             ((NotificationsCheckCell) view).setChecked(isChecked);

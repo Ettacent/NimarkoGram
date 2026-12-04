@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import android.graphics.Bitmap;
@@ -23,7 +22,11 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     private static final long MEMORY_BUDGET = 32L * 1024 * 1024;
     private static final int MAX_FONTS = 4096, MAX_LAYERS = 256, MAX_DISPLAY_OPS = 200_000, MAX_CANVAS_WORDS = 1 << 21,
             MAX_FRAMES_PER_SECOND = 240;
-    private static final long MAX_LIST_BYTES = 8L * 1024 * 1024;
+    private static final long MAX_LIST_BYTES = 8L * 1024 * 1024, MAX_PENDING_LAYER_BYTES = 16L * 1024 * 1024;
+    private static final int MAX_COMPOSITION_LAYERS = 256, MAX_LAYER_KEYS = 1024;
+    private static final long MAX_LAYER_PIXELS = 2L * 4096 * 4096;
+    static final int MAX_JSON_DEPTH = 32;
+    private final Object recordLock = new Object();
     private final long[] recordTimes = new long[MAX_FRAMES_PER_SECOND];
     private int nextRecord;
     private final WidgetSandboxSession owner;
@@ -32,8 +35,9 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     private WidgetText text;
     private final java.util.concurrent.ConcurrentHashMap<Integer, Bitmap> images = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<Integer, WidgetCanvas> canvases = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Object canvasLock = new Object();
     private final HashMap<Integer, WidgetDisplayList> pendingLayers = new HashMap<>();
-    private long layerParseNanos;
+    private long layerParseNanos, pendingLayerBytes;
     private HashMap<Long, LayerContent> layerContents = new HashMap<>();
     private final WidgetSandboxPainter painter = new WidgetSandboxPainter();
     private int nextFont;
@@ -46,6 +50,7 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     WidgetSandboxSession session() {
         return owner;
     }
+
     float[] createFont(byte[] encodedFamilies, float size, int weight, boolean italic, byte[] encodedFeatures) {
         assertWorker();
         return defineFont(++nextFont, encodedFamilies, size, weight, italic, encodedFeatures);
@@ -109,26 +114,52 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     }
 
     float[] loadImage(int id, byte[] encodedUrl) {
-        Bitmap image = decodeImage(text(encodedUrl), imageBytes);
+        Bitmap image = decodeImage(text(encodedUrl), imageBytes());
         if (image == null) return null;
         putImage(id, image);
         return new float[] {image.getWidth(), image.getHeight()};
     }
 
-    void defineImage(int id, Bitmap image) {
-        if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0
-                || (long) image.getWidth() * image.getHeight() > MAX_IMAGE_PIXELS
-                || imageBytes + image.getAllocationByteCount() > MAX_IMAGE_BYTES) return;
-        putImage(id, image);
+    void defineImage(int id, int width, int height, byte[] pixels) {
+        if (pixels == null || width <= 0 || height <= 0 || (long) width * height > MAX_IMAGE_PIXELS
+                || pixels.length != (long) width * height * 4) return;
+        synchronized (images) {
+            if (imageBytes + pixels.length > MAX_IMAGE_BYTES) return;
+            if (images.size() >= MAX_IMAGES && !images.containsKey(id)) return;
+            imageBytes += pixels.length;
+        }
+        Bitmap image;
+        try {
+            image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            image.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(pixels));
+        } catch (Throwable error) {
+            synchronized (images) {
+                imageBytes -= pixels.length;
+            }
+            throw error;
+        }
+        synchronized (images) {
+            Bitmap old = images.put(id, image);
+            if (old != null) imageBytes -= old.getAllocationByteCount();
+        }
     }
 
     private void putImage(int id, Bitmap image) {
-        Bitmap old = images.put(id, image);
-        imageBytes += image.getAllocationByteCount();
-        if (old != null) imageBytes -= old.getAllocationByteCount();
+        synchronized (images) {
+            Bitmap old = images.put(id, image);
+            imageBytes += image.getAllocationByteCount();
+            if (old != null) imageBytes -= old.getAllocationByteCount();
+        }
+    }
+
+    private long imageBytes() {
+        synchronized (images) {
+            return imageBytes;
+        }
     }
 
     static final long MAX_IMAGE_PIXELS = 4 * 1024 * 1024, MAX_IMAGE_BYTES = 32L * 1024 * 1024;
+    private static final int MAX_IMAGES = 1024;
 
     static Bitmap decodeImage(String url, long imageBytes) {
         int comma = url.indexOf(',');
@@ -166,14 +197,10 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
             canvasRelease(id);
             return;
         }
-        checkCanvasSize(id, width, height);
         if (ops.length > MAX_CANVAS_WORDS) throw new IllegalArgumentException("Canvas batch");
-        WidgetCanvas surface = canvases.get(id);
-        if (surface == null) {
-            surface = new WidgetCanvas(id);
-            canvases.put(id, surface);
-        }
+        WidgetCanvas surface = reserveCanvas(id, width, height);
         surface.run(width, height, ops, this);
+        if (canvases.get(id) != surface) surface.release();
     }
 
     byte[] canvasRead(int id, int x, int y, int width, int height) {
@@ -185,17 +212,29 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
 
     void canvasRelease(int id) {
         assertWorker();
-        WidgetCanvas surface = canvases.remove(id);
+        WidgetCanvas surface;
+        synchronized (canvasLock) {
+            surface = canvases.remove(id);
+        }
         if (surface != null) surface.release();
     }
 
-    private void checkCanvasSize(int id, int width, int height) {
+    private WidgetCanvas reserveCanvas(int id, int width, int height) {
         if ((long) width * height > 4 * 1024 * 1024)
             throw new IllegalArgumentException("Canvas dimensions");
-        long bytes = (long) width * height * 8 + imageBytes;
-        for (java.util.Map.Entry<Integer, WidgetCanvas> entry : canvases.entrySet())
-            if (entry.getKey() != id) bytes += entry.getValue().allocationBytes();
-        if (bytes > MEMORY_BUDGET) throw new IllegalArgumentException("Canvas memory budget");
+        synchronized (canvasLock) {
+            long bytes = (long) width * height * 8 + imageBytes();
+            for (java.util.Map.Entry<Integer, WidgetCanvas> entry : canvases.entrySet())
+                if (entry.getKey() != id) bytes += entry.getValue().reservedBytes;
+            if (bytes > MEMORY_BUDGET) throw new IllegalArgumentException("Canvas memory budget");
+            WidgetCanvas surface = canvases.get(id);
+            if (surface == null) {
+                surface = new WidgetCanvas(id);
+                canvases.put(id, surface);
+            }
+            surface.reservedBytes = (long) width * height * 8;
+            return surface;
+        }
     }
 
     @Override
@@ -222,7 +261,7 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     @Override
     public Bitmap canvasBitmap(int id) {
         WidgetCanvas surface = canvases.get(id);
-        return surface == null ? null : surface.bitmap();
+        return surface == null ? null : surface.snapshot();
     }
 
     byte[] formatIntl(byte[] request) {
@@ -230,24 +269,74 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     }
 
     void signal(int kind, byte[] message) {
-        owner.onWorkerSignal(kind, text(message));
+        String value = text(message);
+        if (jsonSignal(kind)) checkJsonDepth(value);
+        owner.onWorkerSignal(kind, value);
+    }
+
+    void state(int bits, float delay) {
+        owner.onWorkerState(bits, delay);
+    }
+
+    private static boolean jsonSignal(int kind) {
+        return kind == 3 || kind == 4 || kind == 5 || kind == 8 || kind == 12 || kind == 18 || kind == 19;
+    }
+
+    static void checkJsonDepth(String json) {
+        int depth = 0;
+        boolean string = false;
+        for (int i = 0, n = json.length(); i < n; i++) {
+            char c = json.charAt(i);
+            if (string) {
+                if (c == '\\') i++;
+                else if (c == '"') string = false;
+            } else if (c == '"') {
+                string = true;
+            } else if (c == '[' || c == '{') {
+                if (++depth > MAX_JSON_DEPTH) throw new IllegalArgumentException("JSON nests too deep");
+            } else if (c == ']' || c == '}') {
+                if (depth > 0) depth--;
+            } else if (c == '\'' || c == '/' || c == '#') {
+                throw new IllegalArgumentException("Not JSON");
+            }
+        }
     }
 
     void selectableText(byte[] encodedRuns) {
         assertWorker();
+        String runs = text(encodedRuns);
+        checkJsonDepth(runs);
+        WidgetText parsed;
         try {
-            text = WidgetText.parse(text(encodedRuns), deviceFonts::get, owner.density);
+            parsed = WidgetText.parse(runs, deviceFonts::get, owner.density);
         } catch (Exception e) {
-            text = null;
+            parsed = null;
         }
+        synchronized (recordLock) {
+            text = parsed;
+        }
+    }
+
+    private void clearPendingLayers() {
+        pendingLayers.clear();
+        pendingLayerBytes = 0;
+        layerParseNanos = 0;
     }
 
     void recordLayer(int index, int version, byte[] encodedList) throws Exception {
         assertWorker();
         long started = System.nanoTime();
         if (index < 0 || index >= MAX_LAYERS || encodedList.length > MAX_LIST_BYTES) throw new IllegalArgumentException("Layer");
-        pendingLayers.put(index, WidgetDisplayList.parse(encodedList, MAX_DISPLAY_OPS));
-        layerParseNanos += System.nanoTime() - started;
+        WidgetDisplayList list = WidgetDisplayList.parse(encodedList, MAX_DISPLAY_OPS);
+        synchronized (recordLock) {
+            if (pendingLayerBytes + encodedList.length > MAX_PENDING_LAYER_BYTES) {
+                clearPendingLayers();
+                throw new IllegalArgumentException("Layers");
+            }
+            pendingLayerBytes += encodedList.length;
+            pendingLayers.put(index, list);
+            layerParseNanos += System.nanoTime() - started;
+        }
     }
 
     void record(
@@ -262,14 +351,29 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
             int builds)
             throws Exception {
         assertWorker();
+        synchronized (recordLock) {
+            recordLocked(encodedList, encodedComposition, nativeClock, width, height, density, layoutMs, passes, builds);
+        }
+    }
+
+    private void recordLocked(
+            byte[] encodedList,
+            byte[] encodedComposition,
+            double nativeClock,
+            int width,
+            int height,
+            float density,
+            float layoutMs,
+            int passes,
+            int builds)
+            throws Exception {
         if (encodedList.length > MAX_LIST_BYTES) {
-            pendingLayers.clear();
+            clearPendingLayers();
             throw new IllegalArgumentException("Display list");
         }
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - recordTimes[nextRecord] < 1000) {
-            pendingLayers.clear();
-            layerParseNanos = 0;
+            clearPendingLayers();
             return;
         }
         recordTimes[nextRecord] = now;
@@ -282,12 +386,15 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
         WidgetFrameNode node = WidgetFrameNode.create("widget-sandbox-content", 0, 0, width, height);
         try {
             WidgetDisplayList list = WidgetDisplayList.parse(encodedList, MAX_DISPLAY_OPS);
-            JSONObject composition = new JSONObject(text(encodedComposition));
+            String compositionJson = text(encodedComposition);
+            checkJsonDepth(compositionJson);
+            JSONObject composition = new JSONObject(compositionJson);
             long parsed = System.nanoTime();
+            painter.beginFrame(width, height);
             Canvas canvas = node.beginRecording();
             try {
                 canvas.scale(density, density);
-                painter.paint(canvas, list, this, density);
+                painter.paint(canvas, list, this, density, 0, 0, width / density, height / density);
             } finally {
                 node.endRecording();
             }
@@ -309,18 +416,18 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
             node.discard();
             throw error;
         } finally {
-            pendingLayers.clear();
-            layerParseNanos = 0;
+            clearPendingLayers();
             Trace.endSection();
         }
     }
 
     private WidgetSandboxSession.Layer[] layers(JSONObject composition, float density) {
         JSONArray items = composition.optJSONArray("l");
-        int count = items == null ? 0 : items.length();
+        int count = items == null ? 0 : Math.min(items.length(), MAX_COMPOSITION_LAYERS);
         HashMap<Long, LayerContent> contents = new HashMap<>();
         WidgetSandboxSession.Layer[] layers = new WidgetSandboxSession.Layer[count];
         int used = 0;
+        long pixels = 0;
         for (int i = 0; i < count; i++) {
             JSONObject item = items.optJSONObject(i);
             if (item == null) continue;
@@ -328,19 +435,24 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
             long version = item.optLong("cv");
             JSONArray box = item.optJSONArray("b");
             if (box == null) continue;
-            int left = (int) Math.floor(box.optDouble(0) * density);
-            int top = (int) Math.floor(box.optDouble(1) * density);
-            int right = (int) Math.ceil((box.optDouble(0) + box.optDouble(2)) * density);
-            int bottom = (int) Math.ceil((box.optDouble(1) + box.optDouble(3)) * density);
+            JSONArray keys = item.optJSONArray("k");
+            if (keys != null && keys.length() > MAX_LAYER_KEYS * 8) continue;
             LayerContent content = layerContents.get(id);
             WidgetDisplayList list = pendingLayers.get(i);
             if (list != null) {
+                int left = (int) Math.floor(box.optDouble(0) * density);
+                int top = (int) Math.floor(box.optDouble(1) * density);
+                int right = (int) Math.ceil((box.optDouble(0) + box.optDouble(2)) * density);
+                int bottom = (int) Math.ceil((box.optDouble(1) + box.optDouble(3)) * density);
+                long width = (long) right - left, height = (long) bottom - top;
+                if (width <= 0 || height <= 0 || width > Integer.MAX_VALUE || height > Integer.MAX_VALUE) continue;
+                if (width * height > MAX_LAYER_PIXELS - pixels) break;
                 WidgetFrameNode node = WidgetFrameNode.create("widget-sandbox-layer", left, top, right, bottom);
                 Canvas canvas = node.beginRecording();
                 try {
                     canvas.translate(-left, -top);
                     canvas.scale(density, density);
-                    painter.paint(canvas, list, this, density);
+                    painter.paint(canvas, list, this, density, left / density, top / density, right / density, bottom / density);
                 } finally {
                     node.endRecording();
                 }
@@ -348,6 +460,9 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
             } else if (content == null || content.version != (int) version) {
                 continue;
             }
+            long size = (long) (content.node.right - content.node.left) * (content.node.bottom - content.node.top);
+            if (size > MAX_LAYER_PIXELS - pixels) break;
+            pixels += size;
             contents.put(id, content);
             JSONArray clip = item.optJSONArray("l");
             float[] clipBox = null, clipRadii = null;
@@ -360,7 +475,6 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
                     WidgetSandboxPainter.floats(corners, clipRadii, 8);
                 }
             }
-            JSONArray keys = item.optJSONArray("k");
             float[] track = new float[keys == null ? 0 : keys.length() / 8 * 8];
             WidgetSandboxPainter.floats(keys, track, track.length);
             layers[used++] =

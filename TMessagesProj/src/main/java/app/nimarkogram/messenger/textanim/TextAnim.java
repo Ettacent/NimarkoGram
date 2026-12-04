@@ -1,10 +1,12 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+
 package app.nimarkogram.messenger.textanim;
 
 import android.text.InputType;
 import android.text.method.PasswordTransformationMethod;
 import java.util.Stack;
+
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -14,6 +16,7 @@ import android.text.Editable;
 import android.text.Layout;
 import android.text.Spannable;
 import android.text.TextPaint;
+import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ReplacementSpan;
 import android.view.View;
@@ -58,7 +61,9 @@ public final class TextAnim {
     private static final int MASS_DELETE_THRESHOLD = 24;
     private static final int MAX_DELETE_GLYPHS = 3;
     private static final int MAX_DELETE_PARTICLES = 60;
+
     private static final int MASS_INSERT_THRESHOLD = 24;
+
     private static final int SPOILER_DURATION = 110;
     private static final float SPOILER_PARTICLE_SPEED = 3.1f;
     private static final int SPOILER_FADE_IN = 18;
@@ -69,6 +74,7 @@ public final class TextAnim {
     private static volatile boolean installed;
     private static final Object installLock = new Object();
     private static final WeakHashMap<View, State> states = new WeakHashMap<>();
+
     private static final int BLUR_CACHE_MAX = 96;
     private static final int BLUR_BITMAP_MAX_DIMENSION = 512;
     private static final long BLUR_BITMAP_MAX_BYTES = 1024L * 1024L;
@@ -89,8 +95,10 @@ public final class TextAnim {
                     return false;
                 }
             };
+
     private static volatile Field fieldCursorWidth;
     private static volatile Field fieldResourcesProvider;
+
     private static final boolean DIRECT_INTEGRATION = true;
 
     static volatile boolean masterEnabled;
@@ -105,6 +113,7 @@ public final class TextAnim {
     private static int heartbeatTicks;
     private static int heartbeatMasterOffTicks;
     private static int heartbeatCursorOffTicks;
+
     public static void initIfEnabled() {
         applySettings();
     }
@@ -118,12 +127,13 @@ public final class TextAnim {
             deleteEnabled = AppConfig.nimarkoTextAnimDelete;
             spoilerEnabled = AppConfig.nimarkoTextAnimSpoiler;
             if (DIRECT_INTEGRATION) {
+
                 if (installed) {
                     uninstall();
                 }
                 if (!masterEnabled
                         || (wasSmoothCursorEnabled && !smoothCursorEnabled)) {
-                    restoreAllSystemCursors();
+                    restoreEditorsAfterSettingsChange();
                 }
                 return;
             }
@@ -135,9 +145,10 @@ public final class TextAnim {
                 }
             }
             else if (!masterEnabled && installed) uninstall();
-            else if (wasSmoothCursorEnabled && !smoothCursorEnabled) restoreAllSystemCursors();
+            else if (wasSmoothCursorEnabled && !smoothCursorEnabled) restoreEditorsAfterSettingsChange();
         }
     }
+
     private static boolean canAnimateEditor(EditText edit) {
         if (edit == null || edit.getTransformationMethod() instanceof PasswordTransformationMethod) return false;
         int type = edit.getInputType();
@@ -261,25 +272,23 @@ public final class TextAnim {
                 blurCache.clear();
                 blurCacheBytes = 0L;
             }
+
             synchronized (states) {
-                if (fieldCursorWidth != null) {
-                    for (Map.Entry<View, State> e : states.entrySet()) {
-                        State st = e.getValue();
-                        View v = e.getKey();
-                        if (st != null && v != null && st.systemCursorHidden) {
-                            try {
-                                fieldCursorWidth.setFloat(v, st.savedCursorWidth);
-                                if (v instanceof EditText) {
-                                    ((EditText) v).setCursorVisible(st.savedCursorVisible);
-                                }
-                                st.systemCursorHidden = false;
-                                v.invalidate();
-                            } catch (Throwable ignored) {}
-                        }
+                for (Map.Entry<View, State> e : states.entrySet()) {
+                    State st = e.getValue();
+                    View v = e.getKey();
+                    if (v instanceof EditText) ((EditText) v).removeTextChangedListener(st);
+                    if (v != null && st.systemCursorHidden && fieldCursorWidth != null) {
+                        try {
+                            fieldCursorWidth.setFloat(v, st.savedCursorWidth);
+                            st.systemCursorHidden = false;
+                            v.invalidate();
+                        } catch (Throwable ignored) {}
                     }
                 }
                 states.clear();
             }
+
             fieldCursorWidth = null;
             fieldResourcesProvider = null;
             installed = false;
@@ -287,6 +296,7 @@ public final class TextAnim {
     }
 
     private static Class<?> findEditorClass() {
+
         for (String name : new String[] {
                 "org.telegram.ui.Components.EditTextCaption",
                 "org.telegram.ui.Components.EditTextBoldCursor",
@@ -339,6 +349,7 @@ public final class TextAnim {
             if (s == null) {
                 s = new State();
                 states.put(v, s);
+                if (v instanceof EditText) ((EditText) v).addTextChangedListener(s);
             }
             return s;
         }
@@ -349,6 +360,7 @@ public final class TextAnim {
         final State st = getState(view);
         if (st.heartbeatRunning) return;
         st.heartbeatRunning = true;
+
         final Runnable beat = new Runnable() {
             @Override public void run() {
                 if (!st.focused) { st.heartbeatRunning = false; return; }
@@ -409,6 +421,10 @@ public final class TextAnim {
         }
         if (smoothCursorEnabled) setupCursor(edit, st);
         Editable text = edit.getText();
+        long editTime = st.editTime;
+        boolean batched = st.batched;
+        st.editTime = 0L;
+        st.batched = false;
         if (text == null) return;
         if (text.length() == 0) {
             st.charStartTimes.clear();
@@ -460,6 +476,7 @@ public final class TextAnim {
 
         if (hadEdit && !st.charStartTimes.isEmpty()) {
             int delta = insCount - delCount;
+
             Map<Integer, CharData> shifted = new HashMap<>();
             for (Map.Entry<Integer, CharData> e : st.charStartTimes.entrySet()) {
                 int idx = e.getKey();
@@ -469,14 +486,18 @@ public final class TextAnim {
                     int n = idx + delta;
                     if (n >= 0 && n < newLen) shifted.put(n, e.getValue());
                 }
+
             }
             st.charStartTimes.clear();
             st.charStartTimes.putAll(shifted);
         }
 
-        if ((appearEnabled || spoilerEnabled) && insCount > 0 && insCount <= MASS_INSERT_THRESHOLD) {
-            long nowMs = System.currentTimeMillis();
-            boolean isReplace = (delCount > 0 && insCount > 0);
+        long nowMs = System.currentTimeMillis();
+        long startMs = editTime == 0L ? nowMs : editTime;
+        boolean isReplace = delCount > 0;
+        int duration = (spoilerEnabled ? SPOILER_DURATION : 0) + (isReplace ? REPLACE_DURATION : APPEAR_DURATION);
+        if (!batched && (appearEnabled || spoilerEnabled) && insCount > 0
+                && insCount <= MASS_INSERT_THRESHOLD && nowMs - startMs < duration) {
             String inserted = now.substring(prefix, newEnd);
             Spannable spannable = (text instanceof Spannable) ? text : null;
             int i = 0;
@@ -485,12 +506,13 @@ public final class TextAnim {
                 int step = Character.charCount(inserted.codePointAt(i));
                 int next = i + step;
                 String ch = inserted.substring(i, next);
+
                 if (!ch.trim().isEmpty()) {
                     boolean isEmojiOrReplacement = step > 1
                             || isCjkOrSymbol(ch)
                             || hasReplacementSpan(spannable, absIdx, absIdx + step);
                     if (!isEmojiOrReplacement) {
-                        st.charStartTimes.put(absIdx, new CharData(nowMs, ch, step, isReplace));
+                        st.charStartTimes.put(absIdx, new CharData(startMs, ch, step, isReplace));
                     }
                 }
                 i = next;
@@ -514,6 +536,7 @@ public final class TextAnim {
     private static boolean isCjkOrSymbol(String s) {
         if (s.isEmpty()) return false;
         char c = s.charAt(0);
+
         return c >= 0x2032 && c <= 0x3299;
     }
 
@@ -531,6 +554,7 @@ public final class TextAnim {
         State st = getState(edit);
         st.drawingDepth = Math.max(0, st.drawingDepth - 1);
         if (st.drawingDepth > 0) return;
+
         long nowMs = System.currentTimeMillis();
         float dtNorm = (st.lastFrameMs == 0L) ? 1f
                 : Math.max(0.1f, Math.min(3f, (nowMs - st.lastFrameMs) / 16.6667f));
@@ -539,9 +563,11 @@ public final class TextAnim {
         if (smoothCursorEnabled) drawCursor(edit, canvas, st, dtNorm);
         if (!st.particles.isEmpty()) drawParticles(canvas, st, dtNorm);
     }
+
     private static int animationTextTop(EditText edit) {
         return edit.getTotalPaddingTop();
     }
+
     private static int animationTextLeft(EditText edit) {
         return edit instanceof org.telegram.ui.Components.EditTextCaption
                 ? edit.getPaddingLeft() - edit.getScrollX() : edit.getCompoundPaddingLeft();
@@ -552,6 +578,7 @@ public final class TextAnim {
         if (paint == null) return;
         Layout layout = edit.getLayout();
         if (layout == null) return;
+
         long now = System.currentTimeMillis();
         int dtMs = (st.lastSpoilerDrawMs == 0) ? 16
                 : (int) Math.min(now - st.lastSpoilerDrawMs, 50L);
@@ -593,6 +620,7 @@ public final class TextAnim {
             if (appearEnabled) {
                 drawCharBlurred(canvas, data.text, x, yDraw, paint, pBlur, paintAlpha, st);
             } else {
+
                 int a = (int) (pBlur * paintAlpha);
                 if (a > 0) {
                     paint.setAlpha(a);
@@ -648,6 +676,7 @@ public final class TextAnim {
         synchronized (blurCache) {
             Bitmap cached = blurCache.get(cacheKey);
             if (cached != null && !cached.isRecycled()) {
+
                 drawCachedBlur(canvas, cached, x, y, paint, alpha, st);
                 return;
             }
@@ -656,6 +685,7 @@ public final class TextAnim {
             if (blurCacheBytes + requestedBytes > BLUR_CACHE_MAX_BYTES) {
                 throw new IllegalArgumentException("blur cache budget exceeded");
             }
+
             Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas c2 = new Canvas(bmp);
             c2.scale(0.5f, 0.5f);
@@ -805,6 +835,7 @@ public final class TextAnim {
                     (int) ((a / 255f) * (srcA / 255f) * 255f),
                     (p.color >> 16) & 0xff, (p.color >> 8) & 0xff, p.color & 0xff);
             canvas.drawCircle(p.x, p.y, p.size / 2f, st.cursorPaint);
+
             p.life -= p.decay * dtNorm;
             p.x += p.vx * dtNorm; p.y += p.vy * dtNorm;
         }
@@ -829,34 +860,28 @@ public final class TextAnim {
         if (fieldCursorWidth == null) return;
         try {
             if (st.focused && !st.systemCursorHidden) {
+
                 st.savedCursorWidth = fieldCursorWidth.getFloat(view);
-                if (view instanceof EditText) {
-                    st.savedCursorVisible = ((EditText) view).isCursorVisible();
-                    ((EditText) view).setCursorVisible(true);
-                }
                 fieldCursorWidth.setFloat(view, 0f);
                 st.systemCursorHidden = true;
             } else if (!st.focused && st.systemCursorHidden) {
                 fieldCursorWidth.setFloat(view, st.savedCursorWidth);
-                if (view instanceof EditText) {
-                    ((EditText) view).setCursorVisible(st.savedCursorVisible);
-                }
                 st.systemCursorHidden = false;
             }
         } catch (Throwable ignored) {}
     }
 
-    private static void restoreAllSystemCursors() {
+    private static void restoreEditorsAfterSettingsChange() {
         synchronized (states) {
             for (Map.Entry<View, State> entry : states.entrySet()) {
                 View view = entry.getKey();
                 State st = entry.getValue();
+                if (!masterEnabled && view instanceof EditText && st != null && st.hasAnimatingChars) {
+                    clearPendingEffects((EditText) view, st);
+                }
                 if (view == null || st == null || !st.systemCursorHidden || fieldCursorWidth == null) continue;
                 try {
                     fieldCursorWidth.setFloat(view, st.savedCursorWidth);
-                    if (view instanceof EditText) {
-                        ((EditText) view).setCursorVisible(st.savedCursorVisible);
-                    }
                     st.systemCursorHidden = false;
                     view.invalidate();
                 } catch (Throwable ignored) {}
@@ -871,9 +896,6 @@ public final class TextAnim {
             if (st == null || !st.systemCursorHidden) return;
             try {
                 fieldCursorWidth.setFloat(view, st.savedCursorWidth);
-                if (view instanceof EditText) {
-                    ((EditText) view).setCursorVisible(st.savedCursorVisible);
-                }
                 st.systemCursorHidden = false;
                 view.invalidate();
             } catch (Throwable ignored) {
@@ -897,11 +919,15 @@ public final class TextAnim {
 
     private static void drawCursor(EditText edit, Canvas canvas, State st, float dtNorm) {
         if (!st.focused) return;
+        int sel = edit.getSelectionStart();
+        if (!edit.isCursorVisible() || sel < 0 || sel != edit.getSelectionEnd()) {
+            st.cursorX = st.cursorY = -1f;
+            return;
+        }
         try {
             canvas.save();
             int color = getCursorColor(edit);
             Layout layout = edit.getLayout();
-            int sel = Math.max(0, edit.getSelectionStart());
             float textSize = edit.getPaint().getTextSize();
             float h = edit.getHeight() > 0 ? edit.getHeight() / 2f : textSize;
             float targetX = 0f;
@@ -916,6 +942,7 @@ public final class TextAnim {
             }
             if (st.cursorX < 0f) st.cursorX = targetX;
             if (st.cursorY < 0f) st.cursorY = targetY;
+
             float ease = Math.min(1f, Math.max(0.05f, CURSOR_SPEED / 100f) * dtNorm);
             boolean moving = false;
             float maxX = 60f * dtNorm, maxY = 90f * dtNorm;
@@ -997,10 +1024,9 @@ public final class TextAnim {
         edit.post(new Runnable() {
             @Override public void run() {
                 try {
-                    if (edit.getWindowToken() == null) {
+                    if (!masterEnabled || edit.getWindowToken() == null || !edit.isShown()) {
                         st.animationRunning = false;
-                        removeSpan(edit, st);
-                        cleanupSpoilerParticles(st);
+                        clearPendingEffects(edit, st);
                         return;
                     }
                     if (st.charStartTimes.isEmpty() && st.particles.isEmpty()) {
@@ -1034,15 +1060,23 @@ public final class TextAnim {
                         cleanupSpoilerParticles(st);
                         return;
                     }
+
                     edit.postOnAnimation(this);
                 } catch (Throwable t) {
                     st.animationRunning = false;
-                    st.hasAnimatingChars = false;
-                    removeSpan(edit, st);
-                    cleanupSpoilerParticles(st);
+                    clearPendingEffects(edit, st);
                 }
             }
         });
+    }
+
+    private static void clearPendingEffects(EditText edit, State st) {
+        st.charStartTimes.clear();
+        st.particles.clear();
+        st.hasAnimatingChars = false;
+        removeSpan(edit, st);
+        cleanupSpoilerParticles(st);
+        edit.invalidate();
     }
 
     private static void cleanupSpoilerParticles(State st) {
@@ -1062,15 +1096,26 @@ public final class TextAnim {
         return replacement ? t * t * (3f - 2f * t) : easeOutQuint(t);
     }
 
-    private static final class State {
+    private static final class State implements TextWatcher {
+        long editTime;
+        boolean batched;
+
+        @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+        @Override public void afterTextChanged(Editable s) {}
+
+        @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+            batched = editTime != 0L || !masterEnabled;
+            editTime = System.currentTimeMillis();
+        }
+
         String prevText = "";
         int prevLen = 0;
         boolean hasAnimatingChars = false;
         boolean animationRunning = false;
         boolean focused = false;
         boolean systemCursorHidden = false;
+
         float savedCursorWidth = 2f;
-        boolean savedCursorVisible = true;
         boolean heartbeatRunning = false;
         int drawingDepth = 0;
         float cursorX = -1f, cursorY = -1f;

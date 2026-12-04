@@ -12,7 +12,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 
-import com.exteragram.messenger.utils.text.TranslatorUtils;
+import app.nimarkogram.messenger.utils.text.TranslatorUtils;
 
 @SuppressLint("ViewConstructor")
 public abstract class TranslateBeforeSendWrapper extends ActionBarMenuSubItem {

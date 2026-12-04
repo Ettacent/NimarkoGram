@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -80,11 +79,11 @@ import org.telegram.ui.Components.blur3.BlurredBackgroundWithFadeDrawable;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.bots.BotBiometry;
 import org.telegram.ui.bots.BotBiometrySettings;
-
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
-import java.util.ArrayList;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+
 public class PrivacySettingsActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
     private ListAdapter listAdapter;
@@ -186,7 +185,9 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
         rowIds[rowCount] = row.ordinal();
         return rowCount++;
     }
+
     private final ArrayList<BotBiometry.Bot> biometryBots = new ArrayList<>();
+
 
     private boolean currentSync;
     private boolean newSync;
@@ -429,6 +430,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                                 FileLog.e(e);
                             }
                             if (response instanceof TLRPC.TL_boolTrue) {
+
                                 getContactsController().setDeleteAccountTTL(req.ttl.days);
                                 listAdapter.notifyDataSetChanged();
                             }
@@ -465,7 +467,6 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                 if (currentPassword == null || TextUtils.isEmpty(currentPassword.login_email_pattern)) {
                     return;
                 }
-
 
                 new AlertDialog.Builder(context)
                         .setTitle(getString(R.string.EmailLogin))
@@ -588,6 +589,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
             } else if (position == secretMapRow) {
                 AlertsCreator.showSecretLocationAlert(getParentActivity(), currentAccount, () -> {
                     listAdapter.notifyDataSetChanged();
+
                 }, false, null);
             } else if (position == paymentsClearRow) {
                 AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
@@ -778,7 +780,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
         groupsRow = addRow(Row.GROUPS);
         privacyShadowRow = addRow(Row.PRIVACY_SHADOW);
 
-        if (getMessagesController().autoarchiveAvailable || getUserConfig().isPremium()) {
+        if (getMessagesController().config.autoarchiveAvailable.get() || getUserConfig().isPremium()) {
             newChatsHeaderRow = addRow(Row.NEW_CHATS_HEADER);
             newChatsRow = addRow(Row.NEW_CHATS);
             newChatsSectionRow = addRow(Row.NEW_CHATS_SECTION);
@@ -824,7 +826,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
             if (java.util.Arrays.equals(previousRows, java.util.Arrays.copyOf(rowIds, rowCount))) {
                 listAdapter.notifyItemRangeChanged(0, rowCount);
             } else {
-            listAdapter.notifyDataSetChanged();
+                listAdapter.notifyDataSetChanged();
             }
         }
     }
@@ -1045,11 +1047,11 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
     }
 
     private class ListAdapter extends RecyclerListView.SelectionAdapter {
-
         private boolean opening = true;
 
         @Override
         public long getItemId(int position) { return rowIds[position]; }
+
         private Context mContext;
 
         public ListAdapter(Context context) {
@@ -1225,7 +1227,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                         ThemeBind.colorFilter(imageView, Theme.key_windowBackgroundWhiteGrayIcon, PorterDuff.Mode.MULTIPLY);
                     } else if (position == noncontactsRow) {
                         value = getString(feeValue ? R.string.ContactsAndFee : noncontactsValue ? R.string.ContactsAndPremium : R.string.P2PEverybody);
-                        textCell.setTextAndValue(getMessagesController().newNoncontactPeersRequirePremiumWithoutOwnpremium && !getMessagesController().starsPaidMessagesAvailable ? getString(R.string.PrivacyMessages) : addPremiumStar(getString(R.string.PrivacyMessages)), value, animated, musicRow != -1);
+                        textCell.setTextAndValue(getMessagesController().config.newNoncontactPeersRequirePremiumWithoutOwnpremium.get() && !getMessagesController().config.starsPaidMessagesAvailable.get() ? getString(R.string.PrivacyMessages) : addPremiumStar(getString(R.string.PrivacyMessages)), value, animated, musicRow != -1);
                     } else if (position == passportRow) {
                         textCell.setText(getString("TelegramPassport", R.string.TelegramPassport), true);
                     } else if (position == deleteAccountRow) {
@@ -1248,6 +1250,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                             }
                         }
                         textCell.setTextAndValue(getString("DeleteAccountIfAwayFor3", R.string.DeleteAccountIfAwayFor3), value, animated, false);
+
                     } else if (position == paymentsClearRow) {
                         textCell.setText(getString("PrivacyPaymentsClear", R.string.PrivacyPaymentsClear), true);
                     } else if (position == botsBiometryRow) {
@@ -1269,6 +1272,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                                 break;
                         }
                         textCell.setTextAndValue(getString("MapPreviewProvider", R.string.MapPreviewProvider), value, animated, true);
+
                     } else if (position == contactsDeleteRow) {
                         textCell.setText(getString("SyncContactsDelete", R.string.SyncContactsDelete), true);
                     }
@@ -1447,6 +1451,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
         mask.setSpan(new TextStyleSpan(run), 0, mask.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return mask;
     }
+
     private SpannableString premiumStar;
     private CharSequence addPremiumStar(String text) {
 //        if (getUserConfig().isPremium()) {
@@ -1466,6 +1471,13 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
         ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
 
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CELLBACKGROUNDCOLOR, new Class[]{TextSettingsCell.class, HeaderCell.class, TextCheckCell.class}, null, null, null, Theme.key_windowBackgroundWhite));
+
+
+
+
+
+
+
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCheckCell.class}, new String[]{"checkBox"}, null, null, null, Theme.key_switchTrack));
         themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCheckCell.class}, new String[]{"checkBox"}, null, null, null, Theme.key_switchTrackChecked));
 
@@ -1476,6 +1488,8 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
     public boolean isSupportEdgeToEdge() {
         return true;
     }
+
+
     @Override
     public void addThemeColorKeys(HashSet<Integer> keys) {
         super.addThemeColorKeys(keys);

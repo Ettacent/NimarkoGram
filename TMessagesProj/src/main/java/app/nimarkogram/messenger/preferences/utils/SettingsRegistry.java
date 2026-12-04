@@ -3,6 +3,7 @@
 package app.nimarkogram.messenger.preferences.utils;
 
 import java.util.Iterator;
+
 import android.text.TextUtils;
 
 import org.telegram.messenger.FileLog;
@@ -25,19 +26,12 @@ import app.nimarkogram.messenger.preferences.MainPreferencesActivity;
 public class SettingsRegistry {
 
     public static class Entry {
-
         public int guid;
-
         public Class<?> fragmentClass;
-
         public CharSequence title;
-
         public CharSequence subtext;
-
         public String alias;
-
         public int itemId;
-
         boolean explicitAlias;
 
         public Entry() {}
@@ -50,6 +44,7 @@ public class SettingsRegistry {
             this.subtext = subtext;
         }
     }
+
 
     private static final class RegistryState {
         final Map<String, Entry> aliases;
@@ -99,12 +94,10 @@ public class SettingsRegistry {
     }
 
     public final Map<String, Entry> entriesStringAlias = new AliasesView();
-
     public final Map<Integer, Entry> preparedEntries = new PreparedView();
 
-    public static final Map<Class<?>, Boolean> ayuCategories = new HashMap<>();
-
     private volatile boolean entriesCreated = false;
+
 
     private SettingsRegistry() {}
 
@@ -148,23 +141,24 @@ public class SettingsRegistry {
             addBuiltIn("nimarko_debug", MainPreferencesActivity.ID_DEBUG, R.string.NM_HUB_Debug);
             addBuiltIn("nimarko_restart", MainPreferencesActivity.ID_RESTART, R.string.NM_HUB_Restart);
             if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY) {
-            addBuiltIn("nimarko_updates", MainPreferencesActivity.ID_UPDATES, R.string.UP_CheckForUpdates);
+                addBuiltIn("nimarko_updates", MainPreferencesActivity.ID_UPDATES, R.string.UP_CheckForUpdates);
             }
             entriesCreated = true;
         }
     }
 
+
     public static boolean isValidForLinkAliases(UItem item) {
         if (item == null) {
             return false;
         }
-
         return item.id != 0 || !TextUtils.isEmpty(item.text);
     }
 
     public static boolean isValidForSearch(UItem item) {
         return item != null && !TextUtils.isEmpty(item.text);
     }
+
 
     public synchronized void addLinkAliasForOption(String alias, BaseFragment activity, UItem item) {
         try {
@@ -175,7 +169,6 @@ public class SettingsRegistry {
             RegistryState current = registryState;
             LinkedHashMap<String, Entry> aliases = new LinkedHashMap<>(current.aliases);
             HashMap<Integer, Entry> prepared = new HashMap<>(current.prepared);
-
             Iterator<Map.Entry<String, Entry>> iterator = aliases.entrySet().iterator();
             while (iterator.hasNext()) {
                 Map.Entry<String, Entry> candidate = iterator.next();
@@ -220,7 +213,6 @@ public class SettingsRegistry {
                     return;
                 }
             }
-
             String alias = deriveSearchKey(item);
             if (TextUtils.isEmpty(alias)) {
                 return;
@@ -240,6 +232,7 @@ public class SettingsRegistry {
             FileLog.e("nimarko: SettingsRegistry.addSearchEntry failed", t);
         }
     }
+
 
     public String getFirstSettingLink(Class<?> fragmentClass, UItem item) {
         try {
@@ -270,6 +263,7 @@ public class SettingsRegistry {
     public void onSettingNotFound(BaseFragment activity) {
         FileLog.d("nimarko: SettingsRegistry.onSettingNotFound (no matching setting)");
     }
+
 
     private int guidCounter = 0;
 

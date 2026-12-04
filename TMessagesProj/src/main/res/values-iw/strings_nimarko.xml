@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">מתוזמנות</string>
     <string name="NM_ScheduledOnlineStatusHidden">ההודעה לא נשלחה. זמן הפעילות האחרונה של הנמען מוסתר. בחרו תאריך ושעה לשליחה.</string>
@@ -138,7 +137,7 @@
     <string name="NM_BT_MoveUp">העברה למעלה</string>
     <string name="NM_BT_OpenEditor">סידור לשוניות</string>
     <string name="NM_BT_ShowSearchInTabs">לחצן חיפוש ליד הלשוניות</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">מציג לחצן חיפוש עגול לצד הלשוניות התחתונות. לחצו עליו לחיצה ארוכה כדי לפתוח את הארכיון.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">לחצו לחיצה ארוכה על הלחצן כדי לפתוח את השיחות שבארכיון.</string>
     <string name="NM_BT_ShowTabs">הצגת לשוניות</string>
     <string name="NM_BT_ShowTabsTitle">הצגת שמות הלשוניות</string>
     <string name="NM_BT_TabDisabled">כבויה</string>
@@ -490,7 +489,7 @@
     <string name="NM_MZ_LargerVoiceMessages">רוחב מותאם להודעות קוליות</string>
     <string name="NM_MZ_MediaAmplifier">תמונות וסרטונים</string>
     <string name="NM_MZ_MediaAmplifier_Hint">ייתכן שתמונות וסרטונים יוקטנו כדי שיתאימו לרוחב השיחה.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">כשהאפשרות פעילה, החיפוש תמיד בשיחות. כשהיא כבויה, החיפוש במסך הנוכחי, למשל בהגדרות או באנשי הקשר.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">כשהאפשרות כבויה, החיפוש מתבצע במסך הנוכחי.</string>
     <string name="NM_MainTabs_Header">לשוניות תחתונות</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** כבר מובנה באפליקציה</string>
     <string name="NM_MediaGlow">זוהר מדיה</string>

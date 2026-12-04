@@ -21,15 +21,22 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.icu.text.BreakIterator;
+import android.os.Build;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLog;
 import org.telegram.ui.ActionBar.Theme;
 
+import java.util.ArrayList;
+import java.util.Locale;
+
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
+
 public class LetterDrawable extends Drawable {
 
     public static Paint paint = new Paint();
@@ -42,7 +49,6 @@ public class LetterDrawable extends Drawable {
     private float textWidth;
     private float textHeight;
     private float textLeft;
-    private StringBuilder stringBuilder = new StringBuilder(5);
 
     public static final int STYLE_DEFAULT = 0;
     public static final int STYLE_TOPIC_DRAWABLE = 1;
@@ -95,14 +101,25 @@ public class LetterDrawable extends Drawable {
         textPaint.setColor(value);
     }
 
-    public void setTitle(String title) {
-        stringBuilder.setLength(0);
-        if (title != null && title.length() > 0) {
-            stringBuilder.append(title.substring(0, 1));
+    public static String getInitial(String title) {
+        if (title == null || title.isEmpty()) {
+            return "";
         }
+        BreakIterator graphemes = BreakIterator.getCharacterInstance(Locale.ROOT);
+        graphemes.setText(title);
+        int end = graphemes.next();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && end < title.length()) {
+            ArrayList<Emoji.EmojiSpanRange> emojis = Emoji.parseEmojis(title);
+            if (!emojis.isEmpty() && emojis.get(0).start == 0 && emojis.get(0).end > end) {
+                end = graphemes.following(emojis.get(0).end - 1);
+            }
+        }
+        return title.substring(0, end).toUpperCase();
+    }
 
-        if (stringBuilder.length() > 0) {
-            String text = stringBuilder.toString().toUpperCase();
+    public void setTitle(String title) {
+        String text = getInitial(title);
+        if (!text.isEmpty()) {
             try {
                 textLayout = new StaticLayout(text, textPaint, dp(100), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
                 if (textLayout.getLineCount() > 0) {

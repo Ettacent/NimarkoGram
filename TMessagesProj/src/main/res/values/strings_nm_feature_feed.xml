@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_Title">Channel Feed</string>
+    <string name="NM_Feed_ChooseCategory">Choose a category</string>
+    <string name="NM_Feed_Category">Category: %1$s</string>
+    <string name="NM_Feed_CurrentCategory">%1$s (current)</string>
+    <string name="NM_Feed_NewCategory">New category</string>
+    <string name="NM_Feed_EditCategory">Edit category</string>
+    <string name="NM_Feed_EditCategoryShort">Edit</string>
+    <string name="NM_Feed_DeleteCategory">Delete category</string>
+    <string name="NM_Feed_ConfirmDelete">Delete “%1$s” from your feed?</string>
+    <string name="NM_Feed_Name">Category name</string>
+    <string name="NM_Feed_NameRequired">Enter a category name</string>
+    <string name="NM_Feed_DuplicateName">This category name is already in use</string>
+    <string name="NM_Feed_ChannelsRequired">Select at least one channel</string>
+    <string name="NM_Feed_SearchChannels">Search subscribed channels</string>
+    <string name="NM_Feed_SelectedCount">Selected: %1$d of %2$d</string>
+    <string name="NM_Feed_TooManyChannels">Remove a selected channel before adding another.</string>
+    <string name="NM_Feed_UnavailableChannel">Unavailable channel</string>
+    <string name="NM_Feed_RemoveUnavailable">Deselect the unavailable channel to save this category.</string>
+    <string name="NM_Feed_SaveError">Couldn’t save the change. Reopen the category and try again.</string>
+    <string name="NM_Feed_LoadingChannels">Loading channels…</string>
+    <string name="NM_Feed_ChannelLoadError">Couldn’t load channels.</string>
+    <string name="NM_Feed_NoChannels">Subscribe to a channel, then return here to add it to your feed.</string>
+    <string name="NM_Feed_FindMoreChannels">Find more channels</string>
+    <string name="NM_Feed_Setup">Choose channels to read their posts together in a feed.</string>
+    <string name="NM_Feed_Refresh">Refresh feed</string>
+    <string name="NM_Feed_NewPosts">Refresh to see updates</string>
+    <string name="NM_Feed_Loading">Loading posts…</string>
+    <string name="NM_Feed_LoadError">Couldn’t load posts. Try again to continue.</string>
+    <string name="NM_Feed_Empty">There are no posts in these channels yet.</string>
+    <string name="NM_Feed_NoMore">No more posts</string>
+    <string name="NM_Feed_LoadOlder">Load older posts</string>
+    <string name="NM_Feed_Unavailable">No channels in this category are currently available.</string>
+    <string name="NM_Feed_SomeUnavailable">Some channels in this category are unavailable.</string>
+    <string name="NM_Feed_OpenOriginal">Open original post</string>
+    <string name="NM_Feed_MediaHidden">Media preview hidden</string>
+    <string name="NM_Feed_TextSpoiler">Text hidden by a spoiler</string>
+    <string name="NM_Feed_ContentHidden">Preview unavailable. Open the original post.</string>
+    <string name="NM_Feed_ProtectedPost">Protected post. Open it in the channel.</string>
+</resources>

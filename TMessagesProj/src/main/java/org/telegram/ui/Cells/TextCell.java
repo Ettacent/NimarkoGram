@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -314,6 +313,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     }
 
     private boolean textKeyColors, iconKeyColors;
+
     protected int processColor(int color) {
         return color;
     }
@@ -328,7 +328,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
             textColor = processColor(textColor);
         }
         if (textKeyColors) {
-        textView.setTextColor(textColor);
+            textView.setTextColor(textColor);
         }
         if (colorfulIconBackground != null) {
             updateColorfulIconColors();
@@ -737,11 +737,11 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         }
         ThemeBind.colorFilter(imageView, key, resourcesProvider, PorterDuff.Mode.SRC_IN);
         if (key != Theme.key_dialogIcon && key != Theme.key_windowBackgroundWhiteGrayIcon) {
-        imageView.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
-    }
-
+            imageView.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
+        }
         iconKeyColors = imageView.getTag() instanceof Integer;
     }
+
     public void setTextAndCheck(CharSequence text, boolean checked, boolean divider) {
         resetColorfulIcon();
         imageLeft = getDefaultImageLeft();
@@ -952,9 +952,10 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     protected int getDefaultImageLeft() {
         return compactLayout ? 16 : 21;
     }
+
     protected int getOffsetFromImage(boolean colourful) {
         if (compactLayout) {
-        return colourful ? 52 : 58;
+            return colourful ? 52 : 58;
         }
         return colourful ? 65 : 71;
     }

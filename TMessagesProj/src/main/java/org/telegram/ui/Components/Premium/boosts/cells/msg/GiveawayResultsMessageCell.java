@@ -390,9 +390,10 @@ public class GiveawayResultsMessageCell {
         float oneRowTotalWidth = 0;
         measuredHeight += dp(24 + 6);
 
+        MessagesController controller = MessagesController.getInstance(messageObject.currentAccount);
         List<Long> visibleChannels = new ArrayList<>(giveaway.winners.size());
         for (Long uid : giveaway.winners) {
-            TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(uid);
+            TLRPC.User user = controller.getUser(uid);
             if (user != null) {
                 visibleChannels.add(uid);
             }
@@ -400,7 +401,7 @@ public class GiveawayResultsMessageCell {
 
         for (int i = 0; i < visibleChannels.size(); i++) {
             long uid = visibleChannels.get(i);
-            TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(uid);
+            TLRPC.User user = controller.getUser(uid);
 
             if (user != null) {
                 avatarVisible[i] = true;
@@ -442,7 +443,7 @@ public class GiveawayResultsMessageCell {
         if (colorId < 7) {
             color = Theme.getColor(Theme.keys_avatar_nameInMessage[colorId], resourcesProvider);
         } else {
-            MessagesController.PeerColors peerColors = MessagesController.getInstance(UserConfig.selectedAccount).peerColors;
+            MessagesController.PeerColors peerColors = MessagesController.getInstance(messageObject.currentAccount).peerColors;
             MessagesController.PeerColor peerColor = peerColors == null ? null : peerColors.getColor(colorId);
             if (peerColor != null) {
                 color = peerColor.getColor1();

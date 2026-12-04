@@ -2,18 +2,23 @@
 
 package app.nimarkogram.messenger.infocards.preferences;
 
-import android.text.TextUtils;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.TouchDelegate;
+import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import org.telegram.messenger.LocaleController;
+import org.telegram.ui.ActionBar.ContentPageMotion;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Switch;
@@ -33,6 +38,7 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
     private final ImageView badgeIcon;
     private final TextView title;
     private final Switch switchView;
+    private final Rect switchHitArea = new Rect();
 
     private InfoCardRegistry.CardInfo boundInfo;
     private boolean bodyClickable;
@@ -49,41 +55,36 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
         setClipChildren(false);
 
         badge = new FrameLayout(context);
-        LayoutParams badgeParams = LayoutHelper.createFrame(38, 38, Gravity.CENTER_VERTICAL | Gravity.START);
-        badgeParams.setMarginStart(dp(16));
-        addView(badge, badgeParams);
+        addView(badge, LayoutHelper.createFrame(38, 38, Gravity.CENTER_VERTICAL));
         badgeIcon = new ImageView(context);
         badgeIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         badgeIcon.setColorFilter(MonetHelper.getSettingsIconForegroundColor(0xffffffff));
         badge.addView(badgeIcon, LayoutHelper.createFrame(20, 20, Gravity.CENTER));
 
-        LayoutParams textParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
-                Gravity.CENTER_VERTICAL | Gravity.START);
-        textParams.setMarginStart(dp(66));
-        textParams.setMarginEnd(dp(62));
-
         title = new TextView(context);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-        title.setMaxLines(1);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        addView(title, textParams);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setPadding(0, dp(8), 0, dp(8));
+        addView(title, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL));
 
-        switchView = new Switch(context, rp);
+        switchView = new Switch(context, rp) {
+            @Override
+            public void setProgress(float value) {
+                super.setProgress(value);
+                updateContentAlpha(value);
+            }
+        };
         switchView.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked,
                 Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
-        LayoutParams switchParams = LayoutHelper.createFrame(37, 20, Gravity.CENTER_VERTICAL | Gravity.END);
-        switchParams.setMarginEnd(dp(18));
-        addView(switchView, switchParams);
+        addView(switchView, LayoutHelper.createFrame(37, 20, Gravity.CENTER_VERTICAL));
         switchView.setOnClickListener(v -> {
-            boolean next = !active;
-            active = next;
-            switchView.setChecked(next, true);
-            if (listener != null) listener.onToggle(pillId, next);
+            if (listener != null) listener.onToggle(pillId, !active);
         });
 
         setOnClickListener(v -> {
             if (listener != null) listener.onBodyTap(pillId);
         });
+        updateRowDirection();
     }
 
     public void setListener(Listener l) {
@@ -91,6 +92,9 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
     }
 
     public void bind(InfoCardRegistry.CardInfo info, boolean active, boolean clickable) {
+        updateRowDirection();
+        final boolean rebindCheckedState = this.pillId != info.id || this.active != active;
+        final boolean iconChanged = boundInfo == null || boundInfo.iconRes != info.iconRes;
         this.pillId = info.id;
         this.active = active;
 
@@ -98,18 +102,62 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
         this.bodyClickable = clickable;
         setClickable(clickable);
         updateColors();
-        badgeIcon.setImageResource(info.iconRes);
+        if (iconChanged) badgeIcon.setImageResource(info.iconRes);
+        CharSequence name = info.getName();
+        if (!TextUtils.equals(title.getText(), name)) {
+            title.setText(name);
+            switchView.setContentDescription(name);
+            setContentDescription(name);
+        }
+        if (rebindCheckedState) switchView.setChecked(active, false);
+    }
 
-        title.setText(info.getName());
-
-        switchView.setChecked(active, false);
-        switchView.setContentDescription(info.getName());
-        setContentDescription(info.getName());
-
-
-        float alpha = active ? 1f : 0.55f;
+    private void updateContentAlpha(float progress) {
+        float alpha = 0.55f + 0.45f * Math.max(0f, Math.min(1f, progress));
         badge.setAlpha(alpha);
         title.setAlpha(alpha);
+    }
+
+    private void updateRowDirection() {
+        final boolean rtl = LocaleController.isRTL;
+        final int start = rtl ? Gravity.RIGHT : Gravity.LEFT;
+        final int end = rtl ? Gravity.LEFT : Gravity.RIGHT;
+        placeFromLogicalEdges(badge, rtl, start, 16, 0);
+        placeFromLogicalEdges(title, rtl, start, 66, 68);
+        placeFromLogicalEdges(switchView, rtl, end, 0, 22);
+        title.setGravity(Gravity.CENTER_VERTICAL | start);
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        int hitLeft = switchView.getLeft() - dp(6);
+        int hitTop = switchView.getTop() - dp(14);
+        int hitRight = switchView.getRight() + dp(6);
+        int hitBottom = switchView.getBottom() + dp(14);
+        if (switchHitArea.left != hitLeft || switchHitArea.top != hitTop
+                || switchHitArea.right != hitRight || switchHitArea.bottom != hitBottom) {
+            switchHitArea.set(hitLeft, hitTop, hitRight, hitBottom);
+            setTouchDelegate(new TouchDelegate(switchHitArea, switchView));
+        }
+    }
+
+    private static void placeFromLogicalEdges(View child, boolean rtl, int horizontalGravity,
+                                              int startMargin, int endMargin) {
+        final LayoutParams params = (LayoutParams) child.getLayoutParams();
+        final int gravity = Gravity.CENTER_VERTICAL | horizontalGravity;
+        final int left = dp(rtl ? endMargin : startMargin);
+        final int right = dp(rtl ? startMargin : endMargin);
+        if (params.gravity == gravity && params.leftMargin == left && params.rightMargin == right) return;
+        params.gravity = gravity;
+        params.leftMargin = left;
+        params.rightMargin = right;
+        child.setLayoutParams(params);
+    }
+
+    void animateAcceptedToggle(boolean active) {
+        this.active = active;
+        switchView.setChecked(active, ContentPageMotion.enabled());
     }
 
     @Override
@@ -150,9 +198,4 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
         if (isClickable()) info.setClassName("android.widget.Button");
     }
 
-    @Override
-    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(widthMeasureSpec,
-                MeasureSpec.makeMeasureSpec(dp(56), MeasureSpec.EXACTLY));
-    }
 }

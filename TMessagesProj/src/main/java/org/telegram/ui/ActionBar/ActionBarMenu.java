@@ -411,6 +411,19 @@ public class ActionBarMenu extends LinearLayout {
         removeAllViews();
     }
 
+    boolean hasBrowseOnlyItems() {
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof ActionBarMenuItem item && item.isBrowseOnly()) return true;
+        }
+        return false;
+    }
+
+    void syncSearchVisibility(boolean searching, float progress) {
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof ActionBarMenuItem item) item.syncSearchVisibility(searching, progress);
+        }
+    }
+
     public void onMenuButtonPressed() {
         int count = getChildCount();
         for (int a = 0; a < count; a++) {
@@ -691,8 +704,10 @@ public class ActionBarMenu extends LinearLayout {
                     final ViewGroup.LayoutParams lp = view.getLayoutParams();
                     if (lp instanceof MarginLayoutParams) {
                         MarginLayoutParams mlp = (MarginLayoutParams) lp;
-                        mlp.leftMargin = -dp(5);
-                        mlp.rightMargin = -dp(5);
+                        final int margin = parentActionBar.hasHostedFeedHeader()
+                                && ((ActionBarMenuItem) view).isBrowseOnly() ? 0 : -dp(5);
+                        mlp.leftMargin = margin;
+                        mlp.rightMargin = margin;
                     }
                 }
             }

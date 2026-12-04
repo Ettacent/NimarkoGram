@@ -151,6 +151,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+
 import me.vkryl.core.reference.ReferenceList;
 
 public class PeerColorActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
@@ -166,6 +167,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
 
     public static final int PAGE_PROFILE = 0;
     public static final int PAGE_NAME = 1;
+
     private int tabsPinOffset = dp(6);
 
     public Page namePage;
@@ -176,6 +178,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
     }
 
     public boolean loading;
+
     private final class ButtonState {
         private CharSequence text;
         private CharSequence subText;
@@ -289,7 +292,6 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             this.setupValues();
 
             listView = new RecyclerListView(getContext(), getResourceProvider()) {
-
                 @Override
                 protected void onLayout(boolean changed, int l, int t, int r, int b) {
                     super.onLayout(changed, l, t, r, b);
@@ -313,6 +315,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                     }
                     return super.getSelectorColor(position);
                 }
+
                 @Override
                 protected void dispatchDraw(@NonNull Canvas canvas) {
                     super.dispatchDraw(canvas);
@@ -326,6 +329,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             };
             listView.setClipToPadding(false);
             listView.setSections(true);
+
             ((DefaultItemAnimator) listView.getItemAnimator()).setSupportsChangeAnimations(false);
             layoutManager = new GridLayoutManager(getContext(), 3);
             layoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
@@ -366,14 +370,6 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                     View view;
                     switch (viewType) {
-//                        case VIEW_TYPE_MESSAGE:
-//                            ThemePreviewMessagesCell messagesCell = messagesCellPreview = new ThemePreviewMessagesCell(getContext(), parentLayout, ThemePreviewMessagesCell.TYPE_PEER_COLOR, dialogId, resourceProvider);
-//                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-//                                messagesCell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-//                            }
-//                            messagesCell.fragment = PeerColorActivity.this;
-//                            view = messagesCell;
-//                            break;
                         case VIEW_TYPE_HEADER:
                             HeaderCell headerCell = new HeaderCell(getContext(), resourceProvider);
                             ThemeBind.backgroundColor(headerCell, Theme.key_windowBackgroundWhite, PeerColorActivity.this.getResourceProvider());
@@ -561,8 +557,8 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                                         resaleGifts.cancel();
                                         resaleGifts = null;
                                     }
-                                } else if (resaleGifts == null || resaleGifts.gift_id != selectedTabGift.id) {
-                                    resaleGifts = new ResaleGiftsFragment.ResaleGiftsList(currentAccount, selectedTabGift.id, first -> update());
+                                } else if (resaleGifts == null || !resaleGifts.containsCollection(selectedTabGift.id)) {
+                                    resaleGifts = new ResaleGiftsFragment.ResaleGiftsList(currentAccount, selectedTabGift.id, first -> update()).offchainOnly();
                                     resaleGifts.load();
                                 }
                                 updateAfterGiftTabSelected();
@@ -624,9 +620,6 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
 
                 @Override
                 public int getItemViewType(int position) {
-//                    if (position == previewRow) {
-//                        return VIEW_TYPE_MESSAGE;
-//                    }
                     if (position == infoRow || position == giftsInfoRow || position == info2Row || position == shadowRow) {
                         return VIEW_TYPE_INFO;
                     }
@@ -742,6 +735,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 @Override
                 public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                     super.onScrolled(recyclerView, dx, dy);
+
                     updateGiftTabsPosition();
                     if (selectedTabGift != null) {
                         if (resaleGifts != null && seesLoading()) {
@@ -757,7 +751,6 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             });
             addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
-
             SpannableStringBuilder buttonLock = new SpannableStringBuilder("l");
             buttonLock.setSpan(new ColoredImageSpan(R.drawable.msg_mini_lock2), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             buttonUnlocked = getString(isChannel ? R.string.ChannelColorApply : R.string.UserColorApply);
@@ -765,12 +758,14 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             buttonCollectible = getString(R.string.UserColorApplyCollectible);
 
             updateButton(false);
+
             DefaultItemAnimator itemAnimator = new DefaultItemAnimator();
             itemAnimator.setDurations(350);
             itemAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
             itemAnimator.setDelayAnimations(false);
             itemAnimator.setSupportsChangeAnimations(false);
             listView.setItemAnimator(itemAnimator);
+
             messagesCellFade = new View(getContext());
             BlurredBackgroundWithFadeDrawable fade = new BlurredBackgroundWithFadeDrawable(iBlur3BackgroundFactory.create(messagesCellFade));
             fade.setFadeHeight(-dp(24), true);
@@ -787,6 +782,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 fade2.setFadeHeight(-dp(16), false);
                 messagesCellFade2.setBackground(fade2);
                 addView(messagesCellFade2, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 16, Gravity.TOP | Gravity.FILL_HORIZONTAL));
+
                 messagesCellPreview = new ThemePreviewMessagesCell(getContext(), parentLayout, ThemePreviewMessagesCell.TYPE_PEER_COLOR, dialogId, resourceProvider) {
                     @Override
                     public void draw(@NonNull Canvas canvas) {
@@ -803,12 +799,14 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 messagesCellPreview.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(0, dp(16)));
                 addView(messagesCellPreview, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, 12, 0, 12, 0));
             }
+
             giftTabsView = new Tabs(getContext(), resourceProvider);
             giftTabsView.backgroundDrawableGlass =
             giftTabsView.backgroundDrawableNoGlass = iBlur3ButtonFactory.create(giftTabsView)
                     .setColorProvider(BlurredBackgroundProviderImpl.tabsPanelNoShadow(resourceProvider))
                     .setRadius(dp(18))
                     .setHasPadding(true);
+
             giftTabsView.setExternalInvalidate(() -> {
                 if (drawGiftTabsInList) {
                     listView.invalidate();
@@ -816,6 +814,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             });
             giftTabsView.setVisibility(View.INVISIBLE);
             addView(giftTabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36, Gravity.TOP | Gravity.FILL_HORIZONTAL, 12, 0, 12, 0));
+
             if (profilePreview != null) {
                 addView(profilePreview, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL));
             }
@@ -858,8 +857,8 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                                 resaleGifts.cancel();
                                 resaleGifts = null;
                             }
-                        } else if (resaleGifts == null || resaleGifts.gift_id != selectedTabGift.id) {
-                            resaleGifts = new ResaleGiftsFragment.ResaleGiftsList(currentAccount, selectedTabGift.id, first -> update());
+                        } else if (resaleGifts == null || !resaleGifts.containsCollection(selectedTabGift.id)) {
+                            resaleGifts = new ResaleGiftsFragment.ResaleGiftsList(currentAccount, selectedTabGift.id, first -> update()).offchainOnly();
                             resaleGifts.load();
                         }
                         updateAfterGiftTabSelected();
@@ -925,8 +924,6 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 }
             }
         }
-
-
 
         private class SetReplyIconCell extends FrameLayout implements Theme.Colorable {
 
@@ -1164,9 +1161,6 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             uniqueGifts.clear();
 
             rowCount = 0;
-//            if (type == PAGE_NAME) {
-//                previewRow = rowCount++;
-//            }
             colorPickerRow = rowCount++;
             iconRow = rowCount++;
             infoRow = rowCount++;
@@ -1321,6 +1315,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             updateRows();
             listAdapter.notifyDataSetChanged();
         }
+
         private void updateAfterGiftTabSelected() {
             final boolean keepTabsPinned = giftTabsPinned;
             if (keepTabsPinned) {
@@ -1365,6 +1360,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 updateTabsColors(giftTabsView);
             }
         }
+
         private void updateTabsColors(Tabs tabsView) {
             tabsView.setColors(
                     getThemedColor(Theme.key_windowBackgroundWhite),
@@ -1377,6 +1373,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
         public void premiumChanged() {
             updateButton(true);
         }
+
         private void updateGiftTabsPosition() {
             if (giftTabsView == null || giftsTabsRow < 0) {
                 drawGiftTabsInList = false;
@@ -1390,9 +1387,11 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 }
                 return;
             }
+
             giftTabsPlaceholder = layoutManager.findViewByPosition(giftsTabsRow);
             final int pinTop = listView.getPaddingTop() + tabsPinOffset;
             final int firstVisiblePosition = layoutManager.findFirstVisibleItemPosition();
+
             if (giftTabsPlaceholder != null) {
                 giftTabsPinned = giftTabsPlaceholder.getTop() <= pinTop;
                 drawGiftTabsInList = !giftTabsPinned;
@@ -1413,9 +1412,11 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             }
             giftTabsView.setDrawInList(drawGiftTabsInList);
             messagesCellFade.setTranslationY(giftTabsPinned ? dp(36) + tabsPinOffset : 0);
+
             listView.invalidate();
             invalidate();
         }
+
         @Override
         protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
             if (child == giftTabsView && !giftTabsPinned) {
@@ -1481,17 +1482,21 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             namePage.messagesCellPreview.setOverrideBackground(bg.themedWallpaper != null ? bg.themedWallpaper : bg.wallpaper);
         }
     }
+
     private final GlassSourceColor iBlur3SourceButtonColor;
     private final BlurredBackgroundDrawableViewFactory iBlur3ButtonFactory;
+
     private final GlassSourceColor iBlur3SourceBackgroundColor;
     private final BlurredBackgroundDrawableViewFactory iBlur3BackgroundFactory;
 
     public PeerColorActivity(long dialogId) {
         super();
+
         iBlur3SourceButtonColor = new GlassSourceColor();
         iBlur3ButtonFactory = new BlurredBackgroundDrawableViewFactory(iBlur3SourceButtonColor);
         iBlur3SourceBackgroundColor = new GlassSourceColor();
         iBlur3BackgroundFactory = new BlurredBackgroundDrawableViewFactory(iBlur3SourceBackgroundColor);
+
         iBlur3ButtonFactory.setLinkedViewsRef(glassAttachedViews);
         iBlur3ButtonFactory.setLinkedDrawablesRef(glassAttachedDrawables);
         iBlur3BackgroundFactory.setLinkedViewsRef(glassAttachedViews);
@@ -1611,7 +1616,6 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
 
     @Override
     public View createView(Context context) {
-
         setHasOwnBackground(true);
 
         actionBar.setCastShadows(false);
@@ -1724,12 +1728,6 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             actionBarContainer.addView(titleView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.LEFT, 72, 0, 72, 0));
         }
 
-//        if (startAtProfile) {
-//            viewPager.setPosition(1);
-//            if (tabsView != null) {
-//                tabsView.setSelected(1);
-//            }
-//        }
         if (colorBar != null) {
             colorBar.setProgressToGradient(1f);
             updateLightStatusBar();
@@ -1746,6 +1744,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             }
         });
         ScaleStateListAnimator.apply(backButton);
+
         actionBarContainer.addView(backButton, LayoutHelper.createFrame(54, 54, Gravity.LEFT | Gravity.CENTER_VERTICAL));
 
         sunDrawable = new RLottieDrawable(R.raw.sun_outline, dp(28), dp(28), true, null);
@@ -1779,15 +1778,17 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
 
         checkColors();
         checkPagesColors();
-        ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);
 
+        ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);
         return contentView;
     }
+
     private void createButton(Context context) {
         button = new ButtonWithCounterView(context, getResourceProvider());
         button.setStateListAnimator(null);
         button.setRound();
         button.text.setHacks(true, true, true);
+
         buttonContainerInternal = new FrameLayout(context);
         buttonContainerInternal.setOnClickListener(v -> buttonClick());
         buttonContainerInternal.setPadding(dp(8), dp(8), dp(8), dp(8));
@@ -1797,17 +1798,21 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 .setRadius(dp(28))
                 .setPadding(dp(5)));
         ScaleStateListAnimator.apply(buttonContainerInternal, 0.02f, 1.5f);
+
         buttonContainer = new FrameLayout(context);
         buttonContainer.addView(buttonContainerInternal, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48 + 8 + 8, Gravity.BOTTOM, 4, 0, 4, 0));
+
         BlurredBackgroundWithFadeDrawable fade = new BlurredBackgroundWithFadeDrawable(iBlur3BackgroundFactory.create(buttonContainer));
         fade.setFadeHeight(dp(40), true);
         fade.setAlpha(220);
         buttonContainer.setBackground(fade);
         updateButtonState(false);
     }
+
     private Page getButtonPage() {
         return viewPager != null && viewPager.getPositionAnimated() >= 0.5f ? namePage : profilePage;
     }
+
     private void updateButtonState(boolean animated) {
         final Page page = getButtonPage();
         if (button == null || page == null || page == buttonPage) {
@@ -1815,6 +1820,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
         }
         applyButtonState(page, animated);
     }
+
     private void applyButtonState(Page page, boolean animated) {
         buttonPage = page;
         button.setText(page.buttonState.text, animated);
@@ -2143,6 +2149,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             FileLog.e(e);
         }
     }
+
     private void updateColors() {
         if (titleView != null) {
             titleView.setTextColor(getThemedColor(Theme.key_actionBarDefaultTitle));
@@ -2156,6 +2163,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
         checkColors();
         setNavigationBarColor(getNavigationBarColor());
     }
+
     private void checkPagesColors() {
         final int bgColor = getThemedColor(Theme.key_windowBackgroundWhite);
         final int color;
@@ -2174,6 +2182,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             invalidateAllGlassAttachedViews();
         }
     }
+
     private void updateTabColors() {
         if (colorBar == null) {
             return;
@@ -2191,9 +2200,11 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             );
         }
     }
+
     private float getTabProgressFromPageProgress(float progress) {
         return MathUtils.clamp((progress - 0.333333f) / 0.333333f, 0 ,1);
     }
+
 
     @SuppressLint("NotifyDataSetChanged")
     @Override
@@ -2323,22 +2334,22 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                     minlvl = Math.min(minlvl, mc.peerColors.minLevel());
                     maxlvl = Math.max(maxlvl, mc.peerColors.minLevel());
                 }
-                minlvl = Math.min(minlvl, mc.channelBgIconLevelMin);
-                maxlvl = Math.min(maxlvl, mc.channelBgIconLevelMin);
+                minlvl = Math.min(minlvl, mc.config.channelBgIconLevelMin.get());
+                maxlvl = Math.min(maxlvl, mc.config.channelBgIconLevelMin.get());
                 if (mc.profilePeerColors != null) {
                     minlvl = Math.min(minlvl, mc.profilePeerColors.maxLevel());
                     maxlvl = Math.max(maxlvl, mc.profilePeerColors.maxLevel());
                     minlvl = Math.min(minlvl, mc.profilePeerColors.minLevel());
                     maxlvl = Math.max(maxlvl, mc.profilePeerColors.minLevel());
                 }
-                minlvl = Math.min(minlvl, mc.channelProfileIconLevelMin);
-                maxlvl = Math.max(maxlvl, mc.channelProfileIconLevelMin);
-                minlvl = Math.min(minlvl, mc.channelEmojiStatusLevelMin);
-                maxlvl = Math.max(maxlvl, mc.channelEmojiStatusLevelMin);
-                minlvl = Math.min(minlvl, mc.channelWallpaperLevelMin);
-                maxlvl = Math.max(maxlvl, mc.channelWallpaperLevelMin);
-                minlvl = Math.min(minlvl, mc.channelCustomWallpaperLevelMin);
-                maxlvl = Math.max(maxlvl, mc.channelCustomWallpaperLevelMin);
+                minlvl = Math.min(minlvl, mc.config.channelProfileIconLevelMin.get());
+                maxlvl = Math.max(maxlvl, mc.config.channelProfileIconLevelMin.get());
+                minlvl = Math.min(minlvl, mc.config.channelEmojiStatusLevelMin.get());
+                maxlvl = Math.max(maxlvl, mc.config.channelEmojiStatusLevelMin.get());
+                minlvl = Math.min(minlvl, mc.config.channelWallpaperLevelMin.get());
+                maxlvl = Math.max(maxlvl, mc.config.channelWallpaperLevelMin.get());
+                minlvl = Math.min(minlvl, mc.config.channelCustomWallpaperLevelMin.get());
+                maxlvl = Math.max(maxlvl, mc.config.channelCustomWallpaperLevelMin.get());
                 int currentLevel = chat == null ? 0 : chat.level;
                 if (currentLevel < maxlvl) {
                     lock = new LevelLock(context, true, Math.max(currentLevel, minlvl), resourcesProvider);
@@ -3235,8 +3246,8 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             backgroundPaint.setAlpha(newMode ? 255 : (int) (0xFF * progressToGradient));
             canvas.drawRect(0, 0, getWidth(), getHeight(), backgroundPaint);
         }
-        protected boolean newMode;
 
+        protected boolean newMode;
         protected boolean ignoreMeasure;
 
         @Override
@@ -3475,8 +3486,8 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 subtitleView.setTextColor(getThemedColor(Theme.key_actionBarDefaultSubtitle));
                 titleView.setTextColor(getThemedColor(Theme.key_actionBarDefaultTitle));
             }
-
             statusColorSource = 0;
+
             storyGradient.setColor(peerColor, animated);
             invalidate();
         }
@@ -3488,14 +3499,14 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             try {
                 if (emoji == null || statusEmoji == null || botVerificationEmoji == null || titleView == null || subtitleView == null) {
                     return;
-            }
-            final boolean isDark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
-            if (peerColor != null) {
-                if (peerColor.patternColor != 0) {
-                    emoji.setColor(peerColor.patternColor);
-                } else {
-                    emoji.setColor(adaptProfileEmojiColor(peerColor.getBgColor1(isDark)));
                 }
+                final boolean isDark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+                if (peerColor != null) {
+                    if (peerColor.patternColor != 0) {
+                        emoji.setColor(peerColor.patternColor);
+                    } else {
+                        emoji.setColor(adaptProfileEmojiColor(peerColor.getBgColor1(isDark)));
+                    }
                     botVerificationEmoji.setColor(ColorUtils.blendARGB(peerColor.getStoryColor1(Theme.isCurrentThemeDark()), 0xFFFFFFFF, 0.25f));
                     if (statusColorSource == 1) {
                         statusEmoji.setColor(ColorUtils.blendARGB(peerColor.getColor(1, resourcesProvider), peerColor.hasColor6(isDark) ? peerColor.getColor(4, resourcesProvider) : peerColor.getColor(2, resourcesProvider), .5f));
@@ -3893,6 +3904,8 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
         if (a == null || b == null) return false;
         return a.collectible_id == b.collectible_id;
     }
+
+
     private void checkColors() {
         iBlur3SourceButtonColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
         buttonContainerInternal.invalidate();
@@ -3908,7 +3921,10 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             d.updateColors();
         }
     }
+
+
     private class Tabs extends FrameLayout {
+
         private final RecyclerListView listView;
         private final LinearLayoutManager layoutManager;
         private final RecyclerView.Adapter<RecyclerView.ViewHolder> adapter;
@@ -3916,16 +3932,20 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
         private final AnimatedFloat animatedSelected;
         private final ArrayList<CharSequence> tabs = new ArrayList<>();
         private Utilities.Callback<Integer> whenTabSelected;
+
         private final RectF flooredRect = new RectF(), ceiledRect = new RectF();
         private final RectF selectedRect = new RectF();
         private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint selectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
         private int selectedColor;
         private int textColor;
         private int selectedTextColor;
         private Runnable externalInvalidate;
+
         public Tabs(Context context, Theme.ResourcesProvider resourcesProvider) {
             super(context);
+
             listView = new RecyclerListView(context, resourcesProvider) {
                 @Override
                 public void invalidate() {
@@ -3934,12 +3954,14 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                         externalInvalidate.run();
                     }
                 }
+
                 @Override
                 protected void dispatchDraw(@NonNull Canvas canvas) {
                     if (!updateSelectedRect()) {
                         super.dispatchDraw(canvas);
                         return;
                     }
+
                     selectedPaint.setColor(selectedColor);
                     final float radius = selectedRect.height() / 2f;
                     canvas.drawRoundRect(selectedRect, radius, radius, selectedPaint);
@@ -3952,8 +3974,10 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             listView.setOverScrollMode(OVER_SCROLL_NEVER);
             listView.setHorizontalScrollBarEnabled(false);
             listView.setItemAnimator(null);
+
             layoutManager = new LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false);
             listView.setLayoutManager(layoutManager);
+
             adapter = new RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 @NonNull
                 @Override
@@ -3970,12 +3994,14 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                     ScaleStateListAnimator.apply(tab, 0.075f, 1.4f);
                     return new RecyclerListView.Holder(tab);
                 }
+
                 @Override
                 public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
                     final TextView tab = (TextView) holder.itemView;
                     tab.setText(tabs.get(position));
                     tab.setTextColor(position == selected ? selectedTextColor : textColor);
                 }
+
                 @Override
                 public int getItemCount() {
                     return tabs.size();
@@ -3989,21 +4015,27 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 }
             });
             addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+
             setHorizontalScrollBarEnabled(false);
             setClipToPadding(false);
             setClipChildren(false);
+
             animatedSelected = new AnimatedFloat(listView, 0, 320, CubicBezierInterpolator.EASE_OUT_QUINT);
         }
+
         private Drawable backgroundDrawableGlass;
         private Drawable backgroundDrawableNoGlass;
         private boolean drawInList;
+
         public void setDrawInList(boolean drawInList) {
             if (this.drawInList != drawInList) {
                 this.drawInList = drawInList;
                 invalidate();
             }
         }
+
         private Path clipPath = new Path();
+
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
@@ -4011,36 +4043,44 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             clipPath.rewind();
             clipPath.addRoundRect(p, p, w - p, h - p, dp(18) - p, dp(18) - p, Path.Direction.CW);
         }
+
         @Override
         protected void dispatchDraw(@NonNull Canvas canvas) {
             DrawableUtils.setBoundsIncreasePadding(backgroundDrawableGlass, 0, 0, getWidth(), getHeight());
             DrawableUtils.setBoundsIncreasePadding(backgroundDrawableNoGlass, 0, 0, getWidth(), getHeight());
             (drawInList ? backgroundDrawableNoGlass : backgroundDrawableGlass).draw(canvas);
+
             canvas.save();
             canvas.clipPath(clipPath);
             super.dispatchDraw(canvas);
             canvas.restore();
         }
+
         private boolean updateSelectedRect() {
             if (tabs.isEmpty()) {
                 return false;
             }
+
             final float selected = animatedSelected.set(this.selected);
             final int flooredIndex = Utilities.clamp((int) Math.floor(selected), tabs.size() - 1, 0);
             final int ceiledIndex = Utilities.clamp((int) Math.ceil(selected), tabs.size() - 1, 0);
             final View flooredView = layoutManager.findViewByPosition(flooredIndex);
             final View ceiledView = layoutManager.findViewByPosition(ceiledIndex);
+
             if (flooredView == null && ceiledView == null) {
                 return false;
             }
+
             setBounds(flooredRect, flooredView != null ? flooredView : ceiledView);
             setBounds(ceiledRect, ceiledView != null ? ceiledView : flooredView);
             lerp(flooredRect, ceiledRect, selected - flooredIndex, selectedRect);
             return true;
         }
+
         private void setBounds(RectF rect, View view) {
             rect.set(view.getLeft(), view.getTop(), view.getRight(), view.getBottom());
         }
+
         private void updateTabTextColor(int position) {
             final View view = layoutManager.findViewByPosition(position);
             if (view instanceof TextView) {
@@ -4048,6 +4088,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 view.invalidate();
             }
         }
+
         private void updateVisibleTabTextColors() {
             for (int i = 0; i < listView.getChildCount(); i++) {
                 final View view = listView.getChildAt(i);
@@ -4058,6 +4099,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                 }
             }
         }
+
         public void setSelected(int selected, boolean animated) {
             final int previousSelected = this.selected;
             this.selected = selected;
@@ -4078,6 +4120,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             }
             listView.invalidate();
         }
+
         private int lastId = Integer.MIN_VALUE;
         public void set(int id, ArrayList<CharSequence> tabs, int selected, Utilities.Callback<Integer> whenTabSelected) {
             final boolean animated = lastId == id;
@@ -4088,14 +4131,17 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             adapter.notifyDataSetChanged();
             setSelected(selected, animated);
         }
+
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), heightMeasureSpec);
         }
+
         public void updateColors() {
             updateVisibleTabTextColors();
             listView.invalidate();
         }
+
         public void setColors(int backgroundColor, int selectedColor, int textColor, int selectedTextColor) {
             backgroundPaint.setColor(backgroundColor);
             this.selectedColor = Theme.multAlpha(selectedTextColor, 0.06f);
@@ -4105,33 +4151,43 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             listView.invalidate();
             invalidate();
         }
+
         public void setExternalInvalidate(Runnable externalInvalidate) {
             this.externalInvalidate = externalInvalidate;
         }
     }
+
+
     private Insets insets = Insets.NONE;
+
     @Override
     public boolean isSupportEdgeToEdge() {
         return true;
     }
+
     @Override
     public EdgeToEdgeSupportMode getEdgeToEdgeSupportMode() {
         return EdgeToEdgeSupportMode.FULL;
     }
+
     @Override
     public boolean drawEdgeNavigationBar() {
         return false;
     }
+
     @NonNull
     private WindowInsetsCompat onApplyWindowInsets(@NonNull View v, @NonNull WindowInsetsCompat insetsCompat) {
         insets = AndroidUtilities.getDefaultWindowInsets(insetsCompat, false);
         namePage.listView.setPadding(insets.left, namePage.listView.getPaddingTop(), insets.right, insets.bottom + dp(48 + 12 + 12));
         profilePage.listView.setPadding(insets.left, profilePage.listView.getPaddingTop(), insets.right, insets.bottom + dp(48 + 12 + 12));
         buttonContainer.setPadding(insets.left, 0, insets.right, insets.bottom);
+
         return WindowInsetsCompat.CONSUMED;
     }
+
     private final ReferenceList<View> glassAttachedViews = new ReferenceList<>();
     private final ReferenceList<BlurredBackgroundDrawable> glassAttachedDrawables = new ReferenceList<>();
+
     private void invalidateAllGlassAttachedViews() {
         for (View v: glassAttachedViews) {
             v.invalidate();

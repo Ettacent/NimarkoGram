@@ -4,6 +4,7 @@ package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
@@ -94,6 +95,7 @@ public class AnimatedEmojiDrawable extends Drawable {
     public static final int CACHE_TYPE_NOANIMATE_FOLDER = 26;
 
     private static SparseArray<LongSparseArray<AnimatedEmojiDrawable>> globalEmojiCache;
+
     public static void dropGlobalEmojiCache() {
         if (globalEmojiCache != null) {
             globalEmojiCache.clear();
@@ -712,9 +714,9 @@ public class AnimatedEmojiDrawable extends Drawable {
         if (view == null) return false;
         while (view != null) {
             if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0f) return false;
-                ViewParent parent = view.getParent();
-                view = parent instanceof View ? (View) parent : null;
-            }
+            ViewParent parent = view.getParent();
+            view = parent instanceof View ? (View) parent : null;
+        }
         return true;
     }
 
@@ -982,6 +984,7 @@ public class AnimatedEmojiDrawable extends Drawable {
             draw(canvas, bounds, 1f);
         }
     }
+
     public void draw(Canvas canvas, Rect drawableBounds, float alpha) {
         if (imageReceiver == null) {
             if (alpha > 0) {

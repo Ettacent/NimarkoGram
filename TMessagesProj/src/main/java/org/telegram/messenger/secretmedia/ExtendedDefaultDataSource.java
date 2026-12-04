@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -16,7 +15,6 @@ import android.util.Log;
 import android.util.LongSparseArray;
 
 import androidx.annotation.Nullable;
-
 import androidx.annotation.OptIn;
 import androidx.media3.common.util.Assertions;
 import androidx.media3.common.util.UnstableApi;
@@ -32,8 +30,8 @@ import androidx.media3.datasource.RawResourceDataSource;
 import androidx.media3.datasource.TransferListener;
 
 import org.telegram.messenger.FileStreamLoadOperation;
-
 import org.telegram.messenger.FileLoader;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -43,8 +41,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.NavigableSet;
 import java.util.Set;
-@OptIn(markerClass = UnstableApi.class)
 
+
+@OptIn(markerClass = UnstableApi.class)
 public final class ExtendedDefaultDataSource implements DataSource {
 
     private static final String TAG = "ExtendedDefaultDataSource";
@@ -191,7 +190,7 @@ public final class ExtendedDefaultDataSource implements DataSource {
             }
             if (mtprotoUris == null) throw new FileNotFoundException("Media reference is unavailable");
             synchronized (mtprotoUris) {
-            uri = mtprotoUris.get(docId);
+                uri = mtprotoUris.get(docId);
             }
             if (uri == null) throw new FileNotFoundException("Media reference is unavailable");
             dataSpec = dataSpec.buildUpon().setUri(uri).build();

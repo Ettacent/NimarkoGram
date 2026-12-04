@@ -4,7 +4,7 @@ from typing import Any, Optional
 import traceback
 from java import jclass, jarray
 from android_utils import log
-from plugin_compat import _remap_proxy_class, _remap_legacy_class
+from plugin_compat import _fallback_extera_class, _remap_proxy_class, _remap_legacy_class
 
 JavaClass = type(jclass('java.lang.Object'))
 JavaObject = jclass('java.lang.Object')
@@ -101,9 +101,8 @@ def find_class(class_name: str) -> Optional[JavaClass]:
         # that moved unchanged from exteraGram to NimarkoGram. Explicit
         # entries above still win, and an existing com.exteragram bridge is
         # always preferred, so adapter classes keep their translation logic.
-        prefix = 'com.exteragram.messenger.'
-        if class_name.startswith(prefix):
-            current_name = 'app.nimarkogram.messenger.' + class_name[len(prefix):]
+        current_name = _fallback_extera_class(class_name)
+        if current_name is not None:
             try:
                 clazz = jclass(current_name)
                 _CLASS_CACHE[class_name] = clazz

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">زمان‌بندی‌شده</string>
     <string name="NM_ScheduledOnlineStatusHidden">پیام ارسال نشد. زمان آخرین بازدید گیرنده پنهان است. برای ارسال، تاریخ و ساعت انتخاب کنید.</string>
@@ -140,7 +139,7 @@
     <string name="NM_BT_MoveUp">انتقال به بالا</string>
     <string name="NM_BT_OpenEditor">مرتب کردن زبانه‌ها</string>
     <string name="NM_BT_ShowSearchInTabs">دکمهٔ جستجو کنار زبانه‌ها</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">دکمهٔ گرد جستجو را کنار زبانه‌های پایین نشان می‌دهد. برای باز کردن بایگانی آن را نگه دارید.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">برای باز کردن گفتگوهای بایگانی‌شده، دکمه را نگه دارید.</string>
     <string name="NM_BT_ShowTabs">نمایش زبانه‌ها</string>
     <string name="NM_BT_ShowTabsTitle">نمایش نام زبانه‌ها</string>
     <string name="NM_BT_TabDisabled">غیرفعال</string>
@@ -492,7 +491,7 @@
     <string name="NM_MZ_LargerVoiceMessages">عرض تطبیقی پیام صوتی</string>
     <string name="NM_MZ_MediaAmplifier">عکس‌ها و ویدیوها</string>
     <string name="NM_MZ_MediaAmplifier_Hint">عکس‌ها و ویدیوها ممکن است برای جا شدن در عرض گفتگو کوچک شوند.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">وقتی روشن باشد، دکمه همیشه در گفتگوها جستجو می‌کند. در غیر این صورت، جستجو در صفحهٔ فعلی، مثل تنظیمات یا مخاطبان، انجام می‌شود.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">وقتی این گزینه خاموش است، جستجو در صفحهٔ فعلی انجام می‌شود.</string>
     <string name="NM_MainTabs_Header">زبانه‌های پایین</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** از قبل در برنامه تعبیه شده است</string>
     <string name="NM_MediaGlow">درخشش رسانه</string>

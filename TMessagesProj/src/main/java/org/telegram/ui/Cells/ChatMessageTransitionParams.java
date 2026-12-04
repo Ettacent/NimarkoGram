@@ -421,7 +421,7 @@ public class ChatMessageTransitionParams {
 
         lastDrawingSummaryReply = cell.drawSummaryReply;
 
-        lastDrawingExpandedQuotes = cell.getPrimaryMessageObject() != null ? cell.getPrimaryMessageObject().expandedQuotes : null;
+        lastDrawingExpandedQuotes = cell.getQuoteMessageObject() != null ? cell.getQuoteMessageObject().expandedQuotes : null;
         lastDrawingExpandedExplanation = cell.currentMessageObject != null && cell.currentMessageObject.expandedExplanation;
 
         lastDrawnTranslated = cell.currentMessageObject != null && cell.currentMessageObject.translated;
@@ -847,7 +847,7 @@ public class ChatMessageTransitionParams {
             changed = true;
         }
 
-        final MessageObject quoteMessage = cell.getPrimaryMessageObject();
+        final MessageObject quoteMessage = cell.getQuoteMessageObject();
         if (!MessageObject.expandedQuotesEquals(lastDrawingExpandedQuotes, quoteMessage != null ? quoteMessage.expandedQuotes : null)) {
             animateExpandedQuotes = true;
             animateExpandedQuotesFrom = lastDrawingExpandedQuotes;

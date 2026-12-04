@@ -73,7 +73,8 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
     private MediaSessionCompat mediaSession;
     private PlaybackStateCompat.Builder playbackState;
     private Bitmap albumArtPlaceholder;
-    private int notificationMessageID;
+    private int notificationAccount = -1, notificationMessageID;
+    private long notificationDialogID, notificationDocumentID, notificationEventID;
     private ImageReceiver imageReceiver;
     private boolean foregroundServiceIsStarted;
 
@@ -150,10 +151,15 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
 
                 @Override
                 public void onSeekTo(long pos) {
-                    MessageObject object = MediaController.getInstance().getPlayingMessageObject();
+                    MediaController controller = MediaController.getInstance();
+                    MessageObject object = controller.getPlayingMessageObject();
                     if (object != null) {
-                        MediaController.getInstance().seekToProgress(object, pos / 1000 / (float) object.getDuration());
-                        updatePlaybackState(pos);
+                        if (object.isVideo() || object.isRoundVideo()) {
+                            controller.seekToProgress(object, pos / 1000 / (float) object.getDuration());
+                            updatePlaybackState(pos);
+                        } else if (controller.seekToProgressMs(object, pos) && controller.getPlayingMessageObject() == object) {
+                            updatePlaybackState(getNotificationPositionMs(object, 0));
+                        }
                     }
                 }
 
@@ -360,6 +366,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
         if (inCompactView && compact.size() < 3) compact.add(actions.size());
         actions.add(new Notification.Action.Builder(icon, label, intent).build());
     }
+
     private void createNotification(MessageObject messageObject, boolean forBitmap) {
         String contentTitle = messageObject.getMusicTitle();
         String contentText = messageObject.getMusicAuthor();
@@ -500,7 +507,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
                             NOTIFY_SHUFFLE, LocaleController.getString(R.string.ShuffleList), shuffleIcon).build());
                 }
                 playbackState.setState(isPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
-                                MediaController.getInstance().getPlayingMessageObject().audioProgressSec * 1000L,
+                                getNotificationPositionMs(messageObject, 0),
                                 getPlaybackSpeed(isPlaying, messageObject))
                         .setActions(actions);
                 if (messageObject.isMusic()) {
@@ -536,7 +543,6 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
             int[] compact = new int[compactActions.size()];
             for (int n = 0; n < compact.length; n++) compact[n] = compactActions.get(n);
             mediaStyle.setShowActionsInCompactView(compact);
-
             mediaSession.setPlaybackState(playbackState.build());
             updateRepeatMode();
             updateShuffleMode();
@@ -670,9 +676,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
         }
 
         if (remoteControlClient != null) {
-            int currentID = MediaController.getInstance().getPlayingMessageObject().getId();
-            if (notificationMessageID != currentID) {
-                notificationMessageID = currentID;
+            if (updateRemoteTrackIdentity(messageObject) || forBitmap) {
                 RemoteControlClient.MetadataEditor metadataEditor = remoteControlClient.editMetadata(true);
                 metadataEditor.putString(MediaMetadataRetriever.METADATA_KEY_ARTIST, contentText);
                 metadataEditor.putString(MediaMetadataRetriever.METADATA_KEY_TITLE, contentTitle);
@@ -703,7 +707,7 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
                         metadataEditor.apply();
                         if (Build.VERSION.SDK_INT >= 18) {
                             remoteControlClient.setPlaybackState(MediaController.getInstance().isMessagePaused() ? RemoteControlClient.PLAYSTATE_PAUSED : RemoteControlClient.PLAYSTATE_PLAYING,
-                                    Math.max(MediaController.getInstance().getPlayingMessageObject().audioProgressSec * 1000L, 100),
+                                    getNotificationPositionMs(MediaController.getInstance().getPlayingMessageObject(), 100),
                                     MediaController.getInstance().isMessagePaused() ? 0f : 1f);
                         } else {
                             remoteControlClient.setPlaybackState(MediaController.getInstance().isMessagePaused() ? RemoteControlClient.PLAYSTATE_PAUSED : RemoteControlClient.PLAYSTATE_PLAYING);
@@ -719,13 +723,18 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
                 metadataEditor.apply();
                 if (Build.VERSION.SDK_INT >= 18) {
                     remoteControlClient.setPlaybackState(MediaController.getInstance().isMessagePaused() ? RemoteControlClient.PLAYSTATE_PAUSED : RemoteControlClient.PLAYSTATE_PLAYING,
-                            Math.max(MediaController.getInstance().getPlayingMessageObject().audioProgressSec * 1000L, 100),
+                            getNotificationPositionMs(messageObject, 100),
                             MediaController.getInstance().isMessagePaused() ? 0f : 1f);
                 } else {
                     remoteControlClient.setPlaybackState(MediaController.getInstance().isMessagePaused() ? RemoteControlClient.PLAYSTATE_PAUSED : RemoteControlClient.PLAYSTATE_PLAYING);
                 }
             }
         }
+    }
+
+    private long getNotificationPositionMs(MessageObject messageObject, long fallbackMinimumMs) {
+        long audioProgressMs = MediaController.getInstance().getLastAudioProgressMs(messageObject);
+        return audioProgressMs >= 0 ? audioProgressMs : Math.max(messageObject.audioProgressSec * 1000L, fallbackMinimumMs);
     }
 
     private void updatePlaybackState(long seekTo) {
@@ -877,10 +886,13 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
             }
         } else if (id == NotificationCenter.messagePlayingDidSeek) {
             MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
-            if (messageObject == null) {
+            if (messageObject == null || messageObject.currentAccount != account || messageObject.getId() != (int) args[0]) {
                 return;
             }
-            long progress = Math.round(messageObject.audioPlayerDuration * (float) args[1]) * 1000L;
+            long progress = MediaController.getInstance().getLastAudioProgressMs(messageObject);
+            if (progress < 0) {
+                progress = Math.round(messageObject.audioPlayerDuration * (float) args[1]) * 1000L;
+            }
             updatePlaybackState(progress);
             if (remoteControlClient != null && Build.VERSION.SDK_INT >= 18) {
                 remoteControlClient.setPlaybackState(MediaController.getInstance().isMessagePaused() ? RemoteControlClient.PLAYSTATE_PAUSED : RemoteControlClient.PLAYSTATE_PLAYING,
@@ -900,6 +912,22 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
                 createNotification(messageObject, false);
             }
         }
+    }
+
+    private boolean updateRemoteTrackIdentity(MessageObject track) {
+        TLRPC.Document document = track.getDocument();
+        long docId = document != null ? document.id : 0;
+        int id = track.getFeedRealId();
+        long peer = track.getDialogId();
+        if (notificationAccount == track.currentAccount && notificationDialogID == peer
+                && notificationMessageID == id && notificationEventID == track.eventId
+                && notificationDocumentID == docId) return false;
+        notificationAccount = track.currentAccount;
+        notificationDialogID = peer;
+        notificationMessageID = id;
+        notificationEventID = track.eventId;
+        notificationDocumentID = docId;
+        return true;
     }
 
     private static boolean isSamePlayingMessage(MessageObject playing, MessageObject metadataObject, int account) {

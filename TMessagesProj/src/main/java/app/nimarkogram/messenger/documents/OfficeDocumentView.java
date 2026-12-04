@@ -347,6 +347,19 @@ public final class OfficeDocumentView extends FrameLayout {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         invalidate();
+        confirmReturnedPdfWindow();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) confirmReturnedPdfWindow();
+    }
+
+    private void confirmReturnedPdfWindow() {
+        if (readyDelivered && !paused && !resumeVisualPending && isAttachedToWindow() && isShown()
+                && getWindowVisibility() == VISIBLE && session != null && session.domReader && "pdf".equals(session.format)) {
+            beginResumeVisual();
+        }
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -1022,8 +1035,14 @@ public final class OfficeDocumentView extends FrameLayout {
         long transaction = resumeGeneration, revision = resumeVisualRevision, palette = colorGeneration;
         resumeVisualInFlight = true;
         try {
-            view.evaluateJavascript("void 0;", result -> {
+            final boolean pdf = target.domReader && "pdf".equals(target.format);
+            final String barrier = pdf ? "!!(window.OfficePdf && OfficePdf.restoreViewport(" + transaction + "))" : "void 0;";
+            view.evaluateJavascript(barrier, result -> {
                 if (!resumeVisualCurrent(target, view, transaction, revision, palette)) return;
+                if (pdf && !"true".equals(result)) {
+                    invalidateResumeVisual();
+                    return;
+                }
                 if (listener != null && !listener.isResumeFrameStateSettled()) {
                     invalidateResumeVisual();
                     return;

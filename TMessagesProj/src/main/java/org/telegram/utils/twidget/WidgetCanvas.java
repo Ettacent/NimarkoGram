@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import android.graphics.Bitmap;
@@ -77,12 +76,28 @@ final class WidgetCanvas {
         clear.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
     }
 
-    long allocationBytes() {
-        return bitmap == null ? 0 : (long) bitmap.getWidth() * bitmap.getHeight() * 8;
+    volatile long reservedBytes;
+
+    static final long MAX_BATCH_SCRATCH_PIXELS = 1L << 30;
+    private static final float MAX_SHADOW_RADIUS = 1024;
+    private long scratchPixels;
+
+    private boolean takeScratch(long pixels) {
+        if (pixels > MAX_BATCH_SCRATCH_PIXELS - scratchPixels) return false;
+        scratchPixels += pixels;
+        return true;
     }
 
-    Bitmap bitmap() {
-        return bitmap;
+    private float shadowRadius() {
+        float sigma = shadowBlur / 2f;
+        return sigma > .5f ? Math.min((sigma - .5f) / .57735f, MAX_SHADOW_RADIUS) : 0;
+    }
+
+    private long shadowPixels() {
+        long width = bitmap.getWidth(), height = bitmap.getHeight();
+        float radius = shadowRadius();
+        long reach = radius > 0 ? (long) Math.ceil(3 * (.57735f * radius + .5f)) : 0;
+        return width * height + (width + 2 * reach) * (height + 2 * reach);
     }
 
     synchronized Bitmap snapshot() {
@@ -102,12 +117,25 @@ final class WidgetCanvas {
         }
         words = ops;
         at = 0;
-        while (at < ops.length) op(resources);
-        words = null;
-        version++;
+        scratchPixels = 0;
+        int saves = canvas.getSaveCount();
+        try {
+            while (at < ops.length) op(resources);
+        } catch (ArrayIndexOutOfBoundsException error) {
+            throw new IllegalArgumentException("Canvas batch: truncated");
+        } finally {
+            canvas.restoreToCount(saves);
+            words = null;
+            version++;
+        }
     }
 
-    byte[] read(int x, int y, int width, int height) {
+    private int need(int count) {
+        if (count < 0 || count > words.length - at) throw new IllegalArgumentException("Canvas batch: count");
+        return count;
+    }
+
+    synchronized byte[] read(int x, int y, int width, int height) {
         byte[] out = new byte[Math.max(width, 0) * Math.max(height, 0) * 4];
         if (bitmap == null) return out;
         int x0 = Math.max(0, x), y0 = Math.max(0, y);
@@ -142,9 +170,13 @@ final class WidgetCanvas {
     private void nextPath(Path into, boolean winding) {
         into.rewind();
         int ops = words[at++], count = words[at++];
+        need(ops);
+        if (count < 0 || count > words.length - at - ops) throw new IllegalArgumentException("Canvas batch: count");
         int[] w = words;
-        int op = at, point = at + ops;
+        int op = at, point = at + ops, last = at + ops + count;
         for (int end = point; op < end; op++) {
+            int take = w[op] == 0 || w[op] == 1 ? 2 : w[op] == 2 ? 4 : w[op] == 3 ? 6 : 0;
+            if (point + take > last) throw new IllegalArgumentException("Canvas batch: path");
             switch (w[op]) {
                 case 0:
                     into.moveTo(Float.intBitsToFloat(w[point]), Float.intBitsToFloat(w[point + 1]));
@@ -182,6 +214,7 @@ final class WidgetCanvas {
 
     private byte[] nextBytes() {
         int size = words[at++];
+        if (size < 0 || ((long) size + 3) >> 2 > words.length - at) throw new IllegalArgumentException("Canvas batch: bytes");
         byte[] out = new byte[size];
         for (int i = 0; i < size; i++) out[i] = (byte) (words[at + (i >> 2)] >>> ((i & 3) * 8));
         at += (size + 3) >> 2;
@@ -198,7 +231,7 @@ final class WidgetCanvas {
             putImage();
             return;
         }
-        int clips = words[at++];
+        int clips = need(words[at++]);
         if (clips > 0) {
             canvas.save();
             for (int i = 0; i < clips; i++) {
@@ -263,6 +296,7 @@ final class WidgetCanvas {
     private void readStops() {
         int count = words[at++];
         if (count == 0) return;
+        if (count < 0 || count > (words.length - at) / 2) throw new IllegalArgumentException("Canvas batch: stops");
         int[] colors = new int[Math.max(2, count)];
         float[] offsets = new float[count == 1 ? 2 : count];
         for (int i = 0; i < count; i++) {
@@ -284,7 +318,7 @@ final class WidgetCanvas {
         lineCap = words[at++];
         lineJoin = words[at++];
         miterLimit = nextFloat();
-        int count = words[at++];
+        int count = need(words[at++]);
         dashes = null;
         if (count > 0) {
             dashes = new float[count];
@@ -309,7 +343,7 @@ final class WidgetCanvas {
             canvas.drawPath(path, solid);
             return;
         }
-        if (shadowColor != 0) {
+        if (shadowColor != 0 && takeScratch(shadowPixels())) {
             shadow(resources);
         } else if (alpha < 1 || composite != 0) {
             layerPaint.reset();
@@ -328,10 +362,8 @@ final class WidgetCanvas {
                 Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), Bitmap.Config.ARGB_8888);
         content(new Canvas(scratch), resources);
         Paint blur = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float sigma = shadowBlur / 2f;
-        if (sigma > .5f)
-            blur.setMaskFilter(
-                    new BlurMaskFilter((sigma - .5f) / .57735f, BlurMaskFilter.Blur.NORMAL));
+        float radius = shadowRadius();
+        if (radius > 0) blur.setMaskFilter(new BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL));
         int[] offset = new int[2];
         Bitmap mask = scratch.extractAlpha(blur, offset);
         layerPaint.reset();
@@ -391,6 +423,7 @@ final class WidgetCanvas {
                     self = canvasSource == id;
                 } else image = resources.image(imageSource);
                 if (image == null) break;
+                if (self && !takeScratch((long) image.getWidth() * image.getHeight())) break;
                 Bitmap copy = self ? image.copy(Bitmap.Config.ARGB_8888, false) : null;
                 if (copy != null) image = copy;
                 float[] r = imageRect;
@@ -463,8 +496,9 @@ final class WidgetCanvas {
         int dx = (int) nextFloat(), dy = (int) nextFloat();
         int width = words[at++], height = words[at++];
         int size = words[at++], first = at;
+        if (size < 0 || ((long) size + 3) >> 2 > words.length - at) throw new IllegalArgumentException("Canvas batch: pixels");
         at += (size + 3) >> 2;
-        if (width <= 0 || height <= 0 || size != width * height * 4) return;
+        if (width <= 0 || height <= 0 || size != (long) width * height * 4) return;
         int x0 = Math.max(0, dx), y0 = Math.max(0, dy);
         int x1 = Math.min(bitmap.getWidth(), dx + width);
         int y1 = Math.min(bitmap.getHeight(), dy + height);

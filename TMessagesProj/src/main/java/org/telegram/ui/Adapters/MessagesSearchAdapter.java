@@ -20,14 +20,18 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
+
+import app.nimarkogram.messenger.search.MessageSearchCursor;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
@@ -37,7 +41,6 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.HashtagSearchController;
 import org.telegram.messenger.LocaleController;
-import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
@@ -45,6 +48,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ChatActivity;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.ForegroundColorSpanThemable;
@@ -62,13 +66,15 @@ import org.telegram.ui.Stories.StoriesController;
 import org.telegram.ui.Stories.StoriesListPlaceProvider;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 
 public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter implements NotificationCenter.NotificationCenterDelegate {
 
     private final Context mContext;
-    private final HashSet<MessageKey> messageIds = new HashSet<>();
-    private final ArrayList<MessageObject> searchResultMessages = new ArrayList<>();
+    private List<MessageObject> searchResultMessages = Collections.emptyList();
+    private MessageSearchCursor displayedCursor;
     private final ArrayList<Integer> searchResultPositions = new ArrayList<>();
     private final BaseFragment fragment;
 
@@ -76,9 +82,9 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
 
     public int loadedCount;
     public int flickerCount;
-
     private int dateAction;
     private static final int VIEW_DATE_ACTION = 3;
+
     private final int currentAccount;
     private final Theme.ResourcesProvider resourcesProvider;
     private int searchType;
@@ -113,7 +119,6 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
         String tquery = query == null ? "" : query.trim();
         String key = tquery.startsWith("#") || tquery.startsWith("$") ? tquery : null;
         if (TextUtils.equals(storiesListQuery, key)) return;
-
         String hashtag = null, username = null;
         if (key != null) {
             int atIndex = tquery.indexOf('@');
@@ -134,7 +139,6 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
         }
 
         storiesListQuery = key;
-
         if (!TextUtils.isEmpty(hashtag)) {
             storiesList = new StoriesController.SearchStoriesList(currentAccount, username, hashtag);
             if (instant) {
@@ -165,38 +169,46 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
 
         containsStories = false;//storiesList != null && storiesList.getCount() > 0;
 
-        searchResultMessages.clear();
+        List<MessageObject> previous = searchResultMessages;
+        MessageSearchCursor cursor = displayedCursor = currentCursor();
+        List<MessageObject> rows = currentResults(cursor);
         searchResultPositions.clear();
-        messageIds.clear();
-        ArrayList<MessageObject> searchResults = searchType == 0 ? MediaDataController.getInstance(currentAccount).getFoundMessageObjects() : HashtagSearchController.getInstance(currentAccount).getMessages(searchType);
-        for (int i = 0; i < searchResults.size(); ++i) {
-            MessageObject m = searchResults.get(i);
-            if ((!m.hasValidGroupId() || m.isPrimaryGroupMessage) && messageIds.add(new MessageKey(m))) {
-                searchResultMessages.add(m);
-                searchResultPositions.add(i);
+        if (searchType == 0 || searchType == ChatActivity.SEARCH_FEED) {
+            searchResultMessages = searchType == ChatActivity.SEARCH_FEED ? rows : new ArrayList<>(rows);
+        } else {
+            ArrayList<MessageObject> displayed = new ArrayList<>();
+            HashSet<MessageSearchCursor.Key> messages = new HashSet<>();
+            for (int i = 0; i < rows.size(); i++) {
+                MessageObject row = rows.get(i);
+                if (row.currentAccount == currentAccount && (!row.hasValidGroupId() || row.isPrimaryGroupMessage)
+                        && messages.add(new MessageSearchCursor.Key(row))) {
+                    displayed.add(row);
+                    searchResultPositions.add(i);
+                }
             }
+            searchResultMessages = displayed;
         }
 
-        final int oldLoadedCount = loadedCount;
         final int oldFlickerCount = flickerCount;
-
         final int oldDateAction = dateAction;
+
         loadedCount = searchResultMessages.size();
-        dateAction = searchType == 0 && loadedCount > 0 && fragment != null
-                ? MediaDataController.getInstance(currentAccount).getDateSearchAction(fragment.getClassGuid()) : 0;
-        if (searchType != 0) {
+        dateAction = cursor != null && loadedCount > 0 ? cursor.action() : 0;
+        if (cursor != null) {
+            int remaining = cursor.count().value() - loadedCount;
+            flickerCount = loadedCount > 0 && cursor.hasMore() && dateAction == 0
+                    ? Utilities.clamp(Math.max(cursor.loading() ? 1 : 0, remaining), 3, 0) : 0;
+        } else if (searchType != 0 && searchType != ChatActivity.SEARCH_FEED) {
             boolean hasMore = !HashtagSearchController.getInstance(currentAccount).isEndReached(searchType);
             flickerCount = hasMore && loadedCount != 0 ? Utilities.clamp(HashtagSearchController.getInstance(currentAccount).getCount(searchType) - loadedCount, 3, 0) : 0;
-        } else if (dateAction != 0) {
-            flickerCount = 0;
         } else {
-            boolean hasMore = !MediaDataController.getInstance(currentAccount).searchEndReached();
-            flickerCount = hasMore && loadedCount != 0 ? Utilities.clamp(MediaDataController.getInstance(currentAccount).getSearchCount() - loadedCount, 3, 0) : 0;
+            flickerCount = 0;
         }
 
         final int newItemsCount = getItemCount();
 
-        if (oldDateAction == 0 && dateAction == 0 && oldItemsCount < newItemsCount) {
+        if (searchType != ChatActivity.SEARCH_FEED && oldDateAction == 0 && dateAction == 0 && oldItemsCount < newItemsCount
+                && previous.size() <= loadedCount && previous.equals(searchResultMessages.subList(0, previous.size()))) {
             if (oldFlickerCount > 0) notifyItemRangeChanged(oldItemsCount - oldFlickerCount, oldFlickerCount);
             notifyItemRangeInserted(oldItemsCount, newItemsCount - oldItemsCount);
         } else {
@@ -226,31 +238,24 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
     public int getControllerPosition(int position) {
         if (containsStories) position--;
         if (position < 0 || position >= searchResultMessages.size()) return -1;
-        final int index = searchResultPositions.get(position);
-        final ArrayList<MessageObject> current = searchType == 0
-                ? MediaDataController.getInstance(currentAccount).getFoundMessageObjects()
-                : HashtagSearchController.getInstance(currentAccount).getMessages(searchType);
+        MessageSearchCursor cursor = currentCursor();
+        if (cursor != displayedCursor) return -1;
+        final int index = searchResultPositions.isEmpty() ? position : searchResultPositions.get(position);
+        final List<MessageObject> current = currentResults(cursor);
         if (index < 0 || index >= current.size()) return -1;
         final MessageObject displayed = searchResultMessages.get(position), target = current.get(index);
-        return displayed.getDialogId() == target.getDialogId() && displayed.getId() == target.getId() ? index : -1;
+        return new MessageSearchCursor.Key(displayed).matches(target) ? index : -1;
     }
 
-    private static final class MessageKey {
-        final long dialogId;
-        final int messageId;
-        MessageKey(MessageObject message) {
-            dialogId = message.getDialogId();
-            messageId = message.getId();
-        }
-        @Override public boolean equals(Object object) {
-            if (this == object) return true;
-            if (!(object instanceof MessageKey)) return false;
-            MessageKey other = (MessageKey) object;
-            return dialogId == other.dialogId && messageId == other.messageId;
-        }
-        @Override public int hashCode() {
-            return 31 * (int) (dialogId ^ (dialogId >>> 32)) + messageId;
-        }
+    private MessageSearchCursor currentCursor() {
+        if (searchType != 0 && searchType != ChatActivity.SEARCH_FEED) return null;
+        return fragment instanceof ChatActivity chat ? chat.getMessageSearchCursor() : null;
+    }
+
+    private List<MessageObject> currentResults(MessageSearchCursor cursor) {
+        if (cursor != null) return cursor.rows();
+        if (searchType == 0 || searchType == ChatActivity.SEARCH_FEED) return Collections.emptyList();
+        return HashtagSearchController.getInstance(currentAccount).getMessages(searchType);
     }
 
     @Override
@@ -258,12 +263,63 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
         return holder.getItemViewType() == 0 || holder.getItemViewType() == 2 || holder.getItemViewType() == VIEW_DATE_ACTION;
     }
 
+    private int getAccessibleResultPosition(DialogCell cell) {
+        if (!cell.isAttachedToWindow() || !cell.isShown() || !cell.isEnabled()
+                || !(cell.getParent() instanceof RecyclerListView list)
+                || list.getAdapter() != this || list.getOnItemClickListener() == null) {
+            return RecyclerView.NO_POSITION;
+        }
+        final int position = list.getChildAdapterPosition(cell);
+        final MessageObject bound = cell.getMessage();
+        return position != RecyclerView.NO_POSITION && bound != null && bound == getItem(position)
+                && getControllerPosition(position) >= 0 ? position : RecyclerView.NO_POSITION;
+    }
+
     @Override
     public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
         View view = null;
         switch (viewType) {
             case 0:
-                view = new DialogCell(null, mContext, false, true, currentAccount, resourcesProvider);
+                view = new DialogCell(null, mContext, false, true, currentAccount, resourcesProvider) {
+                    private MessageSearchCursor.Key lastAccessibilityFocus;
+
+                    private boolean matchesAccessibilityFocus() {
+                        return lastAccessibilityFocus == null || lastAccessibilityFocus.matches(getMessage());
+                    }
+
+                    @Override
+                    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                        super.onInitializeAccessibilityNodeInfo(info);
+                        final boolean canActivate = getAccessibleResultPosition(this) != RecyclerView.NO_POSITION
+                                && matchesAccessibilityFocus();
+                        info.setClickable(canActivate);
+                        if (!canActivate) {
+                            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+                        }
+                    }
+
+                    @Override
+                    public boolean performAccessibilityAction(int action, Bundle arguments) {
+                        if (action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) {
+                            final MessageObject result = getMessage();
+                            final MessageSearchCursor.Key key = result == null ? null : new MessageSearchCursor.Key(result);
+                            final boolean focused = super.performAccessibilityAction(action, arguments);
+                            if (focused && key != null) {
+                                lastAccessibilityFocus = key;
+                            }
+                            return focused;
+                        }
+                        if (action != AccessibilityNodeInfo.ACTION_CLICK) {
+                            return super.performAccessibilityAction(action, arguments);
+                        }
+                        final int position = getAccessibleResultPosition(this);
+                        if (position == RecyclerView.NO_POSITION || !matchesAccessibilityFocus()) {
+                            return false;
+                        }
+                        ((RecyclerListView) getParent()).clickItem(this, position);
+                        return true;
+                    }
+                };
                 break;
             case 1:
                 FlickerLoadingView flickerLoadingView = new FlickerLoadingView(mContext, resourcesProvider);
@@ -310,7 +366,7 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
                     date = messageObject.messageOwner.date;
                 }
             } else {
-                if (messageObject.isOutOwner() || ChatObject.isMonoForum(currentAccount, did)) {
+                if (searchType != ChatActivity.SEARCH_FEED && (messageObject.isOutOwner() || ChatObject.isMonoForum(currentAccount, did))) {
                     did = messageObject.getFromChatId();
                 }
                 useMe = true;
@@ -476,6 +532,7 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
             }
             return ssb;
         }
+
         public void setMessages(int messagesCount, String hashtag, String username) {
             if (!TextUtils.isEmpty(username)) {
                 titleTextView[1].setText(themedSingleLink(LocaleController.formatPluralStringSpaced("HashtagMessagesFoundChannel", messagesCount, "@" + username)));

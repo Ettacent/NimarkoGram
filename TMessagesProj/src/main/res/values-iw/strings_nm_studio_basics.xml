@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">חזרה</string>
+    <string name="Close">סגירה</string>
+    <string name="Loading">בטעינה…</string>
+    <string name="AttachPhoto">תמונה</string>
+    <string name="AccDescrMoreOptions">אפשרויות נוספות</string>
+    <string name="Cancel">ביטול</string>
+    <string name="Delete">מחיקה</string>
+    <string name="DiscardChanges">ביטול השינויים</string>
+    <string name="OK">אישור</string>
+    <string name="Paste">הדבקה</string>
+    <string name="AccActionPlay">הפעלה</string>
+    <string name="AccActionPause">השהיה</string>
+    <string name="AccDescrPlayerDuration">%1$s מתוך %2$s</string>
+    <string name="Done">סיום</string>
+    <string name="NoResult">אין תוצאות</string>
+</resources>

@@ -180,7 +180,10 @@ public class CustomEmojiReactionsWindow {
 
         containerView = new ContainerView(context);
         final int dialogType = reactionsContainerLayout.getWindowType();
+        final int pickerAccount = baseFragment == null ? UserConfig.selectedAccount : baseFragment.getCurrentAccount();
         selectAnimatedEmojiDialog = new SelectAnimatedEmojiDialog(baseFragment, context, false, null, dialogType, type != TYPE_STORY, resourcesProvider, 16) {
+
+            @Override protected boolean canActivateEmojiGrid() { return !dismissed; }
 
             @Override
             public boolean prevWindowKeyboardVisible() {
@@ -208,12 +211,14 @@ public class CustomEmojiReactionsWindow {
 
             @Override
             protected void onReactionClick(ImageViewEmoji emoji, ReactionsLayoutInBubble.VisibleReaction reaction) {
+                if (!canActivateEmojiGrid()) return;
                 reactionsContainerLayout.onReactionClicked(emoji, reaction, false);
                 AndroidUtilities.hideKeyboard(windowView);
             }
 
             @Override
             protected void onEmojiSelected(View emojiView, Long documentId, TLRPC.Document document, TL_stars.TL_starGiftUnique gift, Integer until) {
+                if (!canActivateEmojiGrid() || document != null && documentId != null && documentId != document.id) return;
                 if (baseFragment != null && !reactionsContainerLayout.channelReactions && reactionsContainerLayout.getWindowType() != SelectAnimatedEmojiDialog.TYPE_STICKER_SET_EMOJI && !UserConfig.getInstance(baseFragment.getCurrentAccount()).isPremium()) {
                     try {
                         windowView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -228,7 +233,7 @@ public class CustomEmojiReactionsWindow {
                 }
                 if (documentId == null && document == null) return;
                 if (document != null) {
-                    AnimatedEmojiDrawable.getDocumentFetcher(UserConfig.selectedAccount).putDocument(document);
+                    AnimatedEmojiDrawable.getDocumentFetcher(pickerAccount).putDocument(document);
                 }
                 reactionsContainerLayout.onReactionClicked(emojiView, ReactionsLayoutInBubble.VisibleReaction.fromCustomEmoji(documentId == null ? document.id : documentId), false);
                 AndroidUtilities.hideKeyboard(windowView);
@@ -263,6 +268,7 @@ public class CustomEmojiReactionsWindow {
         selectAnimatedEmojiDialog.setOnLongPressedListener(new SelectAnimatedEmojiDialog.onLongPressedListener() {
             @Override
             public void onLongPressed(SelectAnimatedEmojiDialog.ImageViewEmoji view) {
+                if (dismissed) return;
                 if (view.isDefaultReaction) {
                     reactionsContainerLayout.onReactionClicked(view, view.reaction, true);
                 } else {

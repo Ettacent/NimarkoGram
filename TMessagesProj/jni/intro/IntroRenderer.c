@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 #include "IntroRenderer.h"
 #include <math.h>
 #include <stdlib.h>

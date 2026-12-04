@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_SettingsChatSample">תצוגה מקדימה ברשימת הצ׳אטים</string>
+    <string name="NM_SettingsTemplate">תבנית</string>
+    <string name="NM_SettingsNotSet">לא הוגדר</string>
+    <string name="NM_SettingsWholeQuote">הציטוט כולו</string>
+    <string name="NM_SettingsQuoteMessages">הודעות בודדות</string>
+    <string name="NM_SettingsMaskApplied">הוסתר בציטוט</string>
+    <string name="NM_SettingsDiscardCategory">לשמור את השינויים בקטגוריה הזו?</string>
+    <string name="NM_SettingsData">נתונים</string>
+    <string name="NM_SettingsUnit">יחידת מידה</string>
+    <string name="NM_SettingsTemplateOptions">ייבוא או שיתוף</string>
+    <string name="NM_SettingsMatchingRule">כלל הדגשה</string>
+    <string name="NM_PluginReviewFirstIncomplete">בדיקת קוד המקור לא הושלמה</string>
+    <string name="NM_PluginReviewFirstCategoryIncomplete">לא ניתן היה לבדוק חלק מההצהרות או ההפניות בקטגוריה הזו.</string>
+    <string name="NM_SettingsChatSearch">חיפוש בצ׳אטים</string>
+    <string name="Save">שמירה</string>
+    <string name="Discard">ביטול השינויים</string>
+    <string name="AccDescrExpanded">מורחב</string>
+    <string name="AccDescrCollapsed">מכווץ</string>
+    <string name="Search">חיפוש</string>
+    <string name="NM_SettingsChannels">ערוצים</string>
+</resources>

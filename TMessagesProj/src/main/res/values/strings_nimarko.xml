@@ -30,7 +30,6 @@
     <string name="NimarkoCameraType">Camera Type</string>
     <string name="NimarkoCameraXOptimized">CameraX optimized mode</string>
     <string name="NimarkoCategoryAppearance">Appearance</string>
-    <string name="NimarkoCategoryAyuGram">AyuGram</string>
     <string name="NimarkoCategoryCamera">Camera</string>
     <string name="NimarkoCategoryChats">Chats</string>
     <string name="NimarkoCategoryDrawer">Drawer</string>
@@ -146,7 +145,6 @@
     <string name="NimarkoSaveEdited">Save edited messages</string>
     <string name="NimarkoSectionAppearance">Appearance</string>
     <string name="NimarkoSectionArchive">Archive &amp; swipes</string>
-    <string name="NimarkoSectionAyuGram">🕵 AyuGram</string>
     <string name="NimarkoSectionAyuPerf">Performance</string>
     <string name="NimarkoSectionCallsAV">Calls &amp; A/V</string>
     <string name="NimarkoSectionCamera">Camera</string>

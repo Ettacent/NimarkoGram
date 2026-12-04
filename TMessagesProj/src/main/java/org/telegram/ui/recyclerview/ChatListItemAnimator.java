@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.recyclerview;
 
 import android.animation.Animator;
@@ -644,7 +643,6 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
                                 int right = cell.getLeft() + cell.getBackgroundDrawableRight();
                                 int top = cell.getTop() + cell.getPaddingTop() + cell.getBackgroundDrawableTop();
                                 int bottom = cell.getTop() + cell.getPaddingTop() + cell.getBackgroundDrawableBottom();
-
                                 MessageObject.GroupedMessagePosition position = cell.getCurrentPosition();
                                 if (position != null && (position.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
                                     top -= AndroidUtilities.dp(10);
@@ -660,8 +658,8 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
                                 if (!hasHorizontalBounds || right > animateToRight) {
                                     animateToRight = right;
                                 }
-
                                 hasHorizontalBounds = true;
+
                                 if (cell.getTransitionParams().wasDraw || groupTransitionParams.isNewGroup) {
                                     lastDrawingCell = cell;
                                     allVisibleItemsDeleted = false;
@@ -708,6 +706,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
                         if (previous != null) {
                             previous.cancel();
                         }
+
                         recyclerListView.setClipChildren(false);
                         recyclerListView.invalidate();
                     }
@@ -826,10 +825,10 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
         final int deltaY = toY - fromY;
 
         AnimatorSet animatorSet = new AnimatorSet();
+
         if (view instanceof ChatActionCell && view.getTranslationX() != 0f) {
             animatorSet.playTogether(ObjectAnimator.ofFloat(view, View.TRANSLATION_X, 0f));
         }
-
         if (deltaY != 0) {
             animatorSet.playTogether(ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, 0));
         }
@@ -961,7 +960,6 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
                 params.toDeltaLeft = 0;
                 params.toDeltaRight = 0;
             }
-
 
             if (moveInfoExtended.animatePinnedBottom) {
                 ValueAnimator valueAnimator = ValueAnimator.ofFloat(0, 1f);
@@ -1773,7 +1771,7 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
                 if (previous != null && previous.isRetained(cell)
                         || cell.getTransitionParams().wasDraw && cell.getAlpha() == 1f && cell.getScaleX() == 1f && cell.getScaleY() == 1f) {
                     retainedCells.put(cell, cell.getMessageObject());
-                    MessageObject primary = cell.getPrimaryMessageObject();
+                    MessageObject primary = cell.getQuoteMessageObject();
                     quoteResize |= cell.getTransitionParams().animateExpandedQuotes
                             || !MessageObject.expandedQuotesEquals(cell.getTransitionParams().lastDrawingExpandedQuotes,
                                     primary != null ? primary.expandedQuotes : null);
@@ -1850,9 +1848,11 @@ public class ChatListItemAnimator extends DefaultItemAnimator {
             dispatchFinishedWhenDone();
         }
     }
+
     class MoveInfoExtended extends MoveInfo {
 
         private GroupBoundsAnimation groupBoundsAnimation;
+
         public float captionDeltaX;
         public float captionDeltaY;
 

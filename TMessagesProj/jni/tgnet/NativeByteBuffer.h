@@ -17,7 +17,6 @@
 
 #ifdef ANDROID
 #include <jni.h>
-#include <mutex>
 #endif
 
 class ByteArray;
@@ -95,7 +94,7 @@ public:
     bool tryMarkFreePool();
     void markInUse();
 #ifdef ANDROID
-    jobject getJavaByteBuffer();
+    jobject getJavaByteBuffer(JNIEnv *env) const;
 #endif
 
 private:
@@ -112,8 +111,7 @@ private:
     bool bufferOwner = true;
     std::atomic<bool> inFreePool{false};
 #ifdef ANDROID
-    std::mutex javaByteBufferMutex;
-    jobject javaByteBuffer = nullptr;
+    jobject javaAllocation = nullptr;
 #endif
 };
 

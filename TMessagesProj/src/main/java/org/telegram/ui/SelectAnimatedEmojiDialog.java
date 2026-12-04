@@ -1081,6 +1081,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         emojiSearchGridView.setOnItemLongClickListener(onItemLongClick, (long) (ViewConfiguration.getLongPressTimeout() * 0.25f));
         RecyclerListView.OnItemClickListener onItemClick = (view, position) -> {
             if (view instanceof ImageViewEmoji) {
+                if (!canActivateEmojiGrid()) return;
                 ImageViewEmoji viewEmoji = (ImageViewEmoji) view;
                 if (viewEmoji.isDefaultReaction || viewEmoji.reaction != null && viewEmoji.reaction.isStar || type == TYPE_STICKER_SET_EMOJI || type == TYPE_EFFECTS) {
                     incrementHintUse();
@@ -3647,6 +3648,8 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
             MessagesController.getGlobalMainSettings().edit().putInt(key, value + 1).apply();
         }
     }
+
+    protected boolean canActivateEmojiGrid() { return true; }
 
     protected void onReactionClick(ImageViewEmoji emoji, ReactionsLayoutInBubble.VisibleReaction reaction) {
 

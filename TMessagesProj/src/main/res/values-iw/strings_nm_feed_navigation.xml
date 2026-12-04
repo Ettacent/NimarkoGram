@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">פיד</string>
+    <string name="NM_BT_Feed_Desc">פוסטים מהערוצים שבחרתם.</string>
+    <string name="NM_Feed_EarlierHint">אין פוסטים בחלק הזה של הפיד. אפשר לגלול כדי לחפש פוסטים ישנים יותר.</string>
+    <string name="AttachAudio">הודעה קולית</string>
+    <string name="AttachContact">איש קשר</string>
+    <string name="AttachDocument">קובץ</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">מיקום</string>
+    <string name="AttachSticker">מדבקה</string>
+    <string name="AttachVideo">סרטון</string>
+    <string name="NM_BT_ShowSourceButton">הצגת הלחצן ״%1$s״</string>
+    <string name="NM_BT_NoSourcesHint">כדי להציג את הלחצן, יש להפעיל את פיד הערוצים בחשבון הזה.</string>
+    <string name="NM_BT_SourceNavigation">לחצן הפיד והחדשות</string>
+    <string name="NM_BT_News">חדשות</string>
+    <string name="NM_Feed_PullUpNext">משכו כלפי מעלה כדי לעבור לפיד הבא</string>
+    <string name="NM_Feed_PullDownNext">משכו כלפי מטה כדי לעבור לפיד הבא</string>
+    <string name="NM_Feed_ReleaseNext">שחררו כדי לעבור לפיד הבא</string>
+</resources>

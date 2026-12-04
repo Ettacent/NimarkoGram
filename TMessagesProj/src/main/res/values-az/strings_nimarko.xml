@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Planlaşdırılanlar</string>
     <string name="NM_ScheduledOnlineStatusHidden">Mesaj göndərilmədi. Qarşı tərəfin son görülmə vaxtı gizlidir. Göndərmək üçün tarix və saat seçin.</string>
@@ -142,7 +141,7 @@
     <string name="NM_BT_MoveUp">Yuxarı köçür</string>
     <string name="NM_BT_OpenEditor">Bölmələri sırala</string>
     <string name="NM_BT_ShowSearchInTabs">Bölmələrin yanında axtarış düyməsi</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Aşağı bölmələrin yanında dairəvi axtarış düyməsi göstərir. Arxivi açmaq üçün onu basılı saxlayın.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Arxivdəki söhbətləri açmaq üçün düyməni basılı saxlayın.</string>
     <string name="NM_BT_ShowTabs">Bölmələri göstər</string>
     <string name="NM_BT_ShowTabsTitle">Bölmə adlarını göstər</string>
     <string name="NM_BT_TabDisabled">Söndürülüb</string>
@@ -494,7 +493,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Səsli mesajların dəyişən eni</string>
     <string name="NM_MZ_MediaAmplifier">Şəkillər və videolar</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Şəkil və videolar söhbətə sığmaq üçün kiçilə bilər.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Aktivdirsə, düymə həmişə söhbətlərdə axtarır. Əks halda cari səhifədə, məsələn, tənzimləmələrdə və ya əlaqələrdə axtarır.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Seçim söndürüldükdə axtarış cari ekranda aparılır.</string>
     <string name="NM_MainTabs_Header">Aşağı bölmələr</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** artıq tətbiqə inteqrasiya edilib</string>
     <string name="NM_MediaGlow">Media parıltısı</string>

@@ -35,6 +35,7 @@
 package app.nimarkogram.messenger.preferences;
 
 import org.telegram.messenger.NotificationCenter;
+
 import static org.telegram.messenger.AndroidUtilities.distance;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -95,6 +96,7 @@ import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Premium.PremiumGradient;
 import org.telegram.ui.Components.RecyclerListView;
@@ -113,8 +115,8 @@ import java.util.Calendar;
 import java.util.Locale;
 
 import app.nimarkogram.messenger.AppConfig;
-
 import app.nimarkogram.messenger.utils.AppExtra;
+
 public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
 
     static final int SETTING_SHOW_SECONDS = 1;
@@ -129,12 +131,9 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
     static final int SETTING_PROFILE_COLOR = 105;
     static final int SETTING_PROFILE_EMOJI = 106;
 
-    // Palette indices reused from CG Constants. These are upstream Telegram
-    // peer-color IDs — kept as literals to avoid copying CG's full Constants
     // class for two integers.
     private static final int PROFILE_BACKGROUND_COLOR_ID_RED = 14;
     private static final int REPLY_BACKGROUND_COLOR_ID = 13;
-    // CG injects its branded "cherry" custom emoji here. NimarkoGram ships
     // no equivalent custom emoji asset, so the fallback is "no override".
     private static final long NIMARKO_EMOJI_ID_FALLBACK = 0L;
 
@@ -157,8 +156,8 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
 
         private RecyclerListView listView;
         private RecyclerView.Adapter listAdapter;
-
         private SettingsSearchHighlight settingHighlight;
+
         private int selectedColor;
         private long selectedEmoji;
         private ThemePreviewMessagesCell messagesCellPreview;
@@ -199,8 +198,8 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
         private final int VIEW_TYPE_TEXT_DETAIL = 4;
         private final int VIEW_TYPE_CHANNEL = 5;
         private final int VIEW_TYPE_SHADOW = 6;
-
         private final int VIEW_TYPE_PROFILE_PREVIEW = 7;
+
         private final int type;
         public Page(Context context, int type) {
             super(context);
@@ -251,7 +250,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                     View view;
                     switch (viewType) {
                         case VIEW_TYPE_MESSAGE:
-                            // NG note: CG used TYPE_PEER_COLOR_CHERRY (1390) when the
                             // user had no emoji set, to inject a default Cherry emoji
                             // into the preview. NG drops that branch (no Cherry asset)
                             // and always uses TYPE_PEER_COLOR.
@@ -380,7 +378,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                                     final int buttonColor = processColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader, getResourceProvider()));
                                     drawable.setColorFilter(new PorterDuffColorFilter(buttonColor, PorterDuff.Mode.MULTIPLY));
                                 }
-                                // NG note: CG opens Extra.INSTANCE.getRegistrationDate
                                 // on click — that helper lives in a closed gitlab pull,
                                 // so the click handler is intentionally a no-op here.
                                 detailCell.setImageClickListener(v -> {});
@@ -403,7 +400,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                                     final int buttonColor = processColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader, getResourceProvider()));
                                     drawable.setColorFilter(new PorterDuffColorFilter(buttonColor, PorterDuff.Mode.MULTIPLY));
                                 }
-                                // NG note: CG hooks Extra.INSTANCE.addBirthdayToCalendar
                                 // (closed pull). Click handler dropped.
                                 detailCell.setImageClickListener(v -> {});
                             } else if (position == businessHoursPreviewRow) {
@@ -477,12 +473,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                             }
                         }
                     }
-                    // Defer the heavy rebuild so the switch toggle animation plays first
-                    // (an immediate rebuildAllFragmentViews recreates this row, killing it).
-                    // Broadcast reloadInterface so EVERY open fragment (chat/dialogs/profile)
-                    // recreates its cells and re-measures the now-wider HH:mm:ss time; otherwise
-                    // already-laid-out back-stack cells keep their stale HH:MM width and the
-                    // seconds get clipped at the bottom of the bubble until they rebind on scroll.
                     NotificationCenter.getGlobalInstance()
                             .postNotificationName(NotificationCenter.reloadInterface);
                 } else if (position == premiumStatusSwitchRow) {
@@ -526,7 +516,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
 
                     updateMessages();
                 } else if (position == channelPreviewRow) {
-                    // CG opened Constants.CG_CHANNEL_URL; NG has no equivalent
                     // promo channel, so the mock preview is non-interactive.
                 } else if (position == channelPreviewSwitchRow) {
                     AppConfig.toggleProfileChannelPreview();
@@ -598,10 +587,8 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
             itemAnimator.setSupportsChangeAnimations(false);
             listView.setItemAnimator(itemAnimator);
 
-
             updateColors();
             updateRows();
-
         }
 
         private void bindSwitch(NotificationsCheckCell cell, int titleRes, int descriptionRes,
@@ -649,9 +636,9 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                 replyEmojiSwitchRow = addRow(8);
             }
             if (type == PAGE_PROFILE) {
-                // Channel preview
                 previewRow = addRow(18);
                 addRow(19);
+                // Channel preview
                 if (AppConfig.profileChannelPreview) {
                     channelPreviewRow = addRow(20);
                     channelPreviewDivisorRow = addRow(21);
@@ -926,11 +913,9 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
     public View createView(Context context) {
         cancelInitialSettingScroll();
         setHasOwnBackground(true);
-
         actionBar.setCastShadows(false);
         actionBar.setVisibility(View.GONE);
         actionBar.setAllowOverlayTitle(false);
-
         actionBar.setAddToContainer(false);
 
         colorBar = new ColoredActionBar(context, resourceProvider) {
@@ -950,6 +935,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                 }
             }
         };
+
         messagePage = new Page(context, PAGE_MESSAGE);
         profilePage = new Page(context, PAGE_PROFILE);
         colorBar.setColor(currentAccount, profilePage.selectedColor, false);
@@ -997,9 +983,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
         if (startAtProfile) viewPager.setPosition(PAGE_PROFILE);
         tabsView.setPosition(viewPager.getCurrentPosition());
         colorBar.setProgressToGradient(viewPager.getCurrentPosition());
-
         colorBar.updateColors();
-
         onInsets(mSystemInsets.left, mSystemInsets.top, mSystemInsets.right, mSystemInsets.bottom);
         ViewCompat.setOnApplyWindowInsetsListener(contentView, this::onInsetsInternal);
         ViewCompat.requestApplyInsets(contentView);
@@ -1017,7 +1001,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
             openingView.post(initialSettingScroll);
         }
 
-        // NG note: CG calls FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle here.
         // NimarkoGram ships no Firebase analytics, so the event tracking is dropped.
 
         return contentView;
@@ -1166,6 +1149,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                 canvas.drawRect(0, 0, getWidth(), getHeight(), backgroundPaint);
             }
         }
+
 
 
         public void updateColors() {
@@ -1326,7 +1310,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
 
             titleView.setText(title);
             updatePremiumStatus(false);
-
             setWillNotDraw(false);
         }
 
@@ -1387,7 +1370,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
         }
 
         private MessagesController.PeerColor peerColor;
-
         public void setColor(MessagesController.PeerColor peerColor, boolean animated) {
             this.peerColor = peerColor;
             final boolean isDark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
@@ -1532,8 +1514,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
     public boolean drawEdgeNavigationBar() {
         return false;
     }
-
-    // ---- DC name / geo (inlined from CG CGResourcesHelper.getDCName/getDCGeo) ----
 
     @Override
     public void onInsets(int left, int top, int right, int bottom) {

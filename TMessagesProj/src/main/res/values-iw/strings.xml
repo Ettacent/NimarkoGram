@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="Continue">המשך</string>
     <string name="Retry">ניסיון חוזר</string>
@@ -8,7 +7,6 @@
     <string name="UseProxyWebInfo">פרוקסי WEB משתמש בדף HTTPS בתוך WebView נפרד. יש להזין שם מארח ללא קידומת פרוטוקול או נתיב, ומפתח סודי של MTProxy באורך 16 בתים. זהו מימוש ניסיוני לבדיקות כשהיישום פתוח בחזית, והוא דורש גרסה עדכנית של Android System WebView.</string>
     <string name="NM_Menu_TelegramPlus">תפריט הודעות מודרני</string>
     <string name="NM_Menu_TelegramPlus_Desc">תפריט קומפקטי עם אפקט Liquid Glass, פעולות מקובצות, אנימציות קפיץ ומשוב דינמי. הפריסה הקומפקטית נשארת זמינה.</string>
-    <!-- NimarkoGram plugin strings ported from exteraGram (values-iw) -->
     <string name="EnableAfterInstallation">הפעל לאחר ההתקנה</string>
     <string name="EnablePluginsEngine">הפעלת מנוע תוספים</string>
     <string name="EnterValue">הזן ערך</string>

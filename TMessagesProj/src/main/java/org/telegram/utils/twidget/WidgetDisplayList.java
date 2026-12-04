@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.utils.twidget;
 
 import android.graphics.RectF;
@@ -74,6 +73,11 @@ final class WidgetDisplayList {
         return text;
     }
 
+    int stringBytes(int index) {
+        if (index < 0 || index >= strings.length) throw invalid();
+        return stringLengths[index];
+    }
+
     Cursor cursor() {
         return new Cursor();
     }
@@ -126,6 +130,7 @@ final class WidgetDisplayList {
             at += words * 4;
         }
     }
+
 
     static String toJson(byte[] bytes) {
         try {

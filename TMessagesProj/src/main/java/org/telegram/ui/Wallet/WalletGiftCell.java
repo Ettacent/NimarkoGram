@@ -18,6 +18,7 @@ import org.telegram.ui.Components.UniversalRecyclerView;
 import org.telegram.ui.Gifts.GiftSheet;
 
 class WalletGiftCell extends GiftSheet.GiftCell {
+
     TL_wallet.nftItem nft;
     WalletGiftStickers board;
     private float drawnScale = 1;
@@ -28,6 +29,12 @@ class WalletGiftCell extends GiftSheet.GiftCell {
         super(context, account, provider);
         setStateListAnimator(null);
         setWillNotDraw(false);
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        CollectibleFlickerCell.lastGiftCellHeight = getMeasuredHeight();
     }
 
     @Override

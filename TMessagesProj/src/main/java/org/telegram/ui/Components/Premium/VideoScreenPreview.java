@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 package org.telegram.ui.Components.Premium;
 
 import android.animation.Animator;
@@ -44,6 +43,7 @@ import java.net.URLEncoder;
 public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, NotificationCenter.NotificationCenterDelegate {
 
     private static final float DEFAULT_VIDEO_ASPECT_RATIO = 0.671f;
+
     private final SvgHelper.SvgDrawable svgIcon;
     private final PremiumPreviewPoster poster;
     Paint phoneFrame1 = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -59,8 +59,8 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
     Runnable nextCheck;
 
     private void cancelNextCheck() {
-                    if (nextCheck != null) {
-                        AndroidUtilities.cancelRunOnUIThread(nextCheck);
+        if (nextCheck != null) {
+            AndroidUtilities.cancelRunOnUIThread(nextCheck);
             nextCheck = null;
         }
     }
@@ -96,10 +96,9 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
         boolean localFile = file != null && file.exists();
         if (!localFile && !SharedConfig.streamMedia) return;
         if (localFile && (NotificationCenter.getGlobalInstance().getCurrentHeavyOperationFlags() & 512) != 0) {
-                    AndroidUtilities.runOnUIThread(nextCheck = this::checkVideo, 300);
-                    return;
-                }
-
+            AndroidUtilities.runOnUIThread(nextCheck = this::checkVideo, 300);
+            return;
+        }
         if (videoPlayerBase == null) {
             aspectRatio = getDocumentAspectRatio(document);
             videoRotation = 0;
@@ -138,8 +137,8 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
         this.currentAccount = currentAccount;
         final int type = this.type = feature.type;
         this.svgIcon = svgDrawable;
-
         poster = new PremiumPreviewPoster(context, feature, resourcesProvider);
+
         phoneFrame1.setColor(Color.BLACK);
         phoneFrame2.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_premiumGradient2, resourcesProvider), Color.BLACK, 0.5f));
         imageReceiver.setCurrentAccount(currentAccount);
@@ -258,6 +257,7 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
         }
         return null;
     }
+
     private void setVideo() {
         final TLRPC.TL_help_premiumPromo premiumPromo = MediaDataController.getInstance(currentAccount).getPremiumPromo();
         final TLRPC.Document video = findVideo(premiumPromo, PremiumPreviewFragment.featureTypeToServerString(type));
@@ -295,19 +295,18 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
             };
             thumbDrawable.setFullsize(true);
             imageReceiver.setImageBitmap(thumbDrawable);
-                    break;
-                }
+            break;
+        }
         attachFileName = FileLoader.getAttachFileName(video);
         FileLoader.getInstance(currentAccount).loadFile(video, premiumPromo, FileLoader.PRIORITY_HIGH, 0);
-                Utilities.globalQueue.postRunnable(() -> {
+        Utilities.globalQueue.postRunnable(() -> {
             File localFile = FileLoader.getInstance(currentAccount).getPathToAttach(video);
-                    AndroidUtilities.runOnUIThread(() -> {
+            AndroidUtilities.runOnUIThread(() -> {
                 if (document != video) return;
                 if (file == null || localFile.exists()) file = localFile;
-                        checkVideo();
-                    });
-                });
-
+                checkVideo();
+            });
+        });
     }
 
     int size;
@@ -543,7 +542,7 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileLoaded);
         setVideo();
         updateAttachState();
-            checkVideo();
+        checkVideo();
     }
 
     @Override
@@ -594,7 +593,6 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
             if (videoPlayerBase != null) {
                 return;
             }
-
             Uri uri;
             if (localFile) {
                 uri = Uri.fromFile(file);
@@ -611,9 +609,8 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
                             "&reference=" + Utilities.bytesToHex(document.file_reference != null ? document.file_reference : new byte[0]);
                     uri = Uri.parse("tg://" + attachFileName + params);
                 } catch (Exception exception) {
-                return;
-            }
-
+                    return;
+                }
             }
             aspectRatioFrameLayout.setAspectRatio(aspectRatio, videoRotation);
             videoPlayerBase = new VideoPlayerHolderBase(currentAccount) {
@@ -655,6 +652,7 @@ public class VideoScreenPreview extends FrameLayout implements PagerHeaderView, 
                 if (videoPlayerBase == owner) stopVideoPlayer();
             });
             videoPlayerBase.with(textureView);
+
             videoPlayerBase.preparePlayer(uri, false, 1f);
             if (!firstFrameRendered) {
                 imageReceiver.stopAnimation();

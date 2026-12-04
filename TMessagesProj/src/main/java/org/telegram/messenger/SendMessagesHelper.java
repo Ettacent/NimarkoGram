@@ -54,6 +54,9 @@ import androidx.collection.LongSparseArray;
 import androidx.core.view.inputmethod.InputContentInfoCompat;
 
 import org.json.JSONObject;
+import app.nimarkogram.messenger.feed.TimelinePosts;
+import app.nimarkogram.messenger.feed.ScopedPostRequests;
+
 import org.telegram.messenger.audioinfo.AudioInfo;
 import org.telegram.messenger.support.SparseLongArray;
 import org.telegram.messenger.utils.EphemeralMessagesHelper;
@@ -335,6 +338,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 uploadSet.remove(path);
             }
         }
+
         private void addUploadProgress(String path, long sz, float progress) {
             uploadProgresses.put(path, progress);
             uploadSize.put(path, sz);
@@ -667,6 +671,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         public TLRPC.VideoSize emojiMarkup;
         public long stars;
         public boolean highQuality;
+        private boolean explicitSinglePhotoQuality;
+
+        public void requestHighQualitySinglePhoto() {
+            highQuality = true;
+            explicitSinglePhotoQuality = true;
+        }
+
         public boolean forceAsSticker;
         public MediaController.PhotoEntry originalPhotoEntry;
         public long livePhotoVideoOffset;
@@ -832,8 +843,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
 
         private boolean retriedToSend;
         public boolean[] retriedToSendArray;
-
         private final HashMap<TLRPC.TL_inputSingleMedia, LivePhotoUpload> livePhotoUploads = new HashMap<>();
+
         public boolean getRetriedToSend(int index) {
             if (index < 0 || retriedToSendArray == null || index >= retriedToSendArray.length) {
                 return retriedToSend;
@@ -850,6 +861,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 retriedToSendArray[index] = value;
             }
         }
+
         public int topMessageId;
 
         public TLRPC.InputMedia inputUploadMedia;
@@ -1983,6 +1995,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             this.lifecycleGeneration = lifecycleGeneration;
         }
     }
+
     private static volatile SendMessagesHelper[] Instance = new SendMessagesHelper[UserConfig.MAX_ACCOUNT_COUNT];
     public static SendMessagesHelper getInstance(int num) {
         SendMessagesHelper localInstance = Instance[num];
@@ -2086,6 +2099,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             if (importingStickers != null) {
                 importingStickers.onFileFailedToUpload(location);
             }
+
         } else if (id == NotificationCenter.httpFileDidLoad) {
             final String path = (String) args[0];
             ArrayList<DelayedMessage> arr = delayedMessages.get(path);
@@ -2401,7 +2415,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 System.arraycopy(message.retriedToSendArray, index + 1, retriedToSendArray, index, retriedToSendArray.length - index);
                                 message.retriedToSendArray = retriedToSendArray;
                             }
-
                             String keyToRemove = (String) message.extraHashMap.get(messageObject);
                             if (keyToRemove != null && !hasGroupMemberForUploadPath(message, keyToRemove)
                                     && retireDelayedMessageRegistration(keyToRemove, message)) {
@@ -2427,13 +2440,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                     checkReadyToSendGroups.add(message);
                                 }
                             }
-                        break;
+                            break;
                         }
                     } else if (isSameSendingMessage(message.obj, object)) {
                         boolean cancelUpload = retireDelayedMessageRegistration(entry.getKey(), message);
                         if (!handledTyped.contains(message)) {
-                        removeFromUploadingMessages(object.getId(), object.scheduled);
-                        message.sendDelayedRequests();
+                            removeFromUploadingMessages(object.getId(), object.scheduled);
+                            message.sendDelayedRequests();
                         }
                         if (cancelUpload) {
                             keysToRemove.add(new Pair<>(entry.getKey(), message.sendEncryptedRequest != null));
@@ -2999,7 +3012,15 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         long monoForumPeerId,
         MessageSuggestionParams suggestionParams
     ) {
-        if (messages == null || messages.isEmpty()) {
+        return sendMessage(messages, peer, forwardFromMyName, hideCaption, notify, scheduleDate,
+                scheduleRepeatPeriod, replyToTopMsg, video_timestamp, payStars, monoForumPeerId, suggestionParams, null);
+    }
+
+    public int sendMessage(ArrayList<MessageObject> messages, long peer, boolean forwardFromMyName,
+                           boolean hideCaption, boolean notify, int scheduleDate, int scheduleRepeatPeriod,
+                           MessageObject replyToTopMsg, int video_timestamp, long payStars, long monoForumPeerId,
+                           MessageSuggestionParams suggestionParams, java.util.function.BooleanSupplier sourceStillAllowed) {
+        if (messages == null || messages.isEmpty() || sourceStillAllowed != null && !sourceStillAllowed.getAsBoolean()) {
             return 0;
         }
         int sendResult = 0;
@@ -3026,7 +3047,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             }
             if (currentPayStars != payStars) {
                 AlertsCreator.ensurePaidMessageConfirmation(currentAccount, peer, Math.max(1, messages.size()), newPayStars -> {
-                    sendMessage(messages, peer, forwardFromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod, replyToTopMsg, video_timestamp, newPayStars, monoForumPeerId, suggestionParams);
+                    sendMessage(messages, peer, forwardFromMyName, hideCaption, notify, scheduleDate, scheduleRepeatPeriod,
+                            replyToTopMsg, video_timestamp, newPayStars, monoForumPeerId, suggestionParams, sourceStillAllowed);
                 });
                 return 0;
             }
@@ -3207,7 +3229,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 newMsg.fwd_from.flags |= 8;
                             }
                         }
-                        // NimarkoGram (CG parity): keep the original send date on the fwd_from
                         // header so forwarded messages don't look brand-new when msgForwardDate is on.
                         if (app.nimarkogram.messenger.AppConfig.msgForwardDate && !msgObj.isForwarded()) {
                             newMsg.fwd_from.date = msgObj.messageOwner.date;
@@ -4055,8 +4076,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 arr.add(newMsg);
                 getMessagesStorage().putMessages(arr, false, true, false, 0, messageObject.scheduled ? 1 : 0, 0);
                 getMessagesController().getTopicsController().processEditedMessage(newMsg);
-
                 if (pollSend != null && !pollSend.isCurrent()) return;
+
                 messageObject.type = -1;
                 messageObject.setType();
                 if (type == 1) {
@@ -4369,9 +4390,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (fragment == null || fragment.getParentActivity() == null) {
             return 0;
         }
-
         ArrayList<PollAnswerSend> previousPolls = retirePollAnswerSendsForMessages(Collections.singletonList(messageObject));
         retireSingleMediaUploads(messageObject);
+
         final TLRPC.TL_messages_editMessage req;
         if (messageObject.isEphemeral()) {
             final TL_ephemeral.TL_editMessage request2 = new TL_ephemeral.TL_editMessage();
@@ -4517,8 +4538,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             if (error == null) {
                 synchronized (richEditOperations) {
                     if (onlyCheckbox && messageObject != null && isCurrentRichEdit(operation)) {
-                    messageObject.richCheckboxEcho = true;
-                }
+                        messageObject.richCheckboxEcho = true;
+                    }
                 }
                 getMessagesController().processUpdates((TLRPC.Updates) response, false);
                 AndroidUtilities.runOnUIThread(() -> onRichEditFinished(messageObject, false, operation));
@@ -4535,9 +4556,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         synchronized (richEditOperations) {
             if (isCurrentRichEdit(operation)) {
                 operation.requestId = reqId;
-        if (messageObject != null && messageObject.messageOwner != null) {
-            messageObject.messageOwner.reqId = reqId;
-        }
+                if (messageObject != null && messageObject.messageOwner != null) {
+                    messageObject.messageOwner.reqId = reqId;
+                }
             } else {
                 getConnectionsManager().cancelRequest(reqId, true);
             }
@@ -4577,7 +4598,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void deletePollOption(MessageObject messageObject, byte[] option) {
-        if (messageObject == null) {
+        if (!canActOnMessage(messageObject)) {
             return;
         }
 
@@ -4588,7 +4609,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
 
         final TLRPC.TL_messageMediaPoll media = (TLRPC.TL_messageMediaPoll) m;
         final long peer = messageObject.getDialogId();
-        final int messageId = messageObject.getId();
+        final int messageId = messageObject.getFeedRealId();
 
         TLRPC.TL_messages_deletePollAnswer req = new TLRPC.TL_messages_deletePollAnswer();
         req.peer = getMessagesController().getInputPeer(peer);
@@ -4606,7 +4627,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void addPollOption(MessageObject messageObject, CharSequence caption, PollAttachedMedia attachedMedia) {
-        if (messageObject == null) {
+        if (!canActOnMessage(messageObject)) {
             return;
         }
 
@@ -4617,7 +4638,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
 
         final TLRPC.TL_messageMediaPoll media = (TLRPC.TL_messageMediaPoll) m;
         final long peer = messageObject.getDialogId();
-        final int messageId = messageObject.getId();
+        final int messageId = messageObject.getFeedRealId();
 
         TLRPC.TL_inputPollAnswer inputPollAnswer = new TLRPC.TL_inputPollAnswer();
         inputPollAnswer.text = new TLRPC.TL_textWithEntities();
@@ -4751,8 +4772,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         return waitingForVote.get(key);
     }
 
+    private boolean canActOnMessage(MessageObject row) {
+        return row != null && row.currentAccount == currentAccount
+                && (row.searchType != ChatActivity.SEARCH_FEED || TimelinePosts.isCurrentPost(currentAccount, row));
+    }
+
     public int sendVote(final MessageObject messageObject, final ArrayList<TLRPC.PollAnswer> answers, final Runnable finishRunnable) {
-        if (messageObject == null) {
+        if (!canActOnMessage(messageObject)) {
             return 0;
         }
         final String key = "poll_" + messageObject.getPollId();
@@ -4760,8 +4786,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             return 0;
         }
         TLRPC.TL_messages_sendVote req = new TLRPC.TL_messages_sendVote();
-        req.msg_id = messageObject.getId();
+        req.msg_id = messageObject.getFeedRealId();
         req.peer = getMessagesController().getInputPeer(messageObject.getDialogId());
+        if (messageObject.searchType == ChatActivity.SEARCH_FEED) ScopedPostRequests.bind(currentAccount, req, messageObject);
         byte[] options;
         if (answers != null) {
             options = new byte[answers.size()];
@@ -4790,22 +4817,22 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         });
     }
 
-    private final HashMap<Integer, Boolean> waitingForTodoUpdate = new HashMap<>();
+    private record TodoKey(long dialog, int message, int task) {}
+    private final HashMap<TodoKey, Boolean> waitingForTodoUpdate = new HashMap<>();
     public Boolean getSendingTodoValue(final MessageObject messageObject, final TLRPC.TodoItem task) {
-        return waitingForTodoUpdate.get(Objects.hash(messageObject.getDialogId(), messageObject.getId(), task.id));
+        return waitingForTodoUpdate.get(new TodoKey(messageObject.getDialogId(), messageObject.getFeedRealId(), task.id));
     }
     public int toggleTodo(final long send_as, final MessageObject messageObject, final TLRPC.TodoItem task, final boolean enabled, final Runnable finishRunnable) {
-        if (messageObject == null) {
+        if (!canActOnMessage(messageObject)) {
             return 0;
         }
-        int hash = Objects.hash(messageObject.getDialogId(), messageObject.getId(), task.id);
-//        final String key = "todo_" + messageObject.getDialogId() + "_" + messageObject.getId() + "_" + task.id;
+        TodoKey key = new TodoKey(messageObject.getDialogId(), messageObject.getFeedRealId(), task.id);
 //        if (waitingForCallback.containsKey(key)) {
 //            return 0;
 //        }
-        waitingForTodoUpdate.put(hash, enabled);
+        waitingForTodoUpdate.put(key, enabled);
         final TLRPC.TL_messages_toggleTodoCompleted req = new TLRPC.TL_messages_toggleTodoCompleted();
-        req.msg_id = messageObject.getId();
+        req.msg_id = messageObject.getFeedRealId();
         req.peer = getMessagesController().getInputPeer(messageObject.getDialogId());
         if (enabled) {
             req.completed.add(task.id);
@@ -4814,13 +4841,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         }
         return getConnectionsManager().sendRequest(req, (response, error) -> {
             if (error == null) {
-                getMessagesStorage().toggleTodo(messageObject.getDialogId(), messageObject.getId(), task.id, enabled, send_as);
+                getMessagesStorage().toggleTodo(messageObject.getDialogId(), messageObject.getFeedRealId(), task.id, enabled, send_as);
                 getMessagesController().processUpdates((TLRPC.Updates) response, false);
             }
             AndroidUtilities.runOnUIThread(() -> {
-                Boolean value = waitingForTodoUpdate.get(hash);
+                Boolean value = waitingForTodoUpdate.get(key);
                 if (value != null && value == enabled) {
-                    waitingForTodoUpdate.remove(hash);
+                    waitingForTodoUpdate.remove(key);
                 }
                 if (finishRunnable != null) {
                     finishRunnable.run();
@@ -4842,17 +4869,24 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         BaseFragment parentFragment,
         Runnable callback
     ) {
-        if (messageObject == null || parentFragment == null) {
+        sendReaction(messageObject, visibleReactions, addedReaction, big, addToRecent, parentFragment, callback, null);
+    }
+
+    public void sendReaction(MessageObject messageObject, ArrayList<ReactionsLayoutInBubble.VisibleReaction> visibleReactions,
+                             ReactionsLayoutInBubble.VisibleReaction addedReaction, boolean big, boolean addToRecent,
+                             BaseFragment parentFragment, Runnable callback, Runnable onError) {
+        if (!canActOnMessage(messageObject) || parentFragment == null || parentFragment.getCurrentAccount() != currentAccount) {
             return;
         }
         TLRPC.TL_messages_sendReaction req = new TLRPC.TL_messages_sendReaction();
-        if (messageObject.messageOwner.isThreadMessage && messageObject.messageOwner.fwd_from != null) {
+        if (messageObject.searchType != ChatActivity.SEARCH_FEED && messageObject.messageOwner.isThreadMessage && messageObject.messageOwner.fwd_from != null) {
             req.peer = getMessagesController().getInputPeer(messageObject.getFromChatId());
             req.msg_id = messageObject.messageOwner.fwd_from.saved_from_msg_id;
         } else {
             req.peer = getMessagesController().getInputPeer(messageObject.getDialogId());
-            req.msg_id = messageObject.getId();
+            req.msg_id = messageObject.getFeedRealId();
         }
+        if (messageObject.searchType == ChatActivity.SEARCH_FEED) ScopedPostRequests.bind(currentAccount, req, messageObject);
         req.add_to_recent = addToRecent;
         if (addToRecent && addedReaction != null) {
             MediaDataController.getInstance(currentAccount).recentReactions.add(0, ReactionsUtils.toTLReaction(addedReaction));
@@ -4883,6 +4917,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if (callback != null) {
                     AndroidUtilities.runOnUIThread(callback);
                 }
+            } else if (onError != null) {
+                AndroidUtilities.runOnUIThread(onError);
             }
         });
     }
@@ -4911,7 +4947,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void sendCallback(final boolean cache, final MessageObject messageObject, final TL_keyboard.KeyboardButtonProto button, TLRPC.InputCheckPasswordSRP srp, TwoStepVerificationActivity passwordFragment, final ChatActivity parentFragment) {
-        if (messageObject == null || button == null || parentFragment == null) {
+        if (!canActOnMessage(messageObject) || button == null || parentFragment == null || parentFragment.getCurrentAccount() != currentAccount) {
             return;
         }
         final boolean cacheFinal;
@@ -5155,7 +5191,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             if (buttonTypeUrlAuth != null) {
                 TLRPC.TL_messages_requestUrlAuth req = new TLRPC.TL_messages_requestUrlAuth();
                 req.peer = getMessagesController().getInputPeer(messageObject.getDialogId());
-                req.msg_id = messageObject.getId();
+                req.msg_id = messageObject.getFeedRealId();
                 req.button_id = buttonTypeUrlAuth.button_id;
                 req.flags |= 2;
                 request[0] = req;
@@ -5164,7 +5200,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if ((messageObject.messageOwner.media.flags & 4) == 0) {
                     TLRPC.TL_payments_getPaymentForm req = new TLRPC.TL_payments_getPaymentForm();
                     TLRPC.TL_inputInvoiceMessage inputInvoice = new TLRPC.TL_inputInvoiceMessage();
-                    inputInvoice.msg_id = messageObject.getId();
+                    inputInvoice.msg_id = messageObject.getFeedRealId();
                     inputInvoice.peer = getMessagesController().getInputPeer(messageObject.messageOwner.peer_id);
                     req.invoice = inputInvoice;
                     final JSONObject themeParams = BotWebViewSheet.makeThemeParams(null);
@@ -5192,7 +5228,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 } else {
                     TLRPC.TL_messages_getBotCallbackAnswer req = new TLRPC.TL_messages_getBotCallbackAnswer();
                     req.peer = getMessagesController().getInputPeer(messageObject.getDialogId());
-                    req.msg_id = messageObject.getId();
+                    req.msg_id = messageObject.getFeedRealId();
                     req.game = TLKeyboardHelper.isType(button, TL_keyboard.TL_inlineButtonTypeGame.class);
                     final TL_keyboard.TL_inlineButtonTypeCallback buttonTypeCallback = TLKeyboardHelper.getType(button, TL_keyboard.TL_inlineButtonTypeCallback.class);
                     if (buttonTypeCallback != null && buttonTypeCallback.requires_password) {
@@ -5320,6 +5356,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         return attempted && !submission.entered
                 ? PreparedVoiceSendOutcome.PLUGIN_CANCELLED : submission.outcome;
     }
+
     public static final class MediaSendResult {
         public MessageObject message;
         public boolean accepted;
@@ -5381,8 +5418,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         cancelSendingMessage(new ArrayList<>(group.messageObjects));
         delayedMessages.remove(key);
     }
+
     public void sendMessage(SendMessageParams _smpInParam) {
-        // NimarkoGram plugin engine — pre-send hook. May mutate or cancel the outgoing message.
+        sendMessage(_smpInParam, null);
+    }
+
+    public void sendMessage(SendMessageParams _smpInParam, java.util.function.BooleanSupplier sourceStillAllowed) {
+        if (sourceStillAllowed != null && !sourceStillAllowed.getAsBoolean()) return;
         MediaSendResult mediaSubmission = _smpInParam == null ? null : _smpInParam.mediaSubmission;
         if (mediaSubmission != null) _smpInParam.mediaSubmission = null;
         PreparedVoiceSubmission submission = _smpInParam == null ? null : _smpInParam.preparedVoiceSubmission;
@@ -5392,16 +5434,18 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             submission.entered = true;
         }
         try {
-            sendMessageWithSubmission(_smpInParam, submission, mediaSubmission);
+            sendMessageWithSubmission(_smpInParam, submission, mediaSubmission, sourceStillAllowed);
         } finally {
             if (submission != null) _smpInParam.preparedVoiceInFlight = null;
         }
     }
 
-    private void sendMessageWithSubmission(SendMessageParams _smpInParam, PreparedVoiceSubmission submission, MediaSendResult mediaSubmission) {
+    private void sendMessageWithSubmission(SendMessageParams _smpInParam, PreparedVoiceSubmission submission,
+                                           MediaSendResult mediaSubmission, java.util.function.BooleanSupplier sourceStillAllowed) {
         if (mediaSubmission != null && !mediaSubmission.allows(_smpInParam)) return;
         if (_smpInParam != null && _smpInParam.preparedVoiceOwnership != null
                 && _smpInParam.preparedVoiceOwnership.pluginOwnsFile) return;
+        // NimarkoGram plugin engine — pre-send hook. May mutate or cancel the outgoing message.
         try {
             _smpInParam = app.nimarkogram.messenger.distribution.ClientPlugins
                     .executeSendMessageHook(currentAccount, _smpInParam);
@@ -5415,11 +5459,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (mediaSubmission != null && !mediaSubmission.allows(_smpInParam)) return;
         if (submission != null && submission.pluginOwnsFile) return;
         final SendMessageParams sendMessageParams = _smpInParam;
-        // NimarkoGram: local premium emoji — rewrite custom-emoji entities into
-        // tg://emoji?id= text-URLs so a non-premium account can still send them.
         if (submission != null && (sendMessageParams.retryMessageObject != null
                 || sendMessageParams.params != null
                 && Utilities.parseLong(sendMessageParams.params.get("groupId")) != 0)) return;
+        // NimarkoGram: local premium emoji — rewrite custom-emoji entities into
+        // tg://emoji?id= text-URLs so a non-premium account can still send them.
         try {
             app.nimarkogram.messenger.utils.LocalEmoji.replaceCustomEmojis(
                     currentAccount, sendMessageParams.peer, sendMessageParams.entities);
@@ -5478,7 +5522,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         MessageObject.SendAnimationData sendAnimationData = sendMessageParams.sendAnimationData;
         boolean updateStickersOrder = sendMessageParams.updateStickersOrder;
         boolean hasMediaSpoilers = sendMessageParams.hasMediaSpoilers;
-        // NimarkoGram (CG parity): gifSpoilers auto-attaches the spoiler flag to
         // outgoing GIF documents. One-shot per send — the flag stays on until the
         // user disables it from settings, but each individual document is checked
         // here so it only applies to actual GIFs (not other documents).
@@ -5522,10 +5565,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             caption = "";
         }
 
-        // NimarkoGram (CG parity): when autoQuoteReplies is on, automatically
         // attach a reply-quote built from the replied-to message so the recipient
         // sees the context inline. Skip channel-post comments (linked discussion,
-        // already implies target) and forum topics (CG does the same).
         if (app.nimarkogram.messenger.AppConfig.autoQuoteReplies && replyToMsg != null) {
             boolean isComments = replyToMsg.messageOwner.fwd_from != null && replyToMsg.messageOwner.fwd_from.channel_post != 0;
             boolean isTopic = app.nimarkogram.messenger.utils.chats.ChatHelper
@@ -5563,7 +5604,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             }
             AlertsCreator.ensurePaidMessageConfirmation(currentAccount, peer, 1, newPayStars -> {
                 sendMessageParams.payStars = newPayStars;
-                sendMessage(sendMessageParams);
+                if (sourceStillAllowed == null) sendMessage(sendMessageParams);
+                else sendMessage(sendMessageParams, sourceStillAllowed);
             });
             return;
         }
@@ -8173,11 +8215,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                         message.inputMedias.set(currentIndex, newMedia);
 
                                         if (message.coverFile == capturedCoverFile) {
-
-                                        message.coverFile = null;
+                                            message.coverFile = null;
                                         }
                                         if (message.coverPhotoSize == capturedCoverPhotoSize) {
-                                        message.coverPhotoSize = null;
+                                            message.coverPhotoSize = null;
                                         }
                                         if (message.extraHashMap != null && message.extraHashMap.get(videoLocation + "_ct") == capturedCoverPhotoSize) {
                                             message.extraHashMap.remove(videoLocation + "_ct");
@@ -8238,7 +8279,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                         if (finalMedia.thumb == null && capturedThumb != null && capturedThumb.location != null) {
                                             message.photoSize = capturedThumb;
                                             message.coverPhotoSize = null;
-                                        message.coverFile = null;
+                                            message.coverFile = null;
                                             message.videoEditedInfo = null;
                                             message.performMediaUpload = true;
                                             message.performCoverUpload = false;
@@ -8383,7 +8424,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             if (!isAlbumMediaUploadCurrent(continuation, upload, inputMedia)) return;
             putToSendingMessages(continuation == null ? upload.message : continuation.message, message.scheduled);
             if (!isAlbumMediaUploadCurrent(continuation, upload, inputMedia)) return;
-                        getNotificationCenter().postNotificationName(NotificationCenter.fileUploadProgressChanged, key, -1L, -1L, false);
+            getNotificationCenter().postNotificationName(NotificationCenter.fileUploadProgressChanged, key, -1L, -1L, false);
             if (!isAlbumMediaUploadCurrent(continuation, upload, inputMedia)) return;
             getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 if (continuation != null && continuation.beginResponse() < 0) return;
@@ -9293,11 +9334,12 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             send.entering = false;
         }
     }
+
     protected void performSendMessageRequest(final TLObject req, final MessageObject msgObj, final String originalPath, DelayedMessage parentMessage, boolean check, DelayedMessage delayedMessage, Object parentObject, HashMap<String, String> params, boolean scheduled) {
         if (req instanceof TLRPC.TL_messages_addPollAnswer) {
             PollAnswerSend send = pollAnswerSends.get(req);
             if (send != null && send.member == msgObj) performSendPollAnswer(send, originalPath, parentMessage, check, parentObject, params, scheduled);
-                return;
+            return;
         }
 
         if (!(req instanceof TLRPC.TL_messages_editMessage)) {
@@ -9403,7 +9445,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 lastFragment.getContext(),
                                 lastFragment.getResourceProvider(),
                                 AmountUtils.Amount.fromNano(media.ton_amount, AmountUtils.Currency.TON),
-                                false,
                                 () -> performSendMessageRequest(req, msgObj, originalPath, parentMessage, check, delayedMessage, parentObject, params, scheduled)
                             ).show();
                             final ArrayList<MessageObject> arrayList = new ArrayList<>();
@@ -10227,7 +10268,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if (MessageObject.isNewGifDocument(sentMedia.document)) {
                     boolean save;
                     if (MessageObject.isDocumentHasAttachedStickers(sentMedia.document)) {
-                        save = getMessagesController().saveGifsWithStickers;
+                        save = getMessagesController().config.saveGifsWithStickers.get();
                     } else {
                         save = true;
                     }
@@ -10566,9 +10607,14 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public TLRPC.TL_photo generatePhotoSizes(String path, Uri imageUri) {
-        // NimarkoGram (CG parity): respect the largePhotos toggle for legacy callers
         // that don't pass the highQuality flag (e.g. clipboard / share intents).
         return generatePhotoSizes(null, path, imageUri, app.nimarkogram.messenger.AppConfig.largePhotos);
+    }
+
+    private TLRPC.TL_photo generateSinglePhotoSizes(SendingMediaInfo info) {
+        return info.explicitSinglePhotoQuality
+                ? generatePhotoSizes(null, info.path, info.uri, true)
+                : generatePhotoSizes(info.path, info.uri);
     }
 
     public TLRPC.TL_photo generatePhotoSizes(TLRPC.TL_photo photo, String path, Uri imageUri, boolean highQuality) {
@@ -11140,6 +11186,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     public static void prepareSendingDocument(AccountInstance accountInstance, String path, String originalPath, Uri uri, String caption, String mine, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem storyItem, ChatActivity.ReplyQuote quote, MessageObject editingMessageObject, boolean notify, int scheduleDate, InputContentInfoCompat inputContent, SendMessageChatArguments sendMessageChatArguments, boolean invertMedia) {
         prepareSendingDocument(accountInstance, path, originalPath, uri, caption, mine, dialogId, replyToMsg, replyToTopMsg, storyItem, quote, editingMessageObject, notify, scheduleDate, 0, inputContent, sendMessageChatArguments, invertMedia);
     }
+
     @UiThread
     public static void prepareSendingDocument(AccountInstance accountInstance, String path, String originalPath, Uri uri, String caption, String mine, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem storyItem, ChatActivity.ReplyQuote quote, MessageObject editingMessageObject, boolean notify, int scheduleDate, int scheduleRepeatPeriod, InputContentInfoCompat inputContent, SendMessageChatArguments sendMessageChatArguments, boolean invertMedia) {
         if ((path == null || originalPath == null) && uri == null) {
@@ -11319,7 +11366,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             return;
         }
         Utilities.globalQueue.postRunnable(() -> {
-            int error = 0;
+            int batchError = 0;
             long[] groupId = new long[1];
             int mediaCount = 0;
             Integer[] docType = new Integer[1];
@@ -11340,8 +11387,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     mediaCount++;
                     long prevGroupId = groupId[0];
                     final boolean isGroupFinal = !forcedPollDoNotSendFinal && (pollSendParams == null && mediaCount == 10 || a == count - 1);
-                    error = prepareSendingDocumentInternal(accountInstance, paths.get(a), originalPaths.get(a), null, mime, dialogId, replyToMsg, replyToTopMsg, storyItem, quote, a == 0 ? captionEntities : null, editingMessageObject, groupId, isGroupFinal, captionFinal, notify, scheduleDate, scheduleRepeatPeriod, docType, inputContent == null, sendMessageChatArguments, first ? effectId : 0, invertMedia, payStars, monoForumPeerId, suggestionParams, pollSendParams, pollSendIndexes!= null ? pollSendIndexes.get(a) : -1);
+                    final int error = prepareSendingDocumentInternal(accountInstance, paths.get(a), originalPaths.get(a), null, mime, dialogId, replyToMsg, replyToTopMsg, storyItem, quote, a == 0 ? captionEntities : null, editingMessageObject, groupId, isGroupFinal, captionFinal, notify, scheduleDate, scheduleRepeatPeriod, docType, inputContent == null, sendMessageChatArguments, first ? effectId : 0, invertMedia, payStars, monoForumPeerId, suggestionParams, pollSendParams, pollSendIndexes!= null ? pollSendIndexes.get(a) : -1);
                     first = false;
+                    if (error != 0) {
+                        batchError = error;
+                    }
                     if (prevGroupId != groupId[0] || groupId[0] == -1) {
                         mediaCount = 1;
                     }
@@ -11369,8 +11419,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     mediaCount++;
                     long prevGroupId = groupId[0];
                     final boolean isGroupFinal = !forcedPollDoNotSendFinal && (pollSendParams == null && mediaCount == 10 || a == count - 1);
-                    error = prepareSendingDocumentInternal(accountInstance, null, null, uris.get(a), mime, dialogId, replyToMsg, replyToTopMsg, storyItem, quote, captionEntitiesFinal, editingMessageObject, groupId, isGroupFinal, captionFinal, notify, scheduleDate, scheduleRepeatPeriod, docType, inputContent == null, sendMessageChatArguments, first ? effectId : 0, invertMedia, payStars, monoForumPeerId, suggestionParams, pollSendParams, pollSendUriIndexes != null ? pollSendUriIndexes.get(a) : -1);
+                    final int error = prepareSendingDocumentInternal(accountInstance, null, null, uris.get(a), mime, dialogId, replyToMsg, replyToTopMsg, storyItem, quote, captionEntitiesFinal, editingMessageObject, groupId, isGroupFinal, captionFinal, notify, scheduleDate, scheduleRepeatPeriod, docType, inputContent == null, sendMessageChatArguments, first ? effectId : 0, invertMedia, payStars, monoForumPeerId, suggestionParams, pollSendParams, pollSendUriIndexes != null ? pollSendUriIndexes.get(a) : -1);
                     first = false;
+                    if (error != 0) {
+                        batchError = error;
+                    }
                     if (prevGroupId != groupId[0] || groupId[0] == -1) {
                         mediaCount = 1;
                     }
@@ -11384,7 +11437,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             if (inputContent != null) {
                 inputContent.releasePermission();
             }
-            handleError(error, accountInstance);
+            handleError(batchError, accountInstance);
         });
     }
 
@@ -11409,6 +11462,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     public static void prepareSendingPhoto(AccountInstance accountInstance, String imageFilePath, Uri imageUri, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, ChatActivity.ReplyQuote quote, CharSequence caption, ArrayList<TLRPC.MessageEntity> entities, ArrayList<TLRPC.InputDocument> stickers, InputContentInfoCompat inputContent, int ttl, MessageObject editingMessageObject, boolean notify, int scheduleDate, int mode, SendMessageChatArguments sendMessageChatArguments) {
         prepareSendingPhoto(accountInstance, imageFilePath, imageUri, dialogId, replyToMsg, replyToTopMsg, quote, caption, entities, stickers, inputContent, ttl, editingMessageObject, notify, scheduleDate, 0, mode, sendMessageChatArguments);
     }
+
     @UiThread
     public static void prepareSendingPhoto(AccountInstance accountInstance, String imageFilePath, Uri imageUri, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, ChatActivity.ReplyQuote quote, CharSequence caption, ArrayList<TLRPC.MessageEntity> entities, ArrayList<TLRPC.InputDocument> stickers, InputContentInfoCompat inputContent, int ttl, MessageObject editingMessageObject, boolean notify, int scheduleDate, int scheduleRepeatPeriod, int mode, SendMessageChatArguments sendMessageChatArguments) {
         prepareSendingPhoto(accountInstance, imageFilePath, null, imageUri, dialogId, replyToMsg, replyToTopMsg, null, quote, entities, stickers, inputContent, ttl, editingMessageObject, null, notify, scheduleDate, scheduleRepeatPeriod, mode, false, caption, sendMessageChatArguments, 0, 0, 0, null);
@@ -12853,10 +12907,14 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                             parentObject = (String) sentData[1];
                                         }
                                     }
-                                    ensureMediaThumbExists(accountInstance, isEncrypted, photo, info.path, info.uri, 0);
+                                    if (info.explicitSinglePhotoQuality) {
+                                        ensureMediaThumbExists(accountInstance, isEncrypted, photo, info.path, info.uri, 0, true);
+                                    } else {
+                                        ensureMediaThumbExists(accountInstance, isEncrypted, photo, info.path, info.uri, 0);
+                                    }
                                 }
                                 if (photo == null) {
-                                    photo = accountInstance.getSendMessagesHelper().generatePhotoSizes(info.path, info.uri);
+                                    photo = accountInstance.getSendMessagesHelper().generateSinglePhotoSizes(info);
                                     if (isEncrypted && info.canDeleteAfter) {
                                         new File(info.path).delete();
                                     }
@@ -13222,7 +13280,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         int compressionsCount;
 
         float maxSize = Math.max(videoEditedInfo.originalWidth, videoEditedInfo.originalHeight);
-        // NimarkoGram (CG parity): sendVideosAtMaxQuality extends the compression ladder so 1080p+ stays uncompressed.
         if (app.nimarkogram.messenger.AppConfig.sendVideosAtMaxQuality) {
             if (maxSize > 3840) {
                 compressionsCount = 7;
@@ -13464,7 +13521,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             // server's round-note validation and stored as a plain document, so the note arrives as
                             // a FILE. Clamp a round note to a valid square size + duration so it always stays a
                             // video note (mirrors the file-independent notReadyYet path that hard-codes the size).
-                            int rs = MessagesController.getInstance(accountInstance.getCurrentAccount()).roundVideoSize;
+                            int rs = app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
                             attributeVideo.w = attributeVideo.h = rs > 0 ? rs : 360;
                             if (attributeVideo.duration <= 0 && videoEditedInfo != null && videoEditedInfo.estimatedDuration > 0) {
                                 attributeVideo.duration = videoEditedInfo.estimatedDuration / 1000.0;

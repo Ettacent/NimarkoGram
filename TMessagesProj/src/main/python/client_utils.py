@@ -1,5 +1,8 @@
+# Modifications Copyright (C) 2026 Ettacent
 import os
 import traceback
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Optional, Callable
 from java.io import File
 from java.lang import Object
@@ -34,6 +37,37 @@ THEME_QUEUE = 'themeQueue'
 EXTERNAL_NETWORK_QUEUE = 'externalNetworkQueue'
 PLUGINS_QUEUE = 'pluginsQueue'
 
+_hook_account = ContextVar('plugin_hook_account', default=None)
+
+
+def get_selected_account() -> int:
+    """Return the account selected in the app UI."""
+    return UserConfig.selectedAccount
+
+
+def get_hook_account() -> Optional[int]:
+    """Return the account associated with the current plugin callback, if any."""
+    return _hook_account.get()
+
+
+@contextmanager
+def account_scope(account: Optional[int]):
+    """Set the callback account for the duration of this scope."""
+    previous = _hook_account.set(account)
+    try:
+        yield
+    finally:
+        _hook_account.reset(previous)
+
+
+def _scoped_callback(fn: Callable, account: Optional[int]) -> Callable:
+    def invoke(*args):
+        with account_scope(account):
+            return fn(*args)
+
+    return invoke
+
+
 def get_queue_by_name(queue_name: str) -> Optional[DispatchQueue]:
     try:
         field = Utilities.getClass().getField(queue_name)
@@ -48,7 +82,9 @@ def run_on_queue(fn: callable, queue_name: str=PLUGINS_QUEUE, delay: int=0):
     queue = get_queue_by_name(queue_name)
     if queue:
         try:
-            queue.postRunnable(Runnable(fn), delay)
+            owner = capture_callback_owner(fn)
+            callback = _scoped_callback(fn, get_hook_account())
+            queue.postRunnable(Runnable(callback, owner=owner), delay)
         except Exception as e:
             log(f'Error posting runnable to queue \'{queue_name}\': {e}\n{traceback.format_exc()}')
 
@@ -59,12 +95,16 @@ def RequestCallback(fn: callable):
         raise RuntimeError('RequestCallback requires a plugin runtime')
     if isinstance(fn, RequestDelegate):
         return PythonRequestDelegate.fromDelegate(fn, token)
+    fn = _scoped_callback(fn, get_hook_account())
     return PythonRequestDelegate(fn, token)
 
 def send_request(request: Any, fn: callable, account: Optional[int]=None) -> int:
     
-    return get_connections_manager(account).sendRequest(
-        request, RequestCallback(fn))
+    resolved = _resolve_account(account)
+    manager = get_connections_manager(resolved)
+    with account_scope(resolved):
+        callback = RequestCallback(fn)
+    return manager.sendRequest(request, callback)
 
 def observe_notifications(notification_center, fn: callable, *notification_ids):
     """Register a stale-safe, runtime-owned NotificationCenter observer."""
@@ -83,7 +123,7 @@ def get_last_fragment():
     return LaunchActivity.getSafeLastFragment()
 
 def _resolve_account(account: Optional[int]=None) -> int:
-    return UserConfig.selectedAccount if account is None else int(account)
+    return get_selected_account() if account is None else int(account)
 
 def get_account_instance(account: Optional[int]=None):
     return AccountInstance.getInstance(_resolve_account(account))
@@ -136,8 +176,55 @@ def get_media_controller():
 def get_user_config(account: Optional[int]=None):
     return get_account_instance(account).getUserConfig()
 
-def send_message(params: dict, account: Optional[int]=None):
+def _format_message_text(text, entities, parse_mode: Optional[str]):
+    if not parse_mode:
+        return text, entities
+    mode = parse_mode.lower() if isinstance(parse_mode, str) else None
+    if mode not in ('html', 'markdown'):
+        raise ValueError(f"Invalid parse mode: {parse_mode}. Use 'html' or 'markdown'.")
+    if not text or entities is not None:
+        return text, entities
+
+    if mode == 'html':
+        parsed = _parse_html(text)
+    else:
+        from extera_utils.text_formatting import Markdown
+
+        parsed = Markdown.parse(text)
+    return parsed.text, [entity.to_tlrpc_object() for entity in parsed.entities]
+
+
+def _parse_html(text: str):
+    from extera_utils.text_formatting import ParsedMessage, _HTMLToEntities
+
+    class MessageHTMLParser(_HTMLToEntities):
+        def updatepos(self, start, end):
+            return end
+
+    parser = MessageHTMLParser()
+    parser.feed(text)
+    parser.close()
+    entities = sorted(parser.entities, key=lambda entity: (entity.offset, entity.length))
+    return ParsedMessage(text=''.join(parser.text_parts), entities=tuple(entities))
+
+
+def _to_java_entities(entities):
+    if not entities:
+        return None
+    result = ArrayList(len(entities))
+    for entity in entities:
+        result.add(entity)
+    return result
+
+
+def send_message(params: dict, account: Optional[int]=None, *, parse_mode: Optional[str]=None):
     params = dict(params or {})
+    if parse_mode:
+        field = 'message' if params.get('message') else 'caption'
+        text, entities = _format_message_text(params.get(field), params.get('entities'), parse_mode)
+        if field in params:
+            params[field] = text
+            params['entities'] = entities
     if account is None:
         account = params.pop('account', None)
     else:
@@ -148,18 +235,10 @@ def send_message(params: dict, account: Optional[int]=None):
     final_params = defaults.copy()
     final_params.update(params)
 
-    def cast_to_array_list(py_list):
-        if not py_list:
-            return None
-        else:
-            java_list = ArrayList(len(py_list))
-            for item in py_list:
-                java_list.add(item)
-            return java_list
     for key, value in final_params.items():
         try:
             if key == 'entities' and value is not None:
-                setattr(message_params, key, cast_to_array_list(value))
+                setattr(message_params, key, _to_java_entities(value))
             else:
                 setattr(message_params, key, value)
         except Exception as e:
@@ -272,13 +351,15 @@ def _add_audio_attributes(document: TLRPC.TL_document, file_path: str):
     except Exception as e:
         log(f'Could not get audio metadata for \'{file_path}\': {e}')
 
-def send_text(peer: int, text: str, account: Optional[int]=None, **kwargs):
+def send_text(peer: int, text: str, account: Optional[int]=None, *,
+              parse_mode: Optional[str]=None, **kwargs):
     params = {'peer': peer, 'message': text}
     params.update(kwargs)
-    send_message(params, account)
+    send_message(params, account, parse_mode=parse_mode)
 
 def send_photo(peer: int, file_path: str, caption: str='', high_quality: bool=False,
-               account: Optional[int]=None, **kwargs):
+               account: Optional[int]=None, *, parse_mode: Optional[str]=None, **kwargs):
+    account = _resolve_account(account)
     photo = _generate_photo_sizes(file_path, high_quality, account)
     if not photo:
         log(f'Failed to create photo object for {file_path}')
@@ -286,10 +367,11 @@ def send_photo(peer: int, file_path: str, caption: str='', high_quality: bool=Fa
     else:
         params = {'peer': peer, 'photo': photo, 'path': file_path, 'caption': caption, 'sendingHighQuality': high_quality}
         params.update(kwargs)
-        send_message(params, account)
+        send_message(params, account, parse_mode=parse_mode)
 
 def send_document(peer: int, file_path: str, caption: str='',
-                  account: Optional[int]=None, **kwargs):
+                  account: Optional[int]=None, *, parse_mode: Optional[str]=None, **kwargs):
+    account = _resolve_account(account)
     try:
         _sd_exists = os.path.exists(file_path) if file_path else False
         _sd_size = os.path.getsize(file_path) if file_path and _sd_exists else 0
@@ -303,10 +385,11 @@ def send_document(peer: int, file_path: str, caption: str='',
     else:
         params = {'peer': peer, 'document': document, 'path': file_path, 'caption': caption}
         params.update(kwargs)
-        send_message(params, account)
+        send_message(params, account, parse_mode=parse_mode)
 
 def send_video(peer: int, file_path: str, caption: str='',
-               account: Optional[int]=None, **kwargs):
+               account: Optional[int]=None, *, parse_mode: Optional[str]=None, **kwargs):
+    account = _resolve_account(account)
     document = _prepare_document(file_path, 'video/mp4', account)
     if not document:
         log(f'Failed to prepare video document for {file_path}')
@@ -315,10 +398,11 @@ def send_video(peer: int, file_path: str, caption: str='',
         _add_video_attributes(document, file_path)
         params = {'peer': peer, 'document': document, 'path': file_path, 'caption': caption}
         params.update(kwargs)
-        send_message(params, account)
+        send_message(params, account, parse_mode=parse_mode)
 
 def send_audio(peer: int, file_path: str, caption: str='',
-               account: Optional[int]=None, **kwargs):
+               account: Optional[int]=None, *, parse_mode: Optional[str]=None, **kwargs):
+    account = _resolve_account(account)
     document = _prepare_document(file_path, 'audio/mpeg', account)
     if not document:
         log(f'Failed to prepare audio document for {file_path}')
@@ -327,10 +411,11 @@ def send_audio(peer: int, file_path: str, caption: str='',
         _add_audio_attributes(document, file_path)
         params = {'peer': peer, 'document': document, 'path': file_path, 'caption': caption}
         params.update(kwargs)
-        send_message(params, account)
+        send_message(params, account, parse_mode=parse_mode)
 
 def edit_message(message_obj: Any, text: Optional[str]=None, file_path: Optional[str]=None,
-                 with_spoiler: bool=False, account: Optional[int]=None, **kwargs):
+                 with_spoiler: bool=False, account: Optional[int]=None, *,
+                 parse_mode: Optional[str]=None, entities=None, **kwargs):
     if not isinstance(message_obj, MessageObject):
         log('\'message_obj\' must be a valid MessageObject instance.')
         return None
@@ -348,10 +433,10 @@ def edit_message(message_obj: Any, text: Optional[str]=None, file_path: Optional
                         account = int(message_obj.currentAccount)
                     except Exception:
                         pass
+                account = _resolve_account(account)
                 send_helper = get_send_messages_helper(account)
-                if text is not None:
-                    message_obj.editingMessage = text
-                    message_obj.editingMessageEntities = None
+                text, entities = _format_message_text(text, entities, parse_mode)
+                editing_entities = _to_java_entities(entities) if text is not None else None
                 photo = None
                 document = None
                 video_info = None
@@ -387,11 +472,129 @@ def edit_message(message_obj: Any, text: Optional[str]=None, file_path: Optional
                 java_params = HashMap()
                 for key, value in kwargs.items():
                     java_params.put(str(key), str(value))
+
+                def edit_on_ui_thread():
+                    if text is not None:
+                        message_obj.editingMessage = text
+                        message_obj.editingMessageEntities = editing_entities
+                    send_helper.editMessage(message_obj, photo, video_info, document, file_path,
+                                            cover, java_params, False, with_spoiler, None)
+
                 try:
-                    run_on_ui_thread(lambda: send_helper.editMessage(message_obj, photo, video_info, document, file_path, cover, java_params, False, with_spoiler, None))
+                    run_on_ui_thread(edit_on_ui_thread)
                     log(f'Edit request sent for message {message_obj.getId()} in dialog {message_obj.getDialogId()}.')
                 except Exception as e:
                     log(f'An error occurred while calling editMessage: {e}\n{traceback.format_exc()}')
+
+class AccountClient:
+    """An account-bound view of the existing client helpers."""
+
+    __slots__ = ('account',)
+
+    def __init__(self, account: int):
+        if account is None:
+            raise ValueError('Pass an account to AccountClient or use get_client()')
+        self.account = int(account)
+
+    def __repr__(self):
+        return f'AccountClient(account={self.account})'
+
+    def __eq__(self, other):
+        return isinstance(other, AccountClient) and self.account == other.account
+
+    def __hash__(self):
+        return hash((AccountClient, self.account))
+
+    def get_account_instance(self):
+        return get_account_instance(account=self.account)
+
+    def get_messages_controller(self):
+        return get_messages_controller(account=self.account)
+
+    def get_contacts_controller(self):
+        return get_contacts_controller(account=self.account)
+
+    def get_media_data_controller(self):
+        return get_media_data_controller(account=self.account)
+
+    def get_connections_manager(self):
+        return get_connections_manager(account=self.account)
+
+    def get_current_datacenter_id(self) -> int:
+        return get_current_datacenter_id(account=self.account)
+
+    def get_location_controller(self):
+        return get_location_controller(account=self.account)
+
+    def get_notifications_controller(self):
+        return get_notifications_controller(account=self.account)
+
+    def get_messages_storage(self):
+        return get_messages_storage(account=self.account)
+
+    def get_send_messages_helper(self):
+        return get_send_messages_helper(account=self.account)
+
+    def get_file_loader(self):
+        return get_file_loader(account=self.account)
+
+    def get_secret_chat_helper(self):
+        return get_secret_chat_helper(account=self.account)
+
+    def get_download_controller(self):
+        return get_download_controller(account=self.account)
+
+    def get_notifications_settings(self):
+        return get_notifications_settings(account=self.account)
+
+    def get_notification_center(self):
+        return get_notification_center(account=self.account)
+
+    def get_user_config(self):
+        return get_user_config(account=self.account)
+
+    def send_request(self, request: Any, fn: callable) -> int:
+        return send_request(request, fn, account=self.account)
+
+    def send_message(self, params: dict, parse_mode: Optional[str]=None):
+        return send_message(params, account=self.account, parse_mode=parse_mode)
+
+    def send_text(self, peer: int, text: str, *, parse_mode: Optional[str]=None, **kwargs):
+        return send_text(peer, text, account=self.account, parse_mode=parse_mode, **kwargs)
+
+    def send_photo(self, peer: int, file_path: str, caption: str='',
+                   high_quality: bool=False, *, parse_mode: Optional[str]=None, **kwargs):
+        return send_photo(peer, file_path, caption, high_quality,
+                          account=self.account, parse_mode=parse_mode, **kwargs)
+
+    def send_document(self, peer: int, file_path: str, caption: str='', *,
+                      parse_mode: Optional[str]=None, **kwargs):
+        return send_document(peer, file_path, caption, account=self.account,
+                             parse_mode=parse_mode, **kwargs)
+
+    def send_video(self, peer: int, file_path: str, caption: str='', *,
+                   parse_mode: Optional[str]=None, **kwargs):
+        return send_video(peer, file_path, caption, account=self.account,
+                          parse_mode=parse_mode, **kwargs)
+
+    def send_audio(self, peer: int, file_path: str, caption: str='', *,
+                   parse_mode: Optional[str]=None, **kwargs):
+        return send_audio(peer, file_path, caption, account=self.account,
+                          parse_mode=parse_mode, **kwargs)
+
+    def edit_message(self, message_obj: Any, text: Optional[str]=None,
+                     file_path: Optional[str]=None, with_spoiler: bool=False, *,
+                     parse_mode: Optional[str]=None, entities=None, **kwargs):
+        return edit_message(message_obj, text, file_path, with_spoiler,
+                            account=self.account, parse_mode=parse_mode, entities=entities, **kwargs)
+
+
+def get_client(account: Optional[int]=None) -> AccountClient:
+    """Bind to an explicit account, the callback account, or the UI selection."""
+    if account is None:
+        account = get_hook_account()
+    return AccountClient(get_selected_account() if account is None else account)
+
 
 class _NotificationCenterDelegateMeta(type):
     """Compatibility constructor which never publishes a Chaquopy proxy."""

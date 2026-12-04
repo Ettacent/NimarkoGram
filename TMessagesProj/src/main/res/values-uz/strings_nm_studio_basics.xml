@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="Back">Orqaga</string>
+    <string name="Close">Yopish</string>
+    <string name="Loading">Yuklanmoqda…</string>
+    <string name="AttachPhoto">Rasm</string>
+    <string name="AccDescrMoreOptions">Boshqa parametrlar</string>
+    <string name="Cancel">Bekor qilish</string>
+    <string name="Delete">O‘chirish</string>
+    <string name="DiscardChanges">O‘zgarishlarni bekor qilish</string>
+    <string name="OK">OK</string>
+    <string name="Paste">Joylash</string>
+    <string name="AccActionPlay">Ijro etish</string>
+    <string name="AccActionPause">Pauza</string>
+    <string name="AccDescrPlayerDuration">%1$s / %2$s</string>
+    <string name="Done">Tayyor</string>
+    <string name="NoResult">Hech narsa topilmadi</string>
+</resources>

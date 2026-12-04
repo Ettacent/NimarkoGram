@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_BT_Feed">Tasma</string>
+    <string name="NM_BT_Feed_Desc">Siz tanlagan kanallardagi postlar.</string>
+    <string name="NM_Feed_EarlierHint">Tasmaning bu qismida postlar yo‘q. Oldingi postlarni topish uchun varaqlang.</string>
+    <string name="AttachAudio">Ovozli xabar</string>
+    <string name="AttachContact">Kontakt</string>
+    <string name="AttachDocument">Fayl</string>
+    <string name="AttachGif">GIF</string>
+    <string name="AttachLocation">Joylashuv</string>
+    <string name="AttachSticker">Stiker</string>
+    <string name="AttachVideo">Video</string>
+    <string name="NM_BT_ShowSourceButton">“%1$s” tugmasini ko‘rsatish</string>
+    <string name="NM_BT_NoSourcesHint">Bu hisobda tugmani ko‘rsatish uchun kanallar tasmasini yoqing.</string>
+    <string name="NM_BT_SourceNavigation">Tasma va yangiliklar tugmasi</string>
+    <string name="NM_BT_News">Yangiliklar</string>
+    <string name="NM_Feed_PullUpNext">Keyingi tasmaga o‘tish uchun yuqoriga torting</string>
+    <string name="NM_Feed_PullDownNext">Keyingi tasmaga o‘tish uchun pastga torting</string>
+    <string name="NM_Feed_ReleaseNext">Keyingi tasmaga o‘tish uchun qo‘yib yuboring</string>
+</resources>

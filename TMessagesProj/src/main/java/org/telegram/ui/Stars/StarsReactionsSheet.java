@@ -290,7 +290,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
             }
         };
         int[] steps_arr = new int[] { 1, 50, 100,   500, 1_000, 2_000, 5_000, 7_500, 10_000 };
-        final long max = MessagesController.getInstance(currentAccount).starsPaidReactionAmountMax;
+        final long max = MessagesController.getInstance(currentAccount).config.starsPaidReactionAmountMax.get();
         ArrayList<Integer> steps = new ArrayList<>();
         for (int i = 0; i < steps_arr.length; ++i) {
             if (steps_arr[i] > max) {
@@ -780,11 +780,13 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
         if (checkedVisiblity) return;
         checkedVisiblity = true;
         if (messageObject == null) return;
+        final StarsController.MessageId key = StarsController.MessageId.from(messageObject);
+        if (key == null || messageObject.searchType == org.telegram.ui.ChatActivity.SEARCH_FEED
+                && !app.nimarkogram.messenger.feed.TimelinePosts.isCurrentPost(currentAccount, messageObject)) return;
         final Long currentPeer = messageObject.getMyPaidReactionPeer();
         if (currentPeer == null || currentPeer != peer) {
             messageObject.setMyPaidReactionDialogId(peer);
 
-            final StarsController.MessageId key = StarsController.MessageId.from(messageObject);
             TLRPC.TL_messages_togglePaidReactionPrivacy req = new TLRPC.TL_messages_togglePaidReactionPrivacy();
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(key.did);
             req.msg_id = key.mid;

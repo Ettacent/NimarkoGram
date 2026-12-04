@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Feed_NameCount">%1$d з %2$d сімвалаў</string>
+    <string name="NM_Feed_NameTooLong">Выкарыстайце да %1$d сімвалаў у новай назве.</string>
+    <string name="NM_Feed_NameLegacy">Гэтую назву можна пакінуць. Для новай назвы даступна да %1$d сімвалаў.</string>
+    <string name="NM_Feed_SearchInCategory">Пошук у «%1$s»</string>
+</resources>

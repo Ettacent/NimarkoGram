@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.plugins.ui.components;
 
+
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.graphics.Canvas;
@@ -19,6 +20,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -49,9 +51,13 @@ import org.telegram.ui.Stories.recorder.HintView2;
 
 import java.io.File;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import app.nimarkogram.messenger.plugins.Plugin;
 import app.nimarkogram.messenger.plugins.PluginsController;
+import app.nimarkogram.messenger.plugins.review.PluginReviewSource;
+import app.nimarkogram.messenger.plugins.review.PluginUpdateReview;
+import app.nimarkogram.messenger.plugins.review.PluginUpdateReviewView;
 import app.nimarkogram.messenger.plugins.ui.PluginUiDiskExecutor;
 import app.nimarkogram.messenger.plugins.ui.PluginUiRegistry;
 import app.nimarkogram.messenger.plugins.ui.PluginsActivity;
@@ -91,6 +97,9 @@ public class InstallPluginBottomSheet extends BottomSheet {
     private volatile long sourceViewOperationEpoch;
     private boolean pickerImportSourceClaimed;
     private boolean pickerImportReleaseDeferred;
+    private final ReviewActionView reviewButton;
+    private volatile long reviewEpoch;
+    private PluginUpdateReviewView reviewSheet;
 
     @Override
     public void setLastVisible(boolean z) {
@@ -259,12 +268,20 @@ public class InstallPluginBottomSheet extends BottomSheet {
         descView.setText(LocaleUtils.fullyFormatText(result.plugin.getDescription(), baseFragment, this::dismiss));
         linearLayout.addView(descView, LayoutHelper.createLinear(-1, -2, 0, 21, 28, 21, 0));
 
+        reviewButton = new ReviewActionView(context, resourcesProvider);
+        reviewButton.setVisibility(View.GONE);
+        linearLayout.addView(reviewButton, LayoutHelper.createLinear(-1, -2, 0, 16, 16, 16, 0));
+
         installBtn = new ButtonWithCounterView(context, true, this.resourcesProvider);
         installBtn.setText(LocaleController.getString((int) (isUpdate ? R.string.UpdatePlugin : R.string.InstallPlugin)), false);
         installBtn.setSubText(null, false);
         installBtn.setOnClickListener(v -> installPlugin(params, result, baseFragment, isUpdate));
 
-        linearLayout.addView(installBtn, LayoutHelper.createLinear(-1, 48, 0, 16, 28, 16, 16));
+        LinearLayout footer = new LinearLayout(context);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPaddingRelative(AndroidUtilities.dp(16), AndroidUtilities.dp(8),
+                AndroidUtilities.dp(16), AndroidUtilities.dp(16));
+        footer.setBackgroundColor(getThemedColor(Theme.key_dialogBackground));
 
         if (!result.plugin.isEnabled()) {
             CheckBox2 checkBox = new CheckBox2(context, 21, this.resourcesProvider);
@@ -283,7 +300,9 @@ public class InstallPluginBottomSheet extends BottomSheet {
 
             LinearLayout checkLayout = new LinearLayout(context);
             checkLayout.setOrientation(LinearLayout.HORIZONTAL);
-            checkLayout.setPadding(AndroidUtilities.dp(8.0f), AndroidUtilities.dp(6.0f), AndroidUtilities.dp(10.0f), AndroidUtilities.dp(6.0f));
+            checkLayout.setPaddingRelative(AndroidUtilities.dp(8), AndroidUtilities.dp(6),
+                    AndroidUtilities.dp(8), AndroidUtilities.dp(6));
+            checkLayout.setMinimumHeight(AndroidUtilities.dp(48));
             checkLayout.setGravity(Gravity.CENTER_VERTICAL);
             checkLayout.setFocusable(true);
             checkLayout.setContentDescription(checkText.getText());
@@ -298,8 +317,10 @@ public class InstallPluginBottomSheet extends BottomSheet {
                 }
             });
 
-            checkLayout.addView(checkFrame, LayoutHelper.createLinear(24, 24, Gravity.CENTER_VERTICAL, 0, 0, 6, 0));
-            checkLayout.addView(checkText, LayoutHelper.createLinear(-2, -2, Gravity.CENTER_VERTICAL));
+            LinearLayout.LayoutParams checkIcon = LayoutHelper.createLinear(24, 24, Gravity.CENTER_VERTICAL);
+            checkIcon.setMarginEnd(AndroidUtilities.dp(6));
+            checkLayout.addView(checkFrame, checkIcon);
+            checkLayout.addView(checkText, LayoutHelper.createLinear(0, -2, 1f, Gravity.CENTER_VERTICAL));
 
             checkLayout.setOnClickListener(v -> {
                 checkBox.setChecked(!checkBox.isChecked(), true);
@@ -308,8 +329,9 @@ public class InstallPluginBottomSheet extends BottomSheet {
             });
 
             ScaleStateListAnimator.apply(checkLayout, 0.05f, 1.2f);
-            linearLayout.addView(checkLayout, LayoutHelper.createLinear(-2, -2, Gravity.CENTER, 0, 0, 0, 8));
+            footer.addView(checkLayout, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 0, 8));
         }
+        footer.addView(installBtn, LayoutHelper.createLinear(-1, 48));
 
         ImageView openBtn = new ImageView(context);
         ScaleStateListAnimator.apply(openBtn, 0.15f, 1.5f);
@@ -318,14 +340,24 @@ public class InstallPluginBottomSheet extends BottomSheet {
         openBtn.setScaleType(ImageView.ScaleType.CENTER);
         openBtn.setContentDescription(LocaleController.getString(R.string.Open));
         openBtn.setOnClickListener(v -> openSourceFile(params, baseFragment));
-        openBtn.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_dialogButtonSelector), 1, AndroidUtilities.dp(20.0f)));
-        container.addView(openBtn, LayoutHelper.createFrame(40, 40.0f, Gravity.TOP | Gravity.END, 0.0f, 16.0f, 16.0f, 0.0f));
+        openBtn.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_dialogButtonSelector),
+                1, AndroidUtilities.dp(24)));
+        FrameLayout.LayoutParams openParams = LayoutHelper.createFrame(48, 48, Gravity.TOP | Gravity.END);
+        openParams.topMargin = AndroidUtilities.dp(16);
+        openParams.setMarginEnd(AndroidUtilities.dp(16));
+        container.addView(openBtn, openParams);
 
         ScrollView scrollView = new ScrollView(context);
         scrollView.setClipChildren(false);
         scrollView.setClipToPadding(false);
-        scrollView.addView(container);
-        setCustomView(scrollView);
+        scrollView.setPadding(0, 0, 0, AndroidUtilities.dp(8));
+        scrollView.addView(container, new ScrollView.LayoutParams(-1, -2));
+        LinearLayout sheet = new LinearLayout(context);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        sheet.addView(scrollView, LayoutHelper.createLinear(-1, -2, 1f));
+        sheet.addView(footer, LayoutHelper.createLinear(-1, -2));
+        setCustomView(sheet);
     }
 
     public final synchronized boolean bindHostInstallAuthority(
@@ -353,8 +385,149 @@ public class InstallPluginBottomSheet extends BottomSheet {
             AndroidUtilities.runOnUIThread(this::onHostFragmentTeardown);
             return;
         }
+        cancelPluginUpdateReview();
         revokeUnqueuedAuthority();
         releasePickerImportSource(false);
+    }
+
+    public final void bindPluginUpdateReview(PluginReviewSource source, int account, long user,
+            BooleanSupplier authorized) {
+        if (installTransferState.get() != InstallTransferState.BOUND || account < 0
+                || account >= UserConfig.MAX_ACCOUNT_COUNT || authorized == null) return;
+        reviewButton.setOnClickListener(view -> requestPluginUpdateReview(source, account, user, authorized));
+        reviewButton.setVisibility(View.VISIBLE);
+    }
+
+    private void requestPluginUpdateReview(PluginReviewSource source, int account, long user,
+            BooleanSupplier authorized) {
+        if (reviewSheet != null) return;
+        final long epoch = ++reviewEpoch;
+        if (!isReviewUiCurrent(epoch, account, user)) return;
+        final PluginUpdateReviewView sheet;
+        try {
+            sheet = new PluginUpdateReviewView(getContext(), resourcesProvider);
+            reviewSheet = sheet;
+            sheet.setOnHideListener(ignored -> retirePluginUpdateReview(sheet));
+            sheet.setOnDismissListener(ignored -> retirePluginUpdateReview(sheet));
+            sheet.show();
+        } catch (RuntimeException ignored) {
+            cancelPluginUpdateReview();
+            return;
+        }
+        if (!sheet.isShowing()) {
+            retirePluginUpdateReview(sheet);
+            return;
+        }
+        if (source == null || !authorized.getAsBoolean()) {
+            sheet.setReport(PluginUpdateReview.unavailable());
+            return;
+        }
+        reviewButton.setLoading(true);
+        boolean queued = PluginReviewSource.execute(() -> {
+            PluginUpdateReview.Report report = source.compare(() -> isReviewRequestCurrent(epoch)
+                    && authorized.getAsBoolean());
+            AndroidUtilities.runOnUIThread(() -> {
+                if (reviewEpoch != epoch) return;
+                if (!isReviewUiCurrent(epoch, account, user) || !sheet.isShowing()) {
+                    cancelPluginUpdateReview();
+                    return;
+                }
+                reviewButton.setLoading(false);
+                sheet.setReport(source.isCurrent() && authorized.getAsBoolean()
+                        ? report : PluginUpdateReview.unavailable());
+            });
+        });
+        if (!queued) {
+            reviewButton.setLoading(false);
+            sheet.setReport(PluginUpdateReview.unavailable());
+        }
+    }
+
+    private boolean isReviewRequestCurrent(long epoch) {
+        return reviewEpoch == epoch && !installing && installTransferState.get() == InstallTransferState.BOUND;
+    }
+
+    private boolean isReviewUiCurrent(long epoch, int account, long user) {
+        return isReviewRequestCurrent(epoch) && !isDismissed() && reviewButton.isAttachedToWindow()
+                && isHostFragmentActive() && hostFragment.getCurrentAccount() == account
+                && UserConfig.selectedAccount == account && UserConfig.getInstance(account).getClientUserId() == user;
+    }
+
+    private void cancelPluginUpdateReview() {
+        PluginUpdateReviewView sheet = reviewSheet;
+        if (sheet != null) {
+            retirePluginUpdateReview(sheet);
+            try {
+                sheet.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    private void retirePluginUpdateReview(PluginUpdateReviewView sheet) {
+        if (reviewSheet != sheet) return;
+        reviewEpoch++;
+        reviewSheet = null;
+        reviewButton.setLoading(false);
+    }
+
+    private static final class ReviewActionView extends LinearLayout {
+        private final TextView action;
+        private final TextView loading;
+
+        ReviewActionView(Activity context, Theme.ResourcesProvider resources) {
+            super(context);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(AndroidUtilities.dp(48));
+            setBackground(Theme.createSimpleSelectorRoundRectDrawable(AndroidUtilities.dp(10),
+                    Theme.getColor(Theme.key_dialogBackgroundGray, resources),
+                    Theme.getColor(Theme.key_dialogButtonSelector, resources)));
+            setPaddingRelative(AndroidUtilities.dp(12), AndroidUtilities.dp(8),
+                    AndroidUtilities.dp(12), AndroidUtilities.dp(8));
+            setFocusable(true);
+            setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
+            int accent = Theme.getColor(Theme.key_dialogTextBlue2, resources);
+            ImageView icon = new ImageView(context);
+            icon.setImageResource(R.drawable.msg_search);
+            icon.setColorFilter(accent);
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams iconParams = LayoutHelper.createLinear(24, 24, Gravity.CENTER_VERTICAL);
+            iconParams.setMarginEnd(AndroidUtilities.dp(12));
+            addView(icon, iconParams);
+
+            FrameLayout labels = new FrameLayout(context);
+            labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            int textColor = Theme.getColor(Theme.key_dialogTextBlack, resources);
+            action = addLabel(labels, R.string.NM_PluginReviewAction, textColor);
+            loading = addLabel(labels, R.string.NM_PluginReviewLoading, textColor);
+            addView(labels, LayoutHelper.createLinear(0, -2, 1f));
+            setLoading(false);
+        }
+
+        private static TextView addLabel(FrameLayout labels, int text, int color) {
+            TextView label = new TextView(labels.getContext());
+            label.setText(LocaleController.getString(text));
+            label.setTextSize(15);
+            label.setTextColor(color);
+            label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            label.setTextDirection(View.TEXT_DIRECTION_LOCALE);
+            labels.addView(label, LayoutHelper.createFrame(-1, -2, Gravity.CENTER_VERTICAL));
+            return label;
+        }
+
+        void setLoading(boolean pending) {
+            action.setVisibility(pending ? INVISIBLE : VISIBLE);
+            loading.setVisibility(pending ? VISIBLE : INVISIBLE);
+            setContentDescription((pending ? loading : action).getText());
+            setEnabled(!pending);
+        }
+
+        @Override
+        public CharSequence getAccessibilityClassName() {
+            return Button.class.getName();
+        }
     }
 
     private void showIncompatibleHint(View anchor, PluginInstallParams params) {
@@ -812,6 +985,7 @@ public class InstallPluginBottomSheet extends BottomSheet {
     @Override
     public void dismiss() {
         try {
+            cancelPluginUpdateReview();
             sourceViewOperationEpoch++;
             if (currentHint != null) {
                 currentHint.hide();
@@ -836,16 +1010,23 @@ public class InstallPluginBottomSheet extends BottomSheet {
     public static class PluginInstallParams {
         public String filePath;
         public boolean incompatible;
+        private int messageAccount = -1;
 
         public PluginInstallParams(String path, boolean incompatible) {
             this.filePath = path;
             this.incompatible = incompatible;
         }
 
+        public final boolean matchesReviewAccount(int account) {
+            return messageAccount == -1 || messageAccount == account;
+        }
+
         public static PluginInstallParams of(MessageObject message) {
             String path = ChatUtils.getInstance().getPathToMessage(message);
             boolean incompatible = pluginCompatibilityCheck(path);
-            return new PluginInstallParams(path, incompatible);
+            PluginInstallParams params = new PluginInstallParams(path, incompatible);
+            if (message != null) params.messageAccount = message.currentAccount;
+            return params;
         }
 
         private static boolean pluginCompatibilityCheck(String path) {

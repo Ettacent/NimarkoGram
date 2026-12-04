@@ -62,7 +62,7 @@ public class VideoEncodingService extends Service implements NotificationCenter.
         }
     }
 
-    static void onConversionFinished(MediaController.VideoConvertMessage message) {
+    public static void onConversionFinished(MediaController.VideoConvertMessage message) {
         if (instance != null && instance.currentMessage == message) {
             start(true);
         }

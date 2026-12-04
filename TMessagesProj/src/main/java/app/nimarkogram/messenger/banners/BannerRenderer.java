@@ -319,6 +319,9 @@ public final class BannerRenderer {
     private volatile VideoPlayer videoPlayer;
     private volatile TextureView videoTexture;
     private volatile long videoSessionId;
+    private VideoPlayer lifecyclePausedPlayer;
+    private long lifecyclePausedSession;
+    private boolean lifecycleResumeWanted;
     private long videoHierarchyGeneration;
     private ImageView vidFreeze, vidBlur;
     private View vidContrast, vidDark;
@@ -820,6 +823,11 @@ public final class BannerRenderer {
         freshCoverRevealTick = 0;
         final VideoPlayer player = videoPlayer;
         if (player == null) return;
+        if (lifecyclePausedPlayer != player || lifecyclePausedSession != videoSessionId) {
+            lifecyclePausedPlayer = player;
+            lifecyclePausedSession = videoSessionId;
+            lifecycleResumeWanted = player.canAutoStartTransientPlayback() && (player.isPlaying() || !vidReady);
+        }
         try {
             player.pause();
         } catch (Throwable e) {
@@ -842,11 +850,25 @@ public final class BannerRenderer {
         }
     }
 
+    private boolean canResumeBannerPlayer(VideoPlayer player) {
+        return BannerConfig.enabled && player != null && player == videoPlayer && player.canAutoStartTransientPlayback()
+                && (player.isPlaying() || lifecyclePausedPlayer != player
+                    || lifecyclePausedSession != videoSessionId || lifecycleResumeWanted);
+    }
+
+    private void resumeBannerPlayer(VideoPlayer player) {
+        if (!canResumeBannerPlayer(player)) return;
+        try {
+            player.play();
+            if (player == videoPlayer && player.isPlaying()) lifecyclePausedPlayer = null;
+        } catch (Throwable ignored) {}
+    }
+
     private void resumePlayerIfReady() {
         final long sessionId = videoSessionId;
         final VideoPlayer player = videoPlayer;
         final String path = curVidPath;
-        if (!isCurrentVideoSession(sessionId, player, path) || !vidReady) {
+        if (!isCurrentVideoSession(sessionId, player, path) || !vidReady || !canResumeBannerPlayer(player)) {
             return;
         }
         if (appPaused || videoPausedByTab || overlayOpen || !isProfileOpen || profileCoveredByNavigation || profileExitActive
@@ -884,7 +906,7 @@ public final class BannerRenderer {
             return;
         }
         applyAudioVolume(lastAudioExtra);
-        try { player.play(); } catch (Throwable ignored) {}
+        resumeBannerPlayer(player);
         startBlur();
         invalidateTopView();
     }
@@ -902,13 +924,14 @@ public final class BannerRenderer {
         cancelResumeCapture();
         if (!isCurrentVideoSession(sessionId, player, path) || texture != videoTexture
                 || !isVideoAttachedTo(currentTopView) || appPaused || videoPausedByTab
-                || overlayOpen || !isProfileOpen || profileCoveredByNavigation || profileExitActive) {
+                || overlayOpen || !isProfileOpen || profileCoveredByNavigation || profileExitActive
+                || !canResumeBannerPlayer(player)) {
             recycle(frame);
             return;
         }
         armResumeCrossfade(frame);
         applyAudioVolume(lastAudioExtra);
-        try { player.play(); } catch (Throwable ignored) {}
+        resumeBannerPlayer(player);
         startBlur();
         invalidateTopView();
     }
@@ -2212,7 +2235,7 @@ public final class BannerRenderer {
         if (pausedPlayer != null && pausedPlayer == videoPlayer && pausedSession == videoSessionId
                 && vidReady && videoFrameReady && isProfileOpen && !appPaused && !videoPausedByTab && !overlayOpen
                 && !profileCoveredByNavigation && isVideoAttachedTo(topView) && topView != null && topView.isShown()) {
-            try { pausedPlayer.play(); } catch (Throwable ignored) {}
+            resumeBannerPlayer(pausedPlayer);
             startBlur();
         } else if (pausedPlayer != null && pausedPlayer == videoPlayer && pausedSession == videoSessionId
                 && topView != null && !topView.isShown()) {
@@ -2691,7 +2714,7 @@ public final class BannerRenderer {
                 try { updateVidTransform(0, 0); } catch (Throwable ignored) {}
                 boolean playGate = vidReady && !appPaused && isProfileOpen && !videoPausedByTab && !overlayOpen && !profileCoveredByNavigation;
                 if (playGate) {
-                    try { p.play(); } catch (Throwable ignored) {}
+                    resumeBannerPlayer(p);
                 }
                 startBlur();
             }
@@ -2753,6 +2776,8 @@ public final class BannerRenderer {
         releasePlayer(false);
     }
     private void releasePlayer(boolean retainAudio) {
+        lifecyclePausedPlayer = null;
+        lifecycleResumeWanted = false;
         boolean retireAsync = !isProfileOpen && videoPlayer != null;
         motionExitPausedPlayer = null;
         motionExitPausedSession = 0;

@@ -44,8 +44,8 @@ new RandomAccessFile(lockFile, 'rw').withCloseable { lockHandle ->
     }
     try {
         def head = git(['rev-parse', 'HEAD'])
-        if (head[0] != 0 || head[1].trim() != '09b6c97c0d691c50cd4541e1573995d4066d6f5c') {
-            throw new GradleException('Media3 patch requires pinned revision 09b6c97c0d691c50cd4541e1573995d4066d6f5c')
+        if (head[0] != 0 || head[1].trim() != '393837e1b6f2591d0fa943c176fefeb5952955ad') {
+            throw new GradleException('Media3 patch requires pinned revision 393837e1b6f2591d0fa943c176fefeb5952955ad')
         }
         mediaPatches.each { mediaPatch ->
             if (!mediaPatch.isFile()) {

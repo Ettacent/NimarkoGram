@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_Quote_Privacy">Quote privacy</string>
+    <string name="NM_Quote_Label">Quote</string>
+    <string name="NM_Quote_Undo">Undo edit</string>
+    <string name="NM_Quote_HideAvatars">Hide avatars and names</string>
+    <string name="NM_Quote_HideDates">Hide dates and times</string>
+    <string name="NM_Quote_HideReplies">Hide quoted replies</string>
+    <string name="NM_Quote_Message">Message %1$d</string>
+    <string name="NM_Quote_SelectHint">Touch and hold the text, then choose Mask selection.</string>
+    <string name="NM_Quote_MaskSelection">Mask selection</string>
+    <string name="NM_Quote_MaskMessage">Mask message</string>
+    <string name="NM_Quote_Masked">Message masked</string>
+    <string name="NM_Quote_Attachment">Attachment</string>
+    <string name="NM_Quote_CancelExport">Cancel export</string>
+</resources>

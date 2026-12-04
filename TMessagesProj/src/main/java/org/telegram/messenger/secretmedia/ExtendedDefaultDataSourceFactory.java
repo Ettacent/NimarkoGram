@@ -1,5 +1,4 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -21,18 +20,19 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.TransferListener;
 
 import org.telegram.messenger.FileLoader;
+
 @OptIn(markerClass = UnstableApi.class)
 public final class ExtendedDefaultDataSourceFactory implements DataSource.Factory {
 
     private final Context context;
     private final TransferListener listener;
     private final DataSource.Factory baseDataSourceFactory;
+    private final FileLoader.PlayerStreamScope playerStreamScope;
 
     /**
      * @param context A context.
      * @param userAgent The User-Agent string that should be used.
      */
-    private final FileLoader.PlayerStreamScope playerStreamScope;
     public ExtendedDefaultDataSourceFactory(Context context, String userAgent) {
         this(context, userAgent, null);
     }
@@ -84,7 +84,8 @@ public final class ExtendedDefaultDataSourceFactory implements DataSource.Factor
 
     public void putDocumentUri(long docId, Uri uri) {
         synchronized (mtprotoUris) {
-        mtprotoUris.put(docId, uri);
+            mtprotoUris.put(docId, uri);
+        }
     }
 
-}}
+}

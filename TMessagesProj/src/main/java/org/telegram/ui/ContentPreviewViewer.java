@@ -1254,6 +1254,7 @@ public class ContentPreviewViewer {
     private TLRPC.InputStickerSet currentStickerSet;
     private Object parentObject;
     private Theme.ResourcesProvider resourcesProvider;
+    private final Runnable clearResourcesProvider = () -> resourcesProvider = null;
 
     @SuppressLint("StaticFieldLeak")
     private static volatile ContentPreviewViewer Instance = null;
@@ -1273,6 +1274,27 @@ public class ContentPreviewViewer {
 
     public static boolean hasInstance() {
         return Instance != null;
+    }
+
+    public static boolean closeWithMenuIfOwned(ContentPreviewViewerDelegate owner) {
+        ContentPreviewViewer viewer = Instance;
+        if (viewer == null || owner == null || viewer.delegate != owner || !viewer.isVisible()) {
+            return false;
+        }
+        viewer.closeWithMenu();
+        return true;
+    }
+
+    public static void dismissPreview(ContentPreviewViewerDelegate owner) {
+        ContentPreviewViewer viewer = Instance;
+        if (viewer == null || owner == null || viewer.delegate != owner) {
+            return;
+        }
+        if (viewer.isVisible()) {
+            viewer.reset();
+            viewer.closeWithMenu();
+        }
+        viewer.clearDelegate(owner);
     }
 
     public void reset() {
@@ -1777,6 +1799,7 @@ public class ContentPreviewViewer {
         if (parentActivity == null || windowView == null) {
             return;
         }
+        AndroidUtilities.cancelRunOnUIThread(clearResourcesProvider);
         this.resourcesProvider = resourcesProvider;
         isRecentSticker = isRecent;
         stickerEmojiLayout = null;
@@ -1950,7 +1973,9 @@ public class ContentPreviewViewer {
         }
         menuVisible = false;
         dismissPopupWindow();
-        close();
+        if (isVisible) {
+            close();
+        }
     }
 
     public void close() {
@@ -1966,7 +1991,8 @@ public class ContentPreviewViewer {
         currentQuery = null;
         delegate = null;
         isVisible = false;
-        AndroidUtilities.runOnUIThread(() -> resourcesProvider = null, 200);
+        AndroidUtilities.cancelRunOnUIThread(clearResourcesProvider);
+        AndroidUtilities.runOnUIThread(clearResourcesProvider, 200);
         if (unlockPremiumView != null) {
             unlockPremiumView.animate().alpha(0).translationY(AndroidUtilities.dp(56)).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         }

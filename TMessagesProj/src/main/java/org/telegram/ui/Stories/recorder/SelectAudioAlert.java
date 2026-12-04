@@ -15,6 +15,7 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
@@ -350,7 +351,16 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
     private UniversalAdapter adapter;
     @Override
     protected RecyclerListView.SelectionAdapter createAdapter(RecyclerListView listView) {
-        adapter = new UniversalAdapter(listView, getContext(), currentAccount, 0, this::fillItems, resourcesProvider);
+        adapter = new UniversalAdapter(listView, getContext(), currentAccount, 0, this::fillItems, resourcesProvider) {
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+                RecyclerView.ViewHolder holder = super.onCreateViewHolder(parent, viewType);
+                if (viewType == VIEW_TYPE_SPACE) {
+                    holder.itemView.setTag(RecyclerListView.TAG_NOT_SECTION);
+                }
+                return holder;
+            }
+        };
         adapter.setApplyBackground(false);
         return adapter;
     }

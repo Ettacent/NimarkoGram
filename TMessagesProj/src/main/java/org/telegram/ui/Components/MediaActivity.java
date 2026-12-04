@@ -31,6 +31,7 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeDescription;
@@ -61,6 +62,7 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
     private int type;
 
     private SharedMediaLayout.SharedMediaPreloader sharedMediaPreloader;
+    private final boolean ownsSharedMediaPreloader;
     private TLRPC.ChatFull currentChatInfo;
     private TLRPC.UserFull currentUserInfo;
     private long dialogId;
@@ -92,6 +94,7 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
     public MediaActivity(Bundle args, SharedMediaLayout.SharedMediaPreloader sharedMediaPreloader) {
         super(args);
         this.sharedMediaPreloader = sharedMediaPreloader;
+        ownsSharedMediaPreloader = sharedMediaPreloader == null;
     }
 
     @Override
@@ -137,9 +140,62 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
             applyBulletin = null;
             AndroidUtilities.runOnUIThread(runnable);
         }
+        destroySharedMediaLayout();
         if (sharedMediaPreloader != null) {
-            sharedMediaPreloader.onDestroy(this);
             sharedMediaPreloader.removeDelegate(this);
+            if (ownsSharedMediaPreloader) {
+                sharedMediaPreloader.onDestroy(this);
+            }
+            sharedMediaPreloader = null;
+        }
+    }
+
+    @Override
+    public void clearViews() {
+        destroySharedMediaLayout();
+        super.clearViews();
+    }
+
+    @Override
+    public void setParentLayout(INavigationLayout layout) {
+        super.setParentLayout(layout);
+        if (fragmentView == null) {
+            destroySharedMediaLayout();
+        }
+    }
+
+    private void destroySharedMediaLayout() {
+        if (sharedMediaLayout == null) {
+            return;
+        }
+        getBaseSimpleGlass().setCapture(null);
+        sharedMediaLayout.setOnTopPanelShiftChanged(null);
+        sharedMediaLayout.onDestroy();
+        sharedMediaLayout = null;
+        if (actionModeBottomAnimator != null) {
+            actionModeBottomAnimator.cancel();
+            actionModeBottomAnimator = null;
+        }
+        storiesTabsView = null;
+        storiesTabsSelected = -1;
+        buttonContainer = null;
+        button = null;
+        actionModeMessageObjects = null;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (sharedMediaLayout != null) {
+            sharedMediaLayout.onResume();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (sharedMediaLayout != null) {
+            sharedMediaLayout.onPause();
         }
     }
 
@@ -167,6 +223,8 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
 
     @Override
     public View createView(Context context) {
+        destroySharedMediaLayout();
+        currentTitle = null;
         setHasOwnBackground(true);
         simpleActionBar.setBackButtonDrawable(new BackDrawable(false));
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
@@ -224,7 +282,11 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
         frameLayout.addView(navigationBarFadeView, storiesTabsView != null ? frameLayout.indexOfChild(storiesTabsView) : frameLayout.getChildCount(), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.BOTTOM));
 
         glass.setViews(frameLayout, simpleActionBar, getResourceProvider());
-        glass.setCapture((canvas, position) -> sharedMediaLayout.capturePages(canvas, position, frameLayout));
+        glass.setCapture((canvas, position) -> {
+            if (fragmentView == frameLayout && sharedMediaLayout != null) {
+                sharedMediaLayout.capturePages(canvas, position, frameLayout);
+            }
+        });
         sharedMediaLayout.setPagesGlassEngine(glassEngine);
         simpleActionBar.setBackground(null);
 
@@ -236,6 +298,9 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
         updateMediaCount();
         if (type == TYPE_STORIES) {
             updateStoriesTabs(initialTab == SharedMediaLayout.TAB_ARCHIVED_STORIES ? 1 : 0, false);
+        }
+        if (isPaused()) {
+            sharedMediaLayout.onPause();
         }
         return frameLayout;
     }
@@ -631,7 +696,7 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
             if (invoked) closeSheet();
             return false;
         }
-        if (sharedMediaLayout.isActionModeShown()) {
+        if (sharedMediaLayout != null && sharedMediaLayout.isActionModeShown()) {
             if (invoked) sharedMediaLayout.closeActionMode(false);
             return false;
         }
@@ -640,7 +705,7 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
-        if (!sharedMediaLayout.isSwipeBackEnabled()) {
+        if (sharedMediaLayout == null || !sharedMediaLayout.isSwipeBackEnabled()) {
             return false;
         }
         return sharedMediaLayout.isCurrentTabFirst();
@@ -648,7 +713,7 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
 
     @Override
     public boolean canBeginSlide() {
-        if (!sharedMediaLayout.isSwipeBackEnabled()) {
+        if (sharedMediaLayout == null || !sharedMediaLayout.isSwipeBackEnabled()) {
             return false;
         }
         return super.canBeginSlide();
@@ -766,7 +831,9 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
     @Override
     public ArrayList<ThemeDescription> getThemeDescriptions() {
         ArrayList<ThemeDescription> arrayList = new ArrayList<>();
-        arrayList.addAll(sharedMediaLayout.getThemeDescriptions());
+        if (sharedMediaLayout != null) {
+            arrayList.addAll(sharedMediaLayout.getThemeDescriptions());
+        }
         return arrayList;
     }
 

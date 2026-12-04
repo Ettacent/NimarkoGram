@@ -54,6 +54,7 @@ public class SpoilersTextView extends TextView implements TextSelectionHelper.Si
 
     public int cacheType = AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES;
     private AnimatedEmojiSpan.EmojiGroupedSpans animatedEmoji;
+    private boolean animatedEmojiAttached;
     private boolean useAlphaForEmoji = true;
 
     private final LinkSpanDrawable.LinkCollector links;
@@ -334,13 +335,24 @@ public class SpoilersTextView extends TextView implements TextSelectionHelper.Si
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        animatedEmojiAttached = true;
         updateAnimatedEmoji(true);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        animatedEmojiAttached = false;
+        AnimatedEmojiSpan.release(this, animatedEmoji);
+        animatedEmoji = null;
+        lastLayout = null;
+        super.onDetachedFromWindow();
     }
 
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
         invalidateSpoilers();
+        updateAnimatedEmoji(false);
         if (revealPending) {
             startReveal(getWidth() / 2f - getPaddingLeft(),
                 getHeight() / 2f - getPaddingTop() + getScrollY());
@@ -350,6 +362,9 @@ public class SpoilersTextView extends TextView implements TextSelectionHelper.Si
     private Layout lastLayout = null;
     private int lastTextLength;
     public void updateAnimatedEmoji(boolean force) {
+        if (!animatedEmojiAttached) {
+            return;
+        }
         int newTextLength = (getLayout() == null || getLayout().getText() == null) ? 0 : getLayout().getText().length();
         if (force || lastLayout != getLayout() || lastTextLength != newTextLength) {
             animatedEmoji = AnimatedEmojiSpan.update(cacheType, this, animatedEmoji, getLayout());

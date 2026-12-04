@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Agendadas</string>
     <string name="NM_ScheduledOnlineStatusHidden">A mensagem não foi enviada. O destinatário oculta o horário do último acesso. Escolha uma data e um horário para o envio.</string>
@@ -147,7 +146,7 @@
     <string name="NM_BT_MoveUp">Mover para cima</string>
     <string name="NM_BT_OpenEditor">Organizar abas</string>
     <string name="NM_BT_ShowSearchInTabs">Botão de busca junto às abas</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Mostra um botão de busca redondo ao lado das abas inferiores. Mantenha pressionado para abrir as conversas arquivadas.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Pressione e segure o botão para abrir as conversas arquivadas.</string>
     <string name="NM_BT_ShowTabs">Mostrar abas</string>
     <string name="NM_BT_ShowTabsTitle">Mostrar nomes das abas</string>
     <string name="NM_BT_TabDisabled">Desativada</string>
@@ -525,7 +524,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Comprimento adaptável de mensagens de voz</string>
     <string name="NM_MZ_MediaAmplifier">Fotos e vídeos</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Fotos e vídeos podem ser reduzidos para caber na conversa.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Se estiver ativado, o botão sempre pesquisa nas conversas. Se estiver desativado, pesquisa na tela atual, como Configurações ou Contatos.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Com a opção desativada, a busca é feita na tela atual.</string>
     <string name="NM_MainTabs_Header">Abas inferiores</string>
     <string name="NM_MediaBuiltIn">O **NimarkoMedia** já está integrado ao app</string>
     <string name="NM_MediaGlow">Brilho da mídia</string>

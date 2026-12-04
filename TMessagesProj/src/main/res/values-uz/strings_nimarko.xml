@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">Rejalashtirilgan</string>
     <string name="NM_ScheduledOnlineStatusHidden">Xabar yuborilmadi. Qabul qiluvchining oxirgi kirgan vaqti yashirilgan. Yuborish uchun sana va vaqtni tanlang.</string>
@@ -142,7 +141,7 @@
     <string name="NM_BT_MoveUp">Yuqoriga ko‘chirish</string>
     <string name="NM_BT_OpenEditor">Varaqlarni tartiblash</string>
     <string name="NM_BT_ShowSearchInTabs">Varaqlar yonidagi qidiruv tugmasi</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">Pastki varaqlar yonida dumaloq qidiruv tugmasini ko‘rsatadi. Arxivni ochish uchun uni bosib turing.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">Arxivlangan chatlarni ochish uchun tugmani bosib turing.</string>
     <string name="NM_BT_ShowTabs">Varaqlarni ko‘rsatish</string>
     <string name="NM_BT_ShowTabsTitle">Varaq nomlarini ko‘rsatish</string>
     <string name="NM_BT_TabDisabled">O‘chirilgan</string>
@@ -494,7 +493,7 @@
     <string name="NM_MZ_LargerVoiceMessages">Ovozli xabarlarning moslashuvchan eni</string>
     <string name="NM_MZ_MediaAmplifier">Suratlar va videolar</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Surat va videolar chat eniga sig‘ishi uchun kichraytirilishi mumkin.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">Yoqilganida tugma doim chatlarda qidiradi. Aks holda joriy ekranda, masalan, Sozlamalar yoki Kontaktlarda qidiradi.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">Bu sozlama oʻchirilganda qidiruv joriy ekranda bajariladi.</string>
     <string name="NM_MainTabs_Header">Pastki varaqlar</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** ilovaga allaqachon o‘rnatilgan</string>
     <string name="NM_MediaGlow">Media jilvasi</string>

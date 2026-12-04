@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_PluginReviewAction">Review plugin source</string>
+    <string name="NM_PluginReviewLoading">Reading plugin source…</string>
+    <string name="NM_PluginReviewTitle">Plugin source report</string>
+    <string name="NM_PluginReviewFirstInstall">First install: these are the references found in this file. There is no installed version to compare.</string>
+    <string name="NM_PluginReviewUnavailable">The comparison is unavailable. A source may be missing, changed, pending recovery, or beyond the review limits.</string>
+    <string name="NM_PluginReviewIncomplete">Incomplete comparison</string>
+    <string name="NM_PluginReviewCategoryIncomplete">Some declarations or references could not be compared in this category.</string>
+    <string name="NM_PluginReviewSummary">Added %1$d · Removed %2$d · Unchanged %3$d</string>
+    <string name="NM_PluginReviewLimits">This report lists recognized declarations, imports, and API references. It does not run the plugin or inspect dependency contents. A short or unchanged report is not proof of safety.</string>
+    <string name="NM_PluginReviewAdded">Added</string>
+    <string name="NM_PluginReviewRemoved">Removed</string>
+    <string name="NM_PluginReviewUnchanged">Unchanged</string>
+    <string name="NM_PluginReviewHost">App and SDK requirements</string>
+    <string name="NM_PluginReviewDependencies">Package requirements</string>
+    <string name="NM_PluginReviewDeclaredApis">Declared required APIs</string>
+    <string name="NM_PluginReviewTelegram">Telegram data and messaging</string>
+    <string name="NM_PluginReviewHandlers">Callbacks and event handlers</string>
+    <string name="NM_PluginReviewInterface">Interface and settings</string>
+    <string name="NM_PluginReviewStorage">Files and storage</string>
+    <string name="NM_PluginReviewNetwork">Network library imports</string>
+    <string name="NM_PluginReviewJavaBridge">Java bridge and method hooks</string>
+</resources>

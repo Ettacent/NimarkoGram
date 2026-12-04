@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package com.exteragram.messenger.plugins.models;
 
 import android.view.View;
@@ -8,66 +9,66 @@ import app.nimarkogram.messenger.plugins.Plugin;
 
 import org.telegram.ui.Components.UItem;
 
-public class CustomSetting extends app.nimarkogram.messenger.plugins.models.SettingItem {
-    private PyObject createSubFragmentCallback;
-    private Factory<?> factory;
-    private PyObject factoryArgs;
-    private UItem item;
-    private PyObject onClickCallback;
-
-    private CustomSetting(PyObject onClickCallback, PyObject createSubFragmentCallback,
-                          PyObject onLongClickCallback, String linkAlias) {
-        super("custom", null, onLongClickCallback, linkAlias);
-        this.onClickCallback = onClickCallback;
-        this.createSubFragmentCallback = createSubFragmentCallback;
+public class CustomSetting extends app.nimarkogram.messenger.plugins.models.CustomSetting {
+    public CustomSetting(UItem item, PyObject click, PyObject page, PyObject longClick, String alias) {
+        super(item, click, page, longClick, alias);
     }
 
-    public CustomSetting(UItem item, PyObject onClickCallback, PyObject createSubFragmentCallback,
-                         PyObject onLongClickCallback, String linkAlias) {
-        this(onClickCallback, createSubFragmentCallback, onLongClickCallback, linkAlias);
-        this.item = item;
-        if (item != null) {
-            item.settingItem = this;
-        }
+    public CustomSetting(View view, PyObject click, PyObject page, PyObject longClick, String alias) {
+        super(view, click, page, longClick, alias);
     }
 
-    public CustomSetting(Factory<?> factory, PyObject onClickCallback, PyObject createSubFragmentCallback,
-                         PyObject onLongClickCallback, String linkAlias) {
-        this(onClickCallback, createSubFragmentCallback, onLongClickCallback, linkAlias);
-        this.factory = factory;
+    public CustomSetting(Factory<?> factory, PyObject click, PyObject page, PyObject longClick, String alias) {
+        super(factory, click, page, longClick, alias);
     }
 
-    public CustomSetting(Factory<?> factory, PyObject factoryArgs, PyObject onClickCallback,
-                         PyObject createSubFragmentCallback, PyObject onLongClickCallback, String linkAlias) {
-        this(factory, onClickCallback, createSubFragmentCallback, onLongClickCallback, linkAlias);
-        this.factoryArgs = factoryArgs;
+    public CustomSetting(Factory<?> factory, PyObject args, PyObject click, PyObject page, PyObject longClick, String alias) {
+        super(factory, args, click, page, longClick, alias);
     }
 
-    public CustomSetting(View view, PyObject onClickCallback, PyObject createSubFragmentCallback,
-                         PyObject onLongClickCallback, String linkAlias) {
-        this(UItem.asCustom(view), onClickCallback, createSubFragmentCallback, onLongClickCallback, linkAlias);
+    @Override public PyObject getOnClickCallback() { return super.getOnClickCallback(); }
+    @Override public void setOnClickCallback(PyObject callback) { super.setOnClickCallback(callback); }
+    @Override public PyObject getCreateSubFragmentCallback() { return super.getCreateSubFragmentCallback(); }
+    @Override public void setCreateSubFragmentCallback(PyObject callback) { super.setCreateSubFragmentCallback(callback); }
+    @Override public UItem getItem() { return super.getItem(); }
+    @Override public void setItem(UItem item) { super.setItem(item); }
+    @Override public PyObject getFactoryArgs() { return super.getFactoryArgs(); }
+    @Override public void setFactoryArgs(PyObject args) { super.setFactoryArgs(args); }
+
+    @Override public Factory<?> getFactory() {
+        return (Factory<?>) super.getFactory();
     }
 
-    public PyObject getOnClickCallback() { return onClickCallback; }
-    public void setOnClickCallback(PyObject v) { this.onClickCallback = v; }
-
-    public PyObject getCreateSubFragmentCallback() { return createSubFragmentCallback; }
-    public void setCreateSubFragmentCallback(PyObject v) { this.createSubFragmentCallback = v; }
-
-    public UItem getItem() { return item; }
-    public void setItem(UItem v) { this.item = v; }
-
-    public Factory<?> getFactory() { return factory; }
-    public void setFactory(Factory<?> v) { this.factory = v; }
-
-    public PyObject getFactoryArgs() { return factoryArgs; }
-    public void setFactoryArgs(PyObject v) { this.factoryArgs = v; }
+    public void setFactory(Factory<?> factory) {
+        super.setFactory(factory);
+    }
 
     public static abstract class Factory<V extends View>
             extends app.nimarkogram.messenger.plugins.models.CustomSetting.Factory<V> {
 
+        @Override
+        public UItem create(Plugin plugin, app.nimarkogram.messenger.plugins.models.CustomSetting setting, PyObject args) {
+            return create(plugin, (CustomSetting) setting, args);
+        }
+
         public UItem create(Plugin plugin, CustomSetting setting, PyObject args) {
+            return create(com.exteragram.messenger.plugins.Plugin.fromReal(plugin), setting, args);
+        }
+
+        public UItem create(com.exteragram.messenger.plugins.Plugin plugin, CustomSetting setting, PyObject args) {
             return null;
         }
+
+        @Override public void onClick(Plugin plugin, UItem item, View view) {
+            onClick(com.exteragram.messenger.plugins.Plugin.fromReal(plugin), item, view);
+        }
+
+        public void onClick(com.exteragram.messenger.plugins.Plugin plugin, UItem item, View view) {}
+
+        @Override public void onLongClick(Plugin plugin, UItem item, View view) {
+            onLongClick(com.exteragram.messenger.plugins.Plugin.fromReal(plugin), item, view);
+        }
+
+        public void onLongClick(com.exteragram.messenger.plugins.Plugin plugin, UItem item, View view) {}
     }
 }

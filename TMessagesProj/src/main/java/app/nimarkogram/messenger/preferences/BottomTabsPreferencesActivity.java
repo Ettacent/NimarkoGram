@@ -2,7 +2,8 @@
 
 package app.nimarkogram.messenger.preferences;
 
-import org.telegram.ui.DialogsActivity;
+import android.view.ViewGroup;
+
 import android.view.View;
 
 import java.util.ArrayList;
@@ -15,34 +16,78 @@ import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 
 import app.nimarkogram.messenger.AppConfig;
-import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 import app.nimarkogram.messenger.preferences.tabs.MainTabsPreviewCell;
 import app.nimarkogram.messenger.utils.ui.MainTabsManager;
 
-public class BottomTabsPreferencesActivity extends BasePreferencesActivity {
+public class BottomTabsPreferencesActivity extends BasePreferencesActivity implements NotificationCenter.NotificationCenterDelegate {
     private static final int ID_SHOW_TABS = 1;
     private static final int ID_SHOW_TITLE = 2;
     private static final int ID_FORCE_OPEN_CHATS = 4;
     private static final int ID_SHOW_SEARCH_IN_TABS = 5;
     private static final int ID_RESET_ORDER = 6;
+    static final int ID_SHOW_FEED = 7;
+    static final int ID_SHOW_SOURCE = 8;
+    private long ownerId;
 
     private MainTabsPreviewCell editorCell;
 
-    private ArrayList<MainTabsManager.Tab> tabs;
+    private final ArrayList<MainTabsManager.Tab> tabs = new ArrayList<>();
 
     @Override
     public String getTitle() {
-        return LocaleController.getString(R.string.NM_AP_BottomTabs);
+        return LocaleController.getString(R.string.NM_MainTabs_Header);
     }
 
     @Override
     public boolean onFragmentCreate() {
-        tabs = new ArrayList<>(MainTabsManager.INSTANCE.getAllTabs());
-        return super.onFragmentCreate();
+        if (!super.onFragmentCreate()) return false;
+        ownerId = getUserConfig().getClientUserId();
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.activeAccountChanged);
+        getNotificationCenter().addObserver(this, NotificationCenter.appDidLogout);
+        getNotificationCenter().addObserver(this, NotificationCenter.appConfigUpdated);
+        getNotificationCenter().addObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
+        return true;
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.activeAccountChanged || id == NotificationCenter.appDidLogout) {
+            dismissIfOwnerChanged();
+            return;
+        }
+        if (account == currentAccount && isCurrentOwner() && listView != null && listView.adapter != null) {
+            listView.adapter.update(true);
+        }
+    }
+
+    @Override
+    protected boolean diffItemsOnResume() {
+        return true;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (!isCurrentOwner()) dismissIfOwnerChanged();
+    }
+
+    private void dismissIfOwnerChanged() {
+        org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+            if (!isFinished && !isCurrentOwner() && getParentLayout() != null
+                    && getParentLayout().getLastFragment() == this) finishFragment(false);
+        });
+    }
+
+    private boolean isCurrentOwner() {
+        return currentAccount == org.telegram.messenger.UserConfig.selectedAccount && ownerId == getUserConfig().getClientUserId();
     }
 
     @Override
     public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.activeAccountChanged);
+        getNotificationCenter().removeObserver(this, NotificationCenter.appDidLogout);
+        getNotificationCenter().removeObserver(this, NotificationCenter.appConfigUpdated);
+        getNotificationCenter().removeObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
         if (editorCell != null) {
             editorCell.setOnReorderCommitted(null);
         }
@@ -51,42 +96,56 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity {
 
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(-1, LocaleController.getString(R.string.NM_BT_LayoutHeader)));
-        UItem enableTabs = SettingsHelper.asSwitchCG(ID_SHOW_TABS,
-                        LocaleController.getString(R.string.NM_BT_ShowTabs))
-                .setChecked(AppConfig.showMainTabs);
-        enableTabs.hideDivider = true;
-        items.add(enableTabs);
+        items.add(OrganizerToggleCell.Factory.of(ID_SHOW_TABS, R.string.NM_BT_ShowTabs,
+                0, AppConfig.showMainTabs));
 
         if (AppConfig.showMainTabs) {
+            tabs.clear();
+            tabs.addAll(MainTabsManager.INSTANCE.getAllTabs(currentAccount));
             items.add(UItem.asShadow(-2, null));
             if (editorCell == null && getContext() != null) {
                 editorCell = new MainTabsPreviewCell(getContext());
                 editorCell.setEditMode(true);
-                editorCell.setTabs(getContext(), getResourceProvider(), tabs);
+                editorCell.setTabs(getContext(), getResourceProvider(), currentAccount, tabs);
 
-                editorCell.setOnReorderCommitted(this::postCgTabsUpdated);
+                editorCell.setOnReorderCommitted(() -> {
+                    if (!isCurrentOwner()) return;
+                    if (listView != null && listView.adapter != null) {
+                        UItem row = listView.adapter.findItem(ID_SHOW_SOURCE);
+                        boolean visible = MainTabsManager.INSTANCE.isSourceTabEnabled(currentAccount);
+                        if (row != null && row.checked != visible) {
+                            applyCheck(row, listView.findViewByItemId(ID_SHOW_SOURCE), visible);
+                        }
+                    }
+                    postCgTabsUpdated();
+                });
             } else if (editorCell != null) {
                 editorCell.refresh();
             }
             if (editorCell != null) {
                 items.add(UItem.asCustom(editorCell,
-                        DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS));
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
                 items.add(UItem.asShadow(-3, LocaleController.getString(R.string.NM_BT_EditorFooter)));
             }
 
+            String sourceTitle = LocaleController.getString(MainTabsManager.INSTANCE.sourceTabTitle(currentAccount));
+            String hint = MainTabsManager.INSTANCE.hasNewsSource(currentAccount) ? null
+                    : LocaleController.getString(R.string.NM_BT_NoSourcesHint);
+            items.add(UItem.asHeader(-1, sourceTitle));
+            items.add(OrganizerToggleCell.Factory.of(ID_SHOW_SOURCE,
+                    LocaleController.formatString(R.string.NM_BT_ShowSourceButton, sourceTitle), hint,
+                    MainTabsManager.INSTANCE.isSourceTabEnabled(currentAccount)));
+            items.add(OrganizerToggleCell.Factory.of(ID_SHOW_FEED, R.string.NM_Feed_Title,
+                    R.string.NM_BT_Feed_Desc, MainTabsManager.INSTANCE.isFeedEnabled(currentAccount)));
+
+            items.add(UItem.asShadow(-6, null));
             items.add(UItem.asHeader(-4, LocaleController.getString(R.string.NM_SettingsSectionDisplay)));
-            items.add(UItem.asCheck(ID_SHOW_TITLE,
-                            LocaleController.getString(R.string.NM_BT_ShowTabsTitle))
-                    .setChecked(AppConfig.showMainTabsTitle));
-            items.add(SettingsHelper.asSwitchCG(ID_SHOW_SEARCH_IN_TABS,
-                            LocaleController.getString(R.string.NM_BT_ShowSearchInTabs),
-                            LocaleController.getString(R.string.NM_BT_ShowSearchInTabs_Desc))
-                    .setChecked(AppConfig.showSearchInTabs));
-            items.add(SettingsHelper.asSwitchCG(ID_FORCE_OPEN_CHATS,
-                            LocaleController.getString(R.string.NM_BT_ForceOpenChats),
-                            LocaleController.getString(R.string.NM_MainTabs_ForceOpenChats_Desc))
-                    .setChecked(AppConfig.mainTabsForceOpenChats));
+            items.add(OrganizerToggleCell.Factory.of(ID_SHOW_TITLE, R.string.NM_BT_ShowTabsTitle,
+                    0, AppConfig.showMainTabsTitle));
+            items.add(OrganizerToggleCell.Factory.of(ID_SHOW_SEARCH_IN_TABS, R.string.NM_BT_ShowSearchInTabs,
+                    R.string.NM_BT_ShowSearchInTabs_Desc, AppConfig.showSearchInTabs));
+            items.add(OrganizerToggleCell.Factory.of(ID_FORCE_OPEN_CHATS, R.string.NM_BT_ForceOpenChats,
+                    R.string.NM_MainTabs_ForceOpenChats_Desc, AppConfig.mainTabsForceOpenChats));
             items.add(asSettingsLink(ID_RESET_ORDER, IconBackgroundColors.ORANGE,
                     R.drawable.msg_reset, LocaleController.getString(R.string.Reset)));
         }
@@ -96,6 +155,7 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity {
 
     @Override
     public void onClick(UItem item, View view, int position, float x, float y) {
+        if (!isCurrentOwner()) return;
         int id = item.id;
         if (id == ID_SHOW_TABS) {
             AppConfig.toggleShowMainTabs();
@@ -110,6 +170,18 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity {
                 editorCell.refresh();
             }
             postCgTabsUpdated();
+        } else if (id == ID_SHOW_SOURCE) {
+            boolean visible = !MainTabsManager.INSTANCE.isSourceTabEnabled(currentAccount);
+            MainTabsManager.INSTANCE.setSourceTabEnabled(currentAccount, visible);
+            applyCheck(item, view, visible);
+            if (listView != null && listView.adapter != null) listView.adapter.update(true);
+            postCgTabsUpdated();
+        } else if (id == ID_SHOW_FEED) {
+            boolean enabled = !MainTabsManager.INSTANCE.isFeedEnabled(currentAccount);
+            MainTabsManager.INSTANCE.setFeedEnabled(currentAccount, enabled);
+            applyCheck(item, view, enabled);
+            if (listView != null && listView.adapter != null) listView.adapter.update(true);
+            postCgTabsUpdated();
         } else if (id == ID_SHOW_SEARCH_IN_TABS) {
             AppConfig.toggleShowSearchInTabs();
             applyCheck(item, view, AppConfig.showSearchInTabs);
@@ -121,13 +193,7 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity {
             AppConfig.toggleMainTabsForceOpenChats();
             applyCheck(item, view, AppConfig.mainTabsForceOpenChats);
         } else if (id == ID_RESET_ORDER) {
-
-            AppConfig.setMainTabsOrder(null);
-            tabs.clear();
-            tabs.addAll(MainTabsManager.INSTANCE.getAllTabs());
-            if (editorCell != null) {
-                editorCell.setTabs(getContext(), getResourceProvider(), tabs);
-            }
+            MainTabsManager.INSTANCE.resetOrder(currentAccount);
             if (listView != null && listView.adapter != null) {
                 listView.adapter.update(true);
             }
@@ -141,6 +207,6 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity {
 
     private void applyCheck(UItem item, View view, boolean value) {
         item.checked = value;
-        updateCheckState(view, value);
+        if (view instanceof OrganizerToggleCell cell) cell.setChecked(value);
     }
 }

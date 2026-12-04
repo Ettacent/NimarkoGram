@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
-
 <resources>
     <string name="NM_ScheduledShortTitle">예약</string>
     <string name="NM_ScheduledOnlineStatusHidden">메시지를 보내지 못했습니다. 상대방의 마지막 접속 시간이 비공개입니다. 보낼 날짜와 시간을 선택하세요.</string>
@@ -149,7 +148,7 @@
     <string name="NM_BT_MoveUp">위로 이동</string>
     <string name="NM_BT_OpenEditor">탭 정리</string>
     <string name="NM_BT_ShowSearchInTabs">탭 옆에 검색 버튼 표시</string>
-    <string name="NM_BT_ShowSearchInTabs_Desc">하단 탭 옆에 원형 검색 버튼을 표시합니다. 길게 누르면 보관된 채팅을 열 수 있습니다.</string>
+    <string name="NM_BT_ShowSearchInTabs_Desc">버튼을 길게 누르면 보관된 채팅이 열립니다.</string>
     <string name="NM_BT_ShowTabs">탭 표시</string>
     <string name="NM_BT_ShowTabsTitle">탭 제목 표시</string>
     <string name="NM_BT_TabDisabled">꺼짐</string>
@@ -527,7 +526,7 @@
     <string name="NM_MZ_LargerVoiceMessages">음성 메시지 너비 자동 조절</string>
     <string name="NM_MZ_MediaAmplifier">사진 및 동영상</string>
     <string name="NM_MZ_MediaAmplifier_Hint">채팅 너비에 맞춰 사진과 동영상이 작아질 수 있습니다.</string>
-    <string name="NM_MainTabs_ForceOpenChats_Desc">켜면 검색 버튼이 항상 채팅을 검색합니다. 끄면 설정이나 연락처 등 현재 화면에서 검색합니다.</string>
+    <string name="NM_MainTabs_ForceOpenChats_Desc">끄면 현재 화면에서 검색합니다.</string>
     <string name="NM_MainTabs_Header">하단 탭</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia**는 앱에 내장되어 있습니다</string>
     <string name="NM_MediaGlow">미디어 광채 효과</string>

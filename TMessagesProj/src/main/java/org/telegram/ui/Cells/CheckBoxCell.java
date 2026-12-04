@@ -436,6 +436,19 @@ public class CheckBoxCell extends FrameLayout {
         }
     }
 
+    public void bindUserOrChat(int account, TLObject userOrChat) {
+        if (avatarImageView == null) return;
+        avatarImageView.getImageReceiver().cancelLoadImage();
+        avatarImageView.getImageReceiver().setCurrentAccount(account);
+        avatarImageView.getImageReceiver().setAllowLoadingOnAttachedOnly(true);
+        if (userOrChat != null) {
+            setUserOrChat(userOrChat);
+        } else {
+            avatarImageView.clearImage();
+            setText("", "", isChecked(), needDivider);
+        }
+    }
+
     public void setPad(int pad) {
         int offset = dp(pad * 40 * (LocaleController.isRTL ? -1 : 1));
         if (checkBox != null) {

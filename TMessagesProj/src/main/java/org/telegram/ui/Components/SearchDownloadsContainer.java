@@ -21,7 +21,6 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DownloadController;
 import org.telegram.messenger.FileLoader;
@@ -149,9 +148,9 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
                     boolean openInPhotoViewer = message.canPreviewDocument();
                     if (!openInPhotoViewer) {
                         boolean noforwards = message.messageOwner != null && message.messageOwner.noforwards;
-                        TLRPC.Chat chatTo = messageObject.messageOwner.peer_id.channel_id != 0 ? MessagesController.getInstance(UserConfig.selectedAccount).getChat(messageObject.messageOwner.peer_id.channel_id) : null;
+                        TLRPC.Chat chatTo = messageObject.messageOwner.peer_id.channel_id != 0 ? MessagesController.getInstance(currentAccount).getChat(messageObject.messageOwner.peer_id.channel_id) : null;
                         if (chatTo == null) {
-                            chatTo = messageObject.messageOwner.peer_id.chat_id != 0 ? MessagesController.getInstance(UserConfig.selectedAccount).getChat(messageObject.messageOwner.peer_id.chat_id) : null;
+                            chatTo = messageObject.messageOwner.peer_id.chat_id != 0 ? MessagesController.getInstance(currentAccount).getChat(messageObject.messageOwner.peer_id.chat_id) : null;
                         }
                         if (chatTo != null) {
                             noforwards = chatTo.noforwards;
@@ -169,12 +168,11 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
                     }
                     AndroidUtilities.openDocument(message, parentActivity, parentFragment);
                 } else if (!cell.isLoading()) {
-                    messageObject.putInDownloadsStore = true;
-                    AccountInstance.getInstance(UserConfig.selectedAccount).getFileLoader().loadFile(document, messageObject, FileLoader.PRIORITY_LOW, 0);
+                    DownloadController.getInstance(currentAccount).resumeDownload(message);
                     cell.updateFileExistIcon(true);
                     DownloadController.getInstance(currentAccount).updateFilesLoadingPriority();
                 } else {
-                    AccountInstance.getInstance(UserConfig.selectedAccount).getFileLoader().cancelLoadFile(document);
+                    FileLoader.getInstance(currentAccount).cancelLoadFile(document);
                     cell.updateFileExistIcon(true);
                 }
                 update(true);
@@ -250,35 +248,29 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
             return;
         }
         checkingFilesExist = true;
+        ArrayList<MessageObject> currentLoadingFiles = new ArrayList<>();
+        ArrayList<MessageObject> recentLoadingFiles = new ArrayList<>();
+        FileLoader fileLoader = FileLoader.getInstance(currentAccount);
+        fileLoader.getCurrentLoadingFiles(currentLoadingFiles);
+        fileLoader.getRecentLoadingFiles(recentLoadingFiles);
         Utilities.searchQueue.postRunnable(() -> {
-            ArrayList<MessageObject> currentLoadingFiles = new ArrayList<>();
-            ArrayList<MessageObject> recentLoadingFiles = new ArrayList<>();
-
             ArrayList<MessageObject> moveToRecent = new ArrayList<>();
             ArrayList<MessageObject> removeFromRecent = new ArrayList<>();
 
-            FileLoader.getInstance(currentAccount).getCurrentLoadingFiles(currentLoadingFiles);
-            FileLoader.getInstance(currentAccount).getRecentLoadingFiles(recentLoadingFiles);
-
-            for (int i = 0; i < currentLoadingFiles.size(); i++) {
-                if (FileLoader.getInstance(currentAccount).getPathToMessage(currentLoadingFiles.get(i).messageOwner).exists()) {
-                    moveToRecent.add(currentLoadingFiles.get(i));
+            for (MessageObject row : currentLoadingFiles) {
+                if (row.getDownloadsFile(true).isFile()) {
+                    moveToRecent.add(row);
                 }
             }
 
-            for (int i = 0; i < recentLoadingFiles.size(); i++) {
-                if (!FileLoader.getInstance(currentAccount).getPathToMessage(recentLoadingFiles.get(i).messageOwner).exists()) {
-                    removeFromRecent.add(recentLoadingFiles.get(i));
+            for (MessageObject row : recentLoadingFiles) {
+                if (!row.getDownloadsFile(true).isFile()) {
+                    removeFromRecent.add(row);
                 }
             }
 
             AndroidUtilities.runOnUIThread(() -> {
-                for (int i = 0; i < moveToRecent.size(); i++) {
-                    DownloadController.getInstance(currentAccount).onDownloadComplete(moveToRecent.get(i));
-                }
-                if (!removeFromRecent.isEmpty()) {
-                    DownloadController.getInstance(currentAccount).deleteRecentFiles(removeFromRecent);
-                }
+                DownloadController.getInstance(currentAccount).reconcileDownloadFiles(moveToRecent, removeFromRecent);
                 checkingFilesExist = false;
                 update(true);
             });
@@ -332,20 +324,14 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
                 for (int i = 0; i < currentLoadingFilesTmp.size(); i++) {
                     final String filename = FileLoader.getDocumentFileName(currentLoadingFilesTmp.get(i).getDocument());
                     if (filename != null && filename.toLowerCase().contains(q)) {
-                        final MessageObject messageObject = new MessageObject(currentAccount, currentLoadingFilesTmp.get(i).messageOwner, false, false);
-                        messageObject.mediaExists = currentLoadingFilesTmp.get(i).mediaExists;
-                        messageObject.setQuery(searchQuery);
-                        currentLoadingFilesRes.add(messageObject);
+                        currentLoadingFilesRes.add(currentLoadingFilesTmp.get(i).copyForDownloadSearch(q));
                     }
                 }
 
                 for (int i = 0; i < recentLoadingFilesTmp.size(); i++) {
                     final String documentName = FileLoader.getDocumentFileName(recentLoadingFilesTmp.get(i).getDocument());
                     if (documentName != null && documentName.toLowerCase().contains(q)) {
-                        final MessageObject messageObject = new MessageObject(currentAccount, recentLoadingFilesTmp.get(i).messageOwner, false, false);
-                        messageObject.mediaExists = recentLoadingFilesTmp.get(i).mediaExists;
-                        messageObject.setQuery(searchQuery);
-                        recentLoadingFilesRes.add(messageObject);
+                        recentLoadingFilesRes.add(recentLoadingFilesTmp.get(i).copyForDownloadSearch(q));
                     }
                 }
                 AndroidUtilities.runOnUIThread(() -> {
@@ -431,7 +417,8 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
                         newItem = recentLoadingFiles.get(newItemPosition - recentFilesStartRow);
                     }
                     if (newItem != null && oldItem != null && newItem.getDocument() != null && oldItem.getDocument() != null) {
-                        return newItem.getDocument().id == oldItem.getDocument().id;
+                        return newItem.getDocument().id == oldItem.getDocument().id
+                                && newItem.getDocument().dc_id == oldItem.getDocument().dc_id;
                     }
                     return false;
                 }
@@ -554,15 +541,17 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
                         graySectionCell.setText(header, hasCurrentDownload ? LocaleController.getString(R.string.PauseAll) : LocaleController.getString(R.string.ResumeAll), new OnClickListener() {
                             @Override
                             public void onClick(View view) {
-                                for (int i = 0; i < currentLoadingFiles.size(); i++) {
-                                    MessageObject messageObject = currentLoadingFiles.get(i);
-                                    if (hasCurrentDownload) {
-                                        AccountInstance.getInstance(UserConfig.selectedAccount).getFileLoader().cancelLoadFile(messageObject.getDocument());
+                                boolean pause = hasCurrentDownload;
+                                FileLoader loader = FileLoader.getInstance(currentAccount);
+                                DownloadController downloads = DownloadController.getInstance(currentAccount);
+                                for (MessageObject row : new ArrayList<>(currentLoadingFiles)) {
+                                    if (pause) {
+                                        loader.cancelLoadFile(row.getDocument());
                                     } else {
-                                        AccountInstance.getInstance(UserConfig.selectedAccount).getFileLoader().loadFile(messageObject.getDocument(), messageObject, FileLoader.PRIORITY_LOW, 0);
-                                        DownloadController.getInstance(currentAccount).updateFilesLoadingPriority();
+                                        downloads.resumeDownload(row);
                                     }
                                 }
+                                if (!pause) downloads.updateFilesLoadingPriority();
                                 update(true);
                             }
                         });
@@ -787,7 +776,7 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
         if (parentFragment == null || !recyclerListView.isAttachedToWindow()) return;
 
         final long now = System.currentTimeMillis();
-        if (now - ConnectionsManager.lastPremiumFloodWaitShown < 1000L * MessagesController.getInstance(currentAccount).uploadPremiumSpeedupNotifyPeriod) {
+        if (now - ConnectionsManager.lastPremiumFloodWaitShown < 1000L * MessagesController.getInstance(currentAccount).config.uploadPremiumSpeedupNotifyPeriod.get()) {
             return;
         }
         ConnectionsManager.lastPremiumFloodWaitShown = now;
@@ -797,9 +786,9 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
 
         final float n;
         if (isUpload) {
-            n = MessagesController.getInstance(currentAccount).uploadPremiumSpeedupUpload;
+            n = (float) MessagesController.getInstance(currentAccount).config.uploadPremiumSpeedupUpload.get();
         } else {
-            n = MessagesController.getInstance(currentAccount).uploadPremiumSpeedupDownload;
+            n = (float) MessagesController.getInstance(currentAccount).config.uploadPremiumSpeedupDownload.get();
         }
         SpannableString boldN = new SpannableString(Double.toString(Math.round(n * 10) / 10.0).replaceAll("\\.0$", ""));
         boldN.setSpan(new TypefaceSpan(AndroidUtilities.bold()), 0, boldN.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

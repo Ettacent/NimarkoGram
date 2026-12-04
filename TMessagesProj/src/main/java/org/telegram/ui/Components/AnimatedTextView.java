@@ -479,6 +479,7 @@ public class AnimatedTextView extends View {
         private TimeInterpolator animateInterpolator = CubicBezierInterpolator.EASE_OUT_QUINT;
         private float animateWave = -1;
         private float moveAmplitude = .3f;
+        public boolean sequentialFade;
 
         private float scaleAmplitude = 0;
         private boolean stableBaseline;
@@ -583,6 +584,25 @@ public class AnimatedTextView extends View {
             final float totalWidth = Math.max(oldWidth, currentWidth);
             final float waveWidth = animateWave * textPaint.getTextSize();
             if (totalWidth <= 0 || waveWidth <= 0) return t;
+            if (startEndDiff) {
+                float start = Float.MAX_VALUE, end = 0;
+                if (currentParts != null) {
+                    for (Part p : currentParts) {
+                        if (p.toOppositeIndex >= 0) continue;
+                        start = Math.min(start, p.offset);
+                        end = Math.max(end, p.offset + p.width);
+                    }
+                }
+                if (oldParts != null) {
+                    for (Part p : oldParts) {
+                        if (p.toOppositeIndex >= 0) continue;
+                        start = Math.min(start, p.offset);
+                        end = Math.max(end, p.offset + p.width);
+                    }
+                }
+                if (end <= start) return t;
+                return interpolate(AndroidUtilities.cascade(rawT, Math.max(0, part.offset - start), end - start, waveWidth));
+            }
             return interpolate(AndroidUtilities.cascade(rawT, part.offset, totalWidth, waveWidth));
         }
 
@@ -760,7 +780,7 @@ public class AnimatedTextView extends View {
                         scaleY = stableBaseline ? 1f : s;
                         canvas.scale(s, stableBaseline ? 1f : s, current.width / 2f, current.layout.getHeight() / 2f);
                     }
-                    current.drawMoving(canvas, j >= 0 ? 1f : localT, x, y + centerOffset, scaleX, scaleY);
+                    current.drawMoving(canvas, j >= 0 ? 1f : sequentialFade ? Math.max(0f, localT * 2f - 1f) : localT, x, y + centerOffset, scaleX, scaleY);
                     canvas.restore();
                 }
                 for (int i = 0; i < oldParts.length; ++i) {
@@ -796,7 +816,7 @@ public class AnimatedTextView extends View {
                         scaleY = stableBaseline ? 1f : s;
                         canvas.scale(s, stableBaseline ? 1f : s, old.width / 2f, old.layout.getHeight() / 2f);
                     }
-                    old.drawMoving(canvas, 1f - localT, x, y + centerOffset, scaleX, scaleY);
+                    old.drawMoving(canvas, sequentialFade ? Math.max(0f, 1f - localT * 2f) : 1f - localT, x, y + centerOffset, scaleX, scaleY);
                     canvas.restore();
                 }
             } else {
