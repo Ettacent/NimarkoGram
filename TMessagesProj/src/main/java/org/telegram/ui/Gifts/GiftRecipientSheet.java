@@ -25,6 +25,7 @@ import android.text.style.ReplacementSpan;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 
@@ -379,7 +380,19 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
 
     @Override
     protected RecyclerListView.SelectionAdapter createAdapter(RecyclerListView listView) {
-        adapter = new UniversalAdapter(listView, getContext(), currentAccount, 0, this::fillItems, resourcesProvider);
+        adapter = new UniversalAdapter(listView, getContext(), currentAccount, 0, this::fillItems, resourcesProvider) {
+            @Override
+            @NonNull
+            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+                RecyclerView.ViewHolder holder = super.onCreateViewHolder(parent, viewType);
+                if (viewType == VIEW_TYPE_SPACE) {
+                    holder.itemView.setTag(RecyclerListView.TAG_NOT_SECTION);
+                } else if (viewType == VIEW_TYPE_HEADER) {
+                    holder.itemView.setTag(null);
+                }
+                return holder;
+            }
+        };
         adapter.setApplyBackground(false);
         return adapter;
     }

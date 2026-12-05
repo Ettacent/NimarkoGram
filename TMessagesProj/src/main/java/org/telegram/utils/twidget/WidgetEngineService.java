@@ -79,6 +79,7 @@ public class WidgetEngineService extends Service {
         @Override
         public long create(byte[] html, byte[] theme, float width, float density, int cpuMultiplier, byte[] locale,
                 byte[] storage, byte[] sdk, byte[] stoppedLabel, boolean visible, IWidgetEngineCallback callback) {
+            if (!WidgetSandboxNative.available()) throw new IllegalStateException(noLibrary());
             if (unfiltered) throw new IllegalStateException(NO_FILTER);
             long start = SystemClock.uptimeMillis();
             String key = resources(assets(getAssets()));
@@ -151,7 +152,7 @@ public class WidgetEngineService extends Service {
 
         @Override
         public void warmup() {
-            if (unfiltered) return;
+            if (unfiltered || !WidgetSandboxNative.available()) return;
             long start = SystemClock.uptimeMillis();
             try {
                 String key = resources(assets(getAssets()));
@@ -168,6 +169,7 @@ public class WidgetEngineService extends Service {
 
         @Override
         public void files(IBinder gate) {
+            if (!WidgetSandboxNative.available()) throw new IllegalStateException(noLibrary());
             if (unfiltered || Build.VERSION.SDK_INT < 29) return;
             fileGate(gate);
             if (org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION) selfTest();
@@ -175,7 +177,7 @@ public class WidgetEngineService extends Service {
 
         @Override
         public void debug(boolean conformance, boolean reserved, byte[] limits) {
-            if (!org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION) return;
+            if (!org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION || !WidgetSandboxNative.available()) return;
             WidgetSandboxNative.conformance(conformance);
             WidgetSandboxNative.limits(limits);
         }
@@ -184,6 +186,12 @@ public class WidgetEngineService extends Service {
     private static final boolean SECCOMP_ENFORCE = true;
 
     private static final boolean SECCOMP_AUDIT_PRIVATE = false;
+
+    static final String NO_LIBRARY = "Widget engine: libtwidget did not load";
+
+    private static String noLibrary() {
+        return NO_LIBRARY + ": " + WidgetSandboxNative.loadError();
+    }
 
     static final String NO_FILTER = "Widget engine: no seccomp filter on this device";
     private static volatile boolean unfiltered;
@@ -256,13 +264,14 @@ public class WidgetEngineService extends Service {
     public void onCreate() {
         super.onCreate();
         createdAt = SystemClock.uptimeMillis();
-        if (!WidgetSandboxNative.available()) throw new IllegalStateException("libtwidget is missing");
+        if (!WidgetSandboxNative.available()) Log.e(TAG, noLibrary());
         libraryMs = SystemClock.uptimeMillis() - createdAt;
     }
 
     @Override
     public IBinder onBind(Intent intent) {
         if (org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION && intent.getBooleanExtra("noFilter", false)) unfiltered = true;
+        if (!WidgetSandboxNative.available()) return engine;
         String[] probes = null;
         if (org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION) {
             probes = new String[] {getApplicationInfo().dataDir, "/data/data/" + getPackageName(),

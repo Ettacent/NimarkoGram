@@ -20,6 +20,8 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.text.style.ClickableSpan;
 import android.text.style.URLSpan;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
@@ -39,6 +41,7 @@ import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import app.nimarkogram.messenger.notifications.InAppNotifications;
@@ -48,7 +51,9 @@ import app.nimarkogram.messenger.notifications.NotificationListInset;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FeedReports;
+import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FeedTelemetry;
+import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ChatObject;
@@ -56,17 +61,20 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.MessagesStorage;
 
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
+import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_feed;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
+import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
@@ -97,6 +105,7 @@ import org.telegram.ui.Components.FlickerLoadingView;
 import org.telegram.ui.Components.FragmentSearchField;
 import org.telegram.ui.Components.FeedRefreshLayout;
 import org.telegram.ui.Components.ItemOptions;
+import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.ShareAlert;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
@@ -107,6 +116,7 @@ import org.telegram.ui.Components.UniversalRecyclerView;
 import org.telegram.ui.Components.inset.WindowAnimatedInsetsProvider;
 import org.telegram.ui.Components.ViewPagerFixed;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -114,6 +124,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFragmentDelegate, NotificationCenter.NotificationCenterDelegate, WindowAnimatedInsetsProvider.Listener {
@@ -130,6 +141,64 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     private boolean hasOfficialNewsAccess() {
         return !awaitingAccess && getMessagesController().newsFeedAllowed();
+    }
+
+    int activeNewsGeneration() {
+        return canUseOfficialNews() && !isPaused() ? newsWorkGeneration : -1;
+    }
+
+    private int newsWorkGeneration;
+    private final ArrayDeque<Runnable> pendingFeedUpdates = new ArrayDeque<>();
+    private final Runnable finishFeedNavigation = () -> {
+        while (!pendingFeedUpdates.isEmpty() && !isFeedPresentationBusy()) {
+            pendingFeedUpdates.removeFirst().run();
+        }
+        int page = prefetchPage();
+        if (page == ADDED) markVisibleRead();
+        prefetch(page);
+    };
+
+    private boolean isFeedNavigationRunning() {
+        return newsModeHost != null && newsModeHost.isPageTransitionRunning()
+                || pager != null && pager.isPageTransitionRunning();
+    }
+
+    private boolean isFeedPresentationBusy() {
+        if (isFeedNavigationRunning()) return true;
+        int page = prefetchPage();
+        if (page < 0 || page >= SEARCH) return false;
+        FeedState state = feeds[page];
+        return state.initialPagePresented && state.list != null && state.list.isAttachedToWindow()
+                && state.list.isSelectedPage() && (state.list.getAlpha() < 1f || state.list.fastScrollAnimationRunning);
+    }
+
+    private void applyFeedUpdate(Runnable update) {
+        if (pendingFeedUpdates.isEmpty() && !isFeedPresentationBusy()) {
+            update.run();
+        } else {
+            pendingFeedUpdates.addLast(update);
+            if (!isFeedPresentationBusy()) onFeedNavigationSettled();
+        }
+    }
+
+    void onFeedNavigationSettled() {
+        AndroidUtilities.cancelRunOnUIThread(finishFeedNavigation);
+        AndroidUtilities.runOnUIThread(finishFeedNavigation);
+    }
+
+    private void cancelPendingFeedUpdates() {
+        pendingFeedUpdates.clear();
+        AndroidUtilities.cancelRunOnUIThread(finishFeedNavigation);
+    }
+
+    private boolean canUseOfficialNews() {
+        return !destroyed && !modeParked && isCurrentNewsSession();
+    }
+
+    private boolean isCurrentNewsSession() {
+        return hasOfficialNewsAccess() && newsNotificationOwner != 0
+                && newsNotificationOwner == getUserConfig().getClientUserId()
+                && newsNotificationSession == InAppNotifications.session(currentAccount);
     }
 
     private GlassSourceColor saveInterestsBlurSource;
@@ -161,16 +230,28 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     public void setModeParked(boolean value) {
         if (modeParked == value) return;
         modeParked = value;
+        newsWorkGeneration++;
+        cancelPendingFeedUpdates();
+        cancelFeedReads();
         AndroidUtilities.cancelRunOnUIThread(telemetryTick);
         if (value) {
             releaseInAppNotificationPanel();
             if (wasSelected && timed != null && hasOfficialNewsAccess()) timed.end();
             wasSelected = false;
+            for (FeedState state : feeds) cancelPrefetches(state.list, false);
             for (FeedReports.Reads r : reads) if (r != null) r.tracker.setActive(false);
         } else if (!isFinished) {
+            prefetch(prefetchPage());
+            if (canUseOfficialNews() && pager != null) {
+                int page = pager.getCurrentPosition();
+                if (page == 0 || page == 1) {
+                    maybeRefreshOnOpen(page);
+                    if (categories.isEmpty()) loadCategories();
+                }
+            }
             if (refreshAddedOnReturn) {
                 refreshAddedOnReturn = false;
-                if (feeds[1].loaded || pager != null && pager.getCurrentPosition() == 1) loadFeed(1, true, false);
+                if (feeds[ADDED].loaded || pager != null && pager.getCurrentPosition() == ADDED) loadFeed(ADDED, true, false);
             }
             if (timed != null && hasOfficialNewsAccess()) AndroidUtilities.runOnUIThread(telemetryTick, 100);
         }
@@ -191,11 +272,21 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 saveInterestsBlurSource.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
             }
             if (searchField != null) searchField.updateColors();
+            int pillColor = getThemedColor(Theme.key_windowBackgroundWhiteBlueText);
+            for (int i = 0; i < 2; i++) {
+                FeedState state = feeds[i];
+                if (state.newPostsText != null) state.newPostsText.setTextColor(pillColor);
+                if (state.newPostsArrow != null) state.newPostsArrow.setColorFilter(new PorterDuffColorFilter(pillColor, PorterDuff.Mode.SRC_IN));
+                if (state.newPostsContent != null) state.newPostsContent.setBackground(Theme.createRadSelectorDrawable(Theme.multAlpha(pillColor, 0.14f), 18, 18));
+            }
         } catch (Exception e) {
             FileLog.e(e);
         }
     }
     private static final int PAGE_SIZE = 30;
+    private static final int FEED_CACHE_LIMIT = 300;
+    private static final long FOR_YOU_OPEN_REFRESH_INTERVAL_MS = 10L * 60L * 1000L;
+    private static final long FEED_READ_TIMEOUT_MS = 30_000L;
     private static final int RETRY = -1;
     private static final int RETRY_CATEGORIES = -2;
     private static final int ADDED = 1, SEARCH = 2;
@@ -206,7 +297,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private final ArrayList<TL_feed.InterestCategory> categories = new ArrayList<>();
     private final HashSet<Integer> selectedCategories = new HashSet<>();
     private final HashSet<Integer> savedCategories = new HashSet<>();
-    private boolean savingCategories, destroyed, categoriesLoading, categoriesError, categoriesSaved;
+    private boolean savingCategories, destroyed, categoriesError, categoriesSaved;
+    private FeedRead categoriesRequest;
+    private int lastFontSize = SharedConfig.fontSize;
     private ViewPagerFixed pager;
     private View accessNotice;
     private FilterTabsView tabs;
@@ -234,6 +327,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private FeedTelemetry.Timed timed;
     private String timedLink;
     private boolean wasSelected;
+    private int lastSelectedPage = -1;
 
     private static class FeedState {
         final ArrayList<Object> items = new ArrayList<>();
@@ -241,11 +335,13 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         final IdentityHashMap<MessageObject, ArrayList<MessageObject>> albums = new IdentityHashMap<>();
         final HashMap<String, FeedTelemetry.Attribution> recs = new HashMap<>();
         final HashMap<String, Integer> postIds = new HashMap<>();
-        UniversalRecyclerView list;
+        int unseenHeadRows;
+        FeedList list;
+        boolean initialPagePresented;
         int stockNotificationTop = -1;
         NotificationListInset notificationInset;
 
-        void setList(UniversalRecyclerView list) {
+        void setList(FeedList list) {
             if (notificationInset != null) notificationInset.release();
             notificationInset = null;
             stockNotificationTop = -1;
@@ -253,11 +349,23 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         }
         RecyclerAnimationScrollHelper scrollHelper;
         FeedRefreshLayout refreshLayout;
+        FrameLayout newPostsPillContainer;
+        ProfileActivity.Button2 newPostsPill;
+        View newPostsContent;
+        ImageView newPostsArrow;
+        TextView newPostsText;
+        Boolean newPostsPillVisible;
         View emptyView;
+        FlickerLoadingView loadingView;
         int caughtUpMessage = Utilities.random.nextInt(3);
         boolean loading, loaded, endReached, error, refreshPending, refreshPendingToTop, refreshing, retryRefresh, retryToTop;
         boolean appendAwaitingScroll;
+        boolean cacheLoading, cacheLoaded, wantsOpenRefresh, hasNewer;
+        FeedRead request, openRequest;
+        long lastRefreshTime;
         TL_feed.FeedPosition offset, readPosition;
+        TL_feed.FeedPosition countedReadPosition;
+        int unreadPrefixEnd, unreadPrefixCount;
         Runnable readRunnable;
     }
 
@@ -279,29 +387,44 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     @Override public void didReceivedNotification(int id, int account, Object... args) {
-        if (!hasOfficialNewsAccess()) return;
+        if (account != currentAccount || !hasOfficialNewsAccess()) return;
         if (id == NotificationCenter.channelNewsUpdated) {
             if (modeParked) refreshAddedOnReturn = true;
-            else loadFeed(1, true, false);
+            else {
+                int generation = newsWorkGeneration;
+                applyFeedUpdate(() -> {
+                    if (generation == newsWorkGeneration) loadFeed(ADDED, true, false);
+                });
+            }
         } else if (id == NotificationCenter.didReceiveNewMessages) {
-            long dialogId = (Long) args[0];
-            if ((Boolean) args[2] || (Integer) args[3] != 0 || dialogId >= 0) return;
-            TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
-            if (!ChatObject.isChannelAndNotMegaGroup(chat) || ChatObject.isNotInChat(chat)) return;
-            FeedState state = feeds[1];
-            if (!state.loaded || state.loading && state.refreshing) return;
-            ArrayList<MessageObject> messages = (ArrayList<MessageObject>) args[1];
-            boolean atTop = state.list != null && !state.list.canScrollVertically(-1);
-            int added = 0;
-            for (MessageObject messageObject : messages) {
-                TLRPC.Message message = messageObject.messageOwner;
-                if (message == null || message.id <= 0 || message instanceof TLRPC.TL_messageService) continue;
-                if (addMessage(state, message, 0)) added++;
+            int generation = newsWorkGeneration;
+            applyFeedUpdate(() -> {
+                if (generation == newsWorkGeneration && canUseOfficialNews()) addLivePosts(args);
+            });
+        }
+    }
+
+    private void addLivePosts(Object[] args) {
+        long dialogId = (Long) args[0];
+        if ((Boolean) args[2] || (Integer) args[3] != 0 || dialogId >= 0) return;
+        TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
+        if (!ChatObject.isChannelAndNotMegaGroup(chat) || ChatObject.isNotInChat(chat)) return;
+        FeedState state = feeds[1];
+        if (!state.loaded || state.loading && state.refreshing) return;
+        ArrayList<MessageObject> messages = (ArrayList<MessageObject>) args[1];
+        boolean hadItems = !state.items.isEmpty();
+        int sizeBefore = state.items.size();
+        int added = 0;
+        for (MessageObject messageObject : messages) {
+            TLRPC.Message message = messageObject.messageOwner;
+            if (message == null || message.id <= 0 || message instanceof TLRPC.TL_messageService) continue;
+            if (addMessage(state, message, 0)) {
+                added++;
             }
-            if (added > 0) {
-                update(state);
-                if (atTop) state.list.scrollToPosition(0);
-            }
+        }
+        if (added > 0) {
+            int insertedRows = state.items.size() - sizeBefore;
+            finishPrepend(ADDED, insertedRows, hadItems);
         }
     }
 
@@ -381,16 +504,33 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 super.onTabAnimationUpdate(manual);
                 syncTabs();
                 updateSearchField();
+                int current = getCurrentPosition();
+                prefetch(current);
+                if (current != lastSelectedPage) {
+                    if (lastSelectedPage >= 0) cancelPrefetches(feeds[lastSelectedPage].list, false);
+                    lastSelectedPage = current;
+                    maybeRefreshOnOpen(current);
+                    updateNewPostsPill(current, true);
+                    updateInterestsButton(true);
+                }
             }
+            @Override protected void onScrollEnd() {
+                super.onScrollEnd();
+                onFeedNavigationSettled();
+            }
+
             @Override public void onStartTracking() {
                 super.onStartTracking();
                 closeEmptySearch();
             }
             @Override protected boolean canScrollForward(MotionEvent e) {
-                return !isRowSwipeCandidate(true) && super.canScrollForward(e);
+                return newsModeHost != null && !isRowSwipeCandidate(true) && super.canScrollForward(e);
             }
             @Override protected boolean canScrollBackward(MotionEvent e) {
                 return !isRowSwipeCandidate(false) && super.canScrollBackward(e);
+            }
+            @Override public boolean canScrollHorizontally(int direction) {
+                return newsModeHost != null && super.canScrollHorizontally(direction);
             }
         };
         pager.setAllowDisallowInterceptTouch(false);
@@ -412,18 +552,24 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             @Override public int getItemViewType(int position) { return position; }
             @Override public View createView(int viewType) {
                 FeedState state = feeds[viewType];
-                state.setList(createFeedList(context, viewType));
+                if (state.refreshLayout != null) cancelVisibleRefresh(state);
+                FeedList list = createFeedList(context, viewType);
+                state.setList(list);
                 state.scrollHelper = null;
-                state.refreshLayout = new FeedRefreshLayout(context, state.list, resourceProvider, () -> {
-                    loadFeed(viewType, true);
-                    if (viewType == 0) loadCategories();
-                });
+                state.refreshLayout = createRefreshLayout(context, viewType, list);
                 state.refreshLayout.setIndicatorGlass(getBaseSimpleGlass().factory, BlurredBackgroundProviderImpl.topPanelTabs(resourceProvider));
+                createNewPostsPill(context, viewType);
+                state.refreshLayout.addIdleOverlay(state.newPostsPillContainer, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 52, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+                updateNewPostsPillPosition(viewType);
                 return state.refreshLayout;
             }
             @Override public void bindView(View view, int position, int viewType) {
-                feeds[position].list.adapter.update(false);
-                if (!feeds[position].loaded) loadFeed(position, false);
+                feeds[position].list.prepareFirstPage();
+                if (!feeds[position].loaded) {
+                    if (!feeds[position].cacheLoaded) loadFeedCache(position);
+                    else loadFeed(position, false);
+                }
+                updateNewPostsPill(position, false);
             }
         });
         root.addView(pager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
@@ -441,7 +587,12 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             for (FeedState state : feeds) {
                 UniversalRecyclerView list = state.list;
                 if (list == null || !list.isAttachedToWindow() || list.getVisibility() != View.VISIBLE || list.getAlpha() <= 0f) continue;
-                Blur3Utils.captureRelativeParent(list, canvas, position, list, root);
+                float alpha = list.getAlpha();
+                if (state != feeds[SEARCH]) {
+                    if (pager.getVisibility() != View.VISIBLE || pager.getAlpha() <= 0f) continue;
+                    alpha *= pager.getAlpha();
+                }
+                Blur3Utils.captureRelativeParent(list, canvas, position, list, root, (int) (255 * Math.min(1f, alpha)));
             }
             if (accessNotice != null && accessNotice.getVisibility() == View.VISIBLE && accessNotice.getAlpha() > 0) {
                 Blur3Utils.captureRelativeParent((c, r) -> accessNotice.draw(c), canvas, position,
@@ -502,6 +653,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         saveInterestsPill.addView(saveInterestsButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
         saveInterestsPill.setOnClickListener(v -> saveCategories());
         root.addView(saveInterestsPill, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 60, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        saveInterestsPillVisible = null;
         updateInterestsButton(false);
         loadCategories();
         Bulletin.addDelegate(this, new Bulletin.Delegate() {
@@ -513,9 +665,25 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         return root;
     }
 
-    private UniversalRecyclerView createFeedList(Context context, int page) {
+    private FeedRefreshLayout createRefreshLayout(Context context, int page, FeedList list) {
+        return new FeedRefreshLayout(context, list, resourceProvider, () -> {
+            if (list != feeds[page].list || isPaused() || !canUseOfficialNews()) {
+                if (list.getParent() instanceof FeedRefreshLayout source) source.setRefreshing(false);
+                return;
+            }
+            loadFeed(page, true);
+            if (page == 0) loadCategories();
+        }) {
+            @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+                return !isFullPageLoading(page) && super.onInterceptTouchEvent(event);
+            }
+        };
+    }
+
+    private FeedList createFeedList(Context context, int page) {
         FeedState state = feeds[page];
         FeedList list = new FeedList(context, page, (items, adapter) -> {
+            state.countedReadPosition = null;
             if (awaitingAccess && page != SEARCH || page == SEARCH && TextUtils.isEmpty(searchQuery)) return;
             for (Object object : state.items) {
                 if (object instanceof MessageObject) {
@@ -527,8 +695,15 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                     else if (categoriesError) items.add(UItem.asButton(RETRY_CATEGORIES, getString(R.string.Retry)));
                 }
             }
-            if ((page == SEARCH || !state.refreshing) && (state.loading || !state.loaded)) {
-                for (int i = 0; i < (state.items.isEmpty() ? 3 : 1); i++) items.add(UItem.asFlicker(-10 - i, FlickerLoadingView.FEED_ITEM));
+            if (isFullPageLoading(page)) {
+                if (state.loadingView == null) {
+                    state.loadingView = new FlickerLoadingView(context, resourceProvider);
+                    state.loadingView.setViewType(FlickerLoadingView.FEED_ITEM);
+                    state.loadingView.setIsSingleCell(false);
+                }
+                items.add(UItem.asFullscreenCustom(state.loadingView, 0, false));
+            } else if ((page == SEARCH || !state.refreshing && state.cacheLoaded) && (state.loading || !state.loaded)) {
+                items.add(UItem.asFlicker(-10, FlickerLoadingView.FEED_ITEM));
             } else if (state.error) {
                 items.add(UItem.asButton(RETRY, getString(R.string.Retry)));
             } else if (!state.loading && state.loaded && (items.isEmpty() || state.endReached && page != SEARCH)) {
@@ -544,6 +719,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 items.get(items.size() - 1).hideDivider = true;
             }
         }, (item, view, position, x, y) -> {
+            if (state.list == null || view.getParent() != state.list) return;
+            item = state.list.adapter.getItem(state.list.getChildAdapterPosition(view));
+            if (item == null) return;
             if (item.object instanceof MessageObject) {
                 MessageObject message = (MessageObject) item.object;
                 FeedItemCell cell = view instanceof FeedItemCell ? (FeedItemCell) view : null;
@@ -555,8 +733,14 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             else if (item.id == RETRY) loadFeed(page, state.retryRefresh, state.retryToTop);
             else if (item.id == RETRY_CATEGORIES) loadCategories();
         }, (item, view, position, x, y) -> {
-            if (!(item.object instanceof MessageObject) || !(view instanceof FeedItemCell)) return false;
-            showPostMenu(page, (FeedItemCell) view, (MessageObject) item.object, (ArrayList<MessageObject>) item.object2);
+            if (state.list == null || view.getParent() != state.list) return false;
+            item = state.list.adapter.getItem(state.list.getChildAdapterPosition(view));
+            if (item != null && item.object instanceof MessageObject && view instanceof FeedItemCell) {
+                showPostMenu(page, (FeedItemCell) view, (MessageObject) item.object, (ArrayList<MessageObject>) item.object2);
+            } else {
+                return false;
+            }
+            if (view.getParent() instanceof FeedList) ((FeedList) view.getParent()).holdGesture();
             return true;
         });
         list.setClipToPadding(false);
@@ -569,14 +753,20 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 else if (getParentActivity() != null) AndroidUtilities.hideKeyboard(getParentActivity().getCurrentFocus());
             }
             @Override public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
-                if (page != SEARCH) updateSearchField();
+                if (page != SEARCH) {
+                    updateSearchField();
+                    updateNewPostsPill(page, true);
+                }
                 if (dy > 0) state.appendAwaitingScroll = false;
                 if (dy >= 0 && !state.appendAwaitingScroll && !state.error
                         && list.layoutManager.findLastVisibleItemPosition() >= list.adapter.getItemCount() - 5) loadFeed(page, false);
-                if (page == 1) markVisibleRead(state);
+                if (page == 1) markVisibleRead();
+                if (isMorphRunning()) return;
                 updateReads(page);
+                prefetch(page);
             }
         });
+        glassEngine.addScrolledView(list);
         return list;
     }
 
@@ -631,6 +821,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         refreshNewsModeSelector();
         if (!value) search("");
         animateSearchField(value);
+        updateNewPostsPill(0, true);
+        updateNewPostsPill(1, true);
+        updateInterestsButton(true);
     }
 
     private void openSearch() {
@@ -711,10 +904,6 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         setNewsNotificationReservation(0);
     }
 
-    @Override public void onBecomeFullyHidden() {
-        releaseInAppNotificationPanel();
-        super.onBecomeFullyHidden();
-    }
 
     @Override public void onRemoveFromParent() {
         releaseInAppNotificationPanel();
@@ -839,20 +1028,26 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private void updateSearchResultsVisible() {
         boolean visible = searching && !TextUtils.isEmpty(searchQuery);
         if (searchResultsVisible == visible) return;
+        int previousPage = prefetchPage();
+        if (previousPage >= 0) cancelPrefetches(feeds[previousPage].list, false);
         searchResultsVisible = visible;
         UniversalRecyclerView results = feeds[SEARCH].list;
-        animateVisible(pager, !visible, 1f);
-        if (accessNotice != null) animateVisible(accessNotice, !visible, 1f);
-        animateVisible(results, visible, 1f);
+        animateVisible(pager, !visible, this::onFeedNavigationSettled);
+        if (accessNotice != null) animateVisible(accessNotice, !visible, null);
+        animateVisible(results, visible, null);
         if (visible) results.scrollToPosition(0);
+        prefetch(prefetchPage());
+        ValueAnimator glass = ValueAnimator.ofFloat(0f, 1f).setDuration(240);
+        glass.addUpdateListener(a -> glassEngine.invalidate());
+        glass.start();
     }
 
-    private static void animateVisible(View view, boolean visible, float hiddenScale) {
+    private static void animateVisible(View view, boolean visible, Runnable onShown) {
         view.animate().cancel();
         if (visible) view.setVisibility(View.VISIBLE);
-        view.animate().alpha(visible ? 1f : 0f).scaleX(visible ? 1f : hiddenScale).scaleY(visible ? 1f : hiddenScale)
+        view.animate().alpha(visible ? 1f : 0f).scaleX(1f).scaleY(1f)
                 .setDuration(220).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
-                .withEndAction(visible ? null : () -> view.setVisibility(View.GONE)).start();
+                .withEndAction(visible ? onShown : () -> view.setVisibility(View.GONE)).start();
     }
 
     private void search(String query) {
@@ -865,13 +1060,13 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         state.messageKeys.clear();
         state.albums.clear();
         state.recs.clear();
+        cancelPrefetches(state.list, true);
         state.postIds.clear();
         state.emptyView = null;
         state.loaded = false;
         state.error = false;
         state.endReached = false;
-        state.appendAwaitingScroll = false;
-        state.refreshPending = state.refreshPendingToTop = false;
+        state.refreshPending = false;
         update(state);
         updateSearchResultsVisible();
         if (TextUtils.isEmpty(query)) return;
@@ -933,7 +1128,120 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void update(FeedState state) {
-        if (state.list != null) state.list.adapter.update(true);
+        if (state.list == null) return;
+        FeedList list = state.list;
+        boolean firstPage = list.page != SEARCH && !state.initialPagePresented;
+        list.adapter.update(!firstPage);
+        if (firstPage) list.prepareFirstPage();
+    }
+
+    private void finishPrepend(int page, int inserted, boolean hadPosts) {
+        FeedState state = feeds[page];
+        FeedList list = state.list;
+        if (inserted > 0 && hadPosts && state.initialPagePresented && list != null) {
+            View anchor = list.layoutManager.findViewByPosition(list.layoutManager.findFirstVisibleItemPosition());
+            int position = anchor == null ? RecyclerView.NO_POSITION : list.getChildAdapterPosition(anchor);
+            if (position != RecyclerView.NO_POSITION) {
+                int removed = trimFeedToCacheLimit(state, inserted + Math.min(position, state.unseenHeadRows));
+                int shift = inserted - removed;
+                int offset = list.layoutManager.getDecoratedTop(anchor) - list.getPaddingTop();
+                if (shift > 0) list.animateSearchAfterPrepend();
+                list.layoutManager.scrollToPositionWithOffset(position + shift, offset);
+                state.unseenHeadRows += shift;
+            }
+        }
+        if (!state.initialPagePresented) trimFeedToCacheLimit(state, state.items.size());
+        saveFeedCache(page);
+        update(state);
+        updateNewPostsPill(page, true);
+    }
+
+    private final class FeedRead implements ConnectionsManager.RequestDelegateWithCancellation {
+        private final int generation = newsWorkGeneration;
+        private final Utilities.Callback<TLObject> result;
+        private final ConnectionsManager connections = getConnectionsManager();
+        private int requestId;
+        private boolean received, finished;
+        private final Runnable timeout = this::onTimeout;
+
+        FeedRead(Utilities.Callback<TLObject> result) {
+            this.result = result;
+        }
+
+        void send(TLObject request) {
+            AndroidUtilities.runOnUIThread(timeout, FEED_READ_TIMEOUT_MS);
+            try {
+                requestId = connections.sendRequest(request, this);
+                connections.bindRequestToGuid(requestId, classGuid);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+                timeout.run();
+            }
+        }
+
+        private void onTimeout() {
+            if (finished || received) return;
+            receive(null);
+            if (requestId != 0) connections.cancelRequest(requestId, true);
+        }
+
+        private void receive(TLObject response) {
+            if (finished || received) return;
+            received = true;
+            AndroidUtilities.cancelRunOnUIThread(timeout);
+            applyFeedUpdate(() -> {
+                if (finished) return;
+                finished = true;
+                if (generation == newsWorkGeneration) result.run(response);
+            });
+        }
+
+        @Override public void run(TLObject response, TLRPC.TL_error error) {
+            AndroidUtilities.runOnUIThread(() -> receive(error == null ? response : null));
+        }
+
+        @Override public void onCancelled() {
+            run(null, null);
+        }
+
+        void cancel() {
+            if (finished) return;
+            finished = true;
+            AndroidUtilities.cancelRunOnUIThread(timeout);
+            if (!received && requestId != 0) connections.cancelRequest(requestId, true);
+        }
+    }
+
+    private void clearFeedLoading(FeedState state) {
+        if ((state.refreshing || state.refreshPending) && state.refreshLayout != null) {
+            state.refreshLayout.setRefreshing(false);
+        }
+        state.loading = state.refreshing = state.refreshPending = state.refreshPendingToTop = false;
+        state.request = null;
+    }
+
+    private void cancelVisibleRefresh(FeedState state) {
+        if (!state.refreshing && !state.refreshPending) return;
+        if (state.request != null) state.request.cancel();
+        clearFeedLoading(state);
+        update(state);
+    }
+
+    private void cancelFeedReads() {
+        for (FeedState state : feeds) {
+            boolean wasLoading = state.loading;
+            if (state.request != null) state.request.cancel();
+            clearFeedLoading(state);
+            if (state.openRequest != null) {
+                state.openRequest.cancel();
+                state.openRequest = null;
+                state.lastRefreshTime = 0;
+            }
+            state.cacheLoading = false;
+            if (wasLoading && !destroyed) update(state);
+        }
+        if (categoriesRequest != null) categoriesRequest.cancel();
+        categoriesRequest = null;
     }
 
     private void loadFeed(int page, boolean refresh) {
@@ -942,7 +1250,15 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     private void loadFeed(int page, boolean refresh, boolean moveToTop) {
         FeedState state = feeds[page];
-        if (destroyed) return;
+        if (!canUseOfficialNews()) return;
+        if (refresh && state.openRequest != null) {
+            state.openRequest.cancel();
+            state.openRequest = null;
+        }
+        if (!refresh && page != SEARCH && !state.cacheLoaded) {
+            loadFeedCache(page);
+            return;
+        }
         if (state.loading) {
             state.refreshPending |= refresh;
             state.refreshPendingToTop |= refresh && moveToTop;
@@ -950,21 +1266,24 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         }
         if (!refresh && state.endReached) return;
         if (page == SEARCH && TextUtils.isEmpty(searchQuery)) return;
-        if (!hasOfficialNewsAccess()) {
-            state.loaded = state.endReached = true;
-            update(state);
-            if (refresh && state.refreshLayout != null) state.refreshLayout.setRefreshing(false);
-            return;
-        }
         if (page == SEARCH && !refresh && (searchRunnable != null || !state.loaded)) return;
         String query = searchQuery;
         state.refreshing = refresh;
         state.retryRefresh = refresh;
         state.retryToTop = moveToTop;
-        if (refresh && state.refreshLayout != null) state.refreshLayout.setRefreshing(true);
+        if (refresh) {
+            if (page == 0 || page == 1) {
+                state.lastRefreshTime = System.currentTimeMillis();
+                updateNewPostsPill(page, true);
+            }
+        } else if (!state.loaded && (page == 0 || page == 1)) {
+            state.lastRefreshTime = System.currentTimeMillis();
+        }
+        if (refresh && !isPaused() && state.refreshLayout != null) state.refreshLayout.setRefreshing(true);
         state.loading = true;
         state.error = false;
         update(state);
+
         TLObject request;
         if (page == 0 || page == SEARCH) {
             TL_feed.TL_feed_getForYou req = new TL_feed.TL_feed_getForYou();
@@ -977,13 +1296,12 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             req.offset_position = refresh ? null : state.offset;
             request = req;
         }
-        int requestId = getConnectionsManager().sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (destroyed || !hasOfficialNewsAccess()) return;
-            state.loading = false;
-            if (state.refreshPending) {
-                state.refreshPending = false;
-                boolean pendingToTop = state.refreshPendingToTop;
-                state.refreshPendingToTop = false;
+        state.request = new FeedRead(response -> {
+            boolean pending = state.refreshPending;
+            boolean pendingToTop = state.refreshPendingToTop || refresh && moveToTop;
+            clearFeedLoading(state);
+            if (!canUseOfficialNews()) return;
+            if (pending) {
                 loadFeed(page, true, pendingToTop);
                 return;
             }
@@ -992,9 +1310,11 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 else update(state);
                 return;
             }
+
             state.loaded = true;
-            state.refreshing = false;
             if (refresh && (response instanceof TL_feed.ForYouFeed || response instanceof TL_feed.TL_feedMessages)) {
+                state.unseenHeadRows = 0;
+                state.hasNewer = false;
                 state.items.clear();
                 state.messageKeys.clear();
                 state.albums.clear();
@@ -1042,34 +1362,91 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                     state.offset.id = last.id;
                 }
             }
-            final boolean notModified = response instanceof TL_feed.TL_feedMessagesNotModified;
+            boolean notModified = response instanceof TL_feed.TL_feedMessagesNotModified;
+            if (notModified && refresh && moveToTop) {
+                state.unseenHeadRows = 0;
+                state.hasNewer = false;
+            }
             state.error = !notModified && !(response instanceof TL_feed.ForYouFeed || response instanceof TL_feed.TL_feedMessages);
             state.appendAwaitingScroll = notModified && !refresh;
             if (!state.error && !notModified) {
-                state.endReached = page == 0 || page == SEARCH ? count == 0 : count < PAGE_SIZE || added == 0;
+                state.endReached = page == SEARCH || (page == 0 ? count == 0 : count < PAGE_SIZE || added == 0);
+                if (page == 0 || page == 1) {
+                    saveFeedCache(page);
+                }
             }
             update(state);
-            if (refresh && moveToTop && !state.error && state.list != null && !notModified) state.list.scrollToPosition(0);
-            if (refresh && state.refreshLayout != null) state.refreshLayout.setRefreshing(false);
-            if (page == 1 && state.list != null) state.list.post(() -> markVisibleRead(state));
-        }));
-        getConnectionsManager().bindRequestToGuid(requestId, classGuid);
+            if (refresh && moveToTop && !state.error && state.list != null) state.list.scrollToPosition(0);
+            if (page == 1 && state.list != null) state.list.post(this::markVisibleRead);
+            if (page == 0) {
+                if (refresh && !savingCategories && !hasCategories(state)) {
+                    selectedCategories.clear();
+                    selectedCategories.addAll(savedCategories);
+                }
+                updateInterestsButton(true);
+            }
+            if (page == 0 || page == 1) updateNewPostsPill(page, true);
+            if (refresh) cancelPrefetches(state.list, true);
+            if (state.list != null) state.list.post(() -> prefetch(page));
+        });
+        state.request.send(request);
+    }
+
+    @Override public void onPause() {
+        super.onPause();
+        cancelVisibleRefresh(feeds[0]);
+        cancelVisibleRefresh(feeds[ADDED]);
+        for (FeedState state : feeds) cancelPrefetches(state.list, false);
     }
 
     @Override public void onBecomeFullyVisible() {
         super.onBecomeFullyVisible();
+        onFeedNavigationSettled();
         if (newsModeHost != null) newsModeHost.prepareAdjacentNewsSourceAfterDraw(this);
     }
 
     @Override public void onParentTabAppear() {
+        prefetch(prefetchPage());
         if (!awaitingAccess && !searchResultsVisible && pager != null && pager.getCurrentPosition() == 1) {
-            markVisibleRead(feeds[1]);
+            markVisibleRead();
+        }
+        checkFontSize();
+        if (pager != null) {
+            maybeRefreshOnOpen(pager.getCurrentPosition());
         }
     }
 
-    private void markVisibleRead(FeedState state) {
-        if (destroyed || modeParked || state.list == null || !hasOfficialNewsAccess()) return;
-        int first = state.list.layoutManager.findFirstVisibleItemPosition();
+    @Override public void onResume() {
+        super.onResume();
+        onFeedNavigationSettled();
+        prefetch(prefetchPage());
+        if (parentLayout == null || !parentLayout.isInPreviewMode()) hidePreviewBlur();
+        checkFontSize();
+        if (pager != null && (wasSelected || !feeds[pager.getCurrentPosition()].loaded)) {
+            maybeRefreshOnOpen(pager.getCurrentPosition());
+        }
+    }
+
+    private void checkFontSize() {
+        if (lastFontSize == SharedConfig.fontSize) return;
+        lastFontSize = SharedConfig.fontSize;
+        for (FeedState state : feeds) {
+            if (state.list == null) continue;
+            state.list.getRecycledViewPool().clear();
+            for (int i = 0; i < state.list.getChildCount(); i++) {
+                View child = state.list.getChildAt(i);
+                if (child instanceof FeedItemCell) ((FeedItemCell) child).checkFontSize();
+            }
+        }
+    }
+
+    private void markVisibleRead() {
+        FeedState state = feeds[ADDED];
+        FeedList list = state.list;
+        if (list == null || !canUseOfficialNews() || !list.isSelectedPage() || searchResultsVisible
+                || !state.initialPagePresented || !list.isShown() || list.getAlpha() <= 0f
+                || list.fastScrollAnimationRunning || isFeedNavigationRunning() || list.hasPendingAdapterUpdates()) return;
+        int first = findFirstVisibleAdapterPosition(ADDED, false);
         int last = state.list.layoutManager.findLastVisibleItemPosition();
         if (first < 0) return;
         TLRPC.Message max = null;
@@ -1079,17 +1456,18 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             TLRPC.Message message = ((MessageObject) item.object).messageOwner;
             if (max == null || message.date > max.date || message.date == max.date && message.id > max.id) max = message;
         }
-        if (max == null) return;
+        if (max == null || !isNewer(max.date, max.id, state.readPosition)) return;
         TL_feed.FeedPosition position = new TL_feed.FeedPosition();
         position.date = max.date;
         position.peer = max.peer_id;
         position.id = max.id;
-        if (!isNewer(position, state.readPosition)) return;
         state.readPosition = position;
+        getMessagesStorage().updateNewsFeedState(1, state.offset, state.readPosition);
+        updateNewPostsPill(1, true);
         if (state.readRunnable != null) AndroidUtilities.cancelRunOnUIThread(state.readRunnable);
         AndroidUtilities.runOnUIThread(state.readRunnable = () -> {
             state.readRunnable = null;
-            if (destroyed || modeParked || !hasOfficialNewsAccess()) return;
+            if (!isCurrentNewsSession()) return;
             TL_feed.TL_feed_readFeed req = new TL_feed.TL_feed_readFeed();
             req.max_position = state.readPosition;
             getConnectionsManager().sendRequest(req, (response, error) -> {
@@ -1099,7 +1477,11 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private static boolean isNewer(TL_feed.FeedPosition a, TL_feed.FeedPosition b) {
-        return b == null || a.date > b.date || a.date == b.date && a.id > b.id;
+        return isNewer(a.date, a.id, b);
+    }
+
+    private static boolean isNewer(int date, int id, TL_feed.FeedPosition b) {
+        return b == null || date > b.date || date == b.date && id > b.id;
     }
 
     private boolean addMessage(FeedState state, TLRPC.Message message) {
@@ -1163,12 +1545,11 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void loadCategories() {
-        if (categoriesLoading || destroyed || !hasOfficialNewsAccess()) return;
-        categoriesLoading = true;
+        if (categoriesRequest != null || !canUseOfficialNews()) return;
         categoriesError = false;
-        int id = getConnectionsManager().sendRequest(new TL_feed.TL_feed_getInterestCategories(), (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (destroyed || !hasOfficialNewsAccess()) return;
-            categoriesLoading = false;
+        categoriesRequest = new FeedRead(response -> {
+            categoriesRequest = null;
+            if (!canUseOfficialNews()) return;
             if (!(response instanceof TL_feed.TL_interestCategories)) {
                 categoriesError = true;
                 update(feeds[0]);
@@ -1185,11 +1566,12 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             }
             updateInterestsButton(false);
             update(feeds[0]);
-        }));
-        getConnectionsManager().bindRequestToGuid(id, classGuid);
+        });
+        categoriesRequest.send(new TL_feed.TL_feed_getInterestCategories());
     }
 
     private void toggleCategory(int id) {
+        if (savingCategories) return;
         if (!selectedCategories.remove(id)) selectedCategories.add(id);
         update(feeds[0]);
         updateInterestsButton(true);
@@ -1201,16 +1583,18 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private boolean isInterestsButtonVisible() {
-        return savingCategories || !selectedCategories.isEmpty() && !selectedCategories.equals(savedCategories);
+        if (searching || pager != null && pager.getCurrentPosition() != 0) return false;
+        return savingCategories || hasCategories(feeds[0]) && !categories.isEmpty() && !selectedCategories.isEmpty() && !selectedCategories.equals(savedCategories);
     }
 
     private void updateInterestsButton(boolean animated) {
         boolean visible = isInterestsButtonVisible();
         if (saveInterestsPill != null) {
-            if (saveInterestsPillVisible == null || saveInterestsPillVisible != visible) {
+            boolean stateChanged = saveInterestsPillVisible == null || saveInterestsPillVisible != visible;
+            if (stateChanged || !animated && saveInterestsPill.getVisibility() != (visible ? View.VISIBLE : View.GONE)) {
                 saveInterestsPillVisible = visible;
                 saveInterestsPill.animate().cancel();
-                if (animated) {
+                if (animated && stateChanged) {
                     if (visible) {
                         if (saveInterestsPill.getVisibility() != View.VISIBLE) {
                             saveInterestsPill.setAlpha(0f);
@@ -1234,7 +1618,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                     saveInterestsPill.setVisibility(visible ? View.VISIBLE : View.GONE);
                 }
             }
-            saveInterestsPill.setEnabled(!savingCategories);
+            saveInterestsPill.setEnabled(visible && !savingCategories);
             saveInterestsButton.setLoading(savingCategories);
             saveInterestsButton.setCount(selectedCategories.size(), animated);
             saveInterestsPill.setContentDescription(getString(R.string.NewsSaveInterests) + ", " + selectedCategories.size());
@@ -1326,26 +1710,238 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         if (awaitingAccess) return true;
         if (isRowSwipeCandidate(forward)) return false;
         if (searchResultsVisible) return true;
-        if (pager == null || pager.isManualScrolling()) return false;
+        if (pager == null || simpleActionBar == null || pager.isManualScrolling()) return false;
         int[] location = new int[2];
         simpleActionBar.getLocationOnScreen(location);
-        return event.getRawY() < location[1] + simpleActionBar.getHeight() || !pager.canScrollHorizontally(forward ? 1 : -1);
+        if (event.getRawY() < location[1] + simpleActionBar.getHeight()) return true;
+        return newsModeHost != null ? !pager.canScrollHorizontally(forward ? 1 : -1)
+                : forward || pager.getCurrentPosition() <= 0;
     }
 
     @Override public void onParentScrollToTop() {
         int page = searchResultsVisible ? SEARCH : pager != null ? pager.getCurrentPosition() : -1;
         if (page < 0 || feeds[page].list == null) return;
+        if (page != SEARCH && (feeds[page].unseenHeadRows > 0 || feeds[page].hasNewer)) {
+            onNewPostsPillClick(page);
+            return;
+        }
+        scrollToTopOfPage(page);
+    }
+
+    private void scrollToTopOfPage(int page) {
+        if (page < 0 || page >= feeds.length || feeds[page].list == null) return;
         FeedState state = feeds[page];
         if (state.list.layoutManager.findFirstVisibleItemPosition() < 2) {
             state.list.smoothScrollToPosition(0);
             return;
         }
         anchors[page] = null;
-        if (state.scrollHelper == null) state.scrollHelper = new RecyclerAnimationScrollHelper(state.list, state.list.layoutManager);
+        if (state.scrollHelper == null) {
+            state.scrollHelper = new RecyclerAnimationScrollHelper(state.list, state.list.layoutManager);
+            FeedList scrollingList = state.list;
+            state.scrollHelper.setScrollListener(() -> {
+                scrollingList.scrollFrameReady = true;
+                updateSearchField();
+            });
+            state.scrollHelper.setAnimationCallback(new RecyclerAnimationScrollHelper.AnimationCallback() {
+                @Override public void onEndAnimation() {
+                    scrollingList.scrollStartCollapse = -1f;
+                    updateSearchField();
+                    onFeedNavigationSettled();
+                }
+            });
+        }
         state.scrollHelper.setScrollDirection(RecyclerAnimationScrollHelper.SCROLL_DIRECTION_UP);
-        state.scrollHelper.scrollToPosition(0, 0, false, true);
+        RecyclerView.ItemAnimator animator = state.list.getItemAnimator();
+        state.scrollHelper.scrollToPosition(0, 0, false, true, animator != null && animator.isRunning());
     }
+
+    private static final int PREFETCH_POSTS = 6;
+    private static final long PREFETCH_TIMEOUT_MS = 30_000L;
+    private final HashMap<String, Prefetch> prefetches = new HashMap<>();
+
+    private final class Prefetch implements Runnable {
+        final String name;
+        final int position;
+        final MessageObject message, part;
+        final FeedItemCell.Preview preview;
+        final boolean expanded;
+        final FeedList list;
+        ImageReceiver receiver;
+
+        Prefetch(String name, FeedList list, int position, MessageObject message, MessageObject part,
+                 FeedItemCell.Preview preview, boolean expanded) {
+            this.name = name;
+            this.list = list;
+            this.position = position;
+            this.message = message;
+            this.part = part;
+            this.preview = preview;
+            this.expanded = expanded;
+        }
+
+        void start() {
+            prefetches.put(name, this);
+            receiver = new ImageReceiver();
+            receiver.setCurrentAccount(part.currentAccount);
+            receiver.setFileLoadingPriority(FileLoader.PRIORITY_LOW);
+            receiver.setDelegate((image, set, thumb, memory) -> {
+                if (set && !thumb) AndroidUtilities.runOnUIThread(this);
+            });
+            AndroidUtilities.runOnUIThread(this, PREFETCH_TIMEOUT_MS);
+            receiver.setImage(preview.location, "72_72", null, "jpg", part, 1);
+        }
+
+        @Override public void run() {
+            if (prefetches.get(name) != this) return;
+            prefetches.remove(name);
+            release();
+        }
+
+        void release() {
+            AndroidUtilities.cancelRunOnUIThread(this);
+            receiver.setDelegate(null);
+            receiver.clearImage();
+        }
+    }
+
+    private int prefetchPage() {
+        return searchResultsVisible ? SEARCH : pager != null ? pager.getCurrentPosition() : -1;
+    }
+
+    private boolean canPrefetch(FeedList list) {
+        return list.page == prefetchPage() && feeds[list.page].list == list && !isPaused() && !isFinished && !isFeedNavigationRunning()
+                && currentAccount == UserConfig.selectedAccount && canUseOfficialNews()
+                && (newsModeHost == null || newsModeHost.getCurrentVisibleFragment() == this)
+                && list.isAttachedToWindow() && list.getWindowVisibility() == View.VISIBLE && list.isShown();
+    }
+
+    private void prefetch(int page) {
+        if (page < 0 || page >= feeds.length || page != prefetchPage()) return;
+        FeedList list = feeds[page].list;
+        if (list == null || feeds[page].messageKeys.isEmpty() || !list.isAttachedToWindow()
+                || list.waitingForPrefetchDraw || list.checkingPrefetch) return;
+        if (page != SEARCH && (!feeds[page].initialPagePresented || list.getAlpha() < 1f)) return;
+        list.waitingForPrefetchDraw = true;
+        list.getViewTreeObserver().addOnDrawListener(list.prefetchDraw);
+        list.postDelayed(list.expirePrefetchDraw, 1000);
+        list.postInvalidateOnAnimation();
+    }
+
+    private void collectPrefetch(FeedList list) {
+        if (!canPrefetch(list) || feeds[list.page].messageKeys.isEmpty() || isMorphRunning()) {
+            list.stopWaitingForPrefetchDraw();
+            return;
+        }
+        int last = list.layoutManager.findLastVisibleItemPosition();
+        if (last >= 0 && last == list.prefetchedFrom) {
+            list.stopWaitingForPrefetchDraw();
+            return;
+        }
+        if (last < 0 || list.hasPendingAdapterUpdates() || !list.hasVisiblePost()) {
+            list.prefetchPosted = false;
+            return;
+        }
+        list.stopWaitingForPrefetchDraw();
+        list.prefetchedFrom = last;
+
+        FeedState state = feeds[list.page];
+        HashMap<String, Prefetch> candidates = new LinkedHashMap<>();
+        int posts = 0;
+        for (int i = last + 1; i < list.adapter.getItemCount() && posts < PREFETCH_POSTS; i++) {
+            UItem item = list.adapter.getItem(i);
+            if (item == null || !(item.object instanceof MessageObject message)) continue;
+            posts++;
+            ArrayList<MessageObject> album = state.albums.get(message);
+            boolean expanded = expandProgress(list.page, message) > 0f;
+            int pictures = 0;
+            for (MessageObject part : album != null && !album.isEmpty() ? album : Collections.singletonList(message)) {
+                if (pictures >= 3) break;
+                FeedItemCell.Preview preview = FeedItemCell.preview(part, expanded);
+                if (preview == null || preview.location == null) continue;
+                pictures++;
+                String name = FileLoader.getAttachFileName(preview.size, "jpg");
+                if (!TextUtils.isEmpty(name) && !prefetches.containsKey(name) && !candidates.containsKey(name)) {
+                    candidates.put(name, new Prefetch(name, list, i, message, part, preview, expanded));
+                }
+            }
+        }
+        if (candidates.isEmpty()) return;
+        list.checkingPrefetch = true;
+        int account = currentAccount, generation = newsWorkGeneration, revision = list.prefetchRevision;
+        FileLoader loader = getFileLoader();
+        long expires = SystemClock.elapsedRealtime() + PREFETCH_TIMEOUT_MS;
+        boolean queued = Utilities.globalQueue.postRunnable(() -> {
+            try {
+                candidates.values().removeIf(p -> loader.getPathToAttach(p.preview.size, "jpg", true).exists());
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+                candidates.clear();
+            }
+            AndroidUtilities.runOnUIThread(() -> finishPrefetch(list, account, generation, revision, last,
+                    expires, loader, candidates));
+        });
+        if (!queued) {
+            list.checkingPrefetch = false;
+            list.prefetchedFrom = -1;
+        }
+    }
+
+    private void finishPrefetch(FeedList list, int account, int generation, int revision, int last,
+                                long expires, FileLoader loader, HashMap<String, Prefetch> candidates) {
+        list.checkingPrefetch = false;
+        if (account != currentAccount || !canPrefetch(list) || !list.hasVisiblePost() || SystemClock.elapsedRealtime() >= expires) {
+            list.prefetchedFrom = -1;
+            return;
+        }
+        if (generation != newsWorkGeneration || revision != list.prefetchRevision || isMorphRunning()
+                || list.hasPendingAdapterUpdates() || last != list.layoutManager.findLastVisibleItemPosition()) {
+            list.prefetchedFrom = -1;
+            prefetch(list.page);
+            return;
+        }
+        for (Prefetch request : candidates.values()) {
+            UItem item = list.adapter.getItem(request.position);
+            if (item != null && item.object == request.message && request.part.currentAccount == account
+                    && request.expanded == (expandProgress(list.page, request.message) > 0f)
+                    && !prefetches.containsKey(request.name) && !loader.isLoadingFile(request.name)) {
+                request.start();
+            }
+        }
+    }
+
+    private void cancelPrefetches(FeedList list, boolean removedPostsOnly) {
+        if (list == null) return;
+        if (!removedPostsOnly) list.stopWaitingForPrefetchDraw();
+        list.invalidatePrefetchWindow();
+        Iterator<Prefetch> it = prefetches.values().iterator();
+        while (it.hasNext()) {
+            Prefetch p = it.next();
+            if (p.list != list || removedPostsOnly && indexOfIdentity(feeds[list.page].items, p.message) >= 0) continue;
+            it.remove();
+            p.release();
+        }
+    }
+
+    private static int indexOfIdentity(ArrayList<Object> items, Object object) {
+        for (int i = 0; i < items.size(); i++) if (items.get(i) == object) return i;
+        return -1;
+    }
+
     @Override public void onFragmentDestroy() {
+        cancelPendingFeedUpdates();
+        for (FeedState state : feeds) {
+            if (state.list == null) continue;
+            state.list.stopWaitingForPrefetchDraw();
+            state.list.removeFirstPageListener();
+            if (state.list.page != SEARCH) {
+                state.list.animate().cancel();
+                state.list.setAlpha(1f);
+            }
+        }
+        for (Prefetch prefetch : prefetches.values()) prefetch.release();
+        prefetches.clear();
+        hidePreviewBlur();
         if (modeToggleIcon != null) {
             modeToggleIcon.release();
             modeToggleIcon = null;
@@ -1353,6 +1949,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         accessNotice = null;
         newsModeHost = null;
         destroyed = true;
+        cancelFeedReads();
         AndroidUtilities.cancelRunOnUIThread(telemetryTick);
         if (timed != null && hasOfficialNewsAccess()) {
             timed.close();
@@ -1377,34 +1974,43 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             state.setList(null);
             state.scrollHelper = null;
             state.refreshLayout = null;
+            state.newPostsPillContainer = null;
+            state.newPostsPill = null;
+            state.newPostsContent = null;
+            state.newPostsArrow = null;
+            state.newPostsText = null;
+            state.newPostsPillVisible = null;
             state.emptyView = null;
+            state.loadingView = null;
         }
+    }
+
+    private boolean isFullPageLoading(int page) {
+        if (page == SEARCH && TextUtils.isEmpty(searchQuery)) return false;
+        FeedState state = feeds[page];
+        if (page != SEARCH && !state.cacheLoaded) return false;
+        return state.items.isEmpty() && (page == SEARCH || !state.refreshing) && (state.loading || !state.loaded);
     }
 
     private void showPostMenu(int page, FeedItemCell cell, MessageObject message, ArrayList<MessageObject> album) {
         if (isRowMorphing(page, message) || fragmentView == null) return;
         boolean recommended = page != 1;
         ArrayList<MessageObject> messages = album != null && !album.isEmpty() ? album : new ArrayList<>(Collections.singletonList(message));
+        if (!isRowExpanded(page, message)) {
+            showPostChatPreview(page, message, messages, recommended);
+            return;
+        }
         ItemOptions options = ItemOptions.makeOptions(this, cell);
         if (recommended) {
-            options.add(R.drawable.msg_rate_up, getString(R.string.NewsInteresting), () -> sendFeedback(page, message, true));
-            enlargeIcon(options);
-            options.add(R.drawable.msg_rate_down, getString(R.string.NewsNotInterested), () -> sendFeedback(page, message, false));
-            enlargeIcon(options);
+            options.addView(feedbackRow(22, () -> { options.dismiss(); sendFeedback(page, message, true); }, () -> { options.dismiss(); sendFeedback(page, message, false); }));
             options.addGap();
         }
         boolean expand = !isRowExpanded(page, message);
         options.add(expand ? R.drawable.news_expanded : R.drawable.news_compact,
                 getString(expand ? R.string.NewsExpandPost : R.string.NewsCollapsePost),
                 () -> options.setOnScrimReturn(() -> setPostExpanded(page, cell, message, expand)));
-        options.add(R.drawable.msg_link2, getString(R.string.CopyLink), () -> {
-                copyLink(message);
-                report(feedEvent(page, message, "forward", "copy_link"));
-            })
-            .add(R.drawable.msg_forward, getString(R.string.Forward), () -> forward(page, message, messages));
-        int items = (recommended ? 2 : 0) + 3;
-        int gaps = recommended ? 1 : 0;
-        int menuHeight = dp(48) * items + dp(8) * gaps + dp(16);
+        options.add(R.drawable.msg_share, getString(R.string.ShareFile), () -> forward(page, message, messages));
+        int menuHeight = (recommended ? dp(FEEDBACK_ROW + 8) : 0) + dp(96) + dp(16);
         int[] location = new int[2];
         fragmentView.getLocationInWindow(location);
         int insetTop = location[1] + getHeaderHeight();
@@ -1417,10 +2023,14 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             options.setMaxHeight(menuLimit);
             menuHeight = menuLimit;
         }
-        float scale = Math.min((width - dp(32)) / (float) width, (available - menuHeight - dp(32)) / (float) height);
-        scale = Math.max(.05f, scale);
-        float radius = dp(20) / scale;
-        options.setScrimViewBackground(new CardBackground(getThemedColor(Theme.key_windowBackgroundWhite), radius))
+        float scale = Math.min((width - dp(16)) / (float) width, (available - menuHeight - dp(16)) / (float) height);
+        scale = Math.max(.3f, scale);
+        float radius = dp(22) / scale;
+        options.setScrimViewBackground(new CardBackground(getThemedColor(Theme.key_windowBackgroundWhite), radius, scale))
+            .setMenuGlassRadius(dp(22))
+            .menuFollowsMovingScrim()
+            .moveScrimNearPlace()
+            .setMenuGlassShadowAlpha(.5f)
             .setRoundRadius((int) radius)
             .setBlur(true)
             .allowMoveScrim()
@@ -1444,13 +2054,21 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         private final float radius;
         private float progress;
 
+        private final float scale;
+
         CardBackground(int color, float radius) {
+            this(color, radius, 1f);
+        }
+
+        CardBackground(int color, float radius, float scale) {
             paint.setColor(color);
             this.radius = radius;
+            this.scale = scale;
         }
 
         @Override public void draw(Canvas canvas) {
             rect.set(getBounds());
+            paint.setShadowLayer(dp(4) / scale, 0, 0, Theme.multAlpha(0x13000000, progress));
             canvas.drawRoundRect(rect, radius * progress, radius * progress, paint);
         }
 
@@ -1488,16 +2106,20 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private void sendFeedback(int page, MessageObject message, boolean interesting) {
         report(feedEvent(page, message, interesting ? FeedTelemetry.Event.LIKE : FeedTelemetry.Event.DISLIKE, null));
         if (interesting) {
-            BulletinFactory.of(this).createSimpleBulletin(getContext().getResources().getDrawable(R.drawable.msg_rate_up).mutate(), getString(R.string.NewsInterestingDone)).show();
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.news_thumb_up, getString(R.string.NewsInterestingDone)).show();
             return;
         }
         FeedState state = feeds[page];
         AndroidUtilities.runOnUIThread(() -> {
-            if (destroyed || !state.items.remove(message)) return;
+            if (destroyed) return;
+            int index = state.items.indexOf(message);
+            if (index < 0) return;
+            state.items.remove(index);
+            if (index < state.unseenHeadRows) state.unseenHeadRows--;
             state.albums.remove(message);
             update(state);
         }, 420);
-        BulletinFactory.of(this).createSimpleBulletin(getContext().getResources().getDrawable(R.drawable.msg_rate_down).mutate(), getString(R.string.NewsNotInterestedDone)).show();
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.news_thumb_down, getString(R.string.NewsNotInterestedDone)).show();
     }
 
     private void forward(int page, MessageObject message, ArrayList<MessageObject> messages) {
@@ -1572,9 +2194,142 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         } catch (Exception ignore) {}
     }
 
+
+    private View previewBlur;
+
+    private void preparePreviewBlur() {
+        if (fragmentView == null || fragmentView.getWidth() == 0) return;
+        if (previewBlur == null) {
+            previewBlur = new View(getContext()) {
+                @Override public void setAlpha(float alpha) {
+                    super.setAlpha(alpha);
+                    if (fragmentView != null) fragmentView.invalidate();
+                }
+            };
+            previewBlur.setForeground(new android.graphics.drawable.ColorDrawable(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhite), 100)));
+            previewBlur.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            previewBlur.setOnClickListener(v -> finishPreviewFragment());
+            ((FrameLayout) fragmentView).addView(previewBlur, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        }
+        int w = (int) (fragmentView.getMeasuredWidth() / 9f), h = (int) (fragmentView.getMeasuredHeight() / 9f);
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(getThemedColor(Theme.key_windowBackgroundWhite));
+        Canvas canvas = new Canvas(bitmap);
+        canvas.scale(1f / 9f, 1f / 9f);
+        previewBlur.setVisibility(View.GONE);
+        fragmentView.draw(canvas);
+        Utilities.stackBlurBitmap(bitmap, Math.max(9, Math.max(w, h) / 180));
+        previewBlur.setBackground(new android.graphics.drawable.BitmapDrawable(getContext().getResources(), bitmap));
+        previewBlur.setAlpha(0f);
+        previewBlur.setVisibility(View.VISIBLE);
+        previewBlur.bringToFront();
+        setMainTabsVisible(false);
+    }
+
+    private void setMainTabsVisible(boolean visible) {
+        if (getParentLayout() == null) return;
+        for (BaseFragment f : getParentLayout().getFragmentStack()) {
+            if (f instanceof MainTabsActivity) ((MainTabsActivity) f).setTabsVisibleByTab(visible);
+        }
+    }
+
+    private void hidePreviewBlur() {
+        if (previewBlur != null && previewBlur.getVisibility() == View.VISIBLE) {
+            previewBlur.setVisibility(View.GONE);
+            previewBlur.setBackground(null);
+            setMainTabsVisible(true);
+        }
+    }
+
+    @Override public void onTransitionAnimationProgress(boolean isOpen, float progress) {
+        super.onTransitionAnimationProgress(isOpen, progress);
+        if (previewBlur != null && previewBlur.getVisibility() == View.VISIBLE) previewBlur.setAlpha(isOpen ? 1f - progress : progress);
+    }
+
+    @Override public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationEnd(isOpen, backward);
+        onFeedNavigationSettled();
+        if (isOpen) hidePreviewBlur();
+    }
+
+    @Override public void onBecomeFullyHidden() {
+        releaseInAppNotificationPanel();
+        super.onBecomeFullyHidden();
+        if (parentLayout == null || !parentLayout.isInPreviewMode()) hidePreviewBlur();
+    }
+
+    private ActionBarMenuSubItem previewItem(ActionBarPopupWindow.ActionBarPopupWindowLayout menu, boolean top, boolean bottom, int icon, CharSequence text, Runnable action) {
+        ActionBarMenuSubItem item = new ActionBarMenuSubItem(getParentActivity(), top, bottom, resourceProvider);
+        item.setTextAndIcon(text, icon);
+        item.setMinimumWidth(160);
+        item.setOnClickListener(v -> {
+            finishPreviewFragment();
+            if (action != null) action.run();
+        });
+        menu.addView(item);
+        return item;
+    }
+
+    private static final int FEEDBACK_ROW = 64;
+
+    private LinearLayout feedbackRow(int radius, Runnable interesting, Runnable notInteresting) {
+        LinearLayout row = new LinearLayout(getParentActivity());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setMinimumWidth(dp(220));
+        row.setMinimumHeight(dp(FEEDBACK_ROW));
+        int iconColor = getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), textColor = getThemedColor(Theme.key_actionBarDefaultSubmenuItem);
+        int selector = getThemedColor(Theme.key_dialogButtonSelector);
+        for (int k = 0; k < 2; k++) {
+            boolean up = k == 0;
+            LinearLayout half = new LinearLayout(getParentActivity());
+            half.setOrientation(LinearLayout.VERTICAL);
+            half.setGravity(Gravity.CENTER);
+            ImageView icon = new ImageView(getParentActivity());
+            icon.setImageResource(up ? R.drawable.msg_rate_up : R.drawable.msg_rate_down);
+            icon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            half.addView(icon, LayoutHelper.createLinear(30, 30, Gravity.CENTER_HORIZONTAL));
+            TextView caption = new TextView(getParentActivity());
+            caption.setText(getString(up ? R.string.NewsInteresting : R.string.NewsNotInterested));
+            caption.setTextSize(12);
+            caption.setTextColor(textColor);
+            caption.setSingleLine(true);
+            half.addView(caption, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 3, 0, 0));
+            float r = dp(radius);
+            android.graphics.drawable.GradientDrawable mask = new android.graphics.drawable.GradientDrawable();
+            mask.setColor(0xffffffff);
+            mask.setCornerRadii(up ? new float[] {r, r, 0, 0, 0, 0, 0, 0} : new float[] {0, 0, r, r, 0, 0, 0, 0});
+            half.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(selector), null, mask));
+            half.setOnClickListener(v -> (up ? interesting : notInteresting).run());
+            row.addView(half, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1f));
+        }
+        return row;
+    }
+
+    private void showPostChatPreview(int page, MessageObject message, ArrayList<MessageObject> messages, boolean recommended) {
+        if (getParentActivity() == null || AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) return;
+        Bundle args = new Bundle();
+        args.putLong("chat_id", -message.getDialogId());
+        args.putInt("message_id", message.getId());
+        if (!getMessagesController().checkCanOpenChat(args, this)) return;
+        ActionBarPopupWindow.ActionBarPopupWindowLayout menu = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getParentActivity(), R.drawable.popup_fixed_alert4, resourceProvider, ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_SHOWN_FROM_BOTTOM);
+        if (recommended) {
+            menu.addView(feedbackRow(12, () -> { finishPreviewFragment(); sendFeedback(page, message, true); }, () -> { finishPreviewFragment(); sendFeedback(page, message, false); }),
+                LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, FEEDBACK_ROW));
+            menu.addView(new ActionBarPopupWindow.GapView(getParentActivity(), resourceProvider), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
+        }
+        previewItem(menu, !recommended, true, R.drawable.msg_share, getString(R.string.ShareFile), () -> forward(page, message, messages));
+        haptic();
+        preparePreviewBlur();
+        ChatActivity chat = new ChatActivity(args);
+        if (presentFragmentAsPreviewWithMenu(chat, menu)) chat.allowExpandPreviewByClick = true;
+        else hidePreviewBlur();
+    }
+
     private void setExpandedMode(boolean expanded) {
         if (expandedMode == expanded) return;
         expandedMode = expanded;
+        for (FeedState state : feeds) if (state.list != null) state.list.invalidatePrefetchWindow();
         updateModeToggle(true);
         MessagesController.getGlobalMainSettings().edit().putBoolean(EXPANDED_KEY, expanded).apply();
         haptic();
@@ -1680,16 +2435,22 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         if (anchor == null || list == null) return;
         View view = list.layoutManager.findViewByPosition(anchor.position);
         if (view == null) return;
-        int top;
+        float topF;
         if (anchor.row != null) {
             MorphValue row = anchor.row;
             float travelled = row.target == anchor.from ? 1f : Math.max(0f, Math.min(1f, (row.value - anchor.from) / (row.target - anchor.from)));
-            top = Math.round(AndroidUtilities.lerp(anchor.top, Math.max(0, anchor.top), travelled));
+            topF = AndroidUtilities.lerp(anchor.top, Math.max(0, anchor.top), travelled);
         } else {
-            int height = view instanceof FeedItemCell ? ((FeedItemCell) view).getMorphHeight() : view.getHeight();
-            top = Math.round(anchor.centre + anchor.midOffset - height / 2f);
+            if (!anchor.corrSet) {
+                float finalTop = anchor.centre + anchor.midOffset - heightAt(view, mode.target) / 2f;
+                anchor.corr = Math.round(finalTop) - finalTop;
+                anchor.corrSet = true;
+            }
+            topF = anchor.centre + anchor.midOffset - heightAt(view, -1) / 2f + anchor.corr;
         }
-        list.layoutManager.scrollToPositionWithOffset(anchor.position, top);
+        anchor.topF = topF;
+        anchor.hasTopF = true;
+        list.layoutManager.scrollToPositionWithOffset(anchor.position, Math.round(topF));
     }
 
     private void onMorphFrame() {
@@ -1715,7 +2476,13 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             else if (row.target == mode.target) it.remove();
         }
         for (MorphValue value : showMore.values()) running |= value.isRunning();
-        if (!running) Arrays.fill(anchors, null);
+        if (!running) {
+            Arrays.fill(anchors, null);
+            for (FeedState state : feeds) if (state.list instanceof FeedList) ((FeedList) state.list).applyFractions();
+            for (int page = 0; page < feeds.length; page++) {
+                prefetch(page);
+            }
+        }
     }
 
     private boolean isRowSwipeCandidate(boolean forward) {
@@ -1814,7 +2581,21 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         FeedReports.hold(currentAccount, event, ivUrl);
     }
 
+    private static float heightAt(View view, float progress) {
+        if (view instanceof FeedItemCell) return ((FeedItemCell) view).getHeightAt(progress < 0 ? ((FeedItemCell) view).getProgress() : progress);
+        return view.getHeight();
+    }
+
+    private boolean isMorphRunning() {
+        if (mode.isRunning()) return true;
+        for (MorphValue row : rowModes.values()) if (row.isRunning()) return true;
+        for (MorphValue value : showMore.values()) if (value.isRunning()) return true;
+        return false;
+    }
+
     private static class Anchor {
+        float topF, corr;
+        boolean hasTopF, corrSet;
         int position;
         float centre, midOffset;
         MorphValue row;
@@ -1823,8 +2604,11 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private final class MorphValue {
+        private static final float ARRIVE_PAST = .004f;
+
         float value, target;
         private SpringAnimation spring;
+        private boolean rising, arrived;
 
         MorphValue(float value, float target) {
             this.value = value;
@@ -1842,12 +2626,18 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 spring.setSpring(new SpringForce(to).setStiffness(MORPH_STIFFNESS).setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY));
                 spring.setMinimumVisibleChange(1f / 1000f);
                 spring.addUpdateListener((animation, v, velocity) -> {
+                    if (rising ? v >= target : v <= target) {
+                        arrived = true;
+                        spring.cancel();
+                        return;
+                    }
                     value = v;
                     onMorphFrame();
                 });
                 spring.addEndListener((animation, canceled, v, velocity) -> {
                     if (spring != animation) return;
-                    value = v;
+                    value = arrived ? target : v;
+                    arrived = false;
                     onMorphEnd();
                 });
             }
@@ -1855,7 +2645,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 if (value == to) return;
                 spring.setStartValue(value);
             }
-            spring.animateToFinalPosition(to);
+            rising = to > value;
+            spring.animateToFinalPosition(rising ? to + ARRIVE_PAST : to - ARRIVE_PAST);
         }
 
         void snapTo(float to) {
@@ -1871,30 +2662,109 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         }
     }
 
+    private static final boolean ROW_SWIPE_ENABLED = false;
+
     private class FeedList extends UniversalRecyclerView implements FeedItemCell.Host {
         private final int page;
         private final int touchSlop;
-        private final IdentityHashMap<FeedItemCell, ValueAnimator> swipeReturns = new IdentityHashMap<>();
-        private final int[] windowOrigin = new int[2];
+        private final android.graphics.Rect visiblePosts = new android.graphics.Rect();
+        private ViewTreeObserver.OnPreDrawListener firstPageReady;
+
         private FeedItemCell swipeCell;
-        private long swipeDialogId;
-        private int swipeMessageId, swipePointer;
-        private float swipeDownX, swipeDownY, swipeOffsetOrigin;
-        private boolean swiping, swipeExpands, swipeHaptic;
+        private float swipeDownX, swipeDownY, swipeOffset;
+        private boolean swipeCandidate, swiping, swipeReached, swipeExpands;
+        private ValueAnimator swipeReturn;
 
         FeedList(Context context, int page, Utilities.Callback2<ArrayList<UItem>, UniversalAdapter> fillItems, Utilities.Callback5<UItem, View, Integer, Float, Float> onClick, Utilities.Callback5Return<UItem, View, Integer, Float, Float, Boolean> onLongClick) {
             super(context, currentAccount, classGuid, fillItems, onClick, onLongClick, resourceProvider);
             this.page = page;
             touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+            setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false) {
+                @Override public boolean canScrollVertically() {
+                    return !isFullPageLoading(page) && super.canScrollVertically();
+                }
+            });
         }
 
-        @Override public int getPostLayoutAction(MessageObject message) {
-            if (isRowMorphing(page, message)) return 0;
-            return isRowExpanded(page, message) ? R.string.NewsCollapsePost : R.string.NewsExpandPost;
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            prepareFirstPage();
         }
 
-        @Override public boolean setPostExpanded(FeedItemCell cell, MessageObject expected, boolean expand) {
-            return NewsActivity.this.setPostExpanded(page, cell, expected, expand);
+        private boolean hasVisiblePost() {
+            if (!getLocalVisibleRect(visiblePosts)) return false;
+            float alpha = 1f;
+            for (View v = this; v != null; v = v.getParent() instanceof View parent ? parent : null) {
+                alpha *= v.getAlpha();
+            }
+            if (Math.round(255 * alpha) == 0) return false;
+            int top = Math.max(visiblePosts.top, Math.round(getNewPostsPillTop(page)));
+            int bottom = Math.min(visiblePosts.bottom, getHeight() - getPaddingBottom());
+            if (top >= bottom) return false;
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child instanceof FeedItemCell cell && cell.getMessage() != null && !cell.isScrimHidden()
+                        && child.getVisibility() == VISIBLE && Math.round(255 * alpha * child.getAlpha()) > 0
+                        && child.getY() < bottom && child.getY() + child.getHeight() > top) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean isSelectedPage() {
+            return !isPaused() && !modeParked && pager != null && pager.getCurrentPosition() == page
+                    && (newsModeHost == null || newsModeHost.getCurrentVisibleFragment() == NewsActivity.this);
+        }
+
+        void prepareFirstPage() {
+            FeedState state = feeds[page];
+            if (page == SEARCH || state.initialPagePresented) return;
+            if (state.items.isEmpty()) {
+                removeFirstPageListener();
+                setAlpha(1f);
+                return;
+            }
+            setAlpha(0f);
+            if (!isAttachedToWindow() || firstPageReady != null) return;
+            firstPageReady = () -> {
+                if (state.list != this || destroyed || state.items.isEmpty() || !hasOfficialNewsAccess()
+                        || newsNotificationOwner != getUserConfig().getClientUserId()
+                        || newsNotificationSession != InAppNotifications.session(currentAccount)) {
+                    removeFirstPageListener();
+                    setAlpha(1f);
+                    return true;
+                }
+                if (!isSelectedPage() || searchResultsVisible || isFeedNavigationRunning() || hasPendingAdapterUpdates()
+                        || !isShown() || getWindowVisibility() != VISIBLE || !getLocalVisibleRect(visiblePosts)) return true;
+                int top = Math.max(visiblePosts.top, Math.round(getNewPostsPillTop(page)));
+                int bottom = Math.min(visiblePosts.bottom, getHeight() - getPaddingBottom());
+                for (int i = 0; top < bottom && i < getChildCount(); i++) {
+                    View row = getChildAt(i);
+                    if (row.getHeight() == 0 || getChildAdapterPosition(row) == NO_POSITION
+                            || row.getBottom() <= top || row.getTop() >= bottom) continue;
+                    removeFirstPageListener();
+                    state.initialPagePresented = true;
+                    if (rowAnimationsEnabled()) {
+                        animate().alpha(1f).setDuration(220).setInterpolator(CubicBezierInterpolator.DEFAULT)
+                                .withLayer().setUpdateListener(a -> glassEngine.invalidate())
+                                .withEndAction(NewsActivity.this::onFeedNavigationSettled).start();
+                    } else {
+                        setAlpha(1f);
+                        post(NewsActivity.this::onFeedNavigationSettled);
+                    }
+                    break;
+                }
+                return true;
+            };
+            getViewTreeObserver().addOnPreDrawListener(firstPageReady);
+        }
+
+        private void removeFirstPageListener() {
+            if (firstPageReady != null && getViewTreeObserver().isAlive()) {
+                getViewTreeObserver().removeOnPreDrawListener(firstPageReady);
+            }
+            firstPageReady = null;
         }
 
         @Override public float getExpandProgress(MessageObject message) {
@@ -1904,6 +2774,21 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         @Override public float getShowMoreProgress(MessageObject message) {
             MorphValue value = showMore.get(postKey(page, message));
             return value != null ? value.value : 0f;
+        }
+
+        private final NewsLinks links = new NewsLinks(NewsActivity.this, resourceProvider, this::onLink);
+
+        @Override public void openLink(LinkSpanDrawable.LinksTextView body, MessageObject message, ArrayList<MessageObject> album, ClickableSpan span) {
+            links.onClick(body, message, album, span);
+        }
+
+        @Override public void copyMono(MessageObject message, org.telegram.ui.Components.URLSpanMono span) {
+            links.copyMono(message, span);
+        }
+
+        @Override public void onLinkLongPress(LinkSpanDrawable.LinksTextView body, MessageObject message, ArrayList<MessageObject> album, ClickableSpan span) {
+            if (isRowMorphing(page, message)) return;
+            links.onLongClick(body, message, album, span);
         }
 
         @Override public boolean onLink(MessageObject message, ClickableSpan span) {
@@ -1932,6 +2817,51 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             capturing = false;
         }
 
+        private ValueAnimator prependSearch;
+        private float presentedCollapse() {
+            float collapse = searchFieldCollapse(page);
+            return prependSearch == null ? collapse : Math.min(collapse, (float) prependSearch.getAnimatedValue());
+        }
+
+        private void animateSearchAfterPrepend() {
+            if (prependSearch != null || searchField == null || searching || !isSelectedPage()
+                    || !isShown() || getScrollState() != SCROLL_STATE_IDLE || !rowAnimationsEnabled()) return;
+            float from = searchFieldCollapse(page);
+            int end = dp(DialogsActivity.SEARCH_FIELD_HEIGHT);
+            if (from >= end) return;
+            ValueAnimator animator = ValueAnimator.ofFloat(from, end);
+            prependSearch = animator;
+            animator.setDuration(190);
+            animator.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+            animator.addUpdateListener(a -> {
+                if (a.getAnimatedFraction() >= 1f) prependSearch = null;
+                updateSearchField();
+            });
+            animator.start();
+        }
+
+        private void endPrependSearch() {
+            if (prependSearch != null) {
+                prependSearch.cancel();
+                prependSearch = null;
+            }
+        }
+
+        private float scrollStartCollapse = -1f;
+        private boolean scrollFrameReady;
+
+        @Override public void prepareForFastScroll() {
+            scrollStartCollapse = presentedCollapse();
+            endPrependSearch();
+            scrollFrameReady = false;
+            super.prepareForFastScroll();
+        }
+
+        private int searchOrigin() {
+            int stock = feeds[page].stockNotificationTop;
+            return stock >= 0 ? stock : getPaddingTop();
+        }
+
         @Override public boolean drawChild(Canvas canvas, View child, long drawingTime) {
             if (!capturing && child instanceof FeedItemCell && ((FeedItemCell) child).isScrimHidden()) return false;
             return super.drawChild(canvas, child, drawingTime);
@@ -1943,183 +2873,230 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
         @Override public void onChildAttachedToWindow(View child) {
             super.onChildAttachedToWindow(child);
-            if (child instanceof FeedItemCell) ((FeedItemCell) child).syncProgress();
+            if (child instanceof FeedItemCell) {
+                ((FeedItemCell) child).checkFontSize();
+                ((FeedItemCell) child).syncProgress();
+            }
+        }
+
+        private int prefetchedFrom = -1, prefetchRevision;
+        private boolean waitingForPrefetchDraw, prefetchPosted, checkingPrefetch;
+        private final Runnable expirePrefetchDraw = this::stopWaitingForPrefetchDraw;
+        private final Runnable collectAfterDraw = () -> collectPrefetch(this);
+        private final ViewTreeObserver.OnDrawListener prefetchDraw = () -> {
+            if (!prefetchPosted) prefetchPosted = post(collectAfterDraw);
+        };
+
+        private void invalidatePrefetchWindow() {
+            prefetchedFrom = -1;
+            prefetchRevision++;
+        }
+
+        private void stopWaitingForPrefetchDraw() {
+            if (waitingForPrefetchDraw && getViewTreeObserver().isAlive()) {
+                getViewTreeObserver().removeOnDrawListener(prefetchDraw);
+            }
+            waitingForPrefetchDraw = prefetchPosted = false;
+            removeCallbacks(collectAfterDraw);
+            removeCallbacks(expirePrefetchDraw);
+        }
+
+        private boolean fractionsApplied;
+
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            boolean itemsChanged = hasPendingAdapterUpdates();
+            super.onLayout(changed, l, t, r, b);
+            applyFractions();
+            if (itemsChanged && page != SEARCH && feeds[page].list == this) {
+                updateSearchField();
+                updateNewPostsPill(page, true);
+            }
+            if (!selectorRect.isEmpty() && selectorView != null && selectorView.getParent() == this) {
+                selectorRect.set(selectorView.getLeft(), selectorView.getTop(), selectorView.getRight(), selectorView.getBottom());
+                if (selectorDrawable != null) selectorDrawable.setBounds(selectorRect);
+            }
+        }
+
+        private void applyFractions() {
+            boolean running = isMorphRunning();
+            if (!running && !fractionsApplied) return;
+            int count = getChildCount();
+            if (count == 0) return;
+            if (!running) {
+                for (int i = 0; i < count; i++) getChildAt(i).setTranslationY(0);
+                fractionsApplied = false;
+                return;
+            }
+            Anchor anchor = anchors[page];
+            View ref = anchor != null && anchor.hasTopF ? layoutManager.findViewByPosition(anchor.position) : null;
+            float refTop;
+            if (ref != null) {
+                refTop = ref.getTop() + (anchor.topF - Math.round(anchor.topF));
+            } else {
+                ref = getChildAt(0);
+                refTop = ref.getTop();
+            }
+            int index = indexOfChild(ref);
+            float y = refTop;
+            for (int i = index; i < count; i++) {
+                View child = getChildAt(i);
+                child.setTranslationY(y - child.getTop());
+                y += heightAt(child, -1);
+            }
+            y = refTop;
+            for (int i = index - 1; i >= 0; i--) {
+                View child = getChildAt(i);
+                y -= heightAt(child, -1);
+                child.setTranslationY(y - child.getTop());
+            }
+            fractionsApplied = true;
         }
 
         boolean isSwipeCandidate() {
-            return swipeCell != null || swiping;
+            return swipeCandidate || swiping;
         }
 
-        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
-            return handleSwipe(event) || super.onInterceptTouchEvent(event);
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+            if (handleSwipe(e)) return true;
+            return super.onInterceptTouchEvent(e);
         }
 
-        @Override public boolean onTouchEvent(MotionEvent event) {
-            boolean alreadyClaimed = swiping;
-            if (event.getActionMasked() != MotionEvent.ACTION_DOWN && handleSwipe(event)) {
-                if (!alreadyClaimed) {
-                    MotionEvent cancel = MotionEvent.obtain(event);
-                    cancel.setAction(MotionEvent.ACTION_CANCEL);
-                    super.onTouchEvent(cancel);
-                    cancel.recycle();
-                }
-                return true;
+        private boolean holdingGesture, holdCancelled;
+
+        void holdGesture() {
+            holdingGesture = true;
+            holdCancelled = false;
+            stopScroll();
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) holdingGesture = false;
+            if (!holdingGesture) return super.dispatchTouchEvent(e);
+            if (!holdCancelled) {
+                holdCancelled = true;
+                MotionEvent cancel = MotionEvent.obtain(e);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
             }
-            return super.onTouchEvent(event);
-        }
-
-        @Override public void requestDisallowInterceptTouchEvent(boolean disallowIntercept) {
-            if (disallowIntercept && !swiping) swipeCell = null;
-            super.requestDisallowInterceptTouchEvent(disallowIntercept);
-        }
-
-        private boolean inSwipeStartZone(MotionEvent event) {
-            float fromStart = LocaleController.isRTL ? getWidth() - event.getX() : event.getX();
-            if (fromStart < 0 || fromStart >= getWidth() * .35f) return false;
-            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(this);
-            if (insets == null) return true;
-            androidx.core.graphics.Insets edges = insets.getInsets(WindowInsetsCompat.Type.systemGestures());
-            if (edges.left == 0 && edges.right == 0) return true;
-            View window = getRootView();
-            window.getLocationOnScreen(windowOrigin);
-            float windowX = event.getRawX() - windowOrigin[0];
-            return windowX >= edges.left && windowX < window.getWidth() - edges.right;
-        }
-
-        private void observeSwipe(MotionEvent event) {
-            endSwipe(false);
-            swiping = false;
-            if (event.getPointerCount() != 1 || getScrollState() != SCROLL_STATE_IDLE
-                    || mode.isRunning() || !inSwipeStartZone(event)) return;
-            View child = findChildViewUnder(event.getX(), event.getY());
-            if (!(child instanceof FeedItemCell cell) || cell.getMessage() == null || cell.getMessage().currentAccount != currentAccount
-                    || cell.isInGallery(event.getX() - cell.getX(), event.getY() - cell.getY())) return;
-            swipeCell = cell;
-            swipeDialogId = cell.getMessage().getDialogId();
-            swipeMessageId = cell.getMessage().getId();
-            swipePointer = event.getPointerId(0);
-            swipeDownX = event.getX();
-            swipeDownY = event.getY();
-            swipeExpands = !isRowExpanded(page, cell.getMessage());
-            swipeHaptic = false;
-        }
-
-        private boolean isBoundPost(FeedItemCell cell, long dialogId, int messageId) {
-            MessageObject message = cell.getMessage();
-            return cell.getParent() == this && message != null && message.currentAccount == currentAccount && message.getDialogId() == dialogId
-                    && message.getId() == messageId && getChildAdapterPosition(cell) != RecyclerView.NO_POSITION;
-        }
-
-        private boolean handleSwipe(MotionEvent event) {
-            int action = event.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                observeSwipe(event);
-                return false;
-            }
-            boolean terminal = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
-            boolean consumed = swiping;
-            if (swipeCell == null || action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1
-                    || event.getPointerId(0) != swipePointer || !isBoundPost(swipeCell, swipeDialogId, swipeMessageId)
-                    || mode.isRunning()) {
-                endSwipe(false);
-                if (terminal) swiping = false;
-                return consumed;
-            }
-            if (action != MotionEvent.ACTION_MOVE && action != MotionEvent.ACTION_UP) return consumed;
-
-            float dx = (event.getX() - swipeDownX) * (LocaleController.isRTL ? -1f : 1f);
-            float dy = Math.abs(event.getY() - swipeDownY);
-            if (!swiping) {
-                if (Math.max(Math.abs(dx), dy) <= touchSlop) {
-                    if (terminal) swipeCell = null;
-                    return false;
-                }
-                if (dx <= touchSlop || dx <= dy * 1.5f) {
-                    swipeCell = null;
-                    return false;
-                }
-                ValueAnimator returning = swipeReturns.remove(swipeCell);
-                swipeOffsetOrigin = 0f;
-                if (returning != null) {
-                    float visible = swipeCell.getSwipeOffset(), threshold = dp(FeedItemCell.SWIPE_THRESHOLD);
-                    float raw = visible > threshold ? threshold + (visible - threshold) / .3f : visible;
-                    swipeOffsetOrigin = raw - dx;
-                    returning.cancel();
-                }
-                swiping = true;
-                getParent().requestDisallowInterceptTouchEvent(true);
-                cancelClickRunnables(true);
-            }
-            float threshold = dp(FeedItemCell.SWIPE_THRESHOLD);
-            float offset = Math.max(0f, swipeOffsetOrigin + dx);
-            if (offset > threshold) offset = threshold + (offset - threshold) * .3f;
-            swipeCell.setSwipe(offset, swipeExpands);
-            boolean reached = dx >= threshold;
-            if (reached && !swipeHaptic) {
-                swipeHaptic = true;
-                haptic();
-            }
-            if (terminal) {
-                endSwipe(reached);
-                swiping = false;
-            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) holdingGesture = false;
             return true;
         }
 
-        private void endSwipe(boolean commit) {
-            FeedItemCell cell = swipeCell;
-            swipeCell = null;
-            if (cell == null || !swiping) return;
-            if (!isBoundPost(cell, swipeDialogId, swipeMessageId)) {
-                if (cell.getParent() == this) cell.setSwipe(0f, false);
-                return;
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (swiping) {
+                handleSwipe(e);
+                return true;
             }
-            boolean expands = swipeExpands;
-            commit = commit && expands != isRowExpanded(page, cell.getMessage());
-            if (commit) toggleRow(page, cell, false);
-            float offset = cell.getSwipeOffset();
-            if (offset <= 0f || !rowAnimationsEnabled() || !cell.isAttachedToWindow()) {
-                cell.setSwipe(0f, expands);
-                return;
+            if (e.getActionMasked() != MotionEvent.ACTION_DOWN && handleSwipe(e)) {
+                MotionEvent cancel = MotionEvent.obtain(e);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.onTouchEvent(cancel);
+                cancel.recycle();
+                return true;
             }
-            long dialogId = swipeDialogId;
-            int messageId = swipeMessageId;
-            ValueAnimator returning = ValueAnimator.ofFloat(offset, 0f);
-            swipeReturns.put(cell, returning);
-            returning.addUpdateListener(animation -> {
-                if (isBoundPost(cell, dialogId, messageId)) {
-                    cell.setSwipe((float) animation.getAnimatedValue(), expands);
-                } else {
-                    if (cell.getParent() == this) cell.setSwipe(0f, false);
-                    animation.cancel();
-                }
-            });
-            returning.addListener(new android.animation.AnimatorListenerAdapter() {
-                @Override public void onAnimationEnd(android.animation.Animator animation) {
-                    if (swipeReturns.get(cell) == animation) swipeReturns.remove(cell);
-                }
-            });
-            returning.setDuration(commit ? 315 : 300);
-            returning.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-            returning.start();
+            return super.onTouchEvent(e);
         }
 
-        private void resetSwipe(FeedItemCell cell) {
-            if (cell == swipeCell) swipeCell = null;
-            ValueAnimator returning = swipeReturns.remove(cell);
-            if (returning != null) returning.cancel();
-            cell.setSwipe(0f, false);
+        private boolean handleSwipe(MotionEvent e) {
+            int action = e.getActionMasked();
+            float direction = LocaleController.isRTL ? -1 : 1;
+            if (action == MotionEvent.ACTION_DOWN) {
+                swipeCandidate = swiping = false;
+                float zone = getWidth() * .35f;
+                boolean inZone = LocaleController.isRTL ? e.getX() > getWidth() - zone : e.getX() < zone;
+                View child = findChildViewUnder(e.getX(), e.getY());
+                if (ROW_SWIPE_ENABLED && inZone && child instanceof FeedItemCell && getScrollState() == SCROLL_STATE_IDLE && (swipeReturn == null || !swipeReturn.isRunning())) {
+                    FeedItemCell cell = (FeedItemCell) child;
+                    if (cell.getMessage() != null && !isRowMorphing(page, cell.getMessage())) {
+                        swipeCell = cell;
+                        swipeCandidate = true;
+                        swipeDownX = e.getX();
+                        swipeDownY = e.getY();
+                    }
+                }
+                return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = (e.getX() - swipeDownX) * direction, dy = e.getY() - swipeDownY;
+                if (swiping) {
+                    setSwipeOffset(dx);
+                    return true;
+                }
+                if (!swipeCandidate) return false;
+                if (dx < -touchSlop || Math.abs(dy) > touchSlop && Math.abs(dy) >= Math.abs(dx)) {
+                    swipeCandidate = false;
+                    return false;
+                }
+                if (dx > touchSlop && dx > Math.abs(dy) * 1.5f) {
+                    swipeCandidate = false;
+                    swiping = true;
+                    swipeReached = false;
+                    swipeExpands = !isRowExpanded(page, swipeCell.getMessage());
+                    swipeDownX = e.getX() - touchSlop * direction;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    cancelClickRunnables(true);
+                    setSwipeOffset(touchSlop);
+                    return true;
+                }
+                return false;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                swipeCandidate = false;
+                if (!swiping) return false;
+                swiping = false;
+                finishSwipe(action == MotionEvent.ACTION_UP && swipeReached);
+                return true;
+            }
+            return false;
+        }
+
+        private void setSwipeOffset(float dx) {
+            float threshold = dp(FeedItemCell.SWIPE_THRESHOLD);
+            float offset = Math.max(0, dx);
+            if (offset > threshold) offset = threshold + (offset - threshold) * .3f;
+            swipeOffset = offset;
+            boolean reached = offset >= threshold;
+            if (reached != swipeReached) {
+                swipeReached = reached;
+                if (reached) haptic();
+            }
+            swipeCell.setSwipe(offset, swipeExpands);
+        }
+
+        private void finishSwipe(boolean commit) {
+            FeedItemCell cell = swipeCell;
+            MessageObject message = cell.getMessage();
+            boolean expands = swipeExpands;
+            if (commit) toggleRow(page, cell);
+            if (swipeReturn != null) swipeReturn.cancel();
+            swipeReturn = ValueAnimator.ofFloat(swipeOffset, 0f);
+            swipeReturn.addUpdateListener(a -> {
+                if (cell.getMessage() == message) cell.setSwipe((float) a.getAnimatedValue(), expands);
+            });
+            swipeReturn.setDuration(commit ? 315 : 300);
+            swipeReturn.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+            swipeReturn.start();
         }
 
         @Override public void onChildDetachedFromWindow(View child) {
-            if (child instanceof FeedItemCell cell) resetSwipe(cell);
+            if (fractionsApplied) child.setTranslationY(0);
             super.onChildDetachedFromWindow(child);
         }
 
         @Override protected void onDetachedFromWindow() {
-            if (swipeCell != null) resetSwipe(swipeCell);
-            for (FeedItemCell cell : new ArrayList<>(swipeReturns.keySet())) resetSwipe(cell);
-            swiping = false;
+            endPrependSearch();
+            removeFirstPageListener();
+            if (page != SEARCH) {
+                animate().cancel();
+                setAlpha(1f);
+            }
+            if (swipeReturn != null) swipeReturn.cancel();
+            swipeCandidate = swiping = false;
+            cancelPrefetches(this, false);
             super.onDetachedFromWindow();
         }
     }
@@ -2166,14 +3143,22 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private float searchFieldCollapse(int page) {
         int max = dp(DialogsActivity.SEARCH_FIELD_HEIGHT);
         if (page < 0 || page >= SEARCH) return 0;
-        UniversalRecyclerView list = feeds[page].list;
-        if (list == null || list.getChildCount() == 0) return 0;
-        FeedState state = feeds[page];
-        if (state.notificationInset == null && list.layoutManager.findFirstVisibleItemPosition() > 0) return max;
+        FeedList list = feeds[page].list;
+        if (list == null) return 0;
+        if (list.scrollStartCollapse >= 0f) {
+            if (!list.scrollFrameReady || list.getChildCount() == 0) return list.scrollStartCollapse;
+            max = Math.min(max, Math.round(list.scrollStartCollapse));
+        } else {
+            if (list.getChildCount() == 0) return 0;
+            if (list.layoutManager.findFirstVisibleItemPosition() > 0) return max;
+        }
         View first = list.layoutManager.findViewByPosition(0);
         if (first == null) return max;
-        int stockTop = state.stockNotificationTop;
-        return Math.max(0, Math.min(max, (stockTop >= 0 ? stockTop : list.getPaddingTop()) - first.getTop()));
+        return Math.max(0f, Math.min(max, list.searchOrigin() - first.getY()));
+    }
+
+    private float presentedSearchCollapse(int page) {
+        return page >= 0 && page < SEARCH && feeds[page].list != null ? feeds[page].list.presentedCollapse() : 0f;
     }
 
     private void updateSearchField() {
@@ -2186,7 +3171,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         float position = pager.getPositionAnimated();
         float offset = Math.abs(position - current);
         int next = position > current ? current + 1 : current - 1;
-        float collapse = AndroidUtilities.lerp(searchFieldCollapse(current), searchFieldCollapse(next), offset);
+        float collapse = AndroidUtilities.lerp(presentedSearchCollapse(current), presentedSearchCollapse(next), offset);
         float height = dp(DialogsActivity.SEARCH_FIELD_HEIGHT);
         float top = getSearchFieldTop() - collapse;
         float rowTop = getSearchFieldOpenTop();
@@ -2205,9 +3190,13 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         if (headerMenu != null) {
             headerMenu.setAlpha(header);
             headerMenu.setVisibility(header > 0 ? View.VISIBLE : View.INVISIBLE);
-            simpleActionBar.setMenuPillAlpha(header);
+            if (simpleActionBar != null) {
+                simpleActionBar.setMenuPillAlpha(header);
+            }
         }
         updateNewsNotificationInsets();
+        updateNewPostsPillPosition(0);
+        updateNewPostsPillPosition(1);
     }
 
     private void animateSearchField(boolean open) {
@@ -2296,6 +3285,411 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         view.finishAddingTabs(false);
         view.selectTabWithId(0, 1f);
         return view;
+    }
+
+    private boolean hasMessageItems(FeedState state) {
+        for (Object item : state.items) {
+            if (item instanceof MessageObject) return true;
+        }
+        return false;
+    }
+
+    private ArrayList<TLRPC.Message> collectCacheMessages(FeedState state) {
+        ArrayList<TLRPC.Message> out = new ArrayList<>();
+        int posts = 0;
+        for (Object item : state.items) {
+            if (!(item instanceof MessageObject)) continue;
+            if (++posts > FEED_CACHE_LIMIT) break;
+            MessageObject main = (MessageObject) item;
+            ArrayList<MessageObject> album = state.albums.get(main);
+            if (album != null && !album.isEmpty()) {
+                for (MessageObject part : album) {
+                    if (part != null && part.messageOwner != null) out.add(part.messageOwner);
+                }
+            } else if (main.messageOwner != null) {
+                out.add(main.messageOwner);
+            }
+        }
+        return out;
+    }
+
+    private int trimFeedToCacheLimit(FeedState state, int limit) {
+        if (limit <= FEED_CACHE_LIMIT) return 0;
+        int initialLimit = limit;
+        int posts = 0;
+        for (int i = 0; i < limit; i++) {
+            Object item = state.items.get(i);
+            if (!(item instanceof MessageObject)) continue;
+            if (++posts <= FEED_CACHE_LIMIT) continue;
+            MessageObject removed = (MessageObject) state.items.remove(i--);
+            limit--;
+            String key = readKey(removed.messageOwner);
+            state.recs.remove(key);
+            state.postIds.remove(key);
+            ArrayList<MessageObject> album = state.albums.remove(removed);
+            if (album != null) {
+                for (MessageObject part : album) {
+                    if (part != null && part.messageOwner != null) {
+                        state.messageKeys.remove(MessageObject.getDialogId(part.messageOwner) + ":" + part.messageOwner.id);
+                    }
+                }
+            } else if (removed.messageOwner != null) {
+                state.messageKeys.remove(MessageObject.getDialogId(removed.messageOwner) + ":" + removed.messageOwner.id);
+            }
+        }
+        return initialLimit - limit;
+    }
+
+    private void saveFeedCache(int page) {
+        if (!canUseOfficialNews()) return;
+        if (page != 0 && page != 1) return;
+        FeedState state = feeds[page];
+        getMessagesStorage().putNewsFeedCache(page, collectCacheMessages(state), state.offset, state.readPosition);
+    }
+
+    private void loadFeedCache(int page) {
+        if (page != 0 && page != 1) return;
+        FeedState state = feeds[page];
+        if (state.cacheLoading || state.cacheLoaded || !canUseOfficialNews()) return;
+        final int generation = newsWorkGeneration;
+        state.cacheLoading = true;
+        getMessagesStorage().getNewsFeedCache(page, cache -> applyFeedUpdate(() -> {
+            if (generation != newsWorkGeneration) return;
+            state.cacheLoading = false;
+            if (!canUseOfficialNews() || state.cacheLoaded) return;
+            state.cacheLoaded = true;
+            if (cache != null) {
+                if (!cache.users.isEmpty()) getMessagesController().putUsers(cache.users, true);
+                if (!cache.chats.isEmpty()) getMessagesController().putChats(cache.chats, true);
+                if (state.items.isEmpty() && !cache.messages.isEmpty()) {
+                    for (TLRPC.Message message : cache.messages) {
+                        addMessage(state, message);
+                    }
+                    state.offset = cache.offset;
+                    state.readPosition = cache.readPosition;
+                    state.loaded = true;
+                    if (state.list != null) {
+                        update(state);
+                        state.list.post(() -> {
+                            if (generation != newsWorkGeneration || !canUseOfficialNews()) return;
+                            prefetch(page);
+                            updateSearchField();
+                            updateNewPostsPill(page, false);
+                        });
+                    }
+                    maybeRefreshOnOpen(page);
+                    return;
+                }
+            }
+            if (!state.loaded) {
+                loadFeed(page, false);
+            } else if (state.wantsOpenRefresh) {
+                maybeRefreshOnOpen(page);
+            }
+        }));
+    }
+
+    private void maybeRefreshOnOpen(int page) {
+        if (!canUseOfficialNews() || page != 0 && page != 1) return;
+        FeedState state = feeds[page];
+        if (!state.cacheLoaded) {
+            state.wantsOpenRefresh = true;
+            loadFeedCache(page);
+            return;
+        }
+        if (!state.loaded || !hasMessageItems(state)) {
+            state.wantsOpenRefresh = false;
+            if (!state.loaded && !state.loading) loadFeed(page, false);
+            return;
+        }
+        if (state.loading || state.openRequest != null) {
+            state.wantsOpenRefresh = false;
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (page == 0 && state.lastRefreshTime != 0 && now >= state.lastRefreshTime && now - state.lastRefreshTime < FOR_YOU_OPEN_REFRESH_INTERVAL_MS) {
+            state.wantsOpenRefresh = false;
+            return;
+        }
+        state.wantsOpenRefresh = false;
+        state.lastRefreshTime = now;
+        loadFeedOpenRefresh(page);
+    }
+
+    private void loadFeedOpenRefresh(int page) {
+        if (!canUseOfficialNews() || page != 0 && page != 1) return;
+        FeedState state = feeds[page];
+        if (state.openRequest != null || state.loading) return;
+        TLObject request;
+        if (page == 0) {
+            TL_feed.TL_feed_getForYou req = new TL_feed.TL_feed_getForYou();
+            req.limit = PAGE_SIZE;
+            request = req;
+        } else {
+            TL_feed.TL_feed_getFeed req = new TL_feed.TL_feed_getFeed();
+            req.limit = PAGE_SIZE;
+            req.offset_position = null;
+            request = req;
+        }
+        state.openRequest = new FeedRead(response -> {
+            if (!canUseOfficialNews()) return;
+            state.openRequest = null;
+            if (state.loading && state.refreshing) return;
+
+            boolean hadItems = hasMessageItems(state);
+            if (page == 0 && response instanceof TL_feed.ForYouFeed) {
+                TL_feed.ForYouFeed feed = (TL_feed.ForYouFeed) response;
+                Long recommendation = (feed.flags & 1) != 0 ? feed.recommendation_id : null;
+                cachePeers(feed.users, feed.chats);
+                int insertIndex = 0;
+                int rank = 0;
+                int messagesAdded = 0;
+                for (TL_feed.FeedItem item : feed.items) {
+                    if (item instanceof TL_feed.TL_feedItemMessage) {
+                        TLRPC.Message msg = ((TL_feed.TL_feedItemMessage) item).message;
+                        attribute(state, Collections.singletonList(msg), new FeedTelemetry.Attribution(recommendation, ++rank, "preview"));
+                        int before = state.items.size();
+                        if (addMessage(state, msg, insertIndex)) {
+                            if (state.items.size() > before) insertIndex++;
+                            messagesAdded++;
+                        }
+                    } else if (item instanceof TL_feed.TL_feedItemMessageGroup) {
+                        ArrayList<TLRPC.Message> group = ((TL_feed.TL_feedItemMessageGroup) item).messages;
+                        if (group != null) attribute(state, group, new FeedTelemetry.Attribution(recommendation, ++rank, "preview"));
+                        TLRPC.Message main = pickGroupMessage(group);
+                        int before = state.items.size();
+                        if (addMessage(state, main, insertIndex)) {
+                            if (state.items.size() > before) insertIndex++;
+                            messagesAdded++;
+                        }
+                        if (group != null) {
+                            for (TLRPC.Message message : group) {
+                                if (message != main) {
+                                    int size = state.items.size();
+                                    if (addMessage(state, message, insertIndex)) messagesAdded++;
+                                    insertIndex += state.items.size() - size;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (messagesAdded > 0) finishPrepend(page, insertIndex, hadItems);
+            } else if (page == 1 && response instanceof TL_feed.TL_feedMessages) {
+                TL_feed.TL_feedMessages feed = (TL_feed.TL_feedMessages) response;
+                cachePeers(feed.users, feed.chats);
+                if (feed.read_max_position != null && isNewer(feed.read_max_position, state.readPosition)) {
+                    state.readPosition = feed.read_max_position;
+                }
+                boolean hasOverlap = false;
+                for (TLRPC.Message message : feed.messages) {
+                    if (message != null && message.peer_id != null && state.messageKeys.contains(MessageObject.getDialogId(message) + ":" + message.id)) {
+                        hasOverlap = true;
+                        break;
+                    }
+                }
+                if (hadItems && !hasOverlap && feed.messages.size() >= PAGE_SIZE) {
+                    state.hasNewer = true;
+                    updateNewPostsPill(1, true);
+                } else {
+                    int insertIndex = 0;
+                    int messagesAdded = 0;
+                    for (TLRPC.Message message : feed.messages) {
+                        int before = state.items.size();
+                        if (addMessage(state, message, insertIndex)) {
+                            if (state.items.size() > before) insertIndex++;
+                            messagesAdded++;
+                        }
+                    }
+                    if (messagesAdded > 0) {
+                        finishPrepend(page, insertIndex, hadItems);
+                    } else {
+                        updateNewPostsPill(1, true);
+                    }
+                }
+            }
+        });
+        state.openRequest.send(request);
+    }
+
+    private void createNewPostsPill(Context context, int page) {
+        FeedState state = feeds[page];
+        FrameLayout container = new FrameLayout(context);
+        container.setClipChildren(false);
+        container.setClipToPadding(false);
+
+        ProfileActivity.Button2 pill = new ProfileActivity.Button2(context);
+        BlurredBackgroundDrawable background = getBaseSimpleGlass().factory.create(pill,
+                BlurredBackgroundProviderImpl.topPanel(resourceProvider));
+        background.setPadding(dp(8));
+        background.setRadius(dp(18));
+        pill.setBackground(background);
+        pill.setPadding(dp(8), dp(8), dp(8), dp(8));
+        ScaleStateListAnimator.apply(pill, .06f, 1.5f);
+
+        int accentColor = getThemedColor(Theme.key_windowBackgroundWhiteBlueText);
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.HORIZONTAL);
+        content.setGravity(Gravity.CENTER_VERTICAL);
+        content.setPadding(dp(14), 0, dp(16), 0);
+        content.setDuplicateParentStateEnabled(true);
+        content.setBackground(Theme.createRadSelectorDrawable(Theme.multAlpha(accentColor, 0.14f), 18, 18));
+
+        ImageView arrow = new ImageView(context);
+        arrow.setImageResource(R.drawable.news_arrow_up);
+        arrow.setColorFilter(new PorterDuffColorFilter(accentColor, PorterDuff.Mode.SRC_IN));
+        content.addView(arrow, LayoutHelper.createLinear(16, 16, Gravity.CENTER_VERTICAL));
+
+        TextView text = new TextView(context);
+        text.setTextSize(16);
+        text.setTypeface(AndroidUtilities.bold());
+        text.setSingleLine(true);
+        text.setTextColor(accentColor);
+        text.setText(getString(R.string.NewsNewPosts));
+        content.addView(text, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 5, 0, 0, 0));
+
+        pill.addView(content, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
+        pill.setOnClickListener(v -> onNewPostsPillClick(page));
+        pill.setVisibility(View.GONE);
+        pill.setAlpha(0f);
+
+        container.addView(pill, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
+        state.newPostsPillContainer = container;
+        state.newPostsPill = pill;
+        state.newPostsContent = content;
+        state.newPostsArrow = arrow;
+        state.newPostsText = text;
+        state.newPostsPillVisible = false;
+    }
+
+    private float getNewPostsPillTop(int page) {
+        float collapse = presentedSearchCollapse(page);
+        float searchBottom = getSearchFieldTop() + dp(DialogsActivity.SEARCH_FIELD_HEIGHT) - dp(4) - collapse;
+        return Math.max(getHeaderHeight(), searchBottom);
+    }
+
+    private void updateNewPostsPillPosition(int page) {
+        if (page != 0 && page != 1) return;
+        FeedState state = feeds[page];
+        if (state.newPostsPillContainer == null) return;
+        state.newPostsPillContainer.setTranslationY(getNewPostsPillTop(page));
+    }
+
+    private int findFirstVisibleAdapterPosition(int page, boolean wholeRow) {
+        FeedState state = feeds[page];
+        if (state.list == null || state.list.getChildCount() == 0) return -1;
+        int viewportTop = Math.round(getNewPostsPillTop(page));
+        int viewportBottom = state.list.getHeight() - state.list.getPaddingBottom();
+        int first = -1;
+        for (int i = 0; i < state.list.getChildCount(); i++) {
+            View child = state.list.getChildAt(i);
+            int pos = state.list.getChildAdapterPosition(child);
+            if (pos < 0) continue;
+            float top = child.getY(), bottom = top + child.getHeight();
+            if (top >= viewportBottom || bottom <= viewportTop + dp(1)) continue;
+            if (wholeRow && (top < viewportTop - dp(1) || pos != 0 && bottom > viewportBottom + dp(1))) continue;
+            if (first < 0 || pos < first) first = pos;
+        }
+        return first;
+    }
+
+    private int countAddedUnreadAbove(FeedState state, int end) {
+        if (state.readPosition == null) return 0;
+        if (state.countedReadPosition != state.readPosition || end < state.unreadPrefixEnd - end) {
+            state.unreadPrefixEnd = state.unreadPrefixCount = 0;
+            state.countedReadPosition = state.readPosition;
+        }
+        int start = Math.min(end, state.unreadPrefixEnd);
+        int limit = Math.max(end, state.unreadPrefixEnd);
+        int delta = 0;
+        for (int i = start; i < limit; i++) {
+            UItem item = state.list.adapter.getItem(i);
+            if (item == null || !(item.object instanceof MessageObject)) continue;
+            TLRPC.Message msg = ((MessageObject) item.object).messageOwner;
+            if (isNewer(msg.date, msg.id, state.readPosition)) delta++;
+        }
+        state.unreadPrefixCount += end >= state.unreadPrefixEnd ? delta : -delta;
+        state.unreadPrefixEnd = end;
+        return state.unreadPrefixCount;
+    }
+
+    private void updateNewPostsPill(int page, boolean animated) {
+        if (page != 0 && page != 1) return;
+        FeedState state = feeds[page];
+        int first = -1;
+        if ((state.unseenHeadRows > 0 || page == ADDED && state.readPosition != null)
+                && state.list != null && !state.list.hasPendingAdapterUpdates() && state.list.isSelectedPage() && !searching) {
+            if (!state.list.canScrollVertically(-1)) {
+                state.unseenHeadRows = 0;
+            } else {
+                if (state.unseenHeadRows > 0) {
+                    int whole = findFirstVisibleAdapterPosition(page, true);
+                    if (whole >= 0) state.unseenHeadRows = Math.min(state.unseenHeadRows, whole);
+                }
+                if (page == ADDED && state.readPosition != null) first = findFirstVisibleAdapterPosition(page, false);
+            }
+        }
+        if (state.newPostsPill == null) return;
+        String title = null;
+        if (!searching) {
+            if (state.hasNewer || page == 0 && state.unseenHeadRows > 0) {
+                title = getString(R.string.NewsNewPosts);
+            } else if (page == ADDED && state.list != null) {
+                int count = state.readPosition == null ? state.unseenHeadRows
+                        : countAddedUnreadAbove(state, Math.max(0, first));
+                if (count > 0) title = LocaleController.formatString(R.string.NewsNewPostsCount, count);
+            }
+        }
+        boolean visible = title != null;
+        if (visible) {
+            if (state.newPostsText != null && !TextUtils.equals(state.newPostsText.getText(), title)) {
+                state.newPostsText.setText(title);
+            }
+            state.newPostsPill.setContentDescription(title);
+        }
+        if (state.newPostsPillVisible == null || state.newPostsPillVisible != visible) {
+            state.newPostsPillVisible = visible;
+            state.newPostsPill.animate().cancel();
+            if (animated && (page != 0 || rowAnimationsEnabled())) {
+                if (visible) {
+                    if (state.newPostsPill.getVisibility() != View.VISIBLE) {
+                        state.newPostsPill.setAlpha(0f);
+                        state.newPostsPill.setScaleX(.7f);
+                        state.newPostsPill.setScaleY(.7f);
+                        state.newPostsPill.setTranslationY(-dp(10));
+                    }
+                    state.newPostsPill.setVisibility(View.VISIBLE);
+                    state.newPostsPill.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0)
+                            .setDuration(320).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).withEndAction(null).start();
+                } else {
+                    state.newPostsPill.animate().alpha(0f).scaleX(.7f).scaleY(.7f).translationY(-dp(10))
+                            .setDuration(320).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
+                            .withEndAction(() -> state.newPostsPill.setVisibility(View.GONE)).start();
+                }
+            } else {
+                state.newPostsPill.setAlpha(visible ? 1f : 0f);
+                state.newPostsPill.setScaleX(visible ? 1f : .7f);
+                state.newPostsPill.setScaleY(visible ? 1f : .7f);
+                state.newPostsPill.setTranslationY(visible ? 0 : -dp(10));
+                state.newPostsPill.setVisibility(visible ? View.VISIBLE : View.GONE);
+            }
+        }
+    }
+
+    private void onNewPostsPillClick(int page) {
+        if (!canUseOfficialNews()) return;
+        if (page != 0 && page != 1) return;
+        FeedState state = feeds[page];
+        if (state.hasNewer) {
+            loadFeed(page, true);
+            return;
+        }
+        state.unseenHeadRows = 0;
+        updateNewPostsPill(page, true);
+        if (page == 0 && state.list != null && !rowAnimationsEnabled()) {
+            state.list.layoutManager.scrollToPositionWithOffset(0, 0);
+        } else {
+            scrollToTopOfPage(page);
+        }
     }
 
     private void syncTabs() {

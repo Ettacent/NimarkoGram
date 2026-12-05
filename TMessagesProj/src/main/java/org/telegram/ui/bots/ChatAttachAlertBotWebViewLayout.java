@@ -12,6 +12,8 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.RectF;
 import android.graphics.Paint;
 import android.graphics.RenderNode;
 import android.os.Build;
@@ -23,8 +25,8 @@ import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import java.util.ArrayList;
 import android.view.ViewConfiguration;
-import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -34,7 +36,6 @@ import androidx.core.view.GestureDetectorCompat;
 import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
-import org.telegram.ui.recyclerview.ChatListItemAnimator;
 
 import java.util.Locale;
 
@@ -53,8 +54,9 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.utils.glass.GlassCaptureSignature;
 import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.ActionBarMenu;
+import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -75,7 +77,6 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
     private final static int POLL_PERIOD = 60000;
 
     private BotWebViewContainer webViewContainer;
-    private ValueAnimator webViewScrollAnimator;
 
     private boolean ignoreLayout;
 
@@ -99,7 +100,6 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
 
     private long lastSwipeTime;
 
-    private boolean ignoreMeasure;
     private boolean isBotButtonAvailable;
 
     private boolean hasCustomBackground;
@@ -220,8 +220,9 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
     public ChatAttachAlertBotWebViewLayout(ChatAttachAlert alert, Context context, Theme.ResourcesProvider resourcesProvider) {
         super(alert, context, resourcesProvider);
 
-        ActionBarMenu menu = parentAlert.actionBar.createMenu();
+        SimpleActionBarMenu menu = parentAlert.getHeaderMenu();
         otherItem = menu.addItem(0, R.drawable.ic_ab_other);
+        otherItem.setVisibility(View.GONE);
         otherItem.addSubItem(R.id.menu_open_bot, R.drawable.msg_bot, LocaleController.getString(R.string.BotWebViewOpenBot));
         settingsItem = otherItem.addSubItem(R.id.menu_settings, R.drawable.msg_settings, LocaleController.getString(R.string.BotWebViewSettings));
         settingsItem.setVisibility(View.GONE);
@@ -253,7 +254,7 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
         swipeContainer = new WebViewSwipeContainer(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec) - ActionBar.getCurrentActionBarHeight() - dp(84) + measureOffsetY, MeasureSpec.EXACTLY));
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec) - parentAlert.getHeaderRowHeight() - dp(84) + measureOffsetY, MeasureSpec.EXACTLY));
             }
         };
         swipeContainer.addView(webViewContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -345,6 +346,37 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
         hasCustomBackground = true;
     }
 
+    private int getCaptureColor() {
+        return hasCustomBackground ? customBackground : getThemedColor(Theme.key_dialogBackground);
+    }
+
+    @Override
+    protected void writeCaptureSignature(GlassCaptureSignature out) {
+        final int color = getCaptureColor();
+        out.add(color >>> 16);
+        out.add(color & 0xFFFF);
+    }
+
+    private final Paint capturePaint = new Paint();
+
+    @Override
+    protected void collectCaptureViews(ArrayList<View> out) {
+        out.add(swipeContainer);
+        out.add(progressView);
+    }
+
+    @Override
+    protected void captureContent(Canvas canvas, RectF position) {
+        if (swipeContainer.getVisibility() == VISIBLE && swipeContainer.getAlpha() > 0) {
+            final int color = getCaptureColor();
+            capturePaint.setColor(color);
+            capturePaint.setAlpha((int) (Color.alpha(color) * swipeContainer.getAlpha()));
+            final float left = swipeContainer.getX(), top = swipeContainer.getY();
+            canvas.drawRect(left, top, left + swipeContainer.getWidth(), top + swipeContainer.getHeight(), capturePaint);
+        }
+        captureView(canvas, position, progressView);
+    }
+
     @Override
     public boolean hasCustomBackground() {
         return hasCustomBackground;
@@ -370,6 +402,26 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
         this.customActionBarBackground = customActionBarBackground;
     }
 
+    private boolean customActionBarColorsOverride;
+
+    public void setCustomActionBarColorsOverride(boolean override) {
+        customActionBarColorsOverride = override;
+    }
+
+    public boolean isCustomActionBarColorsOverride() {
+        return customActionBarColorsOverride;
+    }
+
+    private int customActionBarColorKey = -1;
+
+    public void setCustomActionBarColorKey(int colorKey) {
+        customActionBarColorKey = colorKey;
+    }
+
+    public int getCustomActionBarColorKey() {
+        return customActionBarColorKey;
+    }
+
     public boolean canExpandByRequest() {
         return /* System.currentTimeMillis() - lastSwipeTime > 1000 && */ !swipeContainer.isSwipeInProgress();
     }
@@ -384,73 +436,19 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
     }
 
     @Override
-    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        if (ignoreMeasure) {
-            setMeasuredDimension(getMeasuredWidth(), getMeasuredHeight());
-        } else {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-        }
+    public int getImeMode() {
+        return IME_RESIZE_ON_SETTLE;
     }
 
     @Override
-    public void onPanTransitionStart(boolean keyboardVisible, int contentHeight) {
-        if (!keyboardVisible) {
+    public void onKeyboardTransitionStart(boolean visible) {
+        if (!visible) {
             return;
         }
-
-        webViewContainer.setViewPortByMeasureSuppressed(true);
-
-        boolean doNotScroll = false;
-        float openOffset = -swipeContainer.getOffsetY() + swipeContainer.getTopActionBarOffsetY();
+        final float openOffset = -swipeContainer.getOffsetY() + swipeContainer.getTopActionBarOffsetY();
         if (swipeContainer.getSwipeOffsetY() != openOffset) {
             swipeContainer.stickTo(openOffset);
-            doNotScroll = true;
         }
-
-        int oldh = contentHeight + parentAlert.sizeNotifierFrameLayout.measureKeyboardHeight();
-        setMeasuredDimension(getMeasuredWidth(), contentHeight);
-        ignoreMeasure = true;
-        swipeContainer.setSwipeOffsetAnimationDisallowed(true);
-
-        if (!doNotScroll) {
-            if (webViewScrollAnimator != null) {
-                webViewScrollAnimator.cancel();
-                webViewScrollAnimator = null;
-            }
-
-            if (webViewContainer.getWebView() != null) {
-                int fromY = webViewContainer.getWebView().getScrollY();
-                int toY = fromY + (oldh - contentHeight);
-                webViewScrollAnimator = ValueAnimator.ofInt(fromY, toY).setDuration(250);
-                webViewScrollAnimator.setInterpolator(ChatListItemAnimator.DEFAULT_INTERPOLATOR);
-                webViewScrollAnimator.addUpdateListener(animation -> {
-                    int val = (int) animation.getAnimatedValue();
-                    if (webViewContainer.getWebView() != null) {
-                        webViewContainer.getWebView().setScrollY(val);
-                    }
-                });
-                webViewScrollAnimator.addListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        if (webViewContainer.getWebView() != null) {
-                            webViewContainer.getWebView().setScrollY(toY);
-                        }
-                        if (animation == webViewScrollAnimator) {
-                            webViewScrollAnimator = null;
-                        }
-                    }
-                });
-                webViewScrollAnimator.start();
-            }
-        }
-    }
-
-    @Override
-    public void onPanTransitionEnd() {
-        ignoreMeasure = false;
-        swipeContainer.setSwipeOffsetAnimationDisallowed(false);
-        webViewContainer.setViewPortByMeasureSuppressed(false);
-        requestLayout();
     }
 
     @Override
@@ -462,7 +460,7 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
             tp.setTextSize(dp(20));
             title = Emoji.replaceEmoji(title, tp.getFontMetricsInt(), false);
         } catch (Exception ignore) {}
-        parentAlert.actionBar.setTitle(title);
+        setHeaderTitle(title);
         swipeContainer.setSwipeOffsetY(0);
         if (webViewContainer.getWebView() != null) {
             webViewContainer.getWebView().scrollTo(0, 0);
@@ -470,11 +468,8 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
         if (parentAlert.getBaseFragment() != null) {
             webViewContainer.setParentActivity(parentAlert.getBaseFragment().getParentActivity());
         }
-        otherItem.setVisibility(VISIBLE);
 
-        if (!webViewContainer.isBackButtonVisible()) {
-            AndroidUtilities.updateImageViewImageAnimated(parentAlert.actionBar.getBackButton(), R.drawable.ic_close_white);
-        }
+        setHeaderBackIcon(webViewContainer.isBackButtonVisible() ? 0 : R.drawable.ic_close_white);
     }
 
     @Override
@@ -490,11 +485,12 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
     private void requestEnableKeyboard() {
         keyboardEnablePending = true;
         AndroidUtilities.cancelRunOnUIThread(keyboardEnableRunnable);
-        keyboardEnableRunnable.run();
+        runKeyboardEnableCheck();
     }
 
     private void runKeyboardEnableCheck() {
-        if (!keyboardEnablePending || destroyed) {
+        if (!keyboardEnablePending) return;
+        if (destroyed || parentAlert.isDismissed() || parentAlert.getCurrentAttachLayout() != this && parentAlert.getNextAttachLayout() != this) {
             return;
         }
         BaseFragment fragment = parentAlert.getBaseFragment();
@@ -505,9 +501,8 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
         }
 
         keyboardEnablePending = false;
-        parentAlert.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         setFocusable(true);
-        parentAlert.setFocusable(true);
+        parentAlert.setFocusable(true, true);
     }
 
     private void cancelKeyboardEnableRequest() {
@@ -521,7 +516,6 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
 
         cancelKeyboardEnableRequest();
         parentAlert.setFocusable(false);
-        parentAlert.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
     }
 
     @Override
@@ -683,7 +677,7 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
         }
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.didSetNewTheme);
 
-        ActionBarMenu menu = parentAlert.actionBar.createMenu();
+        SimpleActionBarMenu menu = parentAlert.getHeaderMenu();
         otherItem.removeAllSubItems();
         menu.removeView(otherItem);
 
@@ -698,16 +692,20 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
     }
 
     @Override
+    protected void onHeaderOwned(boolean owned) {
+        if (destroyed) {
+            return;
+        }
+        otherItem.setVisibility(owned ? VISIBLE : GONE);
+    }
+
+    @Override
     public void onHide() {
         super.onHide();
-        cancelKeyboardEnableRequest();
-        webViewContainer.setWebViewPaused(true);
-        otherItem.setVisibility(GONE);
-        isBotButtonAvailable = false;
-        if (!webViewContainer.isBackButtonVisible()) {
-            AndroidUtilities.updateImageViewImageAnimated(parentAlert.actionBar.getBackButton(), R.drawable.ic_ab_back);
+        if (destroyed) {
+            return;
         }
-        parentAlert.actionBar.setBackground(null);
+        isBotButtonAvailable = false;
 
         if (webViewContainer.hasUserPermissions()) {
             webViewContainer.destroyWebView();
@@ -735,8 +733,9 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
 
     @Override
     public void onPreMeasure(int availableWidth, int availableHeight) {
+        swipeContainer.topActionBarOffsetY = parentAlert.getHeaderRowHeight();
         int padding;
-        if (!AndroidUtilities.isTablet() && AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
+        if (parentAlert.isLandscapeSheet()) {
             padding = (int) (availableHeight / 3.5f);
         } else {
             padding = (availableHeight / 5 * 2);

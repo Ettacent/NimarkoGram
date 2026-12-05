@@ -55,8 +55,15 @@
 -keep @androidx.annotation.Keep class * { *; }
 -keepclasseswithmembers class * { @androidx.annotation.Keep *; }
 
+-keepclassmembers class * extends android.graphics.Path {
+    <init>(...);
+}
+-keepclassmembers,allowobfuscation class * {
+    android.graphics.Path *;
+    android.graphics.Path[] *;
+}
+
 # org.webrtc and org.jni_zero: TMessagesProj_Modules/webrtc/consumer-rules.pro
--keep class org.webrtc.voiceengine.* { *; }
 -keepclasseswithmembers,includedescriptorclasses class org.telegram.messenger.* {
     native <methods>;
 }

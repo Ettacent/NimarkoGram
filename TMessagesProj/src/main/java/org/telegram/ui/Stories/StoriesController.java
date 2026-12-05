@@ -3463,7 +3463,7 @@ public class StoriesController {
             this.dialogId = dialogId;
             this.type = type;
             this.albumId = albumId;
-            this.destroyRunnable = () -> destroy.run(this);
+            this.destroyRunnable = destroy == null ? null : () -> destroy.run(this);
 
             /*if (BuildConfig.DEBUG_PRIVATE_VERSION && type != TYPE_ALBUMS && albumId > 0 || type == TYPE_ALBUMS && albumId <= 0) {
                 throw new IllegalArgumentException();

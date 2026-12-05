@@ -274,6 +274,10 @@ void Connection::onReceivedData(NativeByteBuffer *buffer) {
 }
 
 void Connection::connect() {
+    if (ConnectionsManager::getInstance(currentDatacenter->instanceNum).engineMode) {
+        if (LOGS_ENABLED) DEBUG_E("connection(%p, account%u, dc%u, type %d) not opened in engine mode", this, currentDatacenter->instanceNum, currentDatacenter->getDatacenterId(), connectionType);
+        return;
+    }
     if (waitForReconnectTimer) {
         return;
     }

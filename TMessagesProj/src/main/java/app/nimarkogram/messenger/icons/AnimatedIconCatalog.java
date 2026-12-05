@@ -37,6 +37,7 @@ public final class AnimatedIconCatalog {
     private static final AnimatedIconSpec ROUNDCAMERA_FLIP = AnimatedIconSpec.pulse(R.drawable.camera_revert1).withPulseFrames(0f, 29f);
     private static final AnimatedIconSpec GROUP_PIP_DELETE_ICON = AnimatedIconSpec.pulse(R.drawable.msg_delete).withPulseFrames(0f, 32f, 33f, 65f);
     private static final AnimatedIconSpec CHAT_AUDIO_RECORD_DELETE = AnimatedIconSpec.recordDelete(R.drawable.msg_delete, 1).withColorLayer("Cup Red").withScale(.94f);
+    private static final AnimatedIconSpec CHAT_AUDIO_RECORD_DELETE_OUTLINE = AnimatedIconSpec.recordDelete(R.drawable.msg_delete, AnimatedIconSpec.RECORD_DELETE_OUTLINE).withColorLayer("Cup Grey").withScale(.94f);
     private static final AnimatedIconSpec CHAT_AUDIO_RECORD_DELETE_3 = AnimatedIconSpec.recordDelete(R.drawable.msg_delete, 3).withColorLayer("Cup Red").withScale(.94f);
     private static final AnimatedIconSpec CHATS_ARCHIVEAVATAR = AnimatedIconSpec.pulse(R.drawable.chats_archive).withColorLayer("Box1");
     private static final AnimatedIconSpec CHATS_ARCHIVE = AnimatedIconSpec.pulse(R.drawable.chats_archive).withColorLayer("Box1").withMotion(NativeIconMotion.forRaw(R.raw.chats_archive));
@@ -126,6 +127,7 @@ public final class AnimatedIconCatalog {
         if (raw == R.raw.roundcamera_flip) return ROUNDCAMERA_FLIP;
         if (raw == R.raw.group_pip_delete_icon) return GROUP_PIP_DELETE_ICON;
         if (raw == R.raw.chat_audio_record_delete) return CHAT_AUDIO_RECORD_DELETE;
+        if (raw == R.raw.chat_audio_record_delete_outline) return CHAT_AUDIO_RECORD_DELETE_OUTLINE;
         if (raw == R.raw.chat_audio_record_delete_3) return CHAT_AUDIO_RECORD_DELETE_3;
         if (raw == R.raw.chats_archiveavatar) return CHATS_ARCHIVEAVATAR;
         if (raw == R.raw.chats_archive) return CHATS_ARCHIVE;

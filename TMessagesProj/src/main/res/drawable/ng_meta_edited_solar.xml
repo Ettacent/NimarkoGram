@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Modifications Copyright (C) 2026 Ettacent -->
 
-<!-- Compact adaptation of bundled msg_edited.xml geometry (Cherrygram/NimarkoGram).
-     Original port attribution: github.com/arsLan4k1390, 2022-2026; GPL v2 or later.
-     Modifications Copyright (C) 2026 Ettacent. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="12dp" android:height="12dp"
     android:viewportWidth="12" android:viewportHeight="12">

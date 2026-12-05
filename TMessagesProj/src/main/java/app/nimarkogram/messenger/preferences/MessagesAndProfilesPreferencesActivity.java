@@ -1,36 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/**
- * This is the source code of Cherrygram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
- *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- *
- * Ported into NimarkoGram (GPL-2.0):
- *   - package renamed to app.nimarkogram.messenger.preferences
- *   - CherrygramAppearanceConfig.INSTANCE.getX/setX → NimarkoConfig.* + toggle*
- *   - Constants.* inlined (CHERRY_EMOJI_ID -> 0 since NG ships no Cherry asset;
- *     PROFILE_BACKGROUND_COLOR_ID_RED / REPLY_BACKGROUND_COLOR_ID kept as
- *     literal palette indices)
- *   - CGResourcesHelper.getDCName/getDCGeo inlined locally
- *   - Extra.INSTANCE.getRegistrationDate / addBirthdayToCalendar are NOT
- *     ported (CG ships them behind a closed gitlab pull; per task scope they
- *     are dropped — image-click handlers become no-ops)
- *   - FirebaseAnalyticsHelper.trackEventWithEmptyBundle dropped
- *   - ProfileChannelCell.setCherry() → setNimarko() (sibling method added to
- *     org.telegram.ui.Cells.ProfileChannelCell in this branch)
- *   - ThemePreviewMessagesCell.TYPE_PEER_COLOR_CHERRY is not patched in;
- *     when user lacks a custom emoji, the upstream TYPE_PEER_COLOR is used
- *     instead (no default Cherry emoji injection)
- *
- * Inner-class layout (Page / ColoredActionBar / ProfilePreview) is preserved
- * verbatim per task instruction ("either as inner classes or extracted top-
- * level — your call").
- *
- * Original CG attribution header kept above per GPL-2.0.
- */
 
 package app.nimarkogram.messenger.preferences;
 

@@ -485,7 +485,6 @@ public class ThemeColors {
         defaultColors[key_chat_outFileProgress] = 0xffdaf5c3;
         defaultColors[key_chat_inFileProgressSelected] = 0xffcbeaf6;
         defaultColors[key_chat_outFileProgressSelected] = 0xffc5eca7;
-        // matching Cherrygram (upstream Telegram uses TELEGRAM_COLOR_TEXT).
         defaultColors[key_chat_inFileNameText] = 0xff4e9ad4;
         defaultColors[key_chat_outFileNameText] = 0xff55ab4f;
         defaultColors[key_chat_inFileInfoText] = 0xffa1aab3;

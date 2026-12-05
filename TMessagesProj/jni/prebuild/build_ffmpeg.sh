@@ -187,7 +187,7 @@ prepare_patched_source() {
     done
 
     [[ "$patch_count" == "0" ]] || version+="-tg$patch_count"
-    printf '%s\n' "$version" > "$destination/VERSION"
+    printf '%s\n' "$version" > "$destination/FF_VERSION"
 }
 
 write_opus_pkgconfig() {

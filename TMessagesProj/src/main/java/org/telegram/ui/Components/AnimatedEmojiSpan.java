@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Components;
 
 import android.animation.Animator;
@@ -10,6 +11,8 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
+import android.os.Build;
+import android.os.SystemClock;
 import android.graphics.drawable.Drawable;
 import android.text.Layout;
 import android.text.Spannable;
@@ -35,6 +38,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
@@ -432,6 +436,14 @@ public class AnimatedEmojiSpan extends ReplacementSpan {
     static final class LoadAppearance {
         private boolean waiting;
         private long started = -1;
+        float previewProgress(long now) {
+            if (waiting && (!SharedConfig.animationsEnabled() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? !ValueAnimator.areAnimatorsEnabled() : AndroidUtilities.getAnimatorDurationScale() <= 0f))) {
+                waiting = false;
+            }
+            return update(true, 1f, now);
+        }
+
         float update(boolean ready, float sharedAlpha, long now) {
             if (!ready) {
                 waiting = true;
@@ -471,6 +483,9 @@ public class AnimatedEmojiSpan extends ReplacementSpan {
         private final LoadAppearance loadAppearance = new LoadAppearance();
         private float loadAlpha = 1f;
         private boolean animateLoad = true;
+        private Emoji.PreviewGlyph previewGlyph;
+        private boolean presentedPreviewGlyph;
+        private boolean ownsPreviewFade;
         private void updateLoadAppearance(float visibleAlpha) {
             if (!animateLoad || visibleAlpha <= 0f) return;
             ImageReceiver receiver = drawable == null ? null : drawable.getImageReceiver();
@@ -523,8 +538,34 @@ public class AnimatedEmojiSpan extends ReplacementSpan {
             } else {
                 skipDraw = false;
             }
-            updateLoadAppearance(alpha * this.alpha);
-            alpha *= loadAlpha;
+            if (previewGlyph != null) {
+                float visibleAlpha = alpha * this.alpha;
+                if (visibleAlpha <= 0f) return;
+                if (drawPreviewGlyph(canvas, time, visibleAlpha)) {
+                    presentedPreviewGlyph = true;
+                    ownsPreviewFade = false;
+                    loadAppearance.update(false, 1f, 0);
+                    return;
+                }
+            }
+            if (presentedPreviewGlyph) {
+                ImageReceiver receiver = drawable == null ? null : drawable.getImageReceiver();
+                if (loadAppearance.waiting) {
+                    ownsPreviewFade = receiver != null && receiver.hasReadyImage();
+                }
+                float progress = loadAppearance.previewProgress(SystemClock.uptimeMillis());
+                if (progress < 1f) {
+                    paintPreviewGlyph(canvas, alpha * this.alpha * (1f - progress));
+                    invalidate();
+                    if (progress == 0f) return;
+                    alpha *= progress;
+                } else {
+                    presentedPreviewGlyph = false;
+                }
+            } else {
+                updateLoadAppearance(alpha * this.alpha);
+                alpha *= loadAlpha;
+            }
 
             if (drawable == null) {
                 if (thumbDrawable != null) {
@@ -555,15 +596,62 @@ public class AnimatedEmojiSpan extends ReplacementSpan {
                 int save = canvas.save();
                 try {
                     canvas.scale(scale * (span.invert ? -1 : 1), scale, drawableBounds.centerX(), drawableBounds.centerY());
-                    drawable.draw(canvas, drawableBounds, alpha * this.alpha);
+                    drawDrawable(canvas, alpha * this.alpha);
                 } finally {
                     canvas.restoreToCount(save);
                 }
             } else {
-                drawable.draw(canvas, drawableBounds, alpha * this.alpha);
+                drawDrawable(canvas, alpha * this.alpha);
             }
             if (span.isAnimating()) {
                 invalidate();
+            }
+        }
+
+        private boolean drawPreviewGlyph(Canvas canvas, long time, float alpha) {
+            ImageReceiver receiver = drawable == null ? null : drawable.getImageReceiver();
+            if (receiver != null) {
+                if (receiver.hasReadyImage()) return false;
+                drawable.update(time);
+                if (receiver.hasReadyImage() || receiver.getThumbBitmap() != null
+                        || hasFrame(receiver.getImageDrawable())) return false;
+            }
+            Drawable regularThumb = receiver == null ? thumbDrawable : receiver.getStaticThumb();
+            if (regularThumb instanceof Emoji.EmojiDrawable) {
+                Emoji.EmojiDrawable regular = (Emoji.EmojiDrawable) regularThumb;
+                if (regular.isLoaded()) return false;
+                regular.preload();
+            } else if (receiver == null && regularThumb != null) {
+                return false;
+            }
+            return paintPreviewGlyph(canvas, alpha);
+        }
+
+        private boolean paintPreviewGlyph(Canvas canvas, float alpha) {
+            int color = Theme.multAlpha(layout.getPaint().getColor(), alpha);
+            return previewGlyph.draw(canvas, drawableBounds.left, drawableBounds.top, drawableBounds.width(), color);
+        }
+
+        private boolean hasFrame(Drawable image) {
+            if (image instanceof RLottieDrawable) return ((RLottieDrawable) image).hasRenderingBitmap();
+            if (image instanceof AnimatedFileDrawable) return ((AnimatedFileDrawable) image).hasRenderingBitmap();
+            return image instanceof android.graphics.drawable.BitmapDrawable
+                    && ((android.graphics.drawable.BitmapDrawable) image).getBitmap() != null;
+        }
+
+        private void drawDrawable(Canvas canvas, float alpha) {
+            if (ownsPreviewFade) {
+                ImageReceiver receiver = drawable.getImageReceiver();
+                receiver.setImageCoords(drawableBounds);
+                float previousAlpha = receiver.getAlpha();
+                receiver.setAlpha(alpha);
+                try {
+                    receiver.drawWithoutLoadFade(canvas);
+                } finally {
+                    receiver.setAlpha(previousAlpha);
+                }
+            } else {
+                drawable.draw(canvas, drawableBounds, alpha);
             }
         }
 
@@ -674,6 +762,9 @@ public class AnimatedEmojiSpan extends ReplacementSpan {
                             }
                         }
                         holder.insideSpoiler = isInsideSpoiler(textLayout, spanned.getSpanStart(span), spanned.getSpanEnd(span));
+                        if (view instanceof CompactPreview) {
+                            holder.previewGlyph = Emoji.PreviewGlyph.fromRange(spanned, spanned.getSpanStart(span), spanned.getSpanEnd(span));
+                        }
                         holder.drawableBounds = new Rect();
                         holder.span = span;
                         prev.add(textLayout, holder);
@@ -1254,6 +1345,35 @@ public class AnimatedEmojiSpan extends ReplacementSpan {
             if (offsetY != 0 || offsetX != 0) {
                 canvas.restore();
             }
+        }
+    }
+
+    public static final class CompactPreview extends TextViewEmojis implements AccountProvider {
+        private int account;
+
+        public CompactPreview(Context context, int account) {
+            super(context);
+            this.account = account;
+            setCacheType(AnimatedEmojiDrawable.CACHE_TYPE_NOANIMATE_FOLDER);
+        }
+
+        public void setPreviewText(CharSequence text, int account) {
+            if (this.account != account) {
+                AnimatedEmojiSpan.release(this, stack);
+                stack = null;
+                this.account = account;
+            }
+            Emoji.usePreviewGlyphs(text);
+            setText(text);
+        }
+
+        @Override public int getEmojiAccount() {
+            return account;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (stack != null) stack.clearPositions();
+            super.onDraw(canvas);
         }
     }
 

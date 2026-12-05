@@ -68,8 +68,6 @@ public abstract class BasePreferencesActivity extends BaseFragment {
     public View createView(Context context) {
         cancelPendingListWork();
         initializeOptionStrings();
-        // CherryGram parity: animated morphing back arrow (matches
-        // Replaces the older static R.drawable.ic_ab_back image.
         this.actionBar.setBackButtonDrawable(new BackDrawable(false));
         this.actionBar.setAllowOverlayTitle(false);
         this.actionBar.setAllowWideSettingsTitle(true);

@@ -1070,7 +1070,21 @@ public class ActionBarMenuItem extends FrameLayout {
     }
 
     @Nullable
+    private SimpleActionBarMenuOverlay lentOverlay;
+    @Nullable
+    private ActionBarMenuItem lentTo;
+
+    void lendSubMenu(SimpleActionBarMenuOverlay overlay, ActionBarMenuItem item) {
+        lentOverlay = overlay;
+        lentTo = item;
+        processedPopupClick = false;
+    }
+
+    @Nullable
     private SimpleActionBarMenuOverlay getShownSubMenuOverlay() {
+        if (lentOverlay != null && lentOverlay.isShown(lentTo)) {
+            return lentOverlay;
+        }
         final MenuOverlayHost host = getSubMenuOverlayHost();
         final SimpleActionBarMenuOverlay overlay = host != null ? host.getOpenMenuOverlay() : null;
         return overlay != null && overlay.isShown(this) ? overlay : null;

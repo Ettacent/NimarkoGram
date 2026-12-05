@@ -510,7 +510,7 @@ const Rule RULES[] = {
     R(accept4, DENY),
 #endif
 
-    R(munmap, ALLOW), R(membarrier, ALLOW), R(mremap, ALLOW),
+    R(munmap, ALLOW), R(membarrier, ALLOW), R(mremap, ALLOW), R(brk, ALLOW),
     R(close, ALLOW), R(read, ALLOW), R(write, ALLOW),
     R(lseek, ALLOW), R(fstat, ALLOW), R(pread64, ALLOW),
     R(statx, OLD),
@@ -549,7 +549,7 @@ const Rule RULES[] = {
 #endif
 
     R(msync, REFUSE), R(mlock, REFUSE), R(munlock, REFUSE), R(mlock2, REFUSE), R(mlockall, REFUSE),
-    R(munlockall, REFUSE), R(mincore, REFUSE), R(brk, REFUSE), R(memfd_create, REFUSE),
+    R(munlockall, REFUSE), R(mincore, REFUSE), R(memfd_create, REFUSE),
     {TW_NR_mseal, "mseal", REFUSE}, R(close_range, REFUSE), R(readv, REFUSE), R(pwrite64, REFUSE), R(preadv, REFUSE),
     R(pwritev, REFUSE), R(preadv2, REFUSE), R(pwritev2, REFUSE), R(sendfile, REFUSE),
     R(statfs, REFUSE), R(fstatfs, REFUSE), R(truncate, REFUSE), R(ftruncate, REFUSE), R(fallocate, REFUSE),
@@ -1592,7 +1592,10 @@ extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetEngineSe
         timespec zero = {};
         expect("nanosleep", syscall(__NR_nanosleep, &zero, nullptr) == 0);
         uint8_t random[16];
-        expect("getrandom", syscall(__NR_getrandom, random, sizeof(random), 0) == static_cast<long>(sizeof(random)));
+        long got = syscall(__NR_getrandom, random, sizeof(random), 0);
+        if (got < 0 && errno == ENOSYS && oldAndroid) works++;
+        else expect("getrandom", got == static_cast<long>(sizeof(random)));
+        expect("brk", syscall(__NR_brk, 0) != -1);
         {
             const char *path = oldAndroid ? "/proc/self/stat" : FONT_PROBE;
             int file = static_cast<int>(syscall(__NR_openat, AT_FDCWD, path, O_RDONLY | O_CLOEXEC, 0));

@@ -98,7 +98,6 @@ public class DebugSettingsActivity extends UniversalFragment {
     private static final int ID_RELOAD_APP_CONFIG = 35;
     private static final int ID_FORCE_FORUM_TABS = 36;
     private static final int ID_MEMORY_DUMP = 37;
-    private static final int ID_WALLPAPER_SHADER = 38;
     private static final int ID_FRAME_METRICS = 39;
     private static final int ID_VIEW_METRICS = 41;
     private static final int ID_EXPERIMENTAL = 42;
@@ -108,6 +107,7 @@ public class DebugSettingsActivity extends UniversalFragment {
     private static final int ID_COMPACT_MODE = 46;
     private static final int ID_CALL_AUDIO_DEVICE = 47;
     private static final int ID_GROUP_CALL_ENGINE = 48;
+    private static final int ID_SHOW_MIGRATION_HINT = 49;
 
     @Override
     public boolean onFragmentCreate() {
@@ -159,6 +159,7 @@ public class DebugSettingsActivity extends UniversalFragment {
         items.add(UItem.asButton(ID_FORGET_HINTS, "Forget all hints"));
         items.add(UItem.asButton(ID_RELOAD_APP_CONFIG, "Reload app config"));
         if (BuildVars.DEBUG_PRIVATE_VERSION) {
+            items.add(UItem.asButton(ID_SHOW_MIGRATION_HINT, "Show database migration hint"));
             items.add(UItem.asButton(ID_RESET_SUGGESTIONS, "Reset suggestions"));
             items.add(UItem.asButton(ID_REMOVE_PREMIUM_SUGGESTIONS, "Force remove premium suggestions"));
             items.add(UItem.asButton(ID_UPDATE_ATTACH_BOTS, "Update Attach Bots"));
@@ -203,7 +204,6 @@ public class DebugSettingsActivity extends UniversalFragment {
         }
         if (BuildVars.DEBUG_PRIVATE_VERSION) {
             items.add(UItem.asCheck(ID_PHOTOVIEWER_BLUR, "Blur in photoviewer").setChecked(SharedConfig.photoViewerBlur));
-            items.add(UItem.asCheck(ID_WALLPAPER_SHADER, "Wallpaper shader").setChecked(!SharedConfig.fastWallpaperDisabled));
         }
         items.add(UItem.asCheck(ID_FORCE_FORUM_TABS, "Force Forum Tabs").setChecked(SharedConfig.forceForumTabs));
         items.add(UItem.asCheck(ID_FRAME_METRICS, "Frame metrics").setChecked(SharedConfig.frameMetricsEnabled));
@@ -302,7 +302,7 @@ public class DebugSettingsActivity extends UniversalFragment {
                 SharedConfig.toggleDisableVoiceAudioEffects();
                 break;
             case ID_CALL_AUDIO_DEVICE: {
-                final String[] values = {"", CallAudioDevice.NAME_LEGACY, CallAudioDevice.NAME_JAVA, CallAudioDevice.NAME_OPENSLES, CallAudioDevice.NAME_AUTO};
+                final String[] values = {"", CallAudioDevice.NAME_JAVA, CallAudioDevice.NAME_OPENSLES, CallAudioDevice.NAME_AUTO};
                 final String current = CallAudioDevice.getDebugOverride();
                 int index = 0;
                 for (int i = 0; i < values.length; i++) {
@@ -446,14 +446,15 @@ public class DebugSettingsActivity extends UniversalFragment {
             case ID_RELOAD_APP_CONFIG:
                 MessagesController.getInstance(currentAccount).loadAppConfig(true);
                 break;
+            case ID_SHOW_MIGRATION_HINT:
+                MessagesStorage.getInstance(currentAccount).debugShowMigrationHint(15000);
+                BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Go back to the chat list: the hint stays for 15 seconds").show();
+                break;
             case ID_FORCE_FORUM_TABS:
                 SharedConfig.toggleForceForumTabs();
                 break;
             case ID_MEMORY_DUMP:
                 FileLog.getInstance().dumpMemory(true);
-                break;
-            case ID_WALLPAPER_SHADER:
-                SharedConfig.toggleFastWallpaperDisabled();
                 break;
             case ID_FRAME_METRICS:
                 SharedConfig.toggleFrameMetricsEnabled();

@@ -1,19 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/*
- * This is the source code of NimarkoGram.
- * It is licensed under GNU GPL v. 2 or later.
- *
- * Verbatim port (GPL-2.0) of CherryGram's image-to-clipboard pipeline:
- *   uz.unnarsx.cherrygram.chats.helpers.ChatsHelper.addMessageToClipboard /
- *   addFileToClipboard / getPathToMessage
- *   uz.unnarsx.cherrygram.helpers.network.StickersManager.addMessageToClipboardAsSticker
- *
- * Wraps a MessageObject's on-disk attachment into a ClipData backed by NG's
- * existing FileProvider authority (${applicationId}.provider) so that other
- * apps (and Telegram's own paste handlers) can consume the image. The sticker
- * variant re-encodes the bitmap as a WebP file before clipping.
- */
 package app.nimarkogram.messenger.utils;
 
 import android.content.ClipData;

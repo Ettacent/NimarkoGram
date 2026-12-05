@@ -1,14 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/**
- * NG port of Cherrygram's JpegImageUtils. Identical to CG verbatim — only
- * the package is renamed. Provides JPEG / YUV image byte-array helpers used
- * by the CameraX backend for capture + flip + crop operations.
- *
- * Originally missing from NG's camera port. Restored for parity.
- *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- */
 package app.nimarkogram.messenger.camera;
 
 import android.graphics.Bitmap;

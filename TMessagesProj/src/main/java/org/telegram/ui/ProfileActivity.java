@@ -35,6 +35,7 @@ import android.app.ActivityManager;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
+import app.nimarkogram.messenger.icons.CompactIconHelper;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -225,6 +226,8 @@ import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Cells.TextDetailCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.UserCell;
+import org.telegram.ui.Dictation.DictationAsr;
+import org.telegram.ui.Dictation.SpeechSettingsActivity;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedColor;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
@@ -4204,7 +4207,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (getParentActivity() == null) {
                     return;
                 }
+                if (id == SharedMediaLayout.REORDER_DONE_BUTTON_ID) {
+                    if (sharedMediaLayout != null) sharedMediaLayout.onReorderSavePressed();
+                    return;
+                }
                 if (id == -1) {
+                    if (!hasMainTabs && sharedMediaLayout != null && sharedMediaLayout.isReordering()) {
+                        onBackPressed(true);
+                        return;
+                    }
                     if (sharedMediaLayout != null && sharedMediaLayout.scrollSlidingTextTabStrip != null && sharedMediaLayout.scrollSlidingTextTabStrip.isReordering()) {
                         stopTabsReorder();
                         return;
@@ -5445,6 +5456,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             protected void onReorderingChanged() {
+                checkSharedMediaDragMode();
                 updateLegacyMediaHeaderSearch();
             }
 
@@ -5891,19 +5903,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent e) {
-                if (sharedMediaLayout != null) {
-                    if (sharedMediaLayout.canEditStories() && sharedMediaLayout.isActionModeShown() && sharedMediaLayout.getClosestTab() == SharedMediaLayout.TAB_BOT_PREVIEWS) {
-                        return false;
-                    }
-                    if (sharedMediaLayout.canEditStories() && sharedMediaLayout.isActionModeShown() && (sharedMediaLayout.getClosestTab() == SharedMediaLayout.TAB_STORIES || SharedMediaLayout.isStoryAlbumPageType(sharedMediaLayout.getClosestTab()))) {
-                        return false;
-                    }
-                    if (sharedMediaLayout.giftsContainer != null && sharedMediaLayout.giftsContainer.isReordering()) {
-                        return false;
-                    }
-                    if (sharedMediaLayout.storiesContainer != null && sharedMediaLayout.storiesContainer.isReordering()) {
-                        return false;
-                    }
+                if (sharedMediaLayout != null && sharedMediaLayout.isDragMode()) {
+                    return false;
                 }
                 return super.onInterceptTouchEvent(e);
             }
@@ -6524,8 +6525,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? getString(SharedConfig.useSystemBoldFont ? R.string.DebugMenuDontUseSystemBoldFont : R.string.DebugMenuUseSystemBoldFont) : null,
                                 "Reload app config",
                                 !SharedConfig.forceForumTabs ? "Force Forum Tabs" : "Do Not Force Forum Tabs",
-                            "Make Memory Dump",
-                                BuildVars.DEBUG_PRIVATE_VERSION ? (SharedConfig.fastWallpaperDisabled ? "enable wallpaper shader" : "disable wallpaper shader") : null
+                            "Make Memory Dump"
                         };
 
                         builder.setItems(items, (dialog, which) -> {
@@ -6815,8 +6815,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 SharedConfig.toggleForceForumTabs();
                             } else if (which == 37) {
                                 FileLog.getInstance().dumpMemory(true);
-                            } else if (which == 38) {
-                                SharedConfig.toggleFastWallpaperDisabled();
                             }
                         });
                         builder.setNegativeButton(getString("Cancel", R.string.Cancel), null);
@@ -12795,6 +12793,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             return false;
         }
+        if (sharedMediaLayout != null && sharedMediaLayout.isReordering()) {
+            if (invoked) {
+                if (sharedMediaLayout.hasReorderChanges()) {
+                    showDiscardReorderAlert();
+                } else {
+                    sharedMediaLayout.discardReorder();
+                }
+            }
+            return false;
+        }
         if (sharedMediaRow != -1 && sharedMediaLayout != null && sharedMediaLayout.isActionModeShown()) {
             if (invoked) {
                 sharedMediaLayout.closeActionMode();
@@ -12802,6 +12810,27 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return false;
         }
         return actionBar.isEnabled();
+    }
+
+    private void showDiscardReorderAlert() {
+        if (getParentActivity() == null || visibleDialog != null) {
+            return;
+        }
+        final AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), resourcesProvider)
+            .setTitle(getString(R.string.ReorderDiscardTitle))
+            .setMessage(getString(R.string.ReorderDiscardText))
+            .setPositiveButton(getString(R.string.Discard), (di, w) -> {
+                if (sharedMediaLayout != null) {
+                    sharedMediaLayout.discardReorder();
+                }
+            })
+            .setNegativeButton(getString(R.string.Cancel), null)
+            .create();
+        showDialog(dialog);
+        final TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (button != null) {
+            ThemeBind.textColor(button, Theme.key_text_RedBold, resourcesProvider);
+        }
     }
 
     public boolean isSettings() {
@@ -19843,7 +19872,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             }
                         } else if (type == 1) {
                             SearchResult result = resultHashMap.get(data.readInt32(false));
-                            if (result != null) {
+                            if (result != null && isSearchResultAvailable(currentAccount, result.guid)) {
                                 if (recentSearches.contains(result)) {
                                     result.num = Math.min(result.num, num);
                                 } else {
@@ -19997,6 +20026,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     new SearchResult(311, getString(R.string.SendByEnter), "sendByEnterRow", getString(R.string.ChatSettings), R.drawable.msg2_discussion, () -> f.presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC))),
                     new SearchResult(318, getString(R.string.DistanceUnits), "distanceRow", getString(R.string.ChatSettings), R.drawable.msg2_discussion, () -> f.presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC))),
 
+                    new SearchResult(1000, getString(R.string.SpeechToTextPageTitle), getString(R.string.ChatSettings), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity())),
+                    new SearchResult(1001, getString(R.string.SpeechToTextPlateTitle), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity())),
+                    new SearchResult(1002, getString(R.string.SpeechToTextCaptionsPlateTitle), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity())),
+                    new SearchResult(1003, getString(R.string.SpeechToTextLiveText), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity().scrollToItemId(SpeechSettingsActivity.ID_LIVE_TEXT))),
+                    new SearchResult(1004, getString(R.string.SpeechToTextLanguages), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity().scrollToItemId(SpeechSettingsActivity.ID_LANGUAGES_HEADER))),
+                    new SearchResult(1005, getString(R.string.SpeechToTextAutoDetect), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity().scrollToItemId(SpeechSettingsActivity.ID_AUTO))),
+                    new SearchResult(1006, getString(R.string.SpeechToTextDeleteModels), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity().scrollToItemId(SpeechSettingsActivity.ID_DELETE))),
+                    new SearchResult(1007, getString(R.string.SpeechToTextTranscriptionHeader), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity().scrollToItemId(SpeechSettingsActivity.ID_TRANSCRIPTION_HEADER))),
+                    new SearchResult(1008, getString(R.string.SpeechToTextTranscriptionOnDevice), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity().scrollToItemId(SpeechSettingsActivity.ID_TRANSCRIBE_DEVICE))),
+                    new SearchResult(1009, getString(R.string.SpeechToTextTranscriptionCloud), null, getString(R.string.ChatSettings), getString(R.string.SpeechToTextPageTitle), R.drawable.msg2_speech, () -> f.presentFragment(new SpeechSettingsActivity().scrollToItemId(SpeechSettingsActivity.ID_TRANSCRIBE_CLOUD))),
+
                     new SearchResult(600, getString(R.string.StickersName), R.drawable.msg2_sticker, () -> f.presentFragment(new StickersActivity(MediaDataController.TYPE_IMAGE, null))).withLink("tg://settings/appearance/stickers-and-emoji"),
                     new SearchResult(601, getString(R.string.SuggestStickers), "suggestRow", getString(R.string.StickersName), R.drawable.msg2_sticker, () -> f.presentFragment(new StickersActivity(MediaDataController.TYPE_IMAGE, null))),
                     new SearchResult(602, getString(R.string.FeaturedStickers), "featuredRow", getString(R.string.StickersName), R.drawable.msg2_sticker, () -> f.presentFragment(new StickersActivity(MediaDataController.TYPE_IMAGE, null))),
@@ -20139,6 +20179,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     new SearchResult(403, getString(R.string.TelegramFAQ), getString(R.string.SettingsHelp), R.drawable.msg2_help, () -> Browser.openUrl(f.getParentActivity(), getString(R.string.TelegramFaqUrl))).withLink("tg://settings/faq"),
                     new SearchResult(404, getString(R.string.PrivacyPolicy), getString(R.string.SettingsHelp), R.drawable.msg2_help, () -> Browser.openUrl(f.getParentActivity(), getString(R.string.PrivacyPolicyUrl))).withLink("tg://settings/privacy-policy"),
             };
+        }
+
+        private static boolean isSearchResultAvailable(int currentAccount, int guid) {
+            if (guid >= 1000 && guid <= 1009) {
+                if (!DictationAsr.isLocalTranscriptionAvailable(currentAccount)) {
+                    return false;
+                }
+                if (guid == 1006 && !DictationAsr.anyDownloaded()) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static boolean isPremiumFeatureAvailable(int currentAccount, int feature) {
@@ -20546,7 +20598,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
                 for (SearchResult result : settings) {
-                    if (result == null || result.guid == 502 && !canAddAccount) {
+                    if (result == null || !isSearchResultAvailable(currentAccount, result.guid) || result.guid == 502 && !canAddAccount) {
                         continue;
                     }
                     CharSequence name = matchSearchTitle(result.searchTitle, searchArgs, translitArgs, color);
@@ -21141,6 +21193,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     public void scrollToSharedMedia() {
         scrollToSharedMedia(false);
+    }
+
+    private boolean sharedMediaDragMode;
+
+    private void checkSharedMediaDragMode() {
+        final boolean dragMode = sharedMediaLayout != null && sharedMediaLayout.isDragMode();
+        if (sharedMediaDragMode == dragMode) {
+            return;
+        }
+        sharedMediaDragMode = dragMode;
+        if (dragMode) {
+            scrollToSharedMedia(false);
+            AndroidUtilities.runOnUIThread(() -> scrollToSharedMedia(true));
+        }
     }
 
     public void scrollToSharedMedia(boolean animated) {
@@ -23256,7 +23322,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             editColorLockedIcon = icon;
             Drawable lockIcon = ContextCompat.getDrawable(getContext(), R.drawable.msg_gallery_locked2);
             lockIcon.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(Color.WHITE, Color.BLACK, 0.5f), PorterDuff.Mode.MULTIPLY));
-            CombinedDrawable combinedDrawable = new CombinedDrawable(icon, lockIcon, dp(1), -dp(1)) {
+            CombinedDrawable combinedDrawable = new CombinedDrawable(CompactIconHelper.withLockClearance(getContext(), icon), lockIcon, dp(1), -dp(1)) {
                 @Override
                 public void setColorFilter(ColorFilter colorFilter) {
                 }

@@ -205,54 +205,6 @@ typedef std::string NonEmptyString;
 typedef std::string TonAddressString;
 typedef std::string UnsignedDecimalString;
 
-
-enum class AccountStatus: int32_t {
-    kNonexistent = 1,
-    kUninitialized = 2,
-    kActive = 3,
-    kFrozen = 4,
-    kUnknown = 5
-};
-
-
-enum class WalletOperationOutcome: int32_t {
-    kCompleted = 1,
-    kPartiallyCompleted = 2,
-    kFailed = 3,
-    kCancelled = 4,
-    kSuperseded = 5,
-    kSkipped = 6
-};
-
-
-enum class HttpMethod: int32_t {
-    kGet = 1,
-    kPost = 2
-};
-
-
-enum class HttpHostErrorKind: int32_t {
-    kOffline = 1,
-    kTimeout = 2,
-    kConnectionLost = 3,
-    kDns = 4,
-    kTls = 5,
-    kPolicyViolation = 6,
-    kResponseTooLarge = 7,
-    kCancelled = 8,
-    kOther = 9
-};
-
-
-enum class ProtectedSecretHostErrorKind: int32_t {
-    kNotFound = 1,
-    kAuthenticationFailed = 2,
-    kCancelled = 3,
-    kUnavailable = 4,
-    kPolicyViolation = 5,
-    kOther = 6
-};
-
 namespace uniffi {
 struct FfiConverterTonAddressFormat;
 }
@@ -292,39 +244,14 @@ private:
 };
 
 
-enum class TonConnectRpcErrorCode: int32_t {
-    kUnknown = 1,
-    kBadRequest = 2,
-    kUnknownApp = 3,
-    kUserDeclined = 4,
-    kMethodNotSupported = 5
-};
-
-
-struct ProtectedSecretRef {
-    std::string value;
-};
-
-
-struct HttpRequestId {
-    uint64_t value;
-};
-
-
-struct HttpHeader {
-    std::string name;
-    std::string value;
-};
-
-
-enum class KeyRotationMessageKind: int32_t {
-    kExternal = 1,
-    kInternal = 2
-};
-
-
-struct RecoveryPhrase {
-    std::string phrase;
+enum class ErrorCode: int32_t {
+    kInvalidProviderResponse = 1,
+    kHttpRejected = 2,
+    kRateLimited = 3,
+    kTransportFailed = 4,
+    kHostCancelled = 5,
+    kResponseTooLarge = 6,
+    kHostPolicyViolation = 7
 };
 
 
@@ -339,30 +266,19 @@ enum class TonConnectDevicePlatform: int32_t {
 };
 
 
-enum class ActivityDirection: int32_t {
-    kSent = 1,
-    kReceived = 2
+struct JournalKey {
+    std::string record_id;
+    std::string slot;
 };
 
 
-enum class SendPhase: int32_t {
-    kIdle = 1,
-    kValidating = 2,
-    kAuthorizing = 3,
-    kPreparing = 4,
-    kPersisting = 5,
-    kReadyToSubmit = 6,
-    kSubmitting = 7,
-    kSubmissionUnknown = 8,
-    kSubmitted = 9,
-    kHandedOff = 10,
-    kConfirmed = 11,
-    kReplaced = 12,
-    kSequenceNumberConsumed = 13,
-    kExpired = 14,
-    kSuperseded = 15,
-    kFailed = 16,
-    kCancelled = 17
+enum class ProtectedSecretHostErrorKind: int32_t {
+    kNotFound = 1,
+    kAuthenticationFailed = 2,
+    kCancelled = 3,
+    kUnavailable = 4,
+    kPolicyViolation = 5,
+    kOther = 6
 };
 
 
@@ -373,41 +289,21 @@ enum class JournalHostErrorKind: int32_t {
     kOther = 4
 };
 
-namespace uniffi {
-struct FfiConverterSendExpiration;
-}
 
-struct SendExpiration {
-    friend uniffi::FfiConverterSendExpiration;
-    struct kEngineDefault {
-    };
-    struct kExact {
-        uint64_t unix_timestamp;
-    };
-    SendExpiration(kEngineDefault variant): variant(variant) {}
-    SendExpiration(kExact variant): variant(variant) {}
+enum class ActivityDirection: int32_t {
+    kSent = 1,
+    kReceived = 2
+};
 
-    SendExpiration(const SendExpiration &other): variant(other.variant) {}
-    SendExpiration(SendExpiration &&other): variant(std::move(other.variant)) {}
 
-    SendExpiration &operator=(const SendExpiration &other) {
-        variant = other.variant;
-        return *this;
-    }
+enum class KeyRotationMessageKind: int32_t {
+    kExternal = 1,
+    kInternal = 2
+};
 
-    SendExpiration &operator=(SendExpiration &&other) {
-        variant = std::move(other.variant);
-        return *this;
-    }
 
-    const std::variant<kEngineDefault, kExact> &get_variant() const {
-        return variant;
-    }
-
-private:
-    std::variant<kEngineDefault, kExact> variant;
-
-    SendExpiration();
+struct RecoveryPhrase {
+    std::string phrase;
 };
 
 
@@ -419,6 +315,12 @@ enum class StatuslessHostErrorKind: int32_t {
     kResponseTooLarge = 5,
     kCancelled = 6,
     kOther = 7
+};
+
+
+struct JournalRecord {
+    uint64_t version;
+    std::vector<uint8_t> payload;
 };
 
 namespace uniffi {
@@ -465,27 +367,10 @@ private:
 };
 
 
-enum class ErrorCode: int32_t {
-    kInvalidProviderResponse = 1,
-    kHttpRejected = 2,
-    kRateLimited = 3,
-    kTransportFailed = 4,
-    kHostCancelled = 5,
-    kResponseTooLarge = 6,
-    kHostPolicyViolation = 7
-};
-
-
-enum class RetryAdvice: int32_t {
-    kNone = 1,
-    kSafe = 2,
-    kAfterDelay = 3
-};
-
-
-enum class Network: int32_t {
-    kMainnet = 1,
-    kTestnet = 2
+enum class ActivityStatus: int32_t {
+    kSuccess = 1,
+    kFailed = 2,
+    kBounced = 3
 };
 
 
@@ -502,36 +387,25 @@ enum class SecretAccessReason: int32_t {
 };
 
 
-struct JournalRecord {
-    uint64_t version;
-    std::vector<uint8_t> payload;
+enum class HttpHostErrorKind: int32_t {
+    kOffline = 1,
+    kTimeout = 2,
+    kConnectionLost = 3,
+    kDns = 4,
+    kTls = 5,
+    kPolicyViolation = 6,
+    kResponseTooLarge = 7,
+    kCancelled = 8,
+    kOther = 9
 };
 
 
-struct JournalKey {
-    std::string record_id;
-    std::string slot;
-};
-
-
-enum class PendingReason: int32_t {
-    kInMempool = 1,
-    kAwaitingWindow = 2
-};
-
-
-enum class ResourcePhase: int32_t {
-    kIdle = 1,
-    kLoading = 2,
-    kReady = 3,
-    kFailed = 4
-};
-
-
-enum class ActivityStatus: int32_t {
-    kSuccess = 1,
-    kFailed = 2,
-    kBounced = 3
+enum class AccountStatus: int32_t {
+    kNonexistent = 1,
+    kUninitialized = 2,
+    kActive = 3,
+    kFrozen = 4,
+    kUnknown = 5
 };
 
 
@@ -544,81 +418,215 @@ enum class ErrorCategory: int32_t {
 };
 
 
-struct ProtectedSecretStore {
-    ProtectedSecretRef secret_ref;
-    std::vector<uint8_t> bytes;
-    bool require_user_presence;
+struct ProtectedSecretRef {
+    std::string value;
 };
 
 
-struct SendBocRequest {
-    NonEmptyString operation_id;
-    bool force;
-    Boc signed_boc;
-    uint32_t seqno;
-    uint64_t valid_until;
+enum class WalletOperationOutcome: int32_t {
+    kCompleted = 1,
+    kPartiallyCompleted = 2,
+    kFailed = 3,
+    kCancelled = 4,
+    kSuperseded = 5,
+    kSkipped = 6
 };
 
 
-struct AccountSnapshot {
-    UnsignedDecimalString balance_nanograms;
-    AccountStatus status;
-    uint64_t sync_utime;
+enum class Network: int32_t {
+    kMainnet = 1,
+    kTestnet = 2
 };
 
 
-struct ProtectedSecretRead {
-    ProtectedSecretRef secret_ref;
-    SecretAccessReason reason;
-    std::string prompt;
+struct HttpRequestId {
+    uint64_t value;
 };
 
 
-struct TonAddressInfo {
-    std::string raw;
-    int32_t workchain;
-    TonAddressFormat format;
+enum class HttpMethod: int32_t {
+    kGet = 1,
+    kPost = 2
 };
 
 
-struct ActivityItem {
-    std::string id;
-    Base64Hash transaction_hash;
-    UnsignedDecimalString logical_time;
-    uint64_t timestamp;
-    ActivityDirection direction;
-    UnsignedDecimalString amount_nanograms;
-    UnsignedDecimalString transaction_fee_nanograms;
-    ActivityStatus status;
-    std::optional<std::string> comment;
-    std::optional<Boc> encrypted_comment;
-    std::optional<TonAddressString> counterparty;
+enum class ResourcePhase: int32_t {
+    kIdle = 1,
+    kLoading = 2,
+    kReady = 3,
+    kFailed = 4
 };
 
 
-struct JournalCompareExchange {
-    JournalKey key;
-    std::optional<uint64_t> expected_version;
-    JournalRecord replacement;
+enum class TonConnectRpcErrorCode: int32_t {
+    kUnknown = 1,
+    kBadRequest = 2,
+    kUnknownApp = 3,
+    kUserDeclined = 4,
+    kMethodNotSupported = 5
 };
 
 
-struct CreateEncryptedCommentRequest {
-    TonAddressString recipient;
-    std::string comment;
-    std::optional<std::vector<uint8_t>> recipient_public_key = std::nullopt;
+enum class SendPhase: int32_t {
+    kIdle = 1,
+    kValidating = 2,
+    kAuthorizing = 3,
+    kPreparing = 4,
+    kPersisting = 5,
+    kReadyToSubmit = 6,
+    kSubmitting = 7,
+    kSubmissionUnknown = 8,
+    kSubmitted = 9,
+    kHandedOff = 10,
+    kConfirmed = 11,
+    kReplaced = 12,
+    kSequenceNumberConsumed = 13,
+    kExpired = 14,
+    kSuperseded = 15,
+    kFailed = 16,
+    kCancelled = 17
 };
 
 
-struct DecryptCommentRequest {
-    TonAddressString sender;
-    Boc body;
+enum class RetryAdvice: int32_t {
+    kNone = 1,
+    kSafe = 2,
+    kAfterDelay = 3
 };
 
 
-struct ActivityCursor {
-    UnsignedDecimalString logical_time;
-    Base64Hash hash;
+struct HttpHeader {
+    std::string name;
+    std::string value;
+};
+
+
+enum class PendingReason: int32_t {
+    kInMempool = 1,
+    kAwaitingWindow = 2
+};
+
+namespace uniffi {
+struct FfiConverterSendExpiration;
+}
+
+struct SendExpiration {
+    friend uniffi::FfiConverterSendExpiration;
+    struct kEngineDefault {
+    };
+    struct kExact {
+        uint64_t unix_timestamp;
+    };
+    SendExpiration(kEngineDefault variant): variant(variant) {}
+    SendExpiration(kExact variant): variant(variant) {}
+
+    SendExpiration(const SendExpiration &other): variant(other.variant) {}
+    SendExpiration(SendExpiration &&other): variant(std::move(other.variant)) {}
+
+    SendExpiration &operator=(const SendExpiration &other) {
+        variant = other.variant;
+        return *this;
+    }
+
+    SendExpiration &operator=(SendExpiration &&other) {
+        variant = std::move(other.variant);
+        return *this;
+    }
+
+    const std::variant<kEngineDefault, kExact> &get_variant() const {
+        return variant;
+    }
+
+private:
+    std::variant<kEngineDefault, kExact> variant;
+
+    SendExpiration();
+};
+
+namespace uniffi {
+struct FfiConverterNftTransferFunding;
+}
+
+struct NftTransferFunding {
+    friend uniffi::FfiConverterNftTransferFunding;
+    struct kExact {
+        UnsignedDecimalString attached_nanograms;
+        UnsignedDecimalString forward_nanograms;
+    };
+    NftTransferFunding(kExact variant): variant(variant) {}
+
+    NftTransferFunding(const NftTransferFunding &other): variant(other.variant) {}
+    NftTransferFunding(NftTransferFunding &&other): variant(std::move(other.variant)) {}
+
+    NftTransferFunding &operator=(const NftTransferFunding &other) {
+        variant = other.variant;
+        return *this;
+    }
+
+    NftTransferFunding &operator=(NftTransferFunding &&other) {
+        variant = std::move(other.variant);
+        return *this;
+    }
+
+    const std::variant<kExact> &get_variant() const {
+        return variant;
+    }
+
+private:
+    std::variant<kExact> variant;
+
+    NftTransferFunding();
+};
+
+namespace uniffi {
+struct FfiConverterStatuslessHostError;
+}
+
+struct StatuslessHostError: std::runtime_error {
+    friend uniffi::FfiConverterStatuslessHostError;
+
+    StatuslessHostError() : std::runtime_error("") {}
+    StatuslessHostError(const std::string &what_arg) : std::runtime_error(what_arg) {}
+
+    virtual ~StatuslessHostError() = default;
+
+    virtual void throw_underlying() {
+        throw *this;
+    }
+
+protected:
+    virtual int32_t get_variant_idx() const {
+        return 0;
+    };
+};
+namespace statusless_host_error {
+
+struct Failed: StatuslessHostError {
+    StatuslessHostErrorKind kind;
+    std::string diagnostic;
+
+    Failed() : StatuslessHostError("") {}
+    Failed(const std::string &what_arg) : StatuslessHostError(what_arg) {}
+
+    void throw_underlying() override {
+        throw *this;
+    }
+
+protected:
+    int32_t get_variant_idx() const override {
+        return 1;
+    }
+};
+}
+
+
+struct SendEmulationAction {
+    Base64Hash action_id;
+    NonEmptyString kind;
+    bool succeeded;
+    std::vector<TonAddressString> accounts;
+    std::vector<Base64Hash> transaction_hashes;
+    std::string details_json;
 };
 
 namespace uniffi {
@@ -663,13 +671,36 @@ private:
 };
 
 
-struct SendEmulationAction {
-    Base64Hash action_id;
-    NonEmptyString kind;
+struct TonAddressInfo {
+    std::string raw;
+    int32_t workchain;
+    TonAddressFormat format;
+};
+
+
+struct AccountSnapshot {
+    UnsignedDecimalString balance_nanograms;
+    AccountStatus status;
+    uint64_t sync_utime;
+};
+
+
+struct CreateWalletRequest {
+    std::string record_id;
+    Network network;
+};
+
+
+struct EncryptedCommentRecipientRequest {
+    TonAddressString recipient;
+    std::optional<std::vector<uint8_t>> recipient_public_key = std::nullopt;
+};
+
+
+struct SendEmulationTransaction {
+    TonAddressString account;
     bool succeeded;
-    std::vector<TonAddressString> accounts;
-    std::vector<Base64Hash> transaction_hashes;
-    std::string details_json;
+    bool is_root;
 };
 
 
@@ -683,189 +714,16 @@ struct HttpRequest {
 };
 
 namespace uniffi {
-struct FfiConverterNftTransferPayload;
+struct FfiConverterJournalHostError;
 }
 
-struct NftTransferPayload {
-    friend uniffi::FfiConverterNftTransferPayload;
-    struct kEmpty {
-    };
-    struct kComment {
-        std::string text;
-    };
-    struct kRawPayload {
-        Boc boc;
-    };
-    NftTransferPayload(kEmpty variant): variant(variant) {}
-    NftTransferPayload(kComment variant): variant(variant) {}
-    NftTransferPayload(kRawPayload variant): variant(variant) {}
+struct JournalHostError: std::runtime_error {
+    friend uniffi::FfiConverterJournalHostError;
 
-    NftTransferPayload(const NftTransferPayload &other): variant(other.variant) {}
-    NftTransferPayload(NftTransferPayload &&other): variant(std::move(other.variant)) {}
+    JournalHostError() : std::runtime_error("") {}
+    JournalHostError(const std::string &what_arg) : std::runtime_error(what_arg) {}
 
-    NftTransferPayload &operator=(const NftTransferPayload &other) {
-        variant = other.variant;
-        return *this;
-    }
-
-    NftTransferPayload &operator=(NftTransferPayload &&other) {
-        variant = std::move(other.variant);
-        return *this;
-    }
-
-    const std::variant<kEmpty, kComment, kRawPayload> &get_variant() const {
-        return variant;
-    }
-
-private:
-    std::variant<kEmpty, kComment, kRawPayload> variant;
-
-    NftTransferPayload();
-};
-
-
-struct PreparedTransfer {
-    NonEmptyString operation_id;
-    Boc external_boc;
-    Boc internal_boc;
-    uint32_t seqno;
-    uint64_t valid_until;
-};
-
-namespace uniffi {
-struct FfiConverterTonTransferAsset;
-}
-
-struct TonTransferAsset {
-    friend uniffi::FfiConverterTonTransferAsset;
-    struct kGram {
-    };
-    struct kJetton {
-        TonAddressString master;
-    };
-    TonTransferAsset(kGram variant): variant(variant) {}
-    TonTransferAsset(kJetton variant): variant(variant) {}
-
-    TonTransferAsset(const TonTransferAsset &other): variant(other.variant) {}
-    TonTransferAsset(TonTransferAsset &&other): variant(std::move(other.variant)) {}
-
-    TonTransferAsset &operator=(const TonTransferAsset &other) {
-        variant = other.variant;
-        return *this;
-    }
-
-    TonTransferAsset &operator=(TonTransferAsset &&other) {
-        variant = std::move(other.variant);
-        return *this;
-    }
-
-    const std::variant<kGram, kJetton> &get_variant() const {
-        return variant;
-    }
-
-private:
-    std::variant<kGram, kJetton> variant;
-
-    TonTransferAsset();
-};
-
-
-struct TonConnectDevice {
-    TonConnectDevicePlatform platform;
-    std::string app_name;
-    std::string app_version;
-};
-
-
-struct PrepareKeyRotationRequest {
-    uint64_t valid_until;
-    KeyRotationMessageKind message_kind;
-};
-
-
-struct ImportWalletRequest {
-    std::string record_id;
-    Network network;
-    std::vector<std::string> recovery_words;
-};
-
-
-struct SendResult {
-    NonEmptyString operation_id;
-    Base64Hash message_hash;
-    Boc signed_boc;
-    SendPhase phase;
-};
-
-
-struct NftCollectionDescriptor {
-    TonAddressString address;
-    std::optional<std::string> name;
-    std::optional<std::string> description;
-    std::optional<std::string> image;
-    std::unordered_map<std::string, std::string> content;
-};
-
-
-struct HttpResponse {
-    uint16_t status;
-    std::vector<HttpHeader> headers;
-    std::vector<uint8_t> body;
-    std::string final_url;
-};
-
-namespace uniffi {
-struct FfiConverterSendMessageBody;
-}
-
-struct SendMessageBody {
-    friend uniffi::FfiConverterSendMessageBody;
-    struct kEmpty {
-    };
-    struct kComment {
-        std::string text;
-    };
-    struct kRawPayload {
-        Boc boc;
-    };
-    SendMessageBody(kEmpty variant): variant(variant) {}
-    SendMessageBody(kComment variant): variant(variant) {}
-    SendMessageBody(kRawPayload variant): variant(variant) {}
-
-    SendMessageBody(const SendMessageBody &other): variant(other.variant) {}
-    SendMessageBody(SendMessageBody &&other): variant(std::move(other.variant)) {}
-
-    SendMessageBody &operator=(const SendMessageBody &other) {
-        variant = other.variant;
-        return *this;
-    }
-
-    SendMessageBody &operator=(SendMessageBody &&other) {
-        variant = std::move(other.variant);
-        return *this;
-    }
-
-    const std::variant<kEmpty, kComment, kRawPayload> &get_variant() const {
-        return variant;
-    }
-
-private:
-    std::variant<kEmpty, kComment, kRawPayload> variant;
-
-    SendMessageBody();
-};
-
-namespace uniffi {
-struct FfiConverterProtectedSecretHostError;
-}
-
-struct ProtectedSecretHostError: std::runtime_error {
-    friend uniffi::FfiConverterProtectedSecretHostError;
-
-    ProtectedSecretHostError() : std::runtime_error("") {}
-    ProtectedSecretHostError(const std::string &what_arg) : std::runtime_error(what_arg) {}
-
-    virtual ~ProtectedSecretHostError() = default;
+    virtual ~JournalHostError() = default;
 
     virtual void throw_underlying() {
         throw *this;
@@ -876,14 +734,14 @@ protected:
         return 0;
     };
 };
-namespace protected_secret_host_error {
+namespace journal_host_error {
 
-struct Failed: ProtectedSecretHostError {
-    ProtectedSecretHostErrorKind kind;
+struct Failed: JournalHostError {
+    JournalHostErrorKind kind;
     std::string diagnostic;
 
-    Failed() : ProtectedSecretHostError("") {}
-    Failed(const std::string &what_arg) : ProtectedSecretHostError(what_arg) {}
+    Failed() : JournalHostError("") {}
+    Failed(const std::string &what_arg) : JournalHostError(what_arg) {}
 
     void throw_underlying() override {
         throw *this;
@@ -895,19 +753,6 @@ protected:
     }
 };
 }
-
-
-struct ProviderConfig {
-    std::string toncenter_base_url;
-    std::optional<TonAddressString> dns_root_address;
-    uint64_t request_timeout_ms;
-};
-
-
-struct CreateWalletRequest {
-    std::string record_id;
-    Network network;
-};
 
 namespace uniffi {
 struct FfiConverterWalletClientError;
@@ -1403,22 +1248,6 @@ protected:
 };
 }
 
-
-struct SendEmulationTransaction {
-    TonAddressString account;
-    bool succeeded;
-    bool is_root;
-};
-
-
-struct ResolutionInfo {
-    std::optional<Base64Hash> transaction_hash;
-    std::optional<UnsignedDecimalString> transaction_lt;
-    std::optional<PendingReason> pending_reason;
-    bool can_force_retry;
-    std::optional<uint64_t> retry_after_hint_ms;
-};
-
 namespace uniffi {
 struct FfiConverterSendAmount;
 }
@@ -1456,113 +1285,120 @@ private:
     SendAmount();
 };
 
-namespace uniffi {
-struct FfiConverterHttpHostError;
-}
 
-struct HttpHostError: std::runtime_error {
-    friend uniffi::FfiConverterHttpHostError;
-
-    HttpHostError() : std::runtime_error("") {}
-    HttpHostError(const std::string &what_arg) : std::runtime_error(what_arg) {}
-
-    virtual ~HttpHostError() = default;
-
-    virtual void throw_underlying() {
-        throw *this;
-    }
-
-protected:
-    virtual int32_t get_variant_idx() const {
-        return 0;
-    };
-};
-namespace http_host_error {
-
-struct Failed: HttpHostError {
-    HttpHostErrorKind kind;
-    std::string diagnostic;
-
-    Failed() : HttpHostError("") {}
-    Failed(const std::string &what_arg) : HttpHostError(what_arg) {}
-
-    void throw_underlying() override {
-        throw *this;
-    }
-
-protected:
-    int32_t get_variant_idx() const override {
-        return 1;
-    }
-};
-}
-
-
-struct DomainError {
-    ErrorCode code;
-    ErrorCategory category;
-    RetryAdvice retry;
-    std::string developer_message;
-    std::optional<uint16_t> provider_status;
-    std::optional<uint64_t> retry_after_ms;
-    std::optional<HttpHostErrorKind> host_kind;
+struct DecryptCommentRequest {
+    TonAddressString sender;
+    Boc body;
 };
 
 namespace uniffi {
-struct FfiConverterJournalHostError;
+struct FfiConverterSendMessageBody;
 }
 
-struct JournalHostError: std::runtime_error {
-    friend uniffi::FfiConverterJournalHostError;
-
-    JournalHostError() : std::runtime_error("") {}
-    JournalHostError(const std::string &what_arg) : std::runtime_error(what_arg) {}
-
-    virtual ~JournalHostError() = default;
-
-    virtual void throw_underlying() {
-        throw *this;
-    }
-
-protected:
-    virtual int32_t get_variant_idx() const {
-        return 0;
+struct SendMessageBody {
+    friend uniffi::FfiConverterSendMessageBody;
+    struct kEmpty {
     };
-};
-namespace journal_host_error {
+    struct kComment {
+        std::string text;
+    };
+    struct kRawPayload {
+        Boc boc;
+    };
+    SendMessageBody(kEmpty variant): variant(variant) {}
+    SendMessageBody(kComment variant): variant(variant) {}
+    SendMessageBody(kRawPayload variant): variant(variant) {}
 
-struct Failed: JournalHostError {
-    JournalHostErrorKind kind;
-    std::string diagnostic;
+    SendMessageBody(const SendMessageBody &other): variant(other.variant) {}
+    SendMessageBody(SendMessageBody &&other): variant(std::move(other.variant)) {}
 
-    Failed() : JournalHostError("") {}
-    Failed(const std::string &what_arg) : JournalHostError(what_arg) {}
-
-    void throw_underlying() override {
-        throw *this;
+    SendMessageBody &operator=(const SendMessageBody &other) {
+        variant = other.variant;
+        return *this;
     }
 
-protected:
-    int32_t get_variant_idx() const override {
-        return 1;
+    SendMessageBody &operator=(SendMessageBody &&other) {
+        variant = std::move(other.variant);
+        return *this;
     }
+
+    const std::variant<kEmpty, kComment, kRawPayload> &get_variant() const {
+        return variant;
+    }
+
+private:
+    std::variant<kEmpty, kComment, kRawPayload> variant;
+
+    SendMessageBody();
 };
-}
 
 
-struct TonConnectSignDataRequest {
-    TonConnectSignDataPayload payload;
-    std::optional<std::string> network;
-    std::optional<std::string> from;
-};
-
-
-struct WalletDescriptor {
-    std::string record_id;
+struct NftCollectionDescriptor {
     TonAddressString address;
-    std::vector<uint8_t> public_key;
-    Network network;
+    std::optional<std::string> name;
+    std::optional<std::string> description;
+    std::optional<std::string> image;
+    std::unordered_map<std::string, std::string> content;
+};
+
+
+struct ResolutionInfo {
+    std::optional<Base64Hash> transaction_hash;
+    std::optional<UnsignedDecimalString> transaction_lt;
+    std::optional<PendingReason> pending_reason;
+    bool can_force_retry;
+    std::optional<uint64_t> retry_after_hint_ms;
+};
+
+
+struct ProtectedSecretStore {
     ProtectedSecretRef secret_ref;
+    std::vector<uint8_t> bytes;
+    bool require_user_presence;
+};
+
+namespace uniffi {
+struct FfiConverterTonTransferAsset;
+}
+
+struct TonTransferAsset {
+    friend uniffi::FfiConverterTonTransferAsset;
+    struct kGram {
+    };
+    struct kJetton {
+        TonAddressString master;
+    };
+    TonTransferAsset(kGram variant): variant(variant) {}
+    TonTransferAsset(kJetton variant): variant(variant) {}
+
+    TonTransferAsset(const TonTransferAsset &other): variant(other.variant) {}
+    TonTransferAsset(TonTransferAsset &&other): variant(std::move(other.variant)) {}
+
+    TonTransferAsset &operator=(const TonTransferAsset &other) {
+        variant = other.variant;
+        return *this;
+    }
+
+    TonTransferAsset &operator=(TonTransferAsset &&other) {
+        variant = std::move(other.variant);
+        return *this;
+    }
+
+    const std::variant<kGram, kJetton> &get_variant() const {
+        return variant;
+    }
+
+private:
+    std::variant<kGram, kJetton> variant;
+
+    TonTransferAsset();
+};
+
+
+struct CreateEncryptedCommentRequest {
+    TonAddressString recipient;
+    std::string comment;
+    std::optional<std::vector<uint8_t>> recipient_public_key = std::nullopt;
 };
 
 
@@ -1574,51 +1410,87 @@ struct SignMessageResult {
 };
 
 
-struct JournalCompareExchangeResult {
-    bool applied;
-    std::optional<JournalRecord> current;
+struct TonConnectSignDataRequest {
+    TonConnectSignDataPayload payload;
+    std::optional<std::string> network;
+    std::optional<std::string> from;
+};
+
+
+struct ActivityCursor {
+    UnsignedDecimalString logical_time;
+    Base64Hash hash;
+};
+
+
+struct JournalCompareExchange {
+    JournalKey key;
+    std::optional<uint64_t> expected_version;
+    JournalRecord replacement;
+};
+
+
+struct ProviderConfig {
+    std::string toncenter_base_url;
+    std::optional<TonAddressString> dns_root_address;
+    uint64_t request_timeout_ms;
 };
 
 namespace uniffi {
-struct FfiConverterStatuslessHostError;
+struct FfiConverterNftTransferPayload;
 }
 
-struct StatuslessHostError: std::runtime_error {
-    friend uniffi::FfiConverterStatuslessHostError;
-
-    StatuslessHostError() : std::runtime_error("") {}
-    StatuslessHostError(const std::string &what_arg) : std::runtime_error(what_arg) {}
-
-    virtual ~StatuslessHostError() = default;
-
-    virtual void throw_underlying() {
-        throw *this;
-    }
-
-protected:
-    virtual int32_t get_variant_idx() const {
-        return 0;
+struct NftTransferPayload {
+    friend uniffi::FfiConverterNftTransferPayload;
+    struct kEmpty {
     };
-};
-namespace statusless_host_error {
+    struct kComment {
+        std::string text;
+    };
+    struct kRawPayload {
+        Boc boc;
+    };
+    NftTransferPayload(kEmpty variant): variant(variant) {}
+    NftTransferPayload(kComment variant): variant(variant) {}
+    NftTransferPayload(kRawPayload variant): variant(variant) {}
 
-struct Failed: StatuslessHostError {
-    StatuslessHostErrorKind kind;
-    std::string diagnostic;
+    NftTransferPayload(const NftTransferPayload &other): variant(other.variant) {}
+    NftTransferPayload(NftTransferPayload &&other): variant(std::move(other.variant)) {}
 
-    Failed() : StatuslessHostError("") {}
-    Failed(const std::string &what_arg) : StatuslessHostError(what_arg) {}
-
-    void throw_underlying() override {
-        throw *this;
+    NftTransferPayload &operator=(const NftTransferPayload &other) {
+        variant = other.variant;
+        return *this;
     }
 
-protected:
-    int32_t get_variant_idx() const override {
-        return 1;
+    NftTransferPayload &operator=(NftTransferPayload &&other) {
+        variant = std::move(other.variant);
+        return *this;
     }
+
+    const std::variant<kEmpty, kComment, kRawPayload> &get_variant() const {
+        return variant;
+    }
+
+private:
+    std::variant<kEmpty, kComment, kRawPayload> variant;
+
+    NftTransferPayload();
 };
-}
+
+
+struct TonConnectDevice {
+    TonConnectDevicePlatform platform;
+    std::string app_name;
+    std::string app_version;
+};
+
+
+struct HttpResponse {
+    uint16_t status;
+    std::vector<HttpHeader> headers;
+    std::vector<uint8_t> body;
+    std::string final_url;
+};
 
 namespace uniffi {
 struct FfiConverterWalletLifecycleError;
@@ -1751,41 +1623,6 @@ protected:
 };
 }
 
-namespace uniffi {
-struct FfiConverterNftTransferFunding;
-}
-
-struct NftTransferFunding {
-    friend uniffi::FfiConverterNftTransferFunding;
-    struct kExact {
-        UnsignedDecimalString attached_nanograms;
-        UnsignedDecimalString forward_nanograms;
-    };
-    NftTransferFunding(kExact variant): variant(variant) {}
-
-    NftTransferFunding(const NftTransferFunding &other): variant(other.variant) {}
-    NftTransferFunding(NftTransferFunding &&other): variant(std::move(other.variant)) {}
-
-    NftTransferFunding &operator=(const NftTransferFunding &other) {
-        variant = other.variant;
-        return *this;
-    }
-
-    NftTransferFunding &operator=(NftTransferFunding &&other) {
-        variant = std::move(other.variant);
-        return *this;
-    }
-
-    const std::variant<kExact> &get_variant() const {
-        return variant;
-    }
-
-private:
-    std::variant<kExact> variant;
-
-    NftTransferFunding();
-};
-
 
 struct PreparedKeyRotation {
     RecoveryPhrase replacement_recovery_phrase;
@@ -1798,24 +1635,191 @@ struct PreparedKeyRotation {
     KeyRotationMessageKind message_kind;
 };
 
+namespace uniffi {
+struct FfiConverterHttpHostError;
+}
 
-struct EncryptedCommentRecipientRequest {
-    TonAddressString recipient;
-    std::optional<std::vector<uint8_t>> recipient_public_key = std::nullopt;
+struct HttpHostError: std::runtime_error {
+    friend uniffi::FfiConverterHttpHostError;
+
+    HttpHostError() : std::runtime_error("") {}
+    HttpHostError(const std::string &what_arg) : std::runtime_error(what_arg) {}
+
+    virtual ~HttpHostError() = default;
+
+    virtual void throw_underlying() {
+        throw *this;
+    }
+
+protected:
+    virtual int32_t get_variant_idx() const {
+        return 0;
+    };
+};
+namespace http_host_error {
+
+struct Failed: HttpHostError {
+    HttpHostErrorKind kind;
+    std::string diagnostic;
+
+    Failed() : HttpHostError("") {}
+    Failed(const std::string &what_arg) : HttpHostError(what_arg) {}
+
+    void throw_underlying() override {
+        throw *this;
+    }
+
+protected:
+    int32_t get_variant_idx() const override {
+        return 1;
+    }
+};
+}
+
+
+struct ProtectedSecretRead {
+    ProtectedSecretRef secret_ref;
+    SecretAccessReason reason;
+    std::string prompt;
 };
 
 
-struct TonConnectSignDataSignRequest {
-    WalletDescriptor descriptor;
-    TonConnectSignDataRequest request;
-    std::string domain;
+struct WalletDescriptor {
+    std::string record_id;
+    TonAddressString address;
+    std::vector<uint8_t> public_key;
+    Network network;
+    ProtectedSecretRef secret_ref;
+};
+
+
+struct SendBocRequest {
+    NonEmptyString operation_id;
+    bool force;
+    Boc signed_boc;
+    uint32_t seqno;
+    uint64_t valid_until;
+};
+
+
+struct DomainError {
+    ErrorCode code;
+    ErrorCategory category;
+    RetryAdvice retry;
+    std::string developer_message;
+    std::optional<uint16_t> provider_status;
+    std::optional<uint64_t> retry_after_ms;
+    std::optional<HttpHostErrorKind> host_kind;
+};
+
+
+struct PrepareKeyRotationRequest {
+    uint64_t valid_until;
+    KeyRotationMessageKind message_kind;
+};
+
+
+struct ActivityItem {
+    std::string id;
+    Base64Hash transaction_hash;
+    UnsignedDecimalString logical_time;
     uint64_t timestamp;
+    ActivityDirection direction;
+    UnsignedDecimalString amount_nanograms;
+    UnsignedDecimalString transaction_fee_nanograms;
+    ActivityStatus status;
+    std::optional<std::string> comment;
+    std::optional<Boc> encrypted_comment;
+    std::optional<TonAddressString> counterparty;
 };
 
 
-struct CreatedWallet {
-    WalletDescriptor descriptor;
-    RecoveryPhrase recovery_phrase;
+struct PreparedTransfer {
+    NonEmptyString operation_id;
+    Boc external_boc;
+    Boc internal_boc;
+    uint32_t seqno;
+    uint64_t valid_until;
+};
+
+
+struct SendResult {
+    NonEmptyString operation_id;
+    Base64Hash message_hash;
+    Boc signed_boc;
+    SendPhase phase;
+};
+
+namespace uniffi {
+struct FfiConverterProtectedSecretHostError;
+}
+
+struct ProtectedSecretHostError: std::runtime_error {
+    friend uniffi::FfiConverterProtectedSecretHostError;
+
+    ProtectedSecretHostError() : std::runtime_error("") {}
+    ProtectedSecretHostError(const std::string &what_arg) : std::runtime_error(what_arg) {}
+
+    virtual ~ProtectedSecretHostError() = default;
+
+    virtual void throw_underlying() {
+        throw *this;
+    }
+
+protected:
+    virtual int32_t get_variant_idx() const {
+        return 0;
+    };
+};
+namespace protected_secret_host_error {
+
+struct Failed: ProtectedSecretHostError {
+    ProtectedSecretHostErrorKind kind;
+    std::string diagnostic;
+
+    Failed() : ProtectedSecretHostError("") {}
+    Failed(const std::string &what_arg) : ProtectedSecretHostError(what_arg) {}
+
+    void throw_underlying() override {
+        throw *this;
+    }
+
+protected:
+    int32_t get_variant_idx() const override {
+        return 1;
+    }
+};
+}
+
+
+struct ImportWalletRequest {
+    std::string record_id;
+    Network network;
+    std::vector<std::string> recovery_words;
+};
+
+
+struct JournalCompareExchangeResult {
+    bool applied;
+    std::optional<JournalRecord> current;
+};
+
+
+struct ParsedTonTransferLink {
+    TonAddressString recipient;
+    TonTransferAsset asset;
+    std::optional<UnsignedDecimalString> amount;
+    TonTransferPayload payload;
+    SendExpiration expiration;
+};
+
+
+struct NftTransferIntent {
+    TonAddressString nft_address;
+    TonAddressString recipient;
+    NftTransferFunding funding;
+    NftTransferPayload payload;
+    SendExpiration expiration;
 };
 
 
@@ -1839,59 +1843,17 @@ struct NftItem {
 };
 
 
-struct TonConnectSignedData {
-    TonConnectSignDataRequest request;
-    std::string domain;
-    uint64_t timestamp;
-    std::vector<uint8_t> signature;
-    std::vector<uint8_t> public_key;
-};
-
-
-struct SendMessage {
-    TonAddressString destination;
-    SendAmount amount;
-    SendMessageBody body;
-    bool bounce;
-    std::optional<Boc> state_init;
-};
-
-
 struct ResourceState {
     ResourcePhase phase;
     std::optional<DomainError> error;
 };
 
 
-struct SendSnapshot {
-    std::optional<NonEmptyString> operation_id;
-    SendPhase phase;
-    std::optional<std::string> error_message;
-    std::optional<ResolutionInfo> resolution;
-};
-
-
-struct ParsedTonTransferLink {
-    TonAddressString recipient;
-    TonTransferAsset asset;
-    std::optional<UnsignedDecimalString> amount;
-    TonTransferPayload payload;
-    SendExpiration expiration;
-};
-
-
-struct TonConnectDerivedSessionRequest {
+struct TonConnectSignDataSignRequest {
     WalletDescriptor descriptor;
-    std::string dapp_client_id;
-    std::vector<uint8_t> nonce;
-};
-
-
-struct TonConnectProofSignRequest {
-    WalletDescriptor descriptor;
+    TonConnectSignDataRequest request;
     std::string domain;
     uint64_t timestamp;
-    std::string payload;
 };
 
 
@@ -1919,31 +1881,50 @@ struct SendEmulation {
 };
 
 
-struct NftTransferIntent {
-    TonAddressString nft_address;
-    TonAddressString recipient;
-    NftTransferFunding funding;
-    NftTransferPayload payload;
-    SendExpiration expiration;
+struct CreatedWallet {
+    WalletDescriptor descriptor;
+    RecoveryPhrase recovery_phrase;
 };
 
 
-struct NftTransferPreviewRequest {
-    NonEmptyString operation_id;
-    NftTransferIntent intent;
+struct SendMessage {
+    TonAddressString destination;
+    SendAmount amount;
+    SendMessageBody body;
+    bool bounce;
+    std::optional<Boc> state_init;
 };
 
 
-struct SendIntent {
-    SendExpiration expiration;
-    std::vector<SendMessage> messages;
+struct SendSnapshot {
+    std::optional<NonEmptyString> operation_id;
+    SendPhase phase;
+    std::optional<std::string> error_message;
+    std::optional<ResolutionInfo> resolution;
 };
 
 
-struct SignMessagePreview {
-    std::vector<SendMessage> messages;
-    uint64_t valid_until;
-    bool needs_state_init;
+struct TonConnectProofSignRequest {
+    WalletDescriptor descriptor;
+    std::string domain;
+    uint64_t timestamp;
+    std::string payload;
+};
+
+
+struct TonConnectSignedData {
+    TonConnectSignDataRequest request;
+    std::string domain;
+    uint64_t timestamp;
+    std::vector<uint8_t> signature;
+    std::vector<uint8_t> public_key;
+};
+
+
+struct TonConnectDerivedSessionRequest {
+    WalletDescriptor descriptor;
+    std::string dapp_client_id;
+    std::vector<uint8_t> nonce;
 };
 
 
@@ -1952,6 +1933,12 @@ struct ActivityList {
     ResourceState resource;
     ResourceState pagination_resource;
     bool has_more;
+};
+
+
+struct NftTransferPreviewRequest {
+    NonEmptyString operation_id;
+    NftTransferIntent intent;
 };
 
 
@@ -1976,6 +1963,12 @@ struct NftList {
 };
 
 
+struct SendIntent {
+    SendExpiration expiration;
+    std::vector<SendMessage> messages;
+};
+
+
 struct SendPreview {
     std::vector<SendMessage> messages;
     uint64_t valid_until;
@@ -1984,13 +1977,23 @@ struct SendPreview {
 };
 
 
-struct PrepareTransferRequest {
+struct SignMessagePreview {
+    std::vector<SendMessage> messages;
+    uint64_t valid_until;
+    bool needs_state_init;
+};
+
+
+struct SignMessageRequest {
     NonEmptyString operation_id;
+    bool force;
     SendIntent intent;
 };
 
 
-struct SendPreviewRequest {
+struct SendRequest {
+    NonEmptyString operation_id;
+    bool force;
     SendIntent intent;
 };
 
@@ -2009,16 +2012,13 @@ struct WalletSnapshot {
 };
 
 
-struct SignMessageRequest {
-    NonEmptyString operation_id;
-    bool force;
+struct SendPreviewRequest {
     SendIntent intent;
 };
 
 
-struct SendRequest {
+struct PrepareTransferRequest {
     NonEmptyString operation_id;
-    bool force;
     SendIntent intent;
 };
 

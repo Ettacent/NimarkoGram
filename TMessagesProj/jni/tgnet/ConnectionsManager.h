@@ -19,6 +19,7 @@
 #include <unordered_set>
 #include "Defines.h"
 #include "MainConnectionRtt.h"
+#include "mtproto_engine/mtproto_engine.h"
 
 #ifdef ANDROID
 #include <jni.h>
@@ -37,6 +38,12 @@ class TL_config;
 class EventObject;
 class Config;
 class ProxyCheckInfo;
+class JSONValue;
+class EngineHost;
+struct EngineState;
+struct EngineEvent;
+struct EngineSession;
+struct EngineSetupStorage;
 
 class ConnectionsManager {
 
@@ -85,6 +92,8 @@ public:
     void sendRequest(TLObject *object, onCompleteFunc onComplete, onQuickAckFunc onQuickAck, onWriteToSocketFunc onWriteToSocket, onRequestClearFunc onClear, uint32_t flags, uint32_t datacenterId, ConnectionType connectionType, bool immediate, int32_t requestToken);
     static void useJavaVM(JavaVM *vm, bool useJavaByteBuffers);
 #endif
+    void setRustEngineRequested(bool value);
+    bool isEngineMode();
 
     void reconnect(int32_t datacentrId, int32_t connectionType);
     void failNotRunningRequest(int32_t token);
@@ -117,6 +126,8 @@ private:
     void registerForInternalPushUpdates();
     void processRequestQueue(uint32_t connectionType, uint32_t datacenterId, Connection *connectedDownload = nullptr);
     void authorizeOnMovingDatacenter();
+    bool acceptsMigrateError(uint32_t fromDatacenterId, uint32_t toDatacenterId);
+    static uint32_t parseMigrateError(const std::string &text);
     void authorizedOnMovingDatacenter();
     Datacenter *getDatacenterWithId(uint32_t datacenterId);
     std::unique_ptr<TLObject> wrapInLayer(TLObject *object, Datacenter *datacenter, Request *baseRequest);
@@ -146,6 +157,40 @@ private:
     bool isNetworkAvailable();
 
     void scheduleCheckProxyInternal(ProxyCheckInfo *proxyCheckInfo);
+
+    bool processRequestResult(Request *request, std::unique_ptr<TLObject> &responseResult, Datacenter *datacenter, bool mediaConnection, int32_t networkType, int64_t timeMessage, uint32_t &retryRequestsFromDatacenter, uint32_t &retryRequestsConnections);
+
+    void initEngine();
+    void processRequestQueueEngine();
+    void onEngineEvent(uint64_t session, EngineEvent &event);
+    void onEngineRequestEvent(EngineSession &session, EngineEvent &event);
+    EngineSession *getEngineSession(Datacenter *datacenter, uint32_t connectionType);
+    void engineMakeAuthKey(Datacenter *datacenter);
+    void engineCollectAddresses(Datacenter *datacenter, bool media, uint32_t connectionType, EngineSetupStorage &storage);
+    void engineRememberAddresses(EngineSession &session, EngineSetupStorage &storage);
+    JSONValue *createInitParams();
+    PacketBuildStatus engineSendRequest(Request *request, EngineSession *session);
+    void engineCancelRequest(Request *request);
+    void engineDestroySessions(int32_t datacenterId);
+    void engineDestroyMainSessions();
+    void engineApplyAddresses(uint32_t datacenterId);
+    void engineApplyProxy();
+    void engineApplyEnvironment();
+    void engineSetOnline(bool online);
+    void engineSetPaused(bool paused);
+    void engineApplyPause();
+    bool engineSessionSleeps(bool main);
+    void engineNetworkChanged(bool available, int32_t type);
+    void engineFillEnvironment(MTEnvironment &environment, std::vector<std::string> &strings, NativeByteBuffer **params, bool cdn);
+    void engineCheckProxy(ProxyCheckInfo *proxyCheckInfo);
+    void engineLoadTemporaryKeys();
+    void engineSaveTemporaryKeys();
+    void engineShareTemporaryKey(EngineSession &session, int64_t keyId, int32_t expiresAt, int64_t boundTo);
+    void engineCheckProxyTimeouts();
+    void engineCheckReachability();
+    void engineApplyConnectionState(uint32_t flags);
+    void engineHeardFromServer(EngineSession &session);
+    bool engineResolveCaptcha(int32_t requestToken, int32_t generation, std::string &token);
     void checkProxyInternal(ProxyCheckInfo *proxyCheckInfo);
 
     int32_t instanceNum = 0;
@@ -246,6 +291,7 @@ private:
     std::unordered_set<int32_t> tokensToBeCancelled;
     int32_t lastPingId = 0;
     int64_t lastInvokeAfterMessageId = 0;
+    uint32_t lastInvokeAfterDatacenterId = 0;
 
     int32_t currentNetworkType = NETWORK_TYPE_WIFI;
     uint32_t currentVersion = 1;
@@ -281,7 +327,12 @@ private:
 
     ConnectiosManagerDelegate *delegate;
 
+    std::atomic<bool> rustEngineRequested{false};
+    bool engineMode = false;
+    EngineState *engine = nullptr;
+
     friend class ConnectionSocket;
+    friend class EngineHost;
     friend class ConnectionSession;
     friend class Connection;
     friend class Timer;

@@ -1,12 +1,9 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 #include <jni.h>
 #include <sys/stat.h>
 #include <climits>
 #include <unistd.h>
 #include <string>
-
-#include <android/log.h>
-#include "breakpad/src/client/linux/handler/exception_handler.h"
-#include "breakpad/src/client/linux/handler/minidump_descriptor.h"
 
 
 thread_local static char buf[PATH_MAX + 1];
@@ -24,8 +21,8 @@ extern "C" JNIEXPORT jstring Java_org_telegram_messenger_Utilities_readlink(JNIE
 }
 
 extern "C" JNIEXPORT jstring Java_org_telegram_messenger_Utilities_readlinkFd(JNIEnv *env, jclass clazz, int fd) {
-    std::string path = "/proc/self/fd/";
-    path += fd;
+    if (fd < 0) return nullptr;
+    const std::string path = "/proc/self/fd/" + std::to_string(fd);
     ssize_t result = readlink(path.c_str(), buf, PATH_MAX);
     jstring value = 0;
     if (result != -1) {
@@ -33,24 +30,4 @@ extern "C" JNIEXPORT jstring Java_org_telegram_messenger_Utilities_readlinkFd(JN
         value = env->NewStringUTF(buf);
     }
     return value;
-}
-
-bool dumpCallback(const google_breakpad::MinidumpDescriptor &descriptor,
-                  void *context,
-                  bool succeeded) {
-
-    __android_log_print(ANDROID_LOG_DEBUG, "tmessages",
-                        "Wrote breakpad minidump at %s succeeded=%d\n", descriptor.path(),
-                        succeeded);
-    return false;
-}
-
-extern "C"
-JNIEXPORT void JNICALL
-Java_org_telegram_messenger_Utilities_setupNativeCrashesListener(JNIEnv *env, jclass clazz,
-                                                                 jstring path) {
-    const char *dumpPath = (char *) env->GetStringUTFChars(path, NULL);
-    google_breakpad::MinidumpDescriptor descriptor(dumpPath);
-    new google_breakpad::ExceptionHandler(descriptor, NULL, dumpCallback, NULL, true, -1);
-    env->ReleaseStringUTFChars(path, dumpPath);
 }

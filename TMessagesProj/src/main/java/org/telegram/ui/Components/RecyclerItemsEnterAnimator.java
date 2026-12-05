@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Components;
 
 import android.animation.Animator;
@@ -13,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.function.Predicate;
 
 public class RecyclerItemsEnterAnimator {
 
@@ -131,6 +133,18 @@ public class RecyclerItemsEnterAnimator {
             animator.start();
             from--;
         }
+        scheduleItems(from, null);
+    }
+
+    public void showVisibleItemsAnimated(Predicate<View> eligible) {
+        if (listView.isAttachedToWindow()) scheduleItems(0, eligible);
+    }
+
+    public boolean ownsAlpha(View child) {
+        return alphaOwners.containsKey(child);
+    }
+
+    private void scheduleItems(int from, Predicate<View> eligible) {
         pendingFrom = Math.min(pendingFrom, Math.max(0, from));
         if (preDrawListener != null) {
             return;
@@ -155,12 +169,19 @@ public class RecyclerItemsEnterAnimator {
                     View child = listView.getChildAt(i);
                     int position = listView.getChildAdapterPosition(child);
                     if (!ignoreView.contains(child) && position >= finalFrom
-                            && !alphaOwners.containsKey(child) && child.getAlpha() == 1f) {
+                            && !alphaOwners.containsKey(child) && child.getAlpha() == 1f
+                            && (eligible == null || eligible.test(child))) {
                         AlphaAnimation owner = new AlphaAnimation(child, listView.getChildViewHolder(child), listView.getAdapter());
                         alphaOwners.put(child, owner);
                         int s = Math.min(height, Math.max(0, child.getTop()));
-                        int delay = height > 0 ? (int) ((s / (float) height) * 100) : 0;
+                        int delay = height > 0 ? (int) ((s / (float) height) * (eligible != null ? 36 : 100)) : 0;
                         ValueAnimator a = owner.animator;
+                        if (eligible != null) {
+                            child.setAlpha(0f);
+                            owner.appliedAlpha = 0f;
+                            owner.applied = true;
+                            a.setInterpolator(CubicBezierInterpolator.DEFAULT);
+                        }
                         a.addUpdateListener(valueAnimator -> {
                             if (alphaOwners.get(child) == owner) {
                                 owner.alpha = (float) valueAnimator.getAnimatedValue();
@@ -175,7 +196,7 @@ public class RecyclerItemsEnterAnimator {
                             }
                         });
                         a.setStartDelay(delay);
-                        a.setDuration(200);
+                        a.setDuration(eligible != null ? 220 : 200);
                         animatorSet.playTogether(a);
                     }
                 }

@@ -1053,6 +1053,7 @@ public class ConnectionsManager extends BaseController {
             packageId = "";
         }
 
+        native_setRustEngine(currentAccount, isMtprotoEngineEnabled(currentAccount));
         synchronized (IpStrategyCoordinator.PUBLICATION_LOCK) {
             nativeInitialized = false;
             ipAppliedOnline = false;
@@ -1066,6 +1067,10 @@ public class ConnectionsManager extends BaseController {
         WebProxyChecks.onInitChanged(currentAccount);
         checkConnection();
         dispatchInitializationListener(currentAccount);
+    }
+
+    private static boolean isMtprotoEngineEnabled(int account) {
+        return org.telegram.messenger.AppGlobalConfig.mtprotoEngineAtStart(account);
     }
 
     public static void setLangCode(String langCode) {
@@ -1586,6 +1591,7 @@ public class ConnectionsManager extends BaseController {
     public static native void native_setRegId(int currentAccount, String regId);
     public static native void native_setSystemLangCode(int currentAccount, String langCode);
     public static native void native_setJava(boolean useJavaByteBuffers);
+    public static native void native_setRustEngine(int currentAccount, boolean value);
     public static native void native_setPushConnectionEnabled(int currentAccount, boolean value);
     public static native void native_applyDnsConfig(int currentAccount, long address, String phone, int date);
     public static native long native_checkProxy(int currentAccount, String address, int port, String username, String password, String secret, RequestTimeDelegate requestTimeDelegate);

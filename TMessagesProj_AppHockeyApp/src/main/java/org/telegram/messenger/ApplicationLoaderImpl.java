@@ -74,40 +74,6 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
                 crashlytics.setCustomKey("user", Build.USER);
                 crashlytics.setCrashlyticsCollectionEnabled(true);
             }
-            /*
-            if (BuildVars.DEBUG_VERSION) {
-                Distribute.setEnabledForDebuggableBuild(true);
-                String appHash = org.telegram.messenger.BuildConfig.APP_CENTER_HASH;
-                if (TextUtils.isEmpty(appHash)) {
-                    throw new RuntimeException("App Center hash is empty. add to local.properties field APP_CENTER_HASH_PRIVATE and APP_CENTER_HASH_PUBLIC");
-                }
-                AppCenter.start(context.getApplication(), appHash, Distribute.class, Crashes.class, Analytics.class);
-                Crashes.getMinidumpDirectory().thenAccept(path -> {
-                    if (path != null) {
-                        Utilities.setupNativeCrashesListener(path);
-                    }
-                });
-                CustomProperties props = new CustomProperties();
-                props.set("model", Build.MODEL);
-                props.set("manufacturer", Build.MANUFACTURER);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    props.set("soc_model", Build.SOC_MODEL);
-                    props.set("soc_manufacturer", Build.SOC_MANUFACTURER);
-                }
-                props.set("device", Build.DEVICE);
-                props.set("product", Build.PRODUCT);
-                props.set("hardware", Build.HARDWARE);
-                props.set("user", Build.USER);
-                AppCenter.setCustomProperties(props);
-                String userId = "uid=" + UserConfig.getInstance(UserConfig.selectedAccount).clientUserId;
-                if (UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser() != null) {
-                    final String username = UserObject.getPublicUsername(UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser());
-                    if (!TextUtils.isEmpty(username))
-                        userId += " @" + username;
-                }
-                AppCenter.setUserId(userId);
-            }
-            */
         } catch (Throwable e) {
             FileLog.e(e);
         }

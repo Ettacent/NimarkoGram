@@ -65,7 +65,6 @@ target_dir=$(CDPATH= cd -- "$target_dir" && pwd)
 export CARGO_TARGET_DIR="$target_dir"
 
 # rustc records source, dependency and sysroot paths in object files. Give every machine the same virtual paths
-# so the archives do not depend on the checkout location or the user account (as build_tinylid.sh does).
 rust_sysroot=$("$RUSTC" --print sysroot)
 unset RUSTFLAGS
 CARGO_ENCODED_RUSTFLAGS=

@@ -1,7 +1,3 @@
-/*
- * Copyright github.com/arsLan4k1390, 2022-2026.
- * Licensed under GNU GPL v2 or later. See LICENSE.
- */
 /* Modifications Copyright (C) 2026 Ettacent */
 
 

@@ -82,6 +82,50 @@ public class Blur3Utils {
         }
     }
 
+    public interface LocalCapture {
+        void capture(@NonNull Canvas canvas, @NonNull RectF local);
+    }
+
+    private static final java.util.ArrayList<RectF> localRects = new java.util.ArrayList<>();
+    private static final Matrix inverseTmp = new Matrix();
+    private static int localDepth;
+
+    public static void captureTransformed(@NonNull Canvas canvas, @NonNull RectF position, @NonNull View view, @NonNull LocalCapture content) {
+        if (view.getVisibility() != View.VISIBLE || view.getAlpha() <= 0f) {
+            return;
+        }
+        if (localDepth == localRects.size()) {
+            localRects.add(new RectF());
+        }
+        final RectF local = localRects.get(localDepth++);
+        final int saveCount = canvas.save();
+        try {
+            canvas.translate(view.getLeft(), view.getTop());
+            local.set(position);
+            local.offset(-view.getLeft(), -view.getTop());
+            final Matrix matrix = view.getMatrix();
+            if (!matrix.isIdentity()) {
+                canvas.concat(matrix);
+                if (matrix.invert(inverseTmp)) {
+                    inverseTmp.mapRect(local);
+                }
+            }
+            final int scrollX = view.getScrollX(), scrollY = view.getScrollY();
+            if (scrollX != 0 || scrollY != 0) {
+                canvas.translate(-scrollX, -scrollY);
+                local.offset(scrollX, scrollY);
+            }
+            final float alpha = view.getAlpha();
+            if (alpha < 1f) {
+                canvas.saveLayerAlpha(local, (int) (alpha * 255));
+            }
+            content.capture(canvas, local);
+        } finally {
+            canvas.restoreToCount(saveCount);
+            localDepth--;
+        }
+    }
+
     public static Drawable wrapCenteredDrawable(Drawable drawable, int w, int h) {
         return new Drawable() {
             @Override

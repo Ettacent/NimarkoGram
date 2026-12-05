@@ -1,18 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/**
- * NG port of Cherrygram's LockAnimationView. Identical to CG's open-source
- * implementation — only the package is renamed. Used by the video-recording
- * lock indicator in the in-app camera (ChatAttachAlertPhotoLayout): when the
- * user is holding the record button and slides up, this view animates the
- * lock progress, and snaps to the locked state when the gesture completes.
- *
- * Originally missing from NG's camera port; ChatAttachAlertPhotoLayout's
- * lockAnimationView field + animations were dropped along with it. Restored
- * here for visual + UX parity with CG.
- *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- */
 package app.nimarkogram.messenger.camera;
 
 import android.content.Context;

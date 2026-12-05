@@ -77,7 +77,7 @@ import org.telegram.ui.Components.LayoutHelper;
 
 import app.nimarkogram.messenger.AppConfig;
 import org.telegram.ui.Components.LinkSpanDrawable;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.Premium.GiftPremiumBottomSheet;
 import org.telegram.ui.Components.Premium.boosts.BoostDialogs;
 import org.telegram.ui.Components.Premium.boosts.BoostRepository;

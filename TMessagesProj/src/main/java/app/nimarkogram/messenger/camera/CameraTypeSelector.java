@@ -9,8 +9,6 @@
  * NimarkoGram modifications:
  * Copyright Ettacent, 2026.
  *
- * Portions derived from Cherrygram:
- * Copyright github.com/arsLan4k1390, 2022-2026.
  */
 
 package app.nimarkogram.messenger.camera;

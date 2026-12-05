@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Components;
 
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import static org.telegram.messenger.AndroidUtilities.dpf2;

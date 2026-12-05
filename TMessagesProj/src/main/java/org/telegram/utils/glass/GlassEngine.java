@@ -70,7 +70,7 @@ public class GlassEngine {
     private final ArrayList<ViewPositionState> viewPositionStates = new ArrayList<>();
     private boolean positionsDirty;
 
-    private GlassPositionsMerger positionsMerger = GlassPositionsMerger.DEFAULT;
+    private GlassPositionsMerger positionsMerger = new GlassPositionsMerger(GlassPositionsMerger.Distance.INFINITE, GlassPositionsMerger.Distance.dp(48));
 
     public void setPositionsMerger(GlassPositionsMerger positionsMerger) {
         this.positionsMerger = positionsMerger;
@@ -313,8 +313,39 @@ public class GlassEngine {
         otherGenerationId++;
     }
 
+    public interface CaptureSignatureWriter {
+        void write(@NonNull GlassCaptureSignature out);
+    }
+
+    private @Nullable CaptureSignatureWriter captureSignatureWriter;
+    private @Nullable GlassCaptureSignature captureSignature;
+
+    public void setCaptureSignatureWriter(@Nullable CaptureSignatureWriter writer) {
+        captureSignatureWriter = writer;
+        if (writer != null && captureSignature == null) {
+            captureSignature = new GlassCaptureSignature();
+        }
+        if (captureSignature != null) {
+            captureSignature.reset();
+        }
+    }
+
     public void invalidateScroll() {
         scrollGenerationId++;
+    }
+
+    public boolean hasDrawableInside(@NonNull View view) {
+        for (int a = 0, N = viewPositionStates.size(); a < N; a++) {
+            View current = viewPositionStates.get(a).view.get();
+            while (current != null) {
+                if (current == view) {
+                    return true;
+                }
+                final ViewParent parent = current.getParent();
+                current = parent instanceof View ? (View) parent : null;
+            }
+        }
+        return false;
     }
 
     private long lastScrollGenerationId;
@@ -405,6 +436,14 @@ public class GlassEngine {
                     s.hasLostDisplayLists = false;
                     otherGenerationId++;
                 }
+            }
+        }
+
+        if (captureSignatureWriter != null && captureSignature != null) {
+            captureSignature.begin();
+            captureSignatureWriter.write(captureSignature);
+            if (captureSignature.end()) {
+                otherGenerationId++;
             }
         }
 

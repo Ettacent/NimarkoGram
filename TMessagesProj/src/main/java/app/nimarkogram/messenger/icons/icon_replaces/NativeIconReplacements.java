@@ -349,8 +349,8 @@ final class NativeIconReplacements {
             add(pack, R.drawable.photo_rectangle, R.drawable.ng_core_photo_rectangle_plumpy);
             add(pack, R.drawable.photo_rectangle_fill, R.drawable.ng_core_photo_rectangle_fill_plumpy);
             add(pack, R.drawable.pill_cache, R.drawable.ng_core_pill_cache_plumpy);
-            add(pack, R.drawable.pill_proxy, R.drawable.ng_core_pill_proxy_plumpy);
-            add(pack, R.drawable.pill_proxy_off, R.drawable.ng_core_pill_proxy_off_plumpy);
+            add(pack, R.drawable.pill_proxy, R.drawable.outline_shield_check_plumpy);
+            add(pack, R.drawable.pill_proxy_off, R.drawable.outline_shield_plain_24_plumpy);
             add(pack, R.drawable.pill_weather, R.drawable.ng_core_pill_weather_plumpy);
             add(pack, R.drawable.premium_ai_editor, R.drawable.ng_core_premium_ai_editor_plumpy);
             add(pack, R.drawable.premium_rich_editor, R.drawable.ng_core_premium_rich_editor_plumpy);

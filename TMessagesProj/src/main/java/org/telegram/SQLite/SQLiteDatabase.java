@@ -182,9 +182,28 @@ public class SQLiteDatabase {
         commitTransaction(sqliteHandle);
     }
 
+    public void interrupt() {
+        if (isOpen) {
+            interrupt(sqliteHandle);
+        }
+    }
+
+    public void setInterruptOnBusy(SQLiteDatabase other) {
+        if (isOpen) {
+            setInterruptOnBusy(sqliteHandle, other != null ? other.sqliteHandle : 0);
+        }
+    }
+
+    public int tryTransactionState() {
+        return isOpen ? tryTransactionState(sqliteHandle) : 0;
+    }
+
 	native long opendb(String fileName, String tempDir) throws SQLiteException;
 	native void closedb(long sqliteHandle) throws SQLiteException;
     native void beginTransaction(long sqliteHandle);
     native void commitTransaction(long sqliteHandle);
     private static native void finalizeStatement(long statementHandle);
+    native void interrupt(long sqliteHandle);
+    native int tryTransactionState(long sqliteHandle);
+    native void setInterruptOnBusy(long sqliteHandle, long otherHandle);
 }

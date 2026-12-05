@@ -1280,10 +1280,6 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
         }
     }
 
-    // NG: ported from Cherrygram EditTextCaption.makeSelectedCode/Mention so
-    // NimarkoChatActivityHelper's OPTION_TEXT_CODE / OPTION_TEXT_MENTION can wire
-    // through. Strings live under NM_CreateCode* / NM_CreateMention so locales
-    // can override the English defaults (CG used CG_CreateCode* / CG_CreateMention).
     public void makeSelectedCode() {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext());
         builder.setTitle(getString(R.string.NM_CreateCode));

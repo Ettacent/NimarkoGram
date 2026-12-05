@@ -33,6 +33,7 @@ public:
     int32_t messageSeqNo = 0;
     uint32_t datacenterId = 0;
     uint32_t connectionToken = 0;
+    uint32_t sentDatacenterId = 0;
     int32_t requestToken = 0;
     uint32_t retryCount = 0;
     bool failedBySalt = false;
@@ -57,6 +58,8 @@ public:
     bool isResending = false;
     int32_t instanceNum = 0;
     uint32_t serverFailureCount = 0;
+    uint64_t engineRequestId = 0;
+    uint64_t engineSession = 0;
     TLObject *rawRequest;
     std::unique_ptr<TLObject> rpcRequest;
     onCompleteFunc onCompleteRequestCallback;

@@ -1,0 +1,39 @@
+[package]
+name = "tgrust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+tlottie = { path = "../tlottie", default-features = false, features = ["cpu", "std", "c-api"] }
+tinyasr = { path = "../tinyasr", default-features = false, features = ["std", "c-api"] }
+tinylid = { path = "../tinylid", default-features = false, features = ["std", "c-api"] }
+gram-wallet = { path = "../gram-wallet" }
+mtproto-ffi = { path = "../mtproto-engine/crates/mtproto-ffi" }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+debug = false
+incremental = false
+
+[profile.release.package.gram-wallet]
+opt-level = "z"
+[profile.release.package.wallet-engine]
+opt-level = "z"
+[profile.release.package.ton]
+opt-level = "z"
+[profile.release.package.ton-connect-core]
+opt-level = "z"
+[profile.release.package.ton-connect-client]
+opt-level = "z"
+[profile.release.package.uniffi_core]
+opt-level = "z"

@@ -594,6 +594,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         iBlur3SourceColor = new GlassSourceColor();
 
+
         Bulletin.Delegate delegate = new Bulletin.Delegate() {
             @Override
             public int getBottomOffset(int tag) {
@@ -1610,6 +1611,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             }
             updateProfileBannerTabVisibility();
         }
+        if (boundNewsSource() instanceof NewsActivity news) news.onFeedNavigationSettled();
         scheduleCachedFeedPreparation();
     }
 
@@ -1747,6 +1749,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             default:
                 return null;
         }
+    }
+
+    public void setTabsVisibleByTab(boolean visible) {
+        animatorTabsVisible.setValue(visible, true);
     }
 
     public DialogsActivity getDialogsActivity() {
@@ -2174,11 +2180,16 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             .addGlobal(NotificationCenter.cgTabsUpdated)
             .addGlobal(NotificationCenter.activeAccountChanged);
 
+        syncFragmentsWithSettings();
+
         return super.onFragmentCreate();
     }
 
+    private boolean destroyed;
+
     @Override
     public void onFragmentDestroy() {
+        destroyed = true;
         finishNewsModeMotion();
         dismissDockMenu();
         lifecycleDestroyed = true;

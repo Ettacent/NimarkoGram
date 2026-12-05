@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 final class RoundVideoCameraController {
@@ -2091,6 +2092,11 @@ final class RoundVideoCameraController {
             diagnostics.log("camera dual-active capability: supported=false, reason=API<30");
             return;
         }
+        if (isSamsungExynos()) {
+            dualDisabled = true;
+            diagnostics.log("camera dual-active capability: supported=false, reason=Samsung Exynos");
+            return;
+        }
         CameraSelection initial = captureSelection();
         RoundVideoSession.CameraFacing otherFacing = initial.facing
                 == RoundVideoSession.CameraFacing.FRONT
@@ -2120,6 +2126,16 @@ final class RoundVideoCameraController {
         } finally {
             applySelection(initial);
         }
+    }
+
+    private static boolean isSamsungExynos() {
+        if (!"samsung".equalsIgnoreCase(Build.MANUFACTURER)) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return "Samsung".equalsIgnoreCase(Build.SOC_MANUFACTURER);
+        }
+        String hardware = Build.HARDWARE == null ? "" : Build.HARDWARE.toLowerCase(Locale.US);
+        return hardware.contains("exynos") || hardware.startsWith("s5e")
+                || hardware.startsWith("universal");
     }
 
     private static boolean isDualConfigurationCompatible(

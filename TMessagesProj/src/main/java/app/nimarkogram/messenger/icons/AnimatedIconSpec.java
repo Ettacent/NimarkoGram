@@ -12,6 +12,7 @@ public final class AnimatedIconSpec {
     private final String laterColorLayer;
     private final float colorChangeFrame;
     private final float[] pulseFrames;
+    static final int RECORD_DELETE_OUTLINE = 4;
     public final int recordDelete;
     private final float[][] motionFrames;
 
@@ -55,7 +56,7 @@ public final class AnimatedIconSpec {
     }
 
     public static AnimatedIconSpec recordDelete(int fallbackIcon, int clip) {
-        if (clip < 1 || clip > 3) throw new IllegalArgumentException();
+        if (clip < 1 || clip > RECORD_DELETE_OUTLINE) throw new IllegalArgumentException();
         DeleteTracks.prepare();
         return new AnimatedIconSpec(new int[]{fallbackIcon}, new float[]{0}, false, 1f, null, null, false, null, 0, clip, null);
     }
@@ -190,6 +191,17 @@ public final class AnimatedIconSpec {
         if (recordDelete == 0) throw new IllegalStateException();
         float f = Float.isNaN(frame) ? 0 : Math.max(0, Math.min(recordDelete == 3 ? 40 : 52, frame));
         out.frame = f;
+        if (recordDelete == RECORD_DELETE_OUTLINE) {
+            out.bodyX = 50;
+            out.bodyBottom = 92;
+            out.bodyWidth = out.bodyHeight = 60;
+            out.bodyAlpha = out.lidAlpha = 1;
+            out.shapeAlpha = out.dotAlpha = 0;
+            out.lidScaleX = out.lidScaleY = 1;
+            out.lidY = DeleteTracks.OUTLINE_LID.at(f);
+            out.lidRotation = DeleteTracks.OUTLINE_ROTATION.at(f);
+            return;
+        }
         boolean preview = recordDelete == 2, live = recordDelete == 3;
         out.lidY = live ? DeleteTracks.LIVE_LID.at(f) : DeleteTracks.LID.at(preview ? f - 4 : f);
         out.lidRotation = live ? DeleteTracks.LIVE_ROTATION.at(f) : DeleteTracks.ROTATION.at(preview ? f - 4 : f);
@@ -229,6 +241,12 @@ public final class AnimatedIconSpec {
 
     private static final class DeleteTracks {
         static void prepare() { }
+        static final Track OUTLINE_LID = new Track(false, new float[][]{
+                {0,21,.6f,0,.4f,1}, {8,17.5f,.6f,0,.4f,1}, {30,17.5f,.6f,0,.4f,1},
+                {36,21.6f,.6f,0,.4f,1}, {40,20.8f,.6f,0,.4f,1}, {44,21}});
+        static final Track OUTLINE_ROTATION = new Track(false, new float[][]{
+                {0,0,.6f,0,.4f,1}, {8,-12,.6f,0,.4f,1}, {30,-12,.6f,0,.4f,1},
+                {36,3,.6f,0,.4f,1}, {40,-2,.6f,0,.4f,1}, {44,0}});
         static final Track LID = new Track(true, new float[][]{
                 {5,21,.333f,0,.833f,1,7.333f,.833f}, {10,65,.228f,0,.445f,1,-.833f,7.333f},
                 {21,16,.167f,0,.833f,.833f,-7.333f,-.333f}, {25,21,.167f,.167f,.833f,.833f,.333f,0},

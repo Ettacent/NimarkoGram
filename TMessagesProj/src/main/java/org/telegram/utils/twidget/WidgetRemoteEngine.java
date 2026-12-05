@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.content.pm.ApplicationInfo;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -21,6 +22,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -62,7 +64,8 @@ final class WidgetRemoteEngine extends WidgetEngine {
     private static final long SETTLE_MS = 1_000;
     private boolean forked = Build.VERSION.SDK_INT >= 29;
     private Boolean lowRam;
-    private volatile boolean unsupported;
+    private volatile String unsupported;
+    private boolean libraryChecked;
 
     static volatile int debugMaxProcesses = -1;
     static volatile boolean debugForked = true;
@@ -72,7 +75,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
     void debugNoFilter(boolean noFilter) {
         if (debugNoFilter == noFilter) return;
         debugNoFilter = noFilter;
-        unsupported = false;
+        unsupported = null;
         debugDrop();
     }
 
@@ -205,6 +208,11 @@ final class WidgetRemoteEngine extends WidgetEngine {
                     connected.files(WidgetFileGate.instance());
                 } catch (RemoteException error) {
                     return;
+                } catch (RuntimeException error) {
+                    String message = error.getMessage();
+                    if (message != null && message.startsWith(WidgetEngineService.NO_LIBRARY)) off(WidgetEngineService.NO_LIBRARY, message);
+                    close(this);
+                    return;
                 }
                 engine = connected;
                 if (BuildVars.LOGS_ENABLED)
@@ -242,6 +250,8 @@ final class WidgetRemoteEngine extends WidgetEngine {
     }
 
     private EngineProcess start(boolean warm) {
+        checkLibrary();
+        if (unsupported != null) throw new IllegalStateException(unsupported);
         boolean zygote = forked && debugForked;
         boolean shared = maxProcesses() <= 1;
         EngineProcess created = new EngineProcess(++nextProcess, zygote, shared);
@@ -276,8 +286,34 @@ final class WidgetRemoteEngine extends WidgetEngine {
         return created;
     }
 
+    private void checkLibrary() {
+        if (libraryChecked || context == null) return;
+        libraryChecked = true;
+        try {
+            ApplicationInfo info = context.getApplicationInfo();
+            if ((info.flags & ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS) != 0 && info.nativeLibraryDir != null
+                    && !new File(info.nativeLibraryDir, "libtwidget.so").isFile()) {
+                off(WidgetEngineService.NO_LIBRARY, WidgetEngineService.NO_LIBRARY + ": no libtwidget.so in " + info.nativeLibraryDir);
+            }
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+        }
+    }
+
+    private void off(String reason, String details) {
+        if (unsupported != null) return;
+        unsupported = reason;
+        if (WidgetEngineService.NO_LIBRARY.equals(reason)) FileLog.e(new IllegalStateException("widgets are off: " + details));
+        else FileLog.e("widgets are off: " + details);
+        for (EngineProcess other : new ArrayList<>(processes)) {
+            if (other.live == 0) close(other);
+        }
+    }
+
     private void topUp() {
-        if (context == null || !kept || !foreground || debugNoSpare || unsupported) return;
+        if (context == null || !kept || !foreground || debugNoSpare) return;
+        checkLibrary();
+        if (unsupported != null) return;
         int max = maxProcesses();
         try {
             long now = SystemClock.elapsedRealtime();
@@ -286,12 +322,13 @@ final class WidgetRemoteEngine extends WidgetEngine {
                 main.postDelayed(refill, settledAt - now + 20);
                 return;
             }
+            boolean mayStart = spareFailures < SPARE_FAILURES || now >= spareRetryAt;
             if (max <= 1) {
-                if (processes.isEmpty()) start(true);
+                if (processes.isEmpty() && mayStart) start(true);
                 return;
             }
             int wanted = now < expectUntil ? expected : 1;
-            while (spares.size() < wanted && processes.size() < max && (spareFailures < SPARE_FAILURES || now >= spareRetryAt)) {
+            while (spares.size() < wanted && processes.size() < max && mayStart) {
                 spares.add(start(true));
             }
         } catch (RuntimeException error) {
@@ -488,7 +525,8 @@ final class WidgetRemoteEngine extends WidgetEngine {
     long create(Context context, String html, String theme, float width, float density,
             int cpuMultiplier, String locale, String storage, String sdk, String stoppedLabel, boolean visible,
             WidgetSandboxBackend backend) throws Exception {
-        if (unsupported) throw new IllegalStateException(WidgetEngineService.NO_FILTER);
+        String off = unsupported;
+        if (off != null) throw new IllegalStateException(off);
         long start = SystemClock.uptimeMillis();
         long key = backend.session().processKey;
         EngineProcess process = null;
@@ -499,6 +537,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
             synchronized (lock) {
                 if (this.context == null) this.context = context.getApplicationContext();
                 for (int attempt = 0; attempt < 2 && engine == null; attempt++) {
+                    if (unsupported != null) throw new IllegalStateException(unsupported);
                     long deadline = SystemClock.elapsedRealtime() + BIND_TIMEOUT_MS;
                     while ((process = acquire(key, evicted)) == null) {
                         long left = deadline - SystemClock.elapsedRealtime();
@@ -538,16 +577,14 @@ final class WidgetRemoteEngine extends WidgetEngine {
             nativeId = engine.create(utf8(html), utf8(theme), width, density, cpuMultiplier, utf8(locale),
                     utf8(storage), utf8(sdk), utf8(stoppedLabel), visible, client);
         } catch (Exception error) {
-            boolean noFilter = error instanceof IllegalStateException && WidgetEngineService.NO_FILTER.equals(error.getMessage());
+            String message = error instanceof IllegalStateException ? error.getMessage() : null;
             synchronized (lock) {
                 process.creating--;
                 release(process);
-                if (noFilter && !unsupported) {
-                    unsupported = true;
-                    FileLog.e("widgets are off: the kernel has no seccomp filter for the engine's process");
-                    for (EngineProcess other : new ArrayList<>(processes)) {
-                        if (other.live == 0) close(other);
-                    }
+                if (WidgetEngineService.NO_FILTER.equals(message)) {
+                    off(WidgetEngineService.NO_FILTER, "the kernel has no seccomp filter for the engine's process");
+                } else if (message != null && message.startsWith(WidgetEngineService.NO_LIBRARY)) {
+                    off(WidgetEngineService.NO_LIBRARY, message);
                 }
             }
             throw error;

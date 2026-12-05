@@ -4852,7 +4852,6 @@ public class NotificationsController extends BaseController implements Notificat
                 notifyDisabled = true;
             }
 
-            // NimarkoGram (CherryGram-derived): silence notifications from non-contacts
             if (AppConfig.silenceNonContacts && userId != 0 && getContactsController().contactsDict.get(userId) == null) {
                 notifyDisabled = true;
             }

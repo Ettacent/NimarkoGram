@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 // [VOICE-FIELD] The second live-transcript look (user 11-13, from the "dictation-night-3" demo): while a locked voice records,
 // the speech grows in a glass field right above the recording bar — the dictation's listening glow around it, new words
 // arriving in the accent and settling. Paused (the usual preview with trim / listen / send / resume): the glow goes, a small
@@ -11,6 +12,7 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -36,7 +38,9 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 
+import app.nimarkogram.messenger.icons.IconResources;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.ui.Components.voice.SpeechControlIcons;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AiButtonDrawable;
@@ -286,7 +290,10 @@ public class VoiceFieldOverlay extends View {
         hintPaint.setColor(Theme.getColor(Theme.key_chat_messagePanelHint, rp));
         hintBaseA = android.graphics.Color.alpha(hintPaint.getColor());
         labelPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, rp));
-        aiIcon.setColorFilter(new PorterDuffColorFilter(labelPaint.getColor(), PorterDuff.Mode.SRC_IN));
+        rowIconFilter = new PorterDuffColorFilter(labelPaint.getColor(), PorterDuff.Mode.SRC_IN);
+        aiIcon.setColorFilter(rowIconFilter);
+        if (gearIcon != null) gearIcon.setColorFilter(rowIconFilter);
+        if (sendTextIcon != null) sendTextIcon.setColorFilter(rowIconFilter);
         sendPaint.setColor(sendColor);
         sendIcon.setColorFilter(new PorterDuffColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN));
         caretPaint.setColor(accent);
@@ -324,7 +331,8 @@ public class VoiceFieldOverlay extends View {
             revertT = 0f;
             languageName = languageShort = languageShown = null;
             placeholder = null;
-            if (fitHint != null) fitHint.setText(null, false);
+            if (fitHint == null) fitHint = new org.telegram.ui.Dictation.FitHintText(this, hintPaint.getTextSize());
+            fitHint.setText(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.SpeechToTextListening), false);
             hintLayout = null;
             langT = 0f;
             busy = false;
@@ -522,9 +530,9 @@ public class VoiceFieldOverlay extends View {
                 k++;
             }
         } else {
-            // anything else: the old text cross-fades into the new one, the field's height follows
             fades.clear();
             oldLayout = layout;
+            oldOnTop = false;
             crossStart = now;
         }
         shownText = full;
@@ -944,55 +952,58 @@ public class VoiceFieldOverlay extends View {
             oldLayout = null;
             oldOnTop = false;
         }
-        if (oldLayout != null && !oldOnTop) {
-            canvas.save();
-            canvas.translate(tx, field.top + padV - Math.max(0, oldLayout.getHeight() - lineH * MAX_LINES));
-            textPaint.setAlpha((int) (255 * alpha * (1f - crossK)));
-            oldLayout.draw(canvas);
-            canvas.restore();
+        final boolean sequentialCross = oldLayout != null && !oldOnTop;
+        if (sequentialCross && crossK < .5f) {
+            final float outA = alpha * (1f - crossK * 2f);
+            if (outA > .005f) {
+                final int oldSave = canvas.saveLayerAlpha(field.left, field.top, field.right, field.bottom, (int) (255 * outA), Canvas.ALL_SAVE_FLAG);
+                canvas.translate(tx, field.top + padV - Math.max(0, oldLayout.getHeight() - lineH * MAX_LINES));
+                textPaint.setAlpha(255);
+                oldLayout.draw(canvas);
+                canvas.restoreToCount(oldSave);
+            }
         }
         if (layout != null && tmActive) {
             // [VOICE-FIELD-H-SYNC] the words glide to where they END (the field's final top), as the edge does
             tmDraw(canvas, now, tx, hTo >= 0 ? curB - hTo + padV - targetScroll : ty, alpha);
         } else if (layout != null && rbActive) {
             rbDraw(canvas, now, tx, ty, alpha, field.top + padV, visibleH);
-        } else if (layout != null) {
-            canvas.save();
-            canvas.translate(tx, ty);
-            shimmerOn(now);
-            cutBgT = cutRects.isEmpty() ? 0f : approach(cutBgT, cutBgOn ? 1f : 0f, dt, .10f);
-            if (!cutRects.isEmpty()) {
-                cutPaint.setColor(highlight);
-                cutPaint.setAlpha((int) (android.graphics.Color.alpha(highlight) * alpha * crossK * cutBgT));
-                for (RectF r : cutRects) canvas.drawRoundRect(r, CUT_R, CUT_R, cutPaint);
+        } else if (layout != null && (!sequentialCross || crossK >= .5f)) {
+            final float inA = sequentialCross ? alpha * Math.min(1f, (crossK - .5f) * 2f) : alpha;
+            if (inA > .005f) {
+                final int inSave = sequentialCross && inA < alpha
+                        ? canvas.saveLayerAlpha(field.left, field.top, field.right, field.bottom, (int) (255 * inA), Canvas.ALL_SAVE_FLAG)
+                        : canvas.save();
+                canvas.translate(tx, ty);
+                shimmerOn(now);
+                cutBgT = cutRects.isEmpty() ? 0f : approach(cutBgT, cutBgOn ? 1f : 0f, dt, .10f);
+                if (!cutRects.isEmpty()) {
+                    cutPaint.setColor(highlight);
+                    cutPaint.setAlpha((int) (android.graphics.Color.alpha(highlight) * inA * cutBgT));
+                    for (RectF r : cutRects) canvas.drawRoundRect(r, CUT_R, CUT_R, cutPaint);
+                }
+                textPaint.setAlpha(sequentialCross ? 255 : (int) (255 * alpha));
+                layout.draw(canvas);
+                if (oldLayout != null && oldOnTop && oldLayout.getText().length() == layout.getText().length()) {
+                    final float settle = crossK * crossK * (3 - 2 * crossK);
+                    textPaint.setAlpha((int) (255 * alpha * (1f - settle)));
+                    oldLayout.draw(canvas); // same glyphs, the old colours over the new ones, fading
+                    textPaint.setAlpha((int) (255 * alpha));
+                }
+                shimmerOff();
+                canvas.restoreToCount(inSave);
             }
-            textPaint.setAlpha((int) (255 * alpha)); // [VTT-NO-FLICKER] the new text is there at once; only the old fades out (both at half read as a blink)
-            layout.draw(canvas);
-            if (oldLayout != null && oldOnTop && oldLayout.getText().length() == layout.getText().length()) {
-                final float settle = crossK * crossK * (3 - 2 * crossK);
-                textPaint.setAlpha((int) (255 * alpha * (1f - settle)));
-                oldLayout.draw(canvas); // same glyphs, the old colours over the new ones, fading
-                textPaint.setAlpha((int) (255 * alpha));
-            }
-            shimmerOff();
-            canvas.restore();
-        } else {
+        } else if (layout == null) {
             // listening: "Listening…"; paused with nothing left (a trim kept only silence): "No text recognized", as pale
             updateHintShader();
-            // "Downloading models… 20 / 30 MB" instead: its own text, scaled down to the line's width, the counter animated
-            final float fitK = fitHint != null ? fitHint.shown() : 0f;
             if (pausedT < 1f) {
-                if (fitK < 1f) {
-                    hintPaint.setAlpha((int) (hintBaseA * alpha * (1f - pausedT) * (1f - fitK)));
-                    canvas.save();
-                    canvas.translate(tx + dp(4), field.top + padV);
-                    hintLayout.draw(canvas);
-                    canvas.restore();
+                if (fitHint == null) {
+                    fitHint = new org.telegram.ui.Dictation.FitHintText(this, hintPaint.getTextSize());
+                    fitHint.setText(placeholder != null ? placeholder : org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.SpeechToTextListening), false);
                 }
-                if (fitK > 0f) {
-                    fitHint.draw(canvas, tx + dp(4), tx + layoutWidth, field.top + padV + lineH / 2f, hintPaint.getTextSize(),
-                        hintPaint.getColor() | 0xFF000000, hintPaint.getShader(), (int) (hintBaseA * alpha * (1f - pausedT)));
-                }
+                fitHint.shown();
+                fitHint.draw(canvas, tx + dp(4), tx + layoutWidth, field.top + padV + lineH / 2f, hintPaint.getTextSize(),
+                    hintPaint.getColor() | 0xFF000000, hintPaint.getShader(), (int) (hintBaseA * alpha * (1f - pausedT)));
             }
             if (pausedT > 0f && emptyLayout != null) {
                 emptyPaint.setAlpha((int) (emptyBaseA * alpha * pausedT * (dark ? .8f : 1f)));
@@ -1291,6 +1302,14 @@ public class VoiceFieldOverlay extends View {
 
     /** the divider + ⌃ at the pill's right end (the dictation island's look) */
     private void drawChevronPart(Canvas canvas, RectF p, float a) {
+        final float dx = p.right - dp(10) - dp(14) - dp(8) - dp(1);
+        chevronX = dx;
+        dividerPaint.setColor(Theme.multAlpha(labelPaint.getColor(), .14f * a));
+        canvas.drawRect(dx, p.centerY() - dp(10), dx + dp(1), p.centerY() + dp(10), dividerPaint);
+        drawChevron(canvas, p.right - dp(10) - dp(7), p.centerY(), a);
+    }
+
+    private void drawChevron(Canvas canvas, float cx, float cy, float a) {
         if (chevronPath.isEmpty()) {
             chevronPath.moveTo(-dpf2(3.8f), dpf2(1.9f));
             chevronPath.lineTo(0, -dpf2(1.9f));
@@ -1300,15 +1319,11 @@ public class VoiceFieldOverlay extends View {
             chevronPaint.setStrokeCap(Paint.Cap.ROUND);
             chevronPaint.setStrokeJoin(Paint.Join.ROUND);
         }
-        final float dx = p.right - dp(10) - dp(14) - dp(8) - dp(1);
-        chevronX = dx;
-        dividerPaint.setColor(Theme.multAlpha(labelPaint.getColor(), .14f * a));
-        canvas.drawRect(dx, p.centerY() - dp(10), dx + dp(1), p.centerY() + dp(10), dividerPaint);
         chevronPaint.setColor(labelPaint.getColor());
         chevronPaint.setAlpha((int) (255 * a));
         canvas.save();
-        canvas.translate(p.right - dp(10) - dp(7), p.centerY());
-        canvas.drawPath(chevronPath, chevronPaint);
+        canvas.translate(cx, cy);
+        speechIcons.drawChevron(getContext(), canvas, chevronPath, chevronPaint, 0);
         canvas.restore();
     }
 
@@ -1326,7 +1341,12 @@ public class VoiceFieldOverlay extends View {
     private float langT, pressLang, pressGear, pressSendText, sendTextT, langLabelW, languageKnownT;
     private boolean langHidden;
     private final RectF langRect = new RectF(), gearRect = new RectF(), sendTextRect = new RectF();
-    private Drawable globeIcon, gearIcon, sendTextIcon;
+    private final SpeechControlIcons speechIcons = new SpeechControlIcons();
+    private Drawable gearIcon, sendTextIcon;
+    private Resources rowIconResources;
+    private long rowIconGeneration;
+    private boolean stockGear;
+    private PorterDuffColorFilter rowIconFilter;
     private final int GEAR_W = dp(36);
     private LinearGradient detectGlint, detectHue;
     private final Matrix detectHueM = new Matrix();
@@ -1355,11 +1375,13 @@ public class VoiceFieldOverlay extends View {
     public void setPlaceholder(String text) {
         if (java.util.Objects.equals(text, placeholder)) return;
         placeholder = text;
+        final String shownText = text != null ? text : org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.SpeechToTextListening);
         if (fitHint == null) {
-            if (text == null) return;
-            fitHint = new org.telegram.ui.Dictation.FitHintText(this);
+            fitHint = new org.telegram.ui.Dictation.FitHintText(this, hintPaint.getTextSize());
+            fitHint.setText(shownText, false);
+        } else {
+            fitHint.setText(shownText, true);
         }
-        fitHint.setText(text, true);
         invalidate();
     }
 
@@ -1377,6 +1399,21 @@ public class VoiceFieldOverlay extends View {
         return dp(12) + dp(18) + dp(6) + lw + dp(8) + dp(8) + dp(13);
     }
 
+    private void refreshRowIcons() {
+        Resources resources = getContext().getResources();
+        IconResources pack = resources instanceof IconResources ? (IconResources) resources : null;
+        long generation = pack == null ? -1 : pack.getReplacementGeneration();
+        if (rowIconResources == resources && rowIconGeneration == generation) return;
+
+        gearIcon = resources.getDrawable(R.drawable.msg_settings, getContext().getTheme()).mutate();
+        sendTextIcon = resources.getDrawable(R.drawable.voice_field_send_text, getContext().getTheme()).mutate();
+        gearIcon.setColorFilter(rowIconFilter);
+        sendTextIcon.setColorFilter(rowIconFilter);
+        stockGear = pack == null || !pack.hasReplacement(R.drawable.msg_settings);
+        rowIconResources = resources;
+        rowIconGeneration = generation;
+    }
+
     private void drawLangPill(Canvas canvas, float a, float dt, boolean hasText) {
         languageKnownT = approach(languageKnownT, languageName != null ? 1f : 0f, dt, .09f);
         languageShown = languageName;
@@ -1391,7 +1428,7 @@ public class VoiceFieldOverlay extends View {
         final float h = dp(36);
         final float bottom = field.top - dp(8);
         final float e = langT * langT * (3 - 2 * langT);
-        final int fg = labelPaint.getColor();
+        refreshRowIcons();
         // (⚙)
         final float gl = field.left + dp(2);
         gearRect.set(gl, bottom - h, gl + GEAR_W, bottom);
@@ -1401,20 +1438,20 @@ public class VoiceFieldOverlay extends View {
         float sc = (.9f + .1f * e) * (1f - .06f * pressGear);
         canvas.scale(sc, sc, gearRect.centerX(), gearRect.centerY());
         drawIsland(canvas, gearGlass, gearRect, a);
-        if (gearIcon == null) gearIcon = getContext().getResources().getDrawable(R.drawable.msg_settings).mutate();
-        gearIcon.setColorFilter(new PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN));
         gearIcon.setAlpha((int) (255 * a));
         final int gx = (int) gearRect.centerX(), gy = (int) gearRect.centerY();
         final int gs = dp(18.5f); // user 11-16: the gear a touch smaller in its island (was 22 dp)
         gearIcon.setBounds(Math.round(gx - gs / 2f), Math.round(gy - gs / 2f), Math.round(gx - gs / 2f) + gs, Math.round(gy - gs / 2f) + gs);
-        // [VTT-GEAR-WEIGHT] user 11-24: the 24 dp bitmap shrunk to 18.5 dp read thinner than its neighbours — ~0.1 dp bolder
-        // outline: the glyph drawn shifted by ±0.05 dp on each axis (a tiny dilation), no size change
-        final float gd = org.telegram.messenger.AndroidUtilities.dpf2(0.05f);
-        for (int gi = 0; gi < 4; gi++) {
-            canvas.save();
-            canvas.translate(gi == 0 ? -gd : gi == 1 ? gd : 0, gi == 2 ? -gd : gi == 3 ? gd : 0);
+        if (stockGear) {
+            final float gd = dpf2(0.05f);
+            for (int gi = 0; gi < 4; gi++) {
+                canvas.save();
+                canvas.translate(gi == 0 ? -gd : gi == 1 ? gd : 0, gi == 2 ? -gd : gi == 3 ? gd : 0);
+                gearIcon.draw(canvas);
+                canvas.restore();
+            }
+        } else {
             gearIcon.draw(canvas);
-            canvas.restore();
         }
         canvas.restore();
         // (🌐 English ⌃)
@@ -1466,8 +1503,6 @@ public class VoiceFieldOverlay extends View {
             sc = (.6f + .4f * se) * (1f - .04f * pressSendText); // user 11-25: scales in / out more
             canvas.scale(sc, sc, sendTextRect.left, sendTextRect.centerY());
             drawIsland(canvas, sendTextGlass, sendTextRect, sa);
-            if (sendTextIcon == null) sendTextIcon = getContext().getResources().getDrawable(R.drawable.voice_field_send_text).mutate();
-            sendTextIcon.setColorFilter(new PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN));
             sendTextIcon.setAlpha((int) (255 * sa));
             final int ix = (int) (sendTextRect.left + dp(12)), iy = (int) (sendTextRect.centerY() - dp(11));
             sendTextIcon.setBounds(ix, iy, ix + dp(22), iy + dp(22));
@@ -1498,16 +1533,10 @@ public class VoiceFieldOverlay extends View {
     }
 
     private void drawLangContent(Canvas canvas, RectF r, float a) {
-        if (globeIcon == null) {
-            globeIcon = getContext().getResources().getDrawable(R.drawable.msg_language).mutate();
-        }
-        final int fg = labelPaint.getColor();
+        refreshRowIcons();
         final float cy = r.centerY();
-        globeIcon.setColorFilter(new PorterDuffColorFilter(fg, PorterDuff.Mode.SRC_IN));
-        globeIcon.setAlpha((int) (255 * a));
-        final int gl = (int) (r.left + dp(12)), gt = (int) (cy - dp(9));
-        globeIcon.setBounds(gl, gt, gl + dp(18), gt + dp(18));
-        globeIcon.draw(canvas);
+        speechIcons.drawGlobe(getContext(), canvas, (int) (r.left + dp(12)), (int) (cy - dp(9)),
+                dp(18), labelPaint.getColor(), a, dark);
         final float mainR = r.right;
         final float chevCx = mainR - dp(13) - dp(4);
         canvas.save();
@@ -1564,21 +1593,7 @@ public class VoiceFieldOverlay extends View {
         }
         labelPaint.setAlpha(la);
         canvas.restore();
-        if (chevronPath.isEmpty()) {
-            chevronPath.moveTo(-dpf2(3.8f), dpf2(1.9f));
-            chevronPath.lineTo(0, -dpf2(1.9f));
-            chevronPath.lineTo(dpf2(3.8f), dpf2(1.9f));
-            chevronPaint.setStyle(Paint.Style.STROKE);
-            chevronPaint.setStrokeWidth(dpf2(1.75f));
-            chevronPaint.setStrokeCap(Paint.Cap.ROUND);
-            chevronPaint.setStrokeJoin(Paint.Join.ROUND);
-        }
-        chevronPaint.setColor(fg);
-        chevronPaint.setAlpha((int) (255 * a));
-        canvas.save();
-        canvas.translate(chevCx, cy);
-        canvas.drawPath(chevronPath, chevronPaint);
-        canvas.restore();
+        drawChevron(canvas, chevCx, cy, a);
     }
 
     /** the language pill's content as a view (a menu morphing out of it draws it) */

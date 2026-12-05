@@ -5246,8 +5246,15 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             button.setSubText(OnchainGiftSale.isOnchainLot(gift) ? null : StarsIntroActivity.replaceStars(formatPluralStringComma("ResellGiftBuyEq", (int) stars.asDecimal())), !firstSet);
         } else {
             button.setText(StarsIntroActivity.replaceStars(formatPluralStringComma("ResellGiftBuy", (int) stars.asDecimal())), !firstSet);
-            button.setSubText(null, !firstSet);
+            final AmountUtils.Amount ton = gift.getResellAmount(AmountUtils.Currency.TON);
+            final boolean grams = gift instanceof TL_stars.TL_starGiftUnique && ton != null && ton.asNano() > 0
+                && OnchainGiftSale.canPayStarsLotFromWallet(currentAccount, (TL_stars.TL_starGiftUnique) gift, getResaleRecipient());
+            button.setSubText(grams ? StarsIntroActivity.whiteGram(true, StarsIntroActivity.replaceStars(true, LocaleController.formatString(R.string.ResellGiftBuyOrTON, ton.asFormatString()))) : null, !firstSet);
         }
+    }
+
+    private long getResaleRecipient() {
+        return slugStarGift != null && resale && dialogId != 0 ? dialogId : UserConfig.getInstance(currentAccount).getClientUserId();
     }
 
     public boolean isSaved() {
@@ -8494,7 +8501,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             return;
         }
 
-        final long to = slugStarGift != null && resale && dialogId != 0 ? dialogId : UserConfig.getInstance(currentAccount).getClientUserId();
+        final long to = getResaleRecipient();
         final AmountUtils.Currency currency = gift.resale_ton_only ?
             AmountUtils.Currency.TON : AmountUtils.Currency.STARS;
 

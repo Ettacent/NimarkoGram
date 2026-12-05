@@ -16,6 +16,10 @@ final class CoreIconReplacements {
             pack.replaces.put(R.drawable.iv_math, R.drawable.ng_editor_math_solar);
             pack.replaces.put(R.drawable.iv_super, R.drawable.ng_editor_super_solar);
             pack.replaces.put(R.drawable.iv_sub, R.drawable.ng_editor_sub_solar);
+            pack.replaces.put(R.drawable.news_arrow_up, R.drawable.ng_news_arrow_up_solar);
+            pack.replaces.put(R.drawable.speech_row_captions, R.drawable.ng_speech_row_captions_solar);
+            pack.replaces.put(R.drawable.speech_privacy_cube, R.drawable.ng_speech_privacy_cube_solar);
+            pack.replaces.put(R.drawable.msg_gallery_locked2, R.drawable.ng_gallery_lock_badge_solar);
         } else if (pack instanceof LiquidGlassFullReplace) {
             pack.replaces.put(R.drawable.menu_sidebar_right, R.drawable.msg_contacts_name_liquid);
             pack.replaces.put(R.drawable.location_city, R.drawable.ng_upgrade_location_city_liquid);
@@ -23,12 +27,20 @@ final class CoreIconReplacements {
             pack.replaces.put(R.drawable.iv_math, R.drawable.ng_editor_math_liquid);
             pack.replaces.put(R.drawable.iv_super, R.drawable.ng_editor_super_liquid);
             pack.replaces.put(R.drawable.iv_sub, R.drawable.ng_editor_sub_liquid);
+            pack.replaces.put(R.drawable.news_arrow_up, R.drawable.ng_news_arrow_up_liquid);
+            pack.replaces.put(R.drawable.speech_row_captions, R.drawable.ng_speech_row_captions_liquid);
+            pack.replaces.put(R.drawable.speech_privacy_cube, R.drawable.ng_speech_privacy_cube_liquid);
+            pack.replaces.put(R.drawable.msg_gallery_locked2, R.drawable.ng_gallery_lock_badge_liquid);
         } else if (pack instanceof PlumpyFullReplace) {
             pack.replaces.put(R.drawable.menu_sidebar_right, R.drawable.menu_sidebar_plumpy);
             pack.replaces.put(R.drawable.location_city, R.drawable.ng_upgrade_location_city_plumpy);
             pack.replaces.put(R.drawable.iv_math, R.drawable.ng_editor_math_plumpy);
             pack.replaces.put(R.drawable.iv_super, R.drawable.ng_editor_super_plumpy);
             pack.replaces.put(R.drawable.iv_sub, R.drawable.ng_editor_sub_plumpy);
+            pack.replaces.put(R.drawable.news_arrow_up, R.drawable.ng_news_arrow_up_plumpy);
+            pack.replaces.put(R.drawable.speech_row_captions, R.drawable.ng_speech_row_captions_plumpy);
+            pack.replaces.put(R.drawable.speech_privacy_cube, R.drawable.ng_speech_privacy_cube_plumpy);
+            pack.replaces.put(R.drawable.msg_gallery_locked2, R.drawable.ng_gallery_lock_badge_plumpy);
         }
         pack.noTint.remove(R.drawable.iv_math);
         pack.noTint.remove(R.drawable.menu_sidebar_right);
@@ -48,6 +60,11 @@ final class CoreIconReplacements {
         pack.addAlias(R.drawable.settings_business, R.drawable.msg_work);
         pack.addAlias(R.drawable.settings_gift, R.drawable.msg_gift_premium);
         pack.addAlias(R.drawable.settings_ask, R.drawable.msg2_ask_question);
+        pack.addAlias(R.drawable.voice_field_send_text, R.drawable.msg2_ask_question);
+        pack.addAlias(R.drawable.speech_row_mic, R.drawable.calls_unmute);
+        pack.addAlias(R.drawable.speech_row_lock, R.drawable.msg_secret);
+        pack.addAlias(R.drawable.speech_privacy_lock, R.drawable.msg_secret);
+        pack.addAlias(R.drawable.speech_privacy_download, R.drawable.msg_download);
         pack.addAlias(R.drawable.settings_faq, R.drawable.msg_help);
         pack.addAlias(R.drawable.settings_features, R.drawable.filter_light_solar);
         pack.addAlias(R.drawable.settings_policy, R.drawable.msg2_policy);

@@ -5,7 +5,6 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
-require_ndk
 require_command cargo
 require_command rustup
 
@@ -21,37 +20,11 @@ BUILD_DIR="${WALLET_ENGINE_BUILD_DIR:-$SCRIPT_DIR/build/wallet-engine}"
 mkdir -p "$BUILD_DIR" "$INCLUDE_DIR/wallet-engine"
 BUILD_DIR="$(cd "$BUILD_DIR" && pwd)"
 INCLUDE_DIR="$(cd "$INCLUDE_DIR" && pwd)"
-mkdir -p "$LIB_DIR"
-LIB_DIR="$(cd "$LIB_DIR" && pwd)"
 
 cd "$ADAPTER_DIR"
 export RUSTC="$(rustup which rustc)"
 export CARGO_BUILD_JOBS="$JOBS"
 export CARGO_INCREMENTAL=0
-
-rust_target_for_abi() {
-    case "$1" in
-        arm64-v8a) echo aarch64-linux-android ;;
-        armeabi-v7a) echo armv7-linux-androideabi ;;
-        x86_64) echo x86_64-linux-android ;;
-        x86) echo i686-linux-android ;;
-        *) echo "ERROR: unsupported ABI: $1" >&2; return 1 ;;
-    esac
-}
-
-installed_targets="$(rustup target list --installed)"
-missing_targets=()
-for abi in $ABIS; do
-    target="$(rust_target_for_abi "$abi")"
-    if [[ $'\n'"$installed_targets"$'\n' != *$'\n'"$target"$'\n'* ]]; then
-        missing_targets+=("$target")
-    fi
-done
-if (( ${#missing_targets[@]} )); then
-    echo "ERROR: missing Rust Android targets. From $ENGINE_DIR run:" >&2
-    echo "       rustup target add ${missing_targets[*]}" >&2
-    exit 1
-fi
 
 rust_sysroot="$(rustc --print sysroot)"
 rust_cargo_home="${CARGO_HOME:-$HOME/.cargo}"
@@ -86,39 +59,4 @@ for generated in wallet_engine.hpp wallet_engine.cpp wallet_engine_scaffolding.h
     chmod 0644 "$INCLUDE_DIR/wallet-engine/$generated"
 done
 
-for abi in $ABIS; do
-    target="$(rust_target_for_abi "$abi")"
-    case "$abi" in
-        armeabi-v7a) clang_prefix=armv7a-linux-androideabi ;;
-        *) clang_prefix="$target" ;;
-    esac
-    linker="$NDK_TOOLCHAIN/bin/${clang_prefix}${API}-clang"
-    if [[ ! -x "$linker" ]]; then
-        echo "ERROR: Android compiler not found: $linker" >&2
-        exit 1
-    fi
-    target_key="$(echo "$target" | tr '[:lower:]-' '[:upper:]_')"
-    cc_key="${target//-/_}"
-
-    echo "Building Wallet Engine: $abi (API $API)"
-    env "CARGO_TARGET_${target_key}_LINKER=$linker" \
-        "CC_${cc_key}=$linker" \
-        "CXX_${cc_key}=${linker}++" \
-        "AR_${cc_key}=$NDK_TOOLCHAIN/bin/llvm-ar" \
-        cargo rustc --manifest-path "$ADAPTER_DIR/Cargo.toml" \
-        --target-dir "$BUILD_DIR/android" --locked --release --lib \
-        --target "$target" --crate-type staticlib
-
-    destination="$(abi_output_dir "$abi")/libwallet_engine.a"
-    copy_archive "$BUILD_DIR/android/$target/release/libgram_wallet.a" "$destination"
-    require_llvm_objcopy
-    "$LLVM_OBJCOPY_BIN" \
-        --redefine-sym rust_eh_personality=wallet_engine_rust_eh_personality \
-        --redefine-sym DW.ref.rust_eh_personality=DW.ref.wallet_engine_rust_eh_personality \
-        "$destination"
-    finalize_archive "$destination"
-    echo "Wrote $destination"
-done
-
-echo "Wallet Engine archives: $LIB_DIR/<abi>/libwallet_engine.a"
 echo "Wallet Engine C++ bindings: $INCLUDE_DIR/wallet-engine"

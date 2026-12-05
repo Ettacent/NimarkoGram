@@ -26,7 +26,6 @@ import org.webrtc.SurfaceTextureHelper;
 import org.webrtc.VideoCapturer;
 import org.webrtc.VideoFrame;
 import org.webrtc.VideoSink;
-import org.webrtc.voiceengine.WebRtcAudioRecord;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -62,9 +61,6 @@ public class VideoCapturerDevice {
     private static final AtomicReferenceArray<VideoCapturerDevice> instance = new AtomicReferenceArray<>(2);
     private static final AtomicLong nextDeviceId = new AtomicLong();
     private static final ThreadLocal<VoIPService> creationOwner = new ThreadLocal<>();
-    private static final Object deviceAudioLock = new Object();
-    private static CaptureResources deviceAudioOwner;
-
     private final Object lifecycleLock = new Object();
     private final long deviceId = nextDeviceId.incrementAndGet();
     private final HashMap<Long, Binding> bindings = new HashMap<>();
@@ -160,8 +156,6 @@ public class VideoCapturerDevice {
         volatile int width;
         volatile int height;
         volatile MediaProjection projection;
-        WebRtcAudioRecord audioRecord;
-
         CaptureResources(Binding binding) {
             this.binding = binding;
             screen = "screen".equals(binding.deviceName);
@@ -578,19 +572,6 @@ public class VideoCapturerDevice {
             capture.capturer.startCapture(capture.width, capture.height, CAPTURE_FPS);
             if (capture.screen) {
                 capture.projection = ((ScreenCapturerAndroid) capture.capturer).getMediaProjection();
-                if (capture.projection != null && isCurrent(binding)) {
-                    synchronized (deviceAudioLock) {
-                        WebRtcAudioRecord audio = WebRtcAudioRecord.Instance;
-                        if (audio != null) {
-                            if (deviceAudioOwner != null && deviceAudioOwner.audioRecord != null) {
-                                deviceAudioOwner.audioRecord.stopDeviceAudioRecord();
-                            }
-                            capture.audioRecord = audio;
-                            deviceAudioOwner = capture;
-                            audio.initDeviceAudioRecord(capture.projection);
-                        }
-                    }
-                }
             }
         } else {
             if (capture.screen) {
@@ -607,19 +588,10 @@ public class VideoCapturerDevice {
                 }
             }
             capture.projection = null;
-            stopDeviceAudio(capture);
         }
         capture.appliedState = state;
     }
 
-    private static void stopDeviceAudio(CaptureResources capture) {
-        synchronized (deviceAudioLock) {
-            if (deviceAudioOwner == capture) {
-                if (capture.audioRecord != null) capture.audioRecord.stopDeviceAudioRecord();
-                deviceAudioOwner = null;
-            }
-        }
-    }
 
     private void cleanup(CaptureResources capture) {
         if (capture.stopping || capture.cleaned) return;
@@ -627,7 +599,6 @@ public class VideoCapturerDevice {
         capture.cleanupFailed = false;
         try {
             capture.gate.close();
-            stopDeviceAudio(capture);
             final VideoCapturer capturer = capture.capturer;
             final SurfaceTextureHelper helper = capture.helper;
             if (capture.initialized) {
@@ -678,7 +649,6 @@ public class VideoCapturerDevice {
         capture.cleaned = true;
         capture.capturer = null;
         capture.helper = null;
-        capture.audioRecord = null;
         if (resources == capture) resources = null;
         for (Binding binding : snapshotBindings()) {
             if (binding.resources == capture) {

@@ -73,6 +73,7 @@ import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.LinearSmoothScroller;
@@ -88,6 +89,8 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.GalleryPhotoList;
+import org.telegram.messenger.GalleryPhotoPool;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
@@ -100,6 +103,8 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.messenger.camera.CameraController;
 import org.telegram.messenger.camera.CameraView;
+import org.telegram.utils.glass.GlassCaptureSignature;
+import org.telegram.utils.glass.GlassEngine;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
@@ -120,6 +125,11 @@ import org.telegram.ui.PhotoViewer;
 import org.telegram.ui.Stars.StarsIntroActivity;
 import org.telegram.ui.Stories.recorder.AlbumButton;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
+import org.telegram.utils.gallery.GalleryAlbum;
+import org.telegram.utils.gallery.GalleryDiff;
+import org.telegram.utils.gallery.GalleryItem;
+import org.telegram.utils.gallery.GallerySnapshot;
+import org.telegram.utils.gallery.GalleryStore;
 
 import app.nimarkogram.messenger.camera.LockAnimationView;
 
@@ -127,6 +137,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -329,10 +340,14 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     private boolean ignoreLayout;
     private int lastNotifyWidth;
 
-    private MediaController.AlbumEntry selectedAlbumEntry;
-    private MediaController.AlbumEntry galleryAlbumEntry;
-    private ArrayList<MediaController.AlbumEntry> dropDownAlbums;
-    private float currentPanTranslationY;
+    private GalleryAlbum selectedAlbumEntry;
+    private GalleryAlbum galleryAlbumEntry;
+    private ArrayList<GalleryAlbum> dropDownAlbums;
+    private GallerySnapshot gallery;
+    private GallerySnapshot pendingGallery;
+    private final Runnable pendingGalleryRunnable = this::applyPendingGallery;
+    private final GalleryListener galleryListener = new GalleryListener(this);
+    private static final GalleryPhotoPool photoPool = new GalleryPhotoPool();
 
     private boolean loading = true;
 
@@ -488,6 +503,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     }
 
     void cancelPendingPhotoViewerOpen() {
+        pendingClickEntry = null;
         if (pendingPhotoViewerOpen != null) {
             AndroidUtilities.cancelRunOnUIThread(pendingPhotoViewerOpen);
             pendingPhotoViewerOpen = null;
@@ -495,6 +511,22 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         if (pendingPhotoViewerEntry != null) {
             setSpoilerVisible(pendingPhotoViewerEntry, true);
             pendingPhotoViewerEntry = null;
+        }
+    }
+
+    private void restoreAfterViewer() {
+        final View container = parentAlert.getContainer();
+        if (container != null) {
+            container.setScaleX(1f);
+            container.setScaleY(1f);
+        }
+        for (int a = 0, count = gridView.getChildCount(); a < count; a++) {
+            final View view = gridView.getChildAt(a);
+            if (view instanceof PhotoAttachPhotoCell) {
+                final PhotoAttachPhotoCell cell = (PhotoAttachPhotoCell) view;
+                cell.getImageView().getImageReceiver().setVisible(true, true);
+                cell.showCheck(true);
+            }
         }
     }
 
@@ -512,6 +544,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
         @Override
         public void onClose() {
+            restoreAfterViewer();
             resumeCameraPreview();
             AndroidUtilities.runOnUIThread(()-> setCurrentSpoilerVisible(-1, true), 150);
             onSelectedItemsCountChanged(getSelectedCount());
@@ -538,9 +571,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             if (cell != null) {
                 final int[] coords = new int[2];
                 cell.getImageView().getLocationInWindow(coords);
-                if (Build.VERSION.SDK_INT < 26) {
-                    coords[0] -= parentAlert.getLeftInset();
-                }
                 final PhotoViewer.PlaceProviderObject object = new PhotoViewer.PlaceProviderObject();
                 object.viewX = coords[0];
                 object.viewY = coords[1];
@@ -840,36 +870,29 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             return (MediaController.PhotoEntry) cameraPhotos.get(position);
         }
         position -= cameraCount;
-        if (selectedAlbumEntry != null && position < selectedAlbumEntry.photos.size()) {
-            return selectedAlbumEntry.photos.get(position);
+        if (selectedAlbumEntry != null && position < selectedAlbumEntry.items.length) {
+            return photoPool.get(selectedAlbumEntry.items[position]);
         }
         return null;
     }
 
-    @SuppressWarnings("unchecked")
-    protected ArrayList<Object> getAllPhotosArray() {
-        ArrayList<Object> arrayList;
+    private RecyclerListView.OnItemClickListenerExtended gridItemClickListener;
+    private MediaController.PhotoEntry pendingClickEntry;
+
+    protected List<Object> getAllPhotosArray() {
         if (selectedAlbumEntry != null) {
-            if (!cameraPhotos.isEmpty()) {
-                arrayList = new ArrayList<>(selectedAlbumEntry.photos.size() + cameraPhotos.size());
-                arrayList.addAll(cameraPhotos);
-                arrayList.addAll(selectedAlbumEntry.photos);
-            } else {
-                arrayList = (ArrayList) selectedAlbumEntry.photos;
-            }
+            return new GalleryPhotoList(cameraPhotos, selectedAlbumEntry.items, photoPool);
         } else if (!cameraPhotos.isEmpty()) {
-            arrayList = cameraPhotos;
-        } else {
-            arrayList = new ArrayList<>(0);
+            return cameraPhotos;
         }
-        return arrayList;
+        return new ArrayList<>(0);
     }
 
     public ChatAttachAlertPhotoLayout(ChatAttachAlert alert, Context context, boolean forceDarkTheme, boolean needCamera, Theme.ResourcesProvider resourcesProvider) {
         super(alert, context, resourcesProvider);
         this.forceDarkTheme = forceDarkTheme;
         this.needCamera = needCamera;
-        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.albumsDidLoad);
+        GalleryStore.getInstance().addListener(galleryListener);
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.cameraInitied);
         FrameLayout container = alert.getContainer();
         showAvatarConstructor = parentAlert.avatarPicker != 0;
@@ -883,9 +906,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             }
         };
         dropDownContainer.setSubMenuOpenSide(1);
-        FrameLayout.LayoutParams flp = LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 60, 0, 40, 0);
-        flp.topMargin = AndroidUtilities.statusBarHeight;
-        parentAlert.actionBar.addView(dropDownContainer, 0, flp);
 
         dropDown = new TextView(context);
         dropDown.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -898,6 +918,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         dropDown.setTypeface(AndroidUtilities.bold());
         albumChevron = new AlbumTitleChevron(dropDown, dropDownContainer);
         dropDownContainer.addView(dropDown, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 16, 0, 0, 0));
+        updateHeaderTitle(false);
 
         checkCamera(false);
 
@@ -925,7 +946,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         gridView = new RecyclerListView(context, resourcesProvider) {
             @Override
             public boolean onTouchEvent(MotionEvent e) {
-                if (e.getAction() == MotionEvent.ACTION_DOWN && e.getY() < parentAlert.scrollOffsetY[0] - dp(80)) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN && e.getY() < parentAlert.getSheetMetrics().itemTop[0] - dp(80)) {
                     return false;
                 }
                 return super.onTouchEvent(e);
@@ -933,7 +954,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent e) {
-                if (e.getAction() == MotionEvent.ACTION_DOWN && e.getY() < parentAlert.scrollOffsetY[0] - dp(80)) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN && e.getY() < parentAlert.getSheetMetrics().itemTop[0] - dp(80)) {
                     return false;
                 }
                 return super.onInterceptTouchEvent(e);
@@ -949,8 +970,12 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         gridView.setFastScrollVisible(true);
         gridView.getFastScroll().setAlpha(0f);
         gridView.getFastScroll().usePadding = false;
-        gridView.getFastScroll().topOffset = ActionBar.getCurrentActionBarHeight(); // + AndroidUtilities.statusBarHeight;
+        gridView.getFastScroll().setOutlineProvider(ViewOutlineProvider.BOUNDS);
+        gridView.getFastScroll().setClipToOutline(true);
+        gridView.getFastScroll().topOffset = parentAlert.getHeaderRowHeight();
         gridView.setAdapter(adapter = new PhotoAttachAdapter(context, !HIDE_CAMERA_TILE && needCamera && !disableAttachCamera));
+        gridView.getRecycledViewPool().setMaxRecycledViews(0, 64);
+        gridView.addItemDecoration(new GridBackgroundDecoration());
         gridView.addItemDecoration(cameraViewItemDecoration = new CameraViewItemDecoration(gridView));
         adapter.createCache();
         gridView.setClipToPadding(false);
@@ -971,9 +996,12 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 if (adapter.getTotalItemsCount() > SHOW_FAST_SCROLL_MIN_COUNT) {
                     if (parentPinnedToTop != parentAlert.pinnedToTop) {
                         parentPinnedToTop = parentAlert.pinnedToTop;
-                        gridView.getFastScroll().animate().alpha(parentPinnedToTop ? 1f : 0f).setDuration(100).start();
+                        animateFastScrollAlpha(parentPinnedToTop ? 1f : 0f);
                     }
                 } else {
+                    if (fastScrollAlphaAnimator != null) {
+                        fastScrollAlphaAnimator.cancel();
+                    }
                     gridView.getFastScroll().setAlpha(0);
                 }
                 if (dy != 0) {
@@ -984,10 +1012,10 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             @Override
             public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
-                    int offset = dp(13) + (parentAlert.selectedMenuItem != null ? dp(parentAlert.selectedMenuItem.getAlpha() * 26) : 0);
+                    int offset = parentAlert.getSheetHeaderOffset();
                     int backgroundPaddingTop = parentAlert.getBackgroundPaddingTop();
-                    int top = parentAlert.scrollOffsetY[0] - backgroundPaddingTop - offset;
-                    if (top + backgroundPaddingTop < ActionBar.getCurrentActionBarHeight() + parentAlert.topCommentContainer.getMeasuredHeight() * parentAlert.topCommentContainer.getAlpha()) {
+                    int top = parentAlert.getSheetMetrics().itemTop[0] - backgroundPaddingTop - offset;
+                    if (top + backgroundPaddingTop < parentAlert.getHeaderRowHeight()) {
                         RecyclerListView.Holder holder = (RecyclerListView.Holder) gridView.findViewHolderForAdapterPosition(0);
                         if (holder != null && holder.itemView.getTop() > getTopScrollOffset()) {
                             gridView.smoothScrollBy(0, holder.itemView.getTop() - getTopScrollOffset());
@@ -1000,6 +1028,11 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             @Override
             public boolean supportsPredictiveItemAnimations() {
                 return false;
+            }
+
+            @Override
+            public boolean canScrollVertically() {
+                return !noGalleryPermissions && super.canScrollVertically();
             }
 
             @Override
@@ -1037,7 +1070,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             }
         });
         gridView.setLayoutManager(layoutManager);
-        gridView.setOnItemClickListener((view, position, x, y) -> {
+        gridView.setOnItemClickListener(gridItemClickListener = (view, position, x, y) -> {
+            final int originalPosition = position;
             cancelPendingPhotoViewerOpen();
             if (!mediaEnabled || !parentAlert.canOpenPhotoViewer(this)) {
                 return;
@@ -1085,13 +1119,32 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             }
             if (view instanceof PhotoAttachPhotoCell) {
                 final MediaController.PhotoEntry photoEntry = ((PhotoAttachPhotoCell) view).getPhotoEntry();
-                final ArrayList<Object> arrayList = new ArrayList<>(getAllPhotosArray());
+                final List<Object> arrayList = getAllPhotosArray();
                 position = arrayList.indexOf(photoEntry);
                 if (photoEntry == null || position < 0 || checkSendMediaEnabled(photoEntry)) {
                     return;
                 }
-                if (!photoEntry.loadLivePhoto(null)) {
-                    return;
+                if (arrayList.get(position) instanceof MediaController.PhotoEntry) {
+                    final MediaController.PhotoEntry clickedEntry = (MediaController.PhotoEntry) arrayList.get(position);
+                    if (!clickedEntry.isLivePhotoLoaded()) {
+                        final int clickedIndex = position;
+                        pendingClickEntry = clickedEntry;
+                        clickedEntry.loadLivePhoto(() -> {
+                            if (pendingClickEntry != clickedEntry) {
+                                return;
+                            }
+                            pendingClickEntry = null;
+                            if (!parentAlert.canOpenPhotoViewer(this) || PhotoViewer.getInstance().isVisible()) {
+                                return;
+                            }
+                            final List<Object> photos = getAllPhotosArray();
+                            if (clickedIndex >= photos.size() || photos.get(clickedIndex) != clickedEntry || !(view instanceof PhotoAttachPhotoCell) || ((PhotoAttachPhotoCell) view).getPhotoEntry() != clickedEntry) {
+                                return;
+                            }
+                            gridItemClickListener.onItemClick(view, originalPosition, x, y);
+                        }, true);
+                        return;
+                    }
                 }
                 if (parentAlert.delegate != null && parentAlert.delegate.selectItemOnClicking()) {
                     selectedPhotos.clear();
@@ -1135,7 +1188,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 final int finalPosition = position;
                 final BaseFragment ownerFragment = fragment;
                 final Activity ownerActivity = fragment.getParentActivity();
-                final MediaController.AlbumEntry ownerAlbum = selectedAlbumEntry;
+                final GalleryAlbum ownerAlbum = selectedAlbumEntry;
                 final int ownerAccount = parentAlert.currentAccount;
                 final long ownerDialogId = parentAlert.getDialogId();
                 pendingPhotoViewerOpen = new Runnable() {
@@ -1165,7 +1218,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                             if (ownerFragment.getFragmentView() != null) {
                                 AndroidUtilities.hideKeyboard(ownerFragment.getFragmentView().findFocus());
                             }
-                            AndroidUtilities.hideKeyboard(parentAlert.getContainer().findFocus());
+                            parentAlert.hideSoftInput(parentAlert.getContainer().findFocus());
                         }
                         if (pendingPhotoViewerOpen != this) {
                             return;
@@ -1273,7 +1326,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         gridView.addOnItemTouchListener(itemRangeSelector);
 
         setBlur3Capture(gridView);
-        iBlur3CaptureView = gridView;
         occupyNavigationBar = true;
 
         progressView = new EmptyTextProgressView(context, null, resourcesProvider);
@@ -2214,11 +2266,13 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     private void updateAlbumsDropDown() {
         dropDownContainer.removeAllSubItems();
         if (mediaEnabled) {
-            ArrayList<MediaController.AlbumEntry> albums;
-            if (shouldLoadAllMedia()) {
-                albums = MediaController.allMediaAlbums;
+            final List<GalleryAlbum> albums;
+            if (gallery == null) {
+                albums = Collections.emptyList();
+            } else if (shouldLoadAllMedia()) {
+                albums = gallery.mediaAlbums;
             } else {
-                albums = MediaController.allPhotoAlbums;
+                albums = gallery.photoAlbums;
             }
             dropDownAlbums = new ArrayList<>(albums);
             Collections.sort(dropDownAlbums, (o1, o2) -> {
@@ -2244,16 +2298,49 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         albumChevron.setAvailable(!dropDownAlbums.isEmpty());
         if (!dropDownAlbums.isEmpty()) {
             for (int a = 0, N = dropDownAlbums.size(); a < N; a++) {
-                MediaController.AlbumEntry album = dropDownAlbums.get(a);
-                AlbumButton btn = new AlbumButton(getContext(), album.coverPhoto, album.bucketName, album.photos.size(), resourcesProvider);
+                GalleryAlbum album = dropDownAlbums.get(a);
+                AlbumButton btn = new AlbumButton(getContext(), photoPool.get(album.cover), album.name, album.size(), resourcesProvider);
                 dropDownContainer.getPopupLayout().addView(btn);
                 final int i = a + 10;
                 btn.setOnClickListener(v -> {
                     parentAlert.actionBar.getActionBarMenuOnItemClick().onItemClick(i);
-                    dropDownContainer.closeSubMenu();
+                    parentAlert.simpleActionBar.closeMenuOverlay(true);
                 });
             }
         }
+        updateHeaderTitle(false);
+    }
+
+    private final Runnable openAlbums = () -> parentAlert.simpleActionBar.openTitleMenu(dropDownContainer.getPopupLayout());
+
+    private void updateHeaderTitle(boolean animated) {
+        parentAlert.invalidateHeaderSpec();
+    }
+
+    @NonNull
+    @Override
+    public ChatAttachAlert.HeaderSpec getHeaderSpec() {
+        final ChatAttachAlert.HeaderSpec spec = super.getHeaderSpec();
+        spec.title = dropDown != null ? dropDown.getText() : null;
+        final boolean albums = dropDownAlbums != null && !dropDownAlbums.isEmpty();
+        spec.titleClick = albums ? openAlbums : null;
+        parentAlert.fillPhotoHeaderSpec(spec, false);
+        return spec;
+    }
+
+    private ObjectAnimator fastScrollAlphaAnimator;
+
+    private void animateFastScrollAlpha(float alpha) {
+        if (fastScrollAlphaAnimator != null) {
+            fastScrollAlphaAnimator.cancel();
+        }
+        final RecyclerListView.FastScroll fastScroll = gridView.getFastScroll();
+        if (alpha > 0) {
+            fastScroll.setIsVisible(adapter.fastScrollIsVisible(gridView));
+        }
+        fastScrollAlphaAnimator = ObjectAnimator.ofFloat(fastScroll, View.ALPHA, fastScroll.getAlpha(), alpha);
+        fastScrollAlphaAnimator.setDuration(100);
+        fastScrollAlphaAnimator.start();
     }
 
     private boolean processTouchEvent(MotionEvent event) {
@@ -2491,7 +2578,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             chatActivity = null;
         }
 
-        ArrayList<Object> arrayList;
+        List<Object> arrayList;
         int index;
         if (parentAlert.avatarPicker != 0 || parentAlert.isPollAttach) {
             arrayList = new ArrayList<>();
@@ -2889,7 +2976,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         if (cameraView != null) {
             cameraView.setFpsLimit(-1);
         }
-        AndroidUtilities.hideKeyboard(this);
+        parentAlert.hideSoftInput(this);
         AndroidUtilities.setLightNavigationBar(parentAlert, false);
         setAlertKeepScreenOn(true);
         if (animated) {
@@ -2954,6 +3041,9 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             }
         }
         cameraOpened = true;
+        if (cameraViewItemDecoration != null) {
+            cameraViewItemDecoration.forgetCameraGlassFrame();
+        }
         if (cameraView != null) {
             cameraView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
@@ -2965,15 +3055,150 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
     }
 
-    public void loadGalleryPhotos() {
-        MediaController.AlbumEntry albumEntry;
-        if (shouldLoadAllMedia()) {
-            albumEntry = MediaController.allMediaAlbumEntry;
-        } else {
-            albumEntry = MediaController.allPhotosAlbumEntry;
+    private GalleryAlbum galleryAlbum(GallerySnapshot snapshot) {
+        if (snapshot == null) {
+            return null;
         }
-        if (albumEntry == null) {
+        return shouldLoadAllMedia() ? snapshot.allMedia : snapshot.allPhotos;
+    }
+
+    private static final class GalleryListener implements GalleryStore.Listener {
+        private final WeakReference<ChatAttachAlertPhotoLayout> layout;
+
+        GalleryListener(ChatAttachAlertPhotoLayout layout) {
+            this.layout = new WeakReference<>(layout);
+        }
+
+        @Override
+        public void onGalleryUpdate(GallerySnapshot previous, GallerySnapshot current, Object prepared, int[] guids) {
+            final ChatAttachAlertPhotoLayout l = layout.get();
+            if (l == null) {
+                GalleryStore.getInstance().removeListener(this);
+                return;
+            }
+            l.onGalleryUpdate(current);
+        }
+    }
+
+    private void onGalleryUpdate(GallerySnapshot current) {
+        if (adapter == null) {
+            return;
+        }
+        if (current == gallery && pendingGallery == null) {
+            return;
+        }
+        pendingGallery = current;
+        AndroidUtilities.cancelRunOnUIThread(pendingGalleryRunnable);
+        applyPendingGallery();
+    }
+
+    private void applyPendingGallery() {
+        if (pendingGallery == null) {
+            return;
+        }
+        if (PhotoViewer.getInstance().isVisible() && !MediaController.forceBroadcastNewPhotos) {
+            AndroidUtilities.runOnUIThread(pendingGalleryRunnable, 500);
+            return;
+        }
+        final GallerySnapshot current = pendingGallery;
+        pendingGallery = null;
+        applyGallery(current);
+    }
+
+    private static final int GALLERY_DIFF_LIMIT = 300;
+
+    private void applyGallery(GallerySnapshot current) {
+        final GalleryAlbum oldSelected = selectedAlbumEntry;
+        final boolean selectedWasGallery = selectedAlbumEntry == galleryAlbumEntry;
+        final Object[] oldKeys = adapter.itemKeys();
+        int anchorPosition = RecyclerView.NO_POSITION;
+        GalleryItem anchorItem = null;
+        int anchorOffset = 0;
+        final int firstVisible = layoutManager.findFirstVisibleItemPosition();
+        final View firstView = firstVisible != RecyclerView.NO_POSITION ? layoutManager.findViewByPosition(firstVisible) : null;
+        if (firstView != null) {
+            anchorPosition = firstVisible;
+            anchorOffset = layoutManager.getDecoratedTop(firstView) - gridView.getPaddingTop();
+            if (firstVisible < oldKeys.length && oldKeys[firstVisible] instanceof GalleryItem
+                && selectedAlbumEntry != null && selectedAlbumEntry.items.length > 0 && oldKeys[firstVisible] != selectedAlbumEntry.items[0]) {
+                anchorItem = (GalleryItem) oldKeys[firstVisible];
+            }
+        }
+
+        gallery = current;
+        photoPool.sync(current, entry -> selectedPhotos.containsValue(entry));
+        galleryAlbumEntry = galleryAlbum(current);
+        if (selectedAlbumEntry == null || selectedWasGallery || parentAlert != null && parentAlert.isStickerMode) {
+            selectedAlbumEntry = galleryAlbumEntry;
+        } else {
+            final GalleryAlbum same = current.findAlbum(selectedAlbumEntry);
+            selectedAlbumEntry = same != null ? same : galleryAlbumEntry;
+            if (same == null) {
+                dropDown.setText(LocaleController.getString(R.string.ChatGallery));
+            }
+        }
+        loading = false;
+        progressView.showTextView();
+
+        final boolean sameAlbum = oldSelected != null && selectedAlbumEntry != null && oldSelected.sameAlbum(selectedAlbumEntry);
+        final boolean shown = gridView.isAttachedToWindow() && parentAlert.isShowing() && parentAlert.getCurrentAttachLayout() == this;
+        final GalleryDiff albumDiff = sameAlbum && shown ? GalleryDiff.compute(oldSelected.items, selectedAlbumEntry.items) : null;
+        final Object[] newKeys = adapter.itemKeys();
+        if (albumDiff != null && albumDiff.removed + albumDiff.inserted <= GALLERY_DIFF_LIMIT) {
+            DiffUtil.calculateDiff(new DiffUtil.Callback() {
+                @Override
+                public int getOldListSize() {
+                    return oldKeys.length;
+                }
+
+                @Override
+                public int getNewListSize() {
+                    return newKeys.length;
+                }
+
+                @Override
+                public boolean areItemsTheSame(int oldItemPosition, int newItemPosition) {
+                    final Object a = oldKeys[oldItemPosition], b = newKeys[newItemPosition];
+                    if (a instanceof GalleryItem && b instanceof GalleryItem) {
+                        return ((GalleryItem) a).sameRow((GalleryItem) b);
+                    }
+                    return a == b || a instanceof Integer && a.equals(b);
+                }
+
+                @Override
+                public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
+                    final Object a = oldKeys[oldItemPosition], b = newKeys[newItemPosition];
+                    return a == b || a instanceof Integer && a.equals(b);
+                }
+            }, false).dispatchUpdatesTo(adapter);
+            adapter.notifyItemRangeChanged(0, adapter.getItemCount());
+        } else {
+            adapter.notifyDataSetChanged();
+        }
+        if (anchorPosition != RecyclerView.NO_POSITION && sameAlbum && shown) {
+            int position = anchorPosition;
+            if (anchorItem != null) {
+                for (int p = 0; p < newKeys.length; p++) {
+                    if (newKeys[p] instanceof GalleryItem && ((GalleryItem) newKeys[p]).sameRow(anchorItem)) {
+                        position = p;
+                        break;
+                    }
+                }
+            }
+            if (position < newKeys.length) {
+                layoutManager.scrollToPositionWithOffset(position, anchorOffset);
+            }
+        }
+        cameraAttachAdapter.notifyDataSetChanged();
+        updateAlbumsDropDown();
+    }
+
+    public void loadGalleryPhotos() {
+        final GalleryStore store = GalleryStore.getInstance();
+        if (store.snapshot() == null && !store.isLoading()) {
             MediaController.loadGalleryPhotosAlbums(0);
+        } else {
+            store.refreshAfterPermissionChange();
         }
     }
 
@@ -3055,14 +3280,14 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             createdCameraView.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {
-                    int maxY = (int) Math.min(parentAlert.getCommentTextViewTop() - (parentAlert.mentionContainer != null ? parentAlert.mentionContainer.clipBottom() + dp(RADIUS) : 0) + currentPanTranslationY + parentAlert.getContainerView().getTranslationY() - createdCameraView.getTranslationY(), view.getMeasuredHeight());
+                    int maxY = (int) Math.min(parentAlert.getCommentTextViewTop() - (parentAlert.mentionContainer != null ? parentAlert.mentionContainer.clipBottom() + dp(RADIUS) : 0) + parentAlert.getContainerView().getTranslationY() - view.getTranslationY(), view.getMeasuredHeight());
                     if (cameraOpened) {
                         maxY = view.getMeasuredHeight();
                     } else if (cameraAnimation != null) {
                         maxY = AndroidUtilities.lerp(maxY, view.getMeasuredHeight(), cameraOpenProgress);
                     }
-                    if (cameraAnimation != null) {
-                        AndroidUtilities.rectTmp.set(animationClipLeft + cameraViewOffsetX * (1f - cameraOpenProgress), animationClipTop + cameraViewOffsetY * (1f - cameraOpenProgress), animationClipRight, animationClipBottom);
+                    if ((cameraAnimation != null)) {
+                        AndroidUtilities.rectTmp.set(animationClipLeft + cameraViewOffsetX * (1f - cameraOpenProgress), Math.max(animationClipTop, getCameraFadeClipTop(view)), animationClipRight, Math.min(animationClipBottom, getCameraFadeClipBottom(view)));
                         outline.setRect((int) AndroidUtilities.rectTmp.left, (int) AndroidUtilities.rectTmp.top, (int) AndroidUtilities.rectTmp.right, Math.min(maxY, (int) AndroidUtilities.rectTmp.bottom));
                     } else if (cameraAnimation == null && !cameraOpened) {
                         int rad = dp(RADIUS);
@@ -3075,12 +3300,13 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             createdCameraView.setClipToOutline(true);
             createdCameraView.setContentDescription(LocaleController.getString(R.string.AccDescrInstantCamera));
             createdCameraView.setAlpha(cameraOpened ? 1f : 0f);
-            parentAlert.getContainer().addView(createdCameraView, 1, new FrameLayout.LayoutParams(itemSize, itemSize));
+            final ViewGroup root = parentAlert.getContainer();
+            root.addView(createdCameraView, root.indexOfChild(parentAlert.getSheetContainer()) + 1, new FrameLayout.LayoutParams(itemSize, itemSize));
             if (cameraIcon == null) {
                 cameraIcon = new FrameLayout(getContext()) {
                     @Override
                     protected void onDraw(Canvas canvas) {
-                        int maxY = (int) Math.min(parentAlert.getCommentTextViewTop() + currentPanTranslationY + parentAlert.getContainerView().getTranslationY() - createdCameraView.getTranslationY(), getMeasuredHeight());
+                        int maxY = (int) Math.min(parentAlert.getCommentTextViewTop() + parentAlert.getContainerView().getTranslationY() - createdCameraView.getTranslationY(), getMeasuredHeight());
                         if (cameraOpened) maxY = getMeasuredHeight();
                         else if (cameraAnimation != null) maxY = AndroidUtilities.lerp(maxY, getMeasuredHeight(), cameraOpenProgress);
                         Drawable glyph = getNimarkoCameraGlyph();
@@ -3197,10 +3423,9 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
         if (!cameraOpened) {
             cameraView.setTranslationX(cameraViewLocation[0]);
-            // cameraView.setTranslationY(cameraViewLocation[1] + currentPanTranslationY);
             if (cameraIcon != null) {
                 cameraIcon.setTranslationX(cameraViewLocation[0]);
-                cameraIcon.setTranslationY(cameraViewLocation[1] + cameraViewOffsetY + currentPanTranslationY);
+                cameraIcon.setTranslationY(cameraViewLocation[1] + cameraViewOffsetY);
             }
         }
     }
@@ -3217,16 +3442,18 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
         saveLastCameraBitmap();
         cameraViewItemDecoration.updateBitmap();
+        cameraViewItemDecoration.releaseCameraGlassFrames();
         final app.nimarkogram.messenger.camera.BaseCameraView viewToRemove = cameraView;
         final View iconToRemove = cameraIcon;
         cameraView = null;
         cameraIcon = null;
+        viewToRemove.setDelegate(null);
         viewToRemove.destroy(async, null);
         if (cameraInitAnimation != null) {
             cameraInitAnimation.cancel();
             cameraInitAnimation = null;
         }
-        parentAlert.getContainer().removeView(viewToRemove);
+        AndroidUtilities.runOnUIThread(() -> parentAlert.getContainer().removeView(viewToRemove), 300);
         if (iconToRemove != null) parentAlert.getContainer().removeView(iconToRemove);
         canSaveCameraPreview = false;
     }
@@ -3534,7 +3761,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         cameraOpenProgress = value;
         float startWidth = animateCameraValues[1];
         float startHeight = animateCameraValues[2];
-        boolean isPortrait = AndroidUtilities.displaySize.x < AndroidUtilities.displaySize.y;
+        boolean isPortrait = !parentAlert.isWindowLandscape();
         float endWidth = parentAlert.getContainer().getWidth();
         float endHeight = parentAlert.getContainer().getHeight();
 
@@ -3611,6 +3838,19 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         cameraView.invalidate();
     }
 
+    private float getCameraFadeClipTop(View view) {
+        final AttachSheetMetrics metrics = parentAlert.getSheetMetrics();
+        final float line = metrics.topFadeAlpha > 0 ? metrics.topFadeBottom : metrics.sheetTop;
+        return lerp(parentAlert.getContainerView().getY() + line, 0, cameraOpenProgress) - view.getY();
+    }
+
+    private float getCameraFadeClipBottom(View view) {
+        final AttachSheetMetrics metrics = parentAlert.getSheetMetrics();
+        final float line = metrics.bottomFadeAlpha > 0 ? metrics.bottomFadeTop : metrics.containerHeight;
+        final float rootHeight = parentAlert.getContainer().getHeight();
+        return lerp(parentAlert.getContainerView().getY() + line, rootHeight, cameraOpenProgress) - view.getY();
+    }
+
     @Keep
     public float getCameraOpenProgress() {
         return cameraOpenProgress;
@@ -3639,7 +3879,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && recordTime != null) {
             MarginLayoutParams params = (MarginLayoutParams) recordTime.getLayoutParams();
-            params.topMargin = (getRootWindowInsets() == null ? dp(16)  : getRootWindowInsets().getSystemWindowInsetTop() + dp(2));
+            params.topMargin = parentAlert.getSafeInsetTop() + dp(2);
         }
 
         if (!deviceHasGoodCamera) {
@@ -3656,13 +3896,13 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 float topLocal = child.getY() + gridView.getY() + getY();
                 float top = topLocal + parentAlert.getSheetContainer().getY();
                 float left = child.getX() + gridView.getX() + getX() + parentAlert.getSheetContainer().getX();
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    left -= getRootWindowInsets().getSystemWindowInsetLeft();
-                }
+                left -= parentAlert.getSafeInsetLeft();
 
-                float maxY = (!parentAlert.inBubbleMode ? AndroidUtilities.statusBarHeight : 0) + ActionBar.getCurrentActionBarHeight() + parentAlert.topCommentContainer.getMeasuredHeight() * parentAlert.topCommentContainer.getAlpha();
+                parentAlert.computeSheetMetrics();
+                final AttachSheetMetrics metrics = parentAlert.getSheetMetrics();
+                float maxY = metrics.topFadeAlpha > 0 ? metrics.topFadeBottom : metrics.sheetTop;
                 if (parentAlert.mentionContainer != null && parentAlert.mentionContainer.isReversed()) {
-                    maxY = Math.max(maxY, parentAlert.mentionContainer.getY() + parentAlert.mentionContainer.clipTop() - parentAlert.currentPanTranslationY);
+                    maxY = Math.max(maxY, parentAlert.mentionContainer.getY() + parentAlert.mentionContainer.clipTop());
                 }
                 float newCameraViewOffsetY;
                 if (topLocal < maxY) {
@@ -3679,16 +3919,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                     }
                 }
 
-                int containerHeight = parentAlert.getSheetContainer().getMeasuredHeight();
-                // NG: bind the camera tile bottom to the ACTUAL bottom panel. The inner buttonsRecyclerView keeps
-                // its ~70dp measured height even when its WRAPPER is hidden (story / avatar picker), so the old
-                // unconditional subtraction reserved a phantom 70dp band and the camera stayed over-tall with no
-                // panel. When the wrapper isn't visible, reserve 0 → the tile reaches the container bottom.
-                int bottomPanelHeight = parentAlert.buttonsRecyclerViewWrapper != null
-                        && parentAlert.buttonsRecyclerViewWrapper.getVisibility() == View.VISIBLE
-                        ? parentAlert.buttonsRecyclerView.getMeasuredHeight()
-                        : 0;
-                maxY = (int) (containerHeight - bottomPanelHeight + parentAlert.buttonsRecyclerView.getTranslationY());
+                maxY = metrics.bottomFadeAlpha > 0 ? metrics.bottomFadeTop : metrics.containerHeight;
                 if (parentAlert.mentionContainer != null) {
                     maxY -= parentAlert.mentionContainer.clipBottom() - dp(6);
                 }
@@ -3726,10 +3957,9 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         if (cameraView != null) {
             if (!cameraOpened) {
                 cameraView.setTranslationX(cameraViewLocation[0]);
-                // cameraView.setTranslationY(cameraViewLocation[1] + currentPanTranslationY);
                 if (cameraIcon != null) {
                     cameraIcon.setTranslationX(cameraViewLocation[0]);
-                    cameraIcon.setTranslationY(cameraViewLocation[1] + cameraViewOffsetY + currentPanTranslationY);
+                    cameraIcon.setTranslationY(cameraViewLocation[1] + cameraViewOffsetY);
                 }
             }
             int finalWidth = itemSize;
@@ -3811,19 +4041,25 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         return Build.VERSION.SDK_INT >= 23 && (
             activity == null ||
                 Build.VERSION.SDK_INT >= 33 && (
-                    activity.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED ||
-                        activity.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED
+                    activity.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED &&
+                        (!shouldLoadAllMedia() || activity.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED)
                 ) ||
                 Build.VERSION.SDK_INT < 33 && activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         );
     }
 
     public void checkStorage() {
-        if (noGalleryPermissions && Build.VERSION.SDK_INT >= 23) {
-            noGalleryPermissions = isNoGalleryPermissions();
-            if (!noGalleryPermissions) {
-                loadGalleryPhotos();
-            }
+        if (Build.VERSION.SDK_INT < 23 || parentAlert.isDismissed()) {
+            return;
+        }
+        final boolean denied = isNoGalleryPermissions();
+        if (denied) {
+            GalleryStore.getInstance().refreshAfterPermissionChange();
+        } else {
+            loadGalleryPhotos();
+        }
+        if (denied != noGalleryPermissions) {
+            noGalleryPermissions = denied;
             adapter.notifyDataSetChanged();
             cameraAttachAdapter.notifyDataSetChanged();
         }
@@ -3832,6 +4068,25 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     @Override
     public void scrollToTop() {
         gridView.smoothScrollToPosition(0);
+    }
+
+    @Override
+    protected void collectCaptureViews(ArrayList<View> out) {
+        super.collectCaptureViews(out);
+        out.add(progressView);
+    }
+
+    @Override
+    protected void captureContent(@NonNull Canvas canvas, @NonNull RectF position) {
+        captureListRows(canvas, position, gridView);
+        captureView(canvas, position, progressView);
+    }
+
+    @Override
+    protected void writeCaptureSignature(GlassCaptureSignature out) {
+        out.add((cameraAnimation != null) || cameraOpened || !adapter.hasCamera || noCameraPermissions || noGalleryPermissions);
+        out.add(cameraView != null && cameraView.isInited() && !isHidden);
+        out.add(cameraView != null);
     }
 
     @Override
@@ -3844,6 +4099,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         if (id == caption) {
             parentAlert.setCaptionAbove(!parentAlert.captionAbove);
             captionItem.setState(!parentAlert.captionAbove, true);
+            parentAlert.closeHeaderMenu();
             return;
         }
         if (id == group || id == compress) {
@@ -4028,8 +4284,9 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             if (selectedAlbumEntry == galleryAlbumEntry) {
                 dropDown.setText(LocaleController.getString(R.string.ChatGallery));
             } else {
-                dropDown.setText(selectedAlbumEntry.bucketName);
+                dropDown.setText(selectedAlbumEntry.name);
             }
+            updateHeaderTitle(true);
             adapter.notifyDataSetChanged();
             cameraAttachAdapter.notifyDataSetChanged();
             layoutManager.scrollToPositionWithOffset(0, -(gridView.getPaddingTop() - getTopScrollOffset()));
@@ -4037,7 +4294,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     }
 
     private int getTopScrollOffset() {
-        return dp(7) + ActionBar.getCurrentActionBarHeight() + listAdditionalH; // + AndroidUtilities.statusBarHeight;
+        return parentAlert.getGalleryRestTop() + listAdditionalH;
     }
 
     @Override
@@ -4198,11 +4455,10 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     }
 
     private void syncCaptionToSource(MediaController.PhotoEntry entry) {
-        if (galleryAlbumEntry != null) {
-            copyPhotoCaption(galleryAlbumEntry.photosByIds.get(entry.imageId), entry);
-        }
-        if (selectedAlbumEntry != null && selectedAlbumEntry != galleryAlbumEntry) {
-            copyPhotoCaption(selectedAlbumEntry.photosByIds.get(entry.imageId), entry);
+        GallerySnapshot snapshot = GalleryStore.getInstance().snapshot();
+        if (snapshot != null) {
+            GalleryItem item = snapshot.find(entry.imageId, entry.isVideo);
+            if (item != null) copyPhotoCaption(photoPool.get(item), entry);
         }
         for (Object photo : cameraPhotos) {
             if (photo instanceof MediaController.PhotoEntry && ((MediaController.PhotoEntry) photo).imageId == entry.imageId) {
@@ -4310,7 +4566,9 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
         hideCamera(true);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.cameraInitied);
-        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.albumsDidLoad);
+        GalleryStore.getInstance().removeListener(galleryListener);
+        AndroidUtilities.cancelRunOnUIThread(pendingGalleryRunnable);
+        pendingGallery = null;
         if (cameraOrientationListener != null) {
             cameraOrientationListener.disable();
             cameraOrientationListener = null;
@@ -4377,14 +4635,14 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         if (top >= dp(7) && holder != null && holder.getAdapterPosition() == 0) {
             newOffset = top;
         }
-        progressView.setTranslationY(newOffset + (getMeasuredHeight() - newOffset - dp(50) - progressView.getMeasuredHeight()) / 2f);
+        progressView.setTranslationY(newOffset + (getMeasuredHeight() - newOffset - dp(50) - progressView.getMeasuredHeight()) / 2f + gridView.getTranslationY());
         gridView.setTopGlowOffset(newOffset);
         return currentItemTop = newOffset;
     }
 
     @Override
     public int getButtonsHideOffset() {
-        return super.getButtonsHideOffset() + ActionBar.getCurrentActionBarHeight(); // + AndroidUtilities.statusBarHeight;
+        return super.getButtonsHideOffset() + parentAlert.getHeaderRowHeight();
     }
 
     @Override
@@ -4415,8 +4673,11 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             cameraView.setAlpha(mediaEnabled ? 1.0f : 0.2f);
             cameraView.setEnabled(mediaEnabled);
         }
+        gallery = GalleryStore.getInstance().snapshot();
+        pendingGallery = null;
+        AndroidUtilities.cancelRunOnUIThread(pendingGalleryRunnable);
         if ((parentAlert.baseFragment instanceof ChatActivity || parentAlert.getChat() != null) && parentAlert.avatarPicker == 0) {
-            galleryAlbumEntry = MediaController.allMediaAlbumEntry;
+            galleryAlbumEntry = gallery != null ? gallery.allMedia : null;
             if (mediaEnabled) {
                 progressView.setText(LocaleController.getString(R.string.NoPhotos));
                 progressView.setLottie(0, 0, 0);
@@ -4432,30 +4693,24 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 }
             }
         } else {
-            if (shouldLoadAllMedia()) {
-                galleryAlbumEntry = MediaController.allMediaAlbumEntry;
-            } else {
-                galleryAlbumEntry = MediaController.allPhotosAlbumEntry;
-            }
+            galleryAlbumEntry = galleryAlbum(gallery);
         }
         if (Build.VERSION.SDK_INT >= 23) {
             noGalleryPermissions = isNoGalleryPermissions();
         }
-        if (galleryAlbumEntry != null) {
-            for (int a = 0; a < Math.min(100, galleryAlbumEntry.photos.size()); a++) {
-                MediaController.PhotoEntry photoEntry = galleryAlbumEntry.photos.get(a);
-                photoEntry.reset();
-            }
-        }
         clearSelectedPhotos();
+        if (!PhotoViewer.getInstance().isVisible()) {
+            photoPool.clear();
+        }
         updatePhotosCounter(false);
         cameraPhotoLayoutManager.scrollToPositionWithOffset(0, 1000000);
         layoutManager.scrollToPositionWithOffset(0, 1000000);
 
         dropDown.setText(LocaleController.getString(R.string.ChatGallery));
+        updateHeaderTitle(false);
 
         selectedAlbumEntry = galleryAlbumEntry;
-        if (selectedAlbumEntry != null) {
+        if (selectedAlbumEntry != null || gallery != null) {
             loading = false;
             if (progressView != null) {
                 progressView.showTextView();
@@ -4537,15 +4792,10 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             headerAnimator.start();
         }
         parentAlert.actionBar.setTitle("");
+        updateHeaderTitle(previousLayout instanceof ChatAttachAlertPhotoLayoutPreview);
 
-        layoutManager.scrollToPositionWithOffset(0, 0);
-        if (previousLayout instanceof ChatAttachAlertPhotoLayoutPreview) {
-            Runnable setScrollY = () -> {
-                int currentItemTop = previousLayout.getCurrentItemTop(),
-                    paddingTop = previousLayout.getListTopPadding();
-                gridView.scrollBy(0, (currentItemTop > dp(8) ? paddingTop - currentItemTop : paddingTop));
-            };
-            gridView.post(setScrollY);
+        if (!(previousLayout instanceof ChatAttachAlertPhotoLayoutPreview)) {
+            layoutManager.scrollToPositionWithOffset(0, 0);
         }
 
         checkCameraViewPosition();
@@ -4590,14 +4840,17 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         dropDownContainer.closeSubMenu(false);
         cancelPendingPhotoViewerOpen();
         isHidden = true;
-        int count = gridView.getChildCount();
-        for (int a = 0; a < count; a++) {
-            View child = gridView.getChildAt(a);
-            if (child instanceof PhotoAttachCameraCell) {
-                saveLastCameraBitmap();
-                break;
+        final boolean releaseCamera = !(parentAlert.getNextAttachLayout() instanceof ChatAttachAlertPhotoLayoutPreview) && !cameraOpened;
+        if (!releaseCamera) {
+            int count = gridView.getChildCount();
+            for (int a = 0; a < count; a++) {
+                View child = gridView.getChildAt(a);
+                if (child instanceof PhotoAttachCameraCell) {
+                    saveLastCameraBitmap();
+                    break;
+                }
+                cameraViewItemDecoration.updateBitmap();
             }
-            cameraViewItemDecoration.updateBitmap();
         }
 
         if (headerAnimator != null) {
@@ -4606,7 +4859,15 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         headerAnimator = dropDown.animate().alpha(0f).setDuration(150).setInterpolator(CubicBezierInterpolator.EASE_BOTH).withEndAction(() -> dropDownContainer.setVisibility(GONE));
         headerAnimator.start();
 
-        pauseCameraPreview();
+        if (releaseCamera) {
+            final app.nimarkogram.messenger.camera.BaseCameraView view = cameraView;
+            hideCamera(true);
+            if (view != null) {
+                view.setVisibility(INVISIBLE);
+            }
+        } else {
+            pauseCameraPreview();
+        }
     }
 
     private void pauseCameraPreview() {
@@ -4707,18 +4968,15 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     public void onPreMeasure(int availableWidth, int availableHeight) {
         ignoreLayout = true;
         int oldItemsPerRow = itemsPerRow;
-        if (AndroidUtilities.isTablet()) {
+        if (parentAlert.isLargeScreen()) {
             itemsPerRow = 4;
-        } else if (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
+        } else if (parentAlert.isWindowLandscape()) {
             itemsPerRow = 4;
         } else {
             itemsPerRow = 3;
         }
-        //
-        // LayoutParams layoutParams = (LayoutParams) getLayoutParams();
-        // layoutParams.topMargin = ActionBar.getCurrentActionBarHeight();
 
-        listAdditionalH = AndroidUtilities.navigationBarHeight + dp(48);
+        listAdditionalH = parentAlert.getSafeInsetBottom() + dp(48);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) gridView.getLayoutParams();
         lp.topMargin = -listAdditionalH;
 
@@ -4738,8 +4996,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             contentSize = rows * itemSize + (rows - 1) * dp(GAP);
         }
 
-        final int insetsTop = ActionBar.getCurrentActionBarHeight(); // + AndroidUtilities.statusBarHeight;
-        final int insetsBottom = AndroidUtilities.navigationBarHeight;
+        final int insetsTop = parentAlert.getHeaderRowHeight();
+        final int insetsBottom = parentAlert.getSafeInsetBottom();
 
         int newSize = Math.max(0, availableHeight - contentSize - insetsTop - insetsBottom - dp(12) + dp(6));
         if (gridExtraSpace != newSize) {
@@ -4747,7 +5005,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             adapter.notifyDataSetChanged();
         }
         int paddingTop;
-        if (!AndroidUtilities.isTablet() && AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
+        if (parentAlert.isLandscapeSheet()) {
             paddingTop = (int) (availableHeight / 3.5f);
         } else {
             paddingTop = (availableHeight / 5 * 2);
@@ -4758,7 +5016,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         if (paddingTop < 0) {
             paddingTop = 0;
         }
-        if (gridView.getPaddingTop() != paddingTop || gridView.getPaddingBottom() != listPaddingBottom) {
+        if (gridView.getPaddingTop() != paddingTop || gridView.getPaddingBottom() != listPaddingBottom + dp(48)) {
             gridView.setPadding(dp(PADDING), paddingTop, dp(PADDING), listPaddingBottom + dp(48));
         }
         dropDown.setTextSize(17);
@@ -4771,8 +5029,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     }
 
     @Override
-    public void onPanTransitionStart(boolean keyboardVisible, int contentHeight) {
-        super.onPanTransitionStart(keyboardVisible, contentHeight);
+    public void onKeyboardTransitionStart(boolean visible) {
+        super.onKeyboardTransitionStart(visible);
         checkCameraViewPosition();
         if (cameraView != null) {
             cameraView.invalidateOutline();
@@ -4781,8 +5039,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     }
 
     @Override
-    public void onContainerTranslationUpdated(float currentPanTranslationY) {
-        this.currentPanTranslationY = currentPanTranslationY;
+    public void onContainerTranslationUpdated() {
         checkCameraViewPosition();
         if (cameraView != null) {
             cameraView.invalidateOutline();
@@ -4838,9 +5095,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     public boolean onCustomMeasure(View view, int width, int height) {
         boolean isPortrait = width < height;
         if (view == cameraView) {
-            if (cameraOpened && cameraAnimation == null) {
-                final int fullWidth = width + parentAlert.getLeftInset() + parentAlert.getRightInset();
-                cameraView.measure(View.MeasureSpec.makeMeasureSpec(fullWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+            if (cameraOpened && (cameraAnimation == null)) {
+                cameraView.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
                 return true;
             }
         } else if (view == cameraPanel) {
@@ -4885,7 +5141,10 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         int width = (right - left);
         int height = (bottom - top);
         boolean isPortrait = width < height;
-        int navbar = AndroidUtilities.navigationBarHeight;
+        int navbar = parentAlert.getSafeInsetBottom();
+        if (!isPortrait) {
+            right -= parentAlert.getSafeInsetRight();
+        }
         if (view == cameraPanel) {
             if (isPortrait) {
                 if (cameraPhotoRecyclerView.getVisibility() == View.VISIBLE) {
@@ -4952,48 +5211,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (parentAlert.destroyed) {
-            return;
-        }
-        if (id == NotificationCenter.albumsDidLoad) {
-            cancelPendingPhotoViewerOpen();
-            if (adapter != null) {
-                if (shouldLoadAllMedia()) {
-                    galleryAlbumEntry = MediaController.allMediaAlbumEntry;
-                } else {
-                    galleryAlbumEntry = MediaController.allPhotosAlbumEntry;
-                }
-                if (selectedAlbumEntry == null || parentAlert != null && parentAlert.isStickerMode) {
-                    selectedAlbumEntry = galleryAlbumEntry;
-                } else if (shouldLoadAllMedia()) {
-                    for (int a = 0; a < MediaController.allMediaAlbums.size(); a++) {
-                        MediaController.AlbumEntry entry = MediaController.allMediaAlbums.get(a);
-                        if (entry.bucketId == selectedAlbumEntry.bucketId && entry.videoOnly == selectedAlbumEntry.videoOnly) {
-                            selectedAlbumEntry = entry;
-                            break;
-                        }
-                    }
-                }
-                loading = false;
-                progressView.showTextView();
-                requestGalleryAdaptersUpdate();
-                if (!selectedPhotosOrder.isEmpty() && galleryAlbumEntry != null) {
-                    for (int a = 0, N = selectedPhotosOrder.size(); a < N; a++) {
-                        Integer imageId = (Integer) selectedPhotosOrder.get(a);
-                        Object currentEntry = selectedPhotos.get(imageId);
-                        MediaController.PhotoEntry entry = galleryAlbumEntry.photosByIds.get(imageId);
-                        if (entry != null) {
-                            if (currentEntry instanceof MediaController.PhotoEntry) {
-                                MediaController.PhotoEntry photoEntry = (MediaController.PhotoEntry) currentEntry;
-                                entry.copyFrom(photoEntry);
-                            }
-                            selectedPhotos.put(imageId, entry);
-                        }
-                    }
-                }
-                updateAlbumsDropDown();
-            }
-        } else if (id == NotificationCenter.cameraInitied) {
+        if (id == NotificationCenter.cameraInitied) {
             checkCamera(false);
         }
     }
@@ -5040,7 +5258,11 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             isInFastScroll = false;
             if (listView != null) {
                 for (int a = 0, N = listView.getChildCount(); a < N; a++) {
-                    listView.getChildAt(a).invalidate();
+                    final View child = listView.getChildAt(a);
+                    if (child instanceof PhotoAttachPhotoCell) {
+                        ((PhotoAttachPhotoCell) child).onParentFastScrollFinished();
+                    }
+                    child.invalidate();
                 }
             }
         }
@@ -5049,36 +5271,48 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             return isInFastScroll;
         }
 
+        private final ViewOutlineProvider cornerCellOutline = new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                final int rad = dp(RADIUS);
+                if (isFirstGridCell(view)) {
+                    outline.setRoundRect(0, 0, view.getMeasuredWidth() + rad, view.getMeasuredHeight() + rad, rad);
+                } else {
+                    outline.setRoundRect(-rad, 0, view.getMeasuredWidth(), view.getMeasuredHeight() + rad, rad);
+                }
+            }
+        };
+
+        private boolean isFirstGridCell(View cell) {
+            return cell.getTag() instanceof Integer && gridPositionOf((Integer) cell.getTag()) == 0;
+        }
+
+        private int gridPositionOf(int photoPosition) {
+            int position = photoPosition;
+            if (needCamera && selectedAlbumEntry == galleryAlbumEntry && !noCameraPermissions) {
+                position++;
+            }
+            if (showAvatarConstructor) {
+                position++;
+            }
+            return position;
+        }
+
+        private void bindCellOutline(PhotoAttachPhotoCell cell, int photoPosition) {
+            final int gridPosition = gridPositionOf(photoPosition);
+            final boolean corner = this == adapter && (gridPosition == 0 || gridPosition == itemsPerRow - 1);
+            if (corner) {
+                cell.setOutlineProvider(cornerCellOutline);
+                cell.setClipToOutline(true);
+                cell.invalidateOutline();
+            } else {
+                cell.setClipToOutline(false);
+                cell.setOutlineProvider(null);
+            }
+        }
+
         public RecyclerListView.Holder createHolder() {
             PhotoAttachPhotoCell cell = new PhotoAttachPhotoCell(mContext, resourcesProvider);
-            if (this == adapter) {
-                cell.setOutlineProvider(new ViewOutlineProvider() {
-                    @Override
-                    public void getOutline(View view, Outline outline) {
-                        PhotoAttachPhotoCell photoCell = (PhotoAttachPhotoCell) view;
-                        if (photoCell.getTag() == null) {
-                            return;
-                        }
-                        int position = (Integer) photoCell.getTag();
-                        if (needCamera && selectedAlbumEntry == galleryAlbumEntry && !noCameraPermissions) {
-                            position++;
-                        }
-                        if (showAvatarConstructor) {
-                            position++;
-                        }
-                        if (position == 0) {
-                            int rad = dp(RADIUS);
-                            outline.setRoundRect(0, 0, view.getMeasuredWidth() + rad, view.getMeasuredHeight() + rad, rad);
-                        } else if (position == itemsPerRow - 1) {
-                            int rad = dp(RADIUS);
-                            outline.setRoundRect(-rad, 0, view.getMeasuredWidth(), view.getMeasuredHeight() + rad, rad);
-                        } else {
-                            outline.setRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight());
-                        }
-                    }
-                });
-                cell.setClipToOutline(true);
-            }
             cell.setFastScrollDelegate(this::isInFastScroll);
             cell.setDelegate(v -> {
                 if (!mediaEnabled || parentAlert.avatarPicker != 0 || parentAlert.isPollAttach) {
@@ -5136,6 +5370,34 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             return new RecyclerListView.Holder(cell);
         }
 
+        Object[] itemKeys() {
+            final int count = getItemCount();
+            final Object[] keys = new Object[count];
+            for (int position = 0; position < count; position++) {
+                final int type = getItemViewType(position);
+                Object key = null;
+                if (type == 0) {
+                    int index = position;
+                    if (hasCameraSpaceRow && index > itemsPerRow) {
+                        index--;
+                    }
+                    if (needCamera && selectedAlbumEntry == galleryAlbumEntry) {
+                        index--;
+                    }
+                    if (showAvatarConstructor) {
+                        index--;
+                    }
+                    if (index >= 0 && index < cameraPhotos.size()) {
+                        key = cameraPhotos.get(index);
+                    } else if (selectedAlbumEntry != null && index >= cameraPhotos.size() && index - cameraPhotos.size() < selectedAlbumEntry.items.length) {
+                        key = selectedAlbumEntry.items[index - cameraPhotos.size()];
+                    }
+                }
+                keys[position] = key != null ? key : Integer.valueOf(-1 - type);
+            }
+            return keys;
+        }
+
         private MediaController.PhotoEntry getPhoto(int position) {
             if (hasCameraSpaceRow && position > itemsPerRow) {
                 position--;
@@ -5188,8 +5450,10 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                     } else {
                         cell.setAlpha(1f);
                     }
+                    cell.setUnderColor(parentAlert.getSheetBackgroundColor());
                     cell.getImageView().setTag(position);
                     cell.setTag(position);
+                    bindCellOutline(cell, position);
                     break;
                 }
                 case 1: {
@@ -5321,7 +5585,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             if (!noGalleryPermissions) {
                 count += cameraPhotos.size();
                 if (selectedAlbumEntry != null) {
-                    count += selectedAlbumEntry.photos.size();
+                    count += selectedAlbumEntry.items.length;
                 }
             }
             photosEndRow = count;
@@ -5397,7 +5661,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 return 0;
             }
             float childTop = firstChild.getTop();
-            float listH = listView.getMeasuredHeight() - ActionBar.getCurrentActionBarHeight(); // - AndroidUtilities.statusBarHeight;;
+            float listH = listView.getMeasuredHeight() - parentAlert.getHeaderRowHeight();
             float scrollY = (firstPosition / parentCount) * cellHeight - childTop;
             return Utilities.clamp(scrollY / (((float) cellCount) * cellHeight - listH), 1f, 0f);
         }
@@ -5409,11 +5673,11 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 if (position <= photosStartRow) {
                     if (!cameraPhotos.isEmpty()) {
                         entry = (MediaController.PhotoEntry) cameraPhotos.get(0);
-                    } else if (selectedAlbumEntry != null && selectedAlbumEntry.photos != null) {
-                        entry = selectedAlbumEntry.photos.get(0);
+                    } else if (selectedAlbumEntry != null && selectedAlbumEntry.items.length > 0) {
+                        entry = photoPool.get(selectedAlbumEntry.items[0]);
                     }
-                } else if (!selectedAlbumEntry.photos.isEmpty()){
-                    entry = selectedAlbumEntry.photos.get(selectedAlbumEntry.photos.size() - 1);
+                } else if (selectedAlbumEntry != null && selectedAlbumEntry.items.length > 0) {
+                    entry = photoPool.get(selectedAlbumEntry.items[selectedAlbumEntry.items.length - 1]);
                 }
             }
             if (entry != null) {
@@ -5428,12 +5692,12 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
         @Override
         public boolean fastScrollIsVisible(RecyclerListView listView) {
-            return (!cameraPhotos.isEmpty() || selectedAlbumEntry != null && !selectedAlbumEntry.photos.isEmpty()) && parentAlert.pinnedToTop && getTotalItemsCount() > SHOW_FAST_SCROLL_MIN_COUNT;
+            return (!cameraPhotos.isEmpty() || selectedAlbumEntry != null && selectedAlbumEntry.items.length > 0) && parentAlert.pinnedToTop && getTotalItemsCount() > SHOW_FAST_SCROLL_MIN_COUNT;
         }
 
         @Override
         public void getPositionForScrollProgress(RecyclerListView listView, float progress, int[] position) {
-            int topH = ActionBar.getCurrentActionBarHeight(); // + AndroidUtilities.statusBarHeight;
+            int topH = parentAlert.getHeaderRowHeight();
 
             int viewHeight = listView.getChildAt(0).getMeasuredHeight();
             int totalHeight = (int) (Math.ceil(getTotalItemsCount() / (float) itemsPerRow) * viewHeight);
@@ -5443,6 +5707,183 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             if (position[0] == 0 && position[1] < getListTopPadding()) {
                 position[1] = getListTopPadding() + topH;
             }
+        }
+    }
+
+    public boolean canGridDrawBackground() {
+        return !noGalleryPermissions;
+    }
+
+    private final class GridBackgroundDecoration extends RecyclerView.ItemDecoration {
+
+        private final Paint paint = new Paint();
+        private final Paint squarePaint = new Paint();
+        private float[] rects = new float[64];
+        private int rectCount;
+        private float[] ys = new float[32];
+        private int[] order = new int[16];
+        private float[] lines = new float[32];
+        private int lineCount;
+
+        @Override
+        public void onDraw(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+            final float from = parentAlert.getGridBackgroundTop();
+            final float width = parent.getWidth();
+            final float bottom = parent.getHeight();
+            if (Float.isNaN(from) || from >= bottom) {
+                for (int i = 0, count = parent.getChildCount(); i < count; i++) {
+                    final View child = parent.getChildAt(i);
+                    if (child instanceof PhotoAttachPhotoCell) {
+                        ((PhotoAttachPhotoCell) child).setSquareFilledByGrid(false);
+                    }
+                }
+                return;
+            }
+            paint.setColor(parentAlert.getSheetBackgroundColor());
+            collect(c, parent, from, bottom);
+            if (rectCount == 0) {
+                c.drawRect(0, from, width, bottom, paint);
+                return;
+            }
+            int yCount = 0;
+            ys = ensure(ys, rectCount * 2);
+            float minTop = Float.MAX_VALUE, maxBottom = -Float.MAX_VALUE;
+            for (int i = 0; i < rectCount; i++) {
+                ys[yCount++] = rects[i * 4 + 1];
+                ys[yCount++] = rects[i * 4 + 3];
+                minTop = Math.min(minTop, rects[i * 4 + 1]);
+                maxBottom = Math.max(maxBottom, rects[i * 4 + 3]);
+            }
+            java.util.Arrays.sort(ys, 0, yCount);
+            if (minTop > from) {
+                c.drawRect(0, from, width, minTop + 1, paint);
+            }
+            if (maxBottom < bottom) {
+                c.drawRect(0, maxBottom - 1, width, bottom, paint);
+            }
+            lineCount = 0;
+            for (int b = 0; b + 1 < yCount; b++) {
+                final float top = ys[b], end = ys[b + 1];
+                if (end <= top) {
+                    continue;
+                }
+                final int n = cellsIn(top, end);
+                if (n == 0) {
+                    continue;
+                }
+                float x = 0;
+                for (int k = 0; k <= n; k++) {
+                    final float left = k < n ? rects[order[k] * 4] : width;
+                    if (left > x) {
+                        addLine(c, x == 0 ? 0 : x - 1, left < width ? left + 1 : width, top, end);
+                    }
+                    if (k < n) {
+                        x = Math.max(x, rects[order[k] * 4 + 2]);
+                    }
+                }
+                closeLines(c, end);
+            }
+            for (int l = 0; l < lineCount; l++) {
+                c.drawRect(lines[l * 4], lines[l * 4 + 2], lines[l * 4 + 1], lines[l * 4 + 3], paint);
+            }
+            for (int b = 0; b + 1 < yCount; b++) {
+                final float top = ys[b], end = ys[b + 1];
+                if (end > top && cellsIn(top, end) == 0) {
+                    c.drawRect(0, top - 1, width, end + 1, paint);
+                }
+            }
+        }
+
+        private void addLine(Canvas c, float left, float right, float top, float end) {
+            for (int l = 0; l < lineCount; l++) {
+                if (lines[l * 4] == left && lines[l * 4 + 1] == right && lines[l * 4 + 2] <= top) {
+                    lines[l * 4 + 3] = end;
+                    return;
+                }
+            }
+            lines = ensure(lines, (lineCount + 1) * 4);
+            lines[lineCount * 4] = left;
+            lines[lineCount * 4 + 1] = right;
+            lines[lineCount * 4 + 2] = top;
+            lines[lineCount * 4 + 3] = end;
+            lineCount++;
+        }
+
+        private void closeLines(Canvas c, float end) {
+            int w = 0;
+            for (int l = 0; l < lineCount; l++) {
+                if (lines[l * 4 + 3] < end) {
+                    c.drawRect(lines[l * 4], lines[l * 4 + 2], lines[l * 4 + 1], lines[l * 4 + 3], paint);
+                } else {
+                    if (w != l) {
+                        System.arraycopy(lines, l * 4, lines, w * 4, 4);
+                    }
+                    w++;
+                }
+            }
+            lineCount = w;
+        }
+
+        private int cellsIn(float top, float end) {
+            int n = 0;
+            for (int i = 0; i < rectCount; i++) {
+                if (rects[i * 4 + 1] <= top && rects[i * 4 + 3] >= end) {
+                    order = ensure(order, n + 1);
+                    int k = n++;
+                    while (k > 0 && rects[order[k - 1] * 4] > rects[i * 4]) {
+                        order[k] = order[k - 1];
+                        k--;
+                    }
+                    order[k] = i;
+                }
+            }
+            return n;
+        }
+
+        private void collect(Canvas c, RecyclerView parent, float from, float bottom) {
+            rectCount = 0;
+            for (int i = 0, count = parent.getChildCount(); i < count; i++) {
+                final View child = parent.getChildAt(i);
+                if (!(child instanceof PhotoAttachPhotoCell)) {
+                    continue;
+                }
+                final PhotoAttachPhotoCell cell = (PhotoAttachPhotoCell) child;
+                final float left = child.getX();
+                float top = child.getY();
+                final float right = left + child.getWidth();
+                final float end = top + child.getWidth();
+                final boolean covers = cell.coversOpaquely();
+                final int fill = covers ? 0 : cell.getGridSquareColor();
+                cell.setSquareFilledByGrid(fill != 0);
+                if (!covers && fill == 0) {
+                    continue;
+                }
+                if (child.getClipToOutline()) {
+                    top += dp(RADIUS);
+                }
+                final float clippedTop = Math.max(top, from), clippedEnd = Math.min(end, bottom);
+                if (clippedEnd <= clippedTop || right <= left) {
+                    continue;
+                }
+                if (fill != 0) {
+                    squarePaint.setColor(fill);
+                    c.drawRect(left, top, right, Math.min(end, bottom), squarePaint);
+                }
+                rects = ensure(rects, (rectCount + 1) * 4);
+                rects[rectCount * 4] = left;
+                rects[rectCount * 4 + 1] = clippedTop;
+                rects[rectCount * 4 + 2] = right;
+                rects[rectCount * 4 + 3] = clippedEnd;
+                rectCount++;
+            }
+        }
+
+        private float[] ensure(float[] array, int size) {
+            return array.length >= size ? array : java.util.Arrays.copyOf(array, Math.max(size, array.length * 2));
+        }
+
+        private int[] ensure(int[] array, int size) {
+            return array.length >= size ? array : java.util.Arrays.copyOf(array, Math.max(size, array.length * 2));
         }
     }
 
@@ -5474,7 +5915,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
 
         private void draw(@Nullable Canvas c, @NonNull RecyclerView parent, @Nullable IBlur3Hash builder, @Nullable RectF position) {
-            if (cameraAnimation != null || cameraOpened || !adapter.hasCamera || noCameraPermissions || noGalleryPermissions) {
+            final boolean standIn = (cameraAnimation != null) && c != null && position != null;
+            if (!standIn && ((cameraAnimation != null) || cameraOpened) || !adapter.hasCamera || noCameraPermissions || noGalleryPermissions) {
                 if (builder != null) {
                     builder.unsupported();
                 }
@@ -5528,12 +5970,23 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             c.save();
             c.clipPath(clipPath);
 
+            if (standIn) {
+                if (placeholderDrawable != null) {
+                    placeholderDrawable.setBounds(left, top, right, bottom);
+                    placeholderDrawable.draw(c);
+                }
+                c.restore();
+                return;
+            }
+
             if (placeholderDrawable != null && !(cameraView != null && cameraView.isInited() && !isHidden)) {
                 placeholderDrawable.setBounds(left, top, right, bottom);
                 placeholderDrawable.draw(c);
             }
 
-            if (cameraView != null) {
+            if (cameraView != null && position != null) {
+                drawCameraGlassFrame(c, left, top, right, bottom);
+            } else if (cameraView != null) {
                 cameraView.drawInDecoration = true;
                 c.save();
                 c.clipRect(left, top, right, bottom);
@@ -5545,9 +5998,55 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
             c.restore();
 
-            gridView.invalidate();
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                gridView.invalidate();
+            }
         }
 
+
+        private int cameraUnderGlassGeneration = -1;
+
+        private void drawCameraGlassFrame(@NonNull Canvas c, int left, int top, int right, int bottom) {
+            cameraUnderGlassGeneration = parentAlert.getGlassCaptureGeneration();
+            if (!cameraView.isInited() || isHidden) {
+                return;
+            }
+            final TextureView texture = cameraView.getTextureView();
+            if (!c.isHardwareAccelerated() || !isCameraGlassLive() || texture == null || !texture.isAvailable() || texture.getWidth() <= 0 || texture.getHeight() <= 0) {
+                if (placeholderDrawable != null) {
+                    placeholderDrawable.setBounds(left, top, right, bottom);
+                    placeholderDrawable.draw(c);
+                }
+                return;
+            }
+            c.save();
+            c.clipRect(left, top, right, bottom);
+            c.translate(left + texture.getLeft(), top + texture.getTop());
+            texture.draw(c);
+            c.restore();
+        }
+
+        private boolean isCameraGlassLive() {
+            return hasGlassCapture() && cameraView != null && !isHidden && !cameraOpened && (cameraAnimation == null)
+                && !parentAlert.paused && !parentAlert.isDismissed()
+                && (parentAlert.getCurrentAttachLayout() == ChatAttachAlertPhotoLayout.this || parentAlert.getNextAttachLayout() == ChatAttachAlertPhotoLayout.this)
+                && GlassEngine.getCurrentGlassSettings().isBlurEnabled;
+        }
+
+        public void onCameraFrame() {
+            if (cameraUnderGlassGeneration != parentAlert.getGlassCaptureGeneration() || !isCameraGlassLive()) {
+                return;
+            }
+            invalidateGlass();
+        }
+
+        public void forgetCameraGlassFrame() {
+            cameraUnderGlassGeneration = -1;
+        }
+
+        public void releaseCameraGlassFrames() {
+            cameraUnderGlassGeneration = -1;
+        }
 
         public void updateBitmap() {
             Bitmap bitmap = null;
@@ -5574,7 +6073,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         Bulletin.Delegate bulletinDelegate = new Bulletin.Delegate() {
             @Override
             public int getBottomOffset(int tag) {
-                return dp(126) + parentAlert.getBottomInset();
+                return dp(126);
             }
         };
 
@@ -5595,13 +6094,13 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 return;
             }
 
-            int maxY = (int) Math.min(parentAlert.getCommentTextViewTop() + currentPanTranslationY + parentAlert.getContainerView().getTranslationY() - cameraView.getTranslationY() - (parentAlert.mentionContainer != null ? parentAlert.mentionContainer.clipBottom() + dp(8) : 0), getMeasuredHeight());
-            if (cameraAnimation != null) {
+            int maxY = (int) Math.min(parentAlert.getCommentTextViewTop() + parentAlert.getContainerView().getTranslationY() - getTranslationY() - (parentAlert.mentionContainer != null ? parentAlert.mentionContainer.clipBottom() + dp(8) : 0), getMeasuredHeight());
+            if ((cameraAnimation != null)) {
                 AndroidUtilities.rectTmp.set(
                     animationClipLeft + cameraViewOffsetX * (1f - cameraOpenProgress),
-                    animationClipTop + cameraViewOffsetY * (1f - cameraOpenProgress),
+                    Math.max(animationClipTop, getCameraFadeClipTop(this)),
                     animationClipRight,
-                    lerp(Math.min(maxY, animationClipBottom), getMeasuredHeight(), cameraOpenProgress)
+                    Math.min(lerp(Math.min(maxY, animationClipBottom), getMeasuredHeight(), cameraOpenProgress), getCameraFadeClipBottom(this))
                 );
             } else if (cameraAnimation == null && !cameraOpened) {
                 AndroidUtilities.rectTmp.set(cameraViewOffsetX, cameraViewOffsetY, getMeasuredWidth(), Math.min(maxY, getMeasuredHeight()));
@@ -5625,6 +6124,17 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         public void showTexture(boolean show, boolean animated) {
             super.showTexture(show, animated);
             gridView.invalidate();
+        }
+
+        @Override
+        public void onDescendantInvalidated(@NonNull View child, @NonNull View target) {
+            super.onDescendantInvalidated(child, target);
+            if (!cameraOpened && (cameraAnimation == null)) {
+                gridView.invalidate();
+                if (cameraViewItemDecoration != null) {
+                    cameraViewItemDecoration.onCameraFrame();
+                }
+            }
         }
 
         @Override

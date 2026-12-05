@@ -49,7 +49,7 @@ public final class Dictation {
     }
 
     public static boolean isEnabled() {
-        return DictationAsr.isUsable();
+        return DictationAsr.isSupported();
     }
 
     public static boolean isSimulated() {

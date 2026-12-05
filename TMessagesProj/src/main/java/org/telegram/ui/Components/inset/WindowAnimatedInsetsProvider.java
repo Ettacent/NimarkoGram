@@ -75,6 +75,10 @@ public class WindowAnimatedInsetsProvider extends WindowInsetsAnimationCompat.Ca
         }
     }
 
+    public void resetActiveAnimations() {
+        activeAnimations.clear();
+    }
+
     private final ReferenceList<Listener> listeners =  new ReferenceList<>();
 
     public void subscribeToWindowInsetsAnimation(Listener listener) {

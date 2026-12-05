@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 /*
  * Copyright 2018 The Android Open Source Project
  *
@@ -64,9 +65,15 @@ public class DefaultItemAnimator extends SimpleItemAnimator {
 
     protected boolean delayAnimations = true;
     private long delayIncrement = 0;
+    private long maxAddStagger = Long.MAX_VALUE;
 
     public void setDelayIncrement(long increment) {
-        this.delayIncrement = increment;
+        setDelayIncrement(increment, Long.MAX_VALUE);
+    }
+
+    public void setDelayIncrement(long increment, long maxDelay) {
+        delayIncrement = increment;
+        maxAddStagger = maxDelay;
     }
 
     protected static class MoveInfo {
@@ -186,12 +193,15 @@ public class DefaultItemAnimator extends SimpleItemAnimator {
                 public void run() {
                     int minPosition = Integer.MAX_VALUE;
                     for (int i = additions.size() - 1; i >= 0; --i) {
-                        minPosition = Math.min(minPosition, additions.get(i).getAdapterPosition());
+                        int position = additions.get(i).getAdapterPosition();
+                        if (position != RecyclerView.NO_POSITION) minPosition = Math.min(minPosition, position);
                     }
                     for (int i = additions.size() - 1; i >= 0; --i) {
 //                    for (int i = 0; i < additions.size(); ++i) {
                         final RecyclerView.ViewHolder holder = additions.get(i);
-                        animateAddImpl(holder, (holder.getAdapterPosition() - minPosition) * delayIncrement);
+                        int position = holder.getAdapterPosition();
+                        long stagger = position == RecyclerView.NO_POSITION ? 0 : (position - minPosition) * delayIncrement;
+                        animateAddImpl(holder, Math.min(stagger, maxAddStagger));
                     }
                     additions.clear();
                     mAdditionsList.remove(additions);

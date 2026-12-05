@@ -1,0 +1,9 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="16dp" android:height="16dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M10.7,19V8.4L6.6,12.5A1.3,1.3 0,0 1,4.8 10.7L11.1,4.4Q12,3.5 12.9,4.4L19.2,10.7A1.3,1.3 0,0 1,17.4 12.5L13.3,8.4V19A1.3,1.3 0,0 1,10.7 19Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4" android:startY="3" android:endX="20" android:endY="21" android:startColor="#E6FFFFFF" android:endColor="#78FFFFFF" />
+        </aapt:attr>
+    </path>
+</vector>

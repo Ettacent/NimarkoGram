@@ -1,20 +1,28 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import android.animation.ObjectAnimator;
 import android.content.Context;
+import android.graphics.PorterDuff;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 import androidx.core.view.ViewCompat;
 
+import app.nimarkogram.messenger.AppConfig;
+import app.nimarkogram.messenger.icons.IconResources;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 
@@ -28,8 +36,10 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
         try {
             if (progress != null) {
                 final int color = Theme.getColor(Theme.key_featuredStickers_addButton, themeResourcesProvider);
+                updateIndicatorIcon();
                 if (color != themedProgressColor) {
                     progress.setColorSchemeColors(themedProgressColor = color);
+                    if (packed) progressView.setColorFilter(color, PorterDuff.Mode.SRC_IN);
                 }
             }
         } catch (Exception e) {
@@ -38,7 +48,14 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
     }
     private final View scrollingChild;
     private final FrameLayout indicator;
+    private View idleOverlay;
     private final androidx.swiperefreshlayout.widget.CircularProgressDrawable progress;
+    private final ImageView progressView;
+    private IconResources iconPack;
+    private long iconGeneration = Long.MIN_VALUE;
+    private boolean packed;
+    private int spinDirection;
+    private ObjectAnimator spin;
     private final Runnable onRefresh;
     private final int touchSlop;
     private float downX, downY, pull;
@@ -61,8 +78,8 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
         progress.setStrokeWidth(dp(2.25f));
         themeResourcesProvider = resourcesProvider;
         progress.setColorSchemeColors(themedProgressColor = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
-        ImageView progressView = new ImageView(context);
-        progressView.setImageDrawable(progress);
+        progressView = new ImageView(context);
+        updateIndicatorIcon();
         indicator.addView(progressView, LayoutHelper.createFrame(32, 32, Gravity.CENTER));
         indicator.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         ViewCompat.addAccessibilityAction(scrollingChild, LocaleController.getString(R.string.Refresh), (view, arguments) -> {
@@ -73,6 +90,63 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
             return true;
         });
         resetIndicator();
+    }
+
+    private void updateIndicatorIcon() {
+        IconResources pack = getContext().getResources() instanceof IconResources icons ? icons : null;
+        long generation = pack == null ? -1 : pack.getReplacementGeneration();
+        if (pack == iconPack && generation == iconGeneration) return;
+        iconPack = pack;
+        iconGeneration = generation;
+        stopIndicatorMotion();
+        packed = pack != null && pack.hasReplacement(R.drawable.msg_retry);
+        spinDirection = packed && pack.getAppliedSelection() == AppConfig.ICON_REPLACE_LIQUID_GLASS ? 1 : -1;
+        int inset = packed ? dp(5) : 0;
+        progressView.setPadding(inset, inset, inset, inset);
+        if (packed) {
+            progressView.setImageDrawable(pack.getDrawable(R.drawable.msg_retry, getContext().getTheme()).mutate());
+            progressView.setColorFilter(themedProgressColor, PorterDuff.Mode.SRC_IN);
+        } else {
+            progressView.clearColorFilter();
+            progressView.setImageDrawable(progress);
+        }
+        if (refreshing && isAttachedToWindow()) startIndicatorMotion();
+    }
+
+    private void startIndicatorMotion() {
+        if (!isAttachedToWindow()) return;
+        if (!packed) {
+            if (!progress.isRunning()) progress.start();
+        } else if (spin == null && SharedConfig.animationsEnabled()
+                && AndroidUtilities.getAnimatorDurationScale() > 0) {
+            float angle = progressView.getRotation();
+            spin = ObjectAnimator.ofFloat(progressView, View.ROTATION, angle, angle + 360f * spinDirection);
+            spin.setInterpolator(new LinearInterpolator());
+            spin.setDuration(960);
+            spin.setRepeatCount(ObjectAnimator.INFINITE);
+            spin.start();
+        }
+    }
+
+    private void stopIndicatorMotion() {
+        if (spin != null) {
+            spin.cancel();
+            spin = null;
+        }
+        progress.stop();
+        progressView.setRotation(0f);
+    }
+
+    public void addIdleOverlay(View overlay, LayoutParams params) {
+        idleOverlay = overlay;
+        addView(overlay, params);
+    }
+
+    private void setIdleOverlayAlpha(float alpha) {
+        if (idleOverlay == null) return;
+        idleOverlay.animate().cancel();
+        idleOverlay.setAlpha(alpha);
+        idleOverlay.setVisibility(alpha == 0f ? INVISIBLE : VISIBLE);
     }
 
     /**
@@ -93,6 +167,7 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
     public boolean onInterceptTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                updateIndicatorIcon();
                 pointerId = event.getPointerId(0);
                 downX = event.getX();
                 downY = event.getY();
@@ -107,6 +182,7 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
                     if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) || dy < -touchSlop) {
                         eligible = false;
                     } else if (dy > touchSlop && dy > Math.abs(dx) && !scrollingChild.canScrollVertically(-1)) {
+                        stopIndicatorMotion();
                         dragging = true;
                         getParent().requestDisallowInterceptTouchEvent(true);
                         return true;
@@ -135,17 +211,23 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
                 pull = Math.min(dp(112), Math.max(0, (event.getY(index) - downY - touchSlop) * .5f));
                 indicator.animate().cancel();
                 indicator.setVisibility(VISIBLE);
-                indicator.setAlpha(Math.min(1f, pull / dp(48)));
+                int handoff = idleOverlay == null ? 0 : dp(12);
+                if (handoff > 0) setIdleOverlayAlpha(Math.max(0f, 1f - pull / handoff));
+                indicator.setAlpha(Math.max(0f, Math.min(1f, (pull - handoff) / (dp(48) - handoff))));
                 indicator.setTranslationY((pull - dp(40)) / 2f);
                 scrollingChild.animate().cancel();
                 scrollingChild.setTranslationY(pull);
                 float dragPercent = Math.min(1f, pull / dp(72));
                 float adjustedPercent = Math.max(dragPercent - .4f, 0) * 5f / 3f;
-                progress.setArrowEnabled(true);
-                progress.setArrowScale(adjustedPercent);
-                progress.setStartEndTrim(0, .8f * adjustedPercent);
                 float overPull = Math.max(0, pull - dp(72)) / dp(80);
-                progress.setProgressRotation((-.25f + .4f * adjustedPercent) * .5f + overPull);
+                if (packed) {
+                    progressView.setRotation(spinDirection * (180f * dragPercent + 90f * overPull));
+                } else {
+                    progress.setArrowEnabled(true);
+                    progress.setArrowScale(adjustedPercent);
+                    progress.setStartEndTrim(0, .8f * adjustedPercent);
+                    progress.setProgressRotation((-.25f + .4f * adjustedPercent) * .5f + overPull);
+                }
                 break;
             case MotionEvent.ACTION_UP:
                 finishPull(pull >= dp(72));
@@ -180,13 +262,14 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
     }
 
     public void setRefreshing(boolean refreshing) {
-        boolean wasRefreshing = this.refreshing;
+        updateIndicatorIcon();
         this.refreshing = refreshing;
         indicator.animate().cancel();
         scrollingChild.animate().cancel();
         if (refreshing) {
+            setIdleOverlayAlpha(0f);
             indicator.setVisibility(VISIBLE);
-            if (!wasRefreshing) progress.start();
+            startIndicatorMotion();
             indicator.animate().translationY(dp(16)).alpha(1).setDuration(180).start();
             scrollingChild.animate().translationY(dp(72)).setDuration(180).start();
         } else {
@@ -200,20 +283,29 @@ public class FeedRefreshLayout extends FrameLayout implements Theme.Colorable {
         indicator.setVisibility(INVISIBLE);
         indicator.setTranslationY(-dp(48));
         indicator.setAlpha(0);
-        progress.stop();
+        stopIndicatorMotion();
         pull = 0;
         scrollingChild.setTranslationY(0);
+        if (idleOverlay != null && idleOverlay.getAlpha() < 1f) {
+            idleOverlay.setVisibility(VISIBLE);
+            if (isAttachedToWindow() && isShown()) {
+                idleOverlay.animate().alpha(1f).setDuration(150).start();
+            } else {
+                setIdleOverlayAlpha(1f);
+            }
+        }
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (refreshing && !progress.isRunning()) progress.start();
+        updateIndicatorIcon();
+        if (refreshing) startIndicatorMotion();
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        progress.stop();
+        stopIndicatorMotion();
         indicator.animate().cancel();
         scrollingChild.animate().cancel();
         dragging = eligible = false;

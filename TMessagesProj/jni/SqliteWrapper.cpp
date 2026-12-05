@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+#include <mutex>
 #include <cstring>
 #include <jni.h>
 #include "prebuild/include/sqlite/sqlite3.h"
@@ -29,12 +30,32 @@ void throw_sqlite3_exception(JNIEnv *env, sqlite3 *handle, int errcode) {
     }
 }
 
+static std::mutex buildMutex;
+static sqlite3 *buildMain = 0;
+static sqlite3 *buildOther = 0;
+
+static bool interrupt_build_for(sqlite3 *db) {
+    std::lock_guard<std::mutex> lock(buildMutex);
+    if (buildOther != 0 && buildMain == db) {
+        sqlite3_interrupt(buildOther);
+        return true;
+    }
+    return false;
+}
+
 extern "C" {
 
 JNIEXPORT jint Java_org_telegram_SQLite_SQLitePreparedStatement_step(JNIEnv *env, jobject object, jlong statementHandle) {
     sqlite3_stmt *handle = (sqlite3_stmt *) (intptr_t) statementHandle;
 
     int errcode = sqlite3_step(handle);
+    if (errcode == SQLITE_BUSY) {
+        sqlite3 *db = sqlite3_db_handle(handle);
+        for (int i = 0; i < 2000 && errcode == SQLITE_BUSY && sqlite3_extended_errcode(db) == SQLITE_BUSY && interrupt_build_for(db); i++) {
+            sqlite3_sleep(5);
+            errcode = sqlite3_step(handle);
+        }
+    }
     if (errcode == SQLITE_ROW) {
         return 0;
     } else if (errcode == SQLITE_DONE) {
@@ -166,6 +187,45 @@ JNIEXPORT void Java_org_telegram_SQLite_SQLiteDatabase_beginTransaction(JNIEnv *
 JNIEXPORT void Java_org_telegram_SQLite_SQLiteDatabase_commitTransaction(JNIEnv *env, jobject object, jlong sqliteHandle) {
     sqlite3 *handle = (sqlite3 *) (intptr_t) sqliteHandle;
     sqlite3_exec(handle, "COMMIT", 0, 0, 0);
+}
+
+JNIEXPORT void Java_org_telegram_SQLite_SQLiteDatabase_interrupt(JNIEnv *env, jobject object, jlong sqliteHandle) {
+    sqlite3 *handle = (sqlite3 *) (intptr_t) sqliteHandle;
+    sqlite3_interrupt(handle);
+}
+
+JNIEXPORT jint Java_org_telegram_SQLite_SQLiteDatabase_tryTransactionState(JNIEnv *env, jobject object, jlong sqliteHandle) {
+    sqlite3 *handle = (sqlite3 *) (intptr_t) sqliteHandle;
+    sqlite3_mutex *mutex = sqlite3_db_mutex(handle);
+    if (sqlite3_mutex_try(mutex) != SQLITE_OK) {
+        return -1;
+    }
+    int state = sqlite3_txn_state(handle, 0);
+    sqlite3_mutex_leave(mutex);
+    return state;
+}
+
+static int interrupt_other_on_busy(void *other, int count) {
+    sqlite3_interrupt((sqlite3 *) other);
+    if (count >= 4000) {
+        return 0;
+    }
+    sqlite3_sleep(5);
+    return 1;
+}
+
+JNIEXPORT void Java_org_telegram_SQLite_SQLiteDatabase_setInterruptOnBusy(JNIEnv *env, jobject object, jlong sqliteHandle, jlong otherHandle) {
+    sqlite3 *handle = (sqlite3 *) (intptr_t) sqliteHandle;
+    {
+        std::lock_guard<std::mutex> lock(buildMutex);
+        buildMain = otherHandle != 0 ? handle : 0;
+        buildOther = (sqlite3 *) (intptr_t) otherHandle;
+    }
+    if (otherHandle != 0) {
+        sqlite3_busy_handler(handle, interrupt_other_on_busy, (void *) (intptr_t) otherHandle);
+    } else {
+        sqlite3_busy_handler(handle, 0, 0);
+    }
 }
 
 JNIEXPORT jlong Java_org_telegram_SQLite_SQLiteDatabase_opendb(JNIEnv *env, jobject object, jstring fileName, jstring tempDir) {

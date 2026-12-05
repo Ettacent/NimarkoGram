@@ -1,35 +1,7 @@
-/**
- * This is the source code of Cherrygram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
- *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- *
- * NG port: ChatsHelper2.kt (Kotlin object) -> ChatHelper2.java (Java static utility).
- * Per-method porting notes are at each method site below. CG-only branches that depend on
- * Gemini AI / JsonBottomSheet / CG-trusted-IDs / Uzbekistan banking are intentionally
- * dropped — these are tracked as "skipped" in the rebase plan.
- * GPL-2.0 same-license relicensing approved (user owns both repos).
- */
 
 
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/**
- * This is the source code of Cherrygram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
- *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- *
- * NG port: ChatsHelper2.kt (Kotlin object) -> NimarkoChatHelper2.java (Java static utility).
- * Per-method porting notes are at each method site below. CG-only branches that depend on
- * Gemini AI / JsonBottomSheet / CG-trusted-IDs / Uzbekistan banking are intentionally
- * dropped — these are tracked as "skipped" in the rebase plan.
- * GPL-2.0 same-license relicensing approved (user owns both repos).
- */
 
 package app.nimarkogram.messenger.utils.chats;
 

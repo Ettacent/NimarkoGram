@@ -60,6 +60,10 @@ public class ChatThemeController extends BaseController {
         SharedPreferences preferences = getSharedPreferences();
         themesHash = 0;
         lastReloadTimeMs = 0;
+        final long userId = getUserConfig().getClientUserId();
+        if (userId != 0 && preferences.getLong("userId", 0) != userId) {
+            preferences.edit().clear().apply();
+        }
         try {
             themesHash = preferences.getLong("hash", 0);
             lastReloadTimeMs = preferences.getLong("lastReload", 0);
@@ -124,6 +128,7 @@ public class ChatThemeController extends BaseController {
 
                     SharedPreferences.Editor editor = getSharedPreferences().edit();
                     editor.clear();
+                    editor.putLong("userId", getUserConfig().getClientUserId());
                     editor.putLong("hash", themesHash);
                     editor.putLong("lastReload", lastReloadTimeMs);
                     editor.putInt("count", resp.themes.size());

@@ -54,6 +54,7 @@ final class WidgetSandboxNative {
 
     static native void attackScan(boolean enabled);
 
+    private static String loadError;
     private static final boolean LOADED = load();
 
     private static boolean load() {
@@ -61,12 +62,17 @@ final class WidgetSandboxNative {
             System.loadLibrary("twidget");
             return true;
         } catch (Throwable error) {
+            loadError = String.valueOf(error);
             return false;
         }
     }
 
     static boolean available() {
         return LOADED;
+    }
+
+    static String loadError() {
+        return LOADED ? null : loadError;
     }
 
     private WidgetSandboxNative() {}

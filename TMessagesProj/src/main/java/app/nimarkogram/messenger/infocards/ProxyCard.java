@@ -2,8 +2,16 @@
 
 package app.nimarkogram.messenger.infocards;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.os.Build;
 import android.os.SystemClock;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ReplacementSpan;
+import android.view.View;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
@@ -19,13 +27,15 @@ import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.ProxyListActivity;
 
 import app.nimarkogram.messenger.distribution.ClientRelays;
+import app.nimarkogram.messenger.utils.UiAnimationClock;
 
 public class ProxyCard extends BaseInfoCard implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int STATE_CONNECTED = ConnectionsManager.ConnectionStateConnected;
     private static final int STATE_UPDATING = ConnectionsManager.ConnectionStateUpdating;
 
-    private final int iconRes;
+    private final SpannableString connectingIndicator;
+    private boolean motionEnabled;
     private boolean connected;
     private boolean lifecycleAttached;
     private int observedAccount = -1;
@@ -37,9 +47,43 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
 
     public ProxyCard(Context context, Theme.ResourcesProvider resourcesProvider, int iconRes) {
         super(context, resourcesProvider);
-        this.iconRes = iconRes;
+        connectingIndicator = new SpannableString("…");
+        connectingIndicator.setSpan(new ConnectingDots(), 0, connectingIndicator.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        textView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         setIcon(iconRes);
         renderState(false);
+    }
+
+    @Override
+    protected CharSequence describeValue(CharSequence value) {
+        return value != null && value == connectingIndicator
+                ? LocaleController.getString(connected ? R.string.MenuProxyConnected : R.string.MenuProxyConnecting) : value;
+    }
+
+    private final class ConnectingDots extends ReplacementSpan {
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            return (int) Math.ceil(paint.measureText("9999\u00a0ms"));
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int baseline,
+                         int bottom, Paint paint) {
+            boolean pulse = motionEnabled && !UiAnimationClock.isPaused() && textView.isAttachedToWindow()
+                    && textView.isShown() && textView.getWindowVisibility() == View.VISIBLE;
+            double phase = pulse ? (UiAnimationClock.now() % 1200L) * (2 * Math.PI / 1200) : 0;
+            int alpha = paint.getAlpha();
+            float cy = baseline + (paint.ascent() + paint.descent()) * 0.5f;
+            float radius = AndroidUtilities.dpf2(1.7f);
+            float centerX = x + getSize(paint, text, start, end, null) * 0.5f;
+            for (int i = 0; i < 3; i++) {
+                float brightness = pulse ? (float) (0.67 + 0.33 * Math.cos(phase - i * (2 * Math.PI / 3))) : 0.8f;
+                paint.setAlpha(Math.round(alpha * brightness));
+                canvas.drawCircle(centerX + AndroidUtilities.dpf2(6 * (i - 1)), cy, radius, paint);
+            }
+            paint.setAlpha(alpha);
+            if (pulse) textView.postInvalidateOnAnimation();
+        }
     }
 
     @Override
@@ -49,7 +93,6 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
 
     @Override
     public long getRefreshInterval() {
-
         SharedConfig.ProxyInfo proxy = SharedConfig.currentProxy;
         return connected && SharedConfig.isProxyEnabled() && proxy != null && displayPing(proxy, UserConfig.selectedAccount) <= 0
                 ? 500 : 5000;
@@ -105,7 +148,6 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
         }
         if (id == NotificationCenter.proxySettingsChanged
                 || id == NotificationCenter.didUpdateConnectionState) {
-
             AndroidUtilities.cancelRunOnUIThread(coalescedUpdate);
             AndroidUtilities.runOnUIThread(coalescedUpdate, COALESCE_MS);
         }
@@ -118,6 +160,7 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
         renderState(true);
         markDataUpdated();
     }
+
     private void renderState(boolean animated) {
         SharedConfig.ProxyInfo proxy = SharedConfig.currentProxy;
         boolean enabled = SharedConfig.isProxyEnabled() && proxy != null;
@@ -125,33 +168,24 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
         int connectionState = ConnectionsManager.getInstance(account).getConnectionState();
         boolean isConnected = connectionState == STATE_CONNECTED || connectionState == STATE_UPDATING;
 
-        if (enabled && isConnected) {
+        motionEnabled = SharedConfig.animationsEnabled() && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? ValueAnimator.areAnimatorsEnabled() : AndroidUtilities.getAnimatorDurationScale() > 0f);
+        animated &= motionEnabled;
 
+        boolean wasConnected = connected;
+        connected = enabled && isConnected;
+        if (connected) {
             setIcon(R.drawable.pill_proxy);
-
-            if (lifecycleAttached) kickProxyCheck(proxy, !connected);
+            if (lifecycleAttached) kickProxyCheck(proxy, !wasConnected);
             long measuredPing = displayPing(proxy, account);
-            if (measuredPing > 0) {
-                setText(measuredPing + " ms", animated);
-            } else {
-                setText(LocaleController.getString(R.string.MenuProxyConnected), animated);
-            }
-            stopLoading();
-            connected = true;
+            setText(measuredPing > 0 ? measuredPing + "\u00a0ms" : connectingIndicator, animated);
         } else if (enabled) {
-
             setIcon(R.drawable.pill_proxy_off);
-            setText(LocaleController.getString(R.string.MenuProxyConnecting), animated);
-            startLoading();
-            connected = false;
+            setText(connectingIndicator, animated);
         } else {
-
             setIcon(R.drawable.pill_proxy_off);
             setText(LocaleController.getString(R.string.Proxy), animated);
-            stopLoading();
-            connected = false;
         }
-
         applyColorMode();
     }
 
@@ -169,16 +203,17 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
         } else if (enabled) {
             return LocaleController.getString(R.string.MenuProxyConnecting);
         }
-
         return null;
     }
 
     private static boolean isOwnBypass(SharedConfig.ProxyInfo proxy) {
         return ClientRelays.owns(proxy);
     }
+
     private static long displayPing(SharedConfig.ProxyInfo proxy, int account) {
         return isOwnBypass(proxy) ? ConnectionsManager.native_getCurrentMainPingTime(account) : proxy.ping;
     }
+
     private void kickProxyCheck(SharedConfig.ProxyInfo proxy, boolean justConnected) {
         if (proxy == null) return;
         final ProxySettings checkedSettings = proxy.getSettings();
@@ -229,13 +264,11 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
             }
         } catch (Throwable ignore) {
         }
-
         onUpdateData(true);
     }
 
     @Override
     public void updateColors() {
-
         applyColorMode();
     }
 }

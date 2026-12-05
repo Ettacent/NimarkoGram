@@ -1,14 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/*
- * Ported from Cherrygram (uz.unnarsx.cherrygram.core.ui.MD3ListAdapter)
- * for NimarkoGram. Verbatim port; package and CherrygramAppearanceConfig
- * (unused, dead-import in CG source) dropped. Original OctoGram/Cherrygram
- * copyright retained below.
- *
- * Copyright OctoGram, 2023-2025.
- * Licensed GNU GPL v2 or later.
- */
 package app.nimarkogram.messenger.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;

@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 // [DICTATION] Floating layer above the chat (child of the chat's content view): hosts the AI styles island that floats over
 // the input island once dictation is done — the language pill "English | ⚙" (the language menu | the speech settings),
 // the glass pill "✦A Enhance ⌃" + a round ↶
@@ -28,6 +29,7 @@ import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.ui.Components.voice.SpeechControlIcons;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AiButtonDrawable;
@@ -57,7 +59,8 @@ public class DictationOverlay extends FrameLayout {
     public final View anchorView; // the pill's rect — the morph menu grows out of it
     public final View languageAnchorView; // the language pill's language part — its menu opens from it
     private final AiButtonDrawable aiIcon;
-    private final Drawable chevron, revertIcon, settingsIcon, globeIcon;
+    private final SpeechControlIcons speechIcons = new SpeechControlIcons();
+    private final Drawable revertIcon, settingsIcon;
     private final AnimatedTextView.AnimatedTextDrawable label;
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -100,10 +103,8 @@ public class DictationOverlay extends FrameLayout {
         addView(languageAnchorView, new LayoutParams(dp(10), dp(10)));
         aiIcon = new AiButtonDrawable(context);
         aiIcon.setCallback(this);
-        chevron = context.getResources().getDrawable(R.drawable.arrow_more).mutate();
         revertIcon = context.getResources().getDrawable(R.drawable.chats_undo).mutate(); // = Figma "Icon / Tabs / tabs_undo"
         settingsIcon = context.getResources().getDrawable(R.drawable.msg_settings).mutate();
-        globeIcon = context.getResources().getDrawable(R.drawable.msg_language).mutate();
         // letter-level diff: the common prefix stays put ("Enhanc|ing" → "Enhanc|e": only the tail changes) — a whole-word
         // swap cross-faded two full strings on top of each other (ghosted double text)
         label = new AnimatedTextView.AnimatedTextDrawable(false, false, false);
@@ -161,12 +162,10 @@ public class DictationOverlay extends FrameLayout {
         label.setTextColor(textColor);
         languageLabel.setTextColor(textColor);
         aiIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
-        chevron.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
         // the ✦Ai glyph renders at ~62 % of the icon colour; ⌃ and ↶ match it so the three read as one icon set
         iconStroke.setColor(iconColor); // ⌃ = the label colour (black in Light, white in Dark)
         revertIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
         settingsIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
-        globeIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
         fillPaint.setColor(dark ? 0xD9262A31 : 0xEBFFFFFF);
         rimPaint.setColor(dark ? 0x26FFFFFF : 0x14000000);
         dividerPaint.setColor(Theme.multAlpha(textColor, .14f));
@@ -398,7 +397,7 @@ public class DictationOverlay extends FrameLayout {
             // no flip (the user: the rotation was too much) — the menu opening carries the motion; the ⌃ only nudges
             // 1 dp up towards the menu while it's open
             canvas.translate(chx, cy - dpf2(1.9f) - dpf2(0.4f) - dpf2(1f) * menuT); // centred on its height, nudged up for the open bottom
-            canvas.drawPath(chevronPath, iconStroke);
+            speechIcons.drawChevron(getContext(), canvas, chevronPath, iconStroke, dpf2(1.9f));
             canvas.restore();
         }
         canvas.restore();
@@ -547,9 +546,7 @@ public class DictationOverlay extends FrameLayout {
         GlassLight.drawReflection(canvas, settings.left, settings.top, settings.right, settings.bottom, h / 2f, dark, sa * reflectK, reflectBoost);
         final float cy = settings.centerY();
         final int gl = (int) (settings.left + dp(12)), gt = (int) (cy - dp(9));
-        globeIcon.setBounds(gl, gt, gl + dp(18), gt + dp(18));
-        globeIcon.setAlpha((int) (255 * sa));
-        globeIcon.draw(canvas);
+        speechIcons.drawGlobe(getContext(), canvas, gl, gt, dp(18), iconColor, sa, dark);
         final float chevCx = settings.right - dp(13) - dp(4);
         final float x = settings.left + dp(12) + dp(18) + dp(6);
         languageLabel.setAlpha((int) (255 * sa * lerp(.5f, 1f, languageKnownT.set(languageKnown))));
@@ -561,10 +558,10 @@ public class DictationOverlay extends FrameLayout {
         canvas.restore();
         // ⌃ centred on its own height at (chevCx, cy) — the path's tip is at its top
         final int ia = iconStroke.getAlpha();
-        iconStroke.setAlpha((int) (ia * sa));
+        iconStroke.setAlpha((int) (android.graphics.Color.alpha(iconColor) * sa));
         canvas.save();
         canvas.translate(chevCx, cy - dpf2(1.9f));
-        canvas.drawPath(chevronPath, iconStroke);
+        speechIcons.drawChevron(getContext(), canvas, chevronPath, iconStroke, dpf2(1.9f));
         canvas.restore();
         iconStroke.setAlpha(ia);
         canvas.restore();

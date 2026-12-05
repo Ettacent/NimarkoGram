@@ -211,7 +211,7 @@ public final class WalletChatSendTransition {
             WalletSendTransition.updateSourceBounds(source, outgoing, root, from);
         } else {
             from.set(WalletSendTransition.bounds(source, root));
-            from.offset(0, sheet.currentPanTranslationY - sheet.getGramSendExitTranslationY());
+            from.offset(0, -sheet.getGramSendExitTranslationY());
         }
     }
 

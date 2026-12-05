@@ -16,6 +16,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+import org.telegram.ui.Components.VideoPlayer;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -762,10 +763,10 @@ public final class AudioRecordingSession {
         try {
             releasePlayer();
             if (previewPlaybackEnabled) {
-            player = new ExoPlayer.Builder(context).build();
-            player.addListener(playerListener);
-            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)));
-            player.prepare();
+                player = VideoPlayer.withSteadyPositionUpdates(new ExoPlayer.Builder(context)).build();
+                player.addListener(playerListener);
+                player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)));
+                player.prepare();
             }
             setState(State.PREVIEWING);
             listener.onPreviewReady(

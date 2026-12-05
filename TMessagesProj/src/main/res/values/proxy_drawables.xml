@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <item type="drawable" name="pill_proxy_off">@drawable/outline_shield_plain_24</item>
+    <item type="drawable" name="pill_proxy">@drawable/outline_shield_check</item>
+</resources>

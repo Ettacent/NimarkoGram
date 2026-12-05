@@ -1,20 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/**
- * NimarkoGram port of Cherrygram's JsonBottomSheet.java.
- *
- * Renames:
- *   - package         : uz.unnarsx.cherrygram.chats -> app.nimarkogram.messenger.ui
- *   - class           : JsonBottomSheet            -> NimarkoJsonBottomSheet
- *   - CGResourcesHelper -> ResourcesUtils         (NG helper, partial port)
- *   - ChatsHelper2.INSTANCE.showJsonMenu(...) -> NimarkoChatHelper2.showJsonMenu(...)
- *   - CherrygramMessagesConfig.jacksonJSON_Provider -> NimarkoConfig.jacksonJSON_Provider
- *
- * Visual / behavioural parity is verbatim with CG. The 3-dot menu lives in
- * NimarkoChatHelper2.showJsonMenu (mirrors CG ChatsHelper2.showJsonMenu).
- *
- * GPL-2.0 same-license relicensing approved (user owns both repos).
- */
 
 package app.nimarkogram.messenger.ui;
 

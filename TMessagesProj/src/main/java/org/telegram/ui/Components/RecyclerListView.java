@@ -1713,18 +1713,20 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         super.onMeasure(widthSpec, heightSpec);
+        measureFastScroll();
+        touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+    }
+
+    private void measureFastScroll() {
         if (fastScroll != null && fastScroll.getLayoutParams() != null) {
             int topPadding = fastScroll.usePadding ? getPaddingTop() : fastScroll.topOffset;
             int height = getMeasuredHeight() - topPadding - getPaddingBottom();
             fastScroll.getLayoutParams().height = height;
             fastScroll.measure(MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(132), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
         }
-        touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
     }
 
-    @Override
-    protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        super.onLayout(changed, l, t, r, b);
+    private void layoutFastScroll(int t) {
         if (fastScroll != null) {
             selfOnLayout = true;
             int topPadding = fastScroll.usePadding ? getPaddingTop() : fastScroll.topOffset;
@@ -1737,6 +1739,21 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
             }
             selfOnLayout = false;
         }
+    }
+
+    public void relayoutFastScroll() {
+        if (fastScroll == null || getMeasuredHeight() == 0) {
+            return;
+        }
+        measureFastScroll();
+        layoutFastScroll(getTop());
+        fastScroll.invalidate();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        layoutFastScroll(t);
         checkSection(false);
         if (pendingHighlightPosition != null) {
             highlightRowInternal(pendingHighlightPosition, 700, false);
@@ -2259,6 +2276,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
     private Runnable onTouchEndListener;
 
     public boolean isTouchInteractionActive() { return activeTouches > 0; }
+
+    public boolean hasPendingItemClick() { return clickRunnable != null; }
 
     public void setOnTouchEndListener(Runnable listener) {
         if (onTouchEndListener != null) removeCallbacks(onTouchEndListener);
@@ -3525,6 +3544,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
             applySectionsDecorationUpdates();
         }
     };
+
     public enum SectionsDrawingMode {
         FULL_BACKGROUND,
         SECTION_COLOR_BACKGROUND,

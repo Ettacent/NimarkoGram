@@ -259,12 +259,14 @@ public class DialogOrContactPickerActivity extends BaseFragment {
                         continue;
                     }
                     if (viewPages[a].listView != null) {
-                        viewPages[a].listView.setPadding(0, actionBarHeight, 0, 0);
+                        final int marginTop = ((MarginLayoutParams) viewPages[a].listView.getLayoutParams()).topMargin;
+                        viewPages[a].listView.setPadding(0, actionBarHeight - marginTop, 0, 0);
                     }
                     if (viewPages[a].listView2 != null) {
                         viewPages[a].listView2.setPadding(0, actionBarHeight, 0, 0);
                     }
                 }
+                dialogsActivity.setSearchPagesHeaderHeight(actionBarHeight);
                 globalIgnoreLayout = false;
 
                 int childCount = getChildCount();
@@ -508,8 +510,7 @@ public class DialogOrContactPickerActivity extends BaseFragment {
             }
             viewPages[a].listView.setScrollingTouchSlop(RecyclerView.TOUCH_SLOP_PAGING);
             viewPages[a].fragmentView = (FrameLayout) viewPages[a].parentFragment.getFragmentView();
-            viewPages[a].header = viewPages[a].parentFragment.getSimpleActionBar() != null
-                    ? viewPages[a].parentFragment.getSimpleActionBar() : viewPages[a].parentFragment.getActionBar();
+            viewPages[a].header = viewPages[a].parentFragment.getActionBar() != null ? viewPages[a].parentFragment.getActionBar() : viewPages[a].parentFragment.getSimpleActionBar();
             viewPages[a].addView(viewPages[a].fragmentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             if (viewPages[a].header != null) {
                 AndroidUtilities.removeFromParent(viewPages[a].header);

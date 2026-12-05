@@ -87,6 +87,26 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
         setInsets(insets, lastInsets != null);
     }
 
+    public float getHolderAnimatedImeBottomInset() {
+        return insetsImeRect.getBottom();
+    }
+
+    public boolean isSystemImeAnimating() {
+        return animatedInsetsProvider != null && animatedInsetsProvider.hasActiveAnimations();
+    }
+
+    public float getSystemAnimatedImeBottomInset() {
+        return animatedImeInset;
+    }
+
+    public boolean isAnimating() {
+        return insetsAnimator.isAnimating();
+    }
+
+    public void setInsetsWithoutAnimation(@Nullable WindowInsetsCompat insets) {
+        setInsets(insets, false);
+    }
+
     @Nullable
     protected WindowInsetsCompat filterInsets(@Nullable WindowInsetsCompat insets) {
         return insets;
@@ -299,6 +319,22 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
         return animatedInsetsProvider != null && (pendingFinalInsets != null || animatedInsetsProvider.hasActiveAnimations());
     }
 
+    public void reset() {
+        AndroidUtilities.cancelRunOnUIThread(closeInAppKeyboard);
+        inAppKeyboardState = IN_APP_IME_STATE_HIDDEN;
+        inAppKeyboardHeight = 0;
+        inAppKeyboardViewHeight = 0;
+        animatedImeInset = 0;
+        lastInsets = null;
+        setInsets(null, false);
+    }
+
+    private boolean useLastInsetsOnAnimationEnd;
+
+    public void setUseLastInsetsOnAnimationEnd(boolean value) {
+        useLastInsetsOnAnimationEnd = value;
+    }
+
     @Override
     public void onAnimatedInsetsFinished() {
         final View target = animatedInsetsProviderTarget;
@@ -312,7 +348,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
                 pendingFinalInsets = null;
                 if (!provider.hasActiveAnimations()) {
                     animatedImeInset = 0;
-                    setInsets(WindowAnimatedInsetsProvider.calculateWindowInsets(target), false);
+                    setInsets(useLastInsetsOnAnimationEnd ? lastInsets : WindowAnimatedInsetsProvider.calculateWindowInsets(target), false);
                 }
             }
         };

@@ -89,6 +89,7 @@ import org.telegram.ui.EmptyBaseFragment;
 import org.telegram.ui.MainTabsActivity;
 import org.telegram.ui.bots.BotWebViewSheet;
 import org.telegram.ui.Components.Bulletin;
+import org.telegram.ui.Components.AttachSheetDialog;
 import org.telegram.ui.Components.ChatAttachAlert;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.FloatingDebug.FloatingDebugController;
@@ -4560,6 +4561,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 } else if (fragment.visibleDialog instanceof AlertDialog) {
                     AlertDialog dialog = (AlertDialog) fragment.visibleDialog;
                     startState.add(dialog.getThemeDescriptions());
+                } else if (fragment.visibleDialog instanceof AttachSheetDialog sheet) {
+                    startState.add(sheet.getThemeDescriptions());
                 }
             }
         }

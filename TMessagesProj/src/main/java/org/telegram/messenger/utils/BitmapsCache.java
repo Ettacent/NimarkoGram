@@ -283,7 +283,12 @@ public class BitmapsCache {
                     return;
                 }
 
-                int frameResult = source.getNextFrame(bitmap[index]);
+                final Bitmap frameBitmap = bitmap[index];
+                final ImmutableByteArrayOutputStream frameStream = byteArrayOutputStream[index];
+                if (frameBitmap == null || frameBitmap.isRecycled() || frameStream == null) {
+                    return;
+                }
+                int frameResult = source.getNextFrame(frameBitmap);
                 if (frameResult < 0) {
                     throw new IOException("Unable to decode sticker cache frame");
                 }
@@ -299,7 +304,7 @@ public class BitmapsCache {
                 final CountDownLatch frameCompleted = countDownLatch[finalIndex];
                 try {
                     bitmapCompressExecutor.execute(() -> {
-                        compressFrame(bitmap[finalIndex], byteArrayOutputStream[finalIndex],
+                        compressFrame(frameBitmap, frameStream,
                                 finalRandomAccessFile1, finalFramePosition, frameOffsets,
                                 closed, frameCompleted);
                     });
@@ -681,7 +686,7 @@ public class BitmapsCache {
             }
             lastSize = size;
             for (int i = 0; i < N; i++) {
-                if (recreateBitmaps || bitmap[i] == null) {
+                if (recreateBitmaps || bitmap[i] == null || bitmap[i].isRecycled()) {
                     if (bitmap[i] != null) {
                         Bitmap bitmapToRecycle = bitmap[i];
                         Utilities.globalQueue.postRunnable(() -> {

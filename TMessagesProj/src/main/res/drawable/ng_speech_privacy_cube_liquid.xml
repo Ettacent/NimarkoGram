@@ -1,0 +1,20 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M3.5,7.3L12,12.1V21.5L3.5,16.7Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4" android:startY="3" android:endX="20" android:endY="21" android:startColor="#99FFFFFF" android:endColor="#55FFFFFF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M20.5,7.3V16.7L12,21.5V12.1Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4" android:startY="3" android:endX="20" android:endY="21" android:startColor="#B2FFFFFF" android:endColor="#70FFFFFF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M12,2.5L20.5,7.3L12,12.1L3.5,7.3Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4" android:startY="3" android:endX="20" android:endY="21" android:startColor="#DAFFFFFF" android:endColor="#95FFFFFF" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#00000000" android:strokeColor="#70FFFFFF" android:strokeWidth="0.6" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,2.5L20.5,7.3V16.7L12,21.5L3.5,16.7V7.3Z" />
+</vector>

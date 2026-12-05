@@ -1,34 +1,8 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/**
+/*
  * This is the source code of NimarkoGram for Android.
  * It is licensed under GNU GPL v. 2 or later.
- *
- * Verbatim port of Cherrygram's editor preview cell (p000.KO from the
- * CG-10.7.0 deobfuscated source, originally
- * uz.unnarsx.cherrygram.preferences.tabs.MainTabsPreviewCell).
- *
- * CG-parity behaviour:
- *   - ViewGroup that lays out one tab tile per entry in the source list
- *   - Long-press on a tile starts an Android DnD drag with the standard
- *     View.DragShadowBuilder and ClipData carrying the source index
- *   - onDragEvent:
- *       ACTION_DRAG_STARTED -> hide the source tile (visibility = INVISIBLE)
- *       ACTION_DROP         -> resolve target via linear sweep
- *                              (childRight > x) and reorder the list
- *       ACTION_DRAG_ENDED   -> restore source visibility
- *   - SEARCH tab is pinned to the right: its long-press returns false so it
- *     cannot be dragged, and the drop resolver clamps the target index so
- *     SEARCH never loses the last slot
- *   - Single click on a tile toggles `enabled` for that tab and persists via
- *     MainTabsManager.saveTabs(list); SEARCH is a no-op
- *   - No animation on reorder: removeAllViews() + rebuild
- *
- * Deliberately NOT ported (CG does not ship these either):
- *   - per-tab quick-edit dialog (rename, icon picker, toggle row)
- *   - custom titles persistence
- *   - translucent ghost drag shadow (CG uses the default builder)
- *   - cross-fade / slide reorder animation
  */
 package app.nimarkogram.messenger.preferences.tabs;
 

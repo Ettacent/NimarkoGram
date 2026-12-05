@@ -1,15 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/*
- * Ported from Cherrygram (uz.unnarsx.cherrygram.core.ui.MD3AdapterWithDiffUtils)
- * for NimarkoGram. Verbatim port; package renamed only. Uses
- * org.telegram.ui.Components.ListView.AdapterWithDiffUtils.Item.{compare,
- * compareContents} which NG bumped to public so this cross-package subclass
- * can dispatch DiffUtil callbacks without reflection.
- *
- * Copyright OctoGram, 2023-2025.
- * Licensed GNU GPL v2 or later.
- */
 package app.nimarkogram.messenger.ui;
 
 import androidx.recyclerview.widget.DiffUtil;

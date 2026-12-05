@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 #ifndef MAIN_CONNECTION_RTT_H
 #define MAIN_CONNECTION_RTT_H
 
@@ -36,6 +37,24 @@ public:
         pending = false;
         int64_t elapsed = now - sentAt;
         if (elapsed < 0 || elapsed > std::numeric_limits<int32_t>::max()) return Ignored;
+        return publish(elapsed, now);
+    }
+
+    Result receivedEnginePong(uint64_t session, uint32_t dcId, int32_t elapsed, int64_t now) {
+        if (session == 0 || dcId == 0 || elapsed < 0) return Ignored;
+        if (token != session || dc != dcId) reset();
+        token = session;
+        dc = dcId;
+        return publish(elapsed, now);
+    }
+
+    int32_t value(int64_t now) const {
+        int64_t timestamp = sampledAt.load();
+        return timestamp > 0 && now >= timestamp && now - timestamp < 60000 ? published.load() : 0;
+    }
+
+private:
+    Result publish(int64_t elapsed, int64_t now) {
         // The local SOCKS connection can open before remote WS/TLS setup finishes.
         // Only the next round trip is guaranteed to use an established end-to-end tunnel.
         if (!warmed) {
@@ -49,14 +68,9 @@ public:
         return Measured;
     }
 
-    int32_t value(int64_t now) const {
-        int64_t timestamp = sampledAt.load();
-        return timestamp > 0 && now >= timestamp && now - timestamp < 60000 ? published.load() : 0;
-    }
-
-private:
     int64_t pingId = 0, sentAt = 0;
-    uint32_t token = 0, dc = 0;
+    uint64_t token = 0;
+    uint32_t dc = 0;
     bool pending = false, warmed = false;
     std::atomic<int32_t> published{0};
     std::atomic<int64_t> sampledAt{0};

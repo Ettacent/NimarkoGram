@@ -818,6 +818,77 @@ public class Emoji {
         return s;
     }
 
+    public static void usePreviewGlyphs(CharSequence text) {
+        if (text instanceof android.text.Spanned) {
+            android.text.Spanned spanned = (android.text.Spanned) text;
+            for (EmojiSpan span : spanned.getSpans(0, spanned.length(), EmojiSpan.class)) {
+                span.usePreviewGlyph(spanned, spanned.getSpanStart(span), spanned.getSpanEnd(span));
+            }
+        }
+    }
+
+    public static final class PreviewGlyph {
+        private final String source;
+        private EmojiDrawable asset;
+        private static final Paint systemPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private Rect ink;
+        private boolean measured;
+
+        private PreviewGlyph(String source, EmojiDrawable asset) {
+            this.source = source;
+            this.asset = asset;
+        }
+
+        public static PreviewGlyph fromRange(CharSequence text, int start, int end) {
+            if (start < 0 || start >= end || end > text.length()) return null;
+            String source = text.subSequence(start, end).toString();
+            String lookup = source.replace("\ufe0f", "");
+            if (getDrawableInfo(lookup) == null && CompoundEmoji.isHandshake(lookup) == null
+                    && !(Build.VERSION.SDK_INT >= 34 && android.icu.lang.UCharacter.hasBinaryProperty(source, android.icu.lang.UProperty.RGI_EMOJI))) {
+                return null;
+            }
+            return new PreviewGlyph(source, null);
+        }
+
+        public boolean draw(Canvas canvas, float left, float top, int size, int color) {
+            if (size <= 0) return false;
+            if (!measured) {
+                measured = true;
+                systemPaint.setTextSize(64f);
+                if (androidx.core.graphics.PaintCompat.hasGlyph(systemPaint, source)) {
+                    ink = new Rect();
+                    systemPaint.getTextBounds(source, 0, source.length(), ink);
+                }
+            }
+            if (ink != null && !ink.isEmpty()) {
+                systemPaint.setColor(color);
+                float scale = (float) size / Math.max(ink.width(), ink.height());
+                int save = canvas.save();
+                canvas.translate(left + size * .5f, top + size * .5f);
+                canvas.scale(scale, scale);
+                canvas.drawText(source, -ink.exactCenterX(), -ink.exactCenterY(), systemPaint);
+                canvas.restoreToCount(save);
+                return true;
+            }
+            if (asset == null) {
+                asset = getEmojiDrawable(source.replace("\ufe0f", ""));
+                if (asset == null) return false;
+            }
+            if (!asset.isLoaded()) {
+                asset.preload();
+                return false;
+            }
+            int save = canvas.save();
+            canvas.translate(left, top);
+            asset.setBounds(0, 0, size, size);
+            asset.setAlpha(android.graphics.Color.alpha(color));
+            asset.draw(canvas);
+            asset.setAlpha(255);
+            canvas.restoreToCount(save);
+            return true;
+        }
+    }
+
     public static class EmojiSpan extends ImageSpan {
         public Paint.FontMetricsInt fontMetrics;
         public float scale = 1f;
@@ -825,6 +896,14 @@ public class Emoji {
         public String emoji;
         private boolean preserveFontMetrics;
         private int minimumLineHeight;
+
+        private PreviewGlyph loadingGlyph;
+
+        public void usePreviewGlyph(CharSequence text, int start, int end) {
+            if (getDrawable() instanceof EmojiDrawable && start >= 0 && end > start && end <= text.length()) {
+                loadingGlyph = new PreviewGlyph(text.subSequence(start, end).toString(), (EmojiDrawable) getDrawable());
+            }
+        }
 
         public EmojiSpan(Drawable d, int verticalAlignment, Paint.FontMetricsInt original) {
             super(d, verticalAlignment);
@@ -953,7 +1032,15 @@ public class Emoji {
                 canvas.save();
                 canvas.translate(0, ty);
             }
-            super.draw(canvas, text, start, end, x, top, y, bottom, paint);
+            boolean drewGlyph = false;
+            if (loadingGlyph != null && !loadingGlyph.asset.isLoaded()) {
+                loadingGlyph.asset.preload();
+                int side = getDrawable().getBounds().height();
+                drewGlyph = loadingGlyph.draw(canvas, x, bottom - side, side, paint.getColor());
+            }
+            if (!drewGlyph) {
+                super.draw(canvas, text, start, end, x, top, y, bottom, paint);
+            }
             if (needRestore) {
                 canvas.restore();
             }

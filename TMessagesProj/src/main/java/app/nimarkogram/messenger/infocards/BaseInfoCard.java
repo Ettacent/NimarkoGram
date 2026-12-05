@@ -237,13 +237,18 @@ public abstract class BaseInfoCard extends FrameLayout {
         updateAccessibilityDescription();
     }
 
+    protected CharSequence describeValue(CharSequence value) {
+        return value;
+    }
+
     private void updateAccessibilityDescription() {
+        CharSequence value = describeValue(accessibilityValue);
         if (TextUtils.isEmpty(accessibilityLabel)) {
-            setContentDescription(accessibilityValue);
-        } else if (TextUtils.isEmpty(accessibilityValue)) {
+            setContentDescription(value);
+        } else if (TextUtils.isEmpty(value)) {
             setContentDescription(accessibilityLabel);
         } else {
-            setContentDescription(accessibilityLabel + ": " + accessibilityValue);
+            setContentDescription(accessibilityLabel + ": " + value);
         }
     }
 

@@ -19,6 +19,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.Context;
+import app.nimarkogram.messenger.icons.CompactIconHelper;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
@@ -2168,7 +2169,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                                 Drawable lockIcon = ContextCompat.getDrawable(context, R.drawable.msg_gallery_locked2);
                                 lockIcon.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(Color.WHITE, Color.BLACK, 0.5f), PorterDuff.Mode.MULTIPLY));
                                 CombinedDrawable combinedDrawable = new CombinedDrawable(
-                                        ContextCompat.getDrawable(context, R.drawable.msg_gallery_locked1),
+                                        CompactIconHelper.withLockClearance(context, ContextCompat.getDrawable(context, R.drawable.msg_gallery_locked1)),
                                         lockIcon
                                 ) {
                                     @Override
@@ -2551,7 +2552,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             Drawable lockIcon2 = ContextCompat.getDrawable(getContext(), R.drawable.msg_gallery_locked2);
             lockIcon2.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(Color.WHITE, Color.BLACK, 0.5f), PorterDuff.Mode.MULTIPLY));
             CombinedDrawable combinedDrawable2 = new CombinedDrawable(
-                    ContextCompat.getDrawable(getContext(), R.drawable.msg_stealth_locked),
+                    CompactIconHelper.withLockClearance(getContext(), ContextCompat.getDrawable(getContext(), R.drawable.msg_stealth_locked)),
                     lockIcon2
             ) {
                 @Override
@@ -2592,7 +2593,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             Drawable lockIcon2 = ContextCompat.getDrawable(getContext(), R.drawable.msg_gallery_locked2);
             lockIcon2.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(Color.WHITE, Color.BLACK, 0.5f), PorterDuff.Mode.MULTIPLY));
             CombinedDrawable combinedDrawable2 = new CombinedDrawable(
-                    ContextCompat.getDrawable(getContext(), R.drawable.menu_quality_hd2),
+                    CompactIconHelper.withLockClearance(getContext(), ContextCompat.getDrawable(getContext(), R.drawable.menu_quality_hd2)),
                     lockIcon2
             ) {
                 @Override

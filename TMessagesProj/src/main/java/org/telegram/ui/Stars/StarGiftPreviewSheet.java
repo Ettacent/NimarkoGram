@@ -79,7 +79,7 @@ import org.telegram.ui.bots.AffiliateProgramFragment;
 
 import org.telegram.utils.glass.GlassEngine;
 import org.telegram.utils.glass.positions.GlassPositionsArray;
-import org.telegram.utils.glass.positions.GlassPositionsMerger;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 
@@ -424,7 +424,6 @@ public class StarGiftPreviewSheet extends BottomSheetWithRecyclerListView {
         iBlur3Capture = new ViewGroupPartRenderer(recyclerListView, containerView, recyclerListView::drawChild);
         glassEngine.setRoot(containerView);
         glassEngine.setGlassInvalidationListener(this::invalidateBlurCaptures);
-        glassEngine.setPositionsMerger(new GlassPositionsMerger(Float.POSITIVE_INFINITY, dp(48)));
     }
 
     @Override

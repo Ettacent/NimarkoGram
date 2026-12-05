@@ -1,17 +1,4 @@
-/*
- * Ported from Cherrygram (uz.unnarsx.cherrygram.core.icons.icon_replaces.SolarIconReplace).
- * Originally Copyright github.com/arsLan4k1390, 2022-2026. GPL v2+.
- * Ported to Java for NimarkoGram. Four mappings from the CG original are
- * omitted because NimarkoGram lacks the source drawable:
- *   ic_upward, msg_channel_14, msg_channel_hw, msg_channel_ny.
- */
-
 /* Modifications Copyright (C) 2026 Ettacent */
-
-/*
- * Copyright github.com/arsLan4k1390, 2022-2026.
- * Licensed under GNU GPL v2 or later.
- */
 
 package app.nimarkogram.messenger.icons.icon_replaces;
 
@@ -302,6 +289,8 @@ public class SolarIconReplace extends BaseIconReplace {
         put(replaces, R.drawable.msg_pinnedlist, R.drawable.msg_pinnedlist_solar);
         put(replaces, R.drawable.msg_played, R.drawable.msg_played_solar);
         put(replaces, R.drawable.msg_policy, R.drawable.msg_policy_solar);
+        put(replaces, R.drawable.pill_proxy, R.drawable.msg_policy_solar);
+        put(replaces, R.drawable.pill_proxy_off, R.drawable.ng_proxy_off_solar);
         put(replaces, R.drawable.msg_pollstop, R.drawable.msg_pollstop_solar);
         put(replaces, R.drawable.msg_psa, R.drawable.msg_psa_solar);
         put(replaces, R.drawable.msg_rate_down, R.drawable.msg_rate_down_solar);

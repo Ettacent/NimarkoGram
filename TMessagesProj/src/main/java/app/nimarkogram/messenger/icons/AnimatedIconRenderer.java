@@ -94,6 +94,7 @@ public final class AnimatedIconRenderer {
         IconResources.PreparedIcon body = icons.getIcon(R.drawable.ng_record_delete_body);
         IconResources.PreparedIcon lid = icons.getIcon(R.drawable.ng_record_delete_lid);
         boolean ready = usable(body) && usable(lid);
+        if (!ready && spec.recordDelete == AnimatedIconSpec.RECORD_DELETE_OUTLINE) return false;
         IconResources.PreparedIcon fallback = ready ? null : icons.getIcon(spec.icons[0]);
         if (source.getAlpha() == 0) return true;
         if (!ready && !usable(fallback)) return false;
@@ -160,6 +161,7 @@ public final class AnimatedIconRenderer {
         transferPaint.setXfermode(source.getXfermode());
         return canvas.saveLayer(bounds, transferPaint);
     }
+
     private void drawIcon(Canvas canvas, IconResources.PreparedIcon icon, RectF bounds, Paint source,
                           long layerColor, float size, float alpha, float rotation, float slashStart, float slashEnd, boolean sourceForeground) {
         if (alpha <= 0 || source.getAlpha() == 0) return;
