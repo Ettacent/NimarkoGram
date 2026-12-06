@@ -700,6 +700,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private ActionBarMenuItem downloadsItem;
     private DownloadProgressIcon downloadProgressIcon;
     private boolean downloadsItemVisible;
+    private int downloadsItemWidth;
+    private final BoolAnimator downloadsVisibility = new BoolAnimator(0,
+            (id, factor, fraction, callee) -> checkUi_itemDownloadsVisibility(), CubicBezierInterpolator.EASE_OUT_QUINT, 260);
     public ActionBarMenuItem searchItem;
     private ActionBarMenuItem optionsItem;
     private ActionBarMenuItem speedItem;
@@ -3927,6 +3930,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         ActionBar actionBar = new ActionBar(context, resourceProvider) {
 
             @Override
+            protected boolean alignCrowdedTitleToStart() {
+                return downloadsItem != null && downloadsItem.getVisibility() == View.VISIBLE
+                        && initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0 && communityId == 0
+                        && !onlySelect && !inPreviewMode && isMainDialogList();
+            }
+
+            @Override
             protected boolean shouldUseAdaptiveCenterTitle() {
                 if (initialDialogsType == DIALOGS_TYPE_DEFAULT && folderId == 0 && communityId == 0
                         && !onlySelect && !inPreviewMode && isMainDialogList()
@@ -4123,6 +4133,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             passcodeItem.setContentDescription(getString(R.string.AccDescrPasscodeLock));
 
             downloadsItem = menu.addItem(3, new ColorDrawable(Color.TRANSPARENT));
+            downloadsItemWidth = downloadsItem.getLayoutParams().width;
             downloadsItem.addView(downloadProgressIcon = new DownloadProgressIcon(currentAccount, context));
             downloadsItem.setContentDescription(getString(R.string.DownloadsTabs));
             downloadsItem.setVisibility(View.GONE);
@@ -12118,7 +12129,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void updateProxyButton(boolean animated, boolean force) {
-        if (proxyDrawable == null || doneItem != null && doneItem.getVisibility() == View.VISIBLE) {
+        if (!hasCurrentDownloadsItem() || proxyDrawable == null || proxyMenuSubItem == null
+                || (doneItem != null && doneItem.getVisibility() == View.VISIBLE)) {
             return;
         }
         boolean showDownloads = false;
@@ -12133,6 +12145,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else {
             downloadsItemVisible = false;
         }
+        downloadsVisibility.setValue(downloadsItemVisible, actionBar.shouldCenterTitle()
+                && actionBar.isShown() && actionBar.isLaidOut() && actionBar.isAttachedToWindow()
+                && SharedConfig.animationsEnabled());
         checkUi_itemDownloadsVisibility();
 
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
@@ -16512,8 +16527,20 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         FragmentFloatingButton.setAnimatedVisibility(passcodeItem, factor);
     }
 
+    private boolean hasCurrentDownloadsItem() {
+        return actionBar != null && actionBar.menu != null && downloadsItem != null
+                && downloadsItem.getParent() == actionBar.menu;
+    }
+
     private void checkUi_itemDownloadsVisibility() {
-        final float factor0 = downloadsItemVisible ? 1 : 0;
+        if (!hasCurrentDownloadsItem()) return;
+        final float factor0 = downloadsVisibility.getFloatValue();
+        ViewGroup.LayoutParams params = downloadsItem.getLayoutParams();
+        int slotWidth = Math.round(downloadsItemWidth * factor0);
+        if (params.width != slotWidth) {
+            params.width = slotWidth;
+            downloadsItem.setLayoutParams(params);
+        }
         final float factor1 = 1f - animatorSearchVisible.getFloatValue();
         final float factor2 = 1f - getRightSlidingProgress();
         final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
@@ -16616,6 +16643,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     public FilterTabsView getFilterTabsView() {
         return filterTabsView;
+    }
+
+    public View getNewChatButton() {
+        return floatingButton3;
+    }
+
+    public View getStoryCameraButton() {
+        return floatingButtonStories;
     }
 
     public View getFloatingHomeInfoCards() {

@@ -29,9 +29,7 @@ import android.graphics.Paint;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.os.Bundle;
-import android.os.Build;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.text.BidiFormatter;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -71,6 +69,7 @@ import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.DialogObject;
+import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationsController;
@@ -108,9 +107,20 @@ public final class InAppNotifications {
     private static volatile boolean focusLostToDialog;
     private static volatile WeakReference<AnimatedLinearLayout> quotePanel = new WeakReference<>(null);
     private static volatile long quoteFocusEpoch;
-    private static volatile boolean resumeDismissPending;
-    private static ResumeDismissal resumeDismissal;
-    private static boolean resumeEnterComplete;
+    private static volatile ForegroundSession foregroundSession;
+
+    public static final class ForegroundSession {
+        private final long startedAtSeconds = System.currentTimeMillis() / 1000;
+        private ForegroundSession() {}
+
+        public boolean accepts(int messageDate, int serverTimeDifference) {
+            return this == foregroundSession && messageDate >= startedAtSeconds + serverTimeDifference;
+        }
+    }
+
+    public static ForegroundSession foregroundSession() {
+        return foregroundSession;
+    }
     private static long focusLostAt = -1;
     private static Banner banner;
     private static Banner retiringBanner;
@@ -253,7 +263,7 @@ public final class InAppNotifications {
             panel.setViewVisible(this, true, true);
         }
         void release(Banner value) {
-            boolean animate = isAttachedToWindow() && isShown() && value.getVisibility() == VISIBLE
+            boolean animate = host.get() != null && isAttachedToWindow() && isShown() && value.getVisibility() == VISIBLE
                     && value.getAlpha() > 0f && !value.moving && !value.opening
                     && !navigationRunning(LaunchActivity.getLastFragmentIncludeMainTabs());
             if (value.getParent() == this && getChildCount() == 1) {
@@ -394,15 +404,37 @@ public final class InAppNotifications {
         private static final int COMPLETE = 1, CANCELED = 2, HANDLED = 4;
         private final AtomicInteger state = new AtomicInteger();
         public final Boolean channelHint;
+        private volatile TLRPC.Peer mentionSender;
+        public void setMentionSender(TLRPC.Peer sender) { mentionSender = sender; }
         private volatile Content content;
         private volatile boolean presented;
+        private long archiveWaitMillis, archiveWaitStarted = -1;
+
+        public synchronized long getArchiveWaitMillis() {
+            if (receivedIn != foregroundSession) return 0;
+            return archiveWaitMillis + (archiveWaitStarted < 0 ? 0 : SystemClock.elapsedRealtime() - archiveWaitStarted);
+        }
+
+        private synchronized void setWaitingForArchive(boolean waiting, long now) {
+            if (waiting && archiveWaitStarted < 0) {
+                archiveWaitStarted = now;
+            } else if (!waiting && archiveWaitStarted >= 0) {
+                archiveWaitMillis += now - archiveWaitStarted;
+                archiveWaitStarted = -1;
+            }
+        }
         public boolean wasPresented() { return presented; }
         public Delivery() { this(null); }
         private final BooleanSupplier privacyCurrent;
+        private final ForegroundSession receivedIn;
         public Delivery(Boolean channelHint) { this(channelHint, null); }
         public Delivery(Boolean channelHint, BooleanSupplier privacyCurrent) {
+            this(channelHint, privacyCurrent, foregroundSession);
+        }
+        public Delivery(Boolean channelHint, BooleanSupplier privacyCurrent, ForegroundSession receivedIn) {
             this.channelHint = channelHint;
             this.privacyCurrent = privacyCurrent;
+            this.receivedIn = receivedIn;
         }
         public boolean canRetainPrivacy() { return privacyCurrent == null || privacyCurrent.getAsBoolean(); }
         public Content getContent() { return content; }
@@ -471,39 +503,31 @@ public final class InAppNotifications {
 
     public static void onResume(LaunchActivity activity) {
         contentGesture = false;
+        if (host.get() != activity) {
+            host.clear();
+            removeCurrent();
+            foregroundSession = new ForegroundSession();
+        }
         host = new WeakReference<>(activity);
         lifecycleOwner = new WeakReference<>(activity);
-        resumeEnterComplete = false;
+        generation++;
         focusLostToDialog = false;
         focused = activity.hasWindowFocus();
         onQuotePanelFocusChanged(activity, true);
         focusLostAt = -1;
-        pruneRetainedBanners();
-        dismissForResume();
-        if (banner != null && !banner.closing) {
-            banner.removeCallbacks(banner.watch);
-            banner.postDelayed(banner.watch, 250);
-        }
     }
 
     public static void onPause(LaunchActivity activity) {
         if (host.get() == activity) {
             contentGesture = false;
-            cancelResumeDismissal();
-            resumeEnterComplete = false;
-            resumeDismissPending = true;
+            foregroundSession = null;
             host.clear();
+            removeCurrent();
             setQuotePanel(null);
             focusLostToDialog = false;
             focused = false;
             focusLostAt = -1;
             generation++;
-            if (banner != null) {
-                banner.removeCallbacks(banner.watch);
-                banner.pauseInteraction();
-            }
-            if (retiringBanner != null) retiringBanner.removeCallbacks(retiringBanner.watch);
-            pruneRetainedBanners();
         }
     }
 
@@ -514,16 +538,6 @@ public final class InAppNotifications {
         dismiss();
     }
 
-    public static void onEnterAnimationComplete(LaunchActivity activity) {
-        if (host.get() != activity || resumeEnterComplete) return;
-        resumeEnterComplete = true;
-        if (resumeDismissal != null) {
-            resumeDismissal.resetEnterWait();
-            resumeDismissal.resetFrame();
-            resumeDismissal.decor.invalidate();
-        }
-    }
-
     public static void onWindowFocusChanged(LaunchActivity activity, boolean hasFocus) {
         if (host.get() != activity || focused == hasFocus) return;
         focusLostToDialog = !hasFocus && (activity.getVisibleDialog() != null
@@ -532,20 +546,12 @@ public final class InAppNotifications {
                 || dialogShowing(LaunchActivity.getLastFragment()));
         focused = hasFocus;
         if (!hasFocus) {
-            if (resumeDismissal != null) {
-                resumeDismissal.resetEnterWait();
-                resumeDismissal.resetFrame();
-            }
             generation++;
             focusLostAt = SystemClock.elapsedRealtime();
             if (banner != null) banner.pauseInteraction();
         } else if (focusLostAt >= 0) {
             if (banner != null) banner.expiresAt += Math.max(0, SystemClock.elapsedRealtime() - focusLostAt);
             focusLostAt = -1;
-        }
-        if (hasFocus && resumeDismissal != null) {
-            resumeDismissal.awaitEnter();
-            resumeDismissal.decor.invalidate();
         }
     }
 
@@ -622,6 +628,17 @@ public final class InAppNotifications {
                 < org.telegram.tgnet.ConnectionsManager.getInstance(account).getCurrentTime());
     }
 
+    public static boolean canNotifyDelivery(int account, long dialogId, long topicId, Delivery delivery) {
+        return canNotifyMessage(account, dialogId, topicId, delivery == null ? null : delivery.channelHint,
+                delivery == null ? null : delivery.mentionSender);
+    }
+
+    public static boolean canNotifyMessage(int account, long dialogId, long topicId, Boolean channelHint, TLRPC.Peer mentionSender) {
+        if (mentionSender == null) return canNotify(account, dialogId, topicId, channelHint);
+        return canNotify(account, MessageObject.getPeerId(mentionSender), topicId,
+                mentionSender instanceof TLRPC.TL_peerChannel);
+    }
+
     public static boolean canPreview(int account, long dialogId, long topicId) {
         return canPreview(account, dialogId, topicId, null);
     }
@@ -644,30 +661,23 @@ public final class InAppNotifications {
                              String title, String text, boolean preview, Delivery delivery, Consumer<Boolean> completion) {
         final Boolean channelHint = delivery.channelHint;
         if (delivery.getContent() == null) delivery.setContent(new Content(messageId, randomId, title, text, preview));
-        if (!isAvailable() || !isCurrent(account, owner, loginSession)
-                || !canNotify(account, dialogId, topicId, channelHint)
+        if (delivery.receivedIn == null || delivery.receivedIn != foregroundSession || !isAvailable() || !isCurrent(account, owner, loginSession)
+                || !canNotifyDelivery(account, dialogId, topicId, delivery)
                 || !SharedConfig.showNotificationsForAllAccounts && account != UserConfig.selectedAccount) return false;
         final long session = generation;
         final long quoteEpoch = quoteFocusEpoch;
         final long deadline = SystemClock.elapsedRealtime() + 4000;
         Runnable present = new Runnable() {
-            long archiveWaitStarted = -1;
-            long archiveWaitDuration;
-
             @Override
             public void run() {
                 boolean handled = false;
                 boolean deferred = false;
                 try {
-                    if (!delivery.isActive() || !delivery.canRetainPrivacy() || session != generation || quoteEpoch != quoteFocusEpoch
+                    if (delivery.receivedIn != foregroundSession || !delivery.isActive() || !delivery.canRetainPrivacy() || session != generation || quoteEpoch != quoteFocusEpoch
                             || !isCurrent(account, owner, loginSession)
-                            || !canNotify(account, dialogId, topicId, channelHint) || !allowed(account, owner, dialogId, topicId, false)) return;
+                            || !canNotifyDelivery(account, dialogId, topicId, delivery) || !allowed(account, owner, dialogId, topicId, false)) return;
                     long now = SystemClock.elapsedRealtime();
-                    if (archiveWaitStarted >= 0) {
-                        archiveWaitDuration += Math.max(0, now - archiveWaitStarted);
-                        archiveWaitStarted = -1;
-                    }
-                    if (now >= deadline + archiveWaitDuration) return;
+                    if (now >= deadline + delivery.getArchiveWaitMillis()) return;
                     Content content = delivery.getContent();
                     final String key = content.messageId == 0 && content.randomId == 0 ? null
                             : account + ":" + owner + ":" + loginSession + ":" + dialogId + ":" + topicId
@@ -677,9 +687,9 @@ public final class InAppNotifications {
                         handled = true;
                         return;
                     }
-                    if (archivePullGestureInProgress()) {
-
-                        archiveWaitStarted = now;
+                    boolean pullingArchive = archivePullGestureInProgress();
+                    delivery.setWaitingForArchive(pullingArchive, now);
+                    if (pullingArchive) {
                         deferred = true;
                         AndroidUtilities.runOnUIThread(this, 32);
                         return;
@@ -782,10 +792,9 @@ public final class InAppNotifications {
             if (dialog == null || dialog.folder_id == 1) return false;
         }
         BaseFragment fragment = LaunchActivity.getLastFragmentIncludeMainTabs();
-        return !(fragment instanceof ChatActivity && fragment.getCurrentAccount() == account
-                && ((ChatActivity) fragment).getDialogId() == dialogId
-                && (dialogId >= 0 || !MessagesController.getInstance(account).isForum(dialogId)
-                    || ((ChatActivity) fragment).getTopicId() == topicId));
+        return !(fragment instanceof ChatActivity chat && chat.getCurrentAccount() == account
+                && chat.getChatMode() == ChatActivity.MODE_DEFAULT && chat.getDialogId() == dialogId
+                && (!MessagesController.getInstance(account).isForum(dialogId) || chat.getTopicId() == topicId));
     }
 
     private static boolean mayRetain(Banner value) {
@@ -794,7 +803,7 @@ public final class InAppNotifications {
                 && (value.delivery == null || value.delivery.isActive() && value.delivery.canRetainPrivacy())
                 && isCurrent(value.account, value.owner, value.loginSession)
                 && mayKeepContent(value.account, value.owner, value.dialogId, value.topicId, value.sample)
-                && (value.sample || canNotify(value.account, value.dialogId, value.topicId, value.delivery == null ? null : value.delivery.channelHint))
+                && (value.sample || canNotifyDelivery(value.account, value.dialogId, value.topicId, value.delivery))
                 && (value.sample || !value.preview || canPreview(value.account, value.dialogId, value.topicId, value.delivery == null ? null : value.delivery.channelHint));
     }
 
@@ -815,11 +824,9 @@ public final class InAppNotifications {
         LaunchActivity activity = host.get();
         AnimatedLinearLayout panel = resolvePanel(next);
         if (next.delivery != null && !next.delivery.isActive()
-                || !next.sample && !canNotify(next.account, next.dialogId, next.topicId, next.delivery == null ? null : next.delivery.channelHint)
+                || !next.sample && !canNotifyDelivery(next.account, next.dialogId, next.topicId, next.delivery)
                 || activity == null || panel == null || !isCurrent(next.account, next.owner, next.loginSession)
                 || !allowed(next.account, next.owner, next.dialogId, next.topicId, next.sample)) return false;
-        cancelResumeDismissal();
-        resumeDismissPending = false;
         remove(retiringBanner);
         retiringBanner = banner;
         if (retiringBanner != null) {
@@ -851,7 +858,7 @@ public final class InAppNotifications {
         next.postOnAnimation(() -> {
             if (banner == next && !next.opening && !next.closing
                     && (next.delivery != null && (!next.delivery.isActive() || !next.delivery.canRetainPrivacy())
-                    || !next.sample && !canNotify(next.account, next.dialogId, next.topicId, next.delivery == null ? null : next.delivery.channelHint)
+                    || !next.sample && !canNotifyDelivery(next.account, next.dialogId, next.topicId, next.delivery)
                     || !isCurrent(next.account, next.owner, next.loginSession)
                     || !allowed(next.account, next.owner, next.dialogId, next.topicId, next.sample))) {
                 removeCurrent();
@@ -863,8 +870,6 @@ public final class InAppNotifications {
     }
 
     public static void dismiss() {
-        cancelResumeDismissal();
-        resumeDismissPending = false;
         generation++;
         removeCurrent();
     }
@@ -888,261 +893,7 @@ public final class InAppNotifications {
         };
     }
 
-    private static void dismissForResume() {
-        cancelResumeDismissal();
-        generation++;
-        LaunchActivity activity = host.get();
-        resumeDismissPending = activity != null && (banner != null || retiringBanner != null);
-        if (!resumeDismissPending) return;
-        resumeDismissal = new ResumeDismissal(activity);
-        resumeDismissal.install();
-    }
-
-    private static void cancelResumeDismissal() {
-        ResumeDismissal previous = resumeDismissal;
-        resumeDismissal = null;
-        if (previous != null) previous.cancel();
-    }
-
-    private static void onBannerContentUpdated(Banner value) {
-        if (resumeDismissal == null || resumeDismissal.current != value) return;
-        cancelResumeDismissal();
-        resumeDismissPending = false;
-    }
-
-    private static void onBannerWindowVisibilityChanged(Banner value, int visibility) {
-        ResumeDismissal pending = resumeDismissal;
-        if (pending == null || pending.current != value && (pending.current != null || pending.retiring != value)) return;
-        if (visibility != View.VISIBLE) {
-            pending.resetEnterWait();
-            pending.resetFrame();
-        } else {
-            pending.awaitEnter();
-            pending.decor.invalidate();
-        }
-    }
-
-    private static boolean resumeDismissalBusy() {
-        return contentGesture || archivePullGestureInProgress()
-                || navigationRunning(LaunchActivity.getLastFragmentIncludeMainTabs());
-    }
-
-    private static long enterFallbackDelay(LaunchActivity activity) {
-        float scale = 1f;
-        for (String key : new String[]{Settings.Global.WINDOW_ANIMATION_SCALE, Settings.Global.TRANSITION_ANIMATION_SCALE}) {
-            try {
-                float value = Settings.Global.getFloat(activity.getContentResolver(), key, 1f);
-                if (!Float.isNaN(value) && !Float.isInfinite(value)) scale = Math.max(scale, Math.min(10f, value));
-            } catch (RuntimeException ignored) {}
-        }
-        return (long) (1000f * scale);
-    }
-
-    private static final class ResumeDismissal implements ViewTreeObserver.OnPreDrawListener,
-            ViewTreeObserver.OnDrawListener {
-        final WeakReference<LaunchActivity> activity;
-        final View decor;
-        final Banner current = banner;
-        final Banner retiring = retiringBanner;
-        final long enterWaitMillis;
-        ViewTreeObserver observer;
-        Runnable commit;
-        Runnable completion;
-        Runnable enterFallback;
-        int attempt;
-        boolean drawObserved;
-        boolean framePending;
-        boolean enterFallbackReady;
-
-        ResumeDismissal(LaunchActivity activity) {
-            this.activity = new WeakReference<>(activity);
-            decor = activity.getWindow().getDecorView();
-            enterWaitMillis = enterFallbackDelay(activity);
-        }
-
-        boolean owns() {
-            LaunchActivity value = activity.get();
-            return resumeDismissal == this && value != null && host.get() == value
-                    && banner == current && (retiringBanner == retiring || retiringBanner == null);
-        }
-
-        boolean canPresent() {
-            LaunchActivity value = activity.get();
-            return owns() && !value.isFinishing() && !value.isDestroyed() && focused
-                    && isHostVisible() && decor.isAttachedToWindow() && decor.isShown()
-                    && decor.getWindowVisibility() == View.VISIBLE && decor.hasWindowFocus();
-        }
-
-        boolean ready() {
-            return canPresent() && (resumeEnterComplete || enterFallbackReady);
-        }
-
-        void awaitEnter() {
-            if (!canPresent()) {
-                resetEnterWait();
-                if (framePending || completion != null) resetFrame();
-                return;
-            }
-            if (resumeEnterComplete || enterFallbackReady || enterFallback != null) return;
-            enterFallback = new Runnable() {
-                @Override public void run() {
-                    if (enterFallback != this) return;
-                    enterFallback = null;
-                    if (!owns() || !canPresent() || resumeEnterComplete) return;
-                    enterFallbackReady = true;
-                    decor.invalidate();
-                }
-            };
-            AndroidUtilities.runOnUIThread(enterFallback, enterWaitMillis);
-        }
-
-        void resetEnterWait() {
-            if (enterFallback != null) AndroidUtilities.cancelRunOnUIThread(enterFallback);
-            enterFallback = null;
-            enterFallbackReady = false;
-        }
-
-        void install() {
-            observer = decor.getViewTreeObserver();
-            observer.addOnPreDrawListener(this);
-            observer.addOnDrawListener(this);
-            awaitEnter();
-            decor.invalidate();
-        }
-
-        boolean validateContent() {
-            if (mayRetain(current) && mayRetain(retiringBanner == retiring ? retiring : null)) return true;
-            pruneRetainedBanners();
-            if (resumeDismissal == this) cancelResumeDismissal();
-            dismissForResume();
-            return false;
-        }
-
-        @Override public boolean onPreDraw() {
-            if (!owns()) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (resumeDismissal == this) {
-                        cancelResumeDismissal();
-                        resumeDismissPending = false;
-                    }
-                });
-                return true;
-            }
-            if (!validateContent()) return false;
-            awaitEnter();
-            if (resumeDismissalBusy()) {
-                if (framePending || completion != null) resetFrame();
-                return true;
-            }
-            if (!ready() || framePending || completion != null) return true;
-            framePending = true;
-            drawObserved = false;
-            int ticket = ++attempt;
-            if (Build.VERSION.SDK_INT >= 29 && decor.isHardwareAccelerated()) {
-                commit = () -> AndroidUtilities.runOnUIThread(() -> committed(ticket));
-                decor.getViewTreeObserver().registerFrameCommitCallback(commit);
-            }
-            return true;
-        }
-
-        @Override public void onDraw() {
-            if (!ready() || !framePending || drawObserved) return;
-            drawObserved = true;
-            if (Build.VERSION.SDK_INT < 29 || !decor.isHardwareAccelerated()) queueCompletion(attempt);
-        }
-
-        void committed(int ticket) {
-            if (!owns() || ticket != attempt) return;
-            commit = null;
-            if (ready() && drawObserved) queueCompletion(ticket);
-            else {
-                resetFrame();
-                decor.invalidate();
-            }
-        }
-
-        void queueCompletion(int ticket) {
-            if (completion != null) return;
-            completion = () -> {
-                if (!owns() || ticket != attempt) return;
-                completion = null;
-                if (!validateContent()) return;
-                if (!ready() || resumeDismissalBusy()) {
-                    resetFrame();
-                    return;
-                }
-                cancelResumeDismissal();
-                resumeDismissPending = false;
-                if (current != null && (current.touching || current.opening || current.expanded)) {
-                    return;
-                }
-                dismissForResumeNow();
-            };
-            decor.postOnAnimation(completion);
-        }
-
-        void resetFrame() {
-            attempt++;
-            framePending = false;
-            drawObserved = false;
-            if (completion != null) decor.removeCallbacks(completion);
-            completion = null;
-            if (commit != null && Build.VERSION.SDK_INT >= 29) {
-                if (observer != null && observer.isAlive()) observer.unregisterFrameCommitCallback(commit);
-                ViewTreeObserver live = decor.getViewTreeObserver();
-                if (live != observer && live.isAlive()) live.unregisterFrameCommitCallback(commit);
-            }
-            commit = null;
-        }
-
-        void cancel() {
-            resetEnterWait();
-            resetFrame();
-            if (observer != null && observer.isAlive()) {
-                observer.removeOnPreDrawListener(this);
-                observer.removeOnDrawListener(this);
-            }
-            ViewTreeObserver live = decor.getViewTreeObserver();
-            if (live != observer && live.isAlive()) {
-                live.removeOnPreDrawListener(this);
-                live.removeOnDrawListener(this);
-            }
-        }
-    }
-
-    private static void dismissForResumeNow() {
-        Banner current = banner;
-        if (current != null) {
-            if (!current.closing) {
-                current.hide();
-            } else if (current.pullAnimator == null) {
-                animateRemove(current);
-            }
-        }
-        Banner old = retiringBanner;
-        if (old != null && old != current) animateRemove(old);
-    }
-
-    private static void animateRemove(Banner old) {
-        if (old == null) return;
-        old.closing = true;
-        old.touching = false;
-        old.cancelExpansion();
-        old.cancelContentTransition();
-        old.removeCallbacks(old.watch);
-        old.animate().cancel();
-        old.animate().alpha(0f).translationY(-dp(8)).setDuration(220)
-                .setInterpolator(CubicBezierInterpolator.EASE_BOTH)
-                .withEndAction(() -> {
-                    if (banner == old) banner = null;
-                    if (retiringBanner == old) retiringBanner = null;
-                    remove(old);
-                }).start();
-    }
-
     private static void removeCurrent() {
-        cancelResumeDismissal();
-        resumeDismissPending = false;
         Banner old = banner;
         banner = null;
         remove(old);
@@ -1153,11 +904,6 @@ public final class InAppNotifications {
 
     private static void remove(Banner old) {
         if (old == null) return;
-        if (resumeDismissal != null && (resumeDismissal.current == old
-                || resumeDismissal.current == null && resumeDismissal.retiring == old)) {
-            cancelResumeDismissal();
-            resumeDismissPending = false;
-        }
         old.closing = true;
         old.touching = false;
         old.navigationRequestCurrent = null;
@@ -1270,24 +1016,9 @@ public final class InAppNotifications {
                 if (banner != Banner.this || closing) {
                     return;
                 }
-                if (resumeDismissPending) {
-                    if (!mayRetain(Banner.this) || !AppConfig.inAppNotifications || SharedConfig.appLocked
-                            || SharedConfig.isWaitingForPasscodeEnter || AndroidUtilities.needShowPasscode()) {
-                        removeCurrent();
-                        return;
-                    }
-                    if (host.get() == null) return;
-                    ResumeDismissal pending = resumeDismissal;
-                    if (pending != null && pending.ready() && !resumeDismissalBusy()
-                            && !pending.framePending && pending.completion == null) {
-                        pending.decor.invalidate();
-                    }
-                    postDelayed(this, 250);
-                    return;
-                }
                 if (delivery != null && (!delivery.isActive() || !delivery.canRetainPrivacy())
                         || !isCurrent(account, owner, loginSession) || !mayRemain(account, owner, dialogId, topicId, sample)
-                        || !sample && !canNotify(account, dialogId, topicId, delivery == null ? null : delivery.channelHint)
+                        || !sample && !canNotifyDelivery(account, dialogId, topicId, delivery)
                         || !sample && preview && !canPreview(account, dialogId, topicId, delivery == null ? null : delivery.channelHint)) {
 
                     removeCurrent();
@@ -1457,7 +1188,6 @@ public final class InAppNotifications {
             if (slot == null || !isAttachedToWindow() || slot.panel != resolvePanel()) return false;
             if (this.messageId > 0 && messageId > 0 && messageId < this.messageId
                     && (this.delivery == null || this.delivery.isActive())) return true;
-            onBannerContentUpdated(this);
             contentRevision++;
             this.delivery = delivery;
             this.messageId = messageId;
@@ -2037,7 +1767,7 @@ public final class InAppNotifications {
                 pauseInteraction();
                 return;
             }
-            if (!sample && (!canNotify(account, dialogId, topicId, delivery == null ? null : delivery.channelHint)
+            if (!sample && (!canNotifyDelivery(account, dialogId, topicId, delivery)
                     || preview && !canPreview(account, dialogId, topicId, delivery == null ? null : delivery.channelHint))) {
                 removeCurrent(); return;
             }
@@ -2054,7 +1784,10 @@ public final class InAppNotifications {
                     .putExtra("nm_banner_owner", owner).putExtra("nm_banner_session", loginSession)
                     .putExtra("currentAccount", account).putExtra("message_id", Math.max(0, messageId));
             if (DialogObject.isEncryptedDialog(dialogId)) intent.putExtra("encId", DialogObject.getEncryptedChatId(dialogId));
-            else if (dialogId > 0) intent.putExtra("userId", dialogId);
+            else if (dialogId > 0) {
+                intent.putExtra("userId", dialogId);
+                if (topicId > 0 && UserObject.isBotForum(account, dialogId)) intent.putExtra("topicId", topicId);
+            }
             else intent.putExtra("chatId", -dialogId).putExtra("topicId", topicId);
             if (quoteHosted) {
                 openAfterQuoteDismiss(activity, intent);
@@ -2206,6 +1939,11 @@ public final class InAppNotifications {
 
         @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
+            if (banner != this || opening || closing) {
+                info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+                info.setClickable(false);
+                return;
+            }
             if (preview && (expanded || expandedHeight > collapsedHeight)) {
                 info.addAction(expanded ? AccessibilityNodeInfo.AccessibilityAction.ACTION_COLLAPSE
                         : AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND);
@@ -2214,6 +1952,9 @@ public final class InAppNotifications {
         }
 
         @Override public boolean performAccessibilityAction(int action, Bundle args) {
+            if ((banner != this || opening || closing) && (action == AccessibilityNodeInfo.ACTION_CLICK
+                    || action == AccessibilityNodeInfo.ACTION_DISMISS || action == AccessibilityNodeInfo.ACTION_EXPAND
+                    || action == AccessibilityNodeInfo.ACTION_COLLAPSE)) return false;
             if (action == AccessibilityNodeInfo.ACTION_DISMISS) { hide(); return true; }
             if (preview && (action == AccessibilityNodeInfo.ACTION_EXPAND && expandedHeight > collapsedHeight
                     || action == AccessibilityNodeInfo.ACTION_COLLAPSE && expanded)) {
@@ -2247,11 +1988,6 @@ public final class InAppNotifications {
             return true;
         }
 
-        @Override protected void onWindowVisibilityChanged(int visibility) {
-            super.onWindowVisibilityChanged(visibility);
-            onBannerWindowVisibilityChanged(this, visibility);
-        }
-
         @Override protected void onDetachedFromWindow() {
             getViewTreeObserver().removeOnPreDrawListener(this);
             avatar.getImageReceiver().setForceCrossfade(false);
@@ -2261,15 +1997,6 @@ public final class InAppNotifications {
                 setVisibility(INVISIBLE);
                 if (banner == this) banner = null;
                 if (retiringBanner == this) retiringBanner = null;
-                ResumeDismissal pending = resumeDismissal;
-                if (pending != null && (pending.current == this || pending.current == null && pending.retiring == this)) {
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (resumeDismissal == pending) {
-                            cancelResumeDismissal();
-                            resumeDismissPending = false;
-                        }
-                    }, 1);
-                }
                 removeCallbacks(watch);
                 Slot previous = slot;
                 AndroidUtilities.runOnUIThread(() -> {

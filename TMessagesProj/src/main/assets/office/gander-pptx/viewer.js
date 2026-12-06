@@ -310,18 +310,20 @@
     status.hidden = !status.textContent;
   }
   function searchState(pending) {post({ type: 'search', revision, count: 0, index: -1, truncated: queryClipped, pending });}
+  let restoreMatch = -1;
   vwFind.setSink((message) => {
     if (!ready || !live() || appliedRevision !== revision || appliedQuery !== query) return;
     const a = /^(\d+) (\d+) ([01]) ([01])$/.exec(String(message));if (!a) return;
     post({ type: 'search', revision, count: +a[2], index: +a[1] - 1, pending: a[3] === '0', truncated: queryClipped || a[4] === '1' });scheduleFrame();
   });
   function applyQuery() {
-    if (!ready || !live()) return;appliedRevision = -1;vwFind.setPaused(false);vwFind.command('q' + query);appliedQuery = query;appliedRevision = revision;
+    if (!ready || !live()) return;appliedRevision = -1;vwFind.setPaused(false);vwFind.command('q' + query, restoreMatch);restoreMatch = -1;appliedQuery = query;appliedRevision = revision;
     if (findSteps) {vwFind.step(findSteps);findSteps = 0;}vwFind.report();
   }
   function setQuery(message) {
     if (!Number.isInteger(message.revision) || message.revision < revision || message.revision > 2147483647) return;
     cancelPageNavigation();
+    restoreMatch = message.restoreMatch;
     revision = message.revision;findSteps = 0;const text = typeof message.query === 'string' ? message.query : '';let end = Math.min(text.length, 4096);
     if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end--;
     query = text.slice(0, end).replace(/\s+/g, ' ').trim();queryClipped = end < text.length;

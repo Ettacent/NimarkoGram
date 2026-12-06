@@ -1,0 +1,38 @@
+{
+  "version": "0.89.4",
+  "files": [
+    {
+      "path": "docx-GXxH0AwW.js",
+      "sha256": "f626623e70da6953e9c2a4a9e9c6ea16b06d68d653b96980d5ddf6e7b38278c0",
+      "replacements": [
+        {
+          "before": "\tasync findNext(options = {}) {",
+          "after": "\trestoreFind(index) {\n\t\tconst controller = this._find;\n\t\tcontroller._active = Math.min(index, controller._matches.length - 1);\n\t\tthis._highlights.redrawAll();\n\t\treturn controller._active;\n\t}\n\tasync findNext(options = {}) {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "pptx-CLyebeF_.js",
+      "sha256": "2b3c36fd1747cec47956e7ebf73aefdef49d50ed1d189676a71fad72985ade11",
+      "replacements": [
+        {
+          "before": "\tasync findNext(options = {}) {",
+          "after": "\trestoreFind(index) {\n\t\tconst controller = this._find;\n\t\tcontroller._active = Math.min(index, controller._matches.length - 1);\n\t\tthis._highlights.redrawAll();\n\t\treturn controller._active;\n\t}\n\tasync findNext(options = {}) {",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "xlsx-lvftmF1U.js",
+      "sha256": "ef3711f1b93bd1745c607564e499c40353973248ce124e70ad253080feed607c",
+      "replacements": [
+        {
+          "before": "\tasync findNext(options = {}) {",
+          "after": "\trestoreFind(index) {\n\t\tconst controller = this.finder.controller;\n\t\tcontroller._active = Math.min(index, controller._matches.length - 1);\n\t\tthis.finder.updateOverlay();\n\t\treturn controller._active;\n\t}\n\tasync findNext(options = {}) {",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

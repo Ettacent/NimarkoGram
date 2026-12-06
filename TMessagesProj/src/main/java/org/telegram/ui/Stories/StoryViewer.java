@@ -275,7 +275,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         if (window == null || window != windowView || pager == null || !isShowing || isClosed) {
             return;
         }
-        cancelLongPress();
+        cancelPendingStoryLongPress();
         final int generation = viewerGeneration;
         final Runnable callback = new Runnable() {
             @Override
@@ -294,7 +294,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         AndroidUtilities.runOnUIThread(callback, 400);
     }
 
-    private void cancelLongPress() {
+    private void cancelPendingStoryLongPress() {
         final Runnable callback = longPressRunnable;
         longPressRunnable = null;
         if (callback != null) {
@@ -449,7 +449,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
         isLongpressed = false;
         isTranslating = false;
         savedPositions.clear();
-        cancelLongPress();
+        cancelPendingStoryLongPress();
         windowLayoutParams = new WindowManager.LayoutParams();
         windowLayoutParams.height = WindowManager.LayoutParams.MATCH_PARENT;
         windowLayoutParams.format = PixelFormat.TRANSLUCENT;
@@ -917,6 +917,18 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                     if (this != windowView || !isShowing || isClosed || storiesViewPager == null) {
                         return false;
                     }
+                    final boolean touchEnded = ev.getActionMasked() == MotionEvent.ACTION_UP
+                            || ev.getActionMasked() == MotionEvent.ACTION_CANCEL;
+                    if (touchEnded) {
+                        cancelPendingStoryLongPress();
+                        if (inSeekingMode) {
+                            inSeekingMode = false;
+                            if (currentPlayerScope != null && currentPlayerScope.player != null) {
+                                currentPlayerScope.player.setSeeking(false);
+                            }
+                        }
+                        setLongPressed(false);
+                    }
                     boolean swipeToReplyCancelled = false;
                     PeerStoriesView peerStoriesView = storiesViewPager.getCurrentPeerView();
                     if (peerStoriesView != null && peerStoriesView.checkTextSelectionEvent(ev)) {
@@ -927,9 +939,8 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                             return true;
                         }
                     }
-                    if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) {
+                    if (touchEnded) {
                         inSwipeToDissmissMode = false;
-                        cancelLongPress();
                         if (swipeToDismissHorizontalOffset != 0) {
                             swipeToDissmissBackAnimator = ValueAnimator.ofFloat(swipeToDismissHorizontalOffset, 0);
                             swipeToDissmissBackAnimator.addUpdateListener(animation -> {
@@ -952,7 +963,6 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                             close(true);
                         }
                         setInTouchMode(false);
-                        setLongPressed(false);
                     }
                     if (ev.getAction() == MotionEvent.ACTION_DOWN) {
                         swipeToReplyWaitingKeyboard = false;
@@ -1081,22 +1091,17 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                                     delayedTapRunnable.run();
                                     delayedTapRunnable = null;
                                 }
-                                cancelLongPress();
+                                cancelPendingStoryLongPress();
                                 layoutAndFindView();
                             }
                         }
                     } else if (ev.getAction() == MotionEvent.ACTION_UP || ev.getAction() == MotionEvent.ACTION_CANCEL) {
-                        cancelLongPress();
                         if (delayedTapRunnable != null) {
                             AndroidUtilities.cancelRunOnUIThread(delayedTapRunnable);
                             delayedTapRunnable = null;
                         }
                         setInTouchMode(false);
                         verticalScrollDetected = false;
-                        inSeekingMode = false;
-                        if (currentPlayerScope != null && currentPlayerScope.player != null) {
-                            currentPlayerScope.player.setSeeking(false);
-                        }
                         final PeerStoriesView peerView = getCurrentPeerView();
                         if (peerView != null && peerView.liveCommentsView != null) {
                             peerView.liveCommentsView.setAllowTouches(true);
@@ -1312,7 +1317,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
                 public void onStateChanged() {
                     if (!isOwnerCurrent()) return;
                     if (storiesViewPager.currentState == ViewPager.SCROLL_STATE_DRAGGING) {
-                        cancelLongPress();
+                        cancelPendingStoryLongPress();
                     }
                 }
             };
@@ -2684,7 +2689,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             return;
         }
         isClosed = true;
-        cancelLongPress();
+        cancelPendingStoryLongPress();
         cancelOpenCloseAnimator();
         AndroidUtilities.hideKeyboard(windowView);
         fullyVisible = false;
@@ -2862,7 +2867,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
 
     @Override
     public void release() {
-        cancelLongPress();
+        cancelPendingStoryLongPress();
         cancelSwipeToViewsAnimation();
         detachWindowNotifications(windowView);
         if (storiesViewPager != null) storiesViewPager.retire();
@@ -2907,7 +2912,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             return;
         }
         isClosed = true;
-        cancelLongPress();
+        cancelPendingStoryLongPress();
         cancelSwipeToViewsAnimation();
         AndroidUtilities.hideKeyboard(windowView);
         invalidateOutRect = true;

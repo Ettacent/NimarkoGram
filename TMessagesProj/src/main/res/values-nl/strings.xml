@@ -1104,7 +1104,7 @@
     <string name="PluginsDocumentation">Documentatie</string>
     <string name="PluginsTrusted">Vertrouwde plug-ins</string>
     <string name="ForkedByNimarko">Geforkt door Nimarko</string>
-    <string name="PluginsPoweredBy">Mogelijk gemaakt door <![CDATA[<a href="https://github.com/exteraSquad/exteraGram">exteraGram</a>]]>.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Documentatie · NimarkoGram</a>]]></string>
     <string name="PluginsNotFound">Nog geen plug-ins geïnstalleerd.</string>
     <string name="PluginNoDescription">Geen beschrijving</string>
     <string name="PluginNoAuthor">Onbekende auteur</string>

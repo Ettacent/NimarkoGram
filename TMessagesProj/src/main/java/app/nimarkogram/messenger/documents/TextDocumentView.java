@@ -92,7 +92,8 @@ public final class TextDocumentView extends FrameLayout {
     private ValueAnimator zoomAnimator;
     private boolean touchActive, stopping, pendingSearch;
     private Runnable searchTask;
-    private ReadingAnchor geometryAnchor;
+    private ReadingPosition geometryAnchor;
+    private ReadingPosition pendingReadingPosition;
     private int topInset, bottomInset;
     private ValueAnimator searchAnimator;
     private ValueAnimator highlightAnimator;
@@ -136,6 +137,14 @@ public final class TextDocumentView extends FrameLayout {
                 return position >= 0 && position < document.blocks.size();
             }
 
+            @Override public String documentText() {
+                return allowCopy && !closed && document != null ? document.text : null;
+            }
+
+            @Override public void invalidateSelectionRows() {
+                for (int i = 0; i < list.getChildCount(); i++) list.getChildAt(i).invalidate();
+            }
+
             @Override public void stopScroll() {
                 cancelZoom();
                 stopSearchScroll();
@@ -172,6 +181,7 @@ public final class TextDocumentView extends FrameLayout {
         searchNavigationGeneration = navigationGeneration;
         document = null;
         geometryAnchor = null;
+        pendingReadingPosition = null;
         verticalOffset = 0;
         clearHits();
         adapter.notifyDataSetChanged();
@@ -209,7 +219,7 @@ public final class TextDocumentView extends FrameLayout {
         list.setPadding(0, nativeTop() + AndroidUtilities.dp(12), 0,
                 nativeBottom() + AndroidUtilities.dp(12));
         viewport.requestLayout();
-        pendingSearch |= currentHit >= 0;
+        pendingSearch |= currentHit >= 0 && searchNavigationGeneration >= 0;
     }
 
     private int nativeTop() {
@@ -240,6 +250,8 @@ public final class TextDocumentView extends FrameLayout {
             worker = null;
         }
         document = null;
+        pendingReadingPosition = null;
+        geometryAnchor = null;
         query = "";
         clearHits();
         list.stopScroll();
@@ -250,17 +262,23 @@ public final class TextDocumentView extends FrameLayout {
     }
 
     public void setQuery(String value) {
+        setQuery(value, null);
+    }
+
+    void setQuery(String value, ReadingPosition restored) {
         requireUiThread();
         String next = value == null ? "" : value;
-        if (query.equals(next)) return;
+        if (query.equals(next) && restored == null) return;
         stopSearchScroll();
         query = next;
-        searchNavigationGeneration = navigationGeneration;
+        final boolean sameSearch = restored != null && next.equals(restored.query);
+        searchNavigationGeneration = sameSearch ? -1 : navigationGeneration;
         ++searchGeneration;
         if (delivery != null) delivery.setSearch(searchGeneration);
         if (searching != null) searching.cancel(true);
         searching = null;
         clearHits();
+        if (sameSearch) currentHit = restored.hit;
         refreshHighlights();
         if (!closed && document != null) scheduleSearch();
     }
@@ -269,7 +287,9 @@ public final class TextDocumentView extends FrameLayout {
         requireUiThread();
         if (closed || hits.isEmpty()) return;
         stopSearchScroll();
-        currentHit = (currentHit + (forward ? 1 : hits.size() - 1)) % hits.size();
+        searchNavigationGeneration = navigationGeneration;
+        currentHit = currentHit < 0 ? (forward ? 0 : hits.size() - 1)
+                : (currentHit + (forward ? 1 : hits.size() - 1)) % hits.size();
         refreshHighlights();
         scrollToCurrent();
         notifySearch();
@@ -277,6 +297,10 @@ public final class TextDocumentView extends FrameLayout {
 
     public float getFontScale() {
         return zoomScale;
+    }
+
+    String getLoadedEncoding() {
+        return document == null ? null : document.encoding;
     }
 
     public float getRequestedFontScale() {
@@ -483,20 +507,31 @@ public final class TextDocumentView extends FrameLayout {
         }
 
         @Override public void onLayoutChildren(RecyclerView.Recycler recycler, RecyclerView.State state) {
-            ReadingAnchor anchor = geometryAnchor;
-            if (anchor != null && !state.isPreLayout()) {
-                scrollToPositionWithOffset(anchor.position, -anchor.rowOffset);
+            boolean restore = pendingReadingPosition != null && document != null && state.getItemCount() > 0
+                    && viewport.getWidth() > 0 && safeHeight() > 0;
+            ReadingPosition anchor = restore ? pendingReadingPosition : geometryAnchor;
+            int block = anchor == null ? -1 : Math.min(anchor.block, state.getItemCount() - 1);
+            if (block >= 0 && !state.isPreLayout()) {
+                scrollToPositionWithOffset(block, restore ? -AndroidUtilities.dp(12) : -anchor.rowOffset);
             }
             super.onLayoutChildren(recycler, state);
             if (!state.isPreLayout()) {
                 geometryAnchor = null;
-                if (anchor != null) {
-                    View row = findViewByPosition(anchor.position);
+                if (block >= 0) {
+                    View row = findViewByPosition(block);
                     if (row instanceof TextView && ((TextView) row).getLayout() != null) {
                         TextView text = (TextView) row;
-                        int line = text.getLayout().getLineForOffset(Math.min(anchor.offset, text.length()));
-                        float y = row.getTop() + text.getPaddingTop() + text.getLayout().getLineTop(line);
-                        float wanted = y - nativeTop() - (anchor.physicalY - topInset) / zoomScale;
+                        android.text.Layout lines = text.getLayout();
+                        int offset = Math.min(anchor.character, text.length());
+                        int line = lines.getLineForOffset(offset);
+                        float y = row.getTop() + text.getPaddingTop() + lines.getLineTop(line);
+                        float targetY = anchor.physicalY - (restore ? anchor.topInset : topInset);
+                        if (restore) {
+                            float x = row.getLeft() + text.getPaddingLeft() - text.getScrollX() + lines.getPrimaryHorizontal(offset);
+                            horizontalOffset = anchor.physicalX - x * zoomScale;
+                            pendingReadingPosition = null;
+                        }
+                        float wanted = y - nativeTop() - targetY / zoomScale;
                         verticalOffset = 0;
                         int consumed = super.scrollVerticallyBy((int) Math.floor(wanted), recycler, state);
                         verticalOffset = wanted - consumed;
@@ -649,15 +684,42 @@ public final class TextDocumentView extends FrameLayout {
         return delta != 0 || previous != horizontalOffset;
     }
 
-    private static final class ReadingAnchor {
-        final int position, offset, rowOffset;
-        final float physicalY;
-        ReadingAnchor(int position, int offset, int rowOffset, float physicalY) {
-            this.position = position;
-            this.offset = offset;
+    static final class ReadingPosition {
+        final int block, character, rowOffset, topInset, hit;
+        final float physicalX, physicalY, scale;
+        final String query;
+
+        ReadingPosition(int block, int character, int rowOffset, int topInset,
+                        float physicalX, float physicalY, float scale, String query, int hit) {
+            this.block = block;
+            this.character = character;
             this.rowOffset = rowOffset;
+            this.topInset = topInset;
+            this.physicalX = physicalX;
             this.physicalY = physicalY;
+            this.scale = scale;
+            this.query = query;
+            this.hit = hit;
         }
+    }
+
+    ReadingPosition captureReadingPosition() {
+        if (document == null) return null;
+        ReadingPosition position = pendingReadingPosition;
+        if (position == null) {
+            saveGeometryAnchor();
+            position = geometryAnchor;
+        }
+        if (position == null || (position.hit == currentHit && position.query.equals(query))) return position;
+        return new ReadingPosition(position.block, position.character, position.rowOffset, position.topInset,
+                position.physicalX, position.physicalY, position.scale, query, currentHit);
+    }
+
+    void restoreReadingPosition(ReadingPosition position) {
+        if (document == null || document.blocks.isEmpty()) return;
+        pendingReadingPosition = position;
+        zoomScale = requestedScale = position.scale;
+        list.requestLayout();
     }
 
     private void saveGeometryAnchor() {
@@ -673,9 +735,18 @@ public final class TextDocumentView extends FrameLayout {
                     nativeTop() + (int) verticalOffset - row.getTop() - text.getPaddingTop()));
             int lineY = text.getPaddingTop() + text.getLayout().getLineTop(line);
             int position = list.getChildAdapterPosition(row);
-            if (position != RecyclerView.NO_POSITION) geometryAnchor = new ReadingAnchor(position,
-                    text.getLayout().getLineStart(line), lineY,
-                    topInset + (row.getTop() + lineY - nativeTop() - verticalOffset) * zoomScale);
+            if (position != RecyclerView.NO_POSITION) {
+                android.text.Layout lines = text.getLayout();
+                float textX = row.getLeft() + text.getPaddingLeft() - text.getScrollX();
+                int offset = lines.getOffsetForHorizontal(line, -horizontalOffset / zoomScale - textX);
+                if (line + 1 < lines.getLineCount()) {
+                    offset = Math.min(offset, Math.max(lines.getLineStart(line), lines.getLineEnd(line) - 1));
+                }
+                geometryAnchor = new ReadingPosition(position, offset, lineY, topInset,
+                        horizontalOffset + (textX + lines.getPrimaryHorizontal(offset)) * zoomScale,
+                        topInset + (row.getTop() + lineY - nativeTop() - verticalOffset) * zoomScale,
+                        zoomScale, query, currentHit);
+            }
             return;
         }
     }
@@ -947,7 +1018,8 @@ public final class TextDocumentView extends FrameLayout {
             view.searching = null;
             view.hits = result;
             view.truncated = wasTruncated;
-            view.currentHit = result.isEmpty() ? -1 : 0;
+            view.currentHit = result.isEmpty() ? -1 : navigation < 0
+                    ? Math.min(view.currentHit, result.size() - 1) : 0;
             view.refreshHighlights();
             if (view.navigationGeneration == navigation) view.scrollToCurrent();
             view.notifySearch();
@@ -959,7 +1031,7 @@ public final class TextDocumentView extends FrameLayout {
     }
 
     private void scrollToCurrent() {
-        if (document == null || currentHit < 0 || stopping) return;
+        if (document == null || currentHit < 0 || currentHit >= hits.size() || stopping) return;
         if (safeHeight() <= 0 || viewport.getWidth() <= 0 || touchActive || zoomAnimator != null
                 || list.isComputingLayout() || list.isLayoutRequested()) {
             pendingSearch = true;

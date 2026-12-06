@@ -4488,8 +4488,13 @@ public class AndroidUtilities {
             intent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             MimeTypeMap myMime = MimeTypeMap.getSingleton();
             int idx = fileName == null ? -1 : fileName.lastIndexOf('.');
-            if (idx != -1) {
-                String ext = fileName.substring(idx + 1);
+            String ext = idx < 0 ? null : fileName.substring(idx + 1);
+            if (ext == null && mimeType != null) {
+                String mime = mimeType.split(";", 2)[0].trim();
+                ext = "application/pdf".equalsIgnoreCase(mime) ? "pdf"
+                        : app.nimarkogram.messenger.documents.DocumentTypes.officeFormat(null, mime);
+            }
+            if (idx >= 0 || !TextUtils.isEmpty(ext)) {
                 if (restrict && MessageObject.isV(ext)) {
                     return true;
                 }

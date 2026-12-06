@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Stories.recorder;
 
 import android.media.MediaCodec;
@@ -785,6 +786,26 @@ public class StoryCaptions {
 
     // ---------------------------------------------------------------- audio
 
+    private static boolean queueAudioSample(MediaExtractor extractor, MediaCodec codec, int index, long endUs) throws java.io.IOException {
+        final long timeUs = extractor.getSampleTime();
+        if (timeUs >= 0 && timeUs <= endUs) {
+            final ByteBuffer input = codec.getInputBuffer(index);
+            if (input == null) throw new java.io.IOException("Audio decoder input buffer unavailable");
+            input.clear();
+            if (android.os.Build.VERSION.SDK_INT >= 28 && extractor.getSampleSize() > input.remaining()) {
+                throw new java.io.IOException("Audio sample exceeds decoder input capacity");
+            }
+            final int size = extractor.readSampleData(input, 0);
+            if (size >= 0) {
+                codec.queueInputBuffer(index, 0, size, timeUs, 0);
+                extractor.advance();
+                return true;
+            }
+        }
+        codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+        return false;
+    }
+
     /**
      * On a background thread: {@code file}'s first audio track from {@code startMs} to {@code endMs} (at most
      * {@link #MAX_DURATION_MS} of it) as 16 kHz mono samples, {@code offset[0]}: where they begin (ms); null: no audio.
@@ -836,14 +857,7 @@ public class StoryCaptions {
                 if (!inputDone) {
                     final int in = codec.dequeueInputBuffer(5000);
                     if (in >= 0) {
-                        final int size = extractor.readSampleData(codec.getInputBuffer(in), 0);
-                        if (size < 0 || extractor.getSampleTime() > endUs) {
-                            codec.queueInputBuffer(in, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                            inputDone = true;
-                        } else {
-                            codec.queueInputBuffer(in, 0, size, extractor.getSampleTime(), 0);
-                            extractor.advance();
-                        }
+                        inputDone = !queueAudioSample(extractor, codec, in, endUs);
                     }
                 }
                 final int index = codec.dequeueOutputBuffer(info, 5000);

@@ -2746,7 +2746,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                     removeFirstPageListener();
                     state.initialPagePresented = true;
                     if (rowAnimationsEnabled()) {
-                        animate().alpha(1f).setDuration(220).setInterpolator(CubicBezierInterpolator.DEFAULT)
+                        animate().alpha(1f).setDuration(150).setInterpolator(CubicBezierInterpolator.DEFAULT)
                                 .withLayer().setUpdateListener(a -> glassEngine.invalidate())
                                 .withEndAction(NewsActivity.this::onFeedNavigationSettled).start();
                     } else {

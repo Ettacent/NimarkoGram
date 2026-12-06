@@ -971,7 +971,8 @@
     <string name="PluginsDisableArtInfo">Ishga tushishda Python’ni oldindan kompilyatsiya qilmaydi. Ilova tezroq ochiladi, plaginlar biroz sekinroq ishlaydi.</string>
     <string name="PluginsEngine">Plagin mexanizmi</string>
     <string name="PluginsNotFound">Hali plagin o‘rnatilmagan.</string>
-    <string name="PluginsPoweredBy">Plagin mexanizmi &lt;a href=\"https://github.com/exteraSquad/exteraGram\"&gt;exteraGram&lt;/a&gt; asosida moslashtirilgan.</string>
+    <string name="PluginsDocumentation">Hujjatlar</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Hujjatlar · NimarkoGram</a>]]></string>
     <string name="PluginsPySdkOffline">NimarkoGram’da onlayn yangilanishlar o‘chirilgan.</string>
     <string name="PluginsSafeMode">Xavfsiz rejim</string>
     <string name="PluginsSafeModeInfo2">Xavfsiz rejim plaginlarni ishga tushirmaydi. Saqlangan hisobotlar mavjud.</string>

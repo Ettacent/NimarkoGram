@@ -307,8 +307,26 @@
       });
     });
   };
+  var restoreMatch = -1, reportedMatch = -1;
   window.officePdfSearch = function (hits, at, pending, truncated) {
     if (!visible() || !ready || appliedRevision !== queryRevision) return;
+    reportedMatch = at;
+    if (restoreMatch >= 0) {
+      if (restoreMatch < hits || !pending) {
+        var target = Math.min(restoreMatch, hits - 1),revision = queryRevision;
+        if (target >= 0 && target !== at) {
+          queueMicrotask(function () {
+            if (restoreMatch < 0 || revision !== queryRevision || !visible()) return;
+            restoreMatch = -1;
+            OfficePdf.find(target - reportedMatch, false);
+          });
+          return;
+        }
+        restoreMatch = -1;
+      } else {
+        at = -1;
+      }
+    }
     post({ type: 'search', revision: queryRevision, count: hits, index: at, pending: pending, truncated: truncated });
     scheduleFrame();
   };
@@ -434,12 +452,14 @@
         var end = Math.min(query.length, 4096);
         if (end < query.length && end > 0 && /[\uD800-\uDBFF]/.test(query[end - 1]) && /[\uDC00-\uDFFF]/.test(query[end])) --end;
         query = query.slice(0, end).replace(/\s+/g, ' ').trim();
-        queryReveal = !!query;
+        restoreMatch = query && Number.isInteger(m.restoreMatch) && m.restoreMatch >= 0 ? m.restoreMatch : -1;
+        queryReveal = !!query && restoreMatch < 0;
         if (!query) cancelReveal();
         if (!ready || !visible()) post({ type: 'search', revision: queryRevision, count: 0, index: -1, pending: true, truncated: false });
         sendQuery();break;
       case 'find':
         if (m.revision !== queryRevision) break;
+        restoreMatch = -1;
         cancelPageNavigation();
         pendingSteps = clamp(pendingSteps + (m.forward === false ? -1 : 1), -1000, 1000);
         findReveal = true;

@@ -946,7 +946,7 @@
     <string name="PluginCallbackError">Innstillingen er lagret, men utvidelsen kunne ikke bruke den.</string>
     <string name="PluginIncompatible">Utvidelsen er ikke kompatibel</string>
     <string name="PluginIncompatibleInfo">Denne utvidelsen trenger en nyere versjon av appen.</string>
-    <string name="PluginsPoweredBy">Utvidelsesmotoren er tilpasset fra &lt;a href=\"https://github.com/exteraSquad/exteraGram\"&gt;exteraGram&lt;/a&gt;.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Dokumentasjon · NimarkoGram</a>]]></string>
     <string name="PluginsPySdkOffline">Nettoppdateringer er slått av i NimarkoGram.</string>
     <string name="PluginsSafeModeInfo2">Sikker modus hindrer utvidelser i å kjøre. Lagrede rapporter er fortsatt tilgjengelige.</string>
     <string name="PluginsSafeModeOn">Sikker modus er på. Utvidelser lastes ikke automatisk.</string>

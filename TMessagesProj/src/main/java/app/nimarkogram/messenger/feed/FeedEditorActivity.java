@@ -112,6 +112,11 @@ final class FeedEditorActivity extends FeedFragment {
     }
 
     @Override
+    public boolean keepMaterialBackdropStationary() {
+        return true;
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         if (!super.onFragmentCreate()) {
             return false;

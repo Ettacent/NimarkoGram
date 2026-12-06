@@ -393,7 +393,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 ignoreLayout = true;
                 boolean hidePlayer = (isProfilePlaylist ? searching : searchWas) || keyboardVisible;
                 playerLayout.setVisibility(hidePlayer ? INVISIBLE : VISIBLE);
-                playerShadow.setVisibility(playerLayout.getVisibility());
+                playerShadow.setVisibility(isProfilePlaylist && !hasPlaylistRows() ? GONE : playerLayout.getVisibility());
                 int availableHeight = totalHeight - getPaddingTop();
 
                 LayoutParams layoutParams = (LayoutParams) listView.getLayoutParams();
@@ -462,7 +462,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent ev) {
-                if (ev.getAction() == MotionEvent.ACTION_DOWN && scrollOffsetY != 0 && actionBar.getAlpha() == 0.0f) {
+                if (isProfilePlaylist && ev.getActionMasked() == MotionEvent.ACTION_DOWN
+                        && canDismissWithTouchOutside()
+                        && isTouchOutside(getX() + ev.getX(), getY() + ev.getY())) {
+                    dismiss();
+                    return true;
+                }
+                if (!isProfilePlaylist && ev.getAction() == MotionEvent.ACTION_DOWN && scrollOffsetY != 0 && actionBar.getAlpha() == 0.0f) {
                     boolean dismiss;
                     if (listAdapter.getItemCount() > 0) {
                         dismiss = ev.getY() < scrollOffsetY + dp(12);
@@ -490,9 +496,6 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 if (!hasPlaylistRows()) {
                     shadowDrawable.setBounds(0, getMeasuredHeight() - playerLayout.getMeasuredHeight() - backgroundPaddingTop, getMeasuredWidth(), getMeasuredHeight());
                     shadowDrawable.draw(canvas);
-                    if (isProfilePlaylist) {
-                        actionBar.setVisibility(View.GONE);
-                    }
                 } else {
                     if (listView.getVisibility() != View.VISIBLE) return;
 
@@ -545,7 +548,6 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                     }
 
                     if (isProfilePlaylist) {
-                        actionBar.setVisibility(View.VISIBLE);
                         final float actionBarY = Math.max(0, top - AndroidUtilities.statusBarHeight - backgroundPaddingTop + dp(20) + dp(6) * (1.0f - actionBarSlide) - actionBar.getTop());
                         actionBar.setTranslationY(actionBarY);
                         actionBarShadow.setTranslationY(actionBarY);
@@ -2606,7 +2608,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     }
 
     private boolean hasPlaylistRows() {
-        return playlist != null && (isProfilePlaylist ? !playlist.isEmpty() : playlist.size() > 1);
+        return playlist != null && (playlist.size() > 1 || (isProfilePlaylist && searching));
     }
 
     private class ListAdapter extends RecyclerListView.SelectionAdapter {
@@ -2741,6 +2743,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (isProfilePlaylist) {
                 listView.animate().withEndAction(null).cancel();
                 listViewIsVisible = hasPlaylistRows();
+                actionBar.setVisibility(listViewIsVisible ? View.VISIBLE : View.GONE);
                 listView.setTranslationY(0);
                 listView.setAlpha(1f);
                 listView.setVisibility(listViewIsVisible ? View.VISIBLE : View.GONE);
@@ -2772,7 +2775,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                         .start();
                 }
             }
-            ThemeBind.backgroundColor(playerLayout, Theme.key_player_background, AudioPlayerAlert.this.resourcesProvider);
+            if (isProfilePlaylist && !listViewIsVisible) {
+                ThemeBind.backgroundColor(playerLayout, ThemeBind.alpha(Theme.key_windowBackgroundGray, 0), resourcesProvider);
+            } else {
+                ThemeBind.backgroundColor(playerLayout, isProfilePlaylist ? Theme.key_windowBackgroundGray : Theme.key_player_background, resourcesProvider);
+            }
             updateEmptyView();
             containerView.requestLayout();
         }
@@ -2862,12 +2869,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
 
         private void setSearchResults(ArrayList<MessageObject> results, String query) {
-            if (query == null && !searchWas) {
+            final boolean rowsVisibilityChanged = isProfilePlaylist && listViewIsVisible != hasPlaylistRows();
+            if (query == null && !searchWas && !rowsVisibilityChanged) {
                 updateEmptyView();
                 containerView.requestLayout();
                 return;
             }
-            ArrayList<MessageObject> before = isProfilePlaylist ? displayedRows() : null;
+            ArrayList<MessageObject> before = isProfilePlaylist && !rowsVisibilityChanged ? displayedRows() : null;
             searchWas = query != null;
             searchQuery = query;
             searchResult = results == null ? new ArrayList<>() : results;
@@ -3885,6 +3893,14 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                             x <= topBulletinContainer.getX() + bulletinLayout.getX() + bulletinLayout.getWidth()
             )
                 return false;
+        }
+        if (isProfilePlaylist) {
+            if (blurredView != null && blurredView.getVisibility() == View.VISIBLE) return false;
+            final float top = hasPlaylistRows()
+                    ? shadowDrawable.getBounds().top + backgroundPaddingTop : playerLayout.getY();
+            final float left = containerView.getX();
+            return y < containerView.getY() + top || x < left + containerView.getPaddingLeft()
+                    || x >= left + containerView.getWidth() - containerView.getPaddingRight();
         }
         return y < containerView.getTop() + (shadowDrawable != null ? shadowDrawable.getBounds().top : 0) || x < containerView.getLeft() || x > containerView.getRight();
     }

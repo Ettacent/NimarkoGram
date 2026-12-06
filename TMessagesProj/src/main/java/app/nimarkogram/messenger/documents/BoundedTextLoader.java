@@ -111,8 +111,10 @@ public final class BoundedTextLoader {
             if (blocks.size() == MAX_BLOCKS) throw new LoadException(ERROR_TOO_LARGE);
             int end = Math.min(text.length(), start + MAX_BLOCK_CHARS);
             int lines = 0;
+            int lastNewline = -1;
             for (int i = start; i < end; i++) {
                 char c = text.charAt(i);
+                if (c == '\n') lastNewline = i;
                 if (c == '\n' || c == '\r' && (i + 1 == text.length() || text.charAt(i + 1) != '\n')
                         || c == '\u2028' || c == '\u2029') {
                     if (++lines == MAX_BLOCK_LINES) {
@@ -122,8 +124,7 @@ public final class BoundedTextLoader {
                 }
             }
             if (end < text.length()) {
-                int newline = text.lastIndexOf('\n', end - 1);
-                if (newline >= start + MAX_BLOCK_CHARS / 2) end = newline + 1;
+                if (lastNewline >= start + MAX_BLOCK_CHARS / 2) end = lastNewline + 1;
                 if (Character.isHighSurrogate(text.charAt(end - 1)) && Character.isLowSurrogate(text.charAt(end))) end--;
                 if (text.charAt(end - 1) == '\r' && text.charAt(end) == '\n') end--;
             }

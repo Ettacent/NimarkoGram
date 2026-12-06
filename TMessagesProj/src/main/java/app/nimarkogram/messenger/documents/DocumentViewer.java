@@ -50,7 +50,8 @@ public final class DocumentViewer {
         boolean secure = isProtected(source, activity);
         if (source != null && !isSourceCurrent(source, activity, owner)) return true;
         if (!AppConfig.documentViewer && !secure) return false;
-        DocumentTypes.Kind kind = DocumentTypes.detect(fileName, mimeType);
+        String displayName = resolveDisplayName(file, fileName, source, openedDocument);
+        DocumentTypes.Kind kind = DocumentTypes.detect(displayName, mimeType);
         if (kind == DocumentTypes.Kind.NONE) {
             if (canInstallPackage(fileName, source, secure)) return false;
             if (secure && activity != null && !activity.isFinishing() && Looper.myLooper() == Looper.getMainLooper()) {
@@ -65,11 +66,6 @@ public final class DocumentViewer {
         final int account = source == null ? owner.getCurrentAccount() : source.currentAccount;
         if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT || account != owner.getCurrentAccount()
                 || !UserConfig.getInstance(account).isClientActivated()) return true;
-        String displayName = resolveDisplayName(file, fileName, source);
-        if (openedDocument != null && FileLoader.getAttachFileName(openedDocument).equals(fileName)) {
-            String documentName = FileLoader.getDocumentFileName(openedDocument);
-            if (documentName != null && !documentName.isEmpty()) displayName = documentName;
-        }
         DocumentViewerActivity viewer = new DocumentViewerActivity(file, displayName, mimeType, kind, source, account, secure, restrict);
         boolean presented = owner.presentFragment(viewer);
         return presented || secure;
@@ -84,7 +80,13 @@ public final class DocumentViewer {
                 && !ChatsPasswordHelper.isChatLocked(source.currentAccount, dialogId);
     }
 
-    private static String resolveDisplayName(File file, String fileName, MessageObject source) {
+    private static String resolveDisplayName(File file, String fileName, MessageObject source, TLRPC.Document openedDocument) {
+        if ((fileName == null || fileName.isEmpty()) && file != null) fileName = file.getName();
+        if (openedDocument != null && FileLoader.getAttachFileName(openedDocument).equals(fileName)) {
+            String name = FileLoader.getDocumentFileName(openedDocument);
+            if (name != null && !name.isEmpty()) return name;
+        }
+        if (file == null) return fileName;
         if (source == null || source.messageOwner == null) return fileName;
         TLRPC.Document document = source.getDocument();
         if (document == null) return fileName;

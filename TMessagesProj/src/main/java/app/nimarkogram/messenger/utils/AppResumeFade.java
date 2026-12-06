@@ -34,6 +34,8 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
         void collect(Rect banner, Rect notification);
         default View header() { return null; }
         default View folders() { return null; }
+        default View newChatButton() { return null; }
+        default View storyCameraButton() { return null; }
         default View infoCard() { return null; }
         default void infoCardShape(View root, Path out) { out.rewind(); }
     }
@@ -62,6 +64,10 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
     private final Rect liveFolders = new Rect();
     private final Rect oldInfoCard = new Rect();
     private final Rect liveInfoCard = new Rect();
+    private final Rect oldNewChat = new Rect(), liveNewChat = new Rect();
+    private final Rect oldStoryCamera = new Rect(), liveStoryCamera = new Rect();
+    private final Rect[] capturedExclusions = {oldBanner, oldNotification, oldComposer, oldHeader,
+            oldFolders, oldInfoCard, oldNewChat, oldStoryCamera};
     private View capturedInfoCard;
     private final Path oldInfoCardShape = new Path();
     private final Path liveInfoCardShape = new Path();
@@ -166,6 +172,8 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
         bounds(exclusions.header(), oldHeader);
         View folders = exclusions.folders();
         bounds(folders, oldFolders);
+        floatingButtonBounds(exclusions.newChatButton(), oldNewChat);
+        floatingButtonBounds(exclusions.storyCameraButton(), oldStoryCamera);
         capturedInfoCard = exclusions.infoCard();
         bounds(capturedInfoCard, oldInfoCard);
         exclusions.infoCardShape(root, oldInfoCardShape);
@@ -178,6 +186,8 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
         bounds(composer.get(), liveComposer);
         bounds(exclusions.header(), liveHeader);
         bounds(exclusions.folders(), liveFolders);
+        floatingButtonBounds(exclusions.newChatButton(), liveNewChat);
+        floatingButtonBounds(exclusions.storyCameraButton(), liveStoryCamera);
         View infoCard = exclusions.infoCard();
         bounds(infoCard, liveInfoCard);
         exclusions.infoCardShape(root, liveInfoCardShape);
@@ -186,7 +196,8 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
         return oldBanner.equals(liveBanner) && oldNotification.equals(liveNotification)
                 && oldComposer.equals(liveComposer) && oldHeader.equals(liveHeader)
                 && oldFolders.equals(liveFolders) && capturedInfoCard == infoCard
-                && oldInfoCard.equals(liveInfoCard) && sameCardShape;
+                && oldInfoCard.equals(liveInfoCard) && sameCardShape
+                && oldNewChat.equals(liveNewChat) && oldStoryCamera.equals(liveStoryCamera);
     }
 
     private void copySnapshot(int token) {
@@ -421,6 +432,15 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
         if (!out.intersect(0, 0, root.getWidth(), root.getHeight())) out.setEmpty();
     }
 
+    private void floatingButtonBounds(View button, Rect out) {
+        bounds(button, out);
+        if (!out.isEmpty()) {
+            int shadow = (int) Math.ceil(button.getZ() * 2f) + 1;
+            out.inset(-shadow, -shadow);
+            out.intersect(0, 0, root.getWidth(), root.getHeight());
+        }
+    }
+
     public void cancel() {
         generation++;
         frameCapture.stop();
@@ -429,12 +449,7 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
         current = null;
         windowToken = null;
         lists.clear();
-        oldBanner.setEmpty();
-        oldNotification.setEmpty();
-        oldComposer.setEmpty();
-        oldHeader.setEmpty();
-        oldFolders.setEmpty();
-        oldInfoCard.setEmpty();
+        for (Rect rect : capturedExclusions) rect.setEmpty();
         capturedInfoCard = null;
         oldInfoCardShape.rewind();
         liveInfoCardShape.rewind();
@@ -473,6 +488,8 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
         bounds(exclusions.header(), liveHeader);
         View folders = exclusions.folders();
         bounds(folders, liveFolders);
+        floatingButtonBounds(exclusions.newChatButton(), liveNewChat);
+        floatingButtonBounds(exclusions.storyCameraButton(), liveStoryCamera);
         View infoCard = exclusions.infoCard();
         bounds(infoCard, liveInfoCard);
         lists.setLiveExclusion(folders);
@@ -485,17 +502,14 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
             exclude(canvas, liveHeader);
             exclude(canvas, liveComposer);
             exclude(canvas, liveFolders);
+            exclude(canvas, liveNewChat);
+            exclude(canvas, liveStoryCamera);
             int content = canvas.save();
             exclude(canvas, liveInfoCard);
             int base = canvas.save();
             try {
-                exclude(canvas, oldBanner);
-                exclude(canvas, oldNotification);
                 lists.clipLists(canvas);
-                exclude(canvas, oldComposer);
-                exclude(canvas, oldHeader);
-                exclude(canvas, oldFolders);
-                exclude(canvas, oldInfoCard);
+                for (Rect rect : capturedExclusions) exclude(canvas, rect);
                 canvas.drawBitmap(snapshot, null, captureBounds, paint);
             } finally {
                 canvas.restoreToCount(base);
@@ -503,7 +517,7 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
             int rows = canvas.save();
             try {
                 exclude(canvas, liveComposer);
-                lists.draw(canvas, snapshot, paint, captureBounds.width(), captureBounds.height(), oldBanner, oldNotification, oldComposer, oldHeader, oldFolders, oldInfoCard);
+                lists.draw(canvas, snapshot, paint, captureBounds.width(), captureBounds.height(), capturedExclusions);
             } finally {
                 canvas.restoreToCount(rows);
             }
@@ -516,11 +530,9 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
                 canvas.translate(liveInfoCard.left - oldInfoCard.left, liveInfoCard.top - oldInfoCard.top);
                 canvas.clipRect(oldInfoCard);
                 canvas.clipPath(oldInfoCardShape);
-                exclude(canvas, oldBanner);
-                exclude(canvas, oldNotification);
-                exclude(canvas, oldComposer);
-                exclude(canvas, oldHeader);
-                exclude(canvas, oldFolders);
+                for (Rect rect : capturedExclusions) {
+                    if (rect != oldInfoCard) exclude(canvas, rect);
+                }
                 canvas.drawBitmap(snapshot, null, captureBounds, paint);
             }
         } finally {

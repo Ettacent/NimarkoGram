@@ -72,6 +72,10 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     private OfficeDocumentView officeView;
     private PdfDocumentView pdfView;
     private boolean nativePdfFallback;
+    private boolean nativePdfPasswordUnsupported;
+    private boolean restoreSearchField;
+    private int officeSearchMatch = -1;
+    private String loadedTextEncoding;
     private String pendingPdfPassword;
     private int documentGeneration;
     private TextDocumentView textView;
@@ -144,6 +148,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     private final ThemeDescription.ThemeDescriptionDelegate colorDelegate = this::applyColors;
     private FlagSecureReason secureReason;
     private int savedPage;
+    private TextDocumentView.ReadingPosition savedTextPosition;
     private int lastError;
     private float fontScale = 1f;
     private String encoding;
@@ -234,6 +239,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     @Override
     public View createView(Context context) {
         if (root != null) closeContent();
+        if (nativePdfPasswordUnsupported) nativePdfFallback = false;
         cancelPendingPage();
         contentReady = contentFailed = false;
         appliedContentColors = null;
@@ -262,16 +268,19 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                 else if (id == ENCODING) chooseEncoding();
             }
         });
-        if (!pdf || OfficeDocumentView.usesWebPdf() && !nativePdfFallback) {
+        if (!pdf || OfficeDocumentView.usesWebPdf()) {
             ActionBarMenuItem search = searchItem = actionBar.createMenu().addItem(SEARCH, R.drawable.msg_search).setIsSearchField(true)
                     .setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
                         @Override public void onSearchExpand() {
+                            if (generation != viewGeneration) return;
                             if (options != null) options.setVisibility(View.GONE);
                         }
                         @Override public void onTextChanged(EditText editText) {
+                            if (generation != viewGeneration) return;
                             String nextQuery = editText.getText().toString();
                             if (query.equals(nextQuery)) return;
                             query = nextQuery;
+                            officeSearchMatch = -1;
                             if (root != null) root.setSearchActive(!query.isEmpty());
                             if (position != null && !query.isEmpty()) {
                                 showSearchPending();
@@ -288,9 +297,11 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                             }
                         }
                         @Override public void onSearchCollapse() {
+                            if (generation != viewGeneration) return;
                             if (options != null) options.setVisibility(protectionLatched && (pdf || !officeFormat.isEmpty())
                                     ? View.GONE : View.VISIBLE);
                             query = "";
+                            officeSearchMatch = -1;
                             if (root != null) root.setSearchActive(false);
                             finishSearchPending();
                             if (textView != null) { textView.setQuery(""); updateTextPosition(0, 0, false); }
@@ -309,7 +320,11 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                 navigateSearch(action != EditorInfo.IME_ACTION_PREVIOUS);
                 return true;
             });
-            if (!officeFormat.isEmpty()) search.getSearchField().setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(512)});
+            if (pdf || !officeFormat.isEmpty()) {
+                int limit = pdf ? OfficeDocumentView.MAX_QUERY : 512;
+                searchField.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(limit)});
+            }
+            if (nativePdfFallback) search.setVisibility(View.GONE);
         }
         options = actionBar.createMenu().addItem(OPTIONS, R.drawable.ic_ab_other);
         options.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
@@ -369,7 +384,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         ((SimpleTextView) titleContainer.getSubtitleTextView()).setText(
                 (pdf ? "PDF" : !officeFormat.isEmpty() ? officeFormat.toUpperCase(java.util.Locale.ROOT) : LocaleController.getString(R.string.NM_DocText))
                         + " · " + AndroidUtilities.formatFileSize(file.length()));
-        actionBar.addView(titleContainer, 0, LayoutHelper.createFrame(-2, -1, Gravity.TOP | Gravity.LEFT, 52, 0, searchItem == null ? 72 : 120, 0));
+        actionBar.addView(titleContainer, 0, LayoutHelper.createFrame(-2, -1, Gravity.TOP | Gravity.LEFT, 52, 0, searchItem == null || nativePdfFallback ? 72 : 120, 0));
         titleContainer.setActionBar(actionBar);
         actionBar.setChatAvatarContainer(titleContainer);
         actionBar.setStandardSearchGlassProgress(true);
@@ -473,6 +488,12 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         errorView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         errorView.setVisibility(View.GONE);
         root.setHeader(actionBar);
+        if (restoreSearchField && searchItem != null && !nativePdfFallback) {
+            int match = officeSearchMatch;
+            actionBar.createMenu().openSearchField(true, false, query, false);
+            officeSearchMatch = match;
+        }
+        restoreSearchField = false;
         applyColors();
         initialLoadPending = true;
         if (fullyVisible) root.postOnAnimation(initialLoad);
@@ -505,7 +526,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     private void startInitialLoad() {
         if (current(viewGeneration) && resumed && fullyVisible && initialLoadPending) {
             initialLoadPending = false;
-            load(null);
+            load(pendingPdfPassword);
         }
     }
 
@@ -550,7 +571,12 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                     if (currentDocument(generation, owner)) { savedPage = page; updatePage(page, count); }
                 }
                 @Override public void onFailure(int code) {
-                    if (currentDocument(generation, owner)) { pendingPdfPassword = null; showError(code); }
+                    if (!currentDocument(generation, owner)) return;
+                    pendingPdfPassword = null;
+                    if (code == PdfRenderClient.ERROR_UNSUPPORTED_PASSWORD && nativePdfFallback && OfficeDocumentView.usesWebPdf()) {
+                        nativePdfPasswordUnsupported = true;
+                    }
+                    showError(code);
                 }
                 @Override public void onFirstPageRendered() { if (currentDocument(generation, owner)) showReady(); }
             });
@@ -574,6 +600,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                 }
                 @Override public void onSearch(int index, int count, boolean truncated, boolean pending) {
                     if (currentDocument(generation, owner) && !query.isEmpty()) {
+                        if (index >= 0 || !pending) officeSearchMatch = index;
                         if (pending) showSearchPending();
                         else updateTextPosition(index, count, truncated);
                     }
@@ -587,28 +614,15 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                 }
                 @Override public void onNativePdfRequired() {
                     if (!currentDocument(generation, owner) || !pdf || nativePdfFallback) return;
+                    if (nativePdfPasswordUnsupported) {
+                        pendingPdfPassword = null;
+                        showError(PdfRenderClient.ERROR_FILE);
+                        return;
+                    }
                     nativePdfFallback = true;
-                    String password = pendingPdfPassword;
-                    if (officeView != null) {
-                        OfficeDocumentView old = officeView;
-                        officeView = null;
-                        old.close();
-                        if (old.getParent() == root) root.removeView(old);
-                    }
-                    actionBar.closeSearchField(false);
-                    query = "";
-                    finishSearchPending();
-                    root.setSearchActive(false);
-                    if (searchItem != null) searchItem.setVisibility(View.GONE);
-                    if (titleContainer != null && titleContainer.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {
-                        android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) titleContainer.getLayoutParams();
-                        params.rightMargin = AndroidUtilities.dp(72);
-                        titleContainer.setLayoutParams(params);
-                    }
-                    createReaderContent(context, generation);
-                    appliedContentColors = null;
-                    applyContentColors();
-                    load(password);
+                    root.post(() -> {
+                        if (currentDocument(generation, owner)) switchToNativePdf(context, generation);
+                    });
                 }
             });
             if (!resumed || !fullyVisible) officeView.pause();
@@ -621,8 +635,15 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                     showReady();
                     if (query.isEmpty()) updateTextPosition(0, 0, false);
                     else showSearchPending();
-                    textView.setFontScale(fontScale);
-                    textView.setQuery(query);
+                    loadedTextEncoding = textView.getLoadedEncoding();
+                    TextDocumentView.ReadingPosition restored = savedTextPosition;
+                    savedTextPosition = null;
+                    if (restored != null) {
+                        textView.restoreReadingPosition(restored);
+                    } else {
+                        textView.setFontScale(fontScale);
+                    }
+                    textView.setQuery(query, restored);
                 }
                 @Override public void onSearchChanged(int index, int count, boolean truncated) {
                     if (currentDocument(generation, owner)) updateTextPosition(index, count, truncated);
@@ -646,9 +667,51 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         }
     }
 
+    private void switchToNativePdf(Context context, int generation) {
+        if (officeView != null && officeView.getParent() == root) root.removeView(officeView);
+        officeView = null;
+        actionBar.closeSearchField(false);
+        query = "";
+        officeSearchMatch = -1;
+        finishSearchPending();
+        root.setSearchActive(false);
+        setPdfSearchVisible(false);
+        createReaderContent(context, generation);
+        appliedContentColors = null;
+        applyContentColors();
+        initialLoadPending = true;
+        if (resumed && fullyVisible) {
+            startInitialLoad();
+        } else {
+            contentReady = contentFailed = false;
+            settleTransitions();
+        }
+    }
+
+    private void setPdfSearchVisible(boolean visible) {
+        if (searchItem == null) return;
+        searchItem.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (titleContainer != null && titleContainer.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {
+            android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) titleContainer.getLayoutParams();
+            params.rightMargin = AndroidUtilities.dp(visible ? 120 : 72);
+            titleContainer.setLayoutParams(params);
+        }
+    }
+
     private void load(String password) {
         if (!current(viewGeneration)) return;
         cancelPendingPage();
+        if (pdfView != null && nativePdfFallback && nativePdfPasswordUnsupported) {
+            nativePdfFallback = false;
+            PdfDocumentView old = pdfView;
+            pdfView = null;
+            old.close();
+            root.removeView(old);
+            createReaderContent(root.getContext(), viewGeneration);
+            setPdfSearchVisible(true);
+            appliedContentColors = null;
+            applyContentColors();
+        }
         if (root != null) root.beginContentLoad(contentView());
         contentReady = contentFailed = false;
         settleTransitions();
@@ -660,7 +723,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         else if (officeView != null) {
             if (pdf) officeView.openPdf(file, savedPage, password);
             else officeView.open(file, officeFormat, savedPage);
-            officeView.setQuery(query);
+            officeView.setQuery(query, officeSearchMatch);
         }
         else if (textView != null) textView.open(file, encoding);
     }
@@ -1052,7 +1115,18 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         String[] encodings = {"UTF-8", "UTF-16LE", "UTF-16BE", "windows-1251", "GB18030"};
         showDialog(new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                 .setTitle(LocaleController.getString(R.string.NM_DocEncoding))
-                .setItems(encodings, (dialog, which) -> { encoding = encodings[which]; load(null); }).create());
+                .setItems(encodings, (dialog, which) -> selectEncoding(encodings[which])).create());
+    }
+
+    private void selectEncoding(String next) {
+        if (textView == null) return;
+        boolean reload = contentFailed || !(next.equals(loadedTextEncoding) || next.equals(encoding));
+        encoding = next;
+        if (reload) {
+            loadedTextEncoding = null;
+            savedTextPosition = null;
+            load(null);
+        }
     }
 
     private void openExternally() {
@@ -1381,6 +1455,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     }
 
     private void closeContent() {
+        if (root != null) restoreSearchField = actionBar != null && actionBar.isSearchFieldVisible();
         releaseInAppNotificationPanel();
         cancelPendingPage();
         if (pageDialog != null) {
@@ -1419,9 +1494,25 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         settleTransitions();
         dialogInput = null;
         viewGeneration++;
-        if (pdfView != null) { savedPage = pdfView.getCurrentPage(); pdfView.close(); pdfView = null; }
-        if (textView != null) { textView.close(); textView = null; }
-        if (officeView != null) { savedPage = officeView.getCurrentIndex(); officeView.close(); officeView = null; }
+        if (pdfView != null) {
+            if (pdfView.getPageCount() > 0) savedPage = pdfView.getCurrentPage();
+            pdfView.close();
+            pdfView = null;
+        }
+        if (textView != null) {
+            TextDocumentView.ReadingPosition position = textView.captureReadingPosition();
+            if (position != null) {
+                savedTextPosition = position;
+                fontScale = position.scale;
+            }
+            textView.close();
+            textView = null;
+        }
+        if (officeView != null) {
+            if (officeView.getCount() > 0) savedPage = officeView.getCurrentIndex();
+            officeView.close();
+            officeView = null;
+        }
         root = null;
     }
 

@@ -1241,7 +1241,7 @@
 
   }
 
-  function query(s, value) {
+  function query(s, value, restoreMatch) {
     const request = cancelSearch(s, typeof value === 'string' && value.length > 512);
     value = typeof value === 'string' ? value.slice(0, 512) : '';
     searchState(s, !!value);
@@ -1270,7 +1270,10 @@
         !s.visibleSheets.has(match.location.sheet))) throw Error('Office search result contract');
         s.truncated = queryTruncated || matches.length > 1000;
         s.matches = Math.min(1000, matches.length);
-        if (s.matches) await find(s, true, request, origin);else
+        if (Number.isInteger(restoreMatch) && restoreMatch >= 0) {
+          s.matchIndex = s.viewer.restoreFind(Math.min(restoreMatch, s.matches - 1));
+          searchState(s);
+        } else if (s.matches) await find(s, true, request, origin);else
         searchState(s);
       } finally {
         clearTimeout(deadline);
@@ -1331,7 +1334,7 @@
             stopMotion();
             releasePageSelection(s);
             s.queryRevision = revision;
-            query(s, command.query);
+            query(s, command.query, command.restoreMatch);
             break;
           }
         case 'find':{

@@ -4042,25 +4042,24 @@ void ConnectionsManager::setDelegate(ConnectiosManagerDelegate *connectiosManage
 }
 
 void ConnectionsManager::setPushConnectionEnabled(bool value) {
-    pushConnectionEnabled = value;
-    Datacenter *datacenter = getDatacenterWithId(currentDatacenterId);
-    if (engineMode) {
-        scheduleTask([&] {
+    scheduleTask([this, value] {
+        pushConnectionEnabled = value;
+        if (engineMode) {
             engineApplyPause();
-        });
-        return;
-    }
-    if (datacenter != nullptr) {
-        if (!pushConnectionEnabled) {
+            return;
+        }
+        Datacenter *datacenter = getDatacenterWithId(currentDatacenterId);
+        if (datacenter == nullptr) return;
+        if (value) {
+            datacenter->createPushConnection()->setSessionId(pushSessionId);
+            sendPing(datacenter, true);
+        } else {
             Connection *connection = datacenter->getPushConnection(false);
             if (connection != nullptr) {
                 connection->suspendConnection();
             }
-        } else {
-            datacenter->createPushConnection()->setSessionId(pushSessionId);
-            sendPing(datacenter, true);
         }
-    }
+    });
 }
 
 inline bool checkPhoneByPrefixesRules(std::string phone, std::string rules) {

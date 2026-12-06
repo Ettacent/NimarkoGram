@@ -501,7 +501,7 @@ public class ActionBarMenu extends LinearLayout {
                 ActionBarMenuItem item = (ActionBarMenuItem) view;
                 if (item.isSearchField()) {
                     item.setSearchFieldText(text, false);
-                    item.getSearchField().setSelection(text.length());
+                    item.getSearchField().setSelection(item.getSearchField().length());
                 }
             }
         }
@@ -531,7 +531,7 @@ public class ActionBarMenu extends LinearLayout {
                         parentActionBar.onSearchFieldVisibilityChanged(item.toggleSearch(showKeyboard));
                     }
                     item.setSearchFieldText(text, animated);
-                    item.getSearchField().setSelection(text.length());
+                    item.getSearchField().setSelection(item.getSearchField().length());
                     break;
                 }
             }

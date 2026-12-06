@@ -32,6 +32,8 @@ import java.text.BreakIterator;
 final class TextDocumentSelection {
     interface Host {
         boolean allowCopy(BlockTextView view);
+        String documentText();
+        void invalidateSelectionRows();
         void stopScroll();
         boolean textToOverlay(BlockTextView view, float[] point);
         boolean overlayToText(BlockTextView view, float[] point);
@@ -53,6 +55,9 @@ final class TextDocumentSelection {
     private ActionMode mode;
     private ActionMode.Callback2 modeCallback;
     private boolean changing;
+    private boolean wholeDocument;
+    private final Paint documentHighlight = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path documentPath = new Path();
     private long selectionVersion;
     private Handle dragging;
     private int dragPointer = -1;
@@ -63,7 +68,7 @@ final class TextDocumentSelection {
     private boolean onPreDraw() {
         final long version = selectionVersion;
         if (active != null && !valid()) cancelIfCurrent(version);
-        if (active != null && selectionVersion == version) {
+        if (active != null && selectionVersion == version && !wholeDocument) {
             placeHandle(startHandle, rangeStart());
             if (active != null && selectionVersion == version) placeHandle(endHandle, rangeEnd());
         }
@@ -106,6 +111,7 @@ final class TextDocumentSelection {
         final long version = ++selectionVersion;
         BlockTextView oldView = active;
         Spannable oldText = activeText;
+        setWholeDocument(false);
         active = null;
         activeText = null;
         modeCallback = null;
@@ -156,7 +162,21 @@ final class TextDocumentSelection {
         if (selectionVersion == version) cancel();
     }
 
+    private void setWholeDocument(boolean value) {
+        if (wholeDocument == value) return;
+        wholeDocument = value;
+        if (value) {
+            startHandle.setVisibility(View.GONE);
+            endHandle.setVisibility(View.GONE);
+        }
+        host.invalidateSelectionRows();
+    }
+
     private boolean select(BlockTextView view, int start, int end) {
+        return select(view, start, end, false);
+    }
+
+    private boolean select(BlockTextView view, int start, int end, boolean entire) {
         long version = ++selectionVersion;
         final CharSequence value = view == null ? null : view.getText();
         final long binding = view == null ? -1 : view.binding;
@@ -174,6 +194,7 @@ final class TextDocumentSelection {
             activeText = text;
             activeBinding = binding;
         }
+        setWholeDocument(entire);
         final long requestVersion = version;
         final boolean wasChanging = changing;
         changing = true;
@@ -221,8 +242,10 @@ final class TextDocumentSelection {
 
                 @Override public boolean onPrepareActionMode(ActionMode action, Menu menu) {
                     if (!current()) return false;
+                    String full = host.documentText();
                     menu.findItem(android.R.id.selectAll).setEnabled(
-                            rangeStart() != 0 || rangeEnd() != active.length());
+                            !wholeDocument && (rangeStart() != 0 || rangeEnd() != active.length()
+                                    || full != null && full.length() > active.length()));
                     return true;
                 }
 
@@ -296,9 +319,24 @@ final class TextDocumentSelection {
             if (active == view) cancel();
             return false;
         }
-        if (id == android.R.id.selectAll) return view.length() > 0 && select(view, 0, view.length());
+        if (id == android.R.id.selectAll) {
+            String full = host.documentText();
+            return full != null && view.length() > 0 && select(view, 0, view.length(), full.length() > view.length());
+        }
         if (id == android.R.id.copy && active == view && valid()) {
             final long version = selectionVersion;
+            if (wholeDocument) {
+                String full = host.documentText();
+                if (full == null || selectionVersion != version || !valid()) return false;
+                DocumentTextClipboard.copy(view.getContext(), full,
+                        () -> selectionVersion == version && wholeDocument && valid(), copied -> {
+                            if (copied) cancelIfCurrent(version);
+                            else if (selectionVersion == version && valid()) android.widget.Toast.makeText(view.getContext(),
+                                    org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.ErrorOccurred),
+                                    android.widget.Toast.LENGTH_SHORT).show();
+                        });
+                return true;
+            }
             boolean copied = view.nativeCopy();
             cancelIfCurrent(version);
             return copied;
@@ -533,6 +571,19 @@ final class TextDocumentSelection {
                     return true;
                 }
             });
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            if (bridge != null && bridge.wholeDocument && bridge.active != this && getLayout() != null) {
+                bridge.documentPath.rewind();
+                getLayout().getSelectionPath(0, length(), bridge.documentPath);
+                bridge.documentHighlight.setColor(getHighlightColor());
+                int save = canvas.save();
+                canvas.translate(getTotalPaddingLeft(), getTotalPaddingTop());
+                canvas.drawPath(bridge.documentPath, bridge.documentHighlight);
+                canvas.restoreToCount(save);
+            }
+            super.onDraw(canvas);
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {

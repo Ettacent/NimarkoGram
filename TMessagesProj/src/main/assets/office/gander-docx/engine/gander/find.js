@@ -24,6 +24,7 @@ var vwFind = function () {
   var query = "";
   var matches = [];
   var active = -1;
+  var restoreMatch = -1;
   var capped = false;
   var cache = [];
   var rerunTimer = 0;
@@ -258,11 +259,19 @@ var vwFind = function () {
     report();
   }
 
+  function selectInitialMatch() {
+    if (restoreMatch < 0) {stepTo(ahead());return;}
+    active = Math.min(restoreMatch, matches.length - 1);
+    restoreMatch = -1;
+    paint();
+    report();
+  }
+
   function begin() {
     var p = parts();
     waiting = !!(p.top && p.busy && p.busy());
     if (!waiting) {
-      stepTo(ahead());
+      selectInitialMatch();
       return;
     }
     active = -1;
@@ -328,12 +337,13 @@ var vwFind = function () {
     }
   }
 
-  function onCommand(msg) {
+  function onCommand(msg, initialMatch) {
     if (vwBarSaid(msg)) return;
     var verb = msg.charAt(0);
     if (verb === "q") {
       var q = msg.slice(1);
       if (q === query) return;
+      restoreMatch = Number.isInteger(initialMatch) && initialMatch >= 0 ? initialMatch : -1;
       query = q;
       if (!q) {clear();return;}
       search();
@@ -370,7 +380,7 @@ var vwFind = function () {
     waiting = false;
     cache = [];
     search();
-    stepTo(ahead());
+    selectInitialMatch();
   }
 
   function post(msg) {

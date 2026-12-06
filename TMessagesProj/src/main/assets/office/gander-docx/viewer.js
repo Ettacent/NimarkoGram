@@ -416,6 +416,7 @@
     initial.then(arm, arm);
   };
 
+  let restoreMatch = -1;
   vwFind.setSink((message) => {
     if (!active || !ready || paused || document.hidden || appliedRevision !== queryRevision || appliedQuery !== query) return;
     const fields = /^(\d+) (\d+) ([01]) ([01])$/.exec(String(message));
@@ -429,7 +430,7 @@
     if (!ready || paused || document.hidden || !active) return;
     appliedRevision = -1;
     vwFind.setPaused(false);
-    vwFind.command('q' + query);
+    vwFind.command('q' + query, restoreMatch);restoreMatch = -1;
     appliedQuery = query;
     appliedRevision = queryRevision;
     if (pendingFindSteps) {vwFind.step(pendingFindSteps);pendingFindSteps = 0;}
@@ -499,6 +500,7 @@
         if (!Number.isInteger(message.revision) || message.revision < queryRevision) break;
         cancelPageNavigation();
         pendingFindSteps = 0;
+        restoreMatch = message.restoreMatch;
         queryRevision = message.revision;
         query = String(message.query || '');
         let end = Math.min(query.length, 4096);

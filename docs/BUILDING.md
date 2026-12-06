@@ -84,7 +84,7 @@ TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk
 
 The repository pins Pine at `216d910f18b18430a5d21c510affb221a9833a55` as the `third_party/pine` submodule. The normal app build uses `TMessagesProj/libs/pine-core-16kb.jar` and the matching ARM binaries in `TMessagesProj/jni`; it does not rebuild Pine automatically.
 
-To prepare the source for rebuilding Pine, apply the six patches in order to a clean submodule checkout:
+To prepare the source for rebuilding Pine, apply the seven patches in order to a clean submodule checkout:
 
 ```bash
 git -C third_party/pine apply --check ../../patches/pine-nimarkogram.patch
@@ -99,6 +99,8 @@ git -C third_party/pine apply --check ../../patches/pine-arm64-stack-slots.patch
 git -C third_party/pine apply ../../patches/pine-arm64-stack-slots.patch
 git -C third_party/pine apply --check ../../patches/pine-managed-entry.patch
 git -C third_party/pine apply ../../patches/pine-managed-entry.patch
+git -C third_party/pine apply --check ../../patches/pine-require-art-suspension.patch
+git -C third_party/pine apply ../../patches/pine-require-art-suspension.patch
 ```
 
 ## Troubleshooting

@@ -2929,8 +2929,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (paneWidth <= 0) paneWidth = Math.max(entering.getMeasuredWidth(), leaving.getMeasuredWidth());
         if (paneWidth <= 0) paneWidth = AndroidUtilities.displaySize.x;
         float distance = MaterialSharedAxisMotion.slideDistance(paneWidth) * direction;
-        entering.setTranslationX(distance * MaterialSharedAxisMotion.enteringOffset(forward, p));
-        leaving.setTranslationX(distance * MaterialSharedAxisMotion.leavingOffset(forward, p));
+        BaseFragment foreground = forward ? destination : source;
+        boolean holdBackdrop = foreground != null && foreground.keepMaterialBackdropStationary();
+        entering.setTranslationX(!forward && holdBackdrop ? 0f : distance * MaterialSharedAxisMotion.enteringOffset(forward, p));
+        leaving.setTranslationX(forward && holdBackdrop ? 0f : distance * MaterialSharedAxisMotion.leavingOffset(forward, p));
         entering.setScaleX(1f);
         entering.setScaleY(1f);
         leaving.setScaleX(1f);

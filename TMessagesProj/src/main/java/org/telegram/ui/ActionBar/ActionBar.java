@@ -1025,6 +1025,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return isCenterTitle || centerTitleAndGlass || app.nimarkogram.messenger.AppConfig.centerTitle;
     }
 
+    protected boolean alignCrowdedTitleToStart() {
+        return false;
+    }
+
     protected boolean shouldUseAdaptiveCenterTitle() {
         return shouldCenterTitle() && menu != null && menu.getVisibleItemsCount() > 2;
     }
@@ -1052,21 +1056,15 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return Math.max(0, width - menuW - dp(16) - titleRightMargin);
     }
 
-    private int getAdaptiveCenterTitleCenterX(int width, int textLeft) {
-        return textLeft + (Math.max(textLeft, getCenterTitleRightBound(width)) - textLeft) / 2;
-    }
-
-    private int getAdaptiveCenterTitleAvailableWidth(int width, int textLeft) {
-        return Math.max(0, Math.max(textLeft, getCenterTitleRightBound(width)) - textLeft);
-    }
-
-    private int getTargetCenterTitleX(int width, int textLeft, boolean adaptive) {
-        return adaptive ? getAdaptiveCenterTitleCenterX(width, textLeft) : width / 2;
+    static float getBoundedTitleLeft(int width, int leftInset, int rightBound, int titleWidth, boolean centerBetweenControls) {
+        float center = centerBetweenControls ? (leftInset + rightBound) / 2f : width / 2f;
+        return Math.max(leftInset, Math.min(center - titleWidth / 2f, rightBound - titleWidth));
     }
 
     private int getCenteredTitleAvailableWidth(int width, int textLeft, boolean adaptive) {
-        if (adaptive || hasFreeTitleSpace()) {
-            return getAdaptiveCenterTitleAvailableWidth(width, textLeft);
+        final boolean hasMenu = menu != null && menu.getVisibility() != GONE && menu.getMeasuredWidth() > 0;
+        if (adaptive || hasFreeTitleSpace() || (!isSearchFieldVisible && (hasTitleBackButton() || hasMenu))) {
+            return getLeftAlignedTitleAvailableWidth(width, textLeft);
         }
         int cap = Math.max(0, width - dp(120));
         int bound = Math.max(textLeft, getCenterTitleRightBound(width));
@@ -1078,8 +1076,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return Math.max(0, getCenterTitleRightBound(width) - textLeft);
     }
 
+    private boolean hasTitleBackButton() {
+        return backButtonImageView != null && backButtonImageView.getVisibility() != GONE;
+    }
+
     private int getTitleStartInset() {
-        final boolean hasBack = backButtonImageView != null && backButtonImageView.getVisibility() != GONE;
+        final boolean hasBack = hasTitleBackButton();
         return (glassMode ? dp(hasBack ? 76 : 24)
                 : dp(hasBack ? (AndroidUtilities.isTablet() ? 80 : 72) : (AndroidUtilities.isTablet() ? 26 : 18)))
                 + additionalTextLeft;
@@ -1088,16 +1090,16 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private int getTitleLayoutLeft(View view, int width, int textLeft) {
         final int measuredWidth = view.getMeasuredWidth();
         final float progress = centerTitleAnimator.getFloatValue();
-        final int centeredWidth = getCenteredTitleAvailableWidth(width, textLeft, adaptiveCenterTitle);
-        final float viewportLeft = lerp(textLeft + uncenteredTitleOffsetX,
-                getTargetCenterTitleX(width, textLeft, adaptiveCenterTitle) - centeredWidth / 2f, progress);
-        final int availableWidth = getTitleAvailableWidth(width, textLeft);
-        final float alignment = LocaleController.isRTL ? 1f - progress / 2f : progress / 2f;
-        int left = Math.round(viewportLeft + Math.max(0, availableWidth - measuredWidth) * alignment);
-        if (progress > 0f && hasFreeTitleSpace()) {
-            left = Math.max(textLeft, Math.min(left, getCenterTitleRightBound(width) - measuredWidth));
+        final int rightBound = getCenterTitleRightBound(width);
+        final int start = textLeft + uncenteredTitleOffsetX +
+                (LocaleController.isRTL ? Math.max(0, rightBound - textLeft - measuredWidth) : 0);
+        float centered = getBoundedTitleLeft(width, textLeft, rightBound, measuredWidth, adaptiveCenterTitle);
+        if (titlesContainer != null && view.getParent() == titlesContainer) {
+            centered -= titlesContainer.getTranslationX();
+        } else if (view == additionalSubTitleOverlayContainer) {
+            centered -= view.getTranslationX();
         }
-        return left;
+        return Math.round(lerp((float) start, centered, progress));
     }
 
     private int getTitleAvailableWidth(int width, int textLeft) {
@@ -1118,11 +1120,23 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
     }
 
-    private void updateCenterTitleLayoutAnimation(int width) {
-        if (shouldCenterTitle()) {
-            adaptiveCenterTitle = shouldUseAdaptiveCenterTitle();
+    private static int visibleTitleWidth(View view) {
+        return view != null && view.getVisibility() == VISIBLE ? view.getMeasuredWidth() : 0;
+    }
+
+    private boolean titleFitsAtCenter(int width, int leftInset) {
+        int measured = Math.max(visibleTitleWidth(titleTextView[0]), visibleTitleWidth(titleTextView[1]));
+        measured = Math.max(measured, visibleTitleWidth(subtitleTextView));
+        measured = Math.max(measured, visibleTitleWidth(additionalSubtitleTextView));
+        measured = Math.max(measured, visibleTitleWidth(additionalSubTitleOverlayContainer));
+        return measured <= Math.min(width - 2 * leftInset, 2 * getCenterTitleRightBound(width) - width);
+    }
+
+    private void updateCenterTitleLayoutAnimation(int width, boolean centered, boolean adaptive) {
+        if (centered) {
+            adaptiveCenterTitle = adaptive;
         }
-        centerTitleAnimator.setValue(shouldCenterTitle(), centerTitleInitialized
+        centerTitleAnimator.setValue(centered, centerTitleInitialized
                 && lastCenterMeasuredWidth == width && shouldAnimateCenterTitleLayout());
         centerTitleInitialized = true;
         lastCenterMeasuredWidth = width;
@@ -2146,10 +2160,13 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
         }
 
-        updateCenterTitleLayoutAnimation(width);
+        boolean checkTitleFit = shouldCenterTitle() && !isSearchFieldVisible && alignCrowdedTitleToStart();
+        if (!checkTitleFit) {
+            updateCenterTitleLayoutAnimation(width, shouldCenterTitle(), shouldUseAdaptiveCenterTitle());
+        }
         for (int i = 0; i < 2; i++) {
             if (titleTextView[0] != null && titleTextView[0].getVisibility() != GONE || subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
-                int availableWidth = getTitleAvailableWidth(width, textLeft);
+                int availableWidth = checkTitleFit ? getLeftAlignedTitleAvailableWidth(width, textLeft) : getTitleAvailableWidth(width, textLeft);
 
                 if (((fromBottom && i == 0) || (!fromBottom && i == 1)) && overlayTitleAnimation && titleAnimationRunning) {
                     titleTextView[i].setTextSize(glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
@@ -2196,6 +2213,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     additionalSubtitleTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.AT_MOST));
                 }
             }
+        }
+
+        if (checkTitleFit) {
+            updateCenterTitleLayoutAnimation(width, titleFitsAtCenter(width, textLeft), false);
         }
 
         if (avatarSearchImageView != null) {

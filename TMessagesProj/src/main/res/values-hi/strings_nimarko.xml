@@ -1098,7 +1098,7 @@
     <string name="PluginsEngine">प्लगइन इंजन</string>
     <string name="PluginsInfo">इस इंजन से ऐप की सुविधाएँ बढ़ाने वाली Python स्क्रिप्ट लोड कर सकते हैं।</string>
     <string name="PluginsNotFound">अभी कोई प्लगइन इंस्टॉल नहीं है।</string>
-    <string name="PluginsPoweredBy">प्लगइन इंजन को &lt;a href=\"https://github.com/exteraSquad/exteraGram\"&gt;exteraGram&lt;/a&gt; से अपनाया गया है।</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">दस्तावेज़ · NimarkoGram</a>]]></string>
     <string name="PluginsPySdkOffline">NimarkoGram में ऑनलाइन अपडेट बंद हैं।</string>
     <string name="PluginsRestartEngine">इंजन रीस्टार्ट करें</string>
     <string name="PluginsRestartingEngine">प्लगइन इंजन रीस्टार्ट हो रहा है…</string>

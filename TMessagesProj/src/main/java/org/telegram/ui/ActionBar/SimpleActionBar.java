@@ -2399,16 +2399,14 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         }
 
         private int getAvailableWidth(int width) {
-            final int startWidth = Math.max(0, width - leftInset - rightInset);
-            final int centerWidth = adaptiveCenter ? startWidth : Math.max(0, width - Math.max(leftInset, rightInset) * 2);
-            return Math.max(0, (int) lerp(startWidth, centerWidth, centerTitleAnimator.getFloatValue()));
+            return Math.max(0, width - leftInset - rightInset);
         }
 
         private int getTextLeft(View view, int width) {
-            final float progress = centerTitleAnimator.getFloatValue();
-            final float viewportLeft = lerp(leftInset, adaptiveCenter ? leftInset : Math.max(leftInset, rightInset), progress);
-            final float alignment = LocaleController.isRTL ? 1f - progress / 2f : progress / 2f;
-            return Math.round(viewportLeft + Math.max(0, getAvailableWidth(width) - view.getMeasuredWidth()) * alignment);
+            final int measuredWidth = view.getMeasuredWidth();
+            final int start = leftInset + (LocaleController.isRTL ? Math.max(0, getAvailableWidth(width) - measuredWidth) : 0);
+            final float centered = ActionBar.getBoundedTitleLeft(width, leftInset, width - rightInset, measuredWidth, adaptiveCenter);
+            return Math.round(lerp((float) start, centered, centerTitleAnimator.getFloatValue()));
         }
 
         @Override

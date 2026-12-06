@@ -542,6 +542,19 @@ public final class NativeTombstone {
         if (name.equals("[stack]") || name.equals("[anon:dalvik-jit-code-cache]")) {
             return name;
         }
+        switch (name) {
+            case "[anon:dalvik-main space]":
+            case "[anon:dalvik-main space (region space)]":
+            case "[anon:dalvik-main space (alloc space)]":
+            case "[anon:dalvik-large object space]":
+            case "[anon:dalvik-zygote space]":
+                return "art-heap";
+            case "/memfd:jit-cache":
+            case "/memfd:jit-cache (deleted)":
+            case "/memfd:jit-zygote-cache":
+            case "/memfd:jit-zygote-cache (deleted)":
+                return "art-jit-cache";
+        }
         if (name.isEmpty() || name.startsWith("[")
                 || name.startsWith("/memfd:") || name.startsWith("memfd:")
                 || name.startsWith("/dev/ashmem/")) {

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
 <paths>
     <external-path name="media" path="."/>
     <external-cache-path name="quote_external_cache" path="quote_creator/"/>
@@ -12,4 +13,5 @@
     <cache-path name="quote_cache" path="quote_creator/"/>
     <files-path name="plugins" path="/plugins/"/>
     <root-path name="external_files" path="/storage/" />
+    <cache-path name="document_clipboard" path="document_clipboard/"/>
 </paths>

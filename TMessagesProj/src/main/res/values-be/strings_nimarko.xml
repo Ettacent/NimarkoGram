@@ -946,7 +946,7 @@
     <string name="PluginCallbackError">Налада захавана, але ўбудова не змагла яе ўжыць.</string>
     <string name="PluginIncompatible">Несумяшчальная ўбудова</string>
     <string name="PluginIncompatibleInfo">Для гэтай убудовы патрэбна навейшая версія праграмы.</string>
-    <string name="PluginsPoweredBy">Рухавік убудоў адаптаваны з &lt;a href=\"https://github.com/exteraSquad/exteraGram\"&gt;exteraGram&lt;/a&gt;.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Дакументацыя · NimarkoGram</a>]]></string>
     <string name="PluginsPySdkOffline">Абнаўленні праз інтэрнэт у NimarkoGram выключаны.</string>
     <string name="PluginsSafeModeInfo2">Бяспечны рэжым не запускае ўбудовы. Захаваныя справаздачы даступныя.</string>
     <string name="PluginsSafeModeOn">Бяспечны рэжым уключаны. Убудовы не будуць загружацца аўтаматычна.</string>

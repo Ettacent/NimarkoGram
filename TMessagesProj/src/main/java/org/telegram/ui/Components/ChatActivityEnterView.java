@@ -14104,7 +14104,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                         runningAnimation2.addListener(new AnimatorListenerAdapter() {
                             @Override
                             public void onAnimationEnd(Animator animation) {
-                                if (animation.equals(runningAnimation2)) {
+                                if (animation == runningAnimation2) {
                                     attachLayout.setVisibility(GONE);
                                     runningAnimation2 = null;
                                 }
@@ -14112,7 +14112,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
                             @Override
                             public void onAnimationCancel(Animator animation) {
-                                if (animation.equals(runningAnimation2)) {
+                                if (animation == runningAnimation2) {
                                     runningAnimation2 = null;
                                 }
                             }
@@ -14315,7 +14315,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                         runningAnimation2.addListener(new AnimatorListenerAdapter() {
                             @Override
                             public void onAnimationEnd(Animator animation) {
-                                if (animation.equals(runningAnimation2)) {
+                                if (animation == runningAnimation2) {
                                     attachLayout.setVisibility(GONE);
                                     if (hasScheduled && scheduledButton != null) {
                                         scheduledButton.setVisibility(GONE);
@@ -14326,7 +14326,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
                             @Override
                             public void onAnimationCancel(Animator animation) {
-                                if (animation.equals(runningAnimation2)) {
+                                if (animation == runningAnimation2) {
                                     runningAnimation2 = null;
                                 }
                             }
@@ -14551,14 +14551,14 @@ public class ChatActivityEnterView extends FrameLayout implements
                     runningAnimation2.addListener(new AnimatorListenerAdapter() {
                         @Override
                         public void onAnimationEnd(Animator animation) {
-                            if (animation.equals(runningAnimation2)) {
+                            if (animation == runningAnimation2) {
                                 runningAnimation2 = null;
                             }
                         }
 
                         @Override
                         public void onAnimationCancel(Animator animation) {
-                            if (animation.equals(runningAnimation2)) {
+                            if (animation == runningAnimation2) {
                                 runningAnimation2 = null;
                             }
                         }
@@ -14737,14 +14737,14 @@ public class ChatActivityEnterView extends FrameLayout implements
                     runningAnimation2.addListener(new AnimatorListenerAdapter() {
                         @Override
                         public void onAnimationEnd(Animator animation) {
-                            if (animation.equals(runningAnimation2)) {
+                            if (animation == runningAnimation2) {
                                 runningAnimation2 = null;
                             }
                         }
 
                         @Override
                         public void onAnimationCancel(Animator animation) {
-                            if (animation.equals(runningAnimation2)) {
+                            if (animation == runningAnimation2) {
                                 runningAnimation2 = null;
                             }
                         }

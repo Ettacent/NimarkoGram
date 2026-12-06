@@ -245,7 +245,7 @@ final class ResumeListRegions {
     }
 
     void draw(Canvas canvas, Bitmap snapshot, Paint paint, int capturedWidth,
-              int capturedHeight, Rect oldBanner, Rect oldNotification, Rect oldComposer, Rect oldHeader, Rect oldFolders, Rect oldInfoCard) {
+              int capturedHeight, Rect[] capturedExclusions) {
         if (!ready() || capturedOverflow || snapshot == null || snapshot.isRecycled()
                 || capturedWidth <= 0 || capturedHeight <= 0) {
             return;
@@ -301,23 +301,8 @@ final class ResumeListRegions {
                     canvas.translate(match.bounds.left - old.bounds.left,
                             match.bounds.top - old.bounds.top);
                     canvas.clipRect(old.visible);
-                    if (oldBanner != null && !oldBanner.isEmpty()) {
-                        canvas.clipRect(oldBanner, Region.Op.DIFFERENCE);
-                    }
-                    if (oldNotification != null && !oldNotification.isEmpty()) {
-                        canvas.clipRect(oldNotification, Region.Op.DIFFERENCE);
-                    }
-                    if (oldComposer != null && !oldComposer.isEmpty()) {
-                        canvas.clipRect(oldComposer, Region.Op.DIFFERENCE);
-                    }
-                    if (oldHeader != null && !oldHeader.isEmpty()) {
-                        canvas.clipRect(oldHeader, Region.Op.DIFFERENCE);
-                    }
-                    if (oldFolders != null && !oldFolders.isEmpty()) {
-                        canvas.clipRect(oldFolders, Region.Op.DIFFERENCE);
-                    }
-                    if (oldInfoCard != null && !oldInfoCard.isEmpty()) {
-                        canvas.clipRect(oldInfoCard, Region.Op.DIFFERENCE);
+                    for (Rect rect : capturedExclusions) {
+                        if (!rect.isEmpty()) canvas.clipOutRect(rect);
                     }
                     canvas.drawBitmap(snapshot, null, destination, paint);
                 } finally {

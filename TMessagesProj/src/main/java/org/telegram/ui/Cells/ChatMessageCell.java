@@ -1595,6 +1595,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private boolean isHighlighted;
     private boolean isHighlightedAnimated;
     private int highlightProgress;
+    private static final int FILE_HIGHLIGHT_ENTER_MS = 150;
+    private long fileHighlightStart = -1;
     private float currentSelectedBackgroundAlpha;
     private long lastHighlightProgressTime;
     boolean mediaBackground;
@@ -11986,6 +11988,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (isHighlighted == value) {
             return;
         }
+        final boolean groupedFile = messageObjectToSet != null
+                ? isGroupedFile(messageObjectToSet, groupedMessagesToSet)
+                : isGroupedFile(currentMessageObject, currentMessagesGroup);
+        final float previousAlpha = groupedFile && (isHighlighted || isHighlightedAnimated) ? getHighlightAlpha() : 0f;
+        fileHighlightStart = groupedFile && value
+                ? SystemClock.uptimeMillis() - Math.round(previousAlpha * FILE_HIGHLIGHT_ENTER_MS) : -1;
         isHighlighted = value;
         if (value) {
             quoteHighlight = null;
@@ -11993,7 +12001,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (!isHighlighted) {
             lastHighlightProgressTime = System.currentTimeMillis();
             isHighlightedAnimated = true;
-            highlightProgress = 300;
+            highlightProgress = groupedFile ? Math.round(300 * previousAlpha) : 300;
         } else {
             isHighlightedAnimated = false;
             highlightProgress = 0;
@@ -12858,6 +12866,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                  boolean topNear,
                                  boolean firstInChat,
                                  boolean lastInChatList) {
+        MessageObject previous = messageObjectToSet != null ? messageObjectToSet : currentMessageObject;
+        if (previous != null && messageObject != null && previous != messageObject &&
+                (previous.getId() != messageObject.getId() || previous.getDialogId() != messageObject.getDialogId()) &&
+                (fileHighlightStart >= 0 || (groupedMessages != null && groupedMessages.isDocuments))) {
+            fileHighlightStart = -1;
+            isHighlighted = false;
+            isHighlightedAnimated = false;
+        }
         if (attachedToWindow && !frozen) {
             setMessageContent(messageObject, groupedMessages, bottomNear, topNear, firstInChat, lastInChatList);
         } else {
@@ -16947,6 +16963,38 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return resourcesProvider.getColor(currentMessageObject != null && currentMessageObject.isOut() ? Theme.key_chat_outBubbleSelectedOverlay : Theme.key_chat_inBubbleSelectedOverlay);
     }
 
+    private static boolean isGroupedFile(MessageObject message, MessageObject.GroupedMessages group) {
+        return group != null && group.isDocuments && message != null && (message.isDocument() || message.isMusic());
+    }
+
+    private boolean drawsGroupedFileHighlight() {
+        return (isHighlighted || isHighlightedAnimated) && currentPosition != null
+                && isGroupedFile(currentMessageObject, currentMessagesGroup) && !textIsSelectionMode()
+                && !drawSelectionBackground && !currentMessageObject.preview;
+    }
+
+    private void drawGroupedFileHighlight(Canvas canvas, float alpha) {
+        Rect bounds = currentBackgroundSelectedDrawable.getBounds();
+        int top = bounds.top;
+        int bottom = bounds.bottom;
+        int padding = dp(2);
+        currentBackgroundSelectedDrawable.setBounds(bounds.left, Math.max(top, -padding),
+                bounds.right, Math.min(bottom, layoutHeight + padding));
+        currentSelectedBackgroundAlpha = getHighlightAlpha();
+        float opacity = alpha * currentSelectedBackgroundAlpha;
+        boolean overlay = hasSelectionOverlay();
+        if (overlay || currentBackgroundSelectedDrawable.getGradientShader() == null) {
+            if (selectionOverlayPaint == null) selectionOverlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            selectionOverlayPaint.setColor(overlay ? getSelectionOverlayColor() : currentBackgroundSelectedDrawable.getPaint().getColor());
+            selectionOverlayPaint.setAlpha(Math.round(selectionOverlayPaint.getAlpha() * opacity));
+            currentBackgroundSelectedDrawable.draw(canvas, selectionOverlayPaint);
+        } else {
+            currentBackgroundSelectedDrawable.setAlpha(Math.round(255 * opacity));
+            currentBackgroundSelectedDrawable.draw(canvas, null);
+        }
+        currentBackgroundSelectedDrawable.setBounds(bounds.left, top, bounds.right, bottom);
+    }
+
     private boolean hasSelectionOverlay() {
         int selectionOverlayColor = getSelectionOverlayColor();
         return selectionOverlayColor != 0 && selectionOverlayColor != 0xffff0000;
@@ -19347,12 +19395,15 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             roundVideoPlayPipFloat.set(0, true);
         }
 
-        if ((drawBackground || transitionParams.animateDrawBackground) && currentBackgroundDrawable != null && (currentPosition == null || isDrawSelectionBackground() && (currentMessageObject.isMusic() || currentMessageObject.isDocument())) && !(enterTransitionInProgress && !currentMessageObject.isVoice())) {
+        final boolean fileHighlight = drawsGroupedFileHighlight();
+        if ((drawBackground || transitionParams.animateDrawBackground) && currentBackgroundDrawable != null && (currentPosition == null || fileHighlight || isDrawSelectionBackground() && (currentMessageObject.isMusic() || currentMessageObject.isDocument())) && !(enterTransitionInProgress && !currentMessageObject.isVoice())) {
             float alphaInternal = this.alphaInternal;
             if (fromParent) {
                 alphaInternal *= getAlpha();
             }
-            if (hasSelectionOverlay()) {
+            if (fileHighlight && !isPressed && !isPressed() && quoteHighlight == null) {
+                drawGroupedFileHighlight(canvas, alphaInternal);
+            } else if (hasSelectionOverlay()) {
                 currentSelectedBackgroundAlpha = 0;
                 currentBackgroundDrawable.setAlpha((int) (255 * alphaInternal));
                 currentBackgroundDrawable.drawCached(canvas, backgroundCacheParams);
@@ -21778,6 +21829,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         float t = 1.0f;
         if (!drawSelectionBackground && isHighlightedAnimated) {
             t *= highlightProgress >= 300 ? 1.0f : highlightProgress / 300.0f;
+        }
+        if (fileHighlightStart >= 0 && isHighlighted && !drawSelectionBackground) {
+            float entry = Math.min(1f, (SystemClock.uptimeMillis() - fileHighlightStart) / (float) FILE_HIGHLIGHT_ENTER_MS);
+            t *= entry;
+            if (entry < 1f) {
+                postInvalidateOnAnimation();
+                if (getParent() instanceof View) ((View) getParent()).postInvalidateOnAnimation();
+            }
         }
         if (!quote && quoteHighlight != null) {
             t *= (1f - quoteHighlight.getT());

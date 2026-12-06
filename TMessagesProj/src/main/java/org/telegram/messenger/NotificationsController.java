@@ -180,8 +180,8 @@ public class NotificationsController extends BaseController implements Notificat
     private Runnable notificationDelayRunnable;
     private PowerManager.WakeLock notificationDelayWakelock;
 
-    private long lastSoundPlay;
-    private long lastSoundOutPlay;
+    private long lastSoundPlay = -1;
+    private long lastSoundOutPlay = -1;
     private SoundPool soundPool;
     private int soundIn;
     private int soundOut;
@@ -1065,6 +1065,11 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     public void processNewMessages(ArrayList<MessageObject> messageObjects, boolean isLast, boolean isFcm, CountDownLatch countDownLatch) {
+        processNewMessages(messageObjects, isLast, isFcm, countDownLatch, InAppNotifications.foregroundSession());
+    }
+
+    void processNewMessages(ArrayList<MessageObject> messageObjects, boolean isLast, boolean isFcm,
+                            CountDownLatch countDownLatch, InAppNotifications.ForegroundSession receivedIn) {
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("NotificationsController: processNewMessages msgs.size()=" + (messageObjects == null ? "null" : messageObjects.size()) + " isLast=" + isLast + " isFcm=" + isFcm + ")");
         }
@@ -1299,8 +1304,7 @@ public class NotificationsController extends BaseController implements Notificat
                     }
                     delayedPushMessages.add(messageObject);
                     appendMessage(messageObject);
-                    pendingInAppMessages.add(messageObject);
-                    if (pendingInAppMessages.size() > 64) pendingInAppMessages.remove(0);
+                    queueInAppMessage(messageObject, receivedIn);
                     final boolean countIfNew = isFcm || messageObject.messageOwner.from_scheduled;
                     recordUnreadSnapshotChange(() -> mergeSnapshotMessage(messageObject, null, countIfNew));
                 }
@@ -3626,48 +3630,70 @@ public class NotificationsController extends BaseController implements Notificat
                 return;
             }
             notificationsQueue.postRunnable(() -> {
-                if (Math.abs(SystemClock.elapsedRealtime() - lastSoundPlay) <= 500) {
-                    return;
-                }
                 try {
-                    if (soundPool == null) {
-                        soundPool = new SoundPool(3, AudioManager.STREAM_SYSTEM, 0);
-                        soundPool.setOnLoadCompleteListener((soundPool, sampleId, status) -> {
-                            if (status == 0) {
-                                try {
-                                    soundPool.play(sampleId, 1.0f, 1.0f, 1, 0, 1.0f);
-                                } catch (Exception e) {
-                                    FileLog.e(e);
-                                }
-                            }
-                        });
-                    }
-                    // NimarkoGram: pick resource based on user choice, and invalidate
-                    // the cached SoundPool entry when the choice changes at runtime so
-                    // the user doesn't keep hearing the previous variant.
-                    int desiredSound = AppConfig.notificationSound == AppConfig.NOTIF_SOUND_IOS ? R.raw.sound_in_ios : R.raw.sound_in;
-                    if (soundIn != 0 && lastLoadedInSoundRes != desiredSound) {
-                        try { soundPool.unload(soundIn); } catch (Exception ignored) {}
+                    int desired = incomingSoundResource();
+                    if (desired == 0) return;
+                    SoundPool pool = getChatSoundPool();
+                    if (soundIn != 0 && lastLoadedInSoundRes != desired) {
+                        pool.unload(soundIn);
                         soundIn = 0;
                         soundInLoaded = false;
                     }
-                    if (soundIn == 0 && !soundInLoaded) {
-                        soundInLoaded = true;
-                        lastLoadedInSoundRes = desiredSound;
-                        soundIn = soundPool.load(ApplicationLoader.applicationContext, desiredSound, 1);
-                    }
-                    if (soundIn != 0) {
-                        try {
-                            soundPool.play(soundIn, 1.0f, 1.0f, 1, 0, 1.0f);
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
+                    if (soundIn == 0) {
+                        lastLoadedInSoundRes = desired;
+                        soundIn = pool.load(ApplicationLoader.applicationContext, desired, 1);
+                    } else if (soundInLoaded) {
+                        playLoadedChatSound(soundIn);
                     }
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
             });
         } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private static int incomingSoundResource() {
+        int choice = AppConfig.notificationSound;
+        if (choice == AppConfig.NOTIF_SOUND_DISABLE) return 0;
+        return choice == AppConfig.NOTIF_SOUND_IOS ? R.raw.sound_in_ios : R.raw.sound_in;
+    }
+
+    private SoundPool getChatSoundPool() {
+        if (soundPool == null) {
+            soundPool = new SoundPool(3, AudioManager.STREAM_SYSTEM, 0);
+            soundPool.setOnLoadCompleteListener((pool, sampleId, status) -> notificationsQueue.postRunnable(() -> {
+                if (pool != soundPool || sampleId == 0) return;
+                if (sampleId == soundIn) {
+                    soundInLoaded = status == 0;
+                    if (!soundInLoaded) soundIn = 0;
+                } else if (sampleId == soundOut) {
+                    soundOutLoaded = status == 0;
+                    if (!soundOutLoaded) soundOut = 0;
+                } else {
+                    return;
+                }
+                if (status == 0) playLoadedChatSound(sampleId);
+            }));
+        }
+        return soundPool;
+    }
+
+    private void playLoadedChatSound(int sampleId) {
+        boolean incoming = sampleId == soundIn;
+        long last = incoming ? lastSoundPlay : lastSoundOutPlay;
+        long now = SystemClock.elapsedRealtime();
+        if (last >= 0 && now - last <= (incoming ? 500 : 100)) return;
+        try {
+            if (!inChatSoundEnabled || MediaController.getInstance().isRecordingAudio()
+                    || audioManager != null && audioManager.getRingerMode() == AudioManager.RINGER_MODE_SILENT) return;
+            if (incoming && lastLoadedInSoundRes != incomingSoundResource()) return;
+            if (soundPool.play(sampleId, 1f, 1f, 1, 0, 1f) != 0) {
+                if (incoming) lastSoundPlay = now;
+                else lastSoundOutPlay = now;
+            }
+        } catch (RuntimeException e) {
             FileLog.e(e);
         }
     }
@@ -4483,7 +4509,8 @@ public class NotificationsController extends BaseController implements Notificat
             dialogId = message.getDialogId();
             topicId = MessageObject.getTopicId(currentAccount, message.messageOwner, getMessagesController().isForum(message));
             delivery = new InAppNotifications.Delivery(getInAppChannelHint(message),
-                    () -> privacy == bannerPrivacyRevision.get());
+                    () -> privacy == bannerPrivacyRevision.get(), pendingInAppSession);
+            delivery.setMentionSender(bannerMentionSender(message));
             previewAllowed = InAppNotifications.canPreview(currentAccount, dialogId, topicId, delivery.channelHint);
         }
 
@@ -4493,7 +4520,7 @@ public class NotificationsController extends BaseController implements Notificat
                     && privacy == bannerPrivacyRevision.get()
                     && previewAllowed == InAppNotifications.canPreview(currentAccount, dialogId, topicId, delivery.channelHint)
                     && pushMessages.contains(message)
-                    && InAppNotifications.canNotify(currentAccount, dialogId, topicId, delivery.channelHint)
+                    && InAppNotifications.canNotifyDelivery(currentAccount, dialogId, topicId, delivery)
                     && (delivery.wasHandled() || isInAppNotificationEligible(message, delivery.channelHint));
         }
     }
@@ -4510,10 +4537,14 @@ public class NotificationsController extends BaseController implements Notificat
 
     private void replaceBannerMessage(BannerEvent event, MessageObject oldMessage, MessageObject message) {
         if (event == null || event.message != oldMessage) return;
-        event.message = message;
         long topic = MessageObject.getTopicId(currentAccount, message.messageOwner, getMessagesController().isForum(message));
-        if (event.dialogId != message.getDialogId() || event.topicId != topic || !event.valid()
-                || !isInAppNotificationEligible(message, event.delivery.channelHint)) {
+        if (event.dialogId != message.getDialogId() || event.topicId != topic) {
+            event.delivery.cancel();
+            return;
+        }
+        event.delivery.setMentionSender(bannerMentionSender(message));
+        event.message = message;
+        if (!event.valid() || !isInAppNotificationEligible(message, event.delivery.channelHint)) {
             event.delivery.cancel();
             return;
         }
@@ -4528,16 +4559,51 @@ public class NotificationsController extends BaseController implements Notificat
         }
     }
 
+    private InAppNotifications.ForegroundSession pendingInAppSession;
+
+    private void queueInAppMessage(MessageObject message, InAppNotifications.ForegroundSession receivedIn) {
+        if (receivedIn == null || !receivedIn.accepts(message.messageOwner.date, getConnectionsManager().getTimeDifference())) return;
+        if (pendingInAppSession != receivedIn) {
+            pendingInAppMessages.clear();
+            pendingInAppSession = receivedIn;
+        }
+        pendingInAppMessages.add(message);
+        if (pendingInAppMessages.size() > 64) pendingInAppMessages.remove(0);
+    }
+
     private MessageObject takePendingInAppMessage() {
+        if (pendingInAppSession == null || pendingInAppSession != InAppNotifications.foregroundSession()) {
+            pendingInAppMessages.clear();
+            return null;
+        }
         MessageObject selected = null;
         for (MessageObject message : pendingInAppMessages) {
             if (pushMessages.contains(message) && isInAppNotificationEligible(message)
+                    && !app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isChatLocked(currentAccount, message.getDialogId())
                     && (selected == null || message.messageOwner.date >= selected.messageOwner.date)) {
                 selected = message;
             }
         }
         pendingInAppMessages.clear();
         return selected;
+    }
+
+    private Runnable createBannerTimeout(BannerEvent event, int bannerDelivery) {
+        final InAppNotifications.Delivery delivery = event.delivery;
+        final long timeoutAt = SystemClock.elapsedRealtime() + 5000;
+        return new Runnable() {
+            @Override public void run() {
+                if (pendingBannerEvent != event || bannerDelivery != bannerDeliveryGeneration || delivery.isComplete()) return;
+                long remaining = timeoutAt + delivery.getArchiveWaitMillis() - SystemClock.elapsedRealtime();
+                if (remaining > 0) {
+                    notificationsQueue.postRunnable(this, remaining);
+                } else if (delivery.complete()) {
+                    delivery.cancel();
+                    pendingBannerEvent = null;
+                    showOrUpdateNotification(false);
+                }
+            }
+        };
     }
 
     private boolean invalidateBannerMessage(MessageObject message) {
@@ -4868,21 +4934,14 @@ public class NotificationsController extends BaseController implements Notificat
 
             boolean isDefault = true;
             boolean isInApp = !ApplicationLoader.mainInterfacePaused;
-            if (isInApp && notifyAboutLast && inAppHandled == null && bannerMessage != null
-                    && isInAppNotificationEligible(bannerMessage)
-                    && (bannerMessage == lastMessageObject ? !notifyDisabled
-                        : allowInAppSmartNotification(bannerMessage))) {
+            if (isInApp && notifyAboutLast && inAppHandled == null
+                    && shouldOfferInAppBanner(bannerMessage, lastMessageObject, !notifyDisabled,
+                            !value && notifyOverride == -1 && silent != 1)) {
                 final BannerEvent event = new BannerEvent(bannerMessage, bannerOwner, bannerSession, bannerPrivacy);
                 final InAppNotifications.Delivery delivery = event.delivery;
                 final boolean nativeAlertAllowed = !notifyDisabled;
                 pendingBannerEvent = event;
-                final Runnable fallback = () -> {
-                    if (pendingBannerEvent == event && bannerDelivery == bannerDeliveryGeneration && delivery.complete()) {
-                        delivery.cancel();
-                        pendingBannerEvent = null;
-                        showOrUpdateNotification(false);
-                    }
-                };
+                final Runnable fallback = createBannerTimeout(event, bannerDelivery);
                 if (offerInAppNotification(bannerMessage, bannerOwner, bannerSession, delivery, handled -> {
                     if (!delivery.complete(handled)) return;
                     notificationsQueue.cancelRunnable(fallback);
@@ -5259,6 +5318,14 @@ public class NotificationsController extends BaseController implements Notificat
         }
     }
 
+    private static TLRPC.Peer bannerMentionSender(MessageObject message) {
+        long dialogId = message.getDialogId();
+        if (!DialogObject.isChatDialog(dialogId) || !message.messageOwner.mentioned) return null;
+        TLRPC.Peer sender = message.messageOwner.from_id;
+        long senderId = MessageObject.getPeerId(sender);
+        return senderId != 0 && senderId != dialogId ? sender : null;
+    }
+
     private boolean isInAppNotificationEligible(MessageObject message) {
         return InAppNotifications.isAvailable()
                 && isInAppNotificationEligible(message, message == null ? null : getInAppChannelHint(message));
@@ -5278,11 +5345,17 @@ public class NotificationsController extends BaseController implements Notificat
         if (age < -5 || age > 120 || date <= preferences.getInt("dismissDate", 0)
                 || date <= preferences.getInt("dismissDate" + dialogId, 0)) return false;
         long topicId = MessageObject.getTopicId(currentAccount, message.messageOwner, getMessagesController().isForum(message));
-        if (!InAppNotifications.canNotify(currentAccount, dialogId, topicId, channelHint)
+        if (!InAppNotifications.canNotifyMessage(currentAccount, dialogId, topicId, channelHint, bannerMentionSender(message))
                 || !preferences.getBoolean("sound_enabled_" + getSharedPrefKey(dialogId, topicId), true)) return false;
         long senderId = message.isFromUser() ? message.getFromChatId() : dialogId > 0 ? dialogId : 0;
         return !AppConfig.silenceNonContacts || senderId <= 0
                 || getContactsController().contactsDict.get(senderId) != null;
+    }
+
+    private boolean shouldOfferInAppBanner(MessageObject message, MessageObject last, boolean nativeAlertAllowed, boolean mutedByGroupDefault) {
+        if (message == null || !isInAppNotificationEligible(message)) return false;
+        if (message != last) return allowInAppSmartNotification(message);
+        return nativeAlertAllowed || mutedByGroupDefault && bannerMentionSender(message) != null;
     }
 
     private boolean allowInAppSmartNotification(MessageObject message) {
@@ -6616,32 +6689,11 @@ public class NotificationsController extends BaseController implements Notificat
         }
         notificationsQueue.postRunnable(() -> {
             try {
-                if (Math.abs(SystemClock.elapsedRealtime() - lastSoundOutPlay) <= 100) {
-                    return;
-                }
-                lastSoundOutPlay = SystemClock.elapsedRealtime();
-                if (soundPool == null) {
-                    soundPool = new SoundPool(3, AudioManager.STREAM_SYSTEM, 0);
-                    soundPool.setOnLoadCompleteListener((soundPool, sampleId, status) -> {
-                        if (status == 0) {
-                            try {
-                                soundPool.play(sampleId, 1.0f, 1.0f, 1, 0, 1.0f);
-                            } catch (Exception e) {
-                                FileLog.e(e);
-                            }
-                        }
-                    });
-                }
-                if (soundOut == 0 && !soundOutLoaded) {
-                    soundOutLoaded = true;
-                    soundOut = soundPool.load(ApplicationLoader.applicationContext, R.raw.sound_out, 1);
-                }
-                if (soundOut != 0) {
-                    try {
-                        soundPool.play(soundOut, 1.0f, 1.0f, 1, 0, 1.0f);
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
+                SoundPool pool = getChatSoundPool();
+                if (soundOut == 0) {
+                    soundOut = pool.load(ApplicationLoader.applicationContext, R.raw.sound_out, 1);
+                } else if (soundOutLoaded) {
+                    playLoadedChatSound(soundOut);
                 }
             } catch (Exception e) {
                 FileLog.e(e);

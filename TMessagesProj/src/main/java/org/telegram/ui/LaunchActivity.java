@@ -556,6 +556,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     }
 
                     @Override
+                    public View newChatButton() {
+                        BaseFragment fragment = getLastFragmentIncludeMainTabs();
+                        return fragment instanceof DialogsActivity dialogs ? dialogs.getNewChatButton() : null;
+                    }
+
+                    @Override
+                    public View storyCameraButton() {
+                        BaseFragment fragment = getLastFragmentIncludeMainTabs();
+                        return fragment instanceof DialogsActivity dialogs ? dialogs.getStoryCameraButton() : null;
+                    }
+
+                    @Override
                     public View infoCard() {
                         BaseFragment fragment = getLastFragmentIncludeMainTabs();
                         return fragment instanceof DialogsActivity
@@ -3497,6 +3509,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         } else if (userId != 0) {
                             if (!animateInAppNavigation) NotificationCenter.getInstance(intentAccount[0]).postNotificationName(NotificationCenter.closeChats);
                             push_user_id = userId;
+                            if (animateInAppNavigation && UserObject.isBotForum(intentAccount[0], userId)) push_topic_id = topicId;
                         } else if (encId != 0) {
                             if (!animateInAppNavigation) NotificationCenter.getInstance(intentAccount[0]).postNotificationName(NotificationCenter.closeChats);
                             push_enc_id = encId;
@@ -3565,6 +3578,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     }
                     if (mainFragmentsStack.isEmpty() || MessagesController.getInstance(intentAccount[0]).checkCanOpenChat(args, mainFragmentsStack.get(mainFragmentsStack.size() - 1))) {
                         ChatActivity fragment = new ChatActivity(args);
+                        if (push_topic_id > 0) {
+                            ForumUtilities.applyTopic(fragment, MessagesStorage.TopicKey.of(push_user_id, push_topic_id));
+                        }
                         // NG-SECURITY: gate push deeplink → locked user chat behind biometric prompt.
                         BaseFragment bf = mainFragmentsStack.isEmpty() ? null : mainFragmentsStack.get(mainFragmentsStack.size() - 1);
                         if (bf != null && bf.getParentActivity() != null
@@ -7244,24 +7260,26 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         && app.nimarkogram.messenger.notifications.InAppNotifications.isCurrent(account, owner, session);
         if (!valid.getAsBoolean()) return;
         final long chatId = destination.getLongExtra("chatId", 0);
+        final long userId = destination.getLongExtra("userId", 0);
         final long topicId = destination.getLongExtra("topicId", 0);
+        final long topicPeer = chatId != 0 ? chatId : -userId;
         Bundle args = new Bundle();
         args.putLong("chat_id", chatId);
-        args.putLong("user_id", destination.getLongExtra("userId", 0));
+        args.putLong("user_id", userId);
         if (!MessagesController.getInstance(account).checkCanOpenChat(args, sourceFragment)) return;
-        if (chatId != 0 && topicId > 0
-                && MessagesController.getInstance(account).getTopicsController().findTopic(chatId, topicId) == null) {
+        if (topicId > 0 && (chatId != 0 || userId > 0 && UserObject.isBotForum(account, userId))
+                && MessagesController.getInstance(account).getTopicsController().findTopic(topicPeer, topicId) == null) {
             final AtomicBoolean completed = new AtomicBoolean();
             final Runnable timeout = () -> {
                 if (completed.getAndSet(true) || !valid.getAsBoolean() || !hasWindowFocus() || sourceFragment == null) return;
                 BulletinFactory.of(sourceFragment).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
             };
             AndroidUtilities.runOnUIThread(timeout, 15_000);
-            MessagesController.getInstance(account).getTopicsController().loadTopic(chatId, topicId, () -> {
+            MessagesController.getInstance(account).getTopicsController().loadTopic(topicPeer, topicId, () -> {
                 AndroidUtilities.cancelRunOnUIThread(timeout);
                 if (completed.getAndSet(true)) return;
                 if (!valid.getAsBoolean()) return;
-                if (MessagesController.getInstance(account).getTopicsController().findTopic(chatId, topicId) == null) {
+                if (MessagesController.getInstance(account).getTopicsController().findTopic(topicPeer, topicId) == null) {
                     if (hasWindowFocus() && sourceFragment != null) {
                         BulletinFactory.of(sourceFragment).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
                     }
@@ -7334,8 +7352,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         long chatId = intent.getLongExtra("chatId", 0);
         int encId = intent.getIntExtra("encId", 0);
         long dialogId = userId != 0 ? userId : chatId != 0 ? -chatId : DialogObject.makeEncryptedDialogId(encId);
-        return chat.getDialogId() == dialogId
-                && (chatId == 0 || chat.getTopicId() == intent.getLongExtra("topicId", 0));
+        long topicId = intent.getLongExtra("topicId", 0);
+        return chat.getChatMode() == ChatActivity.MODE_DEFAULT && chat.getDialogId() == dialogId
+                && (chatId == 0 && topicId == 0 || chat.getTopicId() == topicId);
     }
 
     public void onNewIntent(Intent intent, Browser.Progress progress) {
@@ -8367,7 +8386,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public void onEnterAnimationComplete() {
         super.onEnterAnimationComplete();
         if (appResumeFade != null) appResumeFade.onEnterAnimationComplete();
-        app.nimarkogram.messenger.notifications.InAppNotifications.onEnterAnimationComplete(this);
     }
 
     @Override

@@ -1395,7 +1395,7 @@
     <string name="PluginsDocumentation">Dokumentation</string>
     <string name="PluginsTrusted">Vertrauenswürdige Plugins</string>
     <string name="ForkedByNimarko">Geforkt von Nimarko</string>
-    <string name="PluginsPoweredBy">Bereitgestellt von &lt;a href="https://github.com/exteraSquad/exteraGram"&gt;exteraGram&lt;/a&gt;.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Dokumentation · NimarkoGram</a>]]></string>
     <string name="PluginsNotFound">Noch keine Plugins installiert.</string>
     <string name="PluginNoDescription">Keine Beschreibung</string>
     <string name="PluginNoAuthor">Unbekannter Autor</string>

@@ -1726,7 +1726,7 @@ public class ActionBarMenuItem extends FrameLayout {
         animateClear = animated;
         searchField.setText(text);
         if (!TextUtils.isEmpty(text)) {
-            searchField.setSelection(text.length());
+            searchField.setSelection(searchField.length());
         }
     }
 

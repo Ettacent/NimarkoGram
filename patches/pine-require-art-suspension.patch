@@ -1,0 +1,61 @@
+--- a/core/src/main/cpp/android.cpp
++++ b/core/src/main/cpp/android.cpp
+@@ -72,7 +72,7 @@
+ void (*Android::increment_disable_moving_gc_)(void*, void*) = nullptr;
+ void (*Android::decrement_disable_moving_gc_)(void*, void*) = nullptr;
+
+-void Android::Init(JNIEnv* env, int sdk_version, bool disable_hiddenapi_policy, bool disable_hiddenapi_policy_for_platform) {
++bool Android::Init(JNIEnv* env, int sdk_version, bool disable_hiddenapi_policy, bool disable_hiddenapi_policy_for_platform) {
+     Android::version = sdk_version;
+     if (UNLIKELY(env->GetJavaVM(&jvm_) != JNI_OK)) {
+         LOGF("Cannot get java vm");
+@@ -110,6 +110,7 @@
+                 LOGE("SuspendAll API is unavailable.");
+                 suspend_all = nullptr;
+                 resume_all = nullptr;
++                return false;
+             } else {
+                 start_gc_critical_section = reinterpret_cast<void (*)(void*, void*, art::GcCause,
+                         art::CollectorType)>(art_lib_handle.GetSymbolAddress(
+@@ -131,6 +132,7 @@
+                 LOGE("Suspend VM API is unavailable.");
+                 suspend_vm = nullptr;
+                 resume_vm = nullptr;
++                return false;
+             }
+         }
+
+@@ -150,6 +152,7 @@
+     }
+
+     WellKnownClasses::Init(env);
++    return true;
+ }
+
+ void Android::InitDisableMovingGc(const ElfImage* handle) {
+--- a/core/src/main/cpp/android.h
++++ b/core/src/main/cpp/android.h
+@@ -31,7 +31,7 @@
+             return sizeof(void*) == 8;
+         }
+
+-        static void Init(JNIEnv* env, int sdk_version, bool disable_hiddenapi_policy, bool disable_hiddenapi_policy_for_platform);
++        static bool Init(JNIEnv* env, int sdk_version, bool disable_hiddenapi_policy, bool disable_hiddenapi_policy_for_platform);
+         static void DisableHiddenApiPolicy(bool application, bool platform) {
+             ElfImage handle("libart.so");
+             DisableHiddenApiPolicy(&handle, application, platform);
+--- a/core/src/main/cpp/pine.cpp
++++ b/core/src/main/cpp/pine.cpp
+@@ -101,7 +101,11 @@
+     PineConfig::debuggable = static_cast<bool>(debuggable);
+     PineConfig::anti_checks = static_cast<bool>(antiChecks);
+     TrampolineInstaller::GetOrInitDefault(); // trigger TrampolineInstaller::default_ initialization
+-    Android::Init(env, androidVersion, disableHiddenApiPolicy, disableHiddenApiPolicyForPlatformDomain);
++    if (!Android::Init(env, androidVersion, disableHiddenApiPolicy, disableHiddenApiPolicyForPlatformDomain)) {
++        JNIHelper::Throw(env, "java/lang/UnsupportedOperationException", "ART thread suspension is unavailable");
++        return;
++    }
++    if (env->ExceptionCheck()) return;
+     {
+         ScopedLocalClassRef Ruler(env, "top/canyie/pine/Ruler");
+         auto m1 = art::ArtMethod::Require(env, Ruler.Get(), "m1", "(F)V", true);

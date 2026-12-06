@@ -26,7 +26,7 @@ dependencies {
 }
 
 def expectedDigest = '6967e89844e3e1748ea59b82a53db5ee47b2980e22d8f013fe82379b592850e6'
-def enginePatches = ['search', 'paint', 'validity', 'polish', 'motion', 'continuity', 'interaction-pages', 'interaction-sheets', 'search-preserve', 'responsive-sheets', 'night-images', 'formula-search', 'pptx-formula-search', 'paper-images', 'paper-dark-artwork'].collect {
+def enginePatches = ['search', 'paint', 'validity', 'polish', 'motion', 'continuity', 'interaction-pages', 'interaction-sheets', 'search-preserve', 'responsive-sheets', 'night-images', 'formula-search', 'pptx-formula-search', 'paper-images', 'paper-dark-artwork', 'restore-match'].collect {
     rootProject.file("patches/office-viewer-0.89.4-${it}.json")
 }
 def prepareOfficeAssets = tasks.register('prepareOfficeViewerAssets', Sync) {

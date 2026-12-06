@@ -1723,6 +1723,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     private final @NonNull GlassSourceColor iBlur3SourceColor;
     private final BlurredBackgroundDrawableViewFactory notificationGlassFactory;
     private BlurredBackgroundDrawable notificationTabsBackground;
+    private BlurredBackgroundDrawable notificationSelectionBackground;
     private BlurredBackgroundDrawable notificationPlayerBackground;
     private final android.graphics.PointF notificationGlassPosition = new android.graphics.PointF();
 
@@ -3725,10 +3726,10 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             searchTagsList.setShown(0f);
             addView(searchTagsList, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38, Gravity.LEFT | Gravity.TOP, 0, 4, 0, 0));
             if (simpleActionBar == null) {
-                final BlurredBackgroundDrawable actionModeBackground = iBlur3FactoryLiquidGlass.create(actionModeLayout, glassColors);
-                actionModeBackground.setRadius(dp(18));
-                actionModeBackground.setPadding(dp(6.666f));
-                actionModeLayout.setBackground(actionModeBackground);
+                notificationSelectionBackground = iBlur3FactoryLiquidGlass.create(actionModeLayout, glassColors);
+                notificationSelectionBackground.setRadius(dp(18));
+                notificationSelectionBackground.setPadding(dp(6.666f));
+                actionModeLayout.setBackground(notificationSelectionBackground);
                 actionModeLayout.setPadding(dp(8), 0, dp(8), 0);
                 addView(actionModeLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.LEFT | Gravity.TOP));
             }
@@ -5844,23 +5845,30 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         }
     }
 
+    private void syncNotificationControlsGlass() {
+        syncNotificationGlass(scrollSlidingTextTabStrip, notificationTabsBackground);
+        if (notificationSelectionBackground != null) {
+            syncNotificationGlass(actionModeLayout, notificationSelectionBackground);
+        }
+        syncNotificationGlass(topPanelLayout, notificationPlayerBackground);
+    }
+
     public void setNotificationControlsOffset(float offset) {
         offset = Math.max(0f, offset);
         if (notificationControlsOffset == offset) {
             if (offset > 0) {
-                syncNotificationGlass(scrollSlidingTextTabStrip, notificationTabsBackground);
-                syncNotificationGlass(topPanelLayout, notificationPlayerBackground);
+                syncNotificationControlsGlass();
             }
             return;
         }
         float delta = offset - notificationControlsOffset;
         notificationControlsOffset = offset;
         if (scrollSlidingTextTabStrip != null) scrollSlidingTextTabStrip.setTranslationY(offset);
+        if (notificationSelectionBackground != null) actionModeLayout.setTranslationY(offset);
         if (storiesContainer != null) storiesContainer.setTranslationY(storiesContainer.getTranslationY() + delta);
         if (topPanelLayout != null) checkUi_topPanelLayoutY();
         else if (fragmentContextView != null) fragmentContextView.setTranslationY(dp(48) + topPadding + offset);
-        syncNotificationGlass(scrollSlidingTextTabStrip, notificationTabsBackground);
-        syncNotificationGlass(topPanelLayout, notificationPlayerBackground);
+        syncNotificationControlsGlass();
         invalidate();
         if (pagesGlassEngine != null) pagesGlassEngine.invalidate();
     }

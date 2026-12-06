@@ -20,7 +20,7 @@
     <string name="PluginsDocumentation">Dokumentasi</string>
     <string name="PluginsTrusted">Plugin tepercaya</string>
     <string name="ForkedByNimarko">Difork oleh Nimarko</string>
-    <string name="PluginsPoweredBy">Didukung oleh <![CDATA[<a href="https://github.com/exteraSquad/exteraGram">exteraGram</a>]]>.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Dokumentasi · NimarkoGram</a>]]></string>
     <string name="PluginsNotFound">Belum ada plugin terpasang.</string>
     <string name="PluginNoDescription">Tanpa deskripsi</string>
     <string name="PluginNoAuthor">Penulis tidak dikenal</string>

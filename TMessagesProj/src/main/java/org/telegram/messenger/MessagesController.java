@@ -50,6 +50,8 @@ import androidx.annotation.Nullable;
 import androidx.collection.LongSparseArray;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
+
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.util.Consumer;
 
@@ -15090,6 +15092,7 @@ public class MessagesController extends BaseController implements NotificationCe
         getConnectionsManager().sendRequest(req, (response, error) -> {
             if (!GramWallet.isLifecycleGenerationCurrent(currentAccount, walletLifecycleGeneration)) return;
             if (response != null) {
+                final InAppNotifications.ForegroundSession receivedIn = InAppNotifications.foregroundSession();
                 TLRPC.updates_ChannelDifference res = (TLRPC.updates_ChannelDifference) response;
 
                 LongSparseArray<TLRPC.User> usersDict = new LongSparseArray<>();
@@ -15198,7 +15201,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                 });
                                 getMessagesStorage().getStorageQueue().postRunnable(() -> {
                                     if (!pushMessages.isEmpty()) {
-                                        AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(pushMessages, true, false, null));
+                                        AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(pushMessages, true, false, null, receivedIn));
                                     }
                                     getMessagesStorage().putMessages(res.new_messages, true, false, false, getDownloadController().getAutodownloadMask(), 0, 0);
                                 });
@@ -15333,6 +15336,7 @@ public class MessagesController extends BaseController implements NotificationCe
         getConnectionsManager().sendRequest(req, (response, error) -> {
             if (!GramWallet.isLifecycleGenerationCurrent(currentAccount, walletLifecycleGeneration)) return;
             if (error == null) {
+                final InAppNotifications.ForegroundSession receivedIn = InAppNotifications.foregroundSession();
                 TLRPC.updates_Difference res = (TLRPC.updates_Difference) response;
                 if (res instanceof TLRPC.TL_updates_differenceTooLong) {
                     AndroidUtilities.runOnUIThread(() -> {
@@ -15483,7 +15487,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
                                 getMessagesStorage().getStorageQueue().postRunnable(() -> {
                                     if (!pushMessages.isEmpty()) {
-                                        AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(pushMessages, !(res instanceof TLRPC.TL_updates_differenceSlice), false, null));
+                                        AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(pushMessages, !(res instanceof TLRPC.TL_updates_differenceSlice), false, null, receivedIn));
                                     }
                                     getMessagesStorage().putMessages(res.new_messages, true, false, false, getDownloadController().getAutodownloadMask(), 0, 0);
 
@@ -16085,6 +16089,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 });
                 getMessagesStorage().putUsersAndChats(res.users, res.chats, true, true);
 
+                final InAppNotifications.ForegroundSession receivedIn = InAppNotifications.foregroundSession();
                 ArrayList<MessageObject> pushMessages;
                 if (createMessage && Math.abs(getConnectionsManager().getCurrentTime() - res.participant.date) < 24 * 60 * 60 && !getMessagesStorage().hasInviteMeMessage(chatId)) {
                     TLRPC.TL_messageService message = new TLRPC.TL_messageService();
@@ -16120,7 +16125,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     MessageObject obj = new MessageObject(currentAccount, message, usersDict, true, false);
                     pushMessages.add(obj);
                     if (message.from_id.user_id != getUserConfig().getClientUserId()) {
-                        getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(pushMessages, true, false, null)));
+                        getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(pushMessages, true, false, null, receivedIn)));
                     }
                     getMessagesStorage().putMessages(messagesArr, true, true, false, 0, 0, 0);
                 } else {
@@ -16378,6 +16383,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void processUpdatesAfterHooks(final TLRPC.Updates updates, boolean fromQueue, long walletLifecycleGeneration) {
+        final InAppNotifications.ForegroundSession receivedIn = InAppNotifications.foregroundSession();
         if (GramWallet.getLifecycleGeneration(currentAccount) != walletLifecycleGeneration) {
             preparedMessageIdHooks.remove(updates);
             preparedShortUpdateSequences.remove(updates);
@@ -16619,7 +16625,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         });
                     }
                     if (!obj.isOut()) {
-                        getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(objArr, true, false, null)));
+                        getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(objArr, true, false, null, receivedIn)));
                     }
                     getMessagesStorage().putMessages(arr, false, true, false, 0, 0, 0);
                 } else if (getMessagesStorage().getLastPtsValue() != updates.pts) {
@@ -16993,6 +16999,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private boolean processUpdateArray(ArrayList<TLRPC.Update> updates, ArrayList<TLRPC.User> usersArr, ArrayList<TLRPC.Chat> chatsArr, boolean fromGetDifference, int date, IdentityHashMap<TLRPC.Update, ArrayDeque<TLRPC.Update>> preparedHooks, long walletLifecycleGeneration) {
+        final InAppNotifications.ForegroundSession receivedIn = InAppNotifications.foregroundSession();
         if (updates.isEmpty()) {
             if (usersArr != null || chatsArr != null) {
                 AndroidUtilities.runOnUIThread(() -> {
@@ -18379,7 +18386,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
         if (pushMessages != null) {
             ArrayList<MessageObject> pushMessagesFinal = pushMessages;
-            getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(pushMessagesFinal, true, false, null)));
+            getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> getNotificationsController().processNewMessages(pushMessagesFinal, true, false, null, receivedIn)));
         }
 
         if (scheduledMessagesArr != null) {

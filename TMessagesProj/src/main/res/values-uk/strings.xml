@@ -297,7 +297,7 @@
     <string name="PluginsDocumentation">Документація</string>
     <string name="PluginsTrusted">Довірені плагіни</string>
     <string name="ForkedByNimarko">Форкнуто Nimarko</string>
-    <string name="PluginsPoweredBy">Працює на &lt;a href="https://github.com/exteraSquad/exteraGram"&gt;exteraGram&lt;/a&gt;.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Документація · NimarkoGram</a>]]></string>
     <string name="PluginsNotFound">Плагіни ще не встановлено.</string>
     <string name="PluginNoDescription">Без опису</string>
     <string name="PluginNoAuthor">Автор невідомий</string>

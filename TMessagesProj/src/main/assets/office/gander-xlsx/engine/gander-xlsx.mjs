@@ -397,6 +397,11 @@ export class XlsxViewer {
       win.CSS.highlights.set('office-sheet-find', new win.Highlight(...all));win.CSS.highlights.set('office-sheet-active', new win.Highlight(...active));
     }
   }
+  restoreFind(index) {
+    this.matchIndex = Math.min(index, this.matches.length - 1);
+    this.refreshHighlights();
+    return this.matchIndex;
+  }
   findNext(options) {return this.moveFind(1, options);}
   findPrev(options) {return this.moveFind(-1, options);}
   async moveFind(delta, { isCurrent = () => true } = {}) {

@@ -7,7 +7,8 @@ def mediaPatches = [
     new File(settingsDir, 'patches/media3-ffmpeg-video.patch'),
     new File(settingsDir, 'patches/media3-retiring-player-release.patch'),
     new File(settingsDir, 'patches/media3-audio-release-lifecycle.patch'),
-    new File(settingsDir, 'patches/media3-decoder-release-interruption.patch')
+    new File(settingsDir, 'patches/media3-decoder-release-interruption.patch'),
+    new File(settingsDir, 'patches/media3-hls-opaque-playlist-uri.patch')
 ]
 def lockFile = new File(settingsDir, '.gradle/media3-patches.lock')
 lockFile.parentFile.mkdirs()

@@ -7340,18 +7340,7 @@ public class ChatActivity extends BaseFragment implements
                     boolean clipToGroupBounds = (cell != null && !cell.transitionParams.needsStopClipping) && (group != null && group.transitionParams.backgroundChangeBounds);
                     if (clipToGroupBounds) {
                         canvas.save();
-                        float x = cell.getNonAnimationTranslationX(true);
-                        float l = (group.transitionParams.left + x + group.transitionParams.offsetLeft);
-                        float t = (group.transitionParams.top + group.transitionParams.offsetTop);
-                        float r = (group.transitionParams.right + x + group.transitionParams.offsetRight);
-                        float b = (group.transitionParams.bottom + group.transitionParams.offsetBottom);
-
-                        canvas.clipRect(
-                                l + AndroidUtilities.dp(4),
-                                t + AndroidUtilities.dp(4),
-                                r - AndroidUtilities.dp(4),
-                                b - AndroidUtilities.dp(4)
-                        );
+                        clipToAnimatedGroupBounds(canvas, cell, group);
                     }
                     if (cell != null && ChatMessageCell.drawingGlassBackdrop && cell.needsPhotoViewerBackdrop()) {
 
@@ -20813,9 +20802,18 @@ public class ChatActivity extends BaseFragment implements
         return dummyMessageCell.computeHeight(object, groupedMessagesMap.get(object.getGroupId()), withGroupCaption);
     }
 
+    static void clipToAnimatedGroupBounds(Canvas canvas, ChatMessageCell cell, MessageObject.GroupedMessages group) {
+        final MessageObject.GroupedMessages.TransitionParams bounds = group.transitionParams;
+        final float x = cell.getNonAnimationTranslationX(true);
+        final int inset = group.isDocuments && (cell.isHighlighted() || cell.isHighlightedAnimated())
+                ? 0 : AndroidUtilities.dp(4);
+        canvas.clipRect(bounds.left + bounds.offsetLeft + x + inset, bounds.top + bounds.offsetTop + inset,
+                bounds.right + bounds.offsetRight + x - inset, bounds.bottom + bounds.offsetBottom - inset);
+    }
+
     private boolean isMessageHighlighted(MessageObject message, MessageObject.GroupedMessages attachedGroup) {
         if (highlightMessageId == Integer.MAX_VALUE) return false;
-        return message != null && message.getId() == highlightMessageId || attachedGroup != null && attachedGroup.contains(highlightMessageId);
+        return message != null && message.getId() == highlightMessageId || attachedGroup != null && !attachedGroup.isDocuments && attachedGroup.contains(highlightMessageId);
     }
 
     private void startMessageUnselect() {

@@ -311,7 +311,7 @@
     <string name="PluginsDocumentation">文件</string>
     <string name="PluginsTrusted">受信任的外掛</string>
     <string name="ForkedByNimarko">由 Nimarko 建立的分支版本</string>
-    <string name="PluginsPoweredBy">外掛引擎改編自 <![CDATA[<a href="https://github.com/exteraSquad/exteraGram">exteraGram</a>]]>。</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">文件 · NimarkoGram</a>]]></string>
     <string name="PluginsNotFound">尚未安裝任何外掛。</string>
     <string name="PluginNoDescription">無描述</string>
     <string name="PluginNoAuthor">作者不明</string>

@@ -1095,6 +1095,10 @@ public abstract class BaseFragment {
 
     }
 
+    public boolean keepMaterialBackdropStationary() {
+        return false;
+    }
+
     public void onTransitionAnimationProgress(boolean isOpen, float progress) {
 
     }

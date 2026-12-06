@@ -1,0 +1,35 @@
+diff --git a/libraries/exoplayer_hls/src/main/java/androidx/media3/exoplayer/hls/playlist/DefaultHlsPlaylistTracker.java b/libraries/exoplayer_hls/src/main/java/androidx/media3/exoplayer/hls/playlist/DefaultHlsPlaylistTracker.java
+index 1a8a5d6..6c1ec18 100644
+--- a/libraries/exoplayer_hls/src/main/java/androidx/media3/exoplayer/hls/playlist/DefaultHlsPlaylistTracker.java
++++ b/libraries/exoplayer_hls/src/main/java/androidx/media3/exoplayer/hls/playlist/DefaultHlsPlaylistTracker.java
+@@ -559,7 +559,8 @@ public final class DefaultHlsPlaylistTracker
+   }
+
+   private Uri getRequestUriForPrimaryChange(Uri newPrimaryPlaylistUri) {
+-    if (primaryMediaPlaylistSnapshot != null
++    if (newPrimaryPlaylistUri.isHierarchical()
++        && primaryMediaPlaylistSnapshot != null
+         && primaryMediaPlaylistSnapshot.serverControl.canBlockReload) {
+       @Nullable
+       RenditionReport renditionReport =
+@@ -1060,7 +1061,9 @@ public final class DefaultHlsPlaylistTracker
+               .setLoadDurationMs(loadDurationMs)
+               .setBytesLoaded(loadable.bytesLoaded())
+               .build();
+-      boolean isBlockingRequest = loadable.getUri().getQueryParameter(BLOCK_MSN_PARAM) != null;
++      Uri requestUri = loadEventInfo.uri;
++      boolean isBlockingRequest =
++          requestUri.isHierarchical() && requestUri.getQueryParameter(BLOCK_MSN_PARAM) != null;
+       boolean deltaUpdateFailed = error instanceof HlsPlaylistParser.DeltaUpdateException;
+       if (isBlockingRequest || deltaUpdateFailed) {
+         int responseCode = Integer.MAX_VALUE;
+@@ -1221,7 +1224,8 @@ public final class DefaultHlsPlaylistTracker
+     }
+
+     private Uri getMediaPlaylistUriForReload() {
+-      if (playlistSnapshot == null
++      if (!playlistUrl.isHierarchical()
++          || playlistSnapshot == null
+           || (playlistSnapshot.serverControl.skipUntilUs == C.TIME_UNSET
+               && !playlistSnapshot.serverControl.canBlockReload)) {
+         return playlistUrl;

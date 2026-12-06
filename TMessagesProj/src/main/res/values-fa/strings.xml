@@ -20,7 +20,7 @@
     <string name="PluginsDocumentation">مستندات</string>
     <string name="PluginsTrusted">افزونه‌های مورد اعتماد</string>
     <string name="ForkedByNimarko">فورک‌شده توسط Nimarko</string>
-    <string name="PluginsPoweredBy">قدرت‌گرفته از <![CDATA[<a href="https://github.com/exteraSquad/exteraGram">exteraGram</a>]]>.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">مستندات · NimarkoGram</a>]]></string>
     <string name="PluginsNotFound">هنوز افزونه‌ای نصب نشده است.</string>
     <string name="PluginNoDescription">بدون توضیح</string>
     <string name="PluginNoAuthor">نویسنده ناشناس</string>

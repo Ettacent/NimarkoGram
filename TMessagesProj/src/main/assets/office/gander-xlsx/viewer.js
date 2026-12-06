@@ -263,10 +263,12 @@ async function drainNavigation() {
   try {while (live() && wantedSheet !== null) {const next = wantedSheet;wantedSheet = null;await reader.goToSheet(sheetMap[next]);if (!active) return;index = sheetMap.indexOf(reader.sheetIndex);reportPosition();scheduleFrame();}}
   catch (error) {fail(error);} finally {navigationRunning = false;queueInsets();}
 }
+let restoreMatch = -1;
 function setQuery(message) {
   if (!Number.isInteger(message.revision) || message.revision < queryRevision || message.revision > 2147483647) return;
   zoom?.stop();
   sampleViewportIntent();
+  restoreMatch = Number.isInteger(message.restoreMatch) && message.restoreMatch >= 0 ? message.restoreMatch : -1;
   queryRevision = message.revision;const value = typeof message.query === 'string' ? message.query : '';let end = Math.min(4096, value.length);
   if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1]) && /[\uDC00-\uDFFF]/.test(value[end])) end--;
   query = value.slice(0, end).replace(/\s+/g, ' ').trim();queryClipped = end < value.length;++searchEpoch;reader?.clearFind();
@@ -291,7 +293,12 @@ async function drainSearch() {
         matchCount = Math.min(1000, found.length);truncated = queryClipped || found.length > 1000;matchIndex = -1;
         if (!live()) {pendingSearch = true;continue;}
         sampleViewportIntent();
-        if (!searchRevealIntent.consumed && nav === navigation && at === motion && matchCount) {searchRevealIntent.consumed = true;await reveal(1, epoch);} else searchState();
+        if (restoreMatch >= 0) {
+          matchIndex = reader.restoreFind(restoreMatch);
+          restoreMatch = -1;
+          searchRevealIntent.consumed = true;
+          searchState();
+        } else if (!searchRevealIntent.consumed && nav === navigation && at === motion && matchCount) {searchRevealIntent.consumed = true;await reveal(1, epoch);} else searchState();
       } else {
         sampleViewportIntent();
         if (!findIntent || findIntent.navigation !== navigation || findIntent.motion !== motion) {findSteps = 0;continue;}

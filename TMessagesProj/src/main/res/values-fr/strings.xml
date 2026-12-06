@@ -20,7 +20,7 @@
     <string name="PluginsDocumentation">Documentation</string>
     <string name="PluginsTrusted">Extensions de confiance</string>
     <string name="ForkedByNimarko">Forké par Nimarko</string>
-    <string name="PluginsPoweredBy">Propulsé par <![CDATA[<a href="https://github.com/exteraSquad/exteraGram">exteraGram</a>]]>.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Documentation · NimarkoGram</a>]]></string>
     <string name="PluginsNotFound">Aucune extension installée pour le moment.</string>
     <string name="PluginNoDescription">Aucune description</string>
     <string name="PluginNoAuthor">Auteur inconnu</string>

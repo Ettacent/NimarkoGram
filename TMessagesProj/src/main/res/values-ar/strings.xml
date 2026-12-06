@@ -1261,7 +1261,7 @@
     <string name="PluginsDocumentation">التوثيق</string>
     <string name="PluginsTrusted">إضافات موثوقة</string>
     <string name="ForkedByNimarko">تفرّع من Nimarko</string>
-    <string name="PluginsPoweredBy">مدعوم من &lt;a href="https://github.com/exteraSquad/exteraGram"&gt;exteraGram&lt;/a&gt;.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">التوثيق · NimarkoGram</a>]]></string>
     <string name="PluginsNotFound">لا توجد إضافات مثبّتة بعد.</string>
     <string name="PluginNoDescription">لا يوجد وصف</string>
     <string name="PluginNoAuthor">مؤلّف غير معروف</string>

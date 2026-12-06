@@ -949,7 +949,7 @@
     <string name="PluginIsNotRespondingAlert">התוסף ״%s״ אינו מגיב</string>
     <string name="PluginsDisableArt">כיבוי מיטוב ההפעלה</string>
     <string name="PluginsDisableArtInfo">מדלג על הידור מוקדם של Python בהפעלה. האפליקציה עולה מהר יותר, אך התוספים עובדים מעט לאט יותר.</string>
-    <string name="PluginsPoweredBy">מנוע התוספים הותאם מתוך &lt;a href=\"https://github.com/exteraSquad/exteraGram\"&gt;exteraGram&lt;/a&gt;.</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">תיעוד · NimarkoGram</a>]]></string>
     <string name="PluginsPySdkOffline">עדכונים מקוונים כבויים ב־NimarkoGram.</string>
     <string name="PluginsSafeModeInfo2">מצב בטוח מונע הפעלת תוספים. דוחות שמורים עדיין זמינים.</string>
     <string name="PluginsSafeModeOn">מצב בטוח מופעל. תוספים לא ייטענו אוטומטית.</string>

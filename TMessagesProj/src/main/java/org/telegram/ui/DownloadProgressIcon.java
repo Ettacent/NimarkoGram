@@ -6,9 +6,12 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.view.View;
+
+import androidx.core.graphics.PathParser;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DownloadController;
@@ -45,6 +48,9 @@ public class DownloadProgressIcon extends View implements NotificationCenter.Not
     private boolean colorsInitialized;
     private boolean wasDrawn;
 
+    private static final Path PLUMPY_TRAY = PathParser.createPathFromPathData(
+            "M3.25,18.25a1.25,1.25 0 0,1 2.5,0V19h12.5v-.75a1.25,1.25 0 0,1 2.5,0V19"
+                    + "a2.5,2.5 0 0,1 -2.5,2.5H5.75A2.5,2.5 0 0,1 3.25,19Z");
     private int appliedIconPack = AppConfig.ICON_REPLACE_NONE;
     public DownloadProgressIcon(int currentAccount, Context context) {
         super(context);
@@ -123,8 +129,8 @@ public class DownloadProgressIcon extends View implements NotificationCenter.Not
             paint2.setAlpha(100);
         }
 
-        int materialAlpha = appliedIconPack == AppConfig.ICON_REPLACE_LIQUID_GLASS ? 128
-                : appliedIconPack == AppConfig.ICON_REPLACE_PLUMPY ? 89 : 255;
+        final boolean plumpy = appliedIconPack == AppConfig.ICON_REPLACE_PLUMPY;
+        int materialAlpha = appliedIconPack == AppConfig.ICON_REPLACE_LIQUID_GLASS ? 128 : 255;
         int foregroundAlpha = Color.alpha(currentColor);
         paint.setAlpha((foregroundAlpha * materialAlpha + 127) / 255);
         paint2.setAlpha(customIconSize >= 0 ? Math.round(100f * materialAlpha * foregroundAlpha / (255f * 255f)) : 100);
@@ -146,14 +152,14 @@ public class DownloadProgressIcon extends View implements NotificationCenter.Not
         float startPadding = customIconSize >= 0 ? (getMeasuredWidth() - customIconSize * (14f / 24f)) / 2f
                 : AndroidUtilities.dp(16);
         float width = getMeasuredWidth() - startPadding * 2;
-        AndroidUtilities.rectTmp.set(startPadding, cy - r, getMeasuredWidth() - startPadding, cy + r);
-        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint2);
-
-        AndroidUtilities.rectTmp.set(startPadding, cy - r, startPadding + width * currentProgress, cy + r);
-        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint);
+        if (!plumpy) {
+            drawProgressTrack(canvas, startPadding, width, cy, r);
+        }
 
         canvas.save();
-        canvas.clipRect(0, 0, getMeasuredWidth(), cy - r);
+        if (!plumpy) {
+            canvas.clipRect(0, 0, getMeasuredWidth(), cy - r);
+        }
         if (progress != 1f) {
             showCompletedIcon = false;
         }
@@ -171,9 +177,37 @@ public class DownloadProgressIcon extends View implements NotificationCenter.Not
             }
         }
         canvas.restore();
+
+        if (plumpy && customIconSize > 0) {
+            drawPlumpyTray(canvas, customIconSize);
+        }
         if (getAlpha() != 0) {
             wasDrawn = true;
         }
+    }
+
+    private void drawPlumpyTray(Canvas canvas, int size) {
+        int save = canvas.save();
+        canvas.translate((getMeasuredWidth() - size) / 2f, (getMeasuredHeight() - size) / 2f);
+        canvas.scale(size / 24f, size / 24f);
+        if (!currentListeners.isEmpty() && currentProgress > 0f && currentProgress < 1f) {
+            float splitX = 3.25f + 17.5f * currentProgress;
+            canvas.save();
+            canvas.clipRect(0f, 0f, splitX, 24f);
+            canvas.drawPath(PLUMPY_TRAY, paint);
+            canvas.restore();
+            canvas.clipRect(splitX, 0f, 24f, 24f);
+        }
+        paint2.setAlpha(Math.round(Color.alpha(currentColor) * (89f / 255f)));
+        canvas.drawPath(PLUMPY_TRAY, paint2);
+        canvas.restoreToCount(save);
+    }
+
+    private void drawProgressTrack(Canvas canvas, float left, float width, float cy, float r) {
+        AndroidUtilities.rectTmp.set(left, cy - r, left + width, cy + r);
+        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint2);
+        AndroidUtilities.rectTmp.set(left, cy - r, left + width * currentProgress, cy + r);
+        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint);
     }
 
     @Override

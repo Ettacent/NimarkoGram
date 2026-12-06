@@ -971,7 +971,8 @@
     <string name="PluginsDisableArtInfo">Başlanğıcda Python AOT kompilyasiyasını ötürür. Tətbiq tez açılır, qoşmalar bir qədər yavaş işləyir.</string>
     <string name="PluginsEngine">Qoşma mühərriki</string>
     <string name="PluginsNotFound">Hələ qoşma quraşdırılmayıb.</string>
-    <string name="PluginsPoweredBy">Qoşma mühərriki &lt;a href=\"https://github.com/exteraSquad/exteraGram\"&gt;exteraGram&lt;/a&gt; əsasında uyğunlaşdırılıb.</string>
+    <string name="PluginsDocumentation">Sənədlər</string>
+    <string name="PluginsPoweredBy"><![CDATA[<a href="https://docs.nimarko.org/en/">Sənədlər · NimarkoGram</a>]]></string>
     <string name="PluginsPySdkOffline">NimarkoGram-da onlayn yeniləmələr söndürülüb.</string>
     <string name="PluginsSafeMode">Təhlükəsiz rejim</string>
     <string name="PluginsSafeModeInfo2">Təhlükəsiz rejim qoşmaları işə salmır. Saxlanmış hesabatlar əlçatandır.</string>
