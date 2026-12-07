@@ -36,6 +36,13 @@ public final class SharedSettings {
     public static final BooleanSetting roundVideoComposition =
         BooleanSetting.of("round_video_composition", true);
 
+    public enum RoundVideoStartCamera {
+        LAST_USED, FRONT, REAR, ASK
+    }
+
+    public static final EnumSetting<RoundVideoStartCamera> roundVideoStartCamera =
+            EnumSetting.of("round_video_start_camera", RoundVideoStartCamera.LAST_USED);
+
     public static final EnumSetting<RoundVideoSession.CameraFacing> roundVideoLastCamera =
         EnumSetting.of("round_video_last_camera", RoundVideoSession.CameraFacing.FRONT);
 

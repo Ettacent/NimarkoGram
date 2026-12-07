@@ -606,9 +606,29 @@
     <string name="ReportChat">Пожаловаться</string>
     <string name="Reset">Сбросить</string>
     <string name="RoundVideoSettings">Видеокружки</string>
+    <string name="NM_CAM_RecorderSettings">Видеокружки</string>
+    <string name="NM_CAM_RecordingOptions">Запись</string>
+    <string name="NM_CAM_Recorder">Рекордер</string>
+    <string name="NM_CAM_StartingCamera">Камера при старте</string>
+    <string name="NM_CAM_LastCamera">Последняя</string>
+    <string name="RoundVideoOutputResolution">Размер видео</string>
+    <string name="RoundVideoCameraResolution">Разрешение камеры</string>
+    <string name="RoundVideoFrameRate">Частота кадров</string>
+    <string name="RoundVideoBitrate">Битрейт</string>
+    <string name="RoundVideoCameraResolutionHigh">Высокое</string>
+    <string name="RoundVideoCameraResolutionMedium">Среднее</string>
+    <string name="RoundVideoCameraResolutionLow">Низкое</string>
+    <string name="RoundVideoGeneralInfo">Если одна из камер не поддерживает 60 кадров в секунду, запись идёт при 30 кадрах в секунду.</string>
     <string name="SaveForNotifications">Сохранить для уведомлений</string>
     <string name="SaveToDownloads">Сохранить в загрузки</string>
     <string name="SaveToGallery">Сохранить в галерею</string>
     <string name="Settings">Настройки</string>
     <string name="ShareFile">Поделиться</string>
+
+    <string name="NM_CAM_FpsValue">%1$d кадр/с</string>
+    <string name="NM_CAM_MbpsValue">%1$s Мбит/с</string>
+    <string name="NM_CAM_KbpsValue">%1$d кбит/с</string>
+    <string name="RoundVideoComposition">Оформление</string>
+    <string name="RoundVideoCompositionEnabled">Эффекты видеокружков</string>
+    <string name="RoundVideoCompositionInfo">Если отключить эффекты, видео останется квадратным, без размытия и затемнения за пределами круга и без наложений Telegram.</string>
 </resources>

@@ -236,15 +236,15 @@
     <string name="NM_CH_UpgradeGroup">スーパーグループに変更</string>
     <string name="NM_CMS_DeleteAllFromSelf">自分のメッセージを削除</string>
     <string name="NM_CMS_TelegramBrowser">Telegramブラウザー</string>
-    <string name="NM_Camera2Desc">Camera2をオンにすると非表示になる機能は、このモードでは使えません。</string>
+    <string name="NM_Camera2Desc"><![CDATA[写真、動画、ストーリー、ビデオメッセージの撮影に <b>Camera2</b> を使います。]]></string>
     <string name="NM_CameraDualCamera">デュアルカメラ</string>
-    <string name="NM_CameraDualCamera_Desc">動画メッセージの録画中に素早く切り替えられるよう、両方のカメラを使います。電池の消費が増えます。</string>
+    <string name="NM_CameraDualCamera_Desc">両方のカメラを待機状態にして、動画メッセージの録画中にすばやく切り替えられるようにします。電池の消費が増えます。</string>
     <string name="NM_CameraQuality">カメラの画質</string>
     <string name="NM_CameraStabilisation">カメラの手ぶれ補正</string>
     <string name="NM_CameraType">カメラの種類</string>
-    <string name="NM_CameraTypeSystem">システムカメラ</string>
+    <string name="NM_CameraTypeSystem">端末のカメラ</string>
     <string name="NM_CameraUW">超広角から開始</string>
-    <string name="NM_CameraUW_Desc">端末が対応していれば、超広角カメラで動画メッセージの撮影を始めます。</string>
+    <string name="NM_CameraUW_Desc">背面カメラで動画メッセージの録画を開始するとき、利用可能な場合は超広角レンズを使います。</string>
     <string name="NM_CameraXDesc">CameraXは&lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;対応端末&lt;/a&gt;のみで利用できます。使えるエフェクトやレンズはメーカーによって異なります。</string>
     <string name="NM_Camera_FaceDetection">顔検出</string>
     <string name="NM_Camera_FaceDetection_Desc">顔を検出して、録画中の自動露出やオートフォーカスで優先するようカメラに求めます。</string>
@@ -528,7 +528,7 @@
     <string name="NM_MSG_GifSpoilers">GIFをスポイラー付きで送信</string>
     <string name="NM_MSG_Header_Sending">送信</string>
     <string name="NM_MS_LeftBottomButton">左ボタンの操作</string>
-    <string name="NM_MZ_LargerVoiceMessages">音声メッセージの幅を調整</string>
+    <string name="NM_MZ_LargerVoiceMessages">長い音声メッセージを広く</string>
     <string name="NM_MZ_MediaAmplifier">写真と動画</string>
     <string name="NM_MZ_MediaAmplifier_Hint">チャットの幅に合わせて、写真や動画を縮小することがあります。</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">オフの場合は、現在の画面を検索します。</string>
@@ -902,7 +902,7 @@
     <string name="NM_StickerSizePreviewText">あはは 😂</string>
     <string name="NM_StickerSizeSmall">小</string>
     <string name="NM_SwitchStyle">スイッチのスタイル</string>
-    <string name="NM_SystemCameraDesc">システムカメラを直接開きます。動画メッセージには適用されません。</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[<b>添付メニュー</b>から端末のカメラアプリを開きます。]]></string>
     <string name="NM_TA_Appear">テキストのフェードイン</string>
     <string name="NM_TA_Appear_Desc">入力した文字が軽くぼけながら滑らかに現れます</string>
     <string name="NM_TA_Cursor">滑らかなカーソル</string>
@@ -1114,9 +1114,28 @@
     <string name="ReportChat">報告</string>
     <string name="Reset">リセット</string>
     <string name="RoundVideoSettings">丸型動画メッセージ</string>
+    <string name="NM_CAM_RecorderSettings">ビデオメッセージ設定</string>
+    <string name="NM_CAM_RecordingOptions">録画</string>
+    <string name="NM_CAM_Recorder">レコーダー</string>
+    <string name="NM_CAM_StartingCamera">開始時のカメラ</string>
+    <string name="NM_CAM_LastCamera">前回</string>
     <string name="SaveForNotifications">通知音として保存</string>
     <string name="SaveToDownloads">ダウンロードに保存</string>
     <string name="SaveToGallery">ギャラリーに保存</string>
     <string name="Settings">設定</string>
     <string name="ShareFile">共有</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">出力解像度</string>
+    <string name="RoundVideoCameraResolution">カメラ解像度</string>
+    <string name="RoundVideoCameraResolutionHigh">高</string>
+    <string name="RoundVideoCameraResolutionMedium">中</string>
+    <string name="RoundVideoCameraResolutionLow">低</string>
+    <string name="RoundVideoFrameRate">フレームレート</string>
+    <string name="RoundVideoBitrate">映像ビットレート</string>
+    <string name="RoundVideoComposition">画面構成</string>
+    <string name="RoundVideoCompositionEnabled">ビデオメッセージの装飾</string>
+    <string name="RoundVideoCompositionInfo">オフにすると、円の外側のぼかしや減光、Telegram のオーバーレイを使わずに正方形の動画を撮影します。</string>
 </resources>

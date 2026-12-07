@@ -56,8 +56,8 @@ public class CameraTypeSelector extends LinearLayout {
     String[] strings = new String[]{
             "Telegram",
             "CameraX",
-            "Camera 2 (Telegram)",
-            "System",
+            "Camera2",
+            org.telegram.messenger.LocaleController.getString(R.string.NM_CameraTypeSystem),
     };
 
     int[] icons = new int[]{

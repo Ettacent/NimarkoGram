@@ -2,11 +2,9 @@
 
 package app.nimarkogram.messenger.infocards;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.os.Build;
 import android.os.SystemClock;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -35,7 +33,6 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
     private static final int STATE_UPDATING = ConnectionsManager.ConnectionStateUpdating;
 
     private final SpannableString connectingIndicator;
-    private boolean motionEnabled;
     private boolean connected;
     private boolean lifecycleAttached;
     private int observedAccount = -1;
@@ -51,7 +48,7 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
         connectingIndicator.setSpan(new ConnectingDots(), 0, connectingIndicator.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         textView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         setIcon(iconRes);
-        renderState(false);
+        renderState();
     }
 
     @Override
@@ -69,7 +66,7 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
         @Override
         public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int baseline,
                          int bottom, Paint paint) {
-            boolean pulse = motionEnabled && !UiAnimationClock.isPaused() && textView.isAttachedToWindow()
+            boolean pulse = dataMotionEnabled() && !UiAnimationClock.isPaused() && textView.isAttachedToWindow()
                     && textView.isShown() && textView.getWindowVisibility() == View.VISIBLE;
             double phase = pulse ? (UiAnimationClock.now() % 1200L) * (2 * Math.PI / 1200) : 0;
             int alpha = paint.getAlpha();
@@ -157,20 +154,17 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
     public void onUpdateData(boolean force) {
         if (!lifecycleAttached || !isAttachedToWindow()) return;
         bindAccountObserver();
-        renderState(true);
+        renderState();
         markDataUpdated();
     }
 
-    private void renderState(boolean animated) {
+    private void renderState() {
         SharedConfig.ProxyInfo proxy = SharedConfig.currentProxy;
         boolean enabled = SharedConfig.isProxyEnabled() && proxy != null;
         final int account = lifecycleAttached ? observedAccount : UserConfig.selectedAccount;
         int connectionState = ConnectionsManager.getInstance(account).getConnectionState();
         boolean isConnected = connectionState == STATE_CONNECTED || connectionState == STATE_UPDATING;
 
-        motionEnabled = SharedConfig.animationsEnabled() && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? ValueAnimator.areAnimatorsEnabled() : AndroidUtilities.getAnimatorDurationScale() > 0f);
-        animated &= motionEnabled;
 
         boolean wasConnected = connected;
         connected = enabled && isConnected;
@@ -178,13 +172,13 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
             setIcon(R.drawable.pill_proxy);
             if (lifecycleAttached) kickProxyCheck(proxy, !wasConnected);
             long measuredPing = displayPing(proxy, account);
-            setText(measuredPing > 0 ? measuredPing + "\u00a0ms" : connectingIndicator, animated);
+            setText(measuredPing > 0 ? measuredPing + "\u00a0ms" : connectingIndicator, true);
         } else if (enabled) {
             setIcon(R.drawable.pill_proxy_off);
-            setText(connectingIndicator, animated);
+            setText(connectingIndicator, true);
         } else {
             setIcon(R.drawable.pill_proxy_off);
-            setText(LocaleController.getString(R.string.Proxy), animated);
+            setText(LocaleController.getString(R.string.Proxy), true);
         }
         applyColorMode();
     }

@@ -985,7 +985,6 @@ public final class AppConfig {
     public static int videoMessagesCamera = getIntSafe("videoMessagesCamera", rearCam ? 1 : 0);
     public static void setVideoMessagesCamera(int v) { videoMessagesCamera = v; getEditor().putInt("videoMessagesCamera", v).apply(); }
 
-    public static boolean pendingRoundFront = true;
 
     public static boolean startFromUltraWideCam = getPreferences().getBoolean("startFromUltraWideCam", true);
     public static void toggleStartFromUltraWideCam() { startFromUltraWideCam = !startFromUltraWideCam; getEditor().putBoolean("startFromUltraWideCam", startFromUltraWideCam).apply(); }

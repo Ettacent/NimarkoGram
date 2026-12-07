@@ -10,7 +10,6 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
-import android.view.View;
 
 import androidx.annotation.NonNull;
 
@@ -19,8 +18,6 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.CacheControlActivity;
-import org.telegram.ui.Components.AnimatedFloat;
-import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
@@ -31,7 +28,7 @@ public class CacheCard extends BaseInfoCard {
 
     private final StorageRingDrawable ring;
     
-    private boolean ringFilledOnce;
+    private final DataProgress storage = new DataProgress(0f, 650L);
     private boolean sizeRequestPending;
     private boolean lifecycleAttached;
     private long lifecycleGeneration;
@@ -76,7 +73,7 @@ public class CacheCard extends BaseInfoCard {
     public CacheCard(Context context, Theme.ResourcesProvider resourcesProvider, int iconRes) {
         super(context, resourcesProvider);
         
-        ring = new StorageRingDrawable(iconView);
+        ring = new StorageRingDrawable();
         ring.setRingColor(currentFgColor());
         iconView.setImageDrawable(ring);
         
@@ -110,12 +107,9 @@ public class CacheCard extends BaseInfoCard {
     public void onUpdateData(boolean force) {
         if (!lifecycleAttached || !isAttachedToWindow()) return;
         
+        if (cachedFraction >= 0f) setStorageFraction(cachedFraction);
         if (cachedSizeText != null) {
             setText(cachedSizeText, true);
-            if (cachedFraction >= 0f) {
-                ring.setProgress(cachedFraction, ringFilledOnce);
-                ringFilledOnce = true;
-            }
         } else {
             startLoading();
         }
@@ -146,15 +140,9 @@ public class CacheCard extends BaseInfoCard {
                         || !card.isAttachedToWindow()) {
                     return;
                 }
-                float fraction = 0f;
-                if (deviceTotal != null && deviceTotal > 0) {
-                    long used = deviceTotal - (deviceFree == null ? 0 : deviceFree);
-                    fraction = (float) used / (float) (long) deviceTotal;
-                }
-                
-                cachedFraction = fraction;
-                card.ring.setProgress(fraction, card.ringFilledOnce);
-                card.ringFilledOnce = true;
+                if (deviceTotal == null || deviceTotal <= 0 || deviceFree == null || deviceFree < 0) return;
+                cachedFraction = (float) (Math.max(0L, deviceTotal - deviceFree) / (double) deviceTotal);
+                card.setStorageFraction(cachedFraction);
             });
         } catch (Throwable ignore) {
         }
@@ -241,6 +229,29 @@ public class CacheCard extends BaseInfoCard {
         super.onDetachedFromWindow();
     }
 
+    private void setStorageFraction(float fraction) {
+        if (storage.target == fraction) return;
+        storage.target = fraction;
+        invalidate();
+    }
+
+    @Override
+    boolean hasPendingDataMotion() {
+        return super.hasPendingDataMotion() || storage.pending();
+    }
+
+    @Override
+    void holdDataMotion() {
+        super.holdDataMotion();
+        storage.hold();
+    }
+
+    @Override
+    void advanceDataMotion(float scale) {
+        super.advanceDataMotion(scale);
+        if (storage.pending()) ring.setProgress(storage.advance(scale));
+    }
+
     private static volatile String cachedSizeText;
     private static volatile float cachedFraction = -1f;
 
@@ -298,15 +309,12 @@ public class CacheCard extends BaseInfoCard {
 
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
-        private final AnimatedFloat animatedFraction;
         private float fraction;
         private int ringColor = 0xffffffff;
 
-        StorageRingDrawable(View parentToInvalidate) {
+        StorageRingDrawable() {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
-            
-            animatedFraction = new AnimatedFloat(parentToInvalidate, 650L, CubicBezierInterpolator.EASE_OUT_QUINT);
         }
 
         void setRingColor(int color) {
@@ -314,12 +322,9 @@ public class CacheCard extends BaseInfoCard {
             invalidateSelf();
         }
 
-        void setProgress(float value, boolean animated) {
-            float clamped = Math.max(0.05f, Math.min(1f, value));
-            this.fraction = clamped;
-            if (!animated) {
-                animatedFraction.force(clamped);
-            }
+        void setProgress(float value) {
+            if (fraction == value) return;
+            fraction = value;
             invalidateSelf();
         }
 
@@ -334,8 +339,6 @@ public class CacheCard extends BaseInfoCard {
             float top = (h - size) / 2f;
             rect.set(left, top, left + size, top + size);
 
-            float frac = animatedFraction.set(fraction);
-
             paint.setStrokeWidth(stroke);
             paint.setColor(ringColor);
 
@@ -343,7 +346,7 @@ public class CacheCard extends BaseInfoCard {
             canvas.drawCircle(w / 2f, h / 2f, size / 2f, paint);
 
             paint.setAlpha(0xFF);
-            canvas.drawArc(rect, -90f, frac * 360f, false, paint);
+            if (fraction > 0f) canvas.drawArc(rect, -90f, fraction * 360f, false, paint);
         }
 
         @Override

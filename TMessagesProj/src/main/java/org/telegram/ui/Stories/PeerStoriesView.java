@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Stories;
 
+import org.telegram.utils.recorder.round.RoundVideoSession.CameraFacing;
 import app.nimarkogram.messenger.distribution.ClientUpdates;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -3615,12 +3616,22 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             }
 
             @Override
+            public void startRoundVideo(CameraFacing selectedCamera) {
+                if (instantCameraView != null && instantCameraView.removeIfRecorderChanged()) instantCameraView = null;
+                checkInstantCameraView();
+                if (instantCameraView == null) return;
+                instantCameraView.startWithCamera(selectedCamera);
+            }
+
+            @Override
             public void needStartRecordVideo(int state, boolean notify, int scheduleDate, int scheduleRepeatPeriod, int ttl, long effectId, long stars) {
+                if (state == 0) {
+                    startRoundVideo(null);
+                    return;
+                }
                 checkInstantCameraView();
                 if (instantCameraView != null) {
-                    if (state == 0) {
-                        instantCameraView.showCamera(false);
-                    } else if (state == 1 || state == 3 || state == 4) {
+                    if (state == 1 || state == 3 || state == 4) {
                         instantCameraView.send(state, notify, scheduleDate, 0, ttl, effectId, stars);
                     } else if (state == 2 || state == 5) {
                         instantCameraView.cancel(state == 2);

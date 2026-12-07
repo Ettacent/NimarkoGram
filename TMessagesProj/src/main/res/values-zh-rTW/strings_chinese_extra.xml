@@ -337,6 +337,11 @@
     <string name="AIEditorStyleLimitTextPremium">你最多可以儲存 %1$d 種樣式，訂閱 **Telegram Premium** 後可儲存 %2$d 種。</string>
     <string name="AIEditorStyleSharedToManyChats_one">AI 樣式連結已傳送至 **一個聊天**。</string>
     <string name="RoundVideoSettings">圓形視訊</string>
+    <string name="NM_CAM_RecorderSettings">視訊訊息設定</string>
+    <string name="NM_CAM_RecordingOptions">錄製</string>
+    <string name="NM_CAM_Recorder">錄影器</string>
+    <string name="NM_CAM_StartingCamera">起始相機</string>
+    <string name="NM_CAM_LastCamera">上次使用</string>
     <string name="RoundVideoGeneral">錄製器</string>
     <string name="RoundVideoUseNewRecorder">使用 Camera2 錄製器</string>
     <string name="RoundVideoOutputResolution">輸出解析度</string>
@@ -350,4 +355,8 @@
     <string name="RoundVideoComposition">構圖</string>
     <string name="RoundVideoCompositionEnabled">圓形視訊樣式</string>
     <string name="RoundVideoCompositionInfo">停用樣式後，會錄製一般方形影片，不套用圓形範圍外的模糊、變暗或 Telegram 疊加效果。</string>
+
+    <string name="NM_CAM_FpsValue">%1$d 幀/秒</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
 </resources>

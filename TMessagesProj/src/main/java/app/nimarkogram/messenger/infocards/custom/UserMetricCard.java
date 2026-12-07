@@ -78,7 +78,6 @@ public final class UserMetricCard extends BaseInfoCard {
         if (!force && (value != null || failed) && !isRefreshDue()) return;
         final int token = ++generation;
         pending = true;
-        if (value == null && !failed && !force) startLoading();
         CardSource.Handle subscription = CardSource.load(spec, force, (result, error) -> {
             if (token != generation) return;
             pending = false;
@@ -94,8 +93,12 @@ public final class UserMetricCard extends BaseInfoCard {
             setText(value == null ? NO_VALUE : formattedValue(), true);
             updateColors();
         });
-        if (token == generation && pending) handle = subscription;
-        else if (subscription != null) subscription.cancel();
+        if (token == generation && pending) {
+            handle = subscription;
+            if (value == null && !failed && !force) startLoading();
+        } else if (subscription != null) {
+            subscription.cancel();
+        }
     }
 
     private String formattedValue() {

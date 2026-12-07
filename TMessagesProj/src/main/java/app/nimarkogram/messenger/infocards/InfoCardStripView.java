@@ -60,6 +60,11 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private float releaseVelocity;
     private boolean dragCrossedCard;
     private int pendingActiveCardId = -1;
+    private final ViewTreeObserver.OnPreDrawListener presentCardData = () -> {
+        BaseInfoCard card = current();
+        if (card != null) card.prepareDataFrame();
+        return true;
+    };
     private ViewTreeObserver pendingActiveCardObserver;
     private final ViewTreeObserver.OnPreDrawListener pendingActiveCardListener = this::resumePendingActiveCard;
     private int measuredCardWidthLimit;
@@ -295,6 +300,10 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     }
     public boolean isLayoutSuppressed() {
         return dragging || animator != null;
+    }
+
+    boolean isPresenting(BaseInfoCard card) {
+        return current() == card && visibilityFactor > 0f && !isLayoutSuppressed();
     }
 
     public boolean canAnimateCardResize() {
@@ -740,6 +749,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         setCarouselTransform(in, inScale, center - dir * Math.min(inRoom, travel) * (1f - p));
         cur.setAlpha(1f - p);
         in.setAlpha(p);
+        in.previewData(p);
     }
     private void setCarouselTransform(BaseInfoCard card, float scale, float centerY) {
         card.setPivotX(InfoCardsConfig.isOnLeft() ? 0f : card.getWidth());
@@ -761,7 +771,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         final float slope = distance > 0f
                 ? Math.min(3f, velocity * duration / (1000f * distance)) : 0f;
         ValueAnimator result = ValueAnimator.ofFloat(dragProgress, target);
-        result.setDuration(duration);
+        result.setDuration(BaseInfoCard.dataMotionEnabled() ? duration : 0L);
         result.setInterpolator(t -> t * (slope + t * (3f - 2f * slope + t * (slope - 2f))));
         return result;
     }
@@ -1020,6 +1030,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        getViewTreeObserver().addOnPreDrawListener(presentCardData);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.infoCardsLayoutChanged);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.infoCardsSettingsChanged);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.infoCardsColorModeChanged);
@@ -1064,6 +1075,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     @Override
     protected void onDetachedFromWindow() {
         for (BaseInfoCard pill : pills) pill.finishResizeAnimation();
+        getViewTreeObserver().removeOnPreDrawListener(presentCardData);
         super.onDetachedFromWindow();
         removeCallbacks(resumeActiveCard);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.infoCardsLayoutChanged);

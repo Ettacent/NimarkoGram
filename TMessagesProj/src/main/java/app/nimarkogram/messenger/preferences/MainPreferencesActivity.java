@@ -272,6 +272,9 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             case SettingsSearchIndex.SCREEN_CHATS:
                 fragment = ChatsPreferencesActivity.forSetting(entry.itemId);
                 break;
+            case SettingsSearchIndex.SCREEN_ROUND_VIDEO:
+                fragment = new org.telegram.ui.RoundVideoSettingsActivity();
+                break;
             case SettingsSearchIndex.SCREEN_CAMERA:
                 fragment = new CameraPreferencesActivity();
                 break;

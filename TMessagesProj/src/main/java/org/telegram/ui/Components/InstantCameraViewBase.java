@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Components;
 
+import org.telegram.utils.recorder.round.RoundVideoSession.CameraFacing;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Paint;
@@ -11,6 +12,7 @@ import android.view.View;
 import android.widget.FrameLayout;
 
 import app.nimarkogram.messenger.AppConfig;
+import app.nimarkogram.messenger.camera.CameraXUtils;
 
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.MediaController;
@@ -85,15 +87,26 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     public static boolean isUsingCamera2Implementation() {
 
 
-        return AppConfig.cameraType != AppConfig.CAMERA_X
-                && isCamera2Enabled(UserConfig.selectedAccount);
+        return isCamera2Enabled(UserConfig.selectedAccount);
+    }
+
+    public static boolean hasTelegramRecorderSettings() {
+        return !CameraXUtils.isCurrentCameraCameraX() && AppConfig.cameraType != AppConfig.CAMERA_2;
     }
 
     public static boolean isCamera2Enabled(int account) {
-        if (AppConfig.cameraType == AppConfig.CAMERA_X) return false;
-        return SharedSettings.roundVideoCamera2Enabled.get();
+        return hasTelegramRecorderSettings() && SharedSettings.roundVideoCamera2Enabled.get();
     }
 
+
+    protected abstract boolean needsRecorderReplacement();
+
+    public final boolean removeIfRecorderChanged() {
+        if (getVisibility() == VISIBLE || !needsRecorderReplacement()) return false;
+        destroy(true);
+        if (getParent() instanceof android.view.ViewGroup parent) parent.removeView(this);
+        return true;
+    }
 
     public final void setAnimationCallback(AnimationCallback animationCallback) {
         this.animationCallback = animationCallback;
@@ -154,6 +167,10 @@ public abstract class InstantCameraViewBase extends FrameLayout {
 
 
     public abstract void showCamera(boolean fromPaused);
+
+    public void startWithCamera(CameraFacing selectedCamera) {
+        showCamera(false);
+    }
 
 
     public abstract void startAnimation(boolean open, boolean fromPaused);

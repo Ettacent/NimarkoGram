@@ -229,15 +229,15 @@
     <string name="NM_CH_UpgradeGroup">In Supergruppe umwandeln</string>
     <string name="NM_CMS_DeleteAllFromSelf">Eigene Nachrichten löschen</string>
     <string name="NM_CMS_TelegramBrowser">Telegram-Browser</string>
-    <string name="NM_Camera2Desc">Funktionen, die beim Aktivieren von Camera2 ausgeblendet werden, sind in diesem Modus nicht verfügbar.</string>
+    <string name="NM_Camera2Desc"><![CDATA[Verwendet <b>Camera2</b> für Fotos, Videos, Storys und Videonachrichten.]]></string>
     <string name="NM_CameraDualCamera">Doppelkamera</string>
-    <string name="NM_CameraDualCamera_Desc">Nutzt beide Kameras beim Aufnehmen für einen schnelleren Wechsel. Verbraucht mehr Akku.</string>
+    <string name="NM_CameraDualCamera_Desc">Hält beide Kameras bereit, damit du beim Aufnehmen von Videonachrichten schneller wechseln kannst. Verbraucht mehr Akku.</string>
     <string name="NM_CameraQuality">Kameraqualität</string>
     <string name="NM_CameraStabilisation">Kamerastabilisierung</string>
     <string name="NM_CameraType">Kameratyp</string>
-    <string name="NM_CameraTypeSystem">Systemkamera</string>
+    <string name="NM_CameraTypeSystem">Handykamera</string>
     <string name="NM_CameraUW">Mit Ultraweitwinkel starten</string>
-    <string name="NM_CameraUW_Desc">Startet Videonachrichten mit der Ultraweitwinkelkamera, wenn das Gerät sie unterstützt.</string>
+    <string name="NM_CameraUW_Desc">Wenn die Aufnahme einer Videonachricht mit der Rückkamera beginnt, wird das Ultraweitwinkelobjektiv verwendet, sofern es verfügbar ist.</string>
     <string name="NM_CameraXDesc">CameraX wird nur auf &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;ausgewählten Geräten&lt;/a&gt; unterstützt. Effekte und Objektive hängen vom Hersteller ab.</string>
     <string name="NM_Camera_FaceDetection">Gesichtserkennung</string>
     <string name="NM_Camera_FaceDetection_Desc">Bittet die Kamera, Gesichter bei Autofokus und Belichtungsautomatik zu bevorzugen.</string>
@@ -521,7 +521,7 @@
     <string name="NM_MSG_GifSpoilers">GIFs mit Spoiler senden</string>
     <string name="NM_MSG_Header_Sending">Senden</string>
     <string name="NM_MS_LeftBottomButton">Aktion der linken Schaltfläche</string>
-    <string name="NM_MZ_LargerVoiceMessages">Variable Breite für Sprachnachrichten</string>
+    <string name="NM_MZ_LargerVoiceMessages">Lange Sprachnotizen breiter</string>
     <string name="NM_MZ_MediaAmplifier">Fotos und Videos</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Fotos und Videos können auf die Chatbreite verkleinert werden.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">Ist diese Option aus, wird die aktuelle Ansicht durchsucht.</string>
@@ -895,7 +895,7 @@
     <string name="NM_StickerSizePreviewText">hahaha 😂</string>
     <string name="NM_StickerSizeSmall">Klein</string>
     <string name="NM_SwitchStyle">Schalterstil</string>
-    <string name="NM_SystemCameraDesc">Öffnet direkt die Systemkamera. Gilt nicht für Videonachrichten.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[Öffnet die Kamera-App über das <b>Anhangmenü</b>.]]></string>
     <string name="NM_TA_Appear">Text einblenden</string>
     <string name="NM_TA_Appear_Desc">Zeichen werden mit leichtem Weichzeichner und einer Gleitbewegung eingeblendet</string>
     <string name="NM_TA_Cursor">Flüssiger Cursor</string>
@@ -1100,8 +1100,27 @@
     <string name="NotificationsSound">Benachrichtigungston</string>
     <string name="ReportChat">Melden</string>
     <string name="RoundVideoSettings">Runde Videonachrichten</string>
+    <string name="NM_CAM_RecorderSettings">Videonachrichten</string>
+    <string name="NM_CAM_RecordingOptions">Aufnahme</string>
+    <string name="NM_CAM_Recorder">Rekorder</string>
+    <string name="NM_CAM_StartingCamera">Startkamera</string>
+    <string name="NM_CAM_LastCamera">Zuletzt</string>
     <string name="SaveForNotifications">Für Benachrichtigungen speichern</string>
     <string name="SaveToDownloads">In Downloads speichern</string>
     <string name="Settings">Einstellungen</string>
     <string name="ShareFile">Teilen</string>
+
+    <string name="NM_CAM_FpsValue">%1$d fps</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbit/s</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbit/s</string>
+    <string name="RoundVideoOutputResolution">Videoauflösung</string>
+    <string name="RoundVideoCameraResolution">Kameraauflösung</string>
+    <string name="RoundVideoCameraResolutionHigh">Hoch</string>
+    <string name="RoundVideoCameraResolutionMedium">Mittel</string>
+    <string name="RoundVideoCameraResolutionLow">Niedrig</string>
+    <string name="RoundVideoFrameRate">Bildrate</string>
+    <string name="RoundVideoBitrate">Video-Bitrate</string>
+    <string name="RoundVideoComposition">Bildgestaltung</string>
+    <string name="RoundVideoCompositionEnabled">Videonachrichten gestalten</string>
+    <string name="RoundVideoCompositionInfo">Ohne Gestaltung wird ein quadratisches Video aufgenommen, ohne Unschärfe oder Abdunklung außerhalb des Kreises und ohne Telegram-Einblendungen.</string>
 </resources>

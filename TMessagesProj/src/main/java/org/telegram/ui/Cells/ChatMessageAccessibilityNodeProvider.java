@@ -292,13 +292,39 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                         sb.append(cell.currentMessageObject.caption);
                     }
                 }
-                if (cell.currentMessageObject.isOut()) {
+                if (cell.hidesStaticQuoteTime()) {
+                    final int status = cell.transitionParams.createStatusDrawableParams();
+                    if ((status & 4) != 0) {
+                        sb.append('\n').append(getString(cell.currentMessageObject.isEditing() ? R.string.AccDescrEditing : R.string.AccDescrMsgSending));
+                    } else if ((status & 8) != 0) {
+                        sb.append('\n').append(getString(R.string.AccDescrMsgSendingError));
+                    } else if (cell.currentMessageObject.scheduled) {
+                        sb.append('\n').append(getString(R.string.NM_Quote_ScheduledToSend));
+                    } else if ((status & 2) != 0) {
+                        sb.append('\n').append(getString(cell.currentMessageObject.isUnread() ? R.string.AccDescrMsgUnread : R.string.AccDescrMsgRead));
+                    }
+                    if (cell.edited && !cell.currentMessageObject.isEditing()) sb.append('\n').append(getString(R.string.EditedMessage));
+                    if (!cell.currentMessageObject.isMusic() && cell.currentMessageObject.messageOwner.forwards > 0) {
+                        sb.append('\n').append(formatPluralString("Shares", cell.currentMessageObject.messageOwner.forwards));
+                    }
+                    if (cell.isPinned) sb.append('\n').append(getString(R.string.AccDescrStoryPinned));
+                    final int repeat = cell.currentMessageObject.messageOwner.schedule_repeat_period;
+                    if (repeat != 0) sb.append('\n').append(ChatMessageCell.scheduleRepeatLabel(repeat, R.string.NM_Quote_RepeatSeconds));
+                    if (cell.currentPosition == null || cell.currentPosition.last) {
+                        final long price = cell.getStarsPrice();
+                        if (price > 0) sb.append('\n').append(formatPluralString("Stars", (int) price));
+                        final TLRPC.TL_availableEffect effect = cell.getEffect();
+                        if (effect != null && !TextUtils.isEmpty(effect.emoticon)) sb.append('\n').append(effect.emoticon);
+                    }
+                } else if (cell.currentMessageObject.isOut()) {
                     if (cell.currentMessageObject.isSent()) {
                         sb.append("\n");
                         if (cell.currentMessageObject.scheduled) {
                             sb.append(formatString("AccDescrScheduledDate", R.string.AccDescrScheduledDate, cell.currentTimeString));
                         } else {
                             sb.append(formatString("AccDescrSentDate", R.string.AccDescrSentDate, getString("TodayAt", R.string.TodayAt) + " " + cell.currentTimeString));
+                        }
+                        if (!cell.currentMessageObject.scheduled) {
                             sb.append(", ");
                             sb.append(cell.currentMessageObject.isUnread() ? getString("AccDescrMsgUnread", R.string.AccDescrMsgUnread) : getString("AccDescrMsgRead", R.string.AccDescrMsgRead));
                         }
@@ -306,9 +332,8 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                         sb.append("\n");
                         sb.append(getString("AccDescrMsgSending", R.string.AccDescrMsgSending));
                         final float sendingProgress = cell.radialProgress.getProgress();
-                        if (sendingProgress > 0f) {
-                            sb.append(Integer.toString(Math.round(sendingProgress * 100))).append("%");
-                        }
+                        sb.append(", ");
+                        sb.append(Integer.toString(Math.round(sendingProgress * 100))).append("%");
                     } else if (cell.currentMessageObject.isSendError()) {
                         sb.append("\n");
                         sb.append(getString("AccDescrMsgSendingError", R.string.AccDescrMsgSendingError));
@@ -317,7 +342,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                     sb.append("\n");
                     sb.append(formatString("AccDescrReceivedDate", R.string.AccDescrReceivedDate, getString("TodayAt", R.string.TodayAt) + " " + cell.currentTimeString));
                 }
-                if (cell.getRepliesCount() > 0 && !cell.hasCommentLayout()) {
+                if (cell.getRepliesCount() > 0 && !cell.hasCommentLayout() && !(cell.hidesStaticQuoteTime() && cell.hasDiscussion)) {
                     sb.append("\n");
                     sb.append(formatPluralString("AccDescrNumberOfReplies", cell.getRepliesCount()));
                 }
@@ -834,10 +859,9 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
             } else if (virtualViewId == REPLY) {
                 info.setEnabled(true);
                 StringBuilder sb = new StringBuilder();
-                sb.append(getString("Reply", R.string.Reply));
-                sb.append(", ");
+                if (!cell.quoteReplyWithoutName()) sb.append(getString("Reply", R.string.Reply)).append(", ");
                 if (!cell.getCompactHeaderAccessibility(false, rect, sb)) {
-                    if (cell.replyNameLayout != null) {
+                    if (cell.replyNameLayout != null && !cell.quoteReplyWithoutName()) {
                         sb.append(cell.replyNameLayout.getText()).append(", ");
                     }
                     if (cell.replyTextLayout != null) {
@@ -846,7 +870,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                     rect.set(cell.replyStartX, cell.replyStartY, cell.replyStartX + Math.max(cell.replyNameWidth, cell.replyTextWidth), cell.replyStartY + (int) cell.replyHeight);
                 }
                 info.setContentDescription(sb.toString());
-                info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+                if (!cell.quoteReplyWithoutName()) info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
 
                 info.setBoundsInParent(rect);
                 if (cell.accessibilityVirtualViewBounds.get(virtualViewId) == null || !cell.accessibilityVirtualViewBounds.get(virtualViewId).equals(rect)) {
@@ -854,7 +878,7 @@ class ChatMessageAccessibilityNodeProvider extends AccessibilityNodeProvider {
                 }
                 rect.offset(pos[0], pos[1]);
                 info.setBoundsInScreen(rect);
-                info.setClickable(true);
+                info.setClickable(!cell.quoteReplyWithoutName());
             } else if (virtualViewId == FORWARD) {
                 info.setEnabled(true);
                 StringBuilder sb = new StringBuilder();

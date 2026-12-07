@@ -231,15 +231,15 @@
     <string name="NM_CH_UpgradeGroup">슈퍼그룹으로 전환</string>
     <string name="NM_CMS_DeleteAllFromSelf">내 메시지 삭제</string>
     <string name="NM_CMS_TelegramBrowser">텔레그램 브라우저</string>
-    <string name="NM_Camera2Desc">Camera2를 켰을 때 숨겨지는 기능은 이 모드에서 사용할 수 없습니다.</string>
+    <string name="NM_Camera2Desc"><![CDATA[사진, 동영상, 스토리, 동영상 메시지를 촬영할 때 <b>Camera2</b>를 사용합니다.]]></string>
     <string name="NM_CameraDualCamera">듀얼 카메라</string>
-    <string name="NM_CameraDualCamera_Desc">녹화 중 카메라를 빠르게 전환할 수 있도록 두 카메라를 사용합니다. 배터리를 더 많이 소모합니다.</string>
+    <string name="NM_CameraDualCamera_Desc">동영상 메시지를 녹화하는 동안 더 빠르게 전환할 수 있도록 두 카메라를 준비 상태로 유지합니다. 배터리를 더 많이 소모합니다.</string>
     <string name="NM_CameraQuality">카메라 화질</string>
     <string name="NM_CameraStabilisation">카메라 흔들림 보정</string>
     <string name="NM_CameraType">카메라 유형</string>
-    <string name="NM_CameraTypeSystem">시스템 카메라</string>
+    <string name="NM_CameraTypeSystem">휴대폰 카메라</string>
     <string name="NM_CameraUW">초광각으로 시작</string>
-    <string name="NM_CameraUW_Desc">기기가 지원하면 초광각 카메라로 동영상 메시지 녹화를 시작합니다.</string>
+    <string name="NM_CameraUW_Desc">후면 카메라로 동영상 메시지 녹화를 시작할 때 초광각 렌즈를 사용할 수 있으면 해당 렌즈를 사용합니다.</string>
     <string name="NM_CameraXDesc">CameraX는 &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;일부 기기&lt;/a&gt;에서만 지원됩니다. 지원하는 효과와 렌즈는 제조사에 따라 다릅니다.</string>
     <string name="NM_Camera_FaceDetection">얼굴 감지</string>
     <string name="NM_Camera_FaceDetection_Desc">얼굴을 감지해 녹화 중 자동 노출과 초점에서 우선하도록 카메라에 요청합니다.</string>
@@ -523,7 +523,7 @@
     <string name="NM_MSG_GifSpoilers">GIF를 스포일러로 보내기</string>
     <string name="NM_MSG_Header_Sending">전송</string>
     <string name="NM_MS_LeftBottomButton">왼쪽 버튼 동작</string>
-    <string name="NM_MZ_LargerVoiceMessages">음성 메시지 너비 자동 조절</string>
+    <string name="NM_MZ_LargerVoiceMessages">긴 음성 메시지를 넓게 표시</string>
     <string name="NM_MZ_MediaAmplifier">사진 및 동영상</string>
     <string name="NM_MZ_MediaAmplifier_Hint">채팅 너비에 맞춰 사진과 동영상이 작아질 수 있습니다.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">끄면 현재 화면에서 검색합니다.</string>
@@ -897,7 +897,7 @@
     <string name="NM_StickerSizePreviewText">ㅋㅋㅋ 😂</string>
     <string name="NM_StickerSizeSmall">작게</string>
     <string name="NM_SwitchStyle">스위치 스타일</string>
-    <string name="NM_SystemCameraDesc">시스템 카메라를 바로 엽니다. 동영상 메시지에는 적용되지 않습니다.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[<b>첨부 메뉴</b>에서 휴대폰의 카메라 앱을 엽니다.]]></string>
     <string name="NM_TA_Appear">텍스트 서서히 나타나기</string>
     <string name="NM_TA_Appear_Desc">입력한 문자가 살짝 흐릿하게 나타나 제자리로 이동합니다</string>
     <string name="NM_TA_Cursor">부드러운 커서</string>
@@ -1105,9 +1105,28 @@
     <string name="NotificationsSound">알림 소리</string>
     <string name="ReportChat">신고</string>
     <string name="RoundVideoSettings">원형 동영상 메시지</string>
+    <string name="NM_CAM_RecorderSettings">동영상 메시지 설정</string>
+    <string name="NM_CAM_RecordingOptions">녹화</string>
+    <string name="NM_CAM_Recorder">녹화기</string>
+    <string name="NM_CAM_StartingCamera">시작 카메라</string>
+    <string name="NM_CAM_LastCamera">최근 사용</string>
     <string name="SaveForNotifications">알림음으로 저장</string>
     <string name="SaveToDownloads">다운로드에 저장</string>
     <string name="SaveToGallery">갤러리에 저장</string>
     <string name="Settings">설정</string>
     <string name="ShareFile">공유</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">출력 해상도</string>
+    <string name="RoundVideoCameraResolution">카메라 해상도</string>
+    <string name="RoundVideoCameraResolutionHigh">높음</string>
+    <string name="RoundVideoCameraResolutionMedium">중간</string>
+    <string name="RoundVideoCameraResolutionLow">낮음</string>
+    <string name="RoundVideoFrameRate">프레임 속도</string>
+    <string name="RoundVideoBitrate">동영상 비트레이트</string>
+    <string name="RoundVideoComposition">화면 구성</string>
+    <string name="RoundVideoCompositionEnabled">동영상 메시지 꾸미기</string>
+    <string name="RoundVideoCompositionInfo">끄면 원 바깥의 흐림이나 어둡게 처리하는 효과, Telegram 오버레이 없이 정사각형 동영상을 녹화합니다.</string>
 </resources>

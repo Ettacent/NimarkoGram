@@ -3,16 +3,29 @@
 
 <!-- Derived from Telegram/NimarkoGram pill_weather.xml geometry; GPL v2 or later.
      Modifications Copyright (C) 2026 Ettacent. -->
-<vector xmlns:aapt="http://schemas.android.com/aapt" xmlns:android="http://schemas.android.com/apk/res/android" android:height="24.0dip" android:width="24.0dip" android:viewportWidth="24.0" android:viewportHeight="24.0">
+<vector xmlns:aapt="http://schemas.android.com/aapt" xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:pathData="M11 5.24c-2.76 0-5 2.17-5 4.86-2.2 0-4 1.74-4 3.88 0 2.15 1.8 3.9 4 3.9h12c2.21 0 4-1.75 4-3.9 0-2.14-1.79-3.88-4-3.88h-2c0-2.69-2.24-4.86-5-4.86Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="6" android:endY="24">
-                <item android:offset="0" android:color="#FAffffff" />
-                <item android:offset="0.32" android:color="#E0ffffff" />
-                <item android:offset="0.56" android:color="#8Fffffff" />
-                <item android:offset="0.78" android:color="#B8ffffff" />
-                <item android:offset="1" android:color="#F5ffffff" />
+            <gradient android:type="linear" android:startX="5" android:startY="2" android:endX="17" android:endY="23">
+                <item android:offset="0" android:color="#F5FFFFFF" />
+                <item android:offset=".31" android:color="#D9FFFFFF" />
+                <item android:offset=".59" android:color="#78FFFFFF" />
+                <item android:offset=".82" android:color="#5EFFFFFF" />
+                <item android:offset="1" android:color="#9CFFFFFF" />
             </gradient>
         </aapt:attr>
     </path>
+    <group>
+        <clip-path android:pathData="M11 5.24c-2.76 0-5 2.17-5 4.86-2.2 0-4 1.74-4 3.88 0 2.15 1.8 3.9 4 3.9h12c2.21 0 4-1.75 4-3.9 0-2.14-1.79-3.88-4-3.88h-2c0-2.69-2.24-4.86-5-4.86Z" />
+        <path android:pathData="M11 5.24c-2.76 0-5 2.17-5 4.86-2.2 0-4 1.74-4 3.88 0 2.15 1.8 3.9 4 3.9h12c2.21 0 4-1.75 4-3.9 0-2.14-1.79-3.88-4-3.88h-2c0-2.69-2.24-4.86-5-4.86Z" android:strokeWidth="1.45" android:strokeLineJoin="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="5" android:startY="2" android:endX="20" android:endY="20">
+                    <item android:offset="0" android:color="#E6FFFFFF" />
+                    <item android:offset=".40" android:color="#7AFFFFFF" />
+                    <item android:offset=".70" android:color="#14FFFFFF" />
+                    <item android:offset="1" android:color="#52FFFFFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
 </vector>

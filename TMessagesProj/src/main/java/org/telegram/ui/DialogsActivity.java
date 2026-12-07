@@ -351,6 +351,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private final WindowInsetsStateHolder windowInsetsStateHolder = new WindowInsetsStateHolder(this::checkInsets);
 
     private boolean canShowFilterTabsView;
+    private boolean filterTabsUpdatePending;
+    private boolean pendingFilterTabsAnimated;
+    private Integer pendingFolderNavigationId;
     /**
      * A newly selected account hydrates filters and dialogs independently.
      * Keep its folder strip off-screen until both cache loads have completed,
@@ -400,6 +403,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         private ItemTouchHelper itemTouchhelper;
         private SwipeController swipeController;
         private int selectedType;
+        private MessagesController.DialogFilter boundDialogFilter;
+        private boolean boundFolderRemoved;
+
+        private void checkBoundFolderExists(ArrayList<MessagesController.DialogFilter> filters) {
+            if (boundDialogFilter == null || boundFolderRemoved) return;
+            for (MessagesController.DialogFilter filter : filters) {
+                if (filter.id == boundDialogFilter.id) return;
+            }
+            boundFolderRemoved = true;
+        }
+
         private PullForegroundDrawable pullForegroundDrawable;
         private RecyclerAnimationScrollHelper scrollHelper;
         private int dialogsType;
@@ -512,7 +526,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             float previousX = getTranslationX();
             if (previousX != translationX) {
                 super.setTranslationX(translationX);
-                if (tabsAnimationInProgress || startedTracking || maybeStartTracking) {
+                if (tabsAnimationInProgress || startedTracking) {
                     if (viewPages[0] == this) {
                         float scrollProgress = getFolderSwipeProgress(translationX, getMeasuredWidth());
                         filterTabsView.selectTabWithId(viewPages[1].selectedType, scrollProgress);
@@ -958,6 +972,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private AnimatorSet tabsAnimation;
     private boolean tabsAnimationInProgress;
     private boolean animatingForward;
+    private FilterTabsView.Tab folderTitleBeforeTakeover;
     private float additionalOffset;
     private boolean backAnimation;
     private int maximumVelocity;
@@ -1045,6 +1060,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         private int[] pos = new int[2];
 
         private boolean prepareForMoving(MotionEvent ev, boolean forward) {
+            if (filterTabsUpdatePending || !canShowFilterTabsView || filterTabsView.isAnimatingIndicator()) {
+                return false;
+            }
             int id = filterTabsView.getNextPageId(forward);
             if (id < 0) {
                 return false;
@@ -1636,6 +1654,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             initialDialogsType == DIALOGS_TYPE_FORWARD ||
                                     SharedConfig.getChatSwipeAction(currentAccount) == SwipeGestureSettingsView.SWIPE_GESTURE_FOLDERS)
             ) {
+                if (filterTabsUpdatePending && !startedTracking && !tabsAnimationInProgress) {
+                    return false;
+                }
+                if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN && filterTabsView.isAnimatingIndicator()) {
+                    maybeStartTracking = false;
+                    return false;
+                }
                 if (ev != null) {
                     if (velocityTracker == null) {
                         velocityTracker = VelocityTracker.obtain();
@@ -1646,36 +1671,22 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     startedTracking = true;
                     startedTrackingPointerId = ev.getPointerId(0);
                     startedTrackingX = (int) ev.getX();
-                    if (animatingForward) {
-                        if (startedTrackingX < viewPages[0].getMeasuredWidth() + viewPages[0].getTranslationX()) {
-                            additionalOffset = viewPages[0].getTranslationX();
-                        } else {
-                            ViewPage page = viewPages[0];
-                            viewPages[0] = viewPages[1];
-                            viewPages[1] = page;
-                            animatingForward = false;
-                            additionalOffset = viewPages[0].getTranslationX();
-                            filterTabsView.selectTabWithId(viewPages[0].selectedType, 1f);
-                            filterTabsView.selectTabWithId(viewPages[1].selectedType, additionalOffset / viewPages[0].getMeasuredWidth());
-                            switchToCurrentSelectedMode(true);
-                            viewPages[0].dialogsAdapter.resume();
-                            viewPages[1].dialogsAdapter.pause();
+                    boolean takeDestination = !viewPages[1].isLocked && (animatingForward
+                            ? startedTrackingX >= viewPages[0].getMeasuredWidth() + viewPages[0].getTranslationX()
+                            : startedTrackingX < viewPages[1].getMeasuredWidth() + viewPages[1].getTranslationX());
+                    additionalOffset = viewPages[takeDestination ? 1 : 0].getTranslationX();
+                    if (takeDestination) {
+                        if (folderTitleBeforeTakeover == null) {
+                            folderTitleBeforeTakeover = filterTabsView.findTabById(viewPages[0].selectedType);
                         }
-                    } else {
-                        if (startedTrackingX < viewPages[1].getMeasuredWidth() + viewPages[1].getTranslationX()) {
-                            ViewPage page = viewPages[0];
-                            viewPages[0] = viewPages[1];
-                            viewPages[1] = page;
-                            animatingForward = true;
-                            additionalOffset = viewPages[0].getTranslationX();
-                            filterTabsView.selectTabWithId(viewPages[0].selectedType, 1f);
-                            filterTabsView.selectTabWithId(viewPages[1].selectedType, -additionalOffset / viewPages[0].getMeasuredWidth());
-                            switchToCurrentSelectedMode(true);
-                            viewPages[0].dialogsAdapter.resume();
-                            viewPages[1].dialogsAdapter.pause();
-                        } else {
-                            additionalOffset = viewPages[0].getTranslationX();
-                        }
+                        swapFolderPages();
+                        animatingForward = !animatingForward;
+                        filterTabsView.selectTabWithId(viewPages[0].selectedType, 1f);
+                        filterTabsView.selectTabWithId(viewPages[1].selectedType,
+                                getFolderSwipeProgress(additionalOffset, viewPages[0].getMeasuredWidth()));
+                        if (!filterTabsUpdatePending) switchToCurrentSelectedMode(true);
+                        viewPages[0].dialogsAdapter.resume();
+                        viewPages[1].dialogsAdapter.pause();
                     }
                     tabsAnimation.removeAllListeners();
                     tabsAnimation.cancel();
@@ -1699,6 +1710,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             viewPages[0].setTranslationX(0);
                             viewPages[1].setTranslationX(animatingForward ? viewPages[0].getMeasuredWidth() : -viewPages[0].getMeasuredWidth());
                             filterTabsView.selectTabWithId(viewPages[1].selectedType, 0f);
+                            viewPages[1].setVisibility(View.GONE);
+                            showScrollbars(true);
+                            actionBar.setEnabled(true);
+                            filterTabsView.setEnabled(true);
+                            commitFolderTitle(animatingForward);
+                            applyPendingFilterTabsUpdate();
                         }
                     }
                     if (maybeStartTracking && !startedTracking) {
@@ -1735,7 +1752,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         velocityTracker.computeCurrentVelocity(1000, maximumVelocity);
                         velX = velocityTracker.getXVelocity();
                         velY = velocityTracker.getYVelocity();
-                        if (!startedTracking) {
+                        if (maybeStartTracking && !startedTracking) {
                             if (Math.abs(velX) >= 3000 && Math.abs(velX) > Math.abs(velY)) {
                                 prepareForMoving(ev, velX < 0);
                             }
@@ -1815,49 +1832,27 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             public void onAnimationEnd(Animator animator) {
                                 tabsAnimation = null;
                                 if (!backAnimation) {
-                                    ViewPage tempPage = viewPages[0];
-                                    viewPages[0] = viewPages[1];
-                                    viewPages[1] = tempPage;
+                                    swapFolderPages();
                                     filterTabsView.selectTabWithId(viewPages[0].selectedType, 1.0f);
                                     updateCounters(false);
                                     updateUnreadOnlyBanner(true);
                                     viewPages[0].dialogsAdapter.resume();
                                     viewPages[1].dialogsAdapter.pause();
-
-                                    if (actionBar != null && filterTabsView != null) {
-                                        FilterTabsView.Tab newTab = filterTabsView.findTabById(viewPages[0].selectedType);
-                                        if (newTab != null) {
-                                            if (app.nimarkogram.messenger.AppConfig.folderNameInHeader) {
-                                                CharSequence newTitle;
-                                                if (newTab.isDefault) {
-                                                    newTitle = actionBarDefaultTitle;
-                                                } else if (newTab.realTitle != null && newTab.realTitle.length() > 0) {
-                                                    newTitle = newTab.realTitle;
-                                                } else if (newTab.title != null && newTab.title.length() > 0) {
-                                                    newTitle = newTab.title;
-                                                } else {
-                                                    newTitle = actionBarDefaultTitle;
-                                                }
-
-                                                actionBar.setTitleAnimatedX(newTitle, newTab.isDefault ? statusDrawable : null, animatingForward, 80, true);
-                                            } else if (actionBarDefaultTitle != null) {
-                                                actionBar.setTitle(actionBarDefaultTitle, statusDrawable, true);
-                                            }
-                                        }
-                                    }
                                 }
                                 viewPages[1].setVisibility(View.GONE);
                                 showScrollbars(true);
                                 tabsAnimationInProgress = false;
                                 maybeStartTracking = false;
+                                commitFolderTitle(animatingForward);
                                 actionBar.setEnabled(true);
                                 filterTabsView.setEnabled(true);
+                                applyPendingFilterTabsUpdate();
                                 checkListLoad(viewPages[0]);
                             }
                         });
-                        tabsAnimation.start();
                         tabsAnimationInProgress = true;
                         startedTracking = false;
+                        tabsAnimation.start();
                     } else {
                         maybeStartTracking = false;
                         actionBar.setEnabled(true);
@@ -3826,6 +3821,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onFragmentDestroy() {
         dialogsLifecycleDestroyed = true;
+        folderTitleBeforeTakeover = null;
         if (sharedMediaPreloader != null) {
             sharedMediaPreloader.onDestroy(this);
             sharedMediaPreloader = null;
@@ -4609,31 +4605,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (!tab.isDefault && (tab.id < 0 || tab.id >= dialogFilters.size())) {
                         return;
                     }
-                    // click, crossfade the action-bar title to the folder name (default tab
-                    // restores the logo+AppName + premium status drawable). When the flag is
-                    // OFF we snap-reset to the default title to clear any stale folder name
-                    // from a previous toggle.
-                    if (actionBar != null) {
-                        if (app.nimarkogram.messenger.AppConfig.folderNameInHeader) {
-                            // NG: in TAB_TYPE_ICON mode tab.title is empty — fall back to the
-                            // default title to avoid passing "" to setTitleAnimatedX which
-                            // later crashes holiday-drawable getTextBounds().
-                            // `title` to "" while `realTitle` still holds the folder name.
-                            CharSequence newTitle;
-                            if (tab.isDefault) {
-                                newTitle = actionBarDefaultTitle;
-                            } else if (tab.realTitle != null && tab.realTitle.length() > 0) {
-                                newTitle = tab.realTitle;
-                            } else if (tab.title != null && tab.title.length() > 0) {
-                                newTitle = tab.title;
-                            } else {
-                                newTitle = actionBarDefaultTitle;
-                            }
-                            actionBar.setTitleAnimatedX(newTitle, tab.isDefault ? statusDrawable : null, forward, 80, true);
-                        } else {
-                            actionBar.setTitle(actionBarDefaultTitle, statusDrawable, true);
-                        }
-                    }
                     viewPages[1].selectedType = tab.id;
                     viewPages[1].setVisibility(View.VISIBLE);
                     viewPages[1].setTranslationX(viewPages[0].getMeasuredWidth());
@@ -4645,12 +4616,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 @Override
                 public boolean canPerformActions() {
-                    return !searching;
+                    return !searching && !filterTabsUpdatePending;
                 }
 
                 @Override
                 public void onPageScrolled(float progress) {
                     if (progress == 1 && viewPages[1].getVisibility() != View.VISIBLE && !searching) {
+                        applyPendingFilterTabsUpdate();
                         return;
                     }
                     if (animatingForward) {
@@ -4661,17 +4633,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         viewPages[1].setTranslationX(progress * viewPages[0].getMeasuredWidth() - viewPages[0].getMeasuredWidth());
                     }
                     if (progress == 1) {
-                        ViewPage tempPage = viewPages[0];
-                        viewPages[0] = viewPages[1];
-                        viewPages[1] = tempPage;
+                        swapFolderPages();
+                        commitFolderTitle(animatingForward);
                         viewPages[1].setVisibility(View.GONE);
                         showScrollbars(true);
                         updateCounters(false);
                         updateUnreadOnlyBanner(true);
                         filterTabsView.stopAnimatingIndicator();
-                        checkListLoad(viewPages[0]);
                         viewPages[0].dialogsAdapter.resume();
                         viewPages[1].dialogsAdapter.pause();
+                        applyPendingFilterTabsUpdate();
+                        checkListLoad(viewPages[0]);
                     }
                 }
 
@@ -5100,6 +5072,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         int pagesCount = folderId == 0 && communityId == 0 && (initialDialogsType == DIALOGS_TYPE_DEFAULT && !onlySelect || initialDialogsType == DIALOGS_TYPE_FORWARD) ? 2 : 1;
+        folderTitleBeforeTakeover = null;
         viewPages = new ViewPage[pagesCount];
         for (int a = 0; a < pagesCount; a++) {
             final ViewPage viewPage = new ViewPage(context);
@@ -7966,26 +7939,37 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     public void scrollToFolder(int fid) {
+        if (filterTabsUpdatePending) {
+            pendingFolderNavigationId = fid;
+            return;
+        }
         if (filterTabsView == null) {
             updateFilterTabs(true, true);
             if (filterTabsView == null) {
                 return;
             }
         }
-        int index = filterTabsView.getTabsCount() - 1;
+        scrollToFolderTab(positionOfFolder(fid), true);
+    }
+
+    private int positionOfFolder(int fid) {
         ArrayList<MessagesController.DialogFilter> filters = getMessagesController().getDialogFilters();
         for (int i = 0; i < filters.size(); ++i) {
             if (filters.get(i).id == fid) {
                 for (int position = 0; position < filterTabsView.getTabsCount(); position++) {
                     if (filterTabsView.getStableId(position) == (filters.get(i).isDefault() ? 0 : filters.get(i).localId)) {
-                        index = position;
-                        break;
+                        return position;
                     }
                 }
                 break;
             }
         }
+        return -1;
+    }
 
+    private void scrollToFolderTab(int position, boolean allowFallback) {
+        if (position < 0 && !allowFallback) return;
+        int index = position < 0 ? filterTabsView.getTabsCount() - 1 : position;
         FilterTabsView.Tab tab = filterTabsView.getTab(index);
         if (tab != null) {
             if (viewPages != null && viewPages.length > 0 && viewPages[0].selectedType == tab.id) {
@@ -8044,6 +8028,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         MessagesController.DialogFilter filter = getMessagesController().getDialogFilters().get(viewPages[a].selectedType);
+        viewPages[a].boundDialogFilter = filter.isDefault() ? null : filter;
+        viewPages[a].boundFolderRemoved = false;
         if (filter.isDefault()) {
             viewPages[a].dialogsType = initialDialogsType;
             viewPages[a].listView.updatePullState();
@@ -8084,15 +8070,76 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    private void updateFilterTabs(boolean force, boolean animated) {
-        if (filterTabsView == null || inPreviewMode || searchIsShowed || (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment())) {
+    private void swapFolderPages() {
+        ViewPage previous = viewPages[0];
+        viewPages[0] = viewPages[1];
+        viewPages[1] = previous;
+    }
+
+    private void commitFolderTitle(boolean forward) {
+        if (folderTitleBeforeTakeover != null) {
+            forward = viewPages[0].selectedType > folderTitleBeforeTakeover.id;
+            folderTitleBeforeTakeover = null;
+        }
+        if (!filterTabsUpdatePending) {
+            updateFolderTitle(true, forward);
+        }
+    }
+
+    private void updateFolderTitle(boolean animated, boolean forward) {
+        if (actionBar == null || actionBarDefaultTitle == null || onlySelect || folderId != 0 || communityId != 0) {
             return;
         }
+        CharSequence title = actionBarDefaultTitle;
+        Drawable drawable = statusDrawable;
+        if (AppConfig.folderNameInHeader && canShowFilterTabsView && filterTabsView != null && viewPages != null && viewPages[0] != null) {
+            FilterTabsView.Tab tab = folderTitleBeforeTakeover != null
+                    ? folderTitleBeforeTakeover : filterTabsView.findTabById(viewPages[0].selectedType);
+            if (tab != null && !tab.isDefault) {
+                if (!TextUtils.isEmpty(tab.realTitle)) {
+                    title = tab.realTitle;
+                } else if (!TextUtils.isEmpty(tab.title)) {
+                    title = tab.title;
+                }
+                drawable = null;
+            }
+        }
+        if (animated && AppConfig.folderNameInHeader) {
+            actionBar.setTitleAnimatedX(title, drawable, forward, 80, true);
+        } else {
+            actionBar.setTitle(title, drawable, true);
+        }
+    }
+
+    private void applyPendingFilterTabsUpdate() {
+        if (filterTabsUpdatePending) {
+            updateFilterTabs(true, pendingFilterTabsAnimated);
+        }
+    }
+
+    private void updateFilterTabs(boolean force, boolean animated) {
+        if (filterTabsView == null || inPreviewMode || searchIsShowed || (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment())) {
+            if (force && canShowFilterTabsView && !filterTabsUpdatePending && filterTabsView != null) {
+                updateFolderTitle(false, false);
+            }
+            return;
+        }
+        final ArrayList<MessagesController.DialogFilter> filters = getMessagesController().getDialogFilters();
+        force |= filterTabsUpdatePending;
+        animated |= pendingFilterTabsAnimated;
+        if ((force || filters.size() <= 1 || filterTabsView.getVisibility() != View.VISIBLE)
+                && (startedTracking || tabsAnimationInProgress || filterTabsView.isAnimatingIndicator())) {
+            for (ViewPage page : viewPages) page.checkBoundFolderExists(filters);
+            filterTabsUpdatePending = true;
+            pendingFilterTabsAnimated = animated;
+            return;
+        }
+        filterTabsUpdatePending = false;
+        pendingFilterTabsAnimated = false;
         if (filterOptions != null) {
             filterOptions.dismiss();
             filterOptions = null;
         }
-        final ArrayList<MessagesController.DialogFilter> filters = getMessagesController().getDialogFilters();
         if (filters.size() > 1) {
             if (force || filterTabsView.getVisibility() != View.VISIBLE) {
                 int requestedForwardTabId = -1;
@@ -8122,8 +8169,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         && filterTabsView.getVisibility() == View.VISIBLE;
                 canShowFilterTabsView = true;
                 boolean updateCurrentTab = filterTabsView.isEmpty();
-                int id = filterTabsView.getCurrentTabId();
-                int stableId = filterTabsView.getCurrentTabStableId();
+                int id = viewPages[0].selectedType;
+                MessagesController.DialogFilter boundFilter = viewPages[0].boundDialogFilter;
+                int stableId = boundFilter == null ? 0 : boundFilter.localId;
                 filterTabsView.removeTabs();
                 for (int a = 0, N = filters.size(); a < N; a++) {
                     if (filters.get(a).isDefault()) {
@@ -8133,10 +8181,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         }
                     } else {
                         final MessagesController.DialogFilter filter = filters.get(a);
+                        if (boundFilter != null && !viewPages[0].boundFolderRemoved && boundFilter.id == filter.id) {
+                            stableId = filter.localId;
+                        }
                         filterTabsView.addTab(a, filter.localId, filter.name, filter.entities, filter.title_noanimate, false, filters.get(a).locked, filter.emoticon);
                     }
                 }
-                if (stableId < 0 || !filterTabsView.selectTabWithStableId(stableId)) {
+                if (updateCurrentTab || !filterTabsView.selectTabWithStableId(stableId)) {
                     int position = 0;
                     if (stableId > 0) {
                         for (int a = 0; a < filterTabsView.getTabsCount(); a++) {
@@ -8176,37 +8227,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     AndroidUtilities.cancelRunOnUIThread(filterTabsBootstrapTimeout);
                     AndroidUtilities.runOnUIThread(filterTabsBootstrapTimeout, 250);
                 }
-                if (updateCurrentTab) {
+                MessagesController.DialogFilter selectedFilter = filters.get(viewPages[0].selectedType);
+                if (updateCurrentTab || (selectedFilter.isDefault()
+                        ? viewPages[0].dialogsType != initialDialogsType
+                        : selectedFilter != boundFilter || selectedFilter != getSelectedDialogFilter(viewPages[0].dialogsType))) {
                     switchToCurrentSelectedMode(false);
                 }
                 if (filterTabsView.isLocked(filterTabsView.getCurrentTabId())) {
                     filterTabsView.selectFirstTab();
                 }
-                if (!onlySelect && folderId == 0 && actionBar != null && actionBarDefaultTitle != null && viewPages != null && viewPages[0] != null) {
-                    FilterTabsView.Tab coldStartTab = filterTabsView.findTabById(viewPages[0].selectedType);
-                    if (coldStartTab != null) {
-                        CharSequence desiredTitle;
-                        if (app.nimarkogram.messenger.AppConfig.folderNameInHeader && !coldStartTab.isDefault) {
-                            // then fall back to title, then the cached default.
-                            if (coldStartTab.realTitle != null && coldStartTab.realTitle.length() > 0) {
-                                desiredTitle = coldStartTab.realTitle;
-                            } else if (coldStartTab.title != null && coldStartTab.title.length() > 0) {
-                                desiredTitle = coldStartTab.title;
-                            } else {
-                                desiredTitle = actionBarDefaultTitle;
-                            }
-                        } else {
-                            desiredTitle = actionBarDefaultTitle;
-                        }
-                        CharSequence currentTitle = actionBar.getTitle();
-                        if (currentTitle == null || !desiredTitle.toString().contentEquals(currentTitle)) {
-                            actionBar.setTitle(desiredTitle, statusDrawable, true);
-                        }
-                    }
-                }
+                updateFolderTitle(false, false);
             }
         } else {
-            if (filterTabsView.getVisibility() != View.GONE) {
+            if (canShowFilterTabsView || filterTabsView.getVisibility() != View.GONE) {
                 filterTabsView.setIsEditing(false);
                 showDoneItem(false);
 
@@ -8223,17 +8256,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 actionBar.setEnabled(true);
                 maybeStartTracking = false;
                 startedTracking = false;
-                if (viewPages[0].selectedType != filterTabsView.getDefaultTabId()) {
-                    viewPages[0].selectedType = filterTabsView.getDefaultTabId();
-                    viewPages[0].dialogsAdapter.setDialogsType(0);
+                viewPages[0].selectedType = 0;
+                viewPages[0].boundDialogFilter = null;
+                viewPages[1].boundDialogFilter = null;
+                if (viewPages[0].dialogsType != initialDialogsType) {
                     viewPages[0].dialogsType = initialDialogsType;
-                    viewPages[0].dialogsAdapter.notifyDataSetChanged();
+                    viewPages[0].dialogsAdapter.setDialogsType(initialDialogsType);
                 }
                 viewPages[1].setVisibility(View.GONE);
                 viewPages[1].selectedType = 0;
-                viewPages[1].dialogsAdapter.setDialogsType(0);
                 viewPages[1].dialogsType = initialDialogsType;
-                viewPages[1].dialogsAdapter.notifyDataSetChanged();
+                viewPages[1].dialogsAdapter.setDialogsType(initialDialogsType);
                 for (int a = 0; a < viewPages.length; a++) {
                     if (viewPages[a].dialogsType == DIALOGS_TYPE_DEFAULT && viewPages[a].archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN && hasHiddenArchive()) {
                         int p = viewPages[a].layoutManager.findFirstVisibleItemPosition();
@@ -8248,20 +8281,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 filterTabsView.resetTabId();
 
-                // tab is left), restore the action-bar title. If folderNameInHeader is on we
-                // crossfade animate; otherwise we snap to the default to clear any stale name.
-                if (actionBar != null && actionBarDefaultTitle != null) {
-                    CharSequence current = actionBar.getTitle();
-                    if (current == null || !actionBarDefaultTitle.toString().contentEquals(current)) {
-                        if (app.nimarkogram.messenger.AppConfig.folderNameInHeader) {
-                            actionBar.setTitleAnimatedX(actionBarDefaultTitle, statusDrawable, false, 80, true);
-                        } else {
-                            actionBar.setTitle(actionBarDefaultTitle, statusDrawable, true);
-                        }
-                    }
-                }
+                canShowFilterTabsView = false;
+                folderTitleBeforeTakeover = null;
+                updateFolderTitle(true, false);
             }
-            canShowFilterTabsView = false;
             updateFilterTabsVisibility(animated && !filterTabsBootstrapPending);
         }
         completeFilterTabsBootstrapIfReady();
@@ -8285,6 +8308,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         }
         updateUnreadOnlyBanner(filterTabsView.getVisibility() == View.VISIBLE);
+        if (pendingFolderNavigationId != null) {
+            int requestedId = pendingFolderNavigationId;
+            pendingFolderNavigationId = null;
+            if (canShowFilterTabsView) scrollToFolderTab(positionOfFolder(requestedId), false);
+        }
     }
 
     private void completeFilterTabsBootstrapIfReady() {
@@ -8604,13 +8632,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         updateStoriesVisibility(false);
         checkSuggestClearDatabase();
         checkUi_mainTabsVisible();
-        if (filterTabsView != null && viewPages[0] != null && viewPages[0].dialogsAdapter != null) {
-            int dialogsType = viewPages[0].dialogsAdapter.getDialogsType();
-            if (dialogsType == DIALOGS_TYPE_FOLDER1 || dialogsType == DIALOGS_TYPE_FOLDER2) {
-                MessagesController.DialogFilter dialogFilter = getSelectedDialogFilter(dialogsType);
-                if (dialogFilter != null) {
-                    filterTabsView.selectTabWithStableId(dialogFilter.localId);
-                }
+        restoreFolderTabOnResume();
+    }
+
+    private void restoreFolderTabOnResume() {
+        if (filterTabsView == null || filterTabsView.isAnimatingIndicator() || startedTracking || tabsAnimationInProgress
+                || viewPages == null || viewPages[0] == null || viewPages[0].dialogsAdapter == null) {
+            return;
+        }
+        int dialogsType = viewPages[0].dialogsAdapter.getDialogsType();
+        if (dialogsType == DIALOGS_TYPE_FOLDER1 || dialogsType == DIALOGS_TYPE_FOLDER2) {
+            MessagesController.DialogFilter filter = getSelectedDialogFilter(dialogsType);
+            if (filter != null) {
+                filterTabsView.selectTabWithStableId(filter.localId);
             }
         }
     }
@@ -12778,27 +12812,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         } else if (id == NotificationCenter.dialogFiltersUpdated) {
             updateFilterTabs(true, true);
-            // NimarkoGram: when folderNameInHeader toggle flips while on a non-default
-            // tab, the actionBar title was stuck on the previous value. Refresh it
-            // here so the toggle takes effect immediately without tab change.
-            if (actionBar != null && actionBarDefaultTitle != null && filterTabsView != null && viewPages != null && viewPages[0] != null) {
-                FilterTabsView.Tab currentTab = filterTabsView.findTabById(viewPages[0].selectedType);
-                if (currentTab != null) {
-                    if (app.nimarkogram.messenger.AppConfig.folderNameInHeader && !currentTab.isDefault) {
-                        // NG: TAB_TYPE_ICON yields empty currentTab.title — prefer
-                        CharSequence newTitle;
-                        if (currentTab.realTitle != null && currentTab.realTitle.length() > 0) {
-                            newTitle = currentTab.realTitle;
-                        } else if (currentTab.title != null && currentTab.title.length() > 0) {
-                            newTitle = currentTab.title;
-                        } else {
-                            newTitle = actionBarDefaultTitle;
-                        }
-                        actionBar.setTitle(newTitle, null, true);
-                    } else {
-                        actionBar.setTitle(actionBarDefaultTitle, statusDrawable, true);
-                    }
-                }
+            if (filterTabsUpdatePending) {
+                return;
             }
             updateUnreadOnlyBanner(true);
         } else if (id == NotificationCenter.customTitleUpdated) {
@@ -12808,21 +12823,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (!onlySelect && folderId == 0 && communityId == 0 && actionBar != null) {
                 actionBarDefaultTitle = new SpannableStringBuilder(
                         app.nimarkogram.messenger.AppConfig.resolveMainTitle(getString(R.string.AppName)));
-                FilterTabsView.Tab currentTab = (filterTabsView != null && viewPages != null && viewPages[0] != null)
-                        ? filterTabsView.findTabById(viewPages[0].selectedType) : null;
-                if (app.nimarkogram.messenger.AppConfig.folderNameInHeader && currentTab != null && !currentTab.isDefault) {
-                    CharSequence newTitle;
-                    if (currentTab.realTitle != null && currentTab.realTitle.length() > 0) {
-                        newTitle = currentTab.realTitle;
-                    } else if (currentTab.title != null && currentTab.title.length() > 0) {
-                        newTitle = currentTab.title;
-                    } else {
-                        newTitle = actionBarDefaultTitle;
-                    }
-                    actionBar.setTitle(newTitle, null, true);
-                } else {
-                    actionBar.setTitle(actionBarDefaultTitle, statusDrawable, true);
-                }
+                updateFolderTitle(false, false);
                 // NimarkoGram: also push the new title into the stories brand slot so the collapsed stories
                 // header (revealed on scroll-with-stories) stays in sync. The brand slot mirrors the no-folder
                 // main title; folder names live only in the ActionBar title, not the brand.

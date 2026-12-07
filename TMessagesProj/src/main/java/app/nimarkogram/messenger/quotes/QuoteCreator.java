@@ -56,6 +56,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
@@ -109,6 +110,7 @@ import app.nimarkogram.messenger.notifications.InAppNotifications;
 public final class QuoteCreator {
 
     public static final int MAX_MESSAGES = 20;
+    static final int SCHEDULE_WHEN_ONLINE = 0x7FFFFFFE;
     private static final long MAX_EXPORT_PIXELS = 6_000_000L;
     private static final long LOW_MEMORY_EXPORT_PIXELS = 3_000_000L;
     private static final long MAX_LIVE_PREVIEW_PIXELS = 1_600_000L;
@@ -152,16 +154,16 @@ public final class QuoteCreator {
     ) {
         if (requestCode != LEGACY_SAVE_PERMISSION_REQUEST) return false;
         PendingLegacySave pending;
+        QuoteSheet quoteSheet;
         synchronized (LEGACY_SAVE_LOCK) {
             pending = pendingLegacySave;
+            if (pending == null) return true;
+            quoteSheet = pending.quoteSheet.get();
+            if (quoteSheet != null && quoteSheet.chatActivity != chatActivity) return true;
             pendingLegacySave = null;
         }
-        if (pending == null) return true;
-        QuoteSheet quoteSheet = pending.quoteSheet.get();
-        if (quoteSheet == null || quoteSheet.dismissed || quoteSheet.chatActivity != chatActivity) {
-            return true;
-        }
-
+        if (quoteSheet == null) return true;
+        if (!quoteSheet.canPublishGallerySave(pending.file, pending.generation)) return true;
         boolean granted = grantResults != null
                 && grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
@@ -171,7 +173,7 @@ public final class QuoteCreator {
             quoteSheet.showSheetStatus(R.string.NM_QC_Failed);
             return true;
         }
-        quoteSheet.saveToGallery(pending.file);
+        quoteSheet.saveToGallery(pending.file, pending.generation);
         return true;
     }
 
@@ -273,6 +275,7 @@ public final class QuoteCreator {
         TLRPC.Message owner = message.messageOwner;
         long dialogId = dialogId(owner);
         return !owner.noforwards
+                && (owner.restriction_reason == null || owner.restriction_reason.isEmpty())
                 && !(owner instanceof TLRPC.TL_messageEmpty)
                 && !(owner.media instanceof TLRPC.TL_messageMediaPaidMedia)
                 && !DialogObject.isEncryptedDialog(dialogId)
@@ -290,10 +293,28 @@ public final class QuoteCreator {
     }
 
     static MessageObject eligibleReply(MessageObject message) {
+        return eligibleReply(message, message.replyMessageObject);
+    }
+
+    private static MessageObject selectedOrLoadedReply(List<MessageObject> source, MessageObject message) {
+        if (message.replyMessageObject != null && !(message.replyMessageObject.messageOwner instanceof TLRPC.TL_messageEmpty)) {
+            return eligibleReply(message);
+        }
         TLRPC.MessageReplyHeader header = message.messageOwner.reply_to;
-        MessageObject reply = message.replyMessageObject;
+        if (header == null || header.reply_to_msg_id == 0 || header.reply_to_ephemeral) return null;
+        long dialog = header.reply_to_peer_id == null ? dialogId(message.messageOwner)
+                : DialogObject.getPeerDialogId(header.reply_to_peer_id);
+        for (MessageObject candidate : source) {
+            if (candidate.currentAccount == message.currentAccount && candidate.getId() == header.reply_to_msg_id
+                    && dialogId(candidate.messageOwner) == dialog) return eligibleReply(message, candidate);
+        }
+        return null;
+    }
+
+    private static MessageObject eligibleReply(MessageObject message, MessageObject reply) {
+        TLRPC.MessageReplyHeader header = message.messageOwner.reply_to;
         if (header == null || header.reply_to_msg_id == 0 || header.reply_to_ephemeral
-                || !isMessageEligible(reply) || reply.getId() != header.reply_to_msg_id) {
+                || !isMessageEligible(reply) || reply.currentAccount != message.currentAccount || reply.getId() != header.reply_to_msg_id) {
             return null;
         }
         long expected = header.reply_to_peer_id == null ? dialogId(message.messageOwner)
@@ -302,7 +323,7 @@ public final class QuoteCreator {
         if (expected == 0 || expected != referenced) return null;
         if (header.quote_rich != null && !header.quote_rich.isEmpty() && TextUtils.isEmpty(header.quote_text)) return null;
         if (!TextUtils.isEmpty(header.quote_text) && (reply.messageOwner.action != null
-                || QuotePrivacyView.replyExcerptStart(header, reply.messageOwner.message) < 0)) return null;
+                || QuotePrivacyText.replyExcerptStart(header, QuotePrivacyText.excerptSource(reply)) < 0)) return null;
         if (referenced != dialogId(message.messageOwner)) {
             MessagesController controller = MessagesController.getInstance(reply.currentAccount);
             if (referenced > 0 ? controller.getUserFull(referenced) == null
@@ -416,80 +437,98 @@ public final class QuoteCreator {
         }, CACHE_LIFETIME_MS);
     }
 
-    private static void saveQuoteToGallery(File source, Utilities.Callback<Uri> callback) {
-        EXPORT_QUEUE.postRunnable(() -> {
-            Uri result = null;
-            if (source != null && source.isFile()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    result = saveQuoteWithMediaStore(source);
-                } else {
-                    result = saveQuoteToLegacyPictures(source);
-                }
-            }
-            Uri savedUri = result;
-            AndroidUtilities.runOnUIThread(() -> callback.run(savedUri));
-        });
-    }
+    private static final class StagedGallerySave {
+        private final File source;
+        private Uri pendingUri;
+        private File legacyStage;
+        private File legacyDirectory;
 
-    private static Uri saveQuoteWithMediaStore(File source) {
-        ContentResolver resolver = ApplicationLoader.applicationContext.getContentResolver();
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.Images.Media.DISPLAY_NAME, source.getName());
-        values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
-        values.put(
-                MediaStore.Images.Media.RELATIVE_PATH,
-                Environment.DIRECTORY_PICTURES + File.separator + "NimarkoGram"
-        );
-        values.put(MediaStore.Images.Media.IS_PENDING, 1);
-        Uri uri = null;
-        try {
-            uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
-            if (uri == null) throw new IOException("Unable to create gallery item");
-            try (FileInputStream input = new FileInputStream(source);
-                 OutputStream output = resolver.openOutputStream(uri, "w")) {
-                if (output == null) throw new IOException("Unable to open gallery item");
-                copyStream(input, output);
-            }
-            values.clear();
-            values.put(MediaStore.Images.Media.IS_PENDING, 0);
-            if (resolver.update(uri, values, null, null) <= 0) {
-                throw new IOException("Unable to publish gallery item");
-            }
-            return uri;
-        } catch (Throwable error) {
-            FileLog.e(error);
-            if (uri != null) {
-                try {
-                    resolver.delete(uri, null, null);
-                } catch (Throwable deleteError) {
-                    FileLog.e(deleteError);
-                }
-            }
-            return null;
+        private StagedGallerySave(File source) {
+            this.source = source;
         }
-    }
 
-    private static Uri saveQuoteToLegacyPictures(File source) {
-        File directory = new File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                "NimarkoGram"
-        );
-        File destination = null;
-        try {
-            if (!directory.exists() && !directory.mkdirs()) {
+        static StagedGallerySave prepare(File source) {
+            StagedGallerySave item = new StagedGallerySave(source);
+            try (InputStream input = new FileInputStream(source);
+                 OutputStream output = item.openStage()) {
+                copyStream(input, output);
+            } catch (Throwable error) {
+                FileLog.e(error);
+                item.discard();
+                return null;
+            }
+            return item;
+        }
+
+        private OutputStream openStage() throws IOException {
+            String folder = "NimarkoGram";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentResolver resolver = ApplicationLoader.applicationContext.getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, source.getName());
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + folder);
+                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+                pendingUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (pendingUri == null) throw new IOException("Unable to create gallery item");
+                OutputStream output = resolver.openOutputStream(pendingUri, "w");
+                if (output == null) throw new IOException("Unable to open gallery item");
+                return output;
+            }
+            File cache = ApplicationLoader.applicationContext.getExternalCacheDir();
+            if (cache == null) throw new IOException("External cache unavailable");
+            legacyDirectory = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), folder);
+            if (!legacyDirectory.isDirectory() && !legacyDirectory.mkdirs() && !legacyDirectory.isDirectory()) {
                 throw new IOException("Unable to create gallery directory");
             }
-            destination = uniqueFile(directory, source.getName());
-            try (FileInputStream input = new FileInputStream(source);
-                 FileOutputStream output = new FileOutputStream(destination)) {
-                copyStream(input, output);
+            File stagingDirectory = new File(cache, folder);
+            if (!stagingDirectory.isDirectory() && !stagingDirectory.mkdirs() && !stagingDirectory.isDirectory()) {
+                throw new IOException("Unable to create gallery staging directory");
             }
-            AndroidUtilities.addMediaToGallery(destination);
-            return Uri.fromFile(destination);
-        } catch (Throwable error) {
-            FileLog.e(error);
-            if (destination != null && destination.exists()) destination.delete();
-            return null;
+            long cutoff = System.currentTimeMillis() - CACHE_LIFETIME_MS;
+            File[] abandoned = stagingDirectory.listFiles((dir, name) -> name.startsWith(".quote_") && name.endsWith(".tmp"));
+            if (abandoned != null) {
+                for (File file : abandoned) {
+                    if (file.isFile() && file.lastModified() < cutoff && !file.delete()) {
+                        FileLog.d("Unable to remove old gallery stage");
+                    }
+                }
+            }
+            legacyStage = File.createTempFile(".quote_", ".tmp", stagingDirectory);
+            return new FileOutputStream(legacyStage);
+        }
+
+        void publish() throws IOException {
+            if (pendingUri != null) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.IS_PENDING, 0);
+                if (ApplicationLoader.applicationContext.getContentResolver().update(pendingUri, values, null, null) <= 0) {
+                    throw new IOException("Unable to publish gallery item");
+                }
+            } else {
+                File destination = uniqueFile(legacyDirectory, source.getName());
+                if (!destination.createNewFile()) throw new IOException("Gallery name already in use");
+                boolean published = false;
+                try {
+                    if (!legacyStage.renameTo(destination)) throw new IOException("Unable to publish gallery file");
+                    AndroidUtilities.addMediaToGallery(destination);
+                    published = true;
+                } finally {
+                    if (!published && !destination.delete()) FileLog.d("Unable to remove failed gallery file");
+                }
+            }
+        }
+
+        void discard() {
+            try {
+                if (pendingUri != null) {
+                    ApplicationLoader.applicationContext.getContentResolver().delete(pendingUri, null, null);
+                } else if (legacyStage != null && !legacyStage.delete() && legacyStage.exists()) {
+                    FileLog.d("Unable to remove staged gallery file");
+                }
+            } catch (Throwable error) {
+                FileLog.e(error);
+            }
         }
     }
 
@@ -518,8 +557,10 @@ public final class QuoteCreator {
     private static final class PendingLegacySave {
         final WeakReference<QuoteSheet> quoteSheet;
         final File file;
+        final int generation;
 
-        PendingLegacySave(QuoteSheet quoteSheet, File file) {
+        PendingLegacySave(QuoteSheet quoteSheet, File file, int generation) {
+            this.generation = generation;
             this.quoteSheet = new WeakReference<>(quoteSheet);
             this.file = file;
         }
@@ -536,7 +577,9 @@ public final class QuoteCreator {
         private final String body, quote;
         private final int quoteOffset;
         private final boolean explicitOffset;
-        private final int[] spoilers, quoteSpoilers;
+        private final int[] ranges, quoteRanges;
+        private final byte[] quoteOption, richText;
+        private final PollSnapshot poll;
 
         TextSnapshot(TLRPC.Message source) {
             TLRPC.MessageReplyHeader header = source.reply_to;
@@ -544,46 +587,113 @@ public final class QuoteCreator {
             quote = header == null ? null : header.quote_text;
             quoteOffset = header == null ? 0 : header.quote_offset;
             explicitOffset = header != null && (header.flags & TLObject.FLAG_10) != 0;
-            spoilers = copySpoilers(source.entities);
-            quoteSpoilers = copySpoilers(header == null ? null : header.quote_entities);
+            ranges = copyRanges(source.entities);
+            quoteRanges = copyRanges(header == null ? null : header.quote_entities);
+            richText = QuoteRichMessage.snapshot(source);
+            quoteOption = header == null || header.poll_option == null ? null : header.poll_option.clone();
+            TLRPC.Poll current = pollOf(source);
+            poll = current == null ? null : new PollSnapshot(current);
         }
 
         boolean matches(TLRPC.Message source) {
-            if (source == null || !TextUtils.equals(body, source.message) || !matchesSpoilers(source.entities, spoilers)) return false;
+            if (source == null || !TextUtils.equals(body, source.message) || !matchesRanges(source.entities, ranges)) return false;
             TLRPC.MessageReplyHeader header = source.reply_to;
-            return TextUtils.equals(quote, header == null ? null : header.quote_text)
+            TLRPC.Poll current = pollOf(source);
+            return (poll == null ? current == null : poll.matches(current))
+                    && TextUtils.equals(quote, header == null ? null : header.quote_text)
                     && (TextUtils.isEmpty(quote) || header.quote_offset == quoteOffset
                             && explicitOffset == ((header.flags & TLObject.FLAG_10) != 0))
-                    && matchesSpoilers(header == null ? null : header.quote_entities, quoteSpoilers);
+                    && java.util.Arrays.equals(richText, QuoteRichMessage.snapshot(source))
+                    && java.util.Arrays.equals(quoteOption, header == null ? null : header.poll_option)
+                    && matchesRanges(header == null ? null : header.quote_entities, quoteRanges);
         }
 
-        private static int[] copySpoilers(ArrayList<TLRPC.MessageEntity> entities) {
+        private static TLRPC.Poll pollOf(TLRPC.Message source) {
+            return source.media instanceof TLRPC.TL_messageMediaPoll media ? media.poll : null;
+        }
+
+        private static final class PollSnapshot {
+            final long id;
+            final PollLine question;
+            final PollLine[] answers;
+
+            PollSnapshot(TLRPC.Poll poll) {
+                id = poll.id;
+                question = new PollLine(poll.question, null);
+                answers = new PollLine[poll.answers == null ? 0 : poll.answers.size()];
+                for (int i = 0; i < answers.length; i++) {
+                    TLRPC.PollAnswer answer = poll.answers.get(i);
+                    if (answer != null) answers[i] = new PollLine(answer.text, answer.option);
+                }
+            }
+
+            boolean matches(TLRPC.Poll current) {
+                if (current == null || id != current.id || !question.matches(current.question, null)
+                        || answers.length != (current.answers == null ? 0 : current.answers.size())) return false;
+                for (int i = 0; i < answers.length; i++) {
+                    TLRPC.PollAnswer answer = current.answers.get(i);
+                    if (answer == null ? answers[i] != null
+                            : answers[i] == null || !answers[i].matches(answer.text, answer.option)) return false;
+                }
+                return true;
+            }
+        }
+
+        private static final class PollLine {
+            private final String text;
+            private final int[] ranges;
+            private final byte[] option;
+
+            PollLine(TLRPC.TL_textWithEntities line, byte[] option) {
+                text = line == null ? null : line.text;
+                ranges = copyRanges(line == null ? null : line.entities);
+                this.option = option == null ? null : option.clone();
+            }
+
+            boolean matches(TLRPC.TL_textWithEntities line, byte[] option) {
+                return TextUtils.equals(text, line == null ? null : line.text)
+                        && java.util.Arrays.equals(this.option, option)
+                        && matchesRanges(line == null ? null : line.entities, ranges);
+            }
+        }
+
+        private static int rangeType(TLRPC.MessageEntity entity) {
+            if (entity instanceof TLRPC.TL_messageEntitySpoiler) return TLRPC.TL_messageEntitySpoiler.constructor;
+            if (entity instanceof TLRPC.TL_messageEntityFormattedDate) return TLRPC.TL_messageEntityFormattedDate.constructor;
+            return 0;
+        }
+
+        private static int[] copyRanges(ArrayList<TLRPC.MessageEntity> entities) {
             if (entities == null) return NONE;
             int[] ranges = null;
             int count = 0;
             for (int i = 0; i < entities.size(); i++) {
                 TLRPC.MessageEntity e = entities.get(i);
-                if (!(e instanceof TLRPC.TL_messageEntitySpoiler) || e.length <= 0) continue;
-                if (ranges == null) ranges = new int[entities.size() * 2];
+                int type = rangeType(e);
+                if (type == 0 || e.length <= 0) continue;
+                if (ranges == null) ranges = new int[entities.size() * 3];
+                ranges[count++] = type;
                 ranges[count++] = e.offset;
                 ranges[count++] = e.length;
             }
             return count == 0 ? NONE : java.util.Arrays.copyOf(ranges, count);
         }
 
-        private static boolean matchesSpoilers(ArrayList<TLRPC.MessageEntity> entities, int[] ranges) {
+        private static boolean matchesRanges(ArrayList<TLRPC.MessageEntity> entities, int[] ranges) {
             int count = 0;
             for (int i = 0; entities != null && i < entities.size(); i++) {
                 TLRPC.MessageEntity e = entities.get(i);
-                if (!(e instanceof TLRPC.TL_messageEntitySpoiler) || e.length <= 0) continue;
-                if (count == ranges.length || e.offset != ranges[count] || e.length != ranges[count + 1]) return false;
-                count += 2;
+                int type = rangeType(e);
+                if (type == 0 || e.length <= 0) continue;
+                if (count == ranges.length || type != ranges[count]
+                        || e.offset != ranges[count + 1] || e.length != ranges[count + 2]) return false;
+                count += 3;
             }
             return count == ranges.length;
         }
     }
 
-    private static final class QuoteSheet {
+    private static final class QuoteSheet implements NotificationCenter.NotificationCenterDelegate {
         private final ChatActivity chatActivity;
         private final Activity activity;
         private final Theme.ResourcesProvider resourcesProvider;
@@ -687,11 +797,12 @@ public final class QuoteCreator {
             bodies = new String[messages.size()];
             sourceText = new TextSnapshot[messages.size()];
             replyText = new TextSnapshot[messages.size()];
+            staleReply = new boolean[messages.size()];
             for (int i = 0; i < bodies.length; i++) {
                 MessageObject message = messages.get(i);
-                bodies[i] = QuotePrivacyView.body(message);
+                bodies[i] = QuotePrivacyText.body(message);
                 sourceText[i] = new TextSnapshot(message.messageOwner);
-                MessageObject reply = eligibleReply(message);
+                MessageObject reply = selectedOrLoadedReply(messages, message);
                 if (reply != null) replyText[i] = new TextSnapshot(reply.messageOwner);
             }
 
@@ -705,7 +816,7 @@ public final class QuoteCreator {
                 @Override public void privacy() { if (privacyEditor != null) closePrivacy(); else openPrivacy(); }
                 @Override public void undo() {
                     if (canEditPrivacy() && hasPrivacyUndo()) {
-                        EditStep step = undoPrivacy.pop();
+                        EditStep step = undoPrivacy.peek();
                         updatePrivacy(step.undo(privacy), step);
                     }
                 }
@@ -732,17 +843,27 @@ public final class QuoteCreator {
                 }
 
                 @Override public boolean dispatchTouchEvent(MotionEvent e) {
-                    return (privacyEditor == null || e.getActionMasked() == MotionEvent.ACTION_CANCEL) && super.dispatchTouchEvent(e);
+                    if (privacyEditor != null && e.getActionMasked() != MotionEvent.ACTION_CANCEL) return false;
+                    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                        downY = e.getY();
+                        recordedDrag = false;
+                    }
+                    return super.dispatchTouchEvent(e);
                 }
 
                 @Override public boolean dispatchHoverEvent(MotionEvent e) {
                     return privacyEditor == null && super.dispatchHoverEvent(e);
                 }
 
+                @Override public boolean requestChildRectangleOnScreen(View child, Rect rectangle, boolean immediate) {
+                    return privacyEditor == null && super.requestChildRectangleOnScreen(child, rectangle, immediate);
+                }
+
                 @Override public boolean onGenericMotionEvent(MotionEvent event) {
                     if (privacyEditor != null) return false;
-                    if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) scrollIntent++;
-                    return super.onGenericMotionEvent(event);
+                    boolean handled = super.onGenericMotionEvent(event);
+                    if (handled && event.getActionMasked() == MotionEvent.ACTION_SCROLL) scrollIntent++;
+                    return handled;
                 }
 
                 @Override public boolean executeKeyEvent(android.view.KeyEvent event) {
@@ -766,9 +887,8 @@ public final class QuoteCreator {
                     int action = event.getActionMasked();
                     if (action == MotionEvent.ACTION_DOWN) {
                         keepTouchForScrolling = canScrollVertically(-1);
-                        downY = event.getY();
-                        recordedDrag = false;
-                    } else if (action == MotionEvent.ACTION_MOVE && !recordedDrag && Math.abs(event.getY() - downY) > slop) {
+                    } else if (action == MotionEvent.ACTION_MOVE && !recordedDrag && Math.abs(event.getY() - downY) > slop
+                            && (canScrollVertically(-1) || canScrollVertically(1))) {
                         recordedDrag = true;
                         scrollIntent++;
                     }
@@ -851,7 +971,8 @@ public final class QuoteCreator {
 
                 @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                     super.onLayout(changed, left, top, right, bottom);
-                    if (previewBoundsHeight < 0 || quoteCard == null || !quoteCard.isBuildComplete()) return;
+                    if (quoteCard == null || !quoteCard.isBuildComplete()) return;
+                    if (previewBoundsHeight < 0) return;
                     int cardHeight = quoteCard.getMeasuredHeight();
                     int viewport = Math.max(0, scrollView.getHeight() - getPaddingTop() - getPaddingBottom());
                     int topPadding = getPaddingTop() + Math.max(0, viewport - cardHeight) / 2;
@@ -885,7 +1006,12 @@ public final class QuoteCreator {
             rootView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
                 private final ViewTreeObserver.OnPreDrawListener guard = () -> {
                     if (!dismissed) {
-                        checkSourceProtection();
+                        if (checkSourceProtection() && bitmapPreview != null && previewBitmap != null
+                                && (quoteCard.getWidth() != previewBitmap.getWidth()
+                                || quoteCard.getHeight() != previewBitmap.getHeight())) {
+                            showLivePreview();
+                            return false;
+                        }
                     } else if (quoteCard != null && !canShowDepartingPreview()) {
                         rootView.stage.setVisibility(View.INVISIBLE);
                         releasePreview();
@@ -1015,6 +1141,11 @@ public final class QuoteCreator {
                 onDismiss();
                 return false;
             }
+            NotificationCenter center = NotificationCenter.getInstance(chatActivity.getCurrentAccount());
+            center.addObserver(this, NotificationCenter.replaceMessagesObjects);
+            center.addObserver(this, NotificationCenter.messagesDeleted);
+            center.addObserver(this, NotificationCenter.didUpdatePollResults);
+            observingSources = true;
             publishNotificationFocus(getNotificationPanel(chatActivity) != null);
             schedulePreviewBuild();
             return true;
@@ -1174,19 +1305,24 @@ public final class QuoteCreator {
             return exactScroll != null && exactScroll.canRestore(privacy, scrollView, scrollIntent);
         }
 
+        private void showLivePreview() {
+            if (bitmapPreview == null) return;
+            bitmapPreview.animate().cancel();
+            bitmapPreview.release();
+            previewFrame.removeView(bitmapPreview);
+            bitmapPreview = null;
+            previewBitmap = null;
+            quoteCard.setAlpha(1f);
+            quoteCard.setVisibility(View.VISIBLE);
+            quoteCard.setStaticMediaActive(true);
+            quoteCard.updateVisibleMediaState();
+        }
+
         private void openPrivacy() {
             if (!canEditPrivacy() || !checkSourceProtection()) return;
             if (privacyEditor != null) return;
-            if (bitmapPreview != null) {
-                bitmapPreview.animate().cancel();
-                bitmapPreview.release();
-                previewFrame.removeView(bitmapPreview);
-                bitmapPreview = null;
-                previewBitmap = null;
-                quoteCard.setVisibility(View.VISIBLE);
-                quoteCard.setStaticMediaActive(true);
-                quoteCard.updateVisibleMediaState();
-            }
+            if ((previewReady && !scrollLayoutPending) || scrollIntent != previewAnchorIntent) capturePreviewAnchor();
+            showLivePreview();
             ++inspectorEpoch;
             boolean reversing = departingChrome != null;
             float lowerX = scrollView.getTranslationX();
@@ -1202,7 +1338,7 @@ public final class QuoteCreator {
                 privacyEditor.setRouteActive(true);
             } else {
                 inspectorChanged = reversing || privacy.isEdited();
-                privacyEditor = new QuotePrivacyEditor(activity, resourcesProvider, bodies, privacy,
+                privacyEditor = new QuotePrivacyEditor(activity, resourcesProvider, messages.size(), this::editorBody, privacy,
                         next -> updatePrivacy(next, null));
                 privacyEditor.setSourceGuard(this::guardVisiblePair);
                 privacyEditor.setOnCompactDetail(rootView::setCompactDetail);
@@ -1225,6 +1361,13 @@ public final class QuoteCreator {
             renderControls();
         }
 
+        private String editorBody(int index) {
+            MessageObject message = messages.get(index);
+            String snapshot = bodies[index];
+            if (!snapshot.equals(QuotePrivacyText.body(message))) return "";
+            return privacy.hiddenFields() == 0 ? snapshot : QuotePrivacyText.body(message, privacy.hiddenFields());
+        }
+
         private boolean guardVisiblePair() {
             if (dismissed) return false;
             return checkSourceProtection();
@@ -1240,8 +1383,13 @@ public final class QuoteCreator {
             if (child.getParent() == rootView.stage) rootView.stage.removeView(child);
         }
 
-        private void updatePrivacy(QuotePrivacy next, EditStep restore) {
-            if (!canEditPrivacy() || !checkSourceProtection() || next == privacy) return;
+        private boolean updatePrivacy(QuotePrivacy next, EditStep restore) {
+            if (!canEditPrivacy() || !checkSourceProtection() || next == privacy) return false;
+            if (!hasCurrentText(next)) {
+                showError(chatActivity, R.string.QuoteOutdated);
+                return false;
+            }
+            if (restore != null) undoPrivacy.pop();
             if (privacyEditor != null) inspectorChanged = true;
             inspectorMotion.finish();
             disposeLeavingEditor();
@@ -1250,7 +1398,7 @@ public final class QuoteCreator {
             if (heldEditedPreview != null && !heldEditedPreview.privacy.covers(next)) discardHeldPreview();
             revealRestoredPreview = restore != null && privacyEditor == null;
             if (revealRestoredPreview && privacy.isEdited() && privacy.covers(next) && previewReady && bitmapPreview == null
-                    && quoteCard != null && quoteCard.usesPrivacyLayout()) {
+                    && quoteCard != null && quoteCard.hasPrivacyEdits()) {
                 discardHeldPreview();
                 heldEditedPreview = quoteCard;
                 heldViewportTop = quoteCard.getTop() - scrollView.getScrollY();
@@ -1262,20 +1410,10 @@ public final class QuoteCreator {
             }
             boolean userMoved = scrollLayoutPending && scrollIntent != previewAnchorIntent;
             boolean settled = previewReady && (!scrollLayoutPending || userMoved);
-            if (settled || userMoved) {
-                pendingScrollY = scrollView.getScrollY();
-                anchorIndex = -1;
-                anchorBottom = pendingScrollY > 0 && !scrollView.canScrollVertically(1);
-                QuoteCardView old = quoteCard != null ? quoteCard : heldEditedPreview;
-                if (old != null && old.isBuildComplete() && pendingScrollY > 0 && !anchorBottom) {
-                    int localY = pendingScrollY - old.getTop();
-                    anchorIndex = old.findAnchor(localY);
-                    anchorOffset = localY - old.anchorTop(anchorIndex);
-                }
-            }
+            if (privacyEditor == null && (settled || userMoved)) capturePreviewAnchor();
             EditStep bookmark = restore != null ? restore : recordPrivacyEdit(next, settled);
             privacy = next;
-            if (restore != null && privacyEditor != null) privacyEditor.restoreRevision(next, bodies);
+            if (restore != null && privacyEditor != null) privacyEditor.restoreRevision(next);
             exportedFile = null;
             ++exportGeneration;
             stopPreviewBoundsMotion();
@@ -1304,6 +1442,7 @@ public final class QuoteCreator {
                     startPreviewBuild(previewGeneration);
                 });
             }
+            return true;
         }
 
         private void renderControls() {
@@ -1314,19 +1453,106 @@ public final class QuoteCreator {
         }
 
         private final TextSnapshot[] sourceText, replyText;
+        private final boolean[] staleReply;
+        private boolean sourceInvalidated;
+        private boolean observingSources;
 
-        private boolean hasCurrentText() {
+        @Override
+        public void didReceivedNotification(int id, int account, Object... args) {
+            if (dismissed || account != chatActivity.getCurrentAccount()) return;
+            if (id == NotificationCenter.didUpdatePollResults) {
+                onPollUpdate(account, (Long) args[0], (TLRPC.Poll) args[1]);
+                return;
+            }
+            final boolean deletion = id == NotificationCenter.messagesDeleted;
+            if (!deletion && id != NotificationCenter.replaceMessagesObjects) return;
+            boolean scheduled = deletion && (Boolean) args[2];
+            long eventPeer = (Long) args[deletion ? 1 : 0];
+            List<?> changed = (List<?>) args[deletion ? 0 : 1];
+            for (int i = 0; i < messages.size(); i++) {
+                MessageObject message = messages.get(i);
+                if (message.currentAccount != account) continue;
+                TLRPC.Message owner = message.messageOwner;
+                if (owner == null) {
+                    sourceInvalidated = true;
+                    continue;
+                }
+                if ((!deletion || scheduled == chatActivity.isInScheduleMode())
+                        && sourceChanged(message.getId(), owner.peer_id, dialogId(owner), deletion, eventPeer, changed)) {
+                    sourceInvalidated = true;
+                }
+                TLRPC.MessageReplyHeader header = owner.reply_to;
+                if (header != null && header.reply_to_msg_id != 0 && (!deletion || scheduled == header.reply_to_scheduled)) {
+                    TLRPC.Peer peer = header.reply_to_peer_id;
+                    if (sourceChanged(header.reply_to_msg_id, peer == null ? owner.peer_id : peer,
+                            peer == null ? dialogId(owner) : DialogObject.getPeerDialogId(peer), deletion, eventPeer, changed)) {
+                        staleReply[i] = true;
+                    }
+                }
+            }
+            if (!hasCurrentText(privacy)) checkSourceProtection();
+        }
+
+        private void onPollUpdate(int account, long id, TLRPC.Poll replacement) {
+            boolean affected = false;
+            for (int i = 0; i < sourceText.length; i++) {
+                MessageObject message = messages.get(i);
+                if (message.currentAccount != account) continue;
+                TextSnapshot.PollSnapshot selected = sourceText[i].poll;
+                if (selected != null && selected.id == id) {
+                    affected = true;
+                    if (replacement != null && !selected.matches(replacement)) sourceInvalidated = true;
+                }
+                captureLoadedReply(i, message);
+                TextSnapshot.PollSnapshot reply = replyText[i] == null ? null : replyText[i].poll;
+                if (reply != null && reply.id == id) {
+                    affected = true;
+                    if (replacement != null && !reply.matches(replacement)) staleReply[i] = true;
+                }
+            }
+            if (affected && !hasCurrentText(privacy)) checkSourceProtection();
+        }
+
+        private boolean sourceChanged(int id, TLRPC.Peer peer, long dialog, boolean deletion, long eventPeer, List<?> changed) {
+            if (deletion) {
+                return (peer == null ? 0 : peer.channel_id) == eventPeer && changed.contains(id);
+            }
+            if (eventPeer != dialog) return false;
+            for (Object item : changed) {
+                if (item instanceof MessageObject replacement && id == replacement.getId()
+                        && chatActivity.getCurrentAccount() == replacement.currentAccount) return true;
+            }
+            return false;
+        }
+
+        private void captureLoadedReply(int i, MessageObject message) {
+            if (replyText[i] != null) return;
+            MessageObject reply = message.replyMessageObject;
+            if (reply != null && reply.messageOwner != null
+                    && (TextSnapshot.pollOf(reply.messageOwner) != null || reply.messageOwner.rich_message != null)
+                    && eligibleReply(message) != null) {
+                replyText[i] = new TextSnapshot(reply.messageOwner);
+            }
+        }
+
+        private boolean hasCurrentText(QuotePrivacy state) {
+            if (sourceInvalidated) return false;
             for (int i = 0; i < messages.size(); i++) {
                 MessageObject message = messages.get(i);
                 if (!sourceText[i].matches(message.messageOwner)) return false;
-                if (replyText[i] != null && (message.replyMessageObject == null
-                        || !replyText[i].matches(message.replyMessageObject.messageOwner))) return false;
+                captureLoadedReply(i, message);
+                if (!state.hides(QuotePrivacy.REPLIES) && !state.isWholeMessageMasked(i)
+                        && (replyText[i] != null || staleReply[i])) {
+                    MessageObject reply = selectedOrLoadedReply(messages, message);
+                    if (replyText[i] != null && (reply == null || !replyText[i].matches(reply.messageOwner))) return false;
+                    if (staleReply[i] && reply != null) return false;
+                }
             }
             return true;
         }
 
         private boolean isSourceEligible() {
-            return isChatEligible(chatActivity) && areMessagesEligible(messages) && hasCurrentText()
+            return isChatEligible(chatActivity) && areMessagesEligible(messages) && hasCurrentText(privacy)
                     && (quoteCard == null || quoteCard.hasEligibleReplies(messages))
                     && (heldEditedPreview == null || heldEditedPreview.hasEligibleReplies(messages));
         }
@@ -1335,7 +1561,7 @@ public final class QuoteCreator {
             if (dismissed) return false;
             if (isSourceEligible()) return true;
             rootView.stage.setVisibility(View.INVISIBLE);
-            showError(chatActivity, hasCurrentText() ? R.string.NM_QC_Protected : R.string.QuoteOutdated);
+            showError(chatActivity, hasCurrentText(privacy) ? R.string.NM_QC_Protected : R.string.QuoteOutdated);
             onDismiss();
             sheet.dismiss();
             return false;
@@ -1370,7 +1596,7 @@ public final class QuoteCreator {
                 card.setVisibility(View.INVISIBLE);
                 quoteCard = card;
                 previewFrame.addView(card, cardLayoutParams());
-                if (previewShown && card.usesPrivacyLayout()) {
+                if (previewShown && card.hasPrivacyEdits()) {
                     buildEditedRows(generation, card);
                 } else {
                     previewFrame.postOnAnimation(() -> buildPreviewStep(generation));
@@ -1406,7 +1632,6 @@ public final class QuoteCreator {
                 public boolean onPreDraw() {
                     if (observer.isAlive()) observer.removeOnPreDrawListener(this);
                     if (isPreviewBuildValid(generation) && card == quoteCard) {
-                        if (scrollIntent == previewAnchorIntent) applyScrollAnchor(card);
                         completePreview(generation, card);
                     }
                     return true;
@@ -1559,6 +1784,7 @@ public final class QuoteCreator {
             if (!isPreviewBuildValid(generation) || quoteCard != card || previewReady
                     || !checkSourceProtection()) return;
             boolean restoring = previewShown;
+            if (restoring && scrollIntent == previewAnchorIntent) applyScrollAnchor(card);
             boolean revealUndo = restoring && revealRestoredPreview && privacyEditor == null;
             boolean animate = (!restoring || revealUndo) && shouldAnimatePreview();
             View content = bitmapPreview != null ? bitmapPreview : card;
@@ -1665,12 +1891,26 @@ public final class QuoteCreator {
                     if (observer.isAlive()) observer.removeOnPreDrawListener(this);
                     if (isPreviewBuildValid(generation)) {
                         if (scrollIntent == previewAnchorIntent) applyScrollAnchor(quoteCard);
+                        if (privacyEditor != null) capturePreviewAnchor();
                         exactScroll = null;
                         scrollLayoutPending = false;
                     }
                     return true;
                 }
             });
+        }
+
+        private void capturePreviewAnchor() {
+            pendingScrollY = scrollIntent == 0 ? 0 : scrollView.getScrollY();
+            anchorIndex = -1;
+            anchorBottom = pendingScrollY > 0 && !scrollView.canScrollVertically(1);
+            QuoteCardView card = quoteCard != null ? quoteCard : heldEditedPreview;
+            if (card == null || !card.isBuildComplete() || card.getHeight() == 0) return;
+            if (pendingScrollY > 0 && !anchorBottom) {
+                int localY = pendingScrollY - card.getTop();
+                anchorIndex = card.findAnchor(localY);
+                anchorOffset = localY - card.anchorTop(anchorIndex);
+            }
         }
 
         private void applyScrollAnchor(QuoteCardView card) {
@@ -1716,6 +1956,13 @@ public final class QuoteCreator {
                     && privacyEditor == null && heldEditedPreview == null && undoReveal == null
                     && rootView.stage.getVisibility() == View.VISIBLE && canShowDepartingPreview();
             dismissed = true;
+            if (observingSources) {
+                NotificationCenter center = NotificationCenter.getInstance(chatActivity.getCurrentAccount());
+                center.removeObserver(this, NotificationCenter.replaceMessagesObjects);
+                center.removeObserver(this, NotificationCenter.messagesDeleted);
+                center.removeObserver(this, NotificationCenter.didUpdatePollResults);
+                observingSources = false;
+            }
             rootView.retirePrimary();
             stopPreviewBoundsMotion();
             previewBoundsHeight = -1;
@@ -1901,8 +2148,12 @@ public final class QuoteCreator {
         private void renderStrips(ExportAction action, QuoteCardView card, int generation,
                                   int width, int height, QuoteExportSize size,
                                   boolean document, boolean rounded) {
-            writePng(action, generation, size, document, rounded, null,
+            QuoteStripEncoder.Painter frame = QuoteStripEncoder.singleFrame(size.width, size.height,
                     (canvas, top, rows) -> paintQuote(canvas, card, generation, width, height, size, rounded));
+            writePng(action, generation, size, document, rounded, null, (canvas, top, rows) -> {
+                checkExportFrame(card, generation, width, height);
+                frame.paint(canvas, top, rows);
+            });
         }
 
         private void renderBitmap(ExportAction action, QuoteCardView card, int generation,
@@ -1951,12 +2202,7 @@ public final class QuoteCreator {
         private void paintQuote(Canvas canvas, QuoteCardView card, int generation,
                                 int width, int height, QuoteExportSize size, boolean rounded)
                 throws IOException {
-            if (!isExportValid(generation) || quoteCard != card || !isSourceEligible()) {
-                throw new CancellationException();
-            }
-            if (card.getWidth() != width || card.getHeight() != height) {
-                throw new IOException("Quote layout changed while exporting");
-            }
+            checkExportFrame(card, generation, width, height);
             int save = canvas.save();
             try {
                 canvas.scale(size.scale, size.scale);
@@ -1965,6 +2211,15 @@ public final class QuoteCreator {
             } finally {
                 canvas.restoreToCount(save);
                 card.setDrawingToBitmap(false, false);
+            }
+        }
+
+        private void checkExportFrame(QuoteCardView card, int generation, int width, int height) throws IOException {
+            if (!isExportValid(generation) || quoteCard != card || !isSourceEligible()) {
+                throw new CancellationException();
+            }
+            if (card.getWidth() != width || card.getHeight() != height) {
+                throw new IOException("Quote layout changed while exporting");
             }
         }
 
@@ -2058,7 +2313,7 @@ public final class QuoteCreator {
                                 previousSheet.setBusy(false, null);
                             }
                         }
-                        pendingLegacySave = new PendingLegacySave(this, file);
+                        pendingLegacySave = new PendingLegacySave(this, file, exportGeneration);
                     }
                     try {
                         activity.requestPermissions(
@@ -2076,7 +2331,7 @@ public final class QuoteCreator {
                     }
                     return;
                 }
-                saveToGallery(file);
+                saveToGallery(file, exportGeneration);
             } else {
                 try {
                     Uri uri = FileProvider.getUriForFile(
@@ -2112,13 +2367,31 @@ public final class QuoteCreator {
             return chat == null || ChatObject.canSendDocument(chat);
         }
 
-        private void saveToGallery(File file) {
-            if (dismissed || sheet.isDismissed() || activity.isFinishing() || activity.isDestroyed()
-                    || !checkSourceProtection()) return;
-            saveQuoteToGallery(file, uri -> {
-                saving = false;
-                setBusy(false, null);
-                showSheetStatus(uri == null ? R.string.NM_QC_Failed : R.string.NM_QC_Saved);
+        private boolean canPublishGallerySave(File file, int generation) {
+            return saving && isExportValid(generation) && exportedFile == file && checkSourceProtection();
+        }
+
+        private void saveToGallery(File file, int generation) {
+            EXPORT_QUEUE.postRunnable(() -> {
+                if (isExportCancelled(generation)) return;
+                StagedGallerySave item = StagedGallerySave.prepare(file);
+                AndroidUtilities.runOnUIThread(() -> {
+                    boolean published = false;
+                    try {
+                        if (!canPublishGallerySave(file, generation)) return;
+                        if (item != null) {
+                            item.publish();
+                            published = true;
+                        }
+                    } catch (Throwable error) {
+                        FileLog.e(error);
+                    } finally {
+                        if (!published && item != null) EXPORT_QUEUE.postRunnable(item::discard);
+                    }
+                    saving = false;
+                    setBusy(false, null);
+                    showSheetStatus(published ? R.string.NM_QC_Saved : R.string.NM_QC_Failed);
+                });
             });
         }
 
@@ -2346,19 +2619,13 @@ public final class QuoteCreator {
         private final Theme.ResourcesProvider resourcesProvider;
         private final int wallpaperColor;
         private final int currentAccount;
-        private final Context context;
-        private ArrayList<MessageObject> messages;
-        private String[] bodies;
         private final QuotePrivacy privacy;
-        private final boolean privacyLayout;
-        private final Set<MessageObject> projected = Collections.newSetFromMap(new IdentityHashMap<>());
-        private final ArrayList<Integer> rowStarts = new ArrayList<>();
-        private final IdentityHashMap<MessageObject, MessageObject> replies = new IdentityHashMap<>();
         private final android.util.SparseArray<WeakReference<MessageObject>> checkedReplies = new android.util.SparseArray<>();
-        private final ArrayList<ArrayList<MessageObject>> pendingSegments;
+        private final ArrayList<ArrayList<MessageObject>> pendingSegments = new ArrayList<>();
+        private final IdentityHashMap<TLRPC.Message, TLRPC.Message> nativeCopySources = new IdentityHashMap<>();
+        private final boolean[] joinedToPrevious;
         private final int[][] segmentIndices;
         private final ArrayList<MessageEntityView> entities = new ArrayList<>();
-        private final ArrayList<ImageReceiver> privacyImages = new ArrayList<>();
         private final boolean requiresLivePreview;
         private ImageReceiver headerAvatarReceiver;
         private int nextSegment;
@@ -2375,29 +2642,49 @@ public final class QuoteCreator {
                 QuotePrivacy privacy
         ) {
             super(context);
-            this.context = context;
-            this.messages = messages;
-            this.bodies = bodies;
             this.privacy = privacy;
-            pendingSegments = planRows(messages, privacy);
-            segmentIndices = new int[pendingSegments.size()][];
-            for (int s = 0; s < segmentIndices.length; s++) {
-                ArrayList<MessageObject> segment = pendingSegments.get(s);
-                int[] indices = new int[segment.size()];
-                for (int i = 0; i < indices.length; i++) indices[i] = messages.indexOf(segment.get(i));
-                segmentIndices[s] = indices;
-            }
-            privacyLayout = projected.size() == messages.size();
-            if (!privacy.hides(QuotePrivacy.REPLIES)) {
-                for (int i = 0; i < messages.size(); i++) {
-                    if (privacy.isWholeMessageMasked(i)) continue;
-                    MessageObject message = messages.get(i);
-                    MessageObject reply = eligibleReply(message);
-                    if (reply != null) {
-                        replies.put(message, reply);
-                        checkedReplies.put(i, new WeakReference<>(reply));
-                    }
+            joinedToPrevious = privacy.hides(QuotePrivacy.AVATARS) ? new boolean[messages.size()] : null;
+            boolean live = privacy.isEdited();
+            long previousGroup = 0;
+            ArrayList<MessageObject> segment = null;
+            for (int i = 0; i < messages.size(); i++) {
+                MessageObject source = messages.get(i);
+                MessageObject display = prepareMessage(source, i, bodies);
+                MessageObject reply = prepareReply(messages, i, bodies, display);
+                live |= messageNeedsLivePreview(source) || messageNeedsLivePreview(reply);
+                MessageObject previous = i == 0 ? null : messages.get(i - 1);
+                if (joinedToPrevious != null && previous != null) {
+                    boolean splitAlbum = source.getGroupIdForUse() != 0
+                            && (privacy.isWholeMessageMasked(i) || privacy.isWholeMessageMasked(i - 1));
+                    joinedToPrevious[i] = !splitAlbum && QuotePrivacyText.sameQuoteTurn(previous, source, privacy);
                 }
+                long group = source.getGroupIdForUse();
+                TLRPC.Message mediaOwner = nativeCopySources.get(display.messageOwner);
+                if (mediaOwner == null) mediaOwner = display.messageOwner;
+                boolean albumMedia = mediaOwner.media instanceof TLRPC.TL_messageMediaPhoto
+                        || mediaOwner.media instanceof TLRPC.TL_messageMediaDocument;
+                boolean standalone = group != 0 && (!albumMedia || privacy.isWholeMessageMasked(i));
+                if (segment == null || standalone || group != previousGroup
+                        || group != 0 && (previous.currentAccount != source.currentAccount
+                            || dialogId(previous.messageOwner) != dialogId(source.messageOwner))) {
+                    segment = new ArrayList<>();
+                    pendingSegments.add(segment);
+                }
+                display.messageOwner.grouped_id = standalone || group == 0 ? 0
+                        : privacy.hides(QuotePrivacy.AVATARS) ? pendingSegments.size() : group;
+                segment.add(display);
+                previousGroup = group;
+                if (standalone) segment = null;
+            }
+            requiresLivePreview = live;
+            segmentIndices = new int[pendingSegments.size()][];
+            int index = 0;
+            for (int i = 0; i < segmentIndices.length; i++) {
+                ArrayList<MessageObject> members = pendingSegments.get(i);
+                if (members.size() == 1) members.get(0).messageOwner.grouped_id = 0;
+                int[] indices = new int[members.size()];
+                for (int j = 0; j < indices.length; j++) indices[j] = index++;
+                segmentIndices[i] = indices;
             }
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER_HORIZONTAL);
@@ -2416,7 +2703,6 @@ public final class QuoteCreator {
             currentAccount = chatActivity.getCurrentAccount();
             singleMessageQuote = messages.size() == 1;
             mediaPixelsPerRow = (int) (LOW_MEMORY_EXPORT_PIXELS / messages.size());
-            requiresLivePreview = !projected.isEmpty() || containsLivePreviewContent(messages);
             Drawable source = null;
             if (resourcesProvider instanceof MessagePreviewView.ResourcesDelegate) {
                 source = ((MessagePreviewView.ResourcesDelegate) resourcesProvider).getWallpaperDrawable();
@@ -2454,25 +2740,15 @@ public final class QuoteCreator {
         boolean buildNextSegment() {
             if (released || isBuildComplete()) return false;
             ArrayList<MessageObject> segment = pendingSegments.get(nextSegment++);
-            MessageObject first = segment.get(0);
-            int index = segmentIndices[nextSegment - 1][0];
-            if (projected.contains(first)) {
-                QuotePrivacyView.addRow(this, resourcesProvider, messages, bodies, privacy,
-                        index, replies.get(first), privacyImages);
-            } else {
-                addMessageEntity(context, segment, nextSegment < pendingSegments.size());
-            }
-            rowStarts.add(index);
+            int[] indices = segmentIndices[nextSegment - 1];
+            addMessageEntity(segment, indices, nextSegment < pendingSegments.size());
             if (!isBuildComplete()) return true;
             discardBuildInputs();
             return false;
         }
 
         private void discardBuildInputs() {
-            messages = null;
-            bodies = null;
-            projected.clear();
-            replies.clear();
+            nativeCopySources.clear();
             for (ArrayList<MessageObject> segment : pendingSegments) segment.clear();
         }
 
@@ -2482,43 +2758,37 @@ public final class QuoteCreator {
 
         int findAnchor(int relativeY) {
             int result = -1;
-            for (int i = 0; i < rowStarts.size(); i++) {
-                View row = getChildAt(i + 1);
-                if (row == null || row.getTop() > relativeY) break;
-                result = rowStarts.get(i);
-                if (row instanceof MessageEntityView) {
-                    MessageEntityView entity = (MessageEntityView) row;
-                    int best = Integer.MIN_VALUE;
-                    for (int j = 0; j < entity.listView.getChildCount(); j++) {
-                        View cell = entity.listView.getChildAt(j);
-                        int index = innerIndex(i, entity, cell);
-                        if (index < 0) continue;
-                        int top = cellTop(cell);
-                        if (top <= relativeY && (top > best || top == best && index < result)) {
-                            best = top;
-                            result = index;
-                        }
+            for (int i = 0; i < entities.size(); i++) {
+                MessageEntityView entity = entities.get(i);
+                if (entity.getTop() > relativeY) break;
+                result = segmentIndices[i][0];
+                int best = Integer.MIN_VALUE;
+                for (int j = 0; j < entity.listView.getChildCount(); j++) {
+                    View cell = entity.listView.getChildAt(j);
+                    int index = innerIndex(i, entity, cell);
+                    if (index < 0) continue;
+                    int top = cellTop(cell);
+                    if (top <= relativeY && (top > best || top == best && index < result)) {
+                        best = top;
+                        result = index;
                     }
                 }
-                if (row.getBottom() > relativeY) break;
+                if (entity.getBottom() > relativeY) break;
             }
             return result;
         }
 
         int anchorTop(int index) {
-            if (index < 0 || rowStarts.isEmpty()) return 0;
-            for (int i = 0; i < rowStarts.size(); i++) {
-                View row = getChildAt(i + 1);
-                if (row instanceof MessageEntityView) {
-                    MessageEntityView entity = (MessageEntityView) row;
-                    for (int j = 0; j < entity.listView.getChildCount(); j++) {
-                        View cell = entity.listView.getChildAt(j);
-                        if (innerIndex(i, entity, cell) == index) return cellTop(cell);
-                    }
-                    for (int candidate : segmentIndices[i]) if (candidate == index) return row.getTop();
-                } else if (rowStarts.get(i) == index) {
-                    return row.getTop();
+            if (index < 0) return 0;
+            for (int i = 0; i < entities.size(); i++) {
+                int[] members = segmentIndices[i];
+                if (index < members[0] || index > members[members.length - 1]) continue;
+                MessageEntityView entity = entities.get(i);
+                for (int j = 0; j < entity.listView.getChildCount(); j++) {
+                    View cell = entity.listView.getChildAt(j);
+                    if (innerIndex(i, entity, cell) == index) return cellTop(cell);
                 }
+                return entity.getTop();
             }
             return 0;
         }
@@ -2536,93 +2806,146 @@ public final class QuoteCreator {
             return visibleRect.top;
         }
 
-        boolean usesPrivacyLayout() {
-            return privacyLayout;
+        boolean hasPrivacyEdits() {
+            return privacy.isEdited();
         }
 
         boolean hasEligibleReplies(List<MessageObject> sheetMessages) {
             for (int i = 0; i < checkedReplies.size(); i++) {
                 int index = checkedReplies.keyAt(i);
                 MessageObject reply = checkedReplies.valueAt(i).get();
-                if (reply == null || index >= sheetMessages.size() || eligibleReply(sheetMessages.get(index)) != reply) return false;
+                if (reply == null || index >= sheetMessages.size() || selectedOrLoadedReply(sheetMessages, sheetMessages.get(index)) != reply) return false;
             }
             return true;
         }
 
-        private static boolean hasTextSpoiler(ArrayList<TLRPC.MessageEntity> entities) {
-            if (entities == null) return false;
-            for (TLRPC.MessageEntity entity : entities) {
-                if (entity instanceof TLRPC.TL_messageEntitySpoiler && entity.length > 0) return true;
+        private MessageObject prepareMessage(MessageObject source, int index, String[] bodies) {
+            TLRPC.Message owner = source.messageOwner;
+            if (privacy.hides(QuotePrivacy.AVATARS) || privacy.hides(QuotePrivacy.DATES)
+                    || index >= 0 && (privacy.isMasked(index) || owner.rich_message != null && bodies[index].indexOf('█') >= 0)
+                    || privacy.hides(QuotePrivacy.REPLIES) && owner.action != null && owner.reply_to != null
+                    || !(owner instanceof TLRPC.TL_message || owner instanceof TLRPC.TL_messageService)
+                    || owner.action != null && owner.action.photo != null
+                    || owner.media != null && (owner.media.storyItem != null || source.hasMediaSpoilers())
+                    || owner.media instanceof TLRPC.TL_messageMediaPoll
+                    || !QuotePrivacyText.validTextEntities(owner.message, owner.entities, false)) {
+                return QuoteDisplayMessage.build(source, index, bodies, privacy);
             }
-            return false;
+            TLRPC.TL_message input = new TLRPC.TL_message();
+            input.id = owner.id;
+            nativeCopySources.put(input, owner);
+            MessageObject display = new MessageObject(source.currentAccount, input, "", null, null,
+                    false, false, false, false);
+            display.applyMediaExistanceFlags(source.getMediaExistanceFlags());
+            display.scheduled = source.scheduled;
+            display.localSupergroup = source.localSupergroup;
+            display.pathThumb = source.pathThumb;
+            display.putInDownloadsStore = source.putInDownloadsStore;
+            return display;
         }
 
-        private boolean replyNeedsProjection(ArrayList<MessageObject> source, MessageObject message) {
-            MessageObject reply = message.replyMessageObject;
-            if (reply == null || reply.messageOwner == null || message.messageOwner.reply_to == null) return false;
-            TLRPC.MessageReplyHeader header = message.messageOwner.reply_to;
-            if (hasTextSpoiler(reply.messageOwner.entities) || hasTextSpoiler(header.quote_entities)) return true;
-            int index = QuotePrivacyView.selectedReplyIndex(source, reply);
-            if (index < 0 || source.get(index) == reply) return false;
-            MessageObject selected = source.get(index);
-            return !TextUtils.equals(selected.messageOwner.message, reply.messageOwner.message)
-                    || !TextUtils.equals(QuotePrivacyView.body(selected), QuotePrivacyView.body(reply));
+        private MessageObject prepareReply(ArrayList<MessageObject> messages, int index, String[] bodies,
+                                           MessageObject display) {
+            if (privacy.hides(QuotePrivacy.REPLIES) || privacy.isWholeMessageMasked(index)) return null;
+            MessageObject source = messages.get(index);
+            TLRPC.MessageReplyHeader header = source.messageOwner.reply_to;
+            if (header == null) return null;
+            MessageObject reply = selectedOrLoadedReply(messages, source);
+            if (!QuotePrivacyText.showReply(header, reply)) return null;
+            TLRPC.Message owner = display.messageOwner;
+            owner.flags |= TLRPC.MESSAGE_FLAG_REPLY;
+            owner.reply_to = neutralReplyHeader(header.story_id != 0);
+            if (reply == null || header.story_id != 0) return null;
+
+            int targetIndex = QuotePrivacyText.selectedReplyIndex(messages, reply);
+            MessageObject target = targetIndex < 0 ? reply : messages.get(targetIndex);
+            boolean hideDates = privacy.hides(QuotePrivacy.DATES);
+            String body = QuotePrivacyText.body(target, privacy.hiddenFields());
+            boolean wholeMask = targetIndex >= 0 && privacy.isWholeMessageMasked(targetIndex);
+            boolean explicitExcerpt = !TextUtils.isEmpty(header.quote_text);
+            boolean matchingTarget = target == reply || TextUtils.equals(target.messageOwner.message, reply.messageOwner.message)
+                    && body.equals(QuotePrivacyText.body(reply, privacy.hiddenFields()));
+            if (!matchingTarget && !wholeMask && !explicitExcerpt) return null;
+            if (targetIndex >= 0 && (body.length() != bodies[targetIndex].length()
+                    || !QuotePrivacyText.body(target).equals(bodies[targetIndex]))) return null;
+            MessageObject visible = target.messageOwner.rich_message == null ? prepareMessage(target, targetIndex, bodies)
+                    : QuoteDisplayMessage.build(target, targetIndex, bodies, privacy);
+            TLRPC.TL_messageReplyHeader clean = new TLRPC.TL_messageReplyHeader();
+            clean.reply_to_msg_id = visible.getId();
+            clean.flags = TLObject.FLAG_4;
+            if (!privacy.hides(QuotePrivacy.AVATARS)) {
+                clean.reply_to_peer_id = QuoteDateCopy.peer(header.reply_to_peer_id);
+                if (clean.reply_to_peer_id != null) clean.flags |= TLObject.FLAG_0;
+            }
+            if (!wholeMask && explicitExcerpt) {
+                if (!QuotePrivacyText.validTextEntities(header.quote_text, header.quote_entities, true)
+                        || !QuotePrivacyText.validTextEntities(target.messageOwner.message, target.messageOwner.entities, true)
+                        || target != reply && !QuotePrivacyText.validTextEntities(reply.messageOwner.message, reply.messageOwner.entities, true)) {
+                    return null;
+                }
+                int offset = QuotePrivacyText.replyExcerptStart(header, QuotePrivacyText.excerptSource(target));
+                if (targetIndex >= 0) body = privacy.displayText(targetIndex, body, "");
+                String excerpt = QuotePrivacyText.replyExcerpt(header, body, offset);
+                if (target != reply) {
+                    int loadedOffset = QuotePrivacyText.replyExcerptStart(header, QuotePrivacyText.excerptSource(reply));
+                    excerpt = QuotePrivacyText.commonSafeText(excerpt, QuotePrivacyText.replyExcerpt(
+                            header, QuotePrivacyText.body(reply, privacy.hiddenFields()), loadedOffset));
+                }
+                if (header.quote_rich != null && !header.quote_rich.isEmpty()) {
+                    excerpt = QuotePrivacyText.commonSafeText(excerpt, QuoteRichMessage.excerpt(header, privacy.hiddenFields()));
+                }
+                if (excerpt.isEmpty()) return null;
+                excerpt = QuotePrivacyText.redactEntities(excerpt, header.quote_entities, hideDates);
+                clean.quote_text = QuoteDisplayMessage.fixedMaskText(excerpt);
+                while (offset > 0 && body.charAt(offset) == '█' && body.charAt(offset - 1) == '█') offset--;
+                clean.quote_offset = QuoteDisplayMessage.fixedMaskText(body.substring(0, offset)).length();
+                clean.flags |= TLObject.FLAG_6 | TLObject.FLAG_10;
+                clean.quote = header.quote;
+                if (privacy.hides(QuotePrivacy.AVATARS)) setNeutralReplySender(clean);
+            } else if (!wholeMask && header.poll_option != null) {
+                clean.poll_option = QuoteDisplayMessage.replyPollOption(target, visible, header.poll_option);
+                if (clean.poll_option == null) return null;
+                clean.flags |= TLObject.FLAG_12;
+            }
+            owner.reply_to = clean;
+            checkedReplies.put(index, new WeakReference<>(reply));
+            if (!matchingTarget && !wholeMask) {
+                setNeutralReplySender(clean);
+                return null;
+            }
+            visible.messageOwner.grouped_id = 0;
+            owner.replyMessage = visible.messageOwner;
+            return target;
         }
 
-        private ArrayList<ArrayList<MessageObject>> planRows(ArrayList<MessageObject> source, QuotePrivacy state) {
-            ArrayList<ArrayList<MessageObject>> result = new ArrayList<>();
-            for (int i = 0; i < source.size(); i++) {
-                MessageObject message = source.get(i);
-                if (!canCopyForNative(message.messageOwner) || hasTextSpoiler(message.messageOwner.entities)
-                        || replyNeedsProjection(source, message)
-                        || state.isMasked(i) || state.hides(QuotePrivacy.AVATARS) || state.hides(QuotePrivacy.DATES)
-                        || message.messageOwner.reply_to != null && state.isEdited()) {
-                    projected.add(message);
-                }
-            }
-            ArrayList<ArrayList<MessageObject>> nativeGroups = splitIntoNativeGroups(source);
-            if (projected.isEmpty()) return nativeGroups;
-            for (ArrayList<MessageObject> group : nativeGroups) {
-                long gid = group.get(0).getGroupIdForUse();
-                boolean album = gid != 0 && group.size() > 1;
-                boolean projectedMember = false;
-                for (MessageObject message : group) {
-                    album &= message.getGroupIdForUse() == gid;
-                    projectedMember |= projected.contains(message);
-                }
-                if (album && !projectedMember) {
-                    result.add(group);
-                    continue;
-                }
-                if (album) projected.addAll(group);
-                ArrayList<MessageObject> nativeRun = new ArrayList<>();
-                for (MessageObject message : group) {
-                    if (projected.contains(message)) {
-                        flushRegularMessages(result, nativeRun);
-                        result.add(new ArrayList<>(Collections.singletonList(message)));
-                    } else {
-                        nativeRun.add(message);
-                    }
-                }
-                flushRegularMessages(result, nativeRun);
-            }
-            return result;
+        private static TLRPC.MessageReplyHeader neutralReplyHeader(boolean story) {
+            TLRPC.TL_messageReplyHeader header = new TLRPC.TL_messageReplyHeader();
+            header.reply_to_msg_id = -1;
+            header.quote_text = LocaleController.getString(story ? R.string.Story : R.string.EventLogOriginalMessages);
+            header.flags = TLObject.FLAG_4 | TLObject.FLAG_6;
+            setNeutralReplySender(header);
+            return header;
         }
 
-        private static boolean canCopyForNative(TLRPC.Message owner) {
-            return (owner instanceof TLRPC.TL_message || owner instanceof TLRPC.TL_messageService)
-                    && (owner.action == null || owner.action.photo == null)
-                    && (owner.media == null || owner.media.storyItem == null);
+        private static void setNeutralReplySender(TLRPC.MessageReplyHeader header) {
+            header.reply_from = new TLRPC.TL_messageFwdHeader();
+            header.reply_from.from_name = "";
+            header.reply_from.flags = TLObject.FLAG_5;
+            header.flags |= TLObject.FLAG_5;
         }
 
         private void addHeader(ChatActivity chatActivity, ArrayList<MessageObject> entries) {
             boolean hideDate = privacy.hides(QuotePrivacy.DATES);
             headerAvatarReceiver = QuoteAttributionHeader.addTo(this, chatActivity, resourcesProvider, wallpaperColor,
                     privacy.hides(QuotePrivacy.AVATARS), hideDate,
-                    hideDate ? null : formatQuoteDate(entries.get(0).messageOwner.date));
+                    hideDate ? null : formatQuoteDate(entries.get(0)));
         }
 
-        private static String formatQuoteDate(long timestamp) {
+        private static String formatQuoteDate(MessageObject message) {
+            int timestamp = message.messageOwner.date;
+            if (message.scheduled && timestamp == SCHEDULE_WHEN_ONLINE) {
+                return LocaleController.getString(R.string.MessageScheduledUntilOnline);
+            }
             Calendar today = Calendar.getInstance();
             Calendar messageDate = Calendar.getInstance();
             messageDate.setTimeInMillis(timestamp * 1000L);
@@ -2652,14 +2975,14 @@ public final class QuoteCreator {
         }
 
         private void addMessageEntity(
-                Context context,
-                ArrayList<MessageObject> segment,
+                ArrayList<MessageObject> display,
+                int[] indices,
                 boolean addBottomGap
         ) {
             MessageEntityView entity = new MessageEntityView(
-                    context,
+                    getContext(),
                     new PointF(0, 0),
-                    segment,
+                    display,
                     null,
                     false,
                     null,
@@ -2676,34 +2999,47 @@ public final class QuoteCreator {
 
                 @Override
                 public TLRPC.Message copyMessage(TLRPC.Message owner) {
-                    TLRPC.Message copy = super.copyMessage(owner);
-                    detachNativeText(copy);
-                    copy.replyMessage = null;
-                    copy.reply_to = null;
-                    copy.replyStory = null;
-                    copy.flags &= ~TLRPC.MESSAGE_FLAG_REPLY;
-                    for (MessageObject message : segment) {
-                        if (message.messageOwner != owner) continue;
-                        if (message.replyMessageObject != null) {
-                            copy.replyMessage = new TLRPC.TL_messageEmpty();
-                        }
-                        MessageObject reply = replies.get(message);
-                        if (reply != null && canCopyForNative(reply.messageOwner)) {
-                            TLRPC.Message replyCopy = super.copyMessage(reply.messageOwner);
-                            detachNativeText(replyCopy);
-                            replyCopy.replyMessage = null;
-                            replyCopy.reply_to = null;
-                            replyCopy.replyStory = null;
-                            replyCopy.flags &= ~TLRPC.MESSAGE_FLAG_REPLY;
-                            copy.replyMessage = replyCopy;
-                            copy.reply_to = copyReplyHeader(owner.reply_to, reply);
-                            copy.flags |= TLRPC.MESSAGE_FLAG_REPLY;
-                        }
-                        break;
+                    TLRPC.Message source = nativeCopySources.remove(owner);
+                    TLRPC.Message copy = owner;
+                    if (source != null) {
+                        copy = super.copyMessage(source);
+                        detachNativeText(copy);
+                        copy.replyStory = null;
+                        copy.reply_to = owner.reply_to;
+                        copy.grouped_id = owner.grouped_id;
+                        if (copy.reply_to == null) copy.flags &= ~TLRPC.MESSAGE_FLAG_REPLY;
+                        else copy.flags |= TLRPC.MESSAGE_FLAG_REPLY;
                     }
+                    copy.flags = TLObject.setFlag(copy.flags, TLObject.FLAG_17, copy.grouped_id != 0);
+                    copy.replyMessage = owner.replyMessage == null ? null : copyMessage(owner.replyMessage);
                     return copy;
                 }
             };
+            if (joinedToPrevious != null) {
+                boolean[] nearTop = new boolean[indices.length];
+                boolean[] nearBottom = new boolean[indices.length];
+                for (int i = 0; i < indices.length; i++) {
+                    int index = indices[i];
+                    nearTop[i] = joinedToPrevious[index];
+                    nearBottom[i] = index + 1 < joinedToPrevious.length && joinedToPrevious[index + 1];
+                }
+                entity.setAnonymousQuoteTurns(nearTop, nearBottom);
+            }
+            for (int i = 0; i < display.size(); i++) {
+                MessageObject copy = entity.messageObjects.get(i);
+                TLRPC.MessageReplyHeader header = copy.messageOwner.reply_to;
+                if (header != null && (joinedToPrevious != null
+                        || header.reply_from != null && "".equals(header.reply_from.from_name))) {
+                    copy.customReplyName = "";
+                }
+                if (display.get(i).isOutOwnerCached != null) copy.isOutOwnerCached = display.get(i).isOutOwnerCached;
+                copy.scheduled = display.get(i).scheduled;
+                copy.localSupergroup = display.get(i).localSupergroup;
+                if (privacy.hides(QuotePrivacy.DATES)) {
+                    copy.notime = true;
+                    if (copy.replyMessageObject != null) copy.replyMessageObject.notime = true;
+                }
+            }
             entity.setDelegate(INERT_ENTITY_DELEGATE);
             entity.setStaticPresentation(currentAccount, resourcesProvider);
             entity.setQuoteMediaResolution(QuoteExportSize.TARGET_WIDTH, mediaPixelsPerRow);
@@ -2716,23 +3052,6 @@ public final class QuoteCreator {
             params.gravity = Gravity.CENTER_HORIZONTAL;
             params.setMargins(0, 0, 0, addBottomGap ? AndroidUtilities.dp(2) : 0);
             addView(entity, params);
-        }
-
-        private static TLRPC.MessageReplyHeader copyReplyHeader(TLRPC.MessageReplyHeader source,
-                                                               MessageObject reply) {
-            TLRPC.TL_messageReplyHeader copy = new TLRPC.TL_messageReplyHeader();
-            copy.reply_to_msg_id = source.reply_to_msg_id;
-            copy.reply_to_peer_id = source.reply_to_peer_id;
-            copy.reply_to_top_id = source.reply_to_top_id;
-            copy.forum_topic = source.forum_topic;
-            if (!TextUtils.isEmpty(source.quote_text)) {
-                int offset = QuotePrivacyView.replyExcerptStart(source, reply.messageOwner.message);
-                copy.quote_text = QuotePrivacyView.replyExcerpt(source, QuotePrivacyView.body(reply), offset);
-                copy.quote_offset = offset;
-                copy.flags |= TLObject.FLAG_6 | TLObject.FLAG_10;
-                copy.quote = source.quote;
-            }
-            return copy;
         }
 
         private static void detachNativeText(TLRPC.Message copy) {
@@ -2820,9 +3139,6 @@ public final class QuoteCreator {
         boolean hasPendingStaticPreviewMedia() {
             if (released) return false;
             if (isPendingHeaderAvatar(headerAvatarReceiver)) return true;
-            for (ImageReceiver image : privacyImages) {
-                if (isPendingHeaderAvatar(image)) return true;
-            }
             for (int i = 0; i < entities.size(); i++) {
                 MessageEntityView entity = entities.get(i);
                 if (!entity.isStaticPresentationReady()) {
@@ -2871,14 +3187,7 @@ public final class QuoteCreator {
                     && !receiver.hasNotThumbOrOnlyStaticThumb();
         }
 
-        private static boolean containsLivePreviewContent(ArrayList<MessageObject> messages) {
-            for (int i = 0; i < messages.size(); i++) {
-                if (messageNeedsLivePreview(messages.get(i), true)) return true;
-            }
-            return false;
-        }
-
-        private static boolean messageNeedsLivePreview(MessageObject message, boolean inspectReply) {
+        private static boolean messageNeedsLivePreview(MessageObject message) {
             if (message == null) return false;
             if (message.type != MessageObject.TYPE_TEXT) return true;
             if (message.photoThumbs != null && !message.photoThumbs.isEmpty()) return true;
@@ -2906,9 +3215,7 @@ public final class QuoteCreator {
                     && !owner.reactions.results.isEmpty()) {
                 return true;
             }
-            return inspectReply
-                    && message.replyMessageObject != null
-                    && messageNeedsLivePreview(message.replyMessageObject, false);
+            return false;
         }
 
         private static boolean hasAnimatedEmojiSpans(CharSequence text) {
@@ -2987,9 +3294,6 @@ public final class QuoteCreator {
             if (headerAvatarReceiver != null && headerAvatarReceiver.getDrawable() != null) {
                 headerAvatarReceiver.setCurrentAlpha(1f);
             }
-            for (ImageReceiver image : privacyImages) {
-                if (image.getDrawable() != null) image.setCurrentAlpha(1f);
-            }
             for (int i = 0; i < entities.size(); i++) {
                 MessageEntityView entity = entities.get(i);
                 for (int j = 0; j < entity.listView.getChildCount(); j++) {
@@ -3040,7 +3344,6 @@ public final class QuoteCreator {
             }
             removeAllViews();
             entities.clear();
-            privacyImages.clear();
             headerAvatarReceiver = null;
         }
 
@@ -3127,49 +3430,6 @@ public final class QuoteCreator {
             int top = (getHeight() - height) / 2;
             wallpaper.setBounds(left, top, left + width, top + height);
             wallpaper.draw(canvas);
-        }
-
-        private static ArrayList<ArrayList<MessageObject>> splitIntoNativeGroups(ArrayList<MessageObject> messages) {
-            ArrayList<ArrayList<MessageObject>> result = new ArrayList<>();
-            Set<String> consumed = new HashSet<>();
-            ArrayList<MessageObject> regularMessages = new ArrayList<>();
-            for (int i = 0; i < messages.size(); i++) {
-                MessageObject message = messages.get(i);
-                long groupId = message.getGroupIdForUse();
-                if (groupId == 0) {
-                    regularMessages.add(message);
-                    continue;
-                }
-                long dialog = dialogId(message.messageOwner);
-                String groupKey = dialog + ":" + groupId;
-                if (consumed.contains(groupKey)) continue;
-                ArrayList<MessageObject> group = new ArrayList<>();
-                for (int j = 0; j < messages.size(); j++) {
-                    MessageObject candidate = messages.get(j);
-                    if (dialogId(candidate.messageOwner) == dialog
-                            && candidate.getGroupIdForUse() == groupId) {
-                        group.add(candidate);
-                    }
-                }
-                consumed.add(groupKey);
-                if (group.size() <= 1) {
-                    regularMessages.add(message);
-                    continue;
-                }
-                flushRegularMessages(result, regularMessages);
-                result.add(group);
-            }
-            flushRegularMessages(result, regularMessages);
-            return result;
-        }
-
-        private static void flushRegularMessages(
-                ArrayList<ArrayList<MessageObject>> result,
-                ArrayList<MessageObject> regularMessages
-        ) {
-            if (regularMessages.isEmpty()) return;
-            result.add(new ArrayList<>(regularMessages));
-            regularMessages.clear();
         }
 
         private static Drawable cloneDrawable(Drawable source) {

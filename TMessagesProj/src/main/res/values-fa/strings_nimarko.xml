@@ -212,15 +212,15 @@
     <string name="NM_CH_UpgradeGroup">تبدیل به ابرگروه</string>
     <string name="NM_CMS_DeleteAllFromSelf">حذف پیام‌های خودم</string>
     <string name="NM_CMS_TelegramBrowser">مرورگر تلگرام</string>
-    <string name="NM_Camera2Desc">امکاناتی که با روشن کردن Camera2 پنهان می‌شوند در این حالت کار نمی‌کنند.</string>
+    <string name="NM_Camera2Desc"><![CDATA[برای عکس‌ها، ویدیوها، داستان‌ها و پیام‌های ویدیویی از <b>Camera2</b> استفاده می‌کند.]]></string>
     <string name="NM_CameraDualCamera">دوربین دوگانه</string>
-    <string name="NM_CameraDualCamera_Desc">از هر دو دوربین برای تعویض سریع‌تر هنگام ضبط استفاده می‌کند. مصرف باتری بیشتر می‌شود.</string>
+    <string name="NM_CameraDualCamera_Desc">هر دو دوربین را آماده نگه می‌دارد تا هنگام ضبط پیام ویدیویی سریع‌تر بین آن‌ها جابه‌جا شوید. مصرف باتری بیشتر می‌شود.</string>
     <string name="NM_CameraQuality">کیفیت دوربین</string>
     <string name="NM_CameraStabilisation">لرزش‌گیر دوربین</string>
     <string name="NM_CameraType">نوع دوربین</string>
-    <string name="NM_CameraTypeSystem">دوربین سیستم</string>
+    <string name="NM_CameraTypeSystem">دوربین گوشی</string>
     <string name="NM_CameraUW">شروع با دوربین فوق‌عریض</string>
-    <string name="NM_CameraUW_Desc">اگر دستگاه پشتیبانی کند، ضبط پیام ویدیویی را با دوربین فوق‌عریض آغاز می‌کند.</string>
+    <string name="NM_CameraUW_Desc">اگر ضبط پیام ویدیویی را با دوربین پشت شروع کنید، در صورت وجود از لنز فوق‌عریض استفاده می‌شود.</string>
     <string name="NM_CameraXDesc">CameraX فقط در &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;برخی دستگاه‌ها&lt;/a&gt; کار می‌کند. پشتیبانی جلوه‌ها و لنزها به سازنده بستگی دارد.</string>
     <string name="NM_Camera_FaceDetection">تشخیص چهره</string>
     <string name="NM_Camera_FaceDetection_Desc">هنگام ضبط، فوکوس و نوردهی خودکار چهره‌های شناسایی‌شده را در اولویت می‌گذارند.</string>
@@ -488,7 +488,7 @@
     <string name="NM_MSG_GifSpoilers">ارسال گیف با اسپویلر</string>
     <string name="NM_MSG_Header_Sending">ارسال</string>
     <string name="NM_MS_LeftBottomButton">عمل دکمهٔ چپ</string>
-    <string name="NM_MZ_LargerVoiceMessages">عرض تطبیقی پیام صوتی</string>
+    <string name="NM_MZ_LargerVoiceMessages">عریض‌تر کردن پیام صوتی طولانی</string>
     <string name="NM_MZ_MediaAmplifier">عکس‌ها و ویدیوها</string>
     <string name="NM_MZ_MediaAmplifier_Hint">عکس‌ها و ویدیوها ممکن است برای جا شدن در عرض گفتگو کوچک شوند.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">وقتی این گزینه خاموش است، جستجو در صفحهٔ فعلی انجام می‌شود.</string>
@@ -855,7 +855,7 @@
     <string name="NM_StickerSizePreviewText">هاها 😂</string>
     <string name="NM_StickerSizeSmall">کوچک</string>
     <string name="NM_SwitchStyle">سبک کلیدها</string>
-    <string name="NM_SystemCameraDesc">مستقیماً دوربین سیستم را باز می‌کند. برای پیام ویدیویی نیست.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[از <b>منوی پیوست‌ها</b>، برنامهٔ دوربین گوشی را باز می‌کند.]]></string>
     <string name="NM_TA_Appear">پدیدار شدن تدریجی متن</string>
     <string name="NM_TA_Appear_Desc">حروف تایپ‌شده با تاری ملایم در جای خود قرار می‌گیرند</string>
     <string name="NM_TA_Cursor">مکان‌نمای روان</string>
@@ -1010,9 +1010,28 @@
     <string name="ReportChat">گزارش</string>
     <string name="Reset">بازنشانی</string>
     <string name="RoundVideoSettings">پیام‌های ویدیویی گرد</string>
+    <string name="NM_CAM_RecorderSettings">تنظیمات پیام‌های ویدیویی</string>
+    <string name="NM_CAM_RecordingOptions">ضبط</string>
+    <string name="NM_CAM_Recorder">ضبط‌کننده</string>
+    <string name="NM_CAM_StartingCamera">دوربین آغاز ضبط</string>
+    <string name="NM_CAM_LastCamera">آخرین دوربین</string>
     <string name="SaveForNotifications">ذخیره برای اعلان‌ها</string>
     <string name="SaveToDownloads">ذخیره در دانلودها</string>
     <string name="SaveToGallery">ذخیره در گالری</string>
     <string name="Settings">تنظیمات</string>
     <string name="ShareFile">اشتراک‌گذاری</string>
+
+    <string name="NM_CAM_FpsValue">%1$d فریم/ثانیه</string>
+    <string name="NM_CAM_MbpsValue">%1$s مگابیت/ثانیه</string>
+    <string name="NM_CAM_KbpsValue">%1$d کیلوبیت/ثانیه</string>
+    <string name="RoundVideoOutputResolution">وضوح ویدیو</string>
+    <string name="RoundVideoCameraResolution">وضوح دوربین</string>
+    <string name="RoundVideoCameraResolutionHigh">زیاد</string>
+    <string name="RoundVideoCameraResolutionMedium">متوسط</string>
+    <string name="RoundVideoCameraResolutionLow">کم</string>
+    <string name="RoundVideoFrameRate">نرخ فریم</string>
+    <string name="RoundVideoBitrate">نرخ بیت ویدیو</string>
+    <string name="RoundVideoComposition">ترکیب‌بندی</string>
+    <string name="RoundVideoCompositionEnabled">ظاهر پیام‌های ویدیویی</string>
+    <string name="RoundVideoCompositionInfo">با خاموش کردن این گزینه، ویدیو به‌صورت مربعی ضبط می‌شود؛ بدون محوشدگی یا تیرگی بیرون دایره و بدون لایه‌های تلگرام.</string>
 </resources>

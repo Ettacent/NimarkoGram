@@ -230,15 +230,15 @@
     <string name="NM_CH_UpgradeGroup">الترقية إلى مجموعة فائقة</string>
     <string name="NM_CMS_DeleteAllFromSelf">حذف رسائلي</string>
     <string name="NM_CMS_TelegramBrowser">متصفح تيليجرام</string>
-    <string name="NM_Camera2Desc">الميزات التي تختفي عند تشغيل Camera2 غير متاحة في هذا الوضع.</string>
+    <string name="NM_Camera2Desc"><![CDATA[يستخدم <b>Camera2</b> للصور ومقاطع الفيديو والقصص ورسائل الفيديو.]]></string>
     <string name="NM_CameraDualCamera">الكاميرا المزدوجة</string>
-    <string name="NM_CameraDualCamera_Desc">يستخدم الكاميرتين في تسجيل رسائل الفيديو لتسريع التبديل بينهما. يستهلك بطارية أكثر.</string>
+    <string name="NM_CameraDualCamera_Desc">يُبقي الكاميرتين جاهزتين للتبديل بينهما بسرعة أكبر أثناء تسجيل رسائل الفيديو. يستهلك طاقة أكثر.</string>
     <string name="NM_CameraQuality">جودة الكاميرا</string>
     <string name="NM_CameraStabilisation">تثبيت الكاميرا</string>
     <string name="NM_CameraType">نوع الكاميرا</string>
-    <string name="NM_CameraTypeSystem">كاميرا النظام</string>
+    <string name="NM_CameraTypeSystem">كاميرا الهاتف</string>
     <string name="NM_CameraUW">البدء بالعدسة فائقة الاتساع</string>
-    <string name="NM_CameraUW_Desc">يبدأ تسجيل رسائل الفيديو بالعدسة فائقة الاتساع إذا كان الجهاز يدعمها.</string>
+    <string name="NM_CameraUW_Desc">عند بدء تسجيل رسالة فيديو بالكاميرا الخلفية، تُستخدم العدسة فائقة الاتساع إذا كانت متاحة.</string>
     <string name="NM_CameraXDesc">تعمل CameraX على &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;أجهزة محدّدة&lt;/a&gt; فقط. يعتمد توفّر التأثيرات والعدسات على الشركة المصنّعة.</string>
     <string name="NM_Camera_FaceDetection">اكتشاف الوجوه</string>
     <string name="NM_Camera_FaceDetection_Desc">يطلب من الكاميرا اكتشاف الوجوه وإعطاءها الأولوية في التركيز والتعريض التلقائيين.</string>
@@ -524,7 +524,7 @@
     <string name="NM_MSG_GifSpoilers">إرسال صور GIF مخفية</string>
     <string name="NM_MSG_Header_Sending">الإرسال</string>
     <string name="NM_MS_LeftBottomButton">إجراء الزر الأيسر</string>
-    <string name="NM_MZ_LargerVoiceMessages">عرض متكيّف للرسائل الصوتية</string>
+    <string name="NM_MZ_LargerVoiceMessages">توسيع الرسائل الصوتية الطويلة</string>
     <string name="NM_MZ_MediaAmplifier">الصور والفيديوهات</string>
     <string name="NM_MZ_MediaAmplifier_Hint">قد تُصغّر الصور والفيديوهات لتناسب عرض المحادثة.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">عند إيقاف هذا الخيار، يتم البحث في الشاشة الحالية.</string>
@@ -898,7 +898,7 @@
     <string name="NM_StickerSizePreviewText">هههه 😂</string>
     <string name="NM_StickerSizeSmall">صغير</string>
     <string name="NM_SwitchStyle">نمط مفاتيح التبديل</string>
-    <string name="NM_SystemCameraDesc">يفتح كاميرا النظام مباشرةً. لا ينطبق على رسائل الفيديو.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[يفتح تطبيق كاميرا الهاتف من <b>قائمة المرفقات</b>.]]></string>
     <string name="NM_TA_Appear">ظهور النص تدريجيًا</string>
     <string name="NM_TA_Appear_Desc">تظهر الأحرف مع تمويه خفيف وتنزلق إلى موضعها</string>
     <string name="NM_TA_Cursor">مؤشر سلس</string>
@@ -1104,9 +1104,28 @@
     <string name="NotificationsSound">صوت الإشعارات</string>
     <string name="ReportChat">إبلاغ</string>
     <string name="RoundVideoSettings">رسائل فيديو دائرية</string>
+    <string name="NM_CAM_RecorderSettings">إعدادات رسائل الفيديو</string>
+    <string name="NM_CAM_RecordingOptions">التسجيل</string>
+    <string name="NM_CAM_Recorder">المسجّل</string>
+    <string name="NM_CAM_StartingCamera">كاميرا بدء التسجيل</string>
+    <string name="NM_CAM_LastCamera">السابقة</string>
     <string name="SaveForNotifications">حفظ للإشعارات</string>
     <string name="SaveToDownloads">حفظ في التنزيلات</string>
     <string name="SaveToGallery">حفظ في المعرض</string>
     <string name="Settings">الإعدادات</string>
     <string name="ShareFile">مشاركة</string>
+
+    <string name="NM_CAM_FpsValue">%1$d إطار/ث</string>
+    <string name="NM_CAM_MbpsValue">%1$s م.بت/ث</string>
+    <string name="NM_CAM_KbpsValue">%1$d ك.بت/ث</string>
+    <string name="RoundVideoOutputResolution">دقة الفيديو</string>
+    <string name="RoundVideoCameraResolution">دقة الكاميرا</string>
+    <string name="RoundVideoCameraResolutionHigh">عالية</string>
+    <string name="RoundVideoCameraResolutionMedium">متوسطة</string>
+    <string name="RoundVideoCameraResolutionLow">منخفضة</string>
+    <string name="RoundVideoFrameRate">معدل الإطارات</string>
+    <string name="RoundVideoBitrate">معدل بت الفيديو</string>
+    <string name="RoundVideoComposition">تكوين الصورة</string>
+    <string name="RoundVideoCompositionEnabled">تنسيق رسائل الفيديو</string>
+    <string name="RoundVideoCompositionInfo">عند إيقاف التنسيق، يُسجَّل فيديو مربّع بلا تمويه أو تعتيم خارج الدائرة وبلا طبقات Telegram.</string>
 </resources>

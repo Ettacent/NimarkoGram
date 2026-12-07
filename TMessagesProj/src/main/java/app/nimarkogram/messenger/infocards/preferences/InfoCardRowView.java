@@ -5,6 +5,7 @@ package app.nimarkogram.messenger.infocards.preferences;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
@@ -23,6 +24,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Switch;
 
+import app.nimarkogram.messenger.icons.IconResources;
 import app.nimarkogram.messenger.infocards.InfoCardRegistry;
 import app.nimarkogram.messenger.utils.ui.MonetHelper;
 
@@ -41,6 +43,9 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
     private final Rect switchHitArea = new Rect();
 
     private InfoCardRegistry.CardInfo boundInfo;
+    private int lastIconRes;
+    private Resources lastIconResources;
+    private long lastIconGeneration;
     private boolean bodyClickable;
     private GradientDrawable badgeGradient;
     private int badgeTopColor, badgeBottomColor;
@@ -94,7 +99,6 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
     public void bind(InfoCardRegistry.CardInfo info, boolean active, boolean clickable) {
         updateRowDirection();
         final boolean rebindCheckedState = this.pillId != info.id || this.active != active;
-        final boolean iconChanged = boundInfo == null || boundInfo.iconRes != info.iconRes;
         this.pillId = info.id;
         this.active = active;
 
@@ -102,7 +106,6 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
         this.bodyClickable = clickable;
         setClickable(clickable);
         updateColors();
-        if (iconChanged) badgeIcon.setImageResource(info.iconRes);
         CharSequence name = info.getName();
         if (!TextUtils.equals(title.getText(), name)) {
             title.setText(name);
@@ -164,6 +167,17 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
     public void updateColors() {
         InfoCardRegistry.CardInfo info = boundInfo;
         if (info == null) return;
+
+        Resources resources = getContext().getResources();
+        long generation = resources instanceof IconResources
+                ? ((IconResources) resources).getReplacementGeneration() : -1L;
+        if (info.iconRes != lastIconRes || resources != lastIconResources || generation != lastIconGeneration) {
+            badgeIcon.setImageDrawable(resources.getDrawable(info.iconRes, getContext().getTheme()));
+            lastIconRes = info.iconRes;
+            lastIconResources = resources;
+            lastIconGeneration = generation;
+        }
+
         int badgeTop = MonetHelper.getSettingsIconBackgroundColor(info.colorTop);
         int badgeBottom = MonetHelper.getSettingsIconBackgroundColor(info.colorBottom);
         if (badgeGradient == null) {

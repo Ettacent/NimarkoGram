@@ -44,6 +44,7 @@ import org.telegram.ui.ActionBar.MessageDrawable;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatActionCell;
 import org.telegram.ui.Cells.ChatMessageCell;
+import org.telegram.ui.Cells.IMessageCell;
 import org.telegram.ui.Components.BlurringShader;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.MessageBackgroundDrawable;
@@ -991,6 +992,7 @@ public class MessageEntityView extends EntityView {
             public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
                 position = messageObjects.size() - 1 - position;
                 MessageObject message = messageObjects.get(position);
+                ((IMessageCell) holder.itemView).getReactionsLayout().staticQuote = staticPresentation;
                 if (holder.itemView instanceof ChatMessageCell) {
                     final ChatMessageCell cell = (ChatMessageCell) holder.itemView;
                     cell.setStaticQuotePresentation(staticPresentation);
@@ -1008,11 +1010,13 @@ public class MessageEntityView extends EntityView {
                         }
                     }
                     if (staticPresentation) {
+                        cell.isChat = anonymousTop == null;
+                        cell.isMegagroup = cell.isChat && message.isSupergroup();
                         cell.setMessageObjectForStaticPreview(
                                 message,
                                 groupedMessages,
-                                groupedMessages != null,
-                                pinnedTop,
+                                groupedMessages != null || anonymousBottom != null && anonymousBottom[position],
+                                groupedMessages != null || anonymousTop == null ? pinnedTop : anonymousTop[position],
                                 false
                         );
                     } else {
@@ -1254,6 +1258,13 @@ public class MessageEntityView extends EntityView {
                 ((ChatMessageCell) child).drawingToBitmap = drawingToBitmap;
             }
         }
+    }
+
+    private boolean[] anonymousTop, anonymousBottom;
+
+    public void setAnonymousQuoteTurns(boolean[] top, boolean[] bottom) {
+        anonymousTop = top;
+        anonymousBottom = bottom;
     }
 
     public void setStaticPresentation(int account, Theme.ResourcesProvider provider) {

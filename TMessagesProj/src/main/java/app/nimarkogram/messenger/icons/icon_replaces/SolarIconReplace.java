@@ -289,7 +289,10 @@ public class SolarIconReplace extends BaseIconReplace {
         put(replaces, R.drawable.msg_pinnedlist, R.drawable.msg_pinnedlist_solar);
         put(replaces, R.drawable.msg_played, R.drawable.msg_played_solar);
         put(replaces, R.drawable.msg_policy, R.drawable.msg_policy_solar);
-        put(replaces, R.drawable.pill_proxy, R.drawable.msg_policy_solar);
+        put(replaces, R.drawable.pill_proxy, R.drawable.pill_proxy_solar);
+        put(replaces, R.drawable.pill_cache, R.drawable.pill_cache_solar);
+        put(replaces, R.drawable.pill_usd, R.drawable.pill_usd_solar);
+        put(replaces, R.drawable.pill_weather, R.drawable.pill_weather_solar);
         put(replaces, R.drawable.pill_proxy_off, R.drawable.ng_proxy_off_solar);
         put(replaces, R.drawable.msg_pollstop, R.drawable.msg_pollstop_solar);
         put(replaces, R.drawable.msg_psa, R.drawable.msg_psa_solar);

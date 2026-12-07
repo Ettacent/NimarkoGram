@@ -188,8 +188,8 @@
     <string name="NM_CAM_RoundVideoTapFocusDesc">रिकॉर्ड करते समय प्रीव्यू में किसी चीज़ पर फ़ोकस करने के लिए उसे टैप करें।</string>
     <string name="NM_CAM_RoundZoomScale">वीडियो मैसेज का ज़ूम स्केल</string>
     <string name="NM_CAM_RoundZoomScaleDesc">रिकॉर्डिंग के दौरान ज़ूम लेवल चुनें या स्केल स्वाइप करें।</string>
-    <string name="NM_CAM_SmoothModules">लेंस आसानी से बदलें</string>
-    <string name="NM_CAM_SmoothModulesDesc">वीडियो मैसेज में ज़ूम करते समय उपलब्ध कैमरा मॉड्यूल आसानी से बदलें।</string>
+    <string name="NM_CAM_SmoothModules">लेंस के बीच सहज बदलाव</string>
+    <string name="NM_CAM_SmoothModulesDesc">वीडियो मैसेज रिकॉर्ड करते समय ज़ूम करने पर एक लेंस से दूसरे लेंस में बदलाव सहज होता है।</string>
     <string name="NM_CAM_VideoQuality">वीडियो की क्वालिटी</string>
     <string name="NM_CARDS_ActiveHeader">दिख रहे कार्ड</string>
     <string name="NM_CARDS_AppearanceHeader">दिखावट</string>
@@ -241,15 +241,15 @@
     <string name="NM_CH_UpgradeGroup">सुपरग्रुप में बदलें</string>
     <string name="NM_CMS_DeleteAllFromSelf">अपने मैसेज मिटाएँ</string>
     <string name="NM_CMS_TelegramBrowser">Telegram ब्राउज़र</string>
-    <string name="NM_Camera2Desc">Camera2 चालू करने पर छिपी सुविधाएँ इस मोड में उपलब्ध नहीं हैं।</string>
+    <string name="NM_Camera2Desc"><![CDATA[फ़ोटो, वीडियो, स्टोरी और वीडियो मैसेज के लिए <b>Camera2</b> का इस्तेमाल करता है।]]></string>
     <string name="NM_CameraDualCamera">डुअल कैमरा</string>
-    <string name="NM_CameraDualCamera_Desc">वीडियो मैसेज रिकॉर्ड करते समय तेज़ी से बदलने के लिए दोनों कैमरे इस्तेमाल करें। इससे बैटरी ज़्यादा खर्च होती है।</string>
+    <string name="NM_CameraDualCamera_Desc">वीडियो मैसेज रिकॉर्ड करते समय दोनों कैमरे तैयार रहते हैं, ताकि आप तेज़ी से कैमरा बदल सकें। इससे बैटरी ज़्यादा खर्च होती है।</string>
     <string name="NM_CameraQuality">कैमरे की क्वालिटी</string>
     <string name="NM_CameraStabilisation">कैमरा स्टेबलाइज़ेशन</string>
     <string name="NM_CameraType">कैमरे का प्रकार</string>
-    <string name="NM_CameraTypeSystem">सिस्टम कैमरा</string>
+    <string name="NM_CameraTypeSystem">फ़ोन का कैमरा</string>
     <string name="NM_CameraUW">अल्ट्रा वाइड से शुरू करें</string>
-    <string name="NM_CameraUW_Desc">डिवाइस में सुविधा होने पर वीडियो मैसेज रिकॉर्ड करना अल्ट्रा वाइड कैमरे से शुरू करें।</string>
+    <string name="NM_CameraUW_Desc">पीछे के कैमरे से वीडियो मैसेज रिकॉर्ड करना शुरू करने पर, उपलब्ध होने पर अल्ट्रा-वाइड लेंस इस्तेमाल होता है।</string>
     <string name="NM_CameraXDesc">CameraX सिर्फ़ &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;कुछ डिवाइसों&lt;/a&gt; पर काम करता है। इफ़ेक्ट और लेंस का सपोर्ट निर्माता पर निर्भर है।</string>
     <string name="NM_Camera_FaceDetection">चेहरे पहचानें</string>
     <string name="NM_Camera_FaceDetection_Desc">कैमरे से चेहरे पहचानने को कहें, ताकि रिकॉर्डिंग में ऑटोफ़ोकस और ऑटो एक्सपोज़र चेहरों को प्राथमिकता दें।</string>
@@ -533,7 +533,7 @@
     <string name="NM_MSG_GifSpoilers">GIF स्पॉइलर के साथ भेजें</string>
     <string name="NM_MSG_Header_Sending">भेजना</string>
     <string name="NM_MS_LeftBottomButton">बाएँ बटन की कार्रवाई</string>
-    <string name="NM_MZ_LargerVoiceMessages">वॉइस मैसेज की चौड़ाई अपने-आप बदलें</string>
+    <string name="NM_MZ_LargerVoiceMessages">लंबे वॉइस मैसेज चौड़े करें</string>
     <string name="NM_MZ_MediaAmplifier">फ़ोटो और वीडियो</string>
     <string name="NM_MZ_MediaAmplifier_Hint">चैट की चौड़ाई में फ़िट करने के लिए फ़ोटो और वीडियो छोटे हो सकते हैं।</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">बंद होने पर खोज मौजूदा स्क्रीन में होती है।</string>
@@ -930,7 +930,7 @@
     <string name="NM_StickerSizePreviewText">हाहा 😂</string>
     <string name="NM_StickerSizeSmall">छोटा</string>
     <string name="NM_SwitchStyle">स्विच की शैली</string>
-    <string name="NM_SystemCameraDesc">सीधे सिस्टम कैमरा खोलें। वीडियो मैसेज पर लागू नहीं होता।</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[<b>अटैचमेंट मेन्यू</b> से फ़ोन का कैमरा ऐप खुलता है।]]></string>
     <string name="NM_TA_Appear">टेक्स्ट धीरे-धीरे दिखाएँ</string>
     <string name="NM_TA_Appear_Desc">टाइप किए अक्षर हल्के ब्लर के साथ अपनी जगह पर आते हैं</string>
     <string name="NM_TA_Cursor">कर्सर की आसान मूवमेंट</string>
@@ -1187,9 +1187,28 @@
     <string name="ReportChat">रिपोर्ट करें</string>
     <string name="Reset">रीसेट करें</string>
     <string name="RoundVideoSettings">गोल वीडियो मैसेज</string>
+    <string name="NM_CAM_RecorderSettings">वीडियो मैसेज की सेटिंग</string>
+    <string name="NM_CAM_RecordingOptions">रिकॉर्डिंग</string>
+    <string name="NM_CAM_Recorder">रिकॉर्डर</string>
+    <string name="NM_CAM_StartingCamera">शुरुआती कैमरा</string>
+    <string name="NM_CAM_LastCamera">पिछला कैमरा</string>
     <string name="SaveForNotifications">नोटिफ़िकेशन के लिए सेव करें</string>
     <string name="SaveToDownloads">डाउनलोड में सेव करें</string>
     <string name="SaveToGallery">गैलरी में सेव करें</string>
     <string name="Settings">सेटिंग्स</string>
     <string name="ShareFile">शेयर करें</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">वीडियो रिज़ॉल्यूशन</string>
+    <string name="RoundVideoCameraResolution">कैमरा रिज़ॉल्यूशन</string>
+    <string name="RoundVideoCameraResolutionHigh">उच्च</string>
+    <string name="RoundVideoCameraResolutionMedium">मध्यम</string>
+    <string name="RoundVideoCameraResolutionLow">कम</string>
+    <string name="RoundVideoFrameRate">फ़्रेम दर</string>
+    <string name="RoundVideoBitrate">वीडियो बिटरेट</string>
+    <string name="RoundVideoComposition">कंपोज़िशन</string>
+    <string name="RoundVideoCompositionEnabled">वीडियो मैसेज की शैली</string>
+    <string name="RoundVideoCompositionInfo">इसे बंद करने पर चौकोर वीडियो रिकॉर्ड होगा। गोले के बाहर धुंधलापन या अँधेरा नहीं होगा और Telegram के ओवरले भी नहीं दिखेंगे।</string>
 </resources>

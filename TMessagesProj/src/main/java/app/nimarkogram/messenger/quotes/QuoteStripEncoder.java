@@ -5,6 +5,7 @@ package app.nimarkogram.messenger.quotes;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Picture;
 import android.os.Handler;
 import android.os.Looper;
 import android.system.ErrnoException;
@@ -43,6 +44,27 @@ public final class QuoteStripEncoder {
 
     public interface Painter {
         void paint(Canvas canvas, int top, int height) throws Exception;
+    }
+
+    static Painter singleFrame(int width, int height, Painter source) {
+        return new Painter() {
+            private Picture frame;
+
+            @Override public void paint(Canvas canvas, int top, int rows) throws Exception {
+                if (frame == null) {
+                    Picture picture = new Picture();
+                    Canvas recording = picture.beginRecording(width, height);
+                    try {
+                        recording.setDensity(canvas.getDensity());
+                        source.paint(recording, 0, height);
+                    } finally {
+                        picture.endRecording();
+                    }
+                    frame = picture;
+                }
+                canvas.drawPicture(frame);
+            }
+        };
     }
 
     public interface Cancelled {

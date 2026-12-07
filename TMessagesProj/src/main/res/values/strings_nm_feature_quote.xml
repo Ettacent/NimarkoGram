@@ -12,6 +12,9 @@
     <string name="NM_Quote_MaskSelection">Mask selection</string>
     <string name="NM_Quote_MaskMessage">Mask message</string>
     <string name="NM_Quote_Masked">Message masked</string>
+    <string name="NM_Quote_ServiceMessage">Message</string>
+    <string name="NM_Quote_ScheduledToSend">Scheduled to send</string>
+    <string name="NM_Quote_RepeatSeconds">every %1$d s</string>
     <string name="NM_Quote_Attachment">Attachment</string>
     <string name="NM_Quote_CancelExport">Cancel export</string>
 </resources>

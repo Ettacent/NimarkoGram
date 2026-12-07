@@ -142,7 +142,7 @@
     <string name="NM_BT_ShowTabsTitle">הצגת שמות הלשוניות</string>
     <string name="NM_BT_TabDisabled">כבויה</string>
     <string name="NM_BT_TabEnabled">פעילה</string>
-    <string name="NM_CAM_AskCamera">שאלה בכל פעם</string>
+    <string name="NM_CAM_AskCamera">לשאול</string>
     <string name="NM_CAM_ContinuousFocus">מיקוד אוטומטי רציף</string>
     <string name="NM_CAM_ContinuousFocus_Desc">ממשיך להתאים את המיקוד בזמן הצילום במקום לנעול אותו בתחילתו.</string>
     <string name="NM_CAM_ControlsSide">מיקום</string>
@@ -210,15 +210,15 @@
     <string name="NM_CH_UpgradeGroup">המרה לקבוצת־על</string>
     <string name="NM_CMS_DeleteAllFromSelf">מחיקת ההודעות שלי</string>
     <string name="NM_CMS_TelegramBrowser">הדפדפן של Telegram</string>
-    <string name="NM_Camera2Desc">תכונות שמוסתרות עם הפעלת Camera2 אינן זמינות במצב זה.</string>
+    <string name="NM_Camera2Desc"><![CDATA[משתמש ב־<b>Camera2</b> לצילום תמונות, סרטונים, סטוריז והודעות וידאו.]]></string>
     <string name="NM_CameraDualCamera">מצלמה כפולה</string>
-    <string name="NM_CameraDualCamera_Desc">משתמש בשתי המצלמות למעבר מהיר יותר בזמן ההקלטה. צורך יותר סוללה.</string>
+    <string name="NM_CameraDualCamera_Desc">משאיר את שתי המצלמות מוכנות למעבר מהיר יותר ביניהן בזמן הקלטת הודעות וידאו. צורך יותר סוללה.</string>
     <string name="NM_CameraQuality">איכות מצלמה</string>
     <string name="NM_CameraStabilisation">ייצוב המצלמה</string>
     <string name="NM_CameraType">סוג מצלמה</string>
-    <string name="NM_CameraTypeSystem">מצלמת המכשיר</string>
+    <string name="NM_CameraTypeSystem">מצלמת הטלפון</string>
     <string name="NM_CameraUW">התחלה בעדשה אולטרה־רחבה</string>
-    <string name="NM_CameraUW_Desc">אם המכשיר תומך בכך, הקלטת הודעות וידאו מתחילה במצלמה האולטרה־רחבה.</string>
+    <string name="NM_CameraUW_Desc">כשמתחילים להקליט הודעת וידאו במצלמה האחורית, נעשה שימוש בעדשה האולטרה־רחבה אם היא זמינה.</string>
     <string name="NM_CameraXDesc">CameraX נתמך רק ב&lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;מכשירים מסוימים&lt;/a&gt;. התמיכה באפקטים ובעדשות תלויה ביצרן.</string>
     <string name="NM_Camera_FaceDetection">זיהוי פנים</string>
     <string name="NM_Camera_FaceDetection_Desc">בזמן הצילום המיקוד והחשיפה האוטומטיים נותנים עדיפות לפנים שזוהו.</string>
@@ -486,7 +486,7 @@
     <string name="NM_MSG_GifSpoilers">שליחת GIF עם ספוילר</string>
     <string name="NM_MSG_Header_Sending">שליחה</string>
     <string name="NM_MS_LeftBottomButton">פעולת הלחצן השמאלי</string>
-    <string name="NM_MZ_LargerVoiceMessages">רוחב מותאם להודעות קוליות</string>
+    <string name="NM_MZ_LargerVoiceMessages">הרחבת הודעות קוליות ארוכות</string>
     <string name="NM_MZ_MediaAmplifier">תמונות וסרטונים</string>
     <string name="NM_MZ_MediaAmplifier_Hint">ייתכן שתמונות וסרטונים יוקטנו כדי שיתאימו לרוחב השיחה.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">כשהאפשרות כבויה, החיפוש מתבצע במסך הנוכחי.</string>
@@ -853,7 +853,7 @@
     <string name="NM_StickerSizePreviewText">חחח 😂</string>
     <string name="NM_StickerSizeSmall">קטן</string>
     <string name="NM_SwitchStyle">סגנון מתגים</string>
-    <string name="NM_SystemCameraDesc">פותח את מצלמת המכשיר ישירות. לא חל על הודעות וידאו.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[פותח את אפליקציית המצלמה של הטלפון מ<b>תפריט הקבצים המצורפים</b>.]]></string>
     <string name="NM_TA_Appear">הופעת טקסט בהדרגה</string>
     <string name="NM_TA_Appear_Desc">תווים מוקלדים מופיעים עם טשטוש קל וגולשים למקומם</string>
     <string name="NM_TA_Cursor">סמן חלק</string>
@@ -1014,9 +1014,28 @@
     <string name="ReportChat">דיווח</string>
     <string name="Reset">איפוס</string>
     <string name="RoundVideoSettings">הודעות וידאו עגולות</string>
+    <string name="NM_CAM_RecorderSettings">הגדרות הודעות וידאו</string>
+    <string name="NM_CAM_RecordingOptions">הקלטה</string>
+    <string name="NM_CAM_Recorder">מקליט</string>
+    <string name="NM_CAM_StartingCamera">מצלמה בתחילת ההקלטה</string>
+    <string name="NM_CAM_LastCamera">האחרונה</string>
     <string name="SaveForNotifications">שמירה להתראות</string>
     <string name="SaveToDownloads">שמירה בהורדות</string>
     <string name="SaveToGallery">שמירה בגלריה</string>
     <string name="Settings">הגדרות</string>
     <string name="ShareFile">שיתוף</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">רזולוציית הסרטון</string>
+    <string name="RoundVideoCameraResolution">רזולוציית המצלמה</string>
+    <string name="RoundVideoCameraResolutionHigh">גבוהה</string>
+    <string name="RoundVideoCameraResolutionMedium">בינונית</string>
+    <string name="RoundVideoCameraResolutionLow">נמוכה</string>
+    <string name="RoundVideoFrameRate">קצב תמונות</string>
+    <string name="RoundVideoBitrate">קצב סיביות לווידאו</string>
+    <string name="RoundVideoComposition">קומפוזיציה</string>
+    <string name="RoundVideoCompositionEnabled">עיצוב הודעות וידאו</string>
+    <string name="RoundVideoCompositionInfo">כיבוי העיצוב מאפשר להקליט סרטון מרובע בלי טשטוש או החשכה מחוץ לעיגול ובלי שכבות של Telegram.</string>
 </resources>

@@ -88,8 +88,9 @@ final class QuoteAttributionHeader {
 
         TextView source = label(context, sourceTitle, 16, textColor);
         source.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
-        TextView date = hideDate ? null : label(context, dateLabel, 13,
+        TextView date = label(context, hideDate ? "" : dateLabel, 13,
                 ColorUtils.setAlphaComponent(textColor, 184));
+        if (hideDate) date.setVisibility(View.GONE);
 
         ImageView quoteIcon = new ImageView(context);
         quoteIcon.setImageResource(R.drawable.ng_create_quote);
@@ -167,7 +168,6 @@ final class QuoteAttributionHeader {
         private final TextView date;
         private final ImageView quoteIcon;
         private final LinearLayout labels;
-        private boolean multiline;
 
         HeaderLayout(Context context, View stripe, BackupImageView avatar, TextView source,
                 TextView date, ImageView quoteIcon) {
@@ -183,9 +183,7 @@ final class QuoteAttributionHeader {
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setGravity(Gravity.CENTER_VERTICAL);
             labels.addView(source, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-            if (date != null) {
-                labels.addView(date, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-            }
+            labels.addView(date, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
             addView(stripe, new LayoutParams(dp(3), dp(40)));
             if (avatar != null) {
                 addView(avatar, new LayoutParams(dp(42), dp(42)));
@@ -200,15 +198,14 @@ final class QuoteAttributionHeader {
                     ? Integer.MAX_VALUE : MeasureSpec.getSize(widthMeasureSpec);
             int labelsStart = dp(avatar == null ? 17 : 69);
             int labelsEnd = dp(49);
-            boolean stacked = width - labelsStart - labelsEnd < Math.round(6 * source.getTextSize());
+            boolean titleOnly = date.getVisibility() == View.GONE;
+            int minimumTextWidth = Math.round((titleOnly ? 3 : 6) * source.getTextSize());
+            int labelWidth = width - labelsStart - labelsEnd;
+            boolean stacked = labelWidth < minimumTextWidth;
             boolean wrap = stacked || getResources().getConfiguration().fontScale > 1f;
-            if (wrap != multiline) {
-                multiline = wrap;
-                setMultiline(source, wrap);
-                if (date != null) {
-                    setMultiline(date, wrap);
-                }
-            }
+            boolean wrapDate = !titleOnly && (wrap || Layout.getDesiredWidth(date.getText(), date.getPaint()) > labelWidth);
+            setMultiline(source, wrap);
+            setMultiline(date, wrapDate);
 
             int stripeWidth = Math.min(dp(3), width);
             int stripeStart = width < dp(59) ? 0 : dp(8);
@@ -232,7 +229,7 @@ final class QuoteAttributionHeader {
                     : stacked ? (glyphRowHeight - iconSize) / 2 : 0;
             position(quoteIcon, iconSize, iconSize, Gravity.END | verticalGravity, 0, iconEnd, iconTop, 0);
 
-            int textPadding = wrap ? dp(8) : 0;
+            int textPadding = wrap || wrapDate ? dp(8) : 0;
             int labelsTop = textPadding;
             if (stacked) {
                 int roomForLetters = Math.round(2 * source.getTextSize());
@@ -240,11 +237,12 @@ final class QuoteAttributionHeader {
                 labelsTop = separateIcon ? iconTop + iconSize + dp(6) : glyphRowHeight;
             }
             position(labels, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT,
-                    Gravity.START | verticalGravity, labelsStart, labelsEnd, labelsTop, textPadding);
+                    Gravity.START | (wrapDate ? Gravity.TOP : verticalGravity), labelsStart, labelsEnd, labelsTop, textPadding);
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         }
 
         private static void setMultiline(TextView label, boolean multiline) {
+            if ((label.getMaxLines() != 1) == multiline) return;
             label.setSingleLine(!multiline);
             label.setIncludeFontPadding(multiline);
             label.setEllipsize(multiline ? null : TextUtils.TruncateAt.END);

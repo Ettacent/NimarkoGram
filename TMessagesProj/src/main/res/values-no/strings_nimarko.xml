@@ -210,15 +210,15 @@
     <string name="NM_CH_UpgradeGroup">Gjør om til supergruppe</string>
     <string name="NM_CMS_DeleteAllFromSelf">Slett egne meldinger</string>
     <string name="NM_CMS_TelegramBrowser">Telegram-nettleser</string>
-    <string name="NM_Camera2Desc">Funksjoner som skjules når Camera2 slås på, virker ikke i denne modusen.</string>
+    <string name="NM_Camera2Desc"><![CDATA[Bruker <b>Camera2</b> til bilder, videoer, historier og videomeldinger.]]></string>
     <string name="NM_CameraDualCamera">Dobbelt kamera</string>
-    <string name="NM_CameraDualCamera_Desc">Bruker begge kameraene for raskere bytte under opptak. Bruker mer batteri.</string>
+    <string name="NM_CameraDualCamera_Desc">Holder begge kameraene klare, slik at du kan bytte raskere mens du tar opp videomeldinger. Bruker mer batteri.</string>
     <string name="NM_CameraQuality">Kamerakvalitet</string>
     <string name="NM_CameraStabilisation">Kamerastabilisering</string>
     <string name="NM_CameraType">Kameratype</string>
-    <string name="NM_CameraTypeSystem">Systemkamera</string>
+    <string name="NM_CameraTypeSystem">Mobilkamera</string>
     <string name="NM_CameraUW">Start med ultravidvinkel</string>
-    <string name="NM_CameraUW_Desc">Starter videomeldinger med ultravidvinkelkameraet hvis enheten støtter det.</string>
+    <string name="NM_CameraUW_Desc">Hvis du begynner å ta opp en videomelding med bakkameraet, brukes ultravidvinkellinsen hvis den er tilgjengelig.</string>
     <string name="NM_CameraXDesc">CameraX støttes bare på &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;utvalgte enheter&lt;/a&gt;. Effekter og linser avhenger av produsenten.</string>
     <string name="NM_Camera_FaceDetection">Ansiktsgjenkjenning</string>
     <string name="NM_Camera_FaceDetection_Desc">Under opptak prioriterer autofokus og autoeksponering oppdagede ansikter.</string>
@@ -486,7 +486,7 @@
     <string name="NM_MSG_GifSpoilers">Send GIF-er med spoiler</string>
     <string name="NM_MSG_Header_Sending">Sending</string>
     <string name="NM_MS_LeftBottomButton">Handling for venstre knapp</string>
-    <string name="NM_MZ_LargerVoiceMessages">Variabel bredde for talemeldinger</string>
+    <string name="NM_MZ_LargerVoiceMessages">Utvid lange talemeldinger</string>
     <string name="NM_MZ_MediaAmplifier">Bilder og videoer</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Bilder og videoer kan forminskes for å passe inn i chatten.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">Når valget er av, søker knappen på gjeldende skjerm.</string>
@@ -853,7 +853,7 @@
     <string name="NM_StickerSizePreviewText">hahaha 😂</string>
     <string name="NM_StickerSizeSmall">Liten</string>
     <string name="NM_SwitchStyle">Bryterstil</string>
-    <string name="NM_SystemCameraDesc">Åpner systemkameraet direkte. Gjelder ikke videomeldinger.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[Åpner kameraappen på telefonen fra <b>vedleggsmenyen</b>.]]></string>
     <string name="NM_TA_Appear">Gradvis visning av tekst</string>
     <string name="NM_TA_Appear_Desc">Tegn vises med lett uskarphet og glir på plass</string>
     <string name="NM_TA_Cursor">Jevn markørbevegelse</string>
@@ -1011,9 +1011,28 @@
     <string name="ReportChat">Rapporter</string>
     <string name="Reset">Tilbakestill</string>
     <string name="RoundVideoSettings">Runde videomeldinger</string>
+    <string name="NM_CAM_RecorderSettings">Videomeldinger</string>
+    <string name="NM_CAM_RecordingOptions">Opptak</string>
+    <string name="NM_CAM_Recorder">Opptaker</string>
+    <string name="NM_CAM_StartingCamera">Startkamera</string>
+    <string name="NM_CAM_LastCamera">Sist brukt</string>
     <string name="SaveForNotifications">Lagre til varsler</string>
     <string name="SaveToDownloads">Lagre i Nedlastinger</string>
     <string name="SaveToGallery">Lagre i galleri</string>
     <string name="Settings">Innstillinger</string>
     <string name="ShareFile">Del</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">Videooppløsning</string>
+    <string name="RoundVideoCameraResolution">Kameraoppløsning</string>
+    <string name="RoundVideoCameraResolutionHigh">Høy</string>
+    <string name="RoundVideoCameraResolutionMedium">Middels</string>
+    <string name="RoundVideoCameraResolutionLow">Lav</string>
+    <string name="RoundVideoFrameRate">Bildefrekvens</string>
+    <string name="RoundVideoBitrate">Videobithastighet</string>
+    <string name="RoundVideoComposition">Komposisjon</string>
+    <string name="RoundVideoCompositionEnabled">Utforming av videomeldinger</string>
+    <string name="RoundVideoCompositionInfo">Slå av utformingen for å ta opp en kvadratisk video uten uskarphet eller mørklegging utenfor sirkelen og uten Telegram-overlegg.</string>
 </resources>

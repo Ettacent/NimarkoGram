@@ -214,15 +214,15 @@
     <string name="NM_CH_UpgradeGroup">Superqrupa çevir</string>
     <string name="NM_CMS_DeleteAllFromSelf">Öz mesajlarımı sil</string>
     <string name="NM_CMS_TelegramBrowser">Telegram brauzeri</string>
-    <string name="NM_Camera2Desc">Camera2 açıldıqda gizlənən funksiyalar bu rejimdə işləmir.</string>
+    <string name="NM_Camera2Desc"><![CDATA[Fotolar, videolar, hekayələr və video mesajlar üçün <b>Camera2</b> istifadə olunur.]]></string>
     <string name="NM_CameraDualCamera">İkili kamera</string>
-    <string name="NM_CameraDualCamera_Desc">Çəkiliş zamanı tez keçmək üçün hər iki kameranı istifadə edir. Daha çox enerji sərf edir.</string>
+    <string name="NM_CameraDualCamera_Desc">Video mesaj çəkərkən daha tez keçid etmək üçün hər iki kameranı hazır saxlayır. Daha çox enerji sərf edir.</string>
     <string name="NM_CameraQuality">Kamera keyfiyyəti</string>
     <string name="NM_CameraStabilisation">Kamera sabitləşdirməsi</string>
     <string name="NM_CameraType">Kamera növü</string>
-    <string name="NM_CameraTypeSystem">Sistem kamerası</string>
+    <string name="NM_CameraTypeSystem">Telefon kamerası</string>
     <string name="NM_CameraUW">Ultrageniş bucaqla başla</string>
-    <string name="NM_CameraUW_Desc">Cihaz dəstəkləyirsə video mesajları ultrageniş kamera ilə çəkməyə başlayır.</string>
+    <string name="NM_CameraUW_Desc">Video mesajı arxa kamera ilə çəkməyə başlayanda varsa, ultra geniş bucaqlı obyektivdən istifadə edir.</string>
     <string name="NM_CameraXDesc">CameraX yalnız &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;bəzi cihazlarda&lt;/a&gt; işləyir. Effekt və obyektiv dəstəyi istehsalçıdan asılıdır.</string>
     <string name="NM_Camera_FaceDetection">Üz aşkarlanması</string>
     <string name="NM_Camera_FaceDetection_Desc">Çəkilişdə avtofokus və avtomatik ekspozisiya aşkarlanan üzlərə üstünlük verir.</string>
@@ -490,7 +490,7 @@
     <string name="NM_MSG_GifSpoilers">GIF-ləri spoiler ilə göndər</string>
     <string name="NM_MSG_Header_Sending">Göndərmə</string>
     <string name="NM_MS_LeftBottomButton">Sol düymənin əməliyyatı</string>
-    <string name="NM_MZ_LargerVoiceMessages">Səsli mesajların dəyişən eni</string>
+    <string name="NM_MZ_LargerVoiceMessages">Uzun səsli mesajları genişlət</string>
     <string name="NM_MZ_MediaAmplifier">Şəkillər və videolar</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Şəkil və videolar söhbətə sığmaq üçün kiçilə bilər.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">Seçim söndürüldükdə axtarış cari ekranda aparılır.</string>
@@ -856,7 +856,7 @@
     <string name="NM_StickerSizePreviewText">ahaha 😂</string>
     <string name="NM_StickerSizeSmall">Kiçik</string>
     <string name="NM_SwitchStyle">Keçid düymələrinin üslubu</string>
-    <string name="NM_SystemCameraDesc">Sistem kamerasını birbaşa açır. Video mesajlara aid deyil.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[<b>Qoşma menyusundan</b> telefonun kamera tətbiqini açır.]]></string>
     <string name="NM_TA_Appear">Mətnin tədricən görünməsi</string>
     <string name="NM_TA_Appear_Desc">Yazılan hərflər yüngül bulanıqlıqla yerlərinə sürüşür</string>
     <string name="NM_TA_Cursor">Hamar kursor</string>
@@ -1042,9 +1042,28 @@
     <string name="ReportChat">Şikayət edin</string>
     <string name="Reset">Sıfırlayın</string>
     <string name="RoundVideoSettings">Dairəvi video mesajlar</string>
+    <string name="NM_CAM_RecorderSettings">Video mesaj parametrləri</string>
+    <string name="NM_CAM_RecordingOptions">Çəkiliş</string>
+    <string name="NM_CAM_Recorder">Yazıcı</string>
+    <string name="NM_CAM_StartingCamera">İlkin kamera</string>
+    <string name="NM_CAM_LastCamera">Sonuncu</string>
     <string name="SaveForNotifications">Bildirişlər üçün yadda saxlayın</string>
     <string name="SaveToDownloads">Yükləmələrə yadda saxlayın</string>
     <string name="SaveToGallery">Qalereyaya yadda saxlayın</string>
     <string name="Settings">Tənzimləmələr</string>
     <string name="ShareFile">Paylaşın</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">Videonun ayırdetməsi</string>
+    <string name="RoundVideoCameraResolution">Kameranın ayırdetməsi</string>
+    <string name="RoundVideoCameraResolutionHigh">Yüksək</string>
+    <string name="RoundVideoCameraResolutionMedium">Orta</string>
+    <string name="RoundVideoCameraResolutionLow">Aşağı</string>
+    <string name="RoundVideoFrameRate">Kadr tezliyi</string>
+    <string name="RoundVideoBitrate">Videonun bit sürəti</string>
+    <string name="RoundVideoComposition">Kompozisiya</string>
+    <string name="RoundVideoCompositionEnabled">Video mesajların tərtibatı</string>
+    <string name="RoundVideoCompositionInfo">Tərtibatı söndürdükdə kvadrat video çəkilir. Dairədən kənarda bulanıqlıq və qaraltma olmur, Telegram qatları əlavə edilmir.</string>
 </resources>

@@ -920,7 +920,7 @@
     <string name="NM_MZ_GifsAmplifier">GIF</string>
     <string name="NM_MZ_MediaAmplifier">Фото и видео</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Примечание: фото и видео могут быть уменьшены по ширине чата.</string>
-    <string name="NM_MZ_LargerVoiceMessages">Адаптивная длина аудиосообщений</string>
+    <string name="NM_MZ_LargerVoiceMessages">Длинные голосовые шире</string>
 
     <!-- Privacy -->
     <string name="NM_PR_LockedChats">Защищённые чаты</string>
@@ -1086,11 +1086,11 @@
     <string name="NM_DisableCam_Desc">Кнопка камеры будет отображаться рядом с кнопкой галереи. \nНажатие откроет камеру Telegram, удержание — системную камеру.</string>
     <string name="NM_Header_Videomessages">Видеосообщения</string>
     <string name="NM_CameraDualCamera">Двойная камера</string>
-    <string name="NM_CameraDualCamera_Desc">Записывает видеосообщение на обеих камерах для более быстрого переключения между камерами во время записи. Использует больше батареи.</string>
+    <string name="NM_CameraDualCamera_Desc">Держит обе камеры наготове, чтобы быстрее переключаться между ними при записи видеосообщений. Расходует больше заряда.</string>
     <string name="NM_RearCam">Использовать заднюю камеру</string>
     <string name="NM_RearCam_Desc">Вместо фронтальной камеры при записи видеосообщений</string>
     <string name="NM_CameraUW">Начинать с ширика</string>
-    <string name="NM_CameraUW_Desc">Запись видеосообщений начнется со сверхширокоугольного объектива (если это поддерживает API вашего устройства)</string>
+    <string name="NM_CameraUW_Desc">Если запись видеосообщения начинается с задней камеры, используется сверхширокоугольный объектив, если он доступен.</string>
     <string name="NM_CameraStabilisation">Стабилизация камеры</string>
     <string name="NM_CAM_Improvements">Улучшения</string>
     <string name="NM_CAM_VideoQuality">Качество видео</string>
@@ -1124,11 +1124,11 @@
     <string name="NM_ZoomSliderPosition_Bottom">Снизу</string>
     <string name="NM_ZoomSliderPosition_Right">Справа</string>
     <string name="NM_ZoomSliderPosition_Left">Слева</string>
-    <string name="NM_CameraTypeSystem">Системная</string>
+    <string name="NM_CameraTypeSystem">Камера телефона</string>
     <string name="NM_DefaultCameraDesc">Встроенная камера Telegram.</string>
     <string name="NM_CameraXDesc">CameraX поддерживается только на <![CDATA[<a href="https://developer.android.com/training/camerax/devices">выбранных устройствах</a>]]>, эффекты и линзы зависят от Вашего производителя.</string>
-    <string name="NM_Camera2Desc">С Camera2 не будут работать все функции, которые скрываются при включении Camera2.</string>
-    <string name="NM_SystemCameraDesc">Позволяет получить доступ напрямую к системной камере (не применимо к видеосообщениям).</string>
+    <string name="NM_Camera2Desc"><![CDATA[Использует <b>Camera2</b> для фото, видео, историй и видеокружков.]]></string>
+    <string name="NM_SystemCameraDesc"><![CDATA[Открывает камеру телефона из <b>меню вложений</b>.]]></string>
     <!-- MAndP -->
     <string name="NM_MP_DisablePremiumStatuses_Desc">Скрывать Premium-статусы вне бокового меню</string>
     <string name="NM_ChooseFolderIcon">Выбрать иконку</string>

@@ -9,6 +9,7 @@ import android.view.ViewParent;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
@@ -41,6 +42,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
@@ -54,6 +56,7 @@ import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.LaunchActivity;
 import java.util.Locale;
+import app.nimarkogram.messenger.icons.IconResources;
 import app.nimarkogram.messenger.infocards.preferences.InfoCardsPreferencesActivity;
 
 import app.nimarkogram.messenger.utils.UiAnimationClock;
@@ -65,8 +68,6 @@ public abstract class BaseInfoCard extends FrameLayout {
     private static final int CORNER_RADIUS_DP = 14;
     private static final int CONTENT_PADDING_DP = 8;
     private static final int STANDALONE_CONTENT_PADDING_DP = 6;
-    private static final long RESIZE_DURATION_MS = 300;
-    private static final float RESIZE_TEXT_SCALE_POP = 0.12f; // changed glyphs scale in ~12% (centered) for life
     private static final TimeInterpolator RESIZE_INTERPOLATOR = CubicBezierInterpolator.EASE_OUT_QUINT;
 
     private final LinearLayout content;
@@ -91,8 +92,17 @@ public abstract class BaseInfoCard extends FrameLayout {
     private boolean opaqueFlat;
     private boolean inlineFolderStyle;
     private boolean renderingInstantly;
-    private boolean hasRenderedValue;
+    private CharSequence presentedText;
+    private boolean animateValue;
+    private final Rect visibleBounds = new Rect();
+    private static final long TEXT_REVEAL_MS = 260L;
+    private static final long MAX_REVEAL_FRAME_MS = 24L;
+    private float textReveal = 1f;
+    private long lastRevealFrame = -1;
+    private float revealStartWidth;
     private int lastIconRes;
+    private Resources lastIconResources;
+    private long lastIconGeneration;
     private boolean deferredCarouselText;
     private int deferredCarouselIconRes = -1;
     private Boolean deferredCarouselIconVisibility;
@@ -109,6 +119,7 @@ public abstract class BaseInfoCard extends FrameLayout {
     private CharSequence accessibilityValue;
 
     private boolean loading;
+    private boolean loadingDrawn;
     private long lastUpdateMs;
 
     private LoadingDrawable loadingDrawable;
@@ -166,10 +177,12 @@ public abstract class BaseInfoCard extends FrameLayout {
         textView.setIncludeFontPadding(false);
         textView.setTextColor(0xffffffff);
         textView.setGravity(Gravity.CENTER_VERTICAL);
-        textView.setAnimationProperties(0f, 0, RESIZE_DURATION_MS, RESIZE_INTERPOLATOR);
-        textView.setScaleProperty(RESIZE_TEXT_SCALE_POP);
+        textView.setAnimationProperties(.3f, 0, 320, 0f, CubicBezierInterpolator.DEFAULT);
         textView.setOnWidthUpdatedListener(this::onAnimatedTextWidthUpdated);
         textView.setText("", false, false);
+        textView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol && textReveal < 1f) updateRevealPosition();
+        });
         content.addView(textView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, CHIP_HEIGHT_DP, Gravity.CENTER_VERTICAL));
 
         ScaleStateListAnimator.apply(content);
@@ -302,10 +315,23 @@ public abstract class BaseInfoCard extends FrameLayout {
         iconView.setVisibility(View.VISIBLE);
         applyMaxChipWidth();
         if (iconPair != null) return;
-        if (iconChanged) iconView.setImageResource(resId);
+        refreshIconDrawable(iconChanged);
         iconView.setColorFilter(displayedForeground);
         if (iconChanged && getVisibility() == VISIBLE && getTranslationX() == 0f && getTranslationY() == 0f) {
             content.requestLayout();
+        }
+    }
+
+    private void refreshIconDrawable(boolean iconChanged) {
+        if (iconPair != null || lastIconRes == 0) return;
+
+        Resources resources = getContext().getResources();
+        long generation = resources instanceof IconResources
+                ? ((IconResources) resources).getReplacementGeneration() : -1L;
+        if (iconChanged || resources != lastIconResources || generation != lastIconGeneration) {
+            iconView.setImageDrawable(resources.getDrawable(lastIconRes, getContext().getTheme()));
+            lastIconResources = resources;
+            lastIconGeneration = generation;
         }
     }
 
@@ -325,6 +351,7 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     protected void applyColorMode() {
+        refreshIconDrawable(false);
         boolean wasFlat = isFlat();
         colorMode = InfoCardsConfig.getColorMode();
         background.brandedGlassOpacity = getBrandedGlassOpacity(
@@ -387,12 +414,9 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     private boolean canAnimateAppearance() {
-        return appearanceAttached && !renderingInstantly && !warmResumePending && !UiAnimationClock.isPaused()
-                && isLaidOut() && isShown() && getWindowVisibility() == VISIBLE && getAlpha() == 1f
+        return appearanceAttached && !renderingInstantly && getAlpha() == 1f
                 && getParent() instanceof InfoCardStripView && ((InfoCardStripView) getParent()).canAnimateCardResize()
-                && !Theme.isAnimatingColor() && SharedConfig.animationsEnabled()
-                && (Build.VERSION.SDK_INT >= 26 ? ValueAnimator.areAnimatorsEnabled()
-                        : AndroidUtilities.getAnimatorDurationScale() > 0f);
+                && !Theme.isAnimatingColor() && dataMotionEnabled() && canPresentData();
     }
 
     private void paintAppearance(int top, int bottom, int foreground, float brand, float icon) {
@@ -515,64 +539,149 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     protected void setText(CharSequence text, boolean animated) {
-        setText(text, animated, false);
-    }
-
-    final void setText(CharSequence text, boolean animated, boolean allowDuringHostFade) {
         boolean deferWarmResume = shouldDeferWarmResumeData();
         accessibilityValue = text;
+        animateValue = animated;
         updateAccessibilityDescription();
         if (deferWarmResume || shouldDeferCarouselData()) {
             deferredCarouselText = !TextUtils.equals(textView.getText(), text);
             return;
         }
         deferredCarouselText = false;
-        if (!TextUtils.isEmpty(text) && !hasRenderedValue) {
-            hasRenderedValue = true;
-            boolean laidOutColdLoad = animated && isAttachedToWindow() && isLaidOut()
-                    && getVisibility() == VISIBLE
-                    && getParent() instanceof InfoCardStripView
-                    && ((InfoCardStripView) getParent()).canAnimateCardResize();
-            animated = laidOutColdLoad;
-        }
-        animated &= !renderingInstantly;
-        boolean changed = !TextUtils.equals(textView.getText(), text);
-        if (!changed) {
-            if (renderingInstantly) finishResizeAnimation();
-            return;
-        }
-        boolean canAnimate = animated
-                && isAttachedToWindow()
-                && getWindowVisibility() == View.VISIBLE;
-
-        InfoCardStripView strip = getParent() instanceof InfoCardStripView
-                ? (InfoCardStripView) getParent() : null;
-        boolean visibleResting = getVisibility() == VISIBLE && isShown()
-                && getTranslationX() == 0f && getTranslationY() == 0f
-                && getAlpha() > 0.999f
-                && Math.abs(getScaleX() - 1f) < 0.001f
-                && Math.abs(getScaleY() - 1f) < 0.001f
-                && (strip == null || (allowDuringHostFade
-                    ? !strip.isLayoutSuppressed() : strip.canAnimateCardResize()));
-
-        if (!visibleResting || !canAnimate) {
-            textView.setText(text, false, false);
-            if (getVisibility() == VISIBLE) {
-                content.requestLayout();
-                content.invalidateOutline();
-            }
-            return;
-        }
-
-        textView.setText(text, true);
+        bindValue(text, animated);
     }
+
+    private void bindValue(CharSequence text, boolean animated) {
+        if (TextUtils.equals(textView.getText(), text)) return;
+        boolean visible = !renderingInstantly && canPresentData();
+        boolean motion = animated && dataMotionEnabled();
+        if (visible && motion && !TextUtils.isEmpty(presentedText) && textReveal > 0f) {
+            textView.setText(text, true);
+            return;
+        }
+        revealStartWidth = AndroidUtilities.lerp(revealStartWidth, textView.getWidth(), textView.getAlpha());
+        textView.setText(text, false, false);
+        boolean reveal = animated && (!visible || motion) && !TextUtils.isEmpty(text)
+                && !TextUtils.equals(presentedText, text);
+        lastRevealFrame = -1;
+        setTextReveal(reveal ? 0f : 1f);
+        invalidate();
+    }
+
+    static boolean dataMotionEnabled() {
+        return SharedConfig.animationsEnabled() && (Build.VERSION.SDK_INT >= 26
+                ? ValueAnimator.areAnimatorsEnabled() : AndroidUtilities.getAnimatorDurationScale() > 0f);
+    }
+
+    private static float dataMotionScale() {
+        if (!dataMotionEnabled()) return 0f;
+        return Build.VERSION.SDK_INT >= 33 ? ValueAnimator.getDurationScale()
+                : AndroidUtilities.getAnimatorDurationScale();
+    }
+
+    private boolean isDataVisible() {
+        if (!isAttachedToWindow() || !isLaidOut() || !isShown()
+                || getWindowVisibility() != VISIBLE || !getGlobalVisibleRect(visibleBounds)) return false;
+        for (View view = this; view != null;
+                view = view.getParent() instanceof View ? (View) view.getParent() : null) {
+            if (view.getAlpha() <= 0f) return false;
+        }
+        return true;
+    }
+
+    private boolean canPresentData() {
+        return !warmResumePending && !UiAnimationClock.isPaused()
+                && (!(getParent() instanceof InfoCardStripView)
+                    || ((InfoCardStripView) getParent()).isPresenting(this))
+                && isDataVisible();
+    }
+
+    final class DataProgress {
+        private final AnimatedFloat animation;
+        private final long duration;
+        float value;
+        float target;
+
+        DataProgress(float initial, long duration) {
+            value = target = initial;
+            this.duration = duration;
+            animation = new AnimatedFloat(initial, BaseInfoCard.this, 0L, duration, RESIZE_INTERPOLATOR);
+        }
+
+        boolean pending() {
+            return value != target || animation.isInProgress();
+        }
+
+        void seek(float progress) {
+            value = progress;
+            animation.force(progress);
+        }
+
+        void hold() {
+            if (animation.isInProgress()) seek(value);
+        }
+
+        float advance(float scale) {
+            animation.setDuration(Math.round(duration * scale));
+            value = animation.set(target);
+            if (!animation.isInProgress() && value != target) seek(target);
+            return value;
+        }
+    }
+
+    private void updateRevealPosition() {
+        float offset = iconVisible ? (textView.getWidth() - revealStartWidth) * .5f * (1f - textView.getAlpha()) : 0f;
+        if (content.getLayoutDirection() == LAYOUT_DIRECTION_RTL) offset = -offset;
+        iconView.setTranslationX(offset);
+        textView.setTranslationX(offset);
+    }
+
+    private void setTextReveal(float progress) {
+        textReveal = progress;
+        float eased = CubicBezierInterpolator.EASE_BOTH.getInterpolation(progress);
+        textView.setAlpha(eased);
+        textView.setTranslationY(-AndroidUtilities.dp(5) * (1f - eased));
+        updateRevealPosition();
+    }
+
+    void previewData(float progress) {
+        if (textReveal < 1f) setTextReveal(progress);
+    }
+
+    final void prepareDataFrame() {
+        if (hasPendingDataMotion()) {
+            if (canPresentData()) invalidate();
+            else holdDataMotion();
+        }
+        if ((textView.isAnimating() || appearanceAnimator != null) && !dataMotionEnabled()) {
+            if (textView.isAnimating()) textView.setText(textView.getText(), false, false);
+            if (appearanceAnimator != null) appearanceAnimator.end();
+        }
+    }
+
+    boolean hasPendingDataMotion() {
+        return textReveal < 1f;
+    }
+
+    void holdDataMotion() {
+        lastRevealFrame = -1;
+    }
+
+    void advanceDataMotion(float scale) {
+        if (textReveal >= 1f) return;
+        long now = UiAnimationClock.now();
+        long elapsed = lastRevealFrame < 0 ? 0 : Math.min(MAX_REVEAL_FRAME_MS, Math.max(0L, now - lastRevealFrame));
+        lastRevealFrame = now;
+        setTextReveal(scale <= 0f ? 1f : Math.min(1f, textReveal + elapsed / (TEXT_REVEAL_MS * scale)));
+    }
+
     boolean shouldDeferCarouselData() {
-        return !renderingInstantly && getVisibility() == VISIBLE && isShown() && getAlpha() > 0f
+        return presentedText != null && !renderingInstantly && getVisibility() == VISIBLE && isShown() && getAlpha() > 0f
                 && getParent() instanceof InfoCardStripView
                 && ((InfoCardStripView) getParent()).isLayoutSuppressed();
     }
     void suspendForWarmResume() {
-        if (warmResumePending || !hasRenderedValue || getVisibility() != VISIBLE) return;
+        if (warmResumePending || TextUtils.isEmpty(presentedText) || getVisibility() != VISIBLE) return;
         warmResumeAccount = UserConfig.selectedAccount;
         warmResumeCurrency = InfoCardsConfig.getTargetCurrency(getCardId());
         warmResumeLocale = String.valueOf(LocaleController.getInstance().getCurrentLocale())
@@ -615,7 +724,8 @@ public abstract class BaseInfoCard extends FrameLayout {
         warmResumePending = false;
         applyDeferredCarouselAppearance();
         deferredCarouselText = false;
-        textView.setText(accessibilityValue, true);
+        textView.setText(accessibilityValue, animateValue && dataMotionEnabled());
+        invalidate();
         textView.setAnimationPaused(false);
     }
     private void applyDeferredCarouselAppearance() {
@@ -642,7 +752,7 @@ public abstract class BaseInfoCard extends FrameLayout {
         applyDeferredCarouselAppearance();
         if (deferredCarouselText) {
             deferredCarouselText = false;
-            setText(accessibilityValue, true);
+            bindValue(accessibilityValue, animateValue);
         }
     }
 
@@ -659,7 +769,8 @@ public abstract class BaseInfoCard extends FrameLayout {
         boolean retained = warmResumePending;
         if (retained && warmResumeAccount != UserConfig.selectedAccount) {
             accessibilityValue = null;
-            hasRenderedValue = false;
+            presentedText = null;
+            animateValue = false;
             deferredCarouselIconRes = -1;
             deferredCarouselIconVisibility = null;
             deferredCarouselColors = false;
@@ -670,16 +781,13 @@ public abstract class BaseInfoCard extends FrameLayout {
         renderingInstantly = true;
         try {
             applyDeferredCarouselAppearance();
+            deferredCarouselText = false;
+            if (textView.isAnimating()) textView.cancelAnimation();
+            bindValue(accessibilityValue, animateValue);
         } finally {
             renderingInstantly = previous;
         }
-        deferredCarouselText = false;
-        if (textView.isAnimating()) {
-            textView.cancelAnimation();
-        }
-        if (accessibilityValue != null || retained) {
-            textView.setText(accessibilityValue, false, false);
-        }
+        holdDataMotion();
         textView.setAnimationPaused(false);
         content.requestLayout();
         content.invalidateOutline();
@@ -707,9 +815,6 @@ public abstract class BaseInfoCard extends FrameLayout {
     void restoreRenderedValue() {
         if (accessibilityValue == null) {
             return;
-        }
-        if (!TextUtils.isEmpty(accessibilityValue)) {
-            hasRenderedValue = true;
         }
         textView.cancelAnimation();
         textView.setText(accessibilityValue, false, false);
@@ -821,7 +926,10 @@ public abstract class BaseInfoCard extends FrameLayout {
     @Override
     public void onVisibilityAggregated(boolean visible) {
         super.onVisibilityAggregated(visible);
-        if (!visible && appearanceAnimator != null) appearanceAnimator.end();
+        if (!visible) {
+            holdDataMotion();
+            if (appearanceAnimator != null) appearanceAnimator.end();
+        }
     }
 
     @Override
@@ -853,7 +961,9 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     public void startLoading() {
+        if (loading) return;
         loading = true;
+        loadingDrawn = false;
         if (loadingDrawable == null) {
             loadingDrawable = new LoadingDrawable(resourcesProvider);
             loadingDrawable.setCallback(this);
@@ -868,9 +978,10 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     public void stopLoading() {
+        if (!loading) return;
         loading = false;
         if (loadingDrawable != null) {
-            loadingDrawable.disappear();
+            if (loadingDrawn) loadingDrawable.disappear();
             invalidate();
         }
     }
@@ -890,9 +1001,23 @@ public abstract class BaseInfoCard extends FrameLayout {
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        if (hasPendingDataMotion()) {
+            if (canPresentData()) {
+                advanceDataMotion(dataMotionScale());
+                if (hasPendingDataMotion()) postInvalidateOnAnimation();
+            } else {
+                holdDataMotion();
+            }
+        }
         super.dispatchDraw(canvas);
+        CharSequence displayed = textView.getDrawable().getText();
+        if (displayed != presentedText && textView.getAlpha() > 0f && isDataVisible()) {
+            presentedText = displayed;
+        }
         LoadingDrawable ld = loadingDrawable;
-        if (ld != null && (loading || ld.isDisappearing()) && !ld.isDisappeared()) {
+        if (!inlineFolderStyle && ld != null && (loading || ld.isDisappearing()) && !ld.isDisappeared()
+                && dataMotionEnabled() && isDataVisible()) {
+            loadingDrawn = loading;
             setSurfaceBounds(loadingRect, inlineFolderStyle,
                     content.getLeft(), content.getTop(), content.getRight(), content.getBottom());
             ld.setBounds(loadingRect);

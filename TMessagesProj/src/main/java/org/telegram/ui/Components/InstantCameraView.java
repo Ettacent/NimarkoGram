@@ -10,6 +10,7 @@
 
 package org.telegram.ui.Components;
 
+import org.telegram.utils.recorder.round.RoundVideoSession.CameraFacing;
 import app.nimarkogram.messenger.camera.RoundZoomControl;
 import app.nimarkogram.messenger.camera.RoundZoomScale;
 import app.nimarkogram.messenger.camera.CameraXFrameCrossfade;
@@ -1209,6 +1210,15 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
+    @Override
+    protected boolean needsRecorderReplacement() {
+        if (recording || cameraThread != null || (cameraFile != null
+                && !recordingDelivery.cancelled && !recordingDelivery.handedOff)) return false;
+        return isUsingCamera2Implementation()
+                || useCameraX != app.nimarkogram.messenger.camera.CameraXUtils.isCurrentCameraCameraX()
+                || useCamera2 != (AppConfig.cameraType == AppConfig.CAMERA_2);
+    }
+
     public void destroy(boolean async) {
         destroy(async, false);
     }
@@ -1488,6 +1498,15 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     public void showCamera(boolean fromPaused) {
+        openRoundCamera(fromPaused, null);
+    }
+
+    @Override
+    public void startWithCamera(CameraFacing selectedCamera) {
+        openRoundCamera(false, selectedCamera);
+    }
+
+    private void openRoundCamera(boolean fromPaused, CameraFacing startFacing) {
         if (textureView != null) {
             return;
         }
@@ -1529,11 +1548,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         nmCamera2SwitchPending = false;
         selectedCamera = null;
         if (!fromPaused) {
-            if (!useCameraX && !useCamera2) {
-                isFrontface = true;
-            }
-            // NimarkoGram: round-video camera (front / rear / ask) resolved just before recording.
-            isFrontface = app.nimarkogram.messenger.AppConfig.pendingRoundFront;
+            isFrontface = startFacing == null ? AppConfig.videoMessagesCamera != 1 : startFacing == CameraFacing.FRONT;
             updateFlash();
             recordedTime = 0;
             progress = 0;

@@ -205,15 +205,15 @@
     <string name="NM_CH_UpgradeGroup">Omzetten naar supergroep</string>
     <string name="NM_CMS_DeleteAllFromSelf">Eigen berichten verwijderen</string>
     <string name="NM_CMS_TelegramBrowser">Telegram-browser</string>
-    <string name="NM_Camera2Desc">Functies die bij het inschakelen van Camera2 worden verborgen, zijn in deze modus niet beschikbaar.</string>
+    <string name="NM_Camera2Desc"><![CDATA[Gebruikt <b>Camera2</b> voor foto’s, video’s, verhalen en videoberichten.]]></string>
     <string name="NM_CameraDualCamera">Dubbele camera</string>
-    <string name="NM_CameraDualCamera_Desc">Gebruikt beide camera’s om tijdens videoberichten sneller te wisselen. Dit verbruikt meer batterij.</string>
+    <string name="NM_CameraDualCamera_Desc">Houdt beide camera’s gereed, zodat je tijdens het opnemen van videoberichten sneller kunt wisselen. Dit verbruikt meer batterij.</string>
     <string name="NM_CameraQuality">Camerakwaliteit</string>
     <string name="NM_CameraStabilisation">Camerastabilisatie</string>
     <string name="NM_CameraType">Cameratype</string>
-    <string name="NM_CameraTypeSystem">Systeemcamera</string>
+    <string name="NM_CameraTypeSystem">Telefooncamera</string>
     <string name="NM_CameraUW">Beginnen met de ultragroothoeklens</string>
-    <string name="NM_CameraUW_Desc">Start videoberichten met de ultragroothoekcamera als het apparaat dit ondersteunt.</string>
+    <string name="NM_CameraUW_Desc">Als je een videobericht begint op te nemen met de camera aan de achterkant, wordt de ultragroothoeklens gebruikt als die beschikbaar is.</string>
     <string name="NM_CameraXDesc">CameraX wordt alleen op &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;bepaalde apparaten&lt;/a&gt; ondersteund. Welke effecten en lenzen werken, hangt af van de fabrikant.</string>
     <string name="NM_Camera_FaceDetection">Gezichtsdetectie</string>
     <string name="NM_Camera_FaceDetection_Desc">Geeft tijdens het opnemen voorrang aan gedetecteerde gezichten bij autofocus en automatische belichting.</string>
@@ -479,7 +479,7 @@
     <string name="NM_MSG_GifSpoilers">GIF’s met spoiler versturen</string>
     <string name="NM_MSG_Header_Sending">Verzenden</string>
     <string name="NM_MS_LeftBottomButton">Actie van de linkerknop</string>
-    <string name="NM_MZ_LargerVoiceMessages">Variabele breedte van spraakberichten</string>
+    <string name="NM_MZ_LargerVoiceMessages">Lange spraakmemo’s breder</string>
     <string name="NM_MZ_MediaAmplifier">Foto’s en video’s</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Foto’s en video’s kunnen worden verkleind zodat ze in de chat passen.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">Als dit uitstaat, zoekt de knop op het huidige scherm.</string>
@@ -841,7 +841,7 @@
     <string name="NM_StickerSizePreviewText">hahaha 😂</string>
     <string name="NM_StickerSizeSmall">Klein</string>
     <string name="NM_SwitchStyle">Schakelaarstijl</string>
-    <string name="NM_SystemCameraDesc">Opent direct de systeemcamera. Geldt niet voor videoberichten.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[Opent de camera-app van je telefoon vanuit het <b>bijlagenmenu</b>.]]></string>
     <string name="NM_TA_Appear">Tekst geleidelijk tonen</string>
     <string name="NM_TA_Appear_Desc">Getypte tekens verschijnen met lichte vervaging en schuiven op hun plaats</string>
     <string name="NM_TA_Cursor">Vloeiende cursor</string>
@@ -997,9 +997,28 @@
     <string name="NotificationsSound">Meldingsgeluid</string>
     <string name="ReportChat">Melden</string>
     <string name="RoundVideoSettings">Ronde videoberichten</string>
+    <string name="NM_CAM_RecorderSettings">Videoberichten</string>
+    <string name="NM_CAM_RecordingOptions">Opname</string>
+    <string name="NM_CAM_Recorder">Recorder</string>
+    <string name="NM_CAM_StartingCamera">Startcamera</string>
+    <string name="NM_CAM_LastCamera">Laatst gebruikt</string>
     <string name="SaveForNotifications">Opslaan voor meldingen</string>
     <string name="SaveToDownloads">Opslaan in Downloads</string>
     <string name="SaveToGallery">Opslaan in galerij</string>
     <string name="Settings">Instellingen</string>
     <string name="ShareFile">Delen</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">Videoresolutie</string>
+    <string name="RoundVideoCameraResolution">Cameraresolutie</string>
+    <string name="RoundVideoCameraResolutionHigh">Hoog</string>
+    <string name="RoundVideoCameraResolutionMedium">Gemiddeld</string>
+    <string name="RoundVideoCameraResolutionLow">Laag</string>
+    <string name="RoundVideoFrameRate">Beeldsnelheid</string>
+    <string name="RoundVideoBitrate">Videobitsnelheid</string>
+    <string name="RoundVideoComposition">Compositie</string>
+    <string name="RoundVideoCompositionEnabled">Opmaak van videoberichten</string>
+    <string name="RoundVideoCompositionInfo">Schakel de opmaak uit om vierkante video’s op te nemen zonder vervaging of verduistering buiten de cirkel en zonder Telegram-overlays.</string>
 </resources>

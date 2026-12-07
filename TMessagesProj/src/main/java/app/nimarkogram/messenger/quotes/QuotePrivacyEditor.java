@@ -47,6 +47,8 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
+import java.util.function.Predicate;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
@@ -61,7 +63,8 @@ final class QuotePrivacyEditor {
     private final java.util.function.IntUnaryOperator compactContentHeight = this::finalDetailHeight;
     private int cardStartHeight = -1;
     private float cardSizeProgress = 1f;
-    private Utilities.Callback<QuotePrivacy> onEdit;
+    private Predicate<QuotePrivacy> onEdit;
+    private IntFunction<String> bodyForRevision;
     private QuotePrivacy privacy;
     private FrameLayout viewport;
     private PageScroll listScroll;
@@ -158,19 +161,31 @@ final class QuotePrivacyEditor {
         }
     }
 
-    QuotePrivacyEditor(Context context, Theme.ResourcesProvider theme, String[] bodies,
-                       QuotePrivacy privacy, Utilities.Callback<QuotePrivacy> onEdit) {
+    QuotePrivacyEditor(Context context, Theme.ResourcesProvider theme, int count, IntFunction<String> bodyForRevision,
+                       QuotePrivacy privacy, Predicate<QuotePrivacy> onEdit) {
         this.context = context;
         this.theme = theme;
         this.privacy = privacy;
         this.onEdit = onEdit;
+        this.bodyForRevision = bodyForRevision;
         maskedLabel = string(R.string.NM_Quote_Masked);
-        visibleBodies = new String[bodies.length];
-        detailOffsets = new int[bodies.length];
-        unmaskedOffsets = new int[bodies.length];
+        visibleBodies = new String[count];
+        detailOffsets = new int[count];
+        unmaskedOffsets = new int[count];
         Arrays.fill(unmaskedOffsets, -1);
-        for (int i = 0; i < bodies.length; i++) {
-            visibleBodies[i] = privacy.displayText(i, bodies[i], maskedLabel);
+        for (int i = 0; i < count; i++) refreshBody(i);
+    }
+
+    private void refreshBody(int index) {
+        if (privacy.isWholeMessageMasked(index)) {
+            visibleBodies[index] = maskedLabel;
+        } else {
+            String body = bodyForRevision.apply(index);
+            visibleBodies[index] = body.isEmpty() ? "" : privacy.displayText(index, body, maskedLabel);
+        }
+        if (snippets != null && snippets[index] != null) {
+            String display = displayText(index);
+            if (!TextUtils.equals(snippets[index].getText(), display)) snippets[index].setText(display);
         }
     }
 
@@ -207,7 +222,7 @@ final class QuotePrivacyEditor {
         return viewport;
     }
 
-    void restoreRevision(QuotePrivacy restored, String[] bodies) {
+    void restoreRevision(QuotePrivacy restored) {
         if (onEdit == null || restored == privacy) return;
         final int oldHeight = message >= 0 ? detailCard.getHeight() : 0;
         final int oldScroll = message >= 0 ? detailScroll.getScrollY() : 0;
@@ -225,16 +240,12 @@ final class QuotePrivacyEditor {
         for (int i = 0; i < visibleBodies.length; i++) {
             int offset = i == message ? reading : detailOffsets[i];
             detailOffsets[i] = reviseOffset(i, previous.isWholeMessageMasked(i), offset);
-            String value = restored.displayText(i, bodies[i], maskedLabel);
-            if (previous.isMasked(i) && (!TextUtils.equals(value, visibleBodies[i])
+            String previousBody = visibleBodies[i];
+            refreshBody(i);
+            if (previous.isMasked(i) && (!TextUtils.equals(previousBody, visibleBodies[i])
                     || previous.isWholeMessageMasked(i) && !restored.isWholeMessageMasked(i))) {
                 if (message == i) reveal = detailCard;
                 else if (message < 0 && snippets != null) reveal = snippets[i];
-            }
-            visibleBodies[i] = value;
-            if (snippets != null && snippets[i] != null) {
-                String display = displayText(i);
-                if (!TextUtils.equals(snippets[i].getText(), display)) snippets[i].setText(display);
             }
         }
         for (int i = 0; i < optionsByFlag.length; i++) {
@@ -291,6 +302,7 @@ final class QuotePrivacyEditor {
     void dismiss() {
         finishMotion();
         onEdit = null;
+        bodyForRevision = null;
         maskApplied = null;
         sourceGuard = null;
         Arrays.fill(optionsByFlag, null);
@@ -435,10 +447,12 @@ final class QuotePrivacyEditor {
 
         @Override public void toggle() {
             if (!routeActive || onEdit == null || !editingEnabled || !isEnabled() || message >= 0) return;
+            QuotePrivacy next = privacy.toggle(flag);
+            if (!onEdit.test(next)) return;
             finishMotion();
-            privacy = privacy.toggle(flag);
-            displayChecked(privacy.hides(flag), false);
-            onEdit.run(privacy);
+            privacy = next;
+            for (int i = 0; i < visibleBodies.length; i++) refreshBody(i);
+            displayChecked(next.hides(flag), false);
         }
 
         @Override public void setEnabled(boolean enabled) {
@@ -670,6 +684,7 @@ final class QuotePrivacyEditor {
         final int oldScroll = detailScroll.getScrollY();
         final float priorAlpha = Math.min(body.getAlpha(), .8f);
         int offset = detailScroll.readingOffset();
+        if (!onEdit.test(next)) return;
         finishMotion();
         int index = message;
         boolean wasWhole = privacy.isWholeMessageMasked(index);
@@ -680,8 +695,7 @@ final class QuotePrivacyEditor {
         updateDetail();
         restoreFocus(body, keyboardFocus, accessibilityFocus);
         reflowDetail(cardHeight, oldScroll, offset, priorAlpha, false);
-        onEdit.run(next);
-        if (onEdit != null && maskApplied != null) maskApplied.run();
+        if (maskApplied != null) maskApplied.run();
     }
 
     private boolean sourceAvailable() {
@@ -1011,14 +1025,14 @@ final class QuotePrivacyEditor {
                     if (!selectable || message < 0) return;
                     String text = visibleBodies[message];
                     int offset = Math.min(offsetAt(event), text.length() - 1);
-                    int[] range = QuotePrivacyView.characterRange(text, offset, offset + 1);
+                    int[] range = QuotePrivacyText.characterRange(text, offset, offset + 1);
                     android.icu.text.BreakIterator words = android.icu.text.BreakIterator.getWordInstance();
                     words.setText(text);
                     int end = words.following(offset);
                     if (words.getRuleStatus() >= android.icu.text.BreakIterator.WORD_NUMBER) {
                         int start = words.previous();
                         if (start != android.icu.text.BreakIterator.DONE && end >= range[1]) {
-                            range = QuotePrivacyView.characterRange(text, start, end);
+                            range = QuotePrivacyText.characterRange(text, start, end);
                         }
                     }
                     anchorStart = range[0];
@@ -1089,7 +1103,7 @@ final class QuotePrivacyEditor {
             if (selectable && message >= 0 && start >= 0 && end >= 0) {
                 String text = visibleBodies[message];
                 boolean collapsed = start == end;
-                int[] range = QuotePrivacyView.characterRange(text, Math.min(start, text.length()),
+                int[] range = QuotePrivacyText.characterRange(text, Math.min(start, text.length()),
                         Math.min(end, text.length()));
                 start = range[0];
                 end = collapsed ? start : range[1];

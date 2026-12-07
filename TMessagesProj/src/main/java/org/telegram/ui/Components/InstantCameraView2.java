@@ -334,6 +334,11 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     }
 
     @Override
+    protected boolean needsRecorderReplacement() {
+        return session == null && scheduledSend == null && !isUsingCamera2Implementation();
+    }
+
+    @Override
     public void destroy(boolean async) {
         if (scheduledSend != null) {
             discardScheduledSend(scheduledSend, false, 6);
@@ -385,6 +390,15 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     @Override
     public void showCamera(boolean fromPaused) {
+        openCamera(fromPaused, null);
+    }
+
+    @Override
+    public void startWithCamera(RoundVideoSession.CameraFacing selectedCamera) {
+        openCamera(false, selectedCamera);
+    }
+
+    private void openCamera(boolean fromPaused, RoundVideoSession.CameraFacing selectedCamera) {
         if (session != null) return;
         final Object token = sessionToken = new Object();
         stateInfo = null;
@@ -403,8 +417,13 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         upload = new TelegramRoundVideoUpload(currentAccount, secretChat);
         activeOutputResolution = SharedSettings.roundVideoOutputResolution.get();
         session = new RoundVideoSession.Builder(getContext(), textureView)
-                .setOutputDirectory(new File(ApplicationLoader.getFilesDirFixed(), "cache"))
-                .setInitialFacing(SharedSettings.roundVideoLastCamera.get())
+                .setOutputDirectory(new File(AndroidUtilities.getCacheDir(), "round_video"))
+                .setInitialFacing(switch (SharedSettings.roundVideoStartCamera.get()) {
+                    case FRONT -> RoundVideoSession.CameraFacing.FRONT;
+                    case REAR -> RoundVideoSession.CameraFacing.BACK;
+                    case ASK -> selectedCamera != null ? selectedCamera : SharedSettings.roundVideoLastCamera.get();
+                    case LAST_USED -> SharedSettings.roundVideoLastCamera.get();
+                })
                 .setOutputResolution(activeOutputResolution)
                 .setVideoBitrate(SharedSettings.roundVideoVideoBitrate.get())
                 .setCameraResolution(SharedSettings.roundVideoCameraResolution.get())

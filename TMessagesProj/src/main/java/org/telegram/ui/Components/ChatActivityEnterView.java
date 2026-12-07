@@ -11,6 +11,8 @@
 package org.telegram.ui.Components;
 
 
+import org.telegram.utils.settings.SharedSettings;
+import org.telegram.utils.recorder.round.RoundVideoSession.CameraFacing;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -346,6 +348,10 @@ public class ChatActivityEnterView extends FrameLayout implements
         default void didPressSuggestionButton() {}
 
         void needStartRecordVideo(int state, boolean notify, int scheduleDate, int scheduleRepeatPeriod, int ttl, long effectId, long stars);
+
+        default void startRoundVideo(CameraFacing selectedCamera) {
+            needStartRecordVideo(0, true, 0, 0, 0, 0, 0);
+        }
 
         void toggleVideoRecordingPause();
 
@@ -1139,8 +1145,10 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     // NimarkoGram round-video camera chooser — drag-to-select without releasing the finger.
     private boolean legacyRoundCameraInitPending;
+    private CameraFacing pendingStartCamera;
 
     private void cancelLegacyRoundCameraInit() {
+        pendingStartCamera = null;
         if (legacyRoundCameraInitPending) {
             legacyRoundCameraInitPending = false;
             CameraController.getInstance().cancelOnInitRunnable(onFinishInitCameraRunnable);
@@ -1151,12 +1159,24 @@ public class ChatActivityEnterView extends FrameLayout implements
         @Override
         public void run() {
             legacyRoundCameraInitPending = false;
-            if (destroyed || isPaused) return;
-            if (delegate != null) {
-                delegate.needStartRecordVideo(0, true, 0, 0, 0, 0, 0);
-            }
+            CameraFacing selected = pendingStartCamera;
+            pendingStartCamera = null;
+            if (!destroyed && !isPaused && delegate != null) delegate.startRoundVideo(selected);
         }
     };
+
+    private void startRoundVideoWhenReady(CameraFacing facing) {
+        cancelLegacyRoundCameraInit();
+        pendingStartCamera = facing;
+        if (InstantCameraViewBase.isUsingCamera2Implementation()
+                || app.nimarkogram.messenger.camera.CameraXUtils.isCurrentCameraCameraX()
+                || CameraController.getInstance().isCameraInitied()) {
+            onFinishInitCameraRunnable.run();
+        } else {
+            legacyRoundCameraInitPending = true;
+            CameraController.getInstance().initCamera(onFinishInitCameraRunnable);
+        }
+    }
 
     private ActionBarPopupWindow nmCameraChooser;
     private ActionBarMenuSubItem nmChooserFront, nmChooserRear;
@@ -1168,8 +1188,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (delegate == null) {
             return;
         }
-        app.nimarkogram.messenger.AppConfig.pendingRoundFront = frontface;
-        delegate.needStartRecordVideo(0, true, 0, 0, 0, 0, 0);
+        startRoundVideoWhenReady(frontface ? CameraFacing.FRONT : CameraFacing.BACK);
         if (!recordingAudioVideo) {
             recordingAudioVideo = true;
             updateRecordInterface(RECORD_STATE_ENTER, true);
@@ -1189,10 +1208,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     // outside-touchable, so the still-pressed finger keeps feeding onTouchEvent — we drive the
     // selection from there (nmUpdateCameraChooserDrag / nmCommitCameraChooser). No lift needed.
     private void nmShowRoundCameraChooser() {
-        if (parentActivity == null) {
-            nmOpenRoundCamera(app.nimarkogram.messenger.AppConfig.videoMessagesCamera != 1);
-            return;
-        }
+        if (parentActivity == null) return;
         // Rounded + dimmed exactly like the profile long-press menu (popup_fixed_alert bg + a rounded
         // clip on children so the selectors don't bleed past the corners), instead of a square box.
         ActionBarPopupWindow.ActionBarPopupWindowLayout layout =
@@ -1462,24 +1478,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                 // "slide to cancel" UI) starts only after the pick. Other modes record immediately.
                 final boolean upstreamRoundCamera2 = InstantCameraViewBase.isUsingCamera2Implementation();
 
-                if (!upstreamRoundCamera2 && app.nimarkogram.messenger.AppConfig.videoMessagesCamera == 2) {
+                if (upstreamRoundCamera2
+                        ? SharedSettings.roundVideoStartCamera.get() == SharedSettings.RoundVideoStartCamera.ASK
+                        : app.nimarkogram.messenger.AppConfig.videoMessagesCamera == 2) {
                     nmShowRoundCameraChooser();
                     return;
                 }
-                if (!upstreamRoundCamera2) {
-                    app.nimarkogram.messenger.AppConfig.pendingRoundFront = app.nimarkogram.messenger.AppConfig.videoMessagesCamera == 0;
-                }
-                if (upstreamRoundCamera2 || app.nimarkogram.messenger.camera.CameraXUtils.isCurrentCameraCameraX()) {
-
-                    // legacy CameraController.initCamera() here delayed every
-
-                    onFinishInitCameraRunnable.run();
-                } else if (!CameraController.getInstance().isCameraInitied()) {
-                    legacyRoundCameraInitPending = true;
-                    CameraController.getInstance().initCamera(onFinishInitCameraRunnable);
-                } else {
-                    onFinishInitCameraRunnable.run();
-                }
+                startRoundVideoWhenReady(null);
                 if (!recordingAudioVideo) {
                     recordingAudioVideo = true;
                     updateRecordInterface(RECORD_STATE_ENTER, true);

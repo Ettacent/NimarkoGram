@@ -890,7 +890,7 @@
     <string name="NM_MZ_GifsAmplifier">GIF</string>
     <string name="NM_MZ_MediaAmplifier">照片和视频</string>
     <string name="NM_MZ_MediaAmplifier_Hint">注意：照片和视频可能会被缩小以适应聊天宽度。</string>
-    <string name="NM_MZ_LargerVoiceMessages">自适应音频消息长度</string>
+    <string name="NM_MZ_LargerVoiceMessages">加宽长语音消息</string>
     <string name="NM_PR_LockedChats">受保护的聊天</string>
     <string name="NM_PR_LockedChatsTtl">再次验证</string>
     <string name="NM_PR_LockedChatsTtl_Always">每次询问</string>
@@ -1043,11 +1043,11 @@
     <string name="NM_DisableCam_Desc">相机按钮将显示在图库按钮旁边。\n点击打开 Telegram 相机，长按启动系统相机。</string>
     <string name="NM_Header_Videomessages">视频消息</string>
     <string name="NM_CameraDualCamera">双摄像头</string>
-    <string name="NM_CameraDualCamera_Desc">使用双摄像头录制视频消息，以便录制时更快地切换摄像头。更耗电。</string>
+    <string name="NM_CameraDualCamera_Desc">使前后摄像头保持就绪，录制视频消息时切换更快。耗电量会增加。</string>
     <string name="NM_RearCam">使用后置摄像头</string>
     <string name="NM_RearCam_Desc">录制视频消息时改用后置而非前置摄像头</string>
     <string name="NM_CameraUW">从超广角开始</string>
-    <string name="NM_CameraUW_Desc">视频消息将从超广角镜头开始录制（如果设备的 API 支持）</string>
+    <string name="NM_CameraUW_Desc">使用后置摄像头开始录制视频消息时，如果支持超广角，会使用超广角镜头。</string>
     <string name="NM_CameraStabilisation">相机防抖</string>
     <string name="NM_CAM_Improvements">改进</string>
     <string name="NM_CAM_VideoQuality">视频画质</string>
@@ -1081,11 +1081,11 @@
     <string name="NM_ZoomSliderPosition_Bottom">底部</string>
     <string name="NM_ZoomSliderPosition_Right">右侧</string>
     <string name="NM_ZoomSliderPosition_Left">左侧</string>
-    <string name="NM_CameraTypeSystem">系统</string>
+    <string name="NM_CameraTypeSystem">手机相机</string>
     <string name="NM_DefaultCameraDesc">使用 Telegram 内置相机。</string>
     <string name="NM_CameraXDesc">CameraX 仅在 <![CDATA[<a href="https://developer.android.com/training/camerax/devices">部分设备</a>]]> 上受支持，特效和镜头支持取决于设备制造商。</string>
-    <string name="NM_Camera2Desc">启用 Camera2 后，所有在开启 Camera2 时隐藏的功能都将无法使用。</string>
-    <string name="NM_SystemCameraDesc">直接访问系统相机（不适用于视频消息）。</string>
+    <string name="NM_Camera2Desc"><![CDATA[使用 <b>Camera2</b> 拍摄照片、视频、快拍和视频消息。]]></string>
+    <string name="NM_SystemCameraDesc"><![CDATA[从<b>附件菜单</b>打开手机的相机应用。]]></string>
     <string name="NM_MP_DisablePremiumStatuses_Desc">在侧边菜单之外隐藏 Premium 表情状态</string>
     <string name="NM_ChooseFolderIcon">选择图标</string>
     <string name="NM_ClearFromCache">从缓存中清除</string>

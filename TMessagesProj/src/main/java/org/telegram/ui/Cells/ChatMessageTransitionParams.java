@@ -1041,7 +1041,7 @@ public class ChatMessageTransitionParams {
                 drawClock = false;
                 drawError = false;
             }
-            if (cell.currentMessageObject.notime || cell.currentMessageObject.isQuickReply()) {
+            if ((cell.currentMessageObject.notime && !cell.hidesStaticQuoteTime()) || cell.currentMessageObject.isQuickReply()) {
                 drawCheck1 = false;
                 drawCheck2 = false;
                 drawClock = false;

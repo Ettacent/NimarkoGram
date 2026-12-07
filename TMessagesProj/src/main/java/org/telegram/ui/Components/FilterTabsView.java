@@ -196,6 +196,10 @@ public class FilterTabsView extends FrameLayout {
             return Math.max(dp(16), width);
         }
 
+        private int getCellWidth() {
+            return getWidth(false) + dp(TAB_PADDING_WIDTH) + additionalTabWidth;
+        }
+
         public boolean setTitle(String newTitle, ArrayList<TLRPC.MessageEntity> newEntities, boolean noanimate) {
             if (TextUtils.equals(title, newTitle)) {
                 return false;
@@ -338,7 +342,7 @@ public class FilterTabsView extends FrameLayout {
             setContentDescription(tab.title);
             ensureFolderIconDrawable();
             final int tabMode = getTabDisplayMode();
-            final int tabWidth = tab.getWidth(false);
+            final int tabWidth = tab.getCellWidth();
             if (boundTabWidth != tabWidth || boundTabMode != tabMode) {
                 boundTabWidth = tabWidth;
                 boundTabMode = tabMode;
@@ -393,7 +397,7 @@ public class FilterTabsView extends FrameLayout {
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int w = currentTab.getWidth(false) + dp(TAB_PADDING_WIDTH) + additionalTabWidth;
+            int w = currentTab.getCellWidth();
             setMeasuredDimension(w, MeasureSpec.getSize(heightMeasureSpec));
         }
 
@@ -1024,11 +1028,11 @@ public class FilterTabsView extends FrameLayout {
     private int allTabsWidth;
 
     private int additionalTabWidth;
-    private int extraTabWidth;
+    private int requestedExtraTabWidth = -1;
 
     public void setExtraTabWidth(int width) {
-        if (extraTabWidth != width) {
-            extraTabWidth = width;
+        if (requestedExtraTabWidth != width) {
+            requestedExtraTabWidth = width;
             requestLayout();
         }
     }
@@ -1098,7 +1102,8 @@ public class FilterTabsView extends FrameLayout {
                 animatingIndicator = false;
                 setEnabled(true);
             }
-            setAnimationIdicatorProgress(interpolator.getInterpolation(animationTime));
+            setAnimationIdicatorProgress(animatingIndicator
+                    ? Math.min(Math.nextDown(1f), interpolator.getInterpolation(animationTime)) : 1f);
         }
     };
 
@@ -1567,7 +1572,13 @@ public class FilterTabsView extends FrameLayout {
         return animatingIndicator;
     }
 
+    private void clearManualSelection() {
+        manualScrollingToPosition = -1;
+        manualScrollingToId = -1;
+    }
+
     public void stopAnimatingIndicator() {
+        clearManualSelection();
         removeCallbacks(animationRunnable);
         animatingIndicator = false;
         setEnabled(true);
@@ -1663,6 +1674,7 @@ public class FilterTabsView extends FrameLayout {
             }
             return;
         }
+        clearManualSelection();
         boolean scrollingForward = currentPosition < position;
         scrollingToChild = -1;
         previousPosition = currentPosition;
@@ -1736,6 +1748,7 @@ public class FilterTabsView extends FrameLayout {
     }
 
     public void removeTabs() {
+        clearManualSelection();
         tabsGeneration++;
         listView.cancelClickRunnables(true);
         AndroidUtilities.cancelRunOnUIThread(touchHelperCallback.resetDefaultPosition);
@@ -2126,17 +2139,6 @@ public class FilterTabsView extends FrameLayout {
                 adapter.notifyDataSetChanged();
                 listView.setItemAnimator(animator);
                 ignoreLayout = false;
-            } else {
-                if (additionalTabWidth != extraTabWidth) {
-                    additionalTabWidth = extraTabWidth;
-                    ignoreLayout = true;
-                    RecyclerView.ItemAnimator animator = listView.getItemAnimator();
-                    listView.setItemAnimator(null);
-                    adapter.notifyDataSetChanged();
-                    listView.setItemAnimator(animator);
-                    ignoreLayout = false;
-                }
-                updateTabsWidths();
             }
         }
         final int height = getPaddingTop() + dp(TABS_HEIGHT_DP) + getPaddingBottom() + (int) getUnreadOnlyBannerHeight();
@@ -2147,18 +2149,11 @@ public class FilterTabsView extends FrameLayout {
         return Math.max(0, width - listView.getPaddingLeft() - listView.getPaddingRight());
     }
     private boolean updateTabsLayoutForWidth(int width) {
-        if (tabs.isEmpty() || width <= 0) {
-            return false;
-        }
-
+        if (tabs.isEmpty()) return false;
         final Tab firstTab = findDefaultTab();
-        if (firstTab == null && !app.nimarkogram.messenger.AppConfig.tabsHideAllChats) {
-            return false;
-        }
-
         final int trueTabsWidth;
         final CharSequence previousDefaultTitle = firstTab != null ? firstTab.title : null;
-        if (!app.nimarkogram.messenger.AppConfig.tabsHideAllChats) {
+        if (width > 0 && firstTab != null && !app.nimarkogram.messenger.AppConfig.tabsHideAllChats) {
             firstTab.setTitle(LocaleController.getString(R.string.FilterAllChats), null, false);
             final int fullTitleWidth = firstTab.getWidth(false);
             firstTab.setTitle(
@@ -2174,9 +2169,8 @@ public class FilterTabsView extends FrameLayout {
         }
 
         final int previousWidth = additionalTabWidth;
-        additionalTabWidth = trueTabsWidth < width
-                ? (width - trueTabsWidth) / tabs.size()
-                : 0;
+        additionalTabWidth = requestedExtraTabWidth >= 0
+                ? requestedExtraTabWidth : Math.max(0, width - trueTabsWidth) / tabs.size();
         updateTabsWidths();
         invalidated = false;
         return previousWidth != additionalTabWidth
@@ -2334,8 +2328,7 @@ public class FilterTabsView extends FrameLayout {
             manualScrollingToPosition = position;
             manualScrollingToId = id;
         } else {
-            manualScrollingToPosition = -1;
-            manualScrollingToId = -1;
+            clearManualSelection();
         }
         animatingIndicatorProgress = progress;
         listView.invalidateViews();
@@ -2348,8 +2341,7 @@ public class FilterTabsView extends FrameLayout {
         }
 
         if (progress >= 1.0f) {
-            manualScrollingToPosition = -1;
-            manualScrollingToId = -1;
+            clearManualSelection();
             currentPosition = position;
             selectedTabId = id;
         }

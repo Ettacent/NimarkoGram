@@ -238,15 +238,15 @@
     <string name="NM_CH_UpgradeGroup">Ubah menjadi supergrup</string>
     <string name="NM_CMS_DeleteAllFromSelf">Hapus pesan sendiri</string>
     <string name="NM_CMS_TelegramBrowser">Peramban Telegram</string>
-    <string name="NM_Camera2Desc">Fitur yang disembunyikan saat Camera2 aktif tidak tersedia dalam mode ini.</string>
+    <string name="NM_Camera2Desc"><![CDATA[Menggunakan <b>Camera2</b> untuk foto, video, cerita, dan pesan video.]]></string>
     <string name="NM_CameraDualCamera">Kamera ganda</string>
-    <string name="NM_CameraDualCamera_Desc">Gunakan kedua kamera saat merekam pesan video agar peralihan lebih cepat. Menghabiskan lebih banyak baterai.</string>
+    <string name="NM_CameraDualCamera_Desc">Kedua kamera tetap siap agar Anda bisa beralih lebih cepat saat merekam pesan video. Menggunakan lebih banyak daya baterai.</string>
     <string name="NM_CameraQuality">Kualitas kamera</string>
     <string name="NM_CameraStabilisation">Stabilisasi kamera</string>
     <string name="NM_CameraType">Jenis kamera</string>
-    <string name="NM_CameraTypeSystem">Kamera sistem</string>
+    <string name="NM_CameraTypeSystem">Kamera ponsel</string>
     <string name="NM_CameraUW">Mulai dari sudut ultra lebar</string>
-    <string name="NM_CameraUW_Desc">Mulai merekam pesan video dengan kamera ultra lebar jika didukung perangkat.</string>
+    <string name="NM_CameraUW_Desc">Jika perekaman pesan video dimulai dengan kamera belakang, lensa ultralebar digunakan bila tersedia.</string>
     <string name="NM_CameraXDesc">CameraX hanya didukung pada &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;perangkat tertentu&lt;/a&gt;. Dukungan efek dan lensa bergantung pada produsen.</string>
     <string name="NM_Camera_FaceDetection">Deteksi wajah</string>
     <string name="NM_Camera_FaceDetection_Desc">Minta kamera mendeteksi wajah agar diprioritaskan oleh fokus dan pencahayaan otomatis.</string>
@@ -530,7 +530,7 @@
     <string name="NM_MSG_GifSpoilers">Kirim GIF dengan spoiler</string>
     <string name="NM_MSG_Header_Sending">Pengiriman</string>
     <string name="NM_MS_LeftBottomButton">Tindakan tombol kiri</string>
-    <string name="NM_MZ_LargerVoiceMessages">Lebar pesan suara adaptif</string>
+    <string name="NM_MZ_LargerVoiceMessages">Perlebar voice note panjang</string>
     <string name="NM_MZ_MediaAmplifier">Foto dan video</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Foto dan video dapat diperkecil agar sesuai dengan lebar obrolan.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">Jika nonaktif, pencarian dilakukan di layar saat ini.</string>
@@ -904,7 +904,7 @@
     <string name="NM_StickerSizePreviewText">hahaha 😂</string>
     <string name="NM_StickerSizeSmall">Kecil</string>
     <string name="NM_SwitchStyle">Gaya sakelar</string>
-    <string name="NM_SystemCameraDesc">Buka kamera sistem secara langsung. Tidak berlaku untuk pesan video.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[Membuka aplikasi kamera ponsel dari <b>menu lampiran</b>.]]></string>
     <string name="NM_TA_Appear">Teks muncul perlahan</string>
     <string name="NM_TA_Appear_Desc">Karakter muncul dengan sedikit efek buram dan bergeser ke posisinya</string>
     <string name="NM_TA_Cursor">Kursor mulus</string>
@@ -1119,9 +1119,28 @@
     <string name="ReportChat">Laporkan</string>
     <string name="Reset">Atur ulang</string>
     <string name="RoundVideoSettings">Pesan video bulat</string>
+    <string name="NM_CAM_RecorderSettings">Pengaturan pesan video</string>
+    <string name="NM_CAM_RecordingOptions">Perekaman</string>
+    <string name="NM_CAM_Recorder">Perekam</string>
+    <string name="NM_CAM_StartingCamera">Kamera awal</string>
+    <string name="NM_CAM_LastCamera">Terakhir</string>
     <string name="SaveForNotifications">Simpan untuk notifikasi</string>
     <string name="SaveToDownloads">Simpan ke Unduhan</string>
     <string name="SaveToGallery">Simpan ke galeri</string>
     <string name="Settings">Pengaturan</string>
     <string name="ShareFile">Bagikan</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">Resolusi video</string>
+    <string name="RoundVideoCameraResolution">Resolusi kamera</string>
+    <string name="RoundVideoCameraResolutionHigh">Tinggi</string>
+    <string name="RoundVideoCameraResolutionMedium">Sedang</string>
+    <string name="RoundVideoCameraResolutionLow">Rendah</string>
+    <string name="RoundVideoFrameRate">Laju bingkai</string>
+    <string name="RoundVideoBitrate">Laju bit video</string>
+    <string name="RoundVideoComposition">Komposisi</string>
+    <string name="RoundVideoCompositionEnabled">Gaya pesan video</string>
+    <string name="RoundVideoCompositionInfo">Nonaktifkan gaya untuk merekam video persegi tanpa efek buram atau redup di luar lingkaran dan tanpa lapisan Telegram.</string>
 </resources>

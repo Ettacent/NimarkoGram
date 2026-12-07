@@ -40,7 +40,7 @@ public class AlertDialogSwitchers {
         largerVoiceMessagesLayout.setBackground(Theme.AdaptiveRipple.filledRect(
                 Theme.getColor(Theme.key_dialogBackgroundGray, resourcesProvider),
                 16));
-        largerVoiceMessagesLayout.setTextAndCheck(getString(R.string.NM_MZ_LargerVoiceMessages), AppConfig.largerVoiceMessagesLayout, true);
+        largerVoiceMessagesLayout.setTextAndCheck(getString(R.string.NM_MZ_LargerVoiceMessages), AppConfig.largerVoiceMessagesLayout, false);
         largerVoiceMessagesLayout.setOnClickListener(v -> {
             AppConfig.toggleLargerVoiceMessagesLayout();
             largerVoiceMessagesLayout.setChecked(AppConfig.largerVoiceMessagesLayout);

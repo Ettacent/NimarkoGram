@@ -77,7 +77,7 @@ public class CryptoCard extends BaseInfoCard {
         this.iconRes = iconRes;
         setIcon(iconRes);
         CharSequence cachedValue = liveValueText(pillId);
-        if (cachedValue != null) setText(cachedValue, false);
+        if (cachedValue != null) setText(cachedValue, true);
     }
 
     @Override
@@ -90,7 +90,6 @@ public class CryptoCard extends BaseInfoCard {
         return 90000; // 1.5 minutes (above InfoCardRates' ~60s network floor, so each tick actually refetches)
     }
 
-    private boolean firstPaint = true;
     private String renderedCurrency;
 
     private static final long WARMUP_MS = 1500;
@@ -107,8 +106,7 @@ public class CryptoCard extends BaseInfoCard {
         super.onAttachedToWindow();
         String currency = resolveCardCurrency(getCardId(), InfoCardsConfig.getTargetCurrency(getCardId()));
         if (InfoCardRates.hasCached() && !currency.equals(renderedCurrency)) {
-            render(false);
-            firstPaint = false;
+            render();
         }
     }
 
@@ -116,13 +114,11 @@ public class CryptoCard extends BaseInfoCard {
     public void onUpdateData(boolean force) {
         if (!lifecycleAttached || !isAttachedToWindow()) return;
         if (InfoCardRates.hasCached()) {
-            render(!firstPaint);
-            firstPaint = false;
+            render();
             requestRates(force);
             return;
         }
         startLoading();
-        firstPaint = false;
         if (!warmupDone && !force) {
             warmupDone = true;
             removeCallbacks(warmupRunnable);
@@ -139,12 +135,12 @@ public class CryptoCard extends BaseInfoCard {
         ratesCallback = InfoCardRates.fetchWeak(force, () -> {
             if (lifecycleAttached && generation == lifecycleGeneration && isAttachedToWindow()) {
                 ratesCallback = null;
-                render(true);
+                render();
             }
         });
     }
 
-    private void render(boolean animated) {
+    private void render() {
         if (!InfoCardRates.hasCached()) {
             setErrorState();
             return;
@@ -161,7 +157,7 @@ public class CryptoCard extends BaseInfoCard {
             value = InfoCardRates.coinInFiat(coinKey, ccy);
         }
         renderedCurrency = ccy;
-        setText(format(value, ccy), animated);
+        setText(format(value, ccy), true);
         stopLoading();
         markDataUpdated();
     }

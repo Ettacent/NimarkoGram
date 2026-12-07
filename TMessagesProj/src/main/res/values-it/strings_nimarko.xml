@@ -203,15 +203,15 @@
     <string name="NM_CH_UpgradeGroup">Converti in supergruppo</string>
     <string name="NM_CMS_DeleteAllFromSelf">Elimina i miei messaggi</string>
     <string name="NM_CMS_TelegramBrowser">Browser di Telegram</string>
-    <string name="NM_Camera2Desc">Le funzioni nascoste quando attivi Camera2 non sono disponibili in questa modalità.</string>
+    <string name="NM_Camera2Desc"><![CDATA[Usa <b>Camera2</b> per foto, video, storie e videomessaggi.]]></string>
     <string name="NM_CameraDualCamera">Doppia fotocamera</string>
-    <string name="NM_CameraDualCamera_Desc">Usa entrambe le fotocamere per passare dall’una all’altra più velocemente durante la registrazione dei videomessaggi. Consuma più batteria.</string>
+    <string name="NM_CameraDualCamera_Desc">Tiene pronte entrambe le fotocamere per passare più rapidamente da una all’altra durante la registrazione dei videomessaggi. Consuma più batteria.</string>
     <string name="NM_CameraQuality">Qualità della fotocamera</string>
     <string name="NM_CameraStabilisation">Stabilizzazione della fotocamera</string>
     <string name="NM_CameraType">Tipo di fotocamera</string>
-    <string name="NM_CameraTypeSystem">Di sistema</string>
+    <string name="NM_CameraTypeSystem">Fotocamera nativa</string>
     <string name="NM_CameraUW">Inizia con l’ultragrandangolo</string>
-    <string name="NM_CameraUW_Desc">Avvia i videomessaggi con la fotocamera ultragrandangolare, se supportata dal dispositivo.</string>
+    <string name="NM_CameraUW_Desc">Se avvii la registrazione di un videomessaggio con la fotocamera posteriore, viene usato l’ultra-grandangolo, se disponibile.</string>
     <string name="NM_CameraXDesc">CameraX funziona solo su &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;alcuni dispositivi&lt;/a&gt;. Gli effetti e gli obiettivi disponibili dipendono dal produttore.</string>
     <string name="NM_Camera_FaceDetection">Rilevamento dei volti</string>
     <string name="NM_Camera_FaceDetection_Desc">Dà la priorità ai volti rilevati nella messa a fuoco e nell’esposizione automatiche durante la registrazione.</string>
@@ -477,7 +477,7 @@
     <string name="NM_MSG_GifSpoilers">Invia GIF con spoiler</string>
     <string name="NM_MSG_Header_Sending">Invio</string>
     <string name="NM_MS_LeftBottomButton">Azione del pulsante sinistro</string>
-    <string name="NM_MZ_LargerVoiceMessages">Larghezza adattiva dei messaggi vocali</string>
+    <string name="NM_MZ_LargerVoiceMessages">Allarga i vocali lunghi</string>
     <string name="NM_MZ_MediaAmplifier">Foto e video</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Foto e video possono essere ridotti per adattarsi alla larghezza della chat.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">Se l’opzione è disattivata, la ricerca avviene nella schermata corrente.</string>
@@ -839,7 +839,7 @@
     <string name="NM_StickerSizePreviewText">ahahah 😂</string>
     <string name="NM_StickerSizeSmall">Piccoli</string>
     <string name="NM_SwitchStyle">Stile degli interruttori</string>
-    <string name="NM_SystemCameraDesc">Apre direttamente la fotocamera di sistema. Non si applica ai videomessaggi.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[Apre la fotocamera del telefono dal <b>menu degli allegati</b>.]]></string>
     <string name="NM_TA_Appear">Comparsa graduale del testo</string>
     <string name="NM_TA_Appear_Desc">I caratteri appaiono con una lieve sfocatura e scivolano al loro posto</string>
     <string name="NM_TA_Cursor">Cursore fluido</string>
@@ -991,8 +991,27 @@
     <string name="NotificationsSound">Suono di notifica</string>
     <string name="ReportChat">Segnala</string>
     <string name="RoundVideoSettings">Videomessaggi circolari</string>
+    <string name="NM_CAM_RecorderSettings">Videomessaggi</string>
+    <string name="NM_CAM_RecordingOptions">Registrazione</string>
+    <string name="NM_CAM_Recorder">Registratore</string>
+    <string name="NM_CAM_StartingCamera">Fotocamera iniziale</string>
+    <string name="NM_CAM_LastCamera">Ultima</string>
     <string name="SaveForNotifications">Salva per le notifiche</string>
     <string name="SaveToDownloads">Salva nei download</string>
     <string name="Settings">Impostazioni</string>
     <string name="ShareFile">Condividi</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">Risol. video</string>
+    <string name="RoundVideoCameraResolution">Risol. in ingresso</string>
+    <string name="RoundVideoCameraResolutionHigh">Alta</string>
+    <string name="RoundVideoCameraResolutionMedium">Media</string>
+    <string name="RoundVideoCameraResolutionLow">Bassa</string>
+    <string name="RoundVideoFrameRate">Fotogrammi/s</string>
+    <string name="RoundVideoBitrate">Bitrate video</string>
+    <string name="RoundVideoComposition">Composizione</string>
+    <string name="RoundVideoCompositionEnabled">Stile dei videomessaggi</string>
+    <string name="RoundVideoCompositionInfo">Disattiva lo stile per registrare un video quadrato, senza sfocatura o oscuramento fuori dal cerchio e senza elementi sovrapposti di Telegram.</string>
 </resources>

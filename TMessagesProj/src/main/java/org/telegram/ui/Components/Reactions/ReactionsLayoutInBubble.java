@@ -146,6 +146,7 @@ public class ReactionsLayoutInBubble {
         return 0;
     }
 
+    public boolean staticQuote;
     public boolean tags;
     public ReactionsLayoutInBubble(View parentView) {
         this.parentView = parentView;
@@ -192,6 +193,9 @@ public class ReactionsLayoutInBubble {
 
             comparator.dialogId = messageObject.getDialogId();
             if (messageObject.messageOwner.reactions != null && messageObject.messageOwner.reactions.results != null) {
+                final TLRPC.Peer peer = messageObject.messageOwner.peer_id;
+                final boolean showAvatars = !staticQuote || peer != null && (peer.user_id != 0 || peer.chat_id != 0
+                        || peer.channel_id != 0 && messageObject.isSupergroup());
                 int totalCount = 0;
                 for (int i = 0; i < messageObject.messageOwner.reactions.results.size(); i++) {
                     totalCount += messageObject.messageOwner.reactions.results.get(i).count;
@@ -266,7 +270,7 @@ public class ReactionsLayoutInBubble {
                     button.inGroup = messageObject.hasValidGroupId();
                     reactionButtons.add(button);
                     hasPaidReaction = hasPaidReaction || button.paid;
-                    if (!isSmall && !isTag && messageObject.messageOwner.reactions.recent_reactions != null) {
+                    if (showAvatars && !isSmall && !isTag && messageObject.messageOwner.reactions.recent_reactions != null) {
                         ArrayList<TLObject> users = null;
 
                         if (messageObject.getDialogId() > 0 && !UserObject.isReplyUser(messageObject.getDialogId())) {
@@ -338,8 +342,10 @@ public class ReactionsLayoutInBubble {
             if (!isSmall && !reactionButtons.isEmpty()) {
                 comparator.currentAccount = currentAccount;
                 Collections.sort(reactionButtons, comparator);
-                for (int i = 0; i < reactionButtons.size(); i++) {
-                    reactionButtons.get(i).reactionCount.lastDrawnPosition = pointer++;
+                if (!staticQuote) {
+                    for (int i = 0; i < reactionButtons.size(); i++) {
+                        reactionButtons.get(i).reactionCount.lastDrawnPosition = pointer++;
+                    }
                 }
             }
             hasUnreadReactions = MessageObject.hasUnreadReactions(messageObject.messageOwner);

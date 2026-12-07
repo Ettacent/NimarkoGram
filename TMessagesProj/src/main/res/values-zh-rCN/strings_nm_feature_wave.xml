@@ -17,6 +17,9 @@
     <string name="NM_Quote_MaskSelection">遮盖所选文字</string>
     <string name="NM_Quote_MaskMessage">遮盖消息</string>
     <string name="NM_Quote_Masked">消息已遮盖</string>
+    <string name="NM_Quote_ServiceMessage">消息</string>
+    <string name="NM_Quote_ScheduledToSend">已安排发送</string>
+    <string name="NM_Quote_RepeatSeconds">每 %1$d 秒</string>
     <string name="NM_Quote_Attachment">附件</string>
     <string name="NM_Quote_CancelExport">取消导出</string>
     <string name="NM_CARDS_EditorNew">新建自定义卡片</string>

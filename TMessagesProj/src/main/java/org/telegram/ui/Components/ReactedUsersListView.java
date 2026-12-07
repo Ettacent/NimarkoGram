@@ -141,7 +141,7 @@ public class ReactedUsersListView extends FrameLayout {
 
             @Override
             public int getItemCount() {
-                return userReactions.size() + (!customReactionsEmoji.isEmpty() && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() ? 1 : 0);
+                return userReactions.size() + (messageContainsEmojiButton != null ? 1 : 0);
             }
 
             @Override
@@ -171,9 +171,10 @@ public class ReactedUsersListView extends FrameLayout {
             if (itemViewType == USER_VIEW_TYPE) {
                 if (onProfileSelectedLongListener != null) {
                     onProfileSelectedLongListener.onProfileSelected(this, MessageObject.getPeerId(userReactions.get(position).peer_id), userReactions.get(position));
+                    return true;
                 }
             }
-            return true;
+            return false;
         });
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -252,6 +253,7 @@ public class ReactedUsersListView extends FrameLayout {
         Collections.sort(userReactions, Comparator.comparingInt(o -> o.date <= 0 || o.reaction != null ? Integer.MIN_VALUE : -o.date));
 
         adapter.notifyDataSetChanged();
+        requestLayout();
         updateHeight();
         return this;
     }
@@ -342,10 +344,10 @@ public class ReactedUsersListView extends FrameLayout {
                         });
                         anim.start();
 
-                        updateHeight();
-
                         isLoaded = true;
                     }
+                    requestLayout();
+                    updateHeight();
                     offset = res.next_offset;
                     if (offset == null)
                         canLoadMore = false;
@@ -368,7 +370,8 @@ public class ReactedUsersListView extends FrameLayout {
                 setIds.add(stickerSet.id);
             }
         }
-        if (MessagesController.getInstance(currentAccount).premiumFeaturesBlocked()) {
+        if (sets.isEmpty() || MessagesController.getInstance(currentAccount).premiumFeaturesBlocked()) {
+            messageContainsEmojiButton = null;
             return;
         }
         customEmojiStickerSets.addAll(sets);
@@ -376,23 +379,20 @@ public class ReactedUsersListView extends FrameLayout {
         messageContainsEmojiButton.checkWidth = false;
     }
 
+    private int contentHeight(int widthSpec) {
+        int count = !isLoaded && userReactions.isEmpty() ? predictiveCount : userReactions.size();
+        int height = Math.min(count, VISIBLE_ITEMS) * AndroidUtilities.dp(ITEM_HEIGHT_DP);
+        if (count < VISIBLE_ITEMS && messageContainsEmojiButton != null && adapter.getItemCount() > userReactions.size()) {
+            messageContainsEmojiButton.measure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            height += AndroidUtilities.dp(8) + messageContainsEmojiButton.getMeasuredHeight();
+        }
+        return height;
+    }
+
     private void updateHeight() {
         if (onHeightChangedListener != null) {
-            int h;
-            int count = userReactions.size();
-            if (count == 0) {
-                count = predictiveCount;
-            }
-            int measuredHeight = AndroidUtilities.dp(ITEM_HEIGHT_DP * count);
-            if (messageContainsEmojiButton != null) {
-                measuredHeight += messageContainsEmojiButton.getMeasuredHeight() + AndroidUtilities.dp(8);
-            }
-            if (listView.getMeasuredHeight() != 0) {
-                h = Math.min(listView.getMeasuredHeight(), measuredHeight);
-            } else {
-                h = measuredHeight;
-            }
-            onHeightChangedListener.onHeightChanged(ReactedUsersListView.this, h);
+            int height = contentHeight(MeasureSpec.makeMeasureSpec(listView.getMeasuredWidth(), MeasureSpec.EXACTLY));
+            onHeightChangedListener.onHeightChanged(this, height);
         }
     }
 
@@ -440,46 +440,58 @@ public class ReactedUsersListView extends FrameLayout {
             super(context);
         }
 
+        public interface ContentHeightListener {
+            void onChanged(int height, boolean animated);
+        }
+
+        private ContentHeightListener contentHeightChanged;
+        private int pageRowsHeight = Integer.MAX_VALUE;
+        private boolean animateHeight = true;
+        private int lastContentHeight = -1;
+
+        public void setOnContentHeightChanged(ContentHeightListener listener) {
+            contentHeightChanged = listener;
+            lastContentHeight = -1;
+        }
+
+        public void setPageRowsHeight(int height, boolean animated) {
+            animateHeight = animated;
+            if (pageRowsHeight == height) return;
+            pageRowsHeight = height;
+            requestLayout();
+        }
+
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int maxWidth = 0;
-            RecyclerListView listView = null;
-            if (!hasHeader) {
-                for (int k = 0; k < getChildCount(); k++) {
-                    if (getChildAt(k) instanceof ReactedUsersListView) {
-                        listView = ((ReactedUsersListView) getChildAt(k)).listView;
-                        if (listView.getAdapter().getItemCount() == listView.getChildCount()) {
-                            int count = listView.getChildCount();
-                            for (int i = 0; i < count; i++) {
-                                listView.getChildAt(i).measure(MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(1000), MeasureSpec.UNSPECIFIED), heightMeasureSpec);
-                                if (listView.getChildAt(i).getMeasuredWidth() > maxWidth) {
-                                    maxWidth = listView.getChildAt(i).getMeasuredWidth();
-                                }
-                            }
-                            maxWidth += AndroidUtilities.dp(16);
-                        }
-                    }
+            int width = resolveSize(AndroidUtilities.dp(240), widthMeasureSpec);
+            int exactWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+            int unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            int fixedHeight = getPaddingTop() + getPaddingBottom();
+            ReactedUsersListView users = null;
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                if (child.getVisibility() == GONE) continue;
+                LayoutParams params = (LayoutParams) child.getLayoutParams();
+                if (!hasHeader && child instanceof ReactedUsersListView) users = (ReactedUsersListView) child;
+                if (params.weight == 0) {
+                    measureChildWithMargins(child, exactWidth, 0, unspecified, 0);
+                    fixedHeight += child.getMeasuredHeight() + params.topMargin + params.bottomMargin;
                 }
             }
-            int size = MeasureSpec.getSize(widthMeasureSpec);
-            if (size < AndroidUtilities.dp(240)) {
-                size = AndroidUtilities.dp(240);
-            }
-            if (size > AndroidUtilities.dp(280)) {
-                size = AndroidUtilities.dp(280);
-            }
-            if (size < 0) {
-                size = 0;
-            }
-            if (maxWidth != 0 && maxWidth < size) {
-                size = maxWidth;
-            }
-            if (listView != null) {
-                for (int i = 0; i < listView.getChildCount(); i++) {
-                    listView.getChildAt(i).measure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), heightMeasureSpec);
+
+            int maxRowsHeight = VISIBLE_ITEMS * AndroidUtilities.dp(ITEM_HEIGHT_DP);
+            int envelope = resolveSize(fixedHeight + maxRowsHeight, heightMeasureSpec);
+            int rowsHeight = Math.min(maxRowsHeight, users == null ? pageRowsHeight : users.contentHeight(exactWidth));
+            int visibleHeight = Math.min(envelope, fixedHeight + rowsHeight);
+            super.onMeasure(exactWidth, MeasureSpec.makeMeasureSpec(visibleHeight, MeasureSpec.EXACTLY));
+
+            if (contentHeightChanged != null) {
+                setMeasuredDimension(width, envelope);
+                if (lastContentHeight != visibleHeight) {
+                    lastContentHeight = visibleHeight;
+                    contentHeightChanged.onChanged(visibleHeight, animateHeight);
                 }
             }
-            super.onMeasure(MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY), heightMeasureSpec);
         }
     }
 

@@ -59,8 +59,7 @@ public class CommunityArrowDrawable extends Drawable {
                 drawableId = R.drawable.arrow_more_liquid;
                 break;
             case AppConfig.ICON_REPLACE_PLUMPY:
-
-                drawableId = R.drawable.community_arrow_plumpy;
+                drawableId = R.drawable.arrow_more_plumpy;
                 break;
             case AppConfig.ICON_REPLACE_SOLAR:
                 drawableId = R.drawable.arrow_more_solar;

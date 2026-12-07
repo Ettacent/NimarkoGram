@@ -1741,7 +1741,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         return;
                     }
                     terminal = true;
-                    parent.markAsError();
+                    if (type == 1 && role == UPLOAD_THUMB && !encrypted && member.isRoundVideo() && media.file != null) {
+                        if (handoffDelayedUpload(DelayedUpload.this)) {
+                            performSendMessageRequest(DelayedUpload.this.request, member, originalPath, null, parentObject, null, scheduled);
+                        }
+                    } else {
+                        parent.markAsError();
+                    }
                 }
             });
             if (retired || !isCurrent()) admitted.cancel();
@@ -7943,6 +7949,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 message.markAsError();
                             }
                         }))));
+                    } else if (media.file != null && (media.thumb != null
+                            || message.photoSize == null || message.photoSize.location == null)) {
+                        performSendMessageRequest(message.sendRequest, message.obj, message.originalPath,
+                                null, message.parentObject, null, message.scheduled);
                     } else {
                         String ext = "jpg";
                         if (message.obj != null && message.obj.videoEditedInfo != null && message.obj.videoEditedInfo.isSticker) {
@@ -13517,16 +13527,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             document.size = (int) temp.length();
                         }
                         fillVideoAttribute(videoPath, attributeVideo, null);
-                        if (isRound && (attributeVideo.w <= 0 || attributeVideo.h <= 0)) {
-                            // NG (bug: кружок sent as a plain FILE). NG's hybrid/logical-camera + oversampled round
-                            // capture can emit an mp4 that MediaMetadataRetriever can't parse (the "кружок не
-                            // пишется" stall), leaving w/h/duration = 0. A 0x0 "round video" is rejected by the
-                            // server's round-note validation and stored as a plain document, so the note arrives as
-                            // a FILE. Clamp a round note to a valid square size + duration so it always stays a
-                            // video note (mirrors the file-independent notReadyYet path that hard-codes the size).
-                            int rs = app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
-                            attributeVideo.w = attributeVideo.h = rs > 0 ? rs : 360;
-                            if (attributeVideo.duration <= 0 && videoEditedInfo != null && videoEditedInfo.estimatedDuration > 0) {
+                        if (isRound) {
+                            if (attributeVideo.w <= 0 || attributeVideo.h <= 0) {
+                                int sizePx = videoEditedInfo.resultWidth > 0 && videoEditedInfo.resultWidth == videoEditedInfo.resultHeight
+                                        ? videoEditedInfo.resultWidth : app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
+                                attributeVideo.w = attributeVideo.h = sizePx > 0 ? sizePx : 360;
+                            }
+                            if (attributeVideo.duration <= 0 && videoEditedInfo.estimatedDuration > 0) {
                                 attributeVideo.duration = videoEditedInfo.estimatedDuration / 1000.0;
                             }
                         }

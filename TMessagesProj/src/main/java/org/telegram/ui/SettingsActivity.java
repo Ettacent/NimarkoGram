@@ -1017,7 +1017,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (SharedSettings.experimentalSettingsAllowed.get()) {
             items.add(UItem.asShadow(null));
             items.add(UItem.asHeader(getString(R.string.SettingsExperimental)));
-            items.add(SettingCell.Factory.of(24, 0xFFF45255, 0xFFDF3955, 0, getString(R.string.RoundVideoSettings)));
+            items.add(SettingCell.Factory.of(24, 0xFFF45255, 0xFFDF3955, 0, getString(R.string.NM_CAM_RecorderSettings)));
             items.add(SettingCell.Factory.of(26, 0xFF55CA47, 0xFF27B434, 0, getString(R.string.AudioRecorderSettings)));
             items.add(SettingCell.Factory.of(27, 0xFF3D8BEB, 0xFF2A6FD9, 0, getString(R.string.HeaderSettings)));
         }
@@ -1514,8 +1514,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final FrameLayout iconLayout;
         private final ImageView iconView;
         private final LinearLayout textLayout;
-        private final TextView titleView;
-        private final SubtitleView subtitleView;
+        private final ReflowTextView titleView;
+        private final ReflowTextView subtitleView;
         private final org.telegram.ui.Components.AnimatedTextView valueView;
         private final boolean mini;
         private int originalIconColorTop;
@@ -1549,11 +1549,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             textLayout = new LinearLayout(context);
             textLayout.setOrientation(VERTICAL);
 
-            titleView = new TextView(context);
+            titleView = new ReflowTextView(context);
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
             textLayout.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0));
 
-            subtitleView = new SubtitleView(context);
+            subtitleView = new ReflowTextView(context);
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
             textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
@@ -1624,7 +1624,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         private boolean twoLines;
-        private static final class SubtitleView extends TextView {
+        private static final class ReflowTextView extends TextView {
             private final org.telegram.ui.Components.MessagePreviewCrossfade crossfade =
                     new org.telegram.ui.Components.MessagePreviewCrossfade(this, this::onFadeFrame);
             private int transitionStartHeight;
@@ -1635,7 +1635,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             private boolean animateWidthChanges;
             private boolean widthCapturePending;
             private int lastPresentedWidth;
-            SubtitleView(Context context) {
+            ReflowTextView(Context context) {
                 super(context);
             }
 
@@ -1789,6 +1789,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             valueView.animate().cancel();
             valueView.setAlpha(1f);
             valueView.cancelAnimation();
+            titleView.resetFade();
             subtitleView.resetFade();
             boundSettingItem = null;
             super.onDetachedFromWindow();
@@ -1830,6 +1831,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             iconView.setColorFilter(new PorterDuffColorFilter(
                     app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconForegroundColor(Color.WHITE),
                     PorterDuff.Mode.SRC_IN));
+            if (!animateValue || !TextUtils.equals(titleView.getText(), title)) titleView.resetFade();
             titleView.setText(title);
             subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
             if (!animateValue) subtitleView.resetFade();
@@ -1844,7 +1846,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             setValue(value, isAttachedToWindow() && getWidth() > 0);
         }
         public void setValue(CharSequence value, boolean animated) {
-            animated = animated && isAttachedToWindow() && SharedConfig.animationsEnabled();
+            animated = animated && isAttachedToWindow() && SharedConfig.animationsEnabled()
+                    && (android.os.Build.VERSION.SDK_INT >= 26 ? android.animation.ValueAnimator.areAnimatorsEnabled()
+                            : AndroidUtilities.getAnimatorDurationScale() > 0f);
+            titleView.setAnimateWidthChanges(animated && twoLines && !mini);
             subtitleView.setAnimateWidthChanges(animated);
             final boolean show = !TextUtils.isEmpty(value);
             final boolean reveal = animated && show && valueView.getVisibility() != View.VISIBLE;

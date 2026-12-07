@@ -10,6 +10,7 @@
 
 package org.telegram.ui;
 
+import org.telegram.utils.recorder.round.RoundVideoSession.CameraFacing;
 import app.nimarkogram.messenger.distribution.ClientUpdates;
 import app.nimarkogram.messenger.ui.MessageMenuTelegramPlus;
 
@@ -3148,14 +3149,24 @@ public class ChatActivity extends BaseFragment implements
         }
 
         @Override
+        public void startRoundVideo(CameraFacing selectedCamera) {
+            if (instantCameraView != null && instantCameraView.removeIfRecorderChanged()) instantCameraView = null;
+            checkInstantCameraView();
+            if (instantCameraView == null) return;
+            instantCameraView.startWithCamera(selectedCamera);
+            chatListView.stopScroll();
+            chatAdapter.updateRowsSafe();
+        }
+
+        @Override
         public void needStartRecordVideo(int state, boolean notify, int scheduleDate, int scheduleRepeatPeriod, int ttl, long effectId, long stars) {
+            if (state == 0) {
+                startRoundVideo(null);
+                return;
+            }
             checkInstantCameraView();
             if (instantCameraView != null) {
-                if (state == 0) {
-                    instantCameraView.showCamera(false);
-                    chatListView.stopScroll();
-                    chatAdapter.updateRowsSafe();
-                } else if (state == 1 || state == 3 || state == 4) {
+                if (state == 1 || state == 3 || state == 4) {
                     instantCameraView.send(state, notify, scheduleDate, scheduleRepeatPeriod, ttl, effectId, stars);
                 } else if (state == 2 || state == 5) {
                     instantCameraView.cancel(state == 2);
@@ -38315,23 +38326,49 @@ public class ChatActivity extends BaseFragment implements
                     final boolean canDeleteReactions = hasReactionsFromOtherUsers && ChatObject.canUserDoAdminAction(currentChat, ChatObject.ACTION_DELETE_MESSAGES);
                     final View tapAndHoldView;
                     if (canDeleteReactions) {
-                        tapAndHoldView = createMenuTextOption(getContext(), themeDelegate, getString(R.string.TapAndHoldToDeleteReaction));
+                        tapAndHoldView = createMenuTextOption(getContext(), themeDelegate, getString(R.string.TapAndHoldToDeleteReaction), 14, Integer.MAX_VALUE);
                         tapAndHoldView.setMinimumHeight(dp(32));
                     } else {
                         tapAndHoldView = null;
                     }
 
+                    ReactedUsersListView.OnProfileSelectedListener deleteReaction = !canDeleteReactions ? null : (view, userId, messagePeerReaction) -> {
+                        if (messagePeerReaction == null || messagePeerReaction.reaction == null || userId == getUserConfig().getClientUserId()) return;
+                        final ArrayList<MessageObject> arrMessages = new ArrayList<>(1);
+                        arrMessages.add(primaryMessage);
+
+                        final TLObject userOrChat = getMessagesController().getUserOrChat(userId);
+                        final ArrayList<TLObject> actionParticipants = new ArrayList<>(1);
+                        actionParticipants.add(userOrChat);
+
+                        final TLRPC.ChannelParticipant[] participants = new TLRPC.ChannelParticipant[1];
+                        final TLRPC.TL_channels_getParticipant req = new TLRPC.TL_channels_getParticipant();
+                        req.channel = MessagesController.getInputChannel(currentChat);
+                        req.participant = MessagesController.getInputPeer(userOrChat);
+                        Runnable requestDeleteReaction = () -> getConnectionsManager()
+                                .sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+                                    if (res != null) {
+                                        getMessagesController().putUsers(res.users, false);
+                                        getMessagesController().putChats(res.chats, false);
+                                        participants[0] = res.participant;
+                                    }
+                                    if (paused || isFinished || isFinishing()
+                                            || getParentActivity() == null) {
+                                        return;
+                                    }
+                                    new DeleteMessagesBottomSheet(this, currentChat,
+                                            arrMessages, actionParticipants, participants,
+                                            mergeDialogId, (int) getTopicId(),
+                                            chatMode, true, () -> {}).show();
+                                });
+                        requestDeleteReaction.run();
+                        closeMenu();
+                    };
+
                     boolean hasHeader = count > 10 && primaryMessage.messageOwner.reactions.results.size() > 1;
                     ReactedUsersListView.ContainerLinerLayout linearLayout = new ReactedUsersListView.ContainerLinerLayout(contentView.getContext());
                     linearLayout.hasHeader = hasHeader;
                     linearLayout.setOrientation(LinearLayout.VERTICAL);
-                    final int reactedUsersPageWidth = AndroidUtilities.dp(200);
-                    final int reactedUsersPageHeight = AndroidUtilities.dp(
-                            6 * ReactedUsersListView.ITEM_HEIGHT_DP
-                                    + (hasHeader ? 44 * 2 + 8 : 44))
-                            + (!hasHeader ? 1 : 0);
-                    linearLayout.setLayoutParams(new FrameLayout.LayoutParams(
-                            reactedUsersPageWidth, reactedUsersPageHeight));
                     ActionBarMenuSubItem backCell = new ActionBarMenuSubItem(getParentActivity(), true, false, themeDelegate);
                     backCell.setItemHeight(44);
                     backCell.setTextAndIcon(LocaleController.getString(R.string.Back), R.drawable.msg_arrow_back);
@@ -38389,11 +38426,10 @@ public class ChatActivity extends BaseFragment implements
 
                         linearLayout.addView(new ActionBarPopupWindow.GapView(contentView.getContext(), themeDelegate), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
 
-                        int head = AndroidUtilities.dp(44 * 2) + 1;
                         SparseArray<ReactedUsersListView> cachedViews = new SparseArray<>();
                         SparseIntArray cachedHeights = new SparseIntArray();
                         for (int i = 0; i < counters.size() + 1; i++) {
-                            cachedHeights.put(i, head + AndroidUtilities.dp(ReactedUsersListView.ITEM_HEIGHT_DP * ReactedUsersListView.VISIBLE_ITEMS));
+                            cachedHeights.put(i, ReactedUsersListView.VISIBLE_ITEMS * dp(ReactedUsersListView.ITEM_HEIGHT_DP));
                         }
                         int finalCount = count;
                         pager.setAdapter(new PagerAdapter() {
@@ -38441,10 +38477,10 @@ public class ChatActivity extends BaseFragment implements
                                         })
                                         .setOnProfileSelectedListener((view, userId, messagePeerReaction) -> {
                                             openReactionProfile(userId, primaryMessage, true);
-                                        }).setOnHeightChangedListener((view, newHeight) -> {
-                                            cachedHeights.put(position, head + newHeight);
+                                        }).setOnProfileLongSelectedListener(deleteReaction).setOnHeightChangedListener((view, newHeight) -> {
+                                            cachedHeights.put(position, newHeight);
                                             if (pager.getCurrentItem() == position)
-                                                popupLayout.getSwipeBack().setNewForegroundHeight(foregroundIndex[0], head + newHeight, true);
+                                                linearLayout.setPageRowsHeight(newHeight, true);
                                         });
                                 if (index < 0) {
                                     v.setPredictiveCount(finalCount);
@@ -38481,15 +38517,15 @@ public class ChatActivity extends BaseFragment implements
                                         tabsScrollView.setScrollX((int) (fX + (tX - fX) * positionOffset));
                                     }
                                     int fromHeight = cachedHeights.get(position, 0);
-                                    int toHeight = cachedHeights.get(position + 1, 0);
-                                    popupLayout.getSwipeBack().setNewForegroundHeight(foregroundIndex[0], (int) (fromHeight * (1f - positionOffset) + toHeight * positionOffset), false);
+                                    int toHeight = cachedHeights.get(position + 1, fromHeight);
+                                    linearLayout.setPageRowsHeight((int) (fromHeight * (1f - positionOffset) + toHeight * positionOffset), false);
                                 }
                             }
 
                             @Override
                             public void onPageSelected(int position) {
                                 int h = cachedHeights.get(position);
-                                popupLayout.getSwipeBack().setNewForegroundHeight(foregroundIndex[0], h, true);
+                                linearLayout.setPageRowsHeight(h, true);
                             }
 
                             @Override
@@ -38524,72 +38560,19 @@ public class ChatActivity extends BaseFragment implements
                                     openReactionProfile(userId, primaryMessage,
                                             messagePeerReaction != null && messagePeerReaction.reaction != null);
                                 })
-                                .setOnProfileLongSelectedListener((view, userId, messagePeerReaction) -> {
-                                    if (messagePeerReaction == null || messagePeerReaction.reaction == null || userId == getUserConfig().getClientUserId() || !canDeleteReactions) {
-                                        return;
-                                    }
-
-                                    final ArrayList<MessageObject> arrMessages = new ArrayList<>(1);
-                                    arrMessages.add(primaryMessage);
-
-                                    final TLObject userOrChat = getMessagesController().getUserOrChat(userId);
-                                    final ArrayList<TLObject> actionParticipants = new ArrayList<>(1);
-                                    actionParticipants.add(userOrChat);
-
-                                    final TLRPC.ChannelParticipant[] participants = new TLRPC.ChannelParticipant[1];
-                                    final TLRPC.TL_channels_getParticipant req = new TLRPC.TL_channels_getParticipant();
-                                    req.channel = MessagesController.getInputChannel(currentChat);
-                                    req.participant = MessagesController.getInputPeer(userOrChat);
-                                    Runnable requestDeleteReaction = () -> getConnectionsManager()
-                                            .sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
-                                                if (res != null) {
-                                                    getMessagesController().putUsers(res.users, false);
-                                                    getMessagesController().putChats(res.chats, false);
-                                                    participants[0] = res.participant;
-                                                }
-                                                if (paused || isFinished || isFinishing()
-                                                        || getParentActivity() == null) {
-                                                    return;
-                                                }
-                                                new DeleteMessagesBottomSheet(this, currentChat,
-                                                        arrMessages, actionParticipants, participants,
-                                                        mergeDialogId, (int) getTopicId(),
-                                                        chatMode, true, () -> {}).show();
-                                            });
-                                    requestDeleteReaction.run();
-                                    closeMenu();
-                                })
-                                .setOnHeightChangedListener((view, newHeight) -> {
-                                    int addH = 0;
-                                    if (tapAndHoldView != null) {
-                                        final int oldW = tapAndHoldView.getMeasuredWidth();
-                                        final int oldH = tapAndHoldView.getMeasuredHeight();
-                                        tapAndHoldView.measure(
-                                            View.MeasureSpec.makeMeasureSpec(view.getMeasuredWidth(), View.MeasureSpec.EXACTLY),
-                                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                                        addH += dp(8) + tapAndHoldView.getMeasuredHeight();
-                                        tapAndHoldView.measure(
-                                            View.MeasureSpec.makeMeasureSpec(oldW, View.MeasureSpec.EXACTLY),
-                                            View.MeasureSpec.makeMeasureSpec(oldH, View.MeasureSpec.EXACTLY));
-                                    }
-
-                                    popupLayout.getSwipeBack().setNewForegroundHeight(foregroundIndex[0],
-                                            AndroidUtilities.dp(44 + 8) + addH + newHeight, true);
-                                });
+                                .setOnProfileLongSelectedListener(deleteReaction);
                         reactedView.setSeenCallback(reactedUsersListView::setSeenUsers);
                         linearLayout.addView(reactedUsersListView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
-                        if (tapAndHoldView != null) {
-                            linearLayout.addView(new ActionBarPopupWindow.GapView(contentView.getContext(), themeDelegate), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
-                            linearLayout.addView(tapAndHoldView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-                        }
+                    }
+                    if (tapAndHoldView != null) {
+                        linearLayout.addView(new ActionBarPopupWindow.GapView(contentView.getContext(), themeDelegate), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
+                        linearLayout.addView(tapAndHoldView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
                     }
 
                     foregroundIndex[0] = popupLayout.addViewToSwipeBack(linearLayout);
 
-                    ViewGroup.LayoutParams reactedUsersPageParams = linearLayout.getLayoutParams();
-                    reactedUsersPageParams.width = reactedUsersPageWidth;
-                    reactedUsersPageParams.height = reactedUsersPageHeight;
-                    linearLayout.setLayoutParams(reactedUsersPageParams);
+                    linearLayout.setOnContentHeightChanged((height, animated) ->
+                            popupLayout.getSwipeBack().setNewForegroundHeight(foregroundIndex[0], height, animated));
 
                     ReactedUsersListView finalReactedUsersListView = reactedUsersListView;
                     reactedView.setOnClickListener(v1 -> {
@@ -53951,7 +53934,7 @@ public class ChatActivity extends BaseFragment implements
                     button.stopAnimation();
                 }
 
-                final LinearLayout linearLayout = new LinearLayout(getContext());
+                final LinearLayout linearLayout = new ReactedUsersListView.ContainerLinerLayout(getContext());
                 linearLayout.setOrientation(LinearLayout.VERTICAL);
                 linearLayout.addView(new ReactedUsersListView(getParentActivity(), themeDelegate, currentAccount, messageObject, reaction, false, false)
                     .setOnCustomEmojiSelectedListener((reactedUsersListView1, customEmojiStickerSets) -> {
@@ -54001,7 +53984,7 @@ public class ChatActivity extends BaseFragment implements
                                 chatMode, true, () -> {}).show();
                         });
                         closeMenu();
-                    }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                    }), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
 
                 if (canDeleteReactions) {
                     final int bgColor = Theme.multAlpha(Theme.getColor(Theme.key_actionBarDefaultSubmenuItem, themeDelegate), 0.06f);
@@ -54009,7 +53992,7 @@ public class ChatActivity extends BaseFragment implements
                     gapView.setColor(bgColor);
 
                     linearLayout.addView(gapView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
-                    View tapAndHoldView = createMenuTextOption(getContext(), themeDelegate, getString(R.string.TapAndHoldToDeleteReaction));
+                    View tapAndHoldView = createMenuTextOption(getContext(), themeDelegate, getString(R.string.TapAndHoldToDeleteReaction), 14, Integer.MAX_VALUE);
                     tapAndHoldView.setMinimumHeight(dp(32));
                     linearLayout.addView(tapAndHoldView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
                 }
@@ -54091,6 +54074,23 @@ public class ChatActivity extends BaseFragment implements
             }
             int popupY = placement.y;
             scrimViewReactionOffset = placement.previewOffset;
+            if (scrimPopupContainerLayout.getChildAt(0) instanceof ReactedUsersListView.ContainerLinerLayout) {
+                final ActionBarPopupWindow window = scrimPopupWindow;
+                final float chipTop = cellY + reactionsLayoutInBubble.y + button.y;
+                final int chipHeight = button.height;
+                final int viewportHeight = totalHeight;
+                final boolean belowOnly = forceBottom;
+                scrimPopupContainerLayout.addOnLayoutChangeListener((panel, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                    if (b - t == oldB - oldT || scrimPopupWindow != window || !window.isShowing()) return;
+                    placement.update(chatListView.getMeasuredWidth(), viewportHeight, inBubbleMode ? 0 : AndroidUtilities.statusBarHeight,
+                            r - l, b - t, left, chipTop, chipHeight, belowOnly, true);
+                    if (scrimViewReactionOffset != placement.previewOffset) {
+                        scrimViewReactionOffset = placement.previewOffset;
+                        contentView.invalidate();
+                    }
+                    if (scrimPopupY != placement.y) window.update(scrimPopupX, scrimPopupY = placement.y, -1, -1);
+                });
+            }
             scrimPopupWindow.showAtLocation(chatListView, Gravity.LEFT | Gravity.TOP, scrimPopupX = popupX, scrimPopupY = popupY);
             keepScrimPopupAboveKeyboard(scrimPopupWindow);
 
@@ -55963,6 +55963,10 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private static View createMenuTextOption(Context context, Theme.ResourcesProvider resourcesProvider, CharSequence text, int textSize) {
+        return createMenuTextOption(context, resourcesProvider, text, textSize, 3);
+    }
+
+    private static View createMenuTextOption(Context context, Theme.ResourcesProvider resourcesProvider, CharSequence text, int textSize, int maxLines) {
         FrameLayout sponsoredAbout = new FrameLayout(context);
         sponsoredAbout.setMinimumHeight(dp(48));
         sponsoredAbout.setPadding(dp(14), dp(4), dp(14), dp(4));
@@ -55981,7 +55985,7 @@ public class ChatActivity extends BaseFragment implements
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             }
         };
-        infoText.setMaxLines(3);
+        infoText.setMaxLines(maxLines);
         infoText.setGravity(Gravity.LEFT);
         infoText.setEllipsize(TextUtils.TruncateAt.END);
         ThemeBind.textColor(infoText, Theme.key_actionBarDefaultSubmenuItem, resourcesProvider);

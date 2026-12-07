@@ -176,6 +176,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private int titleColorToSet = 0;
     private boolean overlayTitleAnimation;
     private boolean titleAnimationRunning;
+    private boolean horizontalTitleAnimation;
     private int titleAnimationGeneration;
     private boolean fromBottom;
     private boolean centerScale;
@@ -1181,6 +1182,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             lastTitle = value;
             lastRightDrawable = rightDrawable;
             return;
+        }
+        if (titleAnimationRunning && horizontalTitleAnimation && titleTextView[0] != null
+                && !TextUtils.equals(titleTextView[0].getText(), value)) {
+            settleTitleAnimation();
         }
         if (value != null && titleTextView[0] == null) {
             createTitleTextView(0, gilroy);
@@ -2620,7 +2625,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         overlayTitleAnimationInProgress = false;
     }
 
-    private void settleOverlayTitleTransition() {
+    private void settleTitleAnimation() {
         for (SimpleTextView view : titleTextView) {
             if (view != null) view.animate().setListener(null).setUpdateListener(null).cancel();
         }
@@ -2688,7 +2693,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
         if (titleAnimationRunning || titleTextView[1] != null) {
             finishOverlayTitlePresentation();
-            settleOverlayTitleTransition();
+            settleTitleAnimation();
         } else {
             prepareOverlayTitleChange();
         }
@@ -2950,6 +2955,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final SimpleTextView outgoingTitle = titleTextView[1];
         titleTextView[0] = null;
         setTitle(title);
+        horizontalTitleAnimation = false;
         this.fromBottom = fromBottom;
         titleTextView[0].setAlpha(0);
         if (!crossfade) {
@@ -2991,27 +2997,44 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     public void setTitleAnimatedX(CharSequence title, Drawable rightDrawable, boolean forward, long duration, boolean gilroy) {
         if (updateTitleBehindOverlay(title, rightDrawable)) return;
-        if (titleTextView[0] == null || title == null) {
+        if (titleTextView[0] == null || title == null || TextUtils.equals(titleTextView[0].getText(), title)) {
             setTitle(title, rightDrawable, gilroy);
             return;
         }
         final int generation = ++titleAnimationGeneration;
-        titleTextView[0].animate().setListener(null).cancel();
-        if (titleTextView[1] != null) {
-            titleTextView[1].animate().setListener(null).cancel();
-            if (titleTextView[1].getParent() != null) {
-                ViewGroup viewGroup = (ViewGroup) titleTextView[1].getParent();
-                viewGroup.removeView(titleTextView[1]);
-            }
-            titleTextView[1] = null;
+        final SimpleTextView current = titleTextView[0];
+        final SimpleTextView previous = titleTextView[1];
+        final boolean reversing = horizontalTitleAnimation && previous != null && TextUtils.equals(previous.getText(), title);
+        current.animate().setListener(null).cancel();
+        if (previous != null) {
+            previous.animate().setListener(null).cancel();
         }
-        titleTextView[1] = titleTextView[0];
+        if (reversing) {
+            titleTextView[0] = previous;
+            titleTextView[1] = current;
+        } else {
+            boolean keepPrevious = previous != null && previous.getAlpha() > current.getAlpha();
+            SimpleTextView discarded = keepPrevious ? current : previous;
+            if (discarded != null && discarded.getParent() instanceof ViewGroup) {
+                ((ViewGroup) discarded.getParent()).removeView(discarded);
+            }
+            titleTextView[0] = null;
+            titleTextView[1] = keepPrevious ? previous : current;
+        }
         final SimpleTextView outgoingTitle = titleTextView[1];
-        titleTextView[0] = null;
         setTitle(title, rightDrawable, gilroy);
-        titleTextView[0].setAlpha(0);
-        titleTextView[0].setTranslationX(forward ? dp(20) : -dp(20));
+        if (reversing && rightDrawable != null) {
+            rightDrawable.setCallback(titleTextView[0]);
+        }
+        if (!reversing) {
+            titleTextView[0].setAlpha(0f);
+            titleTextView[0].setTranslationX(forward ? dp(20) : -dp(20));
+        } else if (outgoingTitle.getAlpha() == 0f) {
+            settleTitleAnimation();
+            return;
+        }
         titleTextView[0].animate().alpha(1f).translationX(0).setDuration(duration).start();
+        horizontalTitleAnimation = true;
 
         titleAnimationRunning = true;
         ViewPropertyAnimator a = titleTextView[1].animate().alpha(0);
@@ -3034,12 +3057,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     private boolean updateTitleBehindOverlay(CharSequence title, Drawable rightDrawable) {
         if (!titleOverlayShown && !overlayTitleAnimationInProgress) return false;
-        if (!TextUtils.equals(lastTitle, title)) overlayScrollingState = null;
-        lastTitle = title;
-        lastRightDrawable = rightDrawable;
-        if (!titleOverlayShown) {
-            setTitle(title, rightDrawable);
-        }
+        setTitle(title, rightDrawable);
         return true;
     }
 

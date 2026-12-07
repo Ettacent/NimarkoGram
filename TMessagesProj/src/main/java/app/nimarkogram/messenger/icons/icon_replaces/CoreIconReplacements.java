@@ -61,6 +61,7 @@ final class CoreIconReplacements {
         pack.addAlias(R.drawable.settings_gift, R.drawable.msg_gift_premium);
         pack.addAlias(R.drawable.settings_ask, R.drawable.msg2_ask_question);
         pack.addAlias(R.drawable.voice_field_send_text, R.drawable.msg2_ask_question);
+        pack.addAlias(R.drawable.msg2_speech, R.drawable.calls_unmute);
         pack.addAlias(R.drawable.speech_row_mic, R.drawable.calls_unmute);
         pack.addAlias(R.drawable.speech_row_lock, R.drawable.msg_secret);
         pack.addAlias(R.drawable.speech_privacy_lock, R.drawable.msg_secret);

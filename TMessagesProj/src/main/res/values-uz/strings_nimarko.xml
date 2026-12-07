@@ -168,7 +168,7 @@
     <string name="NM_CAM_RoundVideoSize_SD">SD (240p)</string>
     <string name="NM_CAM_RoundVideoSize_STD">Standart (384p)</string>
     <string name="NM_CAM_RoundVideoTapFocus">Video xabar yozuvida fokuslash</string>
-    <string name="NM_CAM_RoundVideoTapFocusDesc">Yozuvda fokuslash uchun oldindan ko‘rishdagi obyektdan birini bosing.</string>
+    <string name="NM_CAM_RoundVideoTapFocusDesc">Yozish paytida fokuslash uchun oldindan ko‘rish oynasidagi obyektni bosing.</string>
     <string name="NM_CAM_RoundZoomScale">Video xabarlarning zum shkalasi</string>
     <string name="NM_CAM_RoundZoomScaleDesc">Yozuvda zum darajasini tanlang yoki shkala bo‘ylab suring.</string>
     <string name="NM_CAM_SmoothModules">Obyektivlarni ravon almashtirish</string>
@@ -214,15 +214,15 @@
     <string name="NM_CH_UpgradeGroup">Superguruhga aylantirish</string>
     <string name="NM_CMS_DeleteAllFromSelf">O‘z xabarlarimni o‘chirish</string>
     <string name="NM_CMS_TelegramBrowser">Telegram brauzeri</string>
-    <string name="NM_Camera2Desc">Camera2 yoqilganda yashiriladigan funksiyalar bu rejimda ishlamaydi.</string>
+    <string name="NM_Camera2Desc"><![CDATA[Rasmlar, videolar, hikoyalar va video xabarlarni olish uchun <b>Camera2</b> ishlatiladi.]]></string>
     <string name="NM_CameraDualCamera">Ikki kamera</string>
-    <string name="NM_CameraDualCamera_Desc">Yozuvda tez almashish uchun ikki kameradan foydalanadi. Batareyani ko‘proq sarflaydi.</string>
+    <string name="NM_CameraDualCamera_Desc">Video xabar yozayotganda kameralarni tezroq almashtirish uchun ikkala kamerani ham tayyor tutadi. Batareyani ko‘proq sarflaydi.</string>
     <string name="NM_CameraQuality">Kamera sifati</string>
     <string name="NM_CameraStabilisation">Kamerani barqarorlashtirish</string>
     <string name="NM_CameraType">Kamera turi</string>
-    <string name="NM_CameraTypeSystem">Tizim kamerasi</string>
+    <string name="NM_CameraTypeSystem">Telefon kamerasi</string>
     <string name="NM_CameraUW">Ultra keng burchakdan boshlash</string>
-    <string name="NM_CameraUW_Desc">Qurilma qo‘llasa, video xabar yozuvini ultra keng kameradan boshlaydi.</string>
+    <string name="NM_CameraUW_Desc">Video xabarni orqa kamerada yozishni boshlaganda, mavjud bo‘lsa, ultra keng burchakli obyektiv ishlatiladi.</string>
     <string name="NM_CameraXDesc">CameraX faqat &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;ayrim qurilmalarda&lt;/a&gt; ishlaydi. Effektlar va obyektivlarni qo‘llash ishlab chiqaruvchiga bog‘liq.</string>
     <string name="NM_Camera_FaceDetection">Yuzni aniqlash</string>
     <string name="NM_Camera_FaceDetection_Desc">Yozuvda avtofokus va avtomatik ekspozitsiya aniqlangan yuzlarga ustuvorlik beradi.</string>
@@ -490,7 +490,7 @@
     <string name="NM_MSG_GifSpoilers">GIFlarni spoyler bilan yuborish</string>
     <string name="NM_MSG_Header_Sending">Yuborish</string>
     <string name="NM_MS_LeftBottomButton">Chap tugma amali</string>
-    <string name="NM_MZ_LargerVoiceMessages">Ovozli xabarlarning moslashuvchan eni</string>
+    <string name="NM_MZ_LargerVoiceMessages">Uzun ovozli xabar kengroq</string>
     <string name="NM_MZ_MediaAmplifier">Suratlar va videolar</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Surat va videolar chat eniga sig‘ishi uchun kichraytirilishi mumkin.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">Bu sozlama oʻchirilganda qidiruv joriy ekranda bajariladi.</string>
@@ -856,7 +856,7 @@
     <string name="NM_StickerSizePreviewText">ahaha 😂</string>
     <string name="NM_StickerSizeSmall">Kichik</string>
     <string name="NM_SwitchStyle">Yoqish-o‘chirish tugmalari uslubi</string>
-    <string name="NM_SystemCameraDesc">Tizim kamerasini bevosita ochadi. Video xabarlarga tatbiq etilmaydi.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[<b>Biriktirish menyusidan</b> telefonning kamera ilovasini ochadi.]]></string>
     <string name="NM_TA_Appear">Matnning asta ko‘rinishi</string>
     <string name="NM_TA_Appear_Desc">Terilgan belgilar sal xira holda joyiga siljiydi</string>
     <string name="NM_TA_Cursor">Ravon kursor</string>
@@ -1042,9 +1042,28 @@
     <string name="ReportChat">Shikoyat qilish</string>
     <string name="Reset">Asliga qaytarish</string>
     <string name="RoundVideoSettings">Dumaloq video xabarlar</string>
+    <string name="NM_CAM_RecorderSettings">Video xabar sozlamalari</string>
+    <string name="NM_CAM_RecordingOptions">Yozib olish</string>
+    <string name="NM_CAM_Recorder">Videoyozgich</string>
+    <string name="NM_CAM_StartingCamera">Boshlang‘ich kamera</string>
+    <string name="NM_CAM_LastCamera">Oxirgisi</string>
     <string name="SaveForNotifications">Bildirishnomalar uchun saqlash</string>
     <string name="SaveToDownloads">Yuklamalarga saqlash</string>
     <string name="SaveToGallery">Galereyaga saqlash</string>
     <string name="Settings">Sozlamalar</string>
     <string name="ShareFile">Ulashish</string>
+
+    <string name="NM_CAM_FpsValue">%1$d FPS</string>
+    <string name="NM_CAM_MbpsValue">%1$s Mbps</string>
+    <string name="NM_CAM_KbpsValue">%1$d kbps</string>
+    <string name="RoundVideoOutputResolution">Video aniqligi</string>
+    <string name="RoundVideoCameraResolution">Kamera aniqligi</string>
+    <string name="RoundVideoCameraResolutionHigh">Yuqori</string>
+    <string name="RoundVideoCameraResolutionMedium">O‘rtacha</string>
+    <string name="RoundVideoCameraResolutionLow">Past</string>
+    <string name="RoundVideoFrameRate">Kadrlar chastotasi</string>
+    <string name="RoundVideoBitrate">Video bit tezligi</string>
+    <string name="RoundVideoComposition">Kompozitsiya</string>
+    <string name="RoundVideoCompositionEnabled">Video xabar bezagi</string>
+    <string name="RoundVideoCompositionInfo">Bezak o‘chirilsa, video kvadrat shaklda yoziladi. Doiradan tashqari joylar xiralashtirilmaydi yoki qoraytirilmaydi, Telegram qatlamlari ham qo‘shilmaydi.</string>
 </resources>

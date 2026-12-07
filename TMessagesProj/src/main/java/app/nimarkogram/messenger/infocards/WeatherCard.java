@@ -3,22 +3,15 @@
 package app.nimarkogram.messenger.infocards;
 
 import android.Manifest;
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.pm.PackageManager;
-import android.graphics.Canvas;
 import android.location.Location;
-import android.os.Build;
 import android.os.SystemClock;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.text.TextUtils;
 import android.text.style.AbsoluteSizeSpan;
-import android.view.View;
 
 import androidx.core.content.ContextCompat;
-
-import app.nimarkogram.messenger.utils.UiAnimationClock;
 
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
@@ -26,7 +19,6 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
@@ -108,9 +100,7 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
     }
 
     private boolean lifecycleAttached;
-    private boolean hasPaintedValue;
     private WeatherRequest pendingRequest;
-    private CharSequence animatedWeatherValue;
 
     public WeatherCard(Context context, Theme.ResourcesProvider resourcesProvider, int iconRes) {
         super(context, resourcesProvider);
@@ -118,7 +108,7 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
         setIconVisible(false);
         Weather.State cached = currentWeather();
         if (cached != null) {
-            setText(renderCardValue(cached), false);
+            setWeatherText(renderCardValue(cached));
         } else {
             setText(PLACEHOLDER, false);
         }
@@ -169,7 +159,7 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
             showWeatherState();
         }
         CachedWeather cached = currentCache(scope, custom != null);
-        if (hasLocation) displayWeather(cached, false);
+        if (hasLocation) displayWeather(cached);
         if (!scope.isCurrent() || (!force && cached != null
                 && SystemClock.elapsedRealtime() - cached.updatedAtMs < REFRESH_INTERVAL_MS)) return;
 
@@ -225,79 +215,19 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
             cached = cachedWeather = new CachedWeather(request, state);
             markDataUpdated();
         }
-        displayWeather(cached, publish);
+        displayWeather(cached);
     }
 
     private static void clearUnpermittedCache(WeatherScope scope) {
         if (cachedWeather != null && scope.equals(cachedWeather.scope)) cachedWeather = null;
     }
 
-    private void displayWeather(CachedWeather cached, boolean published) {
-        CharSequence value = cached == null ? PLACEHOLDER : renderCardValue(cached.state);
-        displayValue(value, published && !PLACEHOLDER.contentEquals(value));
+    private void displayWeather(CachedWeather cached) {
+        setWeatherText(cached == null ? PLACEHOLDER : renderCardValue(cached.state));
     }
 
-    private void displayValue(CharSequence value, boolean changedByFetch) {
-        if (changedByFetch) {
-            animatedWeatherValue = value;
-        } else if (!TextUtils.equals(animatedWeatherValue, value)) {
-            animatedWeatherValue = null;
-        }
-        setText(value, animatedWeatherValue != null);
-    }
-
-    @Override
-    protected void setText(CharSequence text, boolean animated) {
-        boolean animate = animated && canAnimateWeatherValue(text);
-        CharSequence displayed = textView.getText();
-        boolean firstReading = animate && (TextUtils.equals(displayed, PLACEHOLDER)
-                || TextUtils.equals(displayed, LocaleController.getString(R.string.NM_CARDS_NameWeather)));
-        super.setText(text, animate, firstReading);
-        if (TextUtils.equals(textView.getText(), text)) animatedWeatherValue = null;
-    }
-
-    private boolean canAnimateWeatherValue(CharSequence value) {
-        return hasPaintedValue && value != null && TextUtils.equals(animatedWeatherValue, value)
-                && !TextUtils.equals(textView.getText(), value) && SharedConfig.animationsEnabled()
-                && isValueVisible()
-                && (Build.VERSION.SDK_INT >= 26 ? ValueAnimator.areAnimatorsEnabled()
-                        : AndroidUtilities.getAnimatorDurationScale() > 0f);
-    }
-
-    @Override
-    protected void dispatchDraw(Canvas canvas) {
-        super.dispatchDraw(canvas);
-        if (!hasPaintedValue && isValueVisible()) hasPaintedValue = true;
-    }
-
-    private boolean isValueVisible() {
-        if (getWindowVisibility() != VISIBLE || !isShown()) return false;
-        for (View view = this; view != null;
-                view = view.getParent() instanceof View ? (View) view.getParent() : null) {
-            if (view.getAlpha() <= 0f) return false;
-        }
-        return true;
-    }
-
-    @Override
-    boolean shouldDeferCarouselData() {
-        return hasPaintedValue && super.shouldDeferCarouselData();
-    }
-
-    @Override
-    void suspendForWarmResume() {
-        if (hasPaintedValue) super.suspendForWarmResume();
-    }
-
-    @Override
-    void resumeWarmValue() {
-        if (isWarmResumePending() && !UiAnimationClock.isPaused()
-                && !canAnimateWeatherValue(animatedWeatherValue)) {
-            validateWarmResumeIdentity();
-            if (isWarmResumePending()) finishResizeAnimation();
-        } else {
-            super.resumeWarmValue();
-        }
+    private void setWeatherText(CharSequence value) {
+        setText(value, !PLACEHOLDER.contentEquals(value));
     }
 
     private void cancelRequest() {
@@ -316,7 +246,7 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
 
     private void showGrantState() {
         setIcon(R.drawable.msg_location_solar);   // setIcon also makes the icon slot visible
-        displayValue(LocaleController.getString(R.string.NM_CARDS_NameWeather), false);
+        setText(LocaleController.getString(R.string.NM_CARDS_NameWeather), false);
         setContentDescription(LocaleController.getString(R.string.NM_CARDS_NameWeather) + ": "
                 + LocaleController.getString(R.string.NM_CARDS_GrantLocation));
     }
@@ -381,7 +311,6 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
     @Override
     protected void onDetachedFromWindow() {
         lifecycleAttached = false;
-        hasPaintedValue = false;
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.activeAccountChanged);
         cancelRequest();
         super.onDetachedFromWindow();

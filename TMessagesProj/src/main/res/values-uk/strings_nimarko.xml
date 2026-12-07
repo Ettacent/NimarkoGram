@@ -236,15 +236,15 @@
     <string name="NM_CH_UpgradeGroup">Перетворити на супергрупу</string>
     <string name="NM_CMS_DeleteAllFromSelf">Видалити власні повідомлення</string>
     <string name="NM_CMS_TelegramBrowser">Браузер Telegram</string>
-    <string name="NM_Camera2Desc">Функції, приховані після ввімкнення Camera2, недоступні в цьому режимі.</string>
+    <string name="NM_Camera2Desc"><![CDATA[Використовує <b>Camera2</b> для фото, відео, історій і відеоповідомлень.]]></string>
     <string name="NM_CameraDualCamera">Подвійна камера</string>
-    <string name="NM_CameraDualCamera_Desc">Задіює обидві камери для швидшого перемикання під час запису відеоповідомлень. Більше витрачає батарею.</string>
+    <string name="NM_CameraDualCamera_Desc">Тримає обидві камери напоготові, щоб швидше перемикатися між ними під час запису відеоповідомлень. Витрачає більше заряду.</string>
     <string name="NM_CameraQuality">Якість камери</string>
     <string name="NM_CameraStabilisation">Стабілізація камери</string>
     <string name="NM_CameraType">Тип камери</string>
-    <string name="NM_CameraTypeSystem">Системна</string>
+    <string name="NM_CameraTypeSystem">Камера телефона</string>
     <string name="NM_CameraUW">Починати з надширококутної</string>
-    <string name="NM_CameraUW_Desc">Починає запис відеоповідомлень із надширококутної камери, якщо пристрій це підтримує.</string>
+    <string name="NM_CameraUW_Desc">Якщо запис відеоповідомлення починається із задньої камери, використовується надширококутний об’єктив, якщо він доступний.</string>
     <string name="NM_CameraXDesc">CameraX підтримується лише на &lt;a href=\"https://developer.android.com/training/camerax/devices\"&gt;окремих пристроях&lt;/a&gt;. Підтримка ефектів та об’єктивів залежить від виробника.</string>
     <string name="NM_Camera_FaceDetection">Виявлення облич</string>
     <string name="NM_Camera_FaceDetection_Desc">Просить камеру виявляти обличчя й надавати їм перевагу під час автофокусування та автоекспозиції.</string>
@@ -528,7 +528,7 @@
     <string name="NM_MSG_GifSpoilers">Надсилати GIF під спойлером</string>
     <string name="NM_MSG_Header_Sending">Надсилання</string>
     <string name="NM_MS_LeftBottomButton">Дія лівої кнопки</string>
-    <string name="NM_MZ_LargerVoiceMessages">Адаптивна ширина голосових повідомлень</string>
+    <string name="NM_MZ_LargerVoiceMessages">Довгі голосові ширші</string>
     <string name="NM_MZ_MediaAmplifier">Фото й відео</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Фото й відео можуть зменшуватися відповідно до ширини чату.</string>
     <string name="NM_MainTabs_ForceOpenChats_Desc">Якщо опцію вимкнено, пошук відбувається на поточному екрані.</string>
@@ -902,7 +902,7 @@
     <string name="NM_StickerSizePreviewText">ахаха 😂</string>
     <string name="NM_StickerSizeSmall">Малий</string>
     <string name="NM_SwitchStyle">Стиль перемикачів</string>
-    <string name="NM_SystemCameraDesc">Відкриває системну камеру напряму. Не стосується відеоповідомлень.</string>
+    <string name="NM_SystemCameraDesc"><![CDATA[Відкриває камеру телефона з <b>меню вкладень</b>.]]></string>
     <string name="NM_TA_Appear">Плавна поява тексту</string>
     <string name="NM_TA_Appear_Desc">Символи з’являються з легким розмиттям і плавно стають на місце</string>
     <string name="NM_TA_Cursor">Плавний курсор</string>
@@ -1114,9 +1114,28 @@
     <string name="ReportChat">Поскаржитися</string>
     <string name="Reset">Скинути</string>
     <string name="RoundVideoSettings">Круглі відеоповідомлення</string>
+    <string name="NM_CAM_RecorderSettings">Відеоповідомлення</string>
+    <string name="NM_CAM_RecordingOptions">Запис</string>
+    <string name="NM_CAM_Recorder">Рекордер</string>
+    <string name="NM_CAM_StartingCamera">Початкова камера</string>
+    <string name="NM_CAM_LastCamera">Остання</string>
     <string name="SaveForNotifications">Зберегти для сповіщень</string>
     <string name="SaveToDownloads">Зберегти в завантаження</string>
     <string name="SaveToGallery">Зберегти в галерею</string>
     <string name="Settings">Налаштування</string>
     <string name="ShareFile">Поділитися</string>
+
+    <string name="NM_CAM_FpsValue">%1$d кадр/с</string>
+    <string name="NM_CAM_MbpsValue">%1$s Мбіт/с</string>
+    <string name="NM_CAM_KbpsValue">%1$d кбіт/с</string>
+    <string name="RoundVideoOutputResolution">Роздільність відео</string>
+    <string name="RoundVideoCameraResolution">Роздільність камери</string>
+    <string name="RoundVideoCameraResolutionHigh">Висока</string>
+    <string name="RoundVideoCameraResolutionMedium">Середня</string>
+    <string name="RoundVideoCameraResolutionLow">Низька</string>
+    <string name="RoundVideoFrameRate">Частота кадрів</string>
+    <string name="RoundVideoBitrate">Бітрейт відео</string>
+    <string name="RoundVideoComposition">Оформлення</string>
+    <string name="RoundVideoCompositionEnabled">Ефекти відеоповідомлень</string>
+    <string name="RoundVideoCompositionInfo">Вимкніть ефекти, щоб записувати квадратні відео без розмиття й затемнення за межами кола та без накладок Telegram.</string>
 </resources>

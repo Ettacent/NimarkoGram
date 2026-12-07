@@ -886,7 +886,7 @@
     <string name="NM_MZ_GifsAmplifier">GIF</string>
     <string name="NM_MZ_MediaAmplifier">相片和影片</string>
     <string name="NM_MZ_MediaAmplifier_Hint">注意：相片和影片可能會被縮小以配合聊天寬度。</string>
-    <string name="NM_MZ_LargerVoiceMessages">自動調整語音訊息長度</string>
+    <string name="NM_MZ_LargerVoiceMessages">加寬較長的語音訊息</string>
     <string name="NM_PR_LockedChats">鎖定的聊天</string>
     <string name="NM_PR_LockedChatsTtl">要求生物辨識</string>
     <string name="NM_PR_LockedChatsTtl_Always">每次詢問</string>
@@ -1039,11 +1039,11 @@
     <string name="NM_DisableCam_Desc">相機按鈕將顯示在圖庫按鈕旁邊。\n點擊開啟 Telegram 相機，長按啟動系統相機。</string>
     <string name="NM_Header_Videomessages">視訊訊息</string>
     <string name="NM_CameraDualCamera">雙鏡頭</string>
-    <string name="NM_CameraDualCamera_Desc">使用雙鏡頭錄製視訊訊息，以便錄製時更快地切換鏡頭。更耗電。</string>
+    <string name="NM_CameraDualCamera_Desc">讓前後鏡頭保持就緒，錄製視訊訊息時能更快切換。耗電量會增加。</string>
     <string name="NM_RearCam">使用後置鏡頭</string>
     <string name="NM_RearCam_Desc">錄製視訊訊息時改用後置而非前置鏡頭</string>
     <string name="NM_CameraUW">從超廣角開始</string>
-    <string name="NM_CameraUW_Desc">視訊訊息將從超廣角鏡頭開始錄製（如果裝置的 API 支援）</string>
+    <string name="NM_CameraUW_Desc">使用後置鏡頭開始錄製視訊訊息時，若支援超廣角，會使用超廣角鏡頭。</string>
     <string name="NM_CameraStabilisation">相機防手震</string>
     <string name="NM_CAM_Improvements">改進</string>
     <string name="NM_CAM_VideoQuality">視訊畫質</string>
@@ -1077,11 +1077,11 @@
     <string name="NM_ZoomSliderPosition_Bottom">底部</string>
     <string name="NM_ZoomSliderPosition_Right">右側</string>
     <string name="NM_ZoomSliderPosition_Left">左側</string>
-    <string name="NM_CameraTypeSystem">系統</string>
+    <string name="NM_CameraTypeSystem">手機相機</string>
     <string name="NM_DefaultCameraDesc">使用 Telegram 內建相機。</string>
     <string name="NM_CameraXDesc">CameraX 僅在 <![CDATA[<a href="https://developer.android.com/training/camerax/devices">部分裝置</a>]]> 上受支援，特效和濾鏡的支援取決於你的製造商。</string>
-    <string name="NM_Camera2Desc">啟用 Camera2 後，所有在開啟 Camera2 時隱藏的功能都將無法使用。</string>
-    <string name="NM_SystemCameraDesc">直接存取系統相機（不適用於視訊訊息）。</string>
+    <string name="NM_Camera2Desc"><![CDATA[使用 <b>Camera2</b> 拍攝相片、影片、限時動態和視訊訊息。]]></string>
+    <string name="NM_SystemCameraDesc"><![CDATA[從<b>附件選單</b>開啟手機的相機 App。]]></string>
     <string name="NM_MP_DisablePremiumStatuses_Desc">在側邊選單之外隱藏 Premium 表情狀態</string>
     <string name="NM_ChooseFolderIcon">選擇圖示</string>
     <string name="NM_ClearFromCache">從快取中清除</string>

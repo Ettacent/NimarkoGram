@@ -56,6 +56,7 @@ final class SettingsSearchIndex {
     static final int SCREEN_MESSAGE_MENU_ORDER = 20;
     static final int SCREEN_WHITELIST = 21;
     static final int SCREEN_PLUGIN_SETTINGS = 22;
+    static final int SCREEN_ROUND_VIDEO = 23;
     static final int ACTION_UPDATES = 100;
     static final int ACTION_SOURCE = 101;
     static final int ACTION_RESTART = 102;
@@ -342,24 +343,26 @@ final class SettingsSearchIndex {
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Category_Camera);
         row(entries, guid, SCREEN_CAMERA, 23, R.string.NM_CAM_ControlsSide, 0,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Category_Camera);
-        row(entries, guid, SCREEN_CAMERA, 19, R.string.RoundVideoSettings, 0,
+        row(entries, guid, SCREEN_ROUND_VIDEO, 0, R.string.NM_CAM_RecorderSettings, 0,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
-        row(entries, guid, SCREEN_CAMERA, 20, R.string.NM_CAM_SmoothModules, R.string.NM_CAM_SmoothModulesDesc,
+        row(entries, guid, SCREEN_ROUND_VIDEO, 20, R.string.NM_CAM_SmoothModules, R.string.NM_CAM_SmoothModulesDesc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
-        row(entries, guid, SCREEN_CAMERA, 22, R.string.NM_CAM_RoundZoomScale, R.string.NM_CAM_RoundZoomScaleDesc,
+        row(entries, guid, SCREEN_ROUND_VIDEO, 22, R.string.NM_CAM_RoundZoomScale, R.string.NM_CAM_RoundZoomScaleDesc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
-        row(entries, guid, SCREEN_CAMERA, 24, R.string.NM_CAM_RoundVideoTapFocus, R.string.NM_CAM_RoundVideoTapFocusDesc,
+        row(entries, guid, SCREEN_ROUND_VIDEO, 24, R.string.NM_CAM_RoundVideoTapFocus, R.string.NM_CAM_RoundVideoTapFocusDesc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
-        row(entries, guid, SCREEN_CAMERA, 4, R.string.NM_CAM_RoundCamera, R.string.NM_CAM_RoundCameraDesc,
+        row(entries, guid, SCREEN_ROUND_VIDEO, 4, R.string.NM_CAM_StartingCamera, 0,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
-        row(entries, guid, SCREEN_CAMERA, 3, R.string.NM_CameraDualCamera, R.string.NM_CameraDualCamera_Desc,
+        row(entries, guid, SCREEN_ROUND_VIDEO, 3, R.string.NM_CameraDualCamera, R.string.NM_CameraDualCamera_Desc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
-        row(entries, guid, SCREEN_CAMERA, 5, R.string.NM_CameraUW, R.string.NM_CameraUW_Desc,
+        row(entries, guid, SCREEN_ROUND_VIDEO, 5, R.string.NM_CameraUW, R.string.NM_CameraUW_Desc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
+        rows(entries, guid, SCREEN_ROUND_VIDEO, R.drawable.camera_solar,
+                R.string.NM_CAM_RecorderSettings, R.string.NM_CAM_VideoQuality,
+                17, R.string.NM_CAM_RoundVideoSize,
+                18, R.string.NM_CAM_RoundVideoBitrate);
         rows(entries, guid, SCREEN_CAMERA, R.drawable.camera_solar,
                 R.string.NM_Cat_Camera, R.string.NM_CAM_VideoQuality,
-                17, R.string.NM_CAM_RoundVideoSize,
-                18, R.string.NM_CAM_RoundVideoBitrate,
                 7, R.string.NM_CameraQuality,
                 8, R.string.NM_CAM_FpsRange,
                 6, R.string.NM_CameraStabilisation);
@@ -644,18 +647,18 @@ final class SettingsSearchIndex {
             case SCREEN_CHATS:
                 if (id == 37 || id == 71) return VibrateUtils.hasVibrator();
                 break;
+            case SCREEN_ROUND_VIDEO:
+                if (id == 4) return true;
+                if (InstantCameraViewBase.isUsingCamera2Implementation()) return false;
+                if (id == 3) return CameraXUtils.isCurrentCameraCameraX() || AppConfig.cameraType == AppConfig.CAMERA_2;
+                if (id == 17 || id == 18) return true;
+                return CameraXUtils.isCurrentCameraCameraX();
             case SCREEN_CAMERA:
                 boolean cameraX = CameraXUtils.isCurrentCameraCameraX();
                 boolean advanced = cameraX || AppConfig.cameraType == AppConfig.CAMERA_2;
-                boolean upstreamRoundCamera2 = InstantCameraViewBase.isUsingCamera2Implementation();
                 if (id == 1) return BuildVars.DEBUG_VERSION;
                 if (id == 2) return CameraXUtils.isCameraXSupported();
-                if (id == 3) return advanced && !upstreamRoundCamera2;
-                if (id == 4 || id == 17 || id == 18) return !upstreamRoundCamera2;
-                if (id == 5 || id == 20 || id == 24) return cameraX;
                 if (id == 6 || id == 7 || id == 8 || id >= 11 && id <= 16) return advanced;
-                if (id == 19) return upstreamRoundCamera2;
-                if (id == 22) return cameraX && !upstreamRoundCamera2;
                 if (id == 23) return !AppConfig.centerCameraControlButtons;
                 break;
             case SCREEN_PRIVACY:
@@ -749,6 +752,7 @@ final class SettingsSearchIndex {
     }
 
     private static int screenFor(Object owner) {
+        if (owner instanceof org.telegram.ui.RoundVideoSettingsActivity) return SCREEN_ROUND_VIDEO;
         if (owner instanceof GeneralPreferencesActivity) return SCREEN_GENERAL;
         if (owner instanceof AppearancePreferencesActivity) return SCREEN_APPEARANCE;
         if (owner instanceof ChatsPreferencesActivity || owner instanceof MessagesPreferencesActivity) return SCREEN_CHATS;

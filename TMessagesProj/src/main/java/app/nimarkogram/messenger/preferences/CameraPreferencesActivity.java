@@ -16,7 +16,6 @@ import android.view.View;
 import org.telegram.messenger.R;
 import org.telegram.ui.RoundVideoSettingsActivity;
 import org.telegram.ui.SettingsActivity;
-import org.telegram.ui.Components.InstantCameraViewBase;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 
@@ -36,9 +35,6 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
 
     private final int disableAttachCameraRow = 1;
 
-    private final int cameraUseDualCameraRow = 3;
-    private final int rearCamRow = 4;
-    private final int startFromUltraWideRow = 5;
     private final int cameraStabilisationRow = 6;
     private final int cameraXQualityRow = 7;
     private final int cameraXFpsRangeRow = 8;
@@ -52,14 +48,9 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
     private final int faceDetectionRow = 15;
     private final int useHighRangeRow = 16;
 
-    private final int roundVideoSizeRow = 17;
-    private final int roundVideoBitrateRow = 18;
     private final int roundVideoSettingsRow = 19;
-    private final int smoothCameraModuleTransitionsRow = 20;
-    private final int roundZoomScaleRow = 22;
     private final int cameraControlButtonsSideRow = 23;
 
-    private final int roundVideoTapFocusRow = 24;
     private boolean cameraImprovementsExpanded = false;
     private CameraTypeSelector cameraTypeSelector;
 
@@ -87,7 +78,6 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
         final boolean cameraX = CameraXUtils.isCurrentCameraCameraX();
         final boolean camera2 = AppConfig.cameraType == AppConfig.CAMERA_2;
         final boolean advanced = cameraX || camera2;   // Camera 2 / CameraX expose the extra knobs
-        final boolean upstreamRoundCamera2 = InstantCameraViewBase.isUsingCamera2Implementation();
 
         if (CameraXUtils.isCameraXSupported()) {
             items.add(UItem.asHeader(-1, getString(R.string.NM_CameraType)));
@@ -121,48 +111,12 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
         }
         items.add(UItem.asShadow(-4, null));
 
-        items.add(UItem.asHeader(-5, getString(R.string.NM_Header_Videomessages)));
-        if (upstreamRoundCamera2) {
-
-            items.add(UItem.asButton(roundVideoSettingsRow, getString(R.string.RoundVideoSettings), "Camera2"));
-        } else {
-            items.add(SettingsActivity.SettingCell.Factory.of(rearCamRow, 0, 0, 0,
-                    getString(R.string.NM_CAM_RoundCamera), getString(R.string.NM_CAM_RoundCameraDesc),
-                    getRoundCameraText()));
-        }
-        if (advanced && !upstreamRoundCamera2) {
-            items.add(SettingsHelper.asSwitchCG(cameraUseDualCameraRow, getString(R.string.NM_CameraDualCamera), getString(R.string.NM_CameraDualCamera_Desc))
-                    .setChecked(AppConfig.useDualCamera)
-            );
-        }
-        if (cameraX) {
-            if (!upstreamRoundCamera2) {
-                items.add(SettingsHelper.asSwitchCG(roundZoomScaleRow,
-                        getString(R.string.NM_CAM_RoundZoomScale), getString(R.string.NM_CAM_RoundZoomScaleDesc))
-                        .setChecked(AppConfig.roundZoomScale));
-            }
-            items.add(SettingsHelper.asSwitchCG(smoothCameraModuleTransitionsRow,
-                    getString(R.string.NM_CAM_SmoothModules), getString(R.string.NM_CAM_SmoothModulesDesc))
-                    .setChecked(AppConfig.smoothCameraModuleTransitions));
-            items.add(SettingsHelper.asSwitchCG(roundVideoTapFocusRow,
-                    getString(R.string.NM_CAM_RoundVideoTapFocus), getString(R.string.NM_CAM_RoundVideoTapFocusDesc))
-                    .setChecked(AppConfig.roundVideoTapFocus));
-            items.add(SettingsHelper.asSwitchCG(startFromUltraWideRow, getString(R.string.NM_CameraUW), getString(R.string.NM_CameraUW_Desc))
-                    .setChecked(AppConfig.startFromUltraWideCam)
-            );
-        }
+        items.add(asSettingsLink(roundVideoSettingsRow, org.telegram.ui.Components.IconBackgroundColors.BLUE,
+                R.drawable.msg_video, getString(R.string.NM_CAM_RecorderSettings)));
         items.add(UItem.asShadow(-6, null));
 
-        if (!upstreamRoundCamera2) {
-            items.add(UItem.asHeader(-9, getString(R.string.NM_CAM_VideoQuality)));
-            items.add(UItem.asButton(roundVideoSizeRow, getString(R.string.NM_CAM_RoundVideoSize), getRoundVideoSizeText()));
-            items.add(UItem.asButton(roundVideoBitrateRow, getString(R.string.NM_CAM_RoundVideoBitrate), getRoundVideoBitrateText()));
-        } else if (advanced) {
-
-            items.add(UItem.asHeader(-10, getString(R.string.NM_Category_Camera)));
-        }
-
         if (advanced) {
+            items.add(UItem.asHeader(-9, getString(R.string.NM_CAM_VideoQuality)));
             items.add(UItem.asButton(cameraXQualityRow, getString(R.string.NM_CameraQuality),
                     getCameraQualityText(AppConfig.cameraResolution)));
             items.add(UItem.asButton(cameraXFpsRangeRow, getString(R.string.NM_CAM_FpsRange), getCameraXFpsRange()));
@@ -191,8 +145,8 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
                         .setChecked(AppConfig.cameraXUseHighRange)
                 );
             }
+            items.add(UItem.asShadow(-11, null));
         }
-        items.add(UItem.asShadow(-11, null));
     }
 
     @Override
@@ -213,33 +167,6 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
             updateCheckState(view, AppConfig.disableAttachCamera);
 
             showRestartBulletin();
-        } else if (item.id == cameraUseDualCameraRow) {
-            AppConfig.toggleUseDualCamera();
-            item.checked = AppConfig.useDualCamera;
-            updateCheckState(view, AppConfig.useDualCamera);
-
-            if (CameraXUtils.isCurrentCameraNotCameraX()) updateItemsAfterToggle();
-        } else if (item.id == rearCamRow) {
-            ArrayList<CharSequence> opts = new ArrayList<>();
-            opts.add(getString(R.string.NM_CAM_FrontCamera));
-            opts.add(getString(R.string.NM_CAM_RearCamera));
-            opts.add(getString(R.string.NM_CAM_AskCamera));
-            PopupHelper.show(opts, getString(R.string.NM_CAM_RoundCamera), AppConfig.videoMessagesCamera, getContext(), i -> {
-                AppConfig.setVideoMessagesCamera(i);
-                SettingsHelper.updateButtonValue(view, getRoundCameraText());
-            });
-        } else if (item.id == roundZoomScaleRow) {
-            AppConfig.toggleRoundZoomScale();
-            updateCheckState(view, AppConfig.roundZoomScale);
-        } else if (item.id == smoothCameraModuleTransitionsRow) {
-            AppConfig.toggleSmoothCameraModuleTransitions();
-            updateCheckState(view, AppConfig.smoothCameraModuleTransitions);
-        } else if (item.id == roundVideoTapFocusRow) {
-            AppConfig.toggleRoundVideoTapFocus();
-            updateCheckState(view, AppConfig.roundVideoTapFocus);
-        } else if (item.id == startFromUltraWideRow) {
-            AppConfig.toggleStartFromUltraWideCam();
-            updateCheckState(view, AppConfig.startFromUltraWideCam);
         } else if (item.id == cameraStabilisationRow) {
             AppConfig.toggleCameraStabilisation();
             updateCheckState(view, AppConfig.cameraStabilisation);
@@ -261,52 +188,21 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
             configStringKeys.add(getString(R.string.Default));
             configValues.add(AppConfig.CameraXFpsRangeDefault);
 
-            PopupHelper.showLegacy(configStringKeys, "FPS", configValues.indexOf(AppConfig.cameraXFpsRange), getContext(), i -> {
+            PopupHelper.show(configStringKeys, getString(R.string.NM_CAM_FpsRange), configValues.indexOf(AppConfig.cameraXFpsRange), getContext(), i -> {
                 AppConfig.setCameraXFpsRange(configValues.get(i));
                 SettingsHelper.updateButtonValue(view, getCameraXFpsRange());
-            });
+            }, getResourceProvider());
         } else if (item.id == cameraXQualityRow) {
             ArrayList<Integer> types = getAvailableCameraQualityHeights();
             ArrayList<Integer> finalTypes = types;
             ArrayList<String> labels = finalTypes.stream().map(this::getCameraQualityText)
                     .collect(Collectors.toCollection(ArrayList::new));
-            PopupHelper.showLegacy(labels, getString(R.string.NM_CameraQuality),
+            PopupHelper.show(labels, getString(R.string.NM_CameraQuality),
                     finalTypes.indexOf(AppConfig.cameraResolution), getContext(), i -> {
                 AppConfig.setCameraResolution(finalTypes.get(i));
                 SettingsHelper.updateButtonValue(view,
                         getCameraQualityText(AppConfig.cameraResolution));
-            });
-        } else if (item.id == roundVideoSizeRow) {
-
-            ArrayList<CharSequence> labels = new ArrayList<>();
-            ArrayList<Integer> values = new ArrayList<>();
-            labels.add(getString(R.string.NM_CAM_RoundVideoSize_Auto)); values.add(AppConfig.ROUND_AUTO);
-            labels.add(getString(R.string.NM_CAM_RoundVideoSize_SD));   values.add(AppConfig.ROUND_SD);
-            labels.add(getString(R.string.NM_CAM_RoundVideoSize_STD));  values.add(AppConfig.ROUND_STD);
-            labels.add(getString(R.string.NM_CAM_RoundVideoSize_HD));   values.add(AppConfig.ROUND_HD);
-            if (AppConfig.videoMessagesResolution == AppConfig.ROUND_FHD) {
-                labels.add("720 × 720"); values.add(AppConfig.ROUND_FHD);
-            }
-            int cur = values.indexOf(AppConfig.videoMessagesResolution);
-            if (cur < 0) cur = values.indexOf(AppConfig.ROUND_HD);
-            PopupHelper.showLegacy(labels, getString(R.string.NM_CAM_RoundVideoSize), cur, getContext(), i -> {
-                AppConfig.setVideoMessagesResolution(values.get(i));
-                SettingsHelper.updateButtonValue(view, getRoundVideoSizeText());
-            });
-        } else if (item.id == roundVideoBitrateRow) {
-            ArrayList<CharSequence> labels = new ArrayList<>();
-            ArrayList<Integer> values = new ArrayList<>();
-            labels.add("1000 kbps");  values.add(1000);
-            labels.add("1500 kbps");  values.add(1500);
-            labels.add("2200 kbps");  values.add(2200);
-            labels.add("3000 kbps");  values.add(3000);
-            labels.add("4000 kbps");  values.add(4000);
-            int cur = values.indexOf(AppConfig.videoMessagesBitrateKbps);
-            if (cur < 0) cur = values.indexOf(1500);
-            PopupHelper.showLegacy(labels, getString(R.string.NM_CAM_RoundVideoBitrate), cur, getContext(), i -> {
-                AppConfig.setVideoMessagesBitrateKbps(values.get(i));
-                SettingsHelper.updateButtonValue(view, getRoundVideoBitrateText());
-            });
+            }, getResourceProvider());
         } else if (item.id == cameraControlButtonsRow) {
             AppConfig.toggleCenterCameraControlButtons();
             updateCheckState(view, AppConfig.centerCameraControlButtons);
@@ -373,15 +269,6 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
         return height + "p";
     }
 
-    public static String getCameraName() {
-        return switch (AppConfig.cameraType) {
-            case AppConfig.TELEGRAM_CAMERA -> "Telegram";
-            case AppConfig.CAMERA_X -> "CameraX";
-            case AppConfig.CAMERA_2 -> "Camera 2 (Telegram)";
-            default -> getString(R.string.NM_CameraTypeSystem);
-        };
-    }
-
     private CharSequence getCameraAdvise() {
         String advise = switch (AppConfig.cameraType) {
             case AppConfig.TELEGRAM_CAMERA -> getString(R.string.NM_DefaultCameraDesc);
@@ -411,25 +298,4 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
         };
     }
 
-    private String getRoundCameraText() {
-        switch (AppConfig.videoMessagesCamera) {
-            case 1: return getString(R.string.NM_CAM_RearCamera);
-            case 2: return getString(R.string.NM_CAM_AskCamera);
-            default: return getString(R.string.NM_CAM_FrontCamera);
-        }
-    }
-
-    private String getRoundVideoSizeText() {
-        return switch (AppConfig.videoMessagesResolution) {
-            case AppConfig.ROUND_SD -> getString(R.string.NM_CAM_RoundVideoSize_SD);
-            case AppConfig.ROUND_STD -> getString(R.string.NM_CAM_RoundVideoSize_STD);
-            case AppConfig.ROUND_HD -> getString(R.string.NM_CAM_RoundVideoSize_HD);
-            case AppConfig.ROUND_FHD -> "720 × 720";
-            default -> getString(R.string.NM_CAM_RoundVideoSize_Auto);
-        };
-    }
-
-    private String getRoundVideoBitrateText() {
-        return AppConfig.videoMessagesBitrateKbps + " kbps";
-    }
 }
