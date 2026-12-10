@@ -1,0 +1,8 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="10dp"
+        android:height="10dp"
+        android:gravity="fill"
+        android:drawable="@drawable/forwards_solar" />
+</layer-list>

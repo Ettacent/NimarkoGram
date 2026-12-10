@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">עבודות תחזוקה</string>
+    <string name="NM_WL_MaintenanceBody">שירות עקיפת רשימות ההיתרים אינו זמין זמנית. רכישת מינויים וחידושם הושהו. יתרת הזמן במינוי שלך נשמרת. הספירה תתחדש אוטומטית כשהשירות יחזור לפעול.</string>
+    <string name="NM_WL_MaintenanceFrozen">יתרת הזמן במינוי שלך הוקפאה: %1$s.</string>
+</resources>

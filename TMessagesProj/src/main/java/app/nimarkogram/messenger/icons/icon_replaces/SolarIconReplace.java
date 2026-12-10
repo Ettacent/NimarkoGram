@@ -441,5 +441,6 @@ public class SolarIconReplace extends BaseIconReplace {
         CompactInstantViewIconReplacements.apply(this);
         SolarMediaSemanticIconReplacements.apply(this);
         GramIconReplacements.solar(this);
+        DrawableAliasReplacements.solar(this);
     }
 }

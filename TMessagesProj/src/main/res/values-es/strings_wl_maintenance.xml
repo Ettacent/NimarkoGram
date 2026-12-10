@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">En mantenimiento</string>
+    <string name="NM_WL_MaintenanceBody">El servicio para eludir las listas de permitidos no está disponible temporalmente. Las compras y renovaciones de suscripciones están en pausa. El tiempo restante de tu suscripción se conserva. La cuenta atrás se reanudará automáticamente cuando vuelva el servicio.</string>
+    <string name="NM_WL_MaintenanceFrozen">El tiempo que queda de tu suscripción está congelado: %1$s.</string>
+</resources>

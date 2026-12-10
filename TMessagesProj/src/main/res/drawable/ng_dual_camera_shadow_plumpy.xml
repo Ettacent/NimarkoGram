@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <group>
+        <clip-path android:pathData="M0,0H24V24H0Z M12.5,6.45a4.55,4.55 0,1 0,9.1,0a4.55,4.55 0,1 0,-9.1,0Z" android:fillType="evenOdd" />
+        <path android:pathData="M9,2.1H14.6Q17.8,2.1 17.8,5.25V18.75Q17.8,21.9 14.6,21.9H8.5Q5.3,21.9 5.3,18.75V5.25Q5.3,2.1 9,2.1Z" android:fillColor="#00000000" android:strokeWidth="1.05" android:strokeColor="#98000000" />
+        <path android:pathData="M9,2.1H14.6Q17.8,2.1 17.8,5.25V18.75Q17.8,21.9 14.6,21.9H8.5Q5.3,21.9 5.3,18.75V5.25Q5.3,2.1 9,2.1Z" android:fillColor="#C4FFFFFF" />
+        <path android:pathData="M9,18.35H14.15" android:strokeWidth="1.55" android:strokeColor="#FFFFFFFF" android:strokeLineCap="round" />
+    </group>
+    <path android:pathData="M20.2,6.45a3.15,3.15 0,1 1,-6.3,0a3.15,3.15 0,1 1,6.3,0Z" android:fillColor="#00000000" android:strokeWidth="1.5" android:strokeColor="#98000000" />
+    <path android:pathData="M20.2,6.45a3.15,3.15 0,1 1,-6.3,0a3.15,3.15 0,1 1,6.3,0Z" android:fillColor="#FFFFFFFF" />
+</vector>

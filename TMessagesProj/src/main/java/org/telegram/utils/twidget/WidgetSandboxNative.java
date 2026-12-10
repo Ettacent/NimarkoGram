@@ -21,7 +21,6 @@ final class WidgetSandboxNative {
             byte[] key, byte[] sandbox, byte[] validator, byte[] renderer);
 
     static native void prepare(byte[] directory);
-    static native int reserveThreads(int count);
 
     static native void destroy(long session);
 

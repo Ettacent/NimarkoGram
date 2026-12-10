@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Maintenance en cours</string>
+    <string name="NM_WL_MaintenanceBody">Le contournement des listes d’autorisation est temporairement indisponible. Les achats et les renouvellements d’abonnements sont suspendus. La durée restante de votre abonnement est conservée. Le décompte reprendra automatiquement au rétablissement du service.</string>
+    <string name="NM_WL_MaintenanceFrozen">La durée restante de votre abonnement est gelée : %1$s.</string>
+</resources>

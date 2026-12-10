@@ -24,9 +24,11 @@ import org.telegram.ui.ActionBar.Theme;
 
 public class TypingDotsDrawable extends StatusDrawable {
 
+    private static final float RESTING_RADIUS = 1.33f;
+
     private int currentAccount = UserConfig.selectedAccount;
     private boolean isChat = false;
-    private float[] scales = new float[3];
+    private float[] scales = {RESTING_RADIUS, RESTING_RADIUS, RESTING_RADIUS};
     private float[] startTimes = new float[] {0, 150, 300};
     private float[] elapsedTimes = new float[] {0, 0, 0};
     private long lastUpdateTime = 0;
@@ -74,19 +76,19 @@ public class TypingDotsDrawable extends StatusDrawable {
             if (timeSinceStart > 0) {
                 if (timeSinceStart <= 320) {
                     float diff = decelerateInterpolator.getInterpolation(timeSinceStart / 320.0f);
-                    scales[a] = 1.33f + diff;
+                    scales[a] = RESTING_RADIUS + diff;
                 } else if (timeSinceStart <= 640) {
                     float diff = decelerateInterpolator.getInterpolation((timeSinceStart - 320.0f) / 320.0f);
-                    scales[a] = 1.33f + (1 - diff);
+                    scales[a] = RESTING_RADIUS + (1 - diff);
                 } else if (timeSinceStart >= 800) {
                     elapsedTimes[a] = 0;
                     startTimes[a] = 0;
-                    scales[a] = 1.33f;
+                    scales[a] = RESTING_RADIUS;
                 } else {
-                    scales[a] = 1.33f;
+                    scales[a] = RESTING_RADIUS;
                 }
             } else {
-                scales[a] = 1.33f;
+                scales[a] = RESTING_RADIUS;
             }
         }
 
@@ -103,7 +105,7 @@ public class TypingDotsDrawable extends StatusDrawable {
     public void stop() {
         for (int a = 0; a < 3; a++) {
             elapsedTimes[a] = 0;
-            scales[a] = 1.33f;
+            scales[a] = RESTING_RADIUS;
         }
         startTimes[0] = 0;
         startTimes[1] = 150;

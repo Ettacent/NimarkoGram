@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Bakım çalışması</string>
+    <string name="NM_WL_MaintenanceBody">İzin listelerini aşma hizmeti geçici olarak kullanılamıyor. Abonelik satın alma ve yenileme işlemleri duraklatıldı. Aboneliğinizin kalan süresi korunur. Hizmet yeniden kullanıma açıldığında süre otomatik olarak işlemeye devam eder.</string>
+    <string name="NM_WL_MaintenanceFrozen">Kalan abonelik süreniz donduruldu: %1$s.</string>
+</resources>

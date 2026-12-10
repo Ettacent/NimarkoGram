@@ -1,0 +1,7 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/arrow_more_solar"
+    android:fromDegrees="-90"
+    android:toDegrees="-90"
+    android:pivotX="50%"
+    android:pivotY="50%" />

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">メンテナンス中</string>
+    <string name="NM_WL_MaintenanceBody">ホワイトリストの制限を回避するサービスは一時的にご利用いただけません。サブスクリプションの購入と更新を休止しています。サブスクリプションの残り時間は保持されます。サービスが再開すると、残り時間のカウントダウンも自動的に再開します。</string>
+    <string name="NM_WL_MaintenanceFrozen">サブスクリプションの残り時間は %1$s です。メンテナンス中は減りません。</string>
+</resources>

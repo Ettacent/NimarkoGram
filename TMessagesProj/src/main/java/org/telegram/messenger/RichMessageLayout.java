@@ -7268,6 +7268,7 @@ public class RichMessageLayout {
         protected void applyImage(boolean allowMedia) {
             if (photo == null || sizeFull == null) return;
             final ImageLocation thumbLoc = strippedSize != null ? ImageLocation.getForPhoto(strippedSize, photo) : null;
+            imageReceiver.setStrippedLocation(ImageLocation.getForPhoto(sizeFull, photo));
             if (allowMedia) {
                 imageReceiver.setImage(
                     null, null,
@@ -7393,6 +7394,7 @@ public class RichMessageLayout {
             if (document == null) return;
             final ImageLocation thumbLoc = strippedThumb != null ? ImageLocation.getForDocument(strippedThumb, document) : null;
             final ImageLocation imageLoc = previewThumb != null ? ImageLocation.getForDocument(previewThumb, document) : null;
+            imageReceiver.setStrippedLocation(ImageLocation.getForDocument(document));
             if (allowMedia && isVideo && (allowAutoplay() || mediaForced)) {
                 imageReceiver.setAllowStartAnimation(true);
                 imageReceiver.setAutoRepeat(1);

@@ -68,6 +68,8 @@ public class NotificationCenter {
     public static final int contactsImported = totalEvents++;
     public static final int hasNewContactsToImport = totalEvents++;
     public static final int channelNewsUpdated = totalEvents++;
+    public static final int newsSettingsUpdated = totalEvents++;
+    public static final int newsFeedRead = totalEvents++;
     public static final int chatDidCreated = totalEvents++;
     public static final int chatDidFailCreate = totalEvents++;
     public static final int chatInfoDidLoad = totalEvents++;
@@ -426,6 +428,7 @@ public class NotificationCenter {
     public static final int feedNeedReload = totalEvents++;
     public static final int feedRowsChanged = totalEvents++;
     public static final int feedInitialNetworkWait = totalEvents++;
+    public static final int profileDesignChanged = totalEvents++;
 
     public static boolean alreadyLogged;
 

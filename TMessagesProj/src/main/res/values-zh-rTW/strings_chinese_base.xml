@@ -759,7 +759,7 @@
     <string name="AppsClearSearchAlert">您想從您最近的應用程式使用紀錄中移除 %s 嗎？</string>
     <string name="AppsTabInfo">這裡包括哪些應用程式？ **了解 \\&gt;**</string>
     <string name="AppsTabInfoButton">我已了解</string>
-    <string name="AppsTabInfoText">此目錄根據迷你程式的每日收入（以星星數量衡量）對它們進行排名。若想要列入清單，開發人員必須在 [@botfather]() 中設定主要迷你程式（如[此處](https://core.telegram.org/bots/webapps#launching-the-main-mini- app)所述） ，該程式應擁有超過 **1,000** 名每日用戶，且每日收入超過 **1,000** 顆星星（基於每周平均值）。</string>
+    <string name="AppsTabInfoText">此目錄根據迷你程式的每日收入（以星星數量衡量）對它們進行排名。若想要列入清單，開發人員必須在 @botfather 中設定主要迷你程式（如[此處](https://core.telegram.org/bots/webapps#launching-the-main-mini-app)所述） ，該程式應擁有超過 **1,000** 名每日用戶，且每日收入超過 **1,000** 顆星星（基於每周平均值）。</string>
     <string name="AppsTabInfoTitle">熱門迷你程式</string>
     <string name="April">四月</string>
     <string name="Archive">封存</string>
@@ -4814,7 +4814,7 @@
     <string name="GiftPremiumActivateErrorTitle">您已經擁有 Telegram Premium</string>
     <string name="GiftPremiumActivateForFree">免費啟用</string>
     <string name="GiftPremiumChooseRecipientsBtn">選擇接收者</string>
-    <string name="GiftPremiumEventAdsTitle">👑 史努比狗狗禮物大放送 🎁</string>
+    <string name="GiftPremiumEventAdsTitle">送禮物給**朋友們**吧！🎄</string>
     <string name="GiftPremiumFrequentContacts">常用聯絡人</string>
     <string name="GiftPremiumGifting">贈送 Premium</string>
     <string name="GiftPremiumGiftsSentStatus">他們現在可以使用額外功能。</string>

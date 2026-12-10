@@ -140,7 +140,7 @@ public class WsBypassPreferencesActivity extends BasePreferencesActivity
                 R.drawable.msg_info,
                 LocaleController.getString(R.string.NM_WSB_StatusTitle), statusDetails));
         items.add(asSettingsLink(ID_WL, IconBackgroundColors.PURPLE, R.drawable.msg_permissions,
-                LocaleController.getString(R.string.NM_WL_Title), LocaleController.getString(R.string.NM_WL_Network)));
+                LocaleController.getString(R.string.NM_WL_Title), LocaleController.getString(R.string.NM_WL_MaintenanceTitle)));
         if (enabled) {
             boolean terminal = WsBypassController.STATE_RUNNING.equals(state)
                     || WsBypassController.STATE_FAILED.equals(state)

@@ -32,6 +32,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
+import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
@@ -49,6 +50,7 @@ import org.telegram.ui.Gifts.GiftSheet;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.ProxyListActivity;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import app.nimarkogram.messenger.AppConfig;
@@ -134,6 +136,41 @@ public final class ChatMenuInjector {
         }
     }
 
+    public static final class HeaderActions {
+        private record Action(int id, int icon, CharSequence title) {}
+        private final ArrayList<Action> actions = new ArrayList<>();
+        private ActionBarMenuItem.Item item;
+
+        public void add(int id, int icon, CharSequence title) {
+            actions.add(new Action(id, icon, title));
+        }
+
+        public ActionBarMenuItem.Item attach(ActionBarMenuItem header, ChatActivity chat, int icon, String title) {
+            if (actions.isEmpty()) return null;
+            ItemOptions page = createHeaderSubmenu(header, chat);
+            for (Action action : actions) {
+                addHeaderAction(page, header, chat, action.id(), action.icon(), action.title());
+            }
+            return item = attachHeaderSubmenu(page, header, icon, title);
+        }
+
+        public boolean addToSidebar(ItemOptions parent, ActionBarMenuSubItem source, ChatActivity chat) {
+            if (item == null || item.getView() != source) return false;
+            ItemOptions page = parent.makeSwipeback();
+            page.add(R.drawable.msg_arrow_back, getString(R.string.Back), parent::closeSwipeback);
+            page.addGap();
+            for (Action action : actions) {
+                page.add(action.icon(), action.title(),
+                        () -> chat.getActionBar().getActionBarMenuOnItemClick().onItemClick(action.id()));
+            }
+            parent.add(source.getIconResId(), source.getTextView().getText(), () -> {
+                page.setOnDismiss(parent::dismiss);
+                parent.openSwipeback(page);
+            });
+            return true;
+        }
+    }
+
     public static ItemOptions createHeaderSubmenu(ActionBarMenuItem headerItem, ChatActivity chatActivity) {
         ItemOptions options = ItemOptions.swipeback(headerItem.getPopupLayout(), chatActivity.getResourceProvider());
         options.add(R.drawable.msg_arrow_back, getString(R.string.Back), () -> {
@@ -162,43 +199,48 @@ public final class ChatMenuInjector {
         return null;
     }
     public static void injectAdminShortcuts(ActionBarMenuItem headerItem, ChatActivity chatActivity, TLRPC.Chat currentChat) {
-        if (headerItem == null || currentChat == null) return;
+        attachAdminShortcuts(headerItem, chatActivity, currentChat);
+    }
 
-        if (!ChatObject.hasAdminRights(currentChat)) return;
+    public static HeaderActions attachAdminShortcuts(ActionBarMenuItem headerItem, ChatActivity chatActivity, TLRPC.Chat currentChat) {
+        if (headerItem == null || currentChat == null) return null;
+
+        if (!ChatObject.hasAdminRights(currentChat)) return null;
 
         final boolean any = AppConfig.adminsReactions || AppConfig.adminsPermissions
                 || AppConfig.adminsAdministrators || AppConfig.adminsMembers
                 || AppConfig.adminsStatistics || AppConfig.adminsRecentActions;
 
-        if (!any) return;
-        ItemOptions options = createHeaderSubmenu(headerItem, chatActivity);
+        if (!any) return null;
+        HeaderActions options = new HeaderActions();
 
         if (AppConfig.adminsReactions && ChatObject.canChangeChatInfo(currentChat)) {
-            addHeaderAction(options, headerItem, chatActivity, ADMIN_OPTION_REACTIONS, R.drawable.msg_reactions2, getString(R.string.Reactions));
+            options.add(ADMIN_OPTION_REACTIONS, R.drawable.msg_reactions2, getString(R.string.Reactions));
         }
 
         if (AppConfig.adminsPermissions
                 && !(ChatObject.isChannel(currentChat) && !currentChat.megagroup)
                 && !currentChat.gigagroup) {
-            addHeaderAction(options, headerItem, chatActivity, ADMIN_OPTION_PERMISSIONS, R.drawable.msg_permissions, getString(R.string.ChannelPermissions));
+            options.add(ADMIN_OPTION_PERMISSIONS, R.drawable.msg_permissions, getString(R.string.ChannelPermissions));
         }
         if (AppConfig.adminsAdministrators) {
-            addHeaderAction(options, headerItem, chatActivity, ADMIN_OPTION_ADMINISTRATORS, R.drawable.msg_admins, getString(R.string.ChannelAdministrators));
+            options.add(ADMIN_OPTION_ADMINISTRATORS, R.drawable.msg_admins, getString(R.string.ChannelAdministrators));
         }
         if (AppConfig.adminsMembers) {
-            addHeaderAction(options, headerItem, chatActivity, ADMIN_OPTION_MEMBERS, R.drawable.msg_groups, getString(R.string.ChannelMembers));
+            options.add(ADMIN_OPTION_MEMBERS, R.drawable.msg_groups, getString(R.string.ChannelMembers));
         }
         if (AppConfig.adminsPermissions
                 && ((ChatObject.isChannel(currentChat) && !currentChat.megagroup) || currentChat.gigagroup)) {
-            addHeaderAction(options, headerItem, chatActivity, ADMIN_OPTION_BLACKLIST, R.drawable.msg_user_remove, getString(R.string.ChannelBlacklist));
+            options.add(ADMIN_OPTION_BLACKLIST, R.drawable.msg_user_remove, getString(R.string.ChannelBlacklist));
         }
         if (AppConfig.adminsStatistics && ChatObject.isBoostSupported(currentChat)) {
-            addHeaderAction(options, headerItem, chatActivity, ADMIN_OPTION_STATISTICS, R.drawable.msg_stats, getString(R.string.StatisticsAndBoosts));
+            options.add(ADMIN_OPTION_STATISTICS, R.drawable.msg_stats, getString(R.string.StatisticsAndBoosts));
         }
         if (AppConfig.adminsRecentActions) {
-            addHeaderAction(options, headerItem, chatActivity, ADMIN_OPTION_RECENT_ACTIONS, R.drawable.msg_log, getString(R.string.EventLog));
+            options.add(ADMIN_OPTION_RECENT_ACTIONS, R.drawable.msg_log, getString(R.string.EventLog));
         }
-        attachHeaderSubmenu(options, headerItem, R.drawable.msg_admins, getString(R.string.NM_Menu_Manage));
+        options.attach(headerItem, chatActivity, R.drawable.msg_admins, getString(R.string.NM_Menu_Manage));
+        return options;
     }
 
     public static void injectCreateChannel(ItemOptions io, BaseFragment fragment) {

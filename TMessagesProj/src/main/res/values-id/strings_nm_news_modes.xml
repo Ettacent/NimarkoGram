@@ -5,4 +5,5 @@
     <string name="NM_NewsModeTelegram">Berita Telegram</string>
     <string name="NM_NewsAwaitingAccessTitle">Berita saat ini tidak tersedia</string>
     <string name="NM_NewsAwaitingAccessText">Telegram belum mengaktifkan feed berita untuk akun ini.</string>
+    <string name="NM_ChannelInChatsShort">Di obrolan</string>
 </resources>

@@ -129,7 +129,9 @@ public final class MessageMenuTelegramPlus {
 
     public static boolean shouldAnimate() {
         return SharedConfig.animationsEnabled()
-                && !AndroidUtilities.isAccessibilityTouchExplorationEnabled();
+                && !AndroidUtilities.isAccessibilityTouchExplorationEnabled()
+                && (android.os.Build.VERSION.SDK_INT >= 26 ? ValueAnimator.areAnimatorsEnabled()
+                        : AndroidUtilities.getAnimatorDurationScale() > 0f);
     }
 
     private static boolean useReducedEffects() {
@@ -168,7 +170,6 @@ public final class MessageMenuTelegramPlus {
 
         for (View item : collectAnimatedItems(popupLayout)) {
             item.animate().cancel();
-            item.setAlpha(0f);
             item.setTranslationX(AndroidUtilities.dp(anchorRight ? cardOffset : -cardOffset));
             item.setTranslationY(AndroidUtilities.dp(menuBelowAnchor ? -2 : 2));
             if (item instanceof ActionBarMenuSubItem) {
@@ -212,7 +213,6 @@ public final class MessageMenuTelegramPlus {
             long delay = (animateContainer ? 24L : 38L)
                     + Math.min(i, MAX_STAGGERED_ITEMS) * (reduced ? 6L : 11L);
             item.animate()
-                    .alpha(1f)
                     .translationX(0f)
                     .translationY(0f)
                     .setStartDelay(delay)
@@ -255,7 +255,6 @@ public final class MessageMenuTelegramPlus {
         }
         for (View item : collectAnimatedItems(popupLayout)) {
             item.animate().cancel();
-            item.setAlpha(1f);
             item.setTranslationX(0f);
             item.setTranslationY(0f);
             if (item instanceof ActionBarMenuSubItem) {

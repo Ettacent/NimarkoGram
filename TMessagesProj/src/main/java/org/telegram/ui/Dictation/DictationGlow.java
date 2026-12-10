@@ -19,6 +19,7 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.os.SystemClock;
 
+import org.intellij.lang.annotations.Language;
 import org.telegram.messenger.AndroidUtilities;
 
 import java.util.Random;
@@ -96,6 +97,7 @@ public class DictationGlow {
         return Color.HSVToColor(Color.alpha(color), hsv);
     }
 
+    @Language("AGSL")
     private static final String SHADER =
         "uniform float2 uSize;\n" +
         "uniform float2 uOrigin;\n" +
@@ -433,7 +435,7 @@ public class DictationGlow {
         // wave speed (Day constructor) scales the shader clock; Dark keeps 1×
         final float time = ((SystemClock.uptimeMillis() - t0) % 3_600_000L) / 1000f * (dark ? 1f : DictationGlowConfig.get(DictationGlowConfig.SPEED));
         final float halo = dp(26) + (dark ? dp(4) : dp(10)) * Math.max(0f, Math.min(1f, level)); // louder voice → the glow reaches further (Day: more, [DICT-DAY-VOICE])
-        if (shader != null && Build.VERSION.SDK_INT >= 33) {
+        if (shader != null && Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated()) {
             final RuntimeShader s = (RuntimeShader) shader;
             s.setFloatUniform("uSize", bubble.width(), bubble.height());
             s.setFloatUniform("uOrigin", bubble.left, bubble.top);

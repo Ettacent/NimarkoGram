@@ -849,6 +849,8 @@ public class MusicPlayerService extends Service implements NotificationCenter.No
         }
         if (mediaSession != null) {
             TelegramMediaSession.getInstance(this).deactivate();
+            mediaSession.setPlaybackState(new PlaybackStateCompat.Builder().setState(PlaybackStateCompat.STATE_STOPPED, 0, 0).build());
+            mediaSession.setMetadata(null);
             mediaSession = null;
         }
         try {

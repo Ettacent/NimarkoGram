@@ -2088,6 +2088,19 @@ public class ChatObject {
         return isChannel(chat) && !isMegagroup(chat);
     }
 
+    public static boolean canShowChannelSubscriberCount(TLRPC.Chat chat) {
+        return isChannelAndNotMegaGroup(chat) && !isKickedFromChat(chat) && (!chat.left || isPublic(chat));
+    }
+
+    public static int getChannelSubscriberCount(TLRPC.Chat chat, TLRPC.ChatFull info) {
+        if (!canShowChannelSubscriberCount(chat)) return 0;
+        if (info != null) {
+            return info.id == chat.id ? Math.max(0, info.participants_count) : 0;
+        }
+        if (!(chat instanceof TLRPC.TL_channel) || !chat.broadcast) return 0;
+        return Math.max(0, chat.participants_count);
+    }
+
     public static boolean isDiscussionGroup(int currentAccount, long chatId) {
         final MessagesController messagesController = MessagesController.getInstance(currentAccount);
         return isDiscussionGroup(messagesController.getChat(chatId), messagesController.getChatFull(chatId));

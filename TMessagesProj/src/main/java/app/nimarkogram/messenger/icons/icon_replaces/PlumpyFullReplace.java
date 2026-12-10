@@ -1445,5 +1445,6 @@ public final class PlumpyFullReplace extends BaseIconReplace {
         PlumpyActionIconReplacements.apply(this);
         CompactInstantViewIconReplacements.apply(this);
         GramIconReplacements.plumpy(this);
+        DrawableAliasReplacements.plumpy(this);
     }
 }

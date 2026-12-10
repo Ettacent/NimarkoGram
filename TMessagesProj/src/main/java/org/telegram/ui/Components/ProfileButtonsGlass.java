@@ -79,15 +79,19 @@ public final class ProfileButtonsGlass {
     public final BlurredBackgroundDrawableViewFactory headerFactory;
     public final BlurredBackgroundDrawableViewFactory menuFactory;
     public final GlassSourceCrossfade menuSource;
+    public final BlurredBackgroundDrawableViewFactory tabsFactory;
 
     private final ReferenceList<View> views = new ReferenceList<>();
     private final ReferenceList<BlurredBackgroundDrawable> drawables = new ReferenceList<>();
 
     private int buttonColor;
     private boolean hasColorById;
+    @Nullable
+    private GlassSource coloredSource;
     private float photoProgress;
     private float bannerProgress;
     private float simpleProgress;
+    private float coloredProgress;
 
     public ProfileButtonsGlass(@NonNull GlassEngine engine, @NonNull BaseFragmentSimpleGlass simpleGlass) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -109,6 +113,8 @@ public final class ProfileButtonsGlass {
         menuSource = new GlassSourceCrossfade(headerSource, new SettingsSource(simpleGlass.frostedFactory));
         menuFactory = createFactory(engine, menuSource);
         menuFactory.setLiquidGlassEffectAllowed(true);
+
+        tabsFactory = createFactory(engine, new TabsSource(new SettingsSource(simpleGlass.factory)));
     }
 
     private BlurredBackgroundDrawableViewFactory createFactory(GlassEngine engine, GlassSource source) {
@@ -133,6 +139,26 @@ public final class ProfileButtonsGlass {
         if (buttonColor != color || this.hasColorById != hasColorById) {
             buttonColor = color;
             this.hasColorById = hasColorById;
+            invalidate();
+        }
+    }
+
+    public void setColoredSource(@Nullable GlassSource source) {
+        if (coloredSource != source) {
+            coloredSource = source;
+            invalidate();
+        }
+    }
+
+    public void setColoredProgress(float progress) {
+        if (coloredProgress != progress) {
+            coloredProgress = progress;
+            invalidate();
+        }
+    }
+
+    public void invalidateColoredSource() {
+        if (coloredSource != null && coloredProgress > 0f) {
             invalidate();
         }
     }
@@ -181,6 +207,31 @@ public final class ProfileButtonsGlass {
             out[i] = AndroidUtilities.lerp(from[i], to[i], t);
         }
         return out;
+    }
+
+    private final class TabsSource implements GlassSource {
+        private final GlassSource simpleSource;
+
+        private TabsSource(GlassSource simpleSource) {
+            this.simpleSource = simpleSource;
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas, float left, float top, float right, float bottom) {
+            final float colored = coloredSource != null ? coloredProgress : 0f;
+            if (colored < 1f) {
+                simpleSource.draw(canvas, left, top, right, bottom);
+            }
+            if (colored > 0f) {
+                if (colored < 1f) {
+                    canvas.saveLayerAlpha(left, top, right, bottom, (int) (0xFF * colored));
+                }
+                coloredSource.draw(canvas, left, top, right, bottom);
+                if (colored < 1f) {
+                    canvas.restore();
+                }
+            }
+        }
     }
 
     private static final class SettingsSource implements GlassSource, GlassFadeBlurredDrawable.GlassFadeDownsampledSource {
@@ -360,7 +411,20 @@ public final class ProfileButtonsGlass {
         }
 
         private void drawFill(Canvas canvas, float left, float top, float right, float bottom, float alpha, float outset) {
-            if (hasColorById) {
+            if (coloredSource != null) {
+                final float l = left - outset, t = top - outset, r = right + outset, b = bottom + outset;
+                final float cover = alpha * coloredProgress;
+                if (coloredProgress < 1f) {
+                    fillPaint.setShader(null);
+                    fillPaint.setColor(Theme.multAlpha(buttonColor, alpha * (1f - coloredProgress) / (1f - cover)));
+                    canvas.drawRect(l, t, r, b, fillPaint);
+                }
+                if (cover > 0f) {
+                    if (cover < 1f) canvas.saveLayerAlpha(l, t, r, b, Math.round(0xFF * cover));
+                    coloredSource.draw(canvas, l, t, r, b);
+                    if (cover < 1f) canvas.restore();
+                }
+            } else if (hasColorById) {
                 final float width = right - left;
                 final float radius = Math.max(1f, width * 0.65f);
                 if (gradient == null || gradientColor != buttonColor || gradientRadius != radius) {

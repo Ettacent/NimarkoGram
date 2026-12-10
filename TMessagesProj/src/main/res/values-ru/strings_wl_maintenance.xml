@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Технические работы</string>
+    <string name="NM_WL_MaintenanceBody">Обход белых списков временно недоступен. Покупка и продление подписок приостановлены. Оставшееся время подписки сохранено. Отсчёт продолжится автоматически, когда сервис снова заработает.</string>
+    <string name="NM_WL_MaintenanceFrozen">Оставшееся время вашей подписки заморожено: %1$s.</string>
+</resources>

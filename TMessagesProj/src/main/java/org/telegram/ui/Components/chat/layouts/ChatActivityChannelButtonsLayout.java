@@ -47,6 +47,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
     public static final int BUTTON_UNMUTE = 6;
     public static final int BUTTON_DISCUSS = 7;
     private static final int BUTTONS_COUNT = 8;
+    private static final int CONTENT_MARGIN_DP = 7;
 
     private final ButtonHolder[] buttonHolders = new ButtonHolder[BUTTONS_COUNT];
     private final OnClickListener[] onClickListeners = new OnClickListener[BUTTONS_COUNT];
@@ -161,7 +162,7 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
                     onClickListeners[buttonId].onClick(v);
                 }
             });
-            addView(button, LayoutHelper.createFrame(56, 56));
+            addView(button, LayoutHelper.createFrame(56, 56, Gravity.LEFT | Gravity.TOP));
 
             buttonHolders[buttonId] = new ButtonHolder(button, visibilityAnimator);
             checkButtonsPositionsAndVisibility();
@@ -192,6 +193,16 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
         }
 
         return buttonHolders[buttonId].visibilityAnimator.getValue();
+    }
+
+    public boolean isMuteSlotDrawn() {
+        return getVisibility() == VISIBLE
+                && (isButtonDrawn(BUTTON_MUTE) || isButtonDrawn(BUTTON_UNMUTE));
+    }
+
+    private boolean isButtonDrawn(int buttonId) {
+        ButtonHolder holder = buttonHolders[buttonId];
+        return holder != null && holder.button.getVisibility() == VISIBLE && holder.button.getAlpha() > 0f;
     }
 
     public void setButtonOnClickListener(int buttonId, View.OnClickListener listener) {
@@ -310,12 +321,11 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
 
     private void checkContainerPaddings(boolean canRequestLayout) {
         int split = getRightButtonSplit();
-        int buttonSpace = dp(44 + 10);
-        int leftCount = countButtons(buttonsOrderLeft, 0, buttonsOrderLeft.length)
-                + countButtons(buttonsOrderRight, split, buttonsOrderRight.length);
-        int rightCount = countButtons(buttonsOrderRight, 0, split);
-        int paddingLeft = dp(7) + buttonSpace * leftCount;
-        int paddingRight = dp(7) + buttonSpace * rightCount;
+        float leftWidth = getAnimatedButtonWidth(buttonsOrderLeft, 0, buttonsOrderLeft.length)
+                + getAnimatedButtonWidth(buttonsOrderRight, split, buttonsOrderRight.length);
+        float rightWidth = getAnimatedButtonWidth(buttonsOrderRight, 0, split);
+        int paddingLeft = dp(CONTENT_MARGIN_DP) + Math.round(leftWidth);
+        int paddingRight = dp(CONTENT_MARGIN_DP) + Math.round(rightWidth);
 
         final MarginLayoutParams lp = (MarginLayoutParams) container.getLayoutParams();
         if (lp.leftMargin != paddingLeft || lp.rightMargin != paddingRight) {
@@ -323,6 +333,20 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
             lp.rightMargin = paddingRight;
             if (canRequestLayout) container.requestLayout();
         }
+    }
+
+    private float getAnimatedButtonWidth(int[] order, int start, int end) {
+        float width = 0f;
+        for (int i = start; i < end; i++) {
+            int id = order[i];
+            ButtonHolder button = buttonHolders[id];
+            float visibility = button != null ? button.visibilityAnimator.getFloatValue() : 0f;
+            if (id == BUTTON_MUTE && buttonHolders[BUTTON_UNMUTE] != null) {
+                visibility += buttonHolders[BUTTON_UNMUTE].visibilityAnimator.getFloatValue();
+            }
+            width += Math.min(1f, visibility) * dp(44 + 10);
+        }
+        return width;
     }
 
     private boolean isButtonSlotVisible(int button) {
@@ -399,6 +423,11 @@ public class ChatActivityChannelButtonsLayout extends FrameLayout implements Fac
         }
 
         final float wrapping = animatorWrappingButton.getFloatValue();
+        if (getVisibility() == VISIBLE && totalVisibilityFactor == 1f && wrapping == 0f && container.isLaidOut()) {
+            final int margin = dp(CONTENT_MARGIN_DP);
+            totalWidthLeft = container.getLeft() - margin;
+            totalWidthRight = getMeasuredWidth() - container.getRight() - margin;
+        }
         if (wrapping > 0 && getMeasuredWidth() > 0) {
             float left = getMeasuredWidth(), right = 0;
             for (int i = 0; i < getContainer().getChildCount(); ++i) {

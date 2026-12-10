@@ -19,6 +19,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Region;
 import android.graphics.Shader;
 import android.view.View;
 
@@ -84,29 +85,32 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     private int animatedGroupsCount;
     private boolean reorderingSections;
     private final ArrayList<View> sectionChildren = new ArrayList<>();
+    private final boolean ownCorners;
 
     public BitmapSectionsItemDecoration(
-            RecyclerListView parent,
-            Utilities.CallbackReturn<View, Boolean> isSectionView,
-            Utilities.CallbackReturn<Integer, Boolean> isViewTypeSection,
-            int padding,
-            float radius,
-            Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawSectionBackground,
-            boolean enableTopPadding,
-            boolean drawBackground,
-            RecyclerListView.SectionsDrawingMode drawingMode
-    ) {
-        this.parent = parent;
-        this.isSectionView = isSectionView;
-        this.isViewTypeSection = isViewTypeSection;
-        this.padding = padding;
-        this.radius = radius;
-        this.drawSectionBackground = drawSectionBackground;
-        this.enableTopPadding = enableTopPadding;
-        this.drawBackground = drawBackground;
-        this.drawingMode = drawingMode;
-        verticesPaint.setColor(Color.WHITE);
-    }
+        RecyclerListView parent,
+        Utilities.CallbackReturn<View, Boolean> isSectionView,
+        Utilities.CallbackReturn<Integer, Boolean> isViewTypeSection,
+        int padding,
+        float radius,
+        Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawSectionBackground,
+        boolean enableTopPadding,
+        boolean drawBackground,
+        RecyclerListView.SectionsDrawingMode drawingMode,
+        boolean ownCorners
+) {
+    this.parent = parent;
+    this.isSectionView = isSectionView;
+    this.isViewTypeSection = isViewTypeSection;
+    this.padding = padding;
+    this.radius = radius;
+    this.drawSectionBackground = drawSectionBackground;
+    this.enableTopPadding = enableTopPadding;
+    this.drawBackground = drawBackground;
+    this.drawingMode = drawingMode;
+    this.ownCorners = ownCorners;
+    verticesPaint.setColor(Color.WHITE);
+}
 
     public boolean isDrawBackground() {
         return drawBackground;
@@ -519,6 +523,11 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
                 parent.getWidth() - parent.getPaddingRight() - padding,
                 drawTo
         );
+        if (ownCorners) {
+            final float topRadius = isTopWithContentAbove(drawFrom) ? 0.0f : radius * drawAlpha;
+            drawSectionBackground.run(canvas, backgroundRect, topRadius, radius * drawAlpha, drawAlpha);
+            return;
+        }
         drawSectionRect(canvas, backgroundRect, drawAlpha);
         addAnimatedGroup(drawFrom, drawTo, drawAlpha, drawAlpha);
     }
@@ -553,7 +562,11 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             }
             if (from < to) {
                 backgroundRect.set(parent.getPaddingLeft() + padding, from, parent.getWidth() - parent.getPaddingRight() - padding, to);
-                drawSectionRect(canvas, backgroundRect, 1.0f);
+                if (ownCorners) {
+                    drawSectionBackground.run(canvas, backgroundRect, isTopWithContentAbove(from) ? 0.0f : radius, radius, 1.0f);
+                } else {
+                    drawSectionRect(canvas, backgroundRect, 1.0f);
+                }
             }
         }
     }
@@ -568,7 +581,16 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
                 from.getRight(),
                 Math.min(parent.getHeight() - (parent.applyPaddingToSections ? parent.getPaddingBottom() : -radius), parent.sectionBottom(to) + (hasBelow ? radius : 0.0f) - bottomMargin)
         );
-        if (backgroundRect.bottom >= backgroundRect.top) drawSectionRect(canvas, backgroundRect, from.getAlpha());
+        if (backgroundRect.bottom < backgroundRect.top) return;
+        if (ownCorners) {
+            final int fromPosition = parent.getChildAdapterPosition(from);
+            final int toPosition = parent.getChildAdapterPosition(to);
+            final boolean topRounded = !hasAbove && !isSectionPosition(fromPosition - 1) && !RecyclerListView.hasSectionContentAboveTop(from);
+            final boolean bottomRounded = !hasBelow && !isSectionPosition(toPosition + 1);
+            drawSectionBackground.run(canvas, backgroundRect, topRounded ? radius : 0.0f, bottomRounded ? radius : 0.0f, from.getAlpha());
+            return;
+        }
+        drawSectionRect(canvas, backgroundRect, from.getAlpha());
     }
 
     private void drawSectionRect(Canvas canvas, RectF rect, float alpha) {
@@ -695,10 +717,11 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
 
     @Override
     public void onDrawOver(@NonNull Canvas canvas, @NonNull RecyclerView recyclerView, @NonNull RecyclerView.State state) {
-        if (recyclerView != parent || radius <= 0.0f) return;
+        if (recyclerView != parent || radius <= 0.0f || ownCorners) return;
         reorderingSections = parent.isReorderingSections();
         updateBackgroundColor();
         ensureBitmaps();
+        final int saveCount = clipOutContentAboveTops(canvas);
         collectingCornerVertices = drawBackground && drawingMode == RecyclerListView.SectionsDrawingMode.DRAW_VERTICES;
         if (collectingCornerVertices) beginCornerVertices();
         if (parent.isAnimating() && !reorderingSections) {
@@ -711,6 +734,20 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             collectingCornerVertices = false;
             flushCornerVertices(canvas);
         }
+        if (saveCount >= 0) canvas.restoreToCount(saveCount);
+    }
+
+    private int clipOutContentAboveTops(Canvas canvas) {
+        int saveCount = -1;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            final View child = parent.getChildAt(i);
+            final int above = RecyclerListView.getSectionContentAboveTop(child);
+            if (above <= 0) continue;
+            if (saveCount < 0) saveCount = canvas.save();
+            final float top = RecyclerListView.top(child);
+            canvas.clipRect(0.0f, top - above, parent.getWidth(), top, Region.Op.DIFFERENCE);
+        }
+        return saveCount;
     }
 
     private void drawStableCorners(Canvas canvas) {

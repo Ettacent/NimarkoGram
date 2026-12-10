@@ -2472,5 +2472,6 @@ public final class LiquidGlassFullReplace extends BaseIconReplace {
         noTint.clear();
         noTint.add(R.drawable.msg_call_minimize_shadow);
         GramIconReplacements.liquid(this);
+        DrawableAliasReplacements.liquid(this);
     }
 }

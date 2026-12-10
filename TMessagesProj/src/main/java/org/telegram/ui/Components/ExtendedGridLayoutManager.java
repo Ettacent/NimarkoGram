@@ -47,6 +47,10 @@ public class ExtendedGridLayoutManager extends GridLayoutManager {
         this.firstRowFullWidth = firstRowFullWidth;
     }
 
+    int[] getColumnBorders(int[] reuse, int width) {
+        return calculateItemBorders(reuse, getSpanCount(), width);
+    }
+
     @Override
     public boolean supportsPredictiveItemAnimations() {
         return false;

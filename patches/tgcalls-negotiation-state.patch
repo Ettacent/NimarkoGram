@@ -1,0 +1,57 @@
+Modifications Copyright (C) 2026 Ettacent
+
+diff --git a/tgcalls/v2/ContentNegotiation.cpp b/tgcalls/v2/ContentNegotiation.cpp
+--- a/tgcalls/v2/ContentNegotiation.cpp
++++ b/tgcalls/v2/ContentNegotiation.cpp
+@@ -336,10 +336,7 @@
+         return nullptr;
+     }
+
+-    _needNegotiation = false;
+-
+-    _pendingOutgoingOffer = std::make_unique<PendingOutgoingOffer>();
+-    _pendingOutgoingOffer->exchangeId = _uniqueRandomIdGenerator->GenerateId();
++    auto channelIdOrder = _channelIdOrder;
+
+     auto currentSessionDescription = currentSessionDescriptionFromCoordinatedState();
+
+@@ -347,7 +344,7 @@
+     offerOptions.offer_extmap_allow_mixed = true;
+     offerOptions.bundle_enabled = true;
+
+-    for (const auto &id : _channelIdOrder) {
++    for (const auto &id : channelIdOrder) {
+         bool found = false;
+
+         for (const auto &channel : _outgoingChannelDescriptions) {
+@@ -375,15 +372,15 @@
+     }
+
+     for (const auto &channel : _outgoingChannelDescriptions) {
+-        if (std::find(_channelIdOrder.begin(), _channelIdOrder.end(), channel.description.mid) == _channelIdOrder.end()) {
+-            _channelIdOrder.push_back(channel.description.mid);
++        if (std::find(channelIdOrder.begin(), channelIdOrder.end(), channel.description.mid) == channelIdOrder.end()) {
++            channelIdOrder.push_back(channel.description.mid);
+
+             offerOptions.media_description_options.push_back(channel.description);
+         }
+
+         for (const auto &content : _incomingChannels) {
+-            if (std::find(_channelIdOrder.begin(), _channelIdOrder.end(), contentIdBySsrc(content.ssrc)) == _channelIdOrder.end()) {
+-                _channelIdOrder.push_back(contentIdBySsrc(content.ssrc));
++            if (std::find(channelIdOrder.begin(), channelIdOrder.end(), contentIdBySsrc(content.ssrc)) == channelIdOrder.end()) {
++                channelIdOrder.push_back(contentIdBySsrc(content.ssrc));
+
+                 offerOptions.media_description_options.push_back(getIncomingContentDescription(content));
+             }
+@@ -396,5 +393,10 @@
+         return nullptr;
+     }
+     auto offer = offerOrError.MoveValue();
++    _channelIdOrder = std::move(channelIdOrder);
++    _needNegotiation = false;
++
++    _pendingOutgoingOffer = std::make_unique<PendingOutgoingOffer>();
++    _pendingOutgoingOffer->exchangeId = _uniqueRandomIdGenerator->GenerateId();
+
+     auto mappedOffer = std::make_unique<ContentNegotiationContext::NegotiationContents>();

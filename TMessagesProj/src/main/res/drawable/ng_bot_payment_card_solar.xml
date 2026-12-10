@@ -1,0 +1,8 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="12dp"
+        android:height="12dp"
+        android:gravity="fill"
+        android:drawable="@drawable/msg_payment_card_solar" />
+</layer-list>

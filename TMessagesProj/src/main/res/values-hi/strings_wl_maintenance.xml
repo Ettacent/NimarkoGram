@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">रखरखाव जारी है</string>
+    <string name="NM_WL_MaintenanceBody">अनुमति सूची को बायपास करने की सेवा फ़िलहाल उपलब्ध नहीं है। सदस्यता खरीदने और उसका नवीनीकरण करने की सुविधा रोक दी गई है। आपकी सदस्यता का बचा हुआ समय सुरक्षित रहेगा। सेवा बहाल होने पर उसकी गिनती अपने आप फिर शुरू हो जाएगी।</string>
+    <string name="NM_WL_MaintenanceFrozen">आपकी सदस्यता का बचा हुआ समय (%1$s) रखरखाव के दौरान कम नहीं होगा।</string>
+</resources>

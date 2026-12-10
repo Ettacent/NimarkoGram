@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Prace techniczne</string>
+    <string name="NM_WL_MaintenanceBody">Usługa omijania list dozwolonych jest tymczasowo niedostępna. Zakup i odnawianie subskrypcji zostały wstrzymane. Pozostały czas subskrypcji jest zachowany. Odliczanie zostanie automatycznie wznowione po przywróceniu usługi.</string>
+    <string name="NM_WL_MaintenanceFrozen">Pozostały czas Twojej subskrypcji został zamrożony: %1$s.</string>
+</resources>

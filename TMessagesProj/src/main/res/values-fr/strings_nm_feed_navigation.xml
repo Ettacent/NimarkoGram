@@ -11,7 +11,7 @@
     <string name="AttachLocation">Position</string>
     <string name="AttachSticker">Autocollant</string>
     <string name="AttachVideo">Vidéo</string>
-    <string name="NM_BT_ShowSourceButton">Afficher le bouton « %1$s »</string>
+    <string name="NM_BT_ShowSourceButton">Afficher le bouton « %1$s »</string>
     <string name="NM_BT_NoSourcesHint">Activez le fil des chaînes pour afficher ce bouton sur ce compte.</string>
     <string name="NM_BT_SourceNavigation">Bouton du fil et des actualités</string>
     <string name="NM_BT_News">Actualités</string>

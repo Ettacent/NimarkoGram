@@ -5,4 +5,5 @@
     <string name="NM_NewsModeTelegram">أخبار تيليجرام</string>
     <string name="NM_NewsAwaitingAccessTitle">الأخبار غير متاحة حاليًا</string>
     <string name="NM_NewsAwaitingAccessText">لم يفعّل Telegram موجز الأخبار لهذا الحساب بعد.</string>
+    <string name="NM_ChannelInChatsShort">في المحادثات</string>
 </resources>

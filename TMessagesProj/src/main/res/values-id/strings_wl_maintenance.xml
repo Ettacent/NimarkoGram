@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Sedang dalam pemeliharaan</string>
+    <string name="NM_WL_MaintenanceBody">Layanan untuk melewati daftar izin sementara tidak tersedia. Pembelian dan perpanjangan langganan dijeda. Sisa waktu langganan Anda tetap tersimpan. Waktunya akan kembali berjalan secara otomatis setelah layanan tersedia lagi.</string>
+    <string name="NM_WL_MaintenanceFrozen">Sisa waktu langganan Anda dibekukan: %1$s.</string>
+</resources>

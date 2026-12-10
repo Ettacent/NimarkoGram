@@ -351,7 +351,7 @@ public class NewsLinks {
         });
 
         if (inAppBrowser && !isHashtag && !isMail && !str.startsWith("tg:") && fragment.getFragmentView() instanceof android.widget.FrameLayout) {
-            options.add(R.drawable.outline_saved_24, getString(R.string.WebBookmarkAdd), () -> {
+            options.add(NewsIcons.solar(context, R.drawable.outline_saved_24, R.drawable.msg_saved_solar), getString(R.string.WebBookmarkAdd), () -> {
                 ArticleViewer.addBookmark(str, currentAccount(), (android.widget.FrameLayout) fragment.getFragmentView(), null, resourcesProvider);
             });
         }
@@ -635,18 +635,20 @@ public class NewsLinks {
             ItemOptions subOptions = options.makeSwipeback();
             subOptions.add(R.drawable.ic_ab_back, getString(R.string.Back), options::closeSwipeback);
             subOptions.addGap();
-            subOptions.add(R.drawable.msg_addbot, getString(R.string.CreateNewContact), () -> {
+            int newContactIcon = NewsIcons.selection(view.getContext()) == app.nimarkogram.messenger.AppConfig.ICON_REPLACE_NONE
+                    ? R.drawable.msg_addbot : R.drawable.msg_contact_add;
+            subOptions.add(newContactIcon, getString(R.string.CreateNewContact), () -> {
                 options.dismiss();
                 new NewContactBottomSheet(fragment, fragment.getContext()).setInitialPhoneNumber(phone, false).show();
             });
-            subOptions.add(R.drawable.menu_contact_existing, getString(R.string.AddToExistingContact), () -> addToContacts.run(false));
+            subOptions.add(NewsIcons.solar(view.getContext(), R.drawable.menu_contact_existing, R.drawable.msg_contacts_solar), getString(R.string.AddToExistingContact), () -> addToContacts.run(false));
 
             if (contact == null && (user == null || !contacts.contactsDict.containsKey(user.id))) {
                 options.add(R.drawable.msg_contact_add, getString(R.string.AddToContacts), () -> options.openSwipeback(subOptions));
                 options.addGap();
             }
             if (user == null) {
-                options.add(R.drawable.menu_invit_telegram, getString(R.string.InviteToTelegramShort), () -> {
+                options.add(NewsIcons.solar(view.getContext(), R.drawable.menu_invit_telegram, R.drawable.ng_news_invite_solar), getString(R.string.InviteToTelegramShort), () -> {
                     if (!owner.current()) return;
                     try {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.fromParts("sms", phone, null));

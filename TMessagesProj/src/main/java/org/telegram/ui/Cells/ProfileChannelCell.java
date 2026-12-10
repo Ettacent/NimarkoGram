@@ -47,17 +47,19 @@ import org.telegram.ui.Stories.StoriesListPlaceProvider;
 
 import app.nimarkogram.messenger.utils.ProfileAppearanceMotion;
 import app.nimarkogram.messenger.utils.UiAnimationClock;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.HashSet;
+
 public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
     private final Theme.ResourcesProvider resourcesProvider;
-
     private final int currentAccount;
+
     private final TextView headerView;
     private final AnimatedTextView subscribersView;
 
@@ -68,10 +70,18 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
     }
 
     public ProfileChannelCell(Context context, BaseFragment fragment) {
-        super(context);
-        this.resourcesProvider = fragment.getResourceProvider();
+        this(context, fragment, fragment.getResourceProvider());
+    }
 
+    public ProfileChannelCell(BaseFragment fragment, Theme.ResourcesProvider resourcesProvider) {
+        this(fragment.getContext(), fragment, resourcesProvider);
+    }
+
+    public ProfileChannelCell(Context context, BaseFragment fragment, Theme.ResourcesProvider resourcesProvider) {
+        super(context);
+        this.resourcesProvider = resourcesProvider;
         currentAccount = fragment.getCurrentAccount();
+
         LinearLayout headerLayout = new LinearLayout(context);
         headerLayout.setOrientation(LinearLayout.HORIZONTAL);
         addView(headerLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP, 16.66f, 11.6f, 16.66f, 0));
@@ -163,7 +173,6 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
     private final LoadingDrawable loadingDrawable;
     private final MessagePreviewCrossfade contentTransition = new MessagePreviewCrossfade(this);
     private final Paint contentMaskPaint = new Paint();
-
     private final Rect previewVisibleRect = new Rect();
     private PreviewState previewState;
     private long previewBinding;
@@ -175,7 +184,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
     private PreviewRevealObserver previewRevealObserver;
 
     public static class PreviewState {
-        private final BooleanSupplier presentationVisible, canStartReveal;
+        private final Predicate<ProfileChannelCell> presentationVisible;
+        private final BooleanSupplier canStartReveal;
         private int account = -1;
         private long channelId;
         private long binding;
@@ -190,6 +200,10 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         private PreviewRevealObserver revealObserver;
 
         public PreviewState(BooleanSupplier presentationVisible, BooleanSupplier canStartReveal) {
+            this(cell -> presentationVisible.getAsBoolean(), canStartReveal);
+        }
+
+        public PreviewState(Predicate<ProfileChannelCell> presentationVisible, BooleanSupplier canStartReveal) {
             this.presentationVisible = presentationVisible;
             this.canStartReveal = canStartReveal;
         }
@@ -240,9 +254,9 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                 if (cell != null && cell.ownsPreviewState()) cell.invalidate();
                 return;
             }
-            if (UiAnimationClock.isPaused() || !presentationVisible.getAsBoolean() || !canStartReveal.getAsBoolean()) {
+            if (cell != null && (!cell.isPreviewPresentationVisible() || !canStartReveal.getAsBoolean())) {
                 suspend(cell);
-                if (cell != null && cell.ownsPreviewState()) cell.watchPreviewReveal();
+                if (cell.ownsPreviewState()) cell.watchPreviewReveal();
             }
             if (revealObserver != null) revealObserver.onPreDraw();
         }
@@ -296,8 +310,12 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         return matchesPreviewIdentity() && previewState.binding == previewBinding;
     }
 
+    protected boolean usesTransparentPreview() {
+        return false;
+    }
+
     private boolean isPreviewPresentationVisible() {
-        return isContentTransitionVisible() && previewState.presentationVisible.getAsBoolean();
+        return isContentTransitionVisible() && previewState.presentationVisible.test(this);
     }
 
     private boolean isContentTransitionVisible() {
@@ -390,7 +408,6 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         final long binding = previewBinding;
         final ViewTreeObserver observer = getViewTreeObserver();
         boolean stopped;
-
         boolean framePosted;
         long presentedFrameTime;
         final Runnable advanceFrame = this::advance;
@@ -410,6 +427,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                             (int) (dialogCell.getY() + dp(31)),
                             dialogCell.getRight(), dialogCell.getBottom());
         }
+
         @Override
         public boolean onPreDraw() {
             if (stopped || previewCaptureDepth > 0) return true;
@@ -510,6 +528,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
     public void endPreviewCapture() {
         if (previewCaptureDepth > 0) previewCaptureDepth--;
     }
+
     @Override
     protected void dispatchDraw(Canvas canvas) {
         contentTransition.draw(canvas, this::drawPreviewContents);
@@ -517,16 +536,23 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
     private void drawPreviewContents(Canvas canvas) {
         float loading, content;
-        final boolean capturingPreview = previewCaptureDepth > 0;
+        final boolean transparent = usesTransparentPreview();
+        final boolean hardwareCanvas = canvas.isHardwareAccelerated();
+        final boolean capturingPreview = previewCaptureDepth > 0
+                || (transparent && !hardwareCanvas && isHardwareAccelerated());
         boolean invalidatePreview = !capturingPreview && previewState == null;
-        if (matchesPreviewIdentity() && previewState.loading == this.loading) {
+        if (matchesPreviewIdentity() && previewState.loading == this.loading
+                && (!transparent || ownsPreviewState())) {
             if (!capturingPreview && ownsPreviewState()) {
-                if (!previewMotionEnabled() || !canvas.isHardwareAccelerated()) previewState.finish();
+                if (!previewMotionEnabled() || !hardwareCanvas) previewState.finish();
                 else if (canPresentPreview(canvas)) {
-                    if (this.loading) invalidatePreview = previewState.present(this);
-                    else watchPreviewReveal();
+                    if (this.loading) {
+                        invalidatePreview = transparent || previewState.present(this);
+                    } else {
+                        watchPreviewReveal();
+                    }
                 }
-                else if (canvas.isHardwareAccelerated()) previewState.suspend(this);
+                else if (hardwareCanvas) previewState.suspend(this);
             }
             loading = previewState.loadingValue;
             content = previewState.contentValue;
@@ -540,9 +566,10 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             loading = loadingAlpha.set(this.loading);
             content = contentAlpha.set(this.loading ? 0f : 1f);
         }
+        dialogCell.setProfilePreviewContentAlpha(transparent ? Math.round(255f * content) : 255);
         super.dispatchDraw(canvas);
 
-        if (content < 1f) {
+        if (!transparent && content < 1f) {
             contentMaskPaint.setAlpha(Math.round(255f * (1f - content)));
             canvas.drawRect(
                     dialogCell.getX() + dp(dialogCell.messagePaddingStart + 2),
@@ -592,7 +619,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
             if (invalidatePreview) invalidate();
         }
-        if (!capturingPreview && canvas.isHardwareAccelerated()) {
+        if (!capturingPreview && hardwareCanvas) {
             if (this.loading && loading > 0f && !canvas.quickReject(
                     dialogCell.getX() + dp(dialogCell.messagePaddingStart + 2),
                     dialogCell.getY() + dp(31), dialogCell.getRight(), dialogCell.getBottom(), Canvas.EdgeType.AA)) {
@@ -876,7 +903,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             searchUserId = selfId;
             searchLoginTime = config.loginTime;
             loading = true;
-                    loaded = false;
+            loaded = false;
             error = false;
             if (!keepPreview) messageObjects.clear();
 
@@ -901,14 +928,14 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                         NativeByteBuffer data = cursor.byteBufferValue(0);
                         if (data != null) {
                             try {
-                            final TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                                final TLRPC.Message message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
                                 if (message == null) continue;
-                            message.readAttachPath(data, selfId);
-                            message.id = cursor.intValue(1);
+                                message.readAttachPath(data, selfId);
+                                message.id = cursor.intValue(1);
                                 if (!isUsableMessage(message)) continue;
-                            message.dialog_id = -channel_id;
-                            MessagesStorage.addUsersAndChatsFromMessage(message, usersToLoad, chatsToLoad, null);
-                            messages.add(message);
+                                message.dialog_id = -channel_id;
+                                MessagesStorage.addUsersAndChatsFromMessage(message, usersToLoad, chatsToLoad, null);
+                                messages.add(message);
                             } finally {
                                 data.reuse();
                             }
@@ -939,13 +966,13 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                     if (!users.isEmpty()) controller.putUsers(users, true);
                     if (!chats.isEmpty()) controller.putChats(chats, true);
                     boolean hasTarget = message_id <= 0;
-                            for (TLRPC.Message message : messages) {
+                    for (TLRPC.Message message : messages) {
                         if (message.id == message_id) hasTarget = true;
                     }
                     if (hasTarget && selectMessages(messages)) {
-                            done(false);
-                            return;
-                        }
+                        done(false);
+                        return;
+                    }
                     requestMessages(thisSearchId, selfId, channel_id, message_id, message_id <= 0);
                 });
             });
@@ -971,7 +998,9 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             messageObjects.clear();
             for (TLRPC.Message message : usable) {
                 if (message == lastMessage || (lastMessage.grouped_id != 0 && message.grouped_id == lastMessage.grouped_id)) {
-                    messageObjects.add(new MessageObject(currentAccount, message, false, true));
+                    boolean needsRenditions = message.media != null && message.media.document != null
+                            && !message.media.alt_documents.isEmpty();
+                    messageObjects.add(new MessageObject(currentAccount, message, false, needsRenditions));
                 }
             }
             return true;
@@ -987,10 +1016,9 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                 req.limit = 20;
                 request = req;
             } else {
-
-                    final TLRPC.TL_channels_getMessages req = new TLRPC.TL_channels_getMessages();
+                final TLRPC.TL_channels_getMessages req = new TLRPC.TL_channels_getMessages();
                 req.channel = controller.getInputChannel(channelId);
-                    for (int i = 10; i >= 0; --i) {
+                for (int i = 10; i >= 0; --i) {
                     final int id = messageId - i;
                     if (id > 0) req.id.add(id);
                 }
@@ -999,23 +1027,23 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             ConnectionsManager.getInstance(currentAccount).sendRequest(request, (response, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (!isCurrent(generation, selfId)) return;
                 if (err == null && response instanceof TLRPC.messages_Messages) {
-                            final TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+                    final TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
                     controller.putUsers(res.users, false);
                     controller.putChats(res.chats, false);
                     final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
-                            storage.putUsersAndChats(res.users, res.chats, true, true);
+                    storage.putUsersAndChats(res.users, res.chats, true, true);
                     storage.putMessages(res, -channelId, MessagesController.LOAD_AROUND_MESSAGE, 0, false, 0, 0);
                     if (selectMessages(res.messages)) {
-                                    done(false);
-                                    return;
-                                }
+                        done(false);
+                        return;
+                    }
                     if (!history) {
                         requestMessages(generation, selfId, channelId, messageId, true);
                         return;
                     }
-                            }
+                }
                 done(true, err != null && (err.code < 0 || err.code >= 500) && !messageObjects.isEmpty());
-                    }));
+            }));
         }
 
         private ArrayList<Runnable> callbacks = new ArrayList<>();
@@ -1055,7 +1083,6 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         headerView.setTextColor(headerColor);
         contentMaskPaint.setColor(processColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)));
     }
-
     @Override
     public void addColorKeys(HashSet<Integer> colors) {
         colors.add(Theme.key_windowBackgroundWhiteBlueHeader);

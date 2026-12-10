@@ -1105,7 +1105,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
 
     private void bindSourceTabActions(GlassTabView tab) {
-        tab.setOnLongClickListener(anchor -> boundNewsSource() instanceof ChannelFeedActivity feed && feed.showTabOptions(anchor));
+        tab.setOnLongClickListener(anchor -> boundNewsSource() instanceof ChannelFeedActivity feed ? feed.showTabOptions(anchor) : openNewsSettings(anchor));
         tab.setOnKeyListener((anchor, code, event) ->
                 boundNewsSource() instanceof ChannelFeedActivity feed && feed.onTabOptionsKey(anchor, code, event));
         tab.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -1113,7 +1113,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(view, info);
                 BaseFragment source = boundNewsSource();
-                if (source instanceof ChannelFeedActivity feed && feed.canOpenTabOptions(view)) {
+                if (source instanceof ChannelFeedActivity feed && feed.canOpenTabOptions(view) || canOpenNewsSettings(view)) {
                     String menu = getString(R.string.AccDescrOpenMenu2);
                     info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, menu));
                     info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_EXPAND, menu));
@@ -1132,7 +1132,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             public boolean performAccessibilityAction(View view, int action, Bundle arguments) {
                 BaseFragment source = boundNewsSource();
                 if (action == AccessibilityNodeInfo.ACTION_LONG_CLICK || action == AccessibilityNodeInfo.ACTION_EXPAND) {
-                    return source instanceof ChannelFeedActivity feed && feed.showTabOptions(view);
+                    return source instanceof ChannelFeedActivity feed ? feed.showTabOptions(view) : openNewsSettings(view);
                 }
                 if (action == (source instanceof NewsActivity ? AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
                         : AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) && canSwitchNewsSource(source)) {
@@ -1161,6 +1161,23 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         ItemOptions options = ItemOptions.makeOptions(this, anchor).setDrawScrim(false);
         applyDockMenuBackdrop(options);
         return options;
+    }
+
+    private boolean canOpenNewsSettings(View anchor) {
+        return tabs != null && anchor == tabs[INDEX_NEWS] && anchor != null && anchor.isShown() && anchor.isEnabled()
+                && anchor.isAttachedToWindow() && getParentActivity() != null && !isPaused() && !lifecycleDestroyed
+                && posNews() >= 0 && !hiddenByOverlay && newsModeMotion == null && activeDockMenu == null
+                && getMessagesController().newsFeedAllowed() && !(boundNewsSource() instanceof ChannelFeedActivity)
+                && MainTabsManager.INSTANCE.isNewsModeSelected(currentAccount);
+    }
+
+    private boolean openNewsSettings(View anchor) {
+        if (!canOpenNewsSettings(anchor)) return false;
+        anchor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        BaseFragment source = boundNewsSource();
+        if (source instanceof NewsActivity news && source == getCurrentVisibleFragment()) news.openNewsSettings();
+        else presentFragment(new NewsSettingsActivity(null));
+        return true;
     }
 
     public boolean openCallsSelector(View anchor) {

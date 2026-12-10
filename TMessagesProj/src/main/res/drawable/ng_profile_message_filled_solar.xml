@@ -1,0 +1,8 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="24dp"
+        android:height="24dp"
+        android:gravity="fill"
+        android:drawable="@drawable/profile_discuss_solar" />
+</layer-list>

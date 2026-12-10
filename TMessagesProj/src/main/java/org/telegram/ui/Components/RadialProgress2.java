@@ -230,6 +230,17 @@ public class RadialProgress2 {
         miniProgressBackgroundPaint.setColor(color);
     }
 
+    public void resetDownloadProgress() {
+        MediaActionDrawable drawable = drawMiniIcon ? miniMediaActionDrawable : mediaActionDrawable;
+        int previous = drawable.getPreviousIcon();
+        if (drawable.getCurrentIcon() == MediaActionDrawable.ICON_DOWNLOAD
+                && (previous == MediaActionDrawable.ICON_CANCEL || previous == MediaActionDrawable.ICON_CANCEL_FILL)
+                && drawable.getTransitionProgress() < 1f) {
+            return;
+        }
+        drawable.setProgress(0, false);
+    }
+
     public void setProgress(float value, boolean animated) {
         if (drawMiniIcon) {
             miniMediaActionDrawable.setProgress(value, animated);

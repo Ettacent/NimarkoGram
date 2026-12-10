@@ -5,4 +5,5 @@
     <string name="NM_NewsModeTelegram">Telegram yangiliklari</string>
     <string name="NM_NewsAwaitingAccessTitle">Yangiliklar hozircha mavjud emas</string>
     <string name="NM_NewsAwaitingAccessText">Telegram bu hisob uchun yangiliklar tasmasini hali yoqmagan.</string>
+    <string name="NM_ChannelInChatsShort">Chatlarda</string>
 </resources>

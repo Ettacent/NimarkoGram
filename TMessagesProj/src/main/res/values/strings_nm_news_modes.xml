@@ -3,4 +3,5 @@
 <resources>
     <string name="NM_NewsModeMyFeed">My feed</string>
     <string name="NM_NewsModeTelegram">Telegram News</string>
+    <string name="NM_ChannelInChatsShort">In chats</string>
 </resources>

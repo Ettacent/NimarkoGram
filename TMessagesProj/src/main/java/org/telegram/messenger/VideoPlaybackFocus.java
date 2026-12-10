@@ -35,6 +35,7 @@ public final class VideoPlaybackFocus {
         for (VideoPlaybackFocus focus : new ArrayList<>(active)) {
             focus.wanted = false;
             focus.autoStartCancelled = true;
+            if (focus.listener == null) active.remove(focus);
             Client owner = focus.client;
             if (owner != null && owner.isCurrent()) focus.notifyClient(owner, false);
         }
@@ -48,6 +49,12 @@ public final class VideoPlaybackFocus {
         if (client != null && client != next) throw new IllegalStateException("Focus owner must detach first");
         client = next;
         wanted = false;
+    }
+
+    public void watchForNoisyRoute(Client owner) {
+        if (client == owner && owner.isCurrent()) {
+            active.add(this);
+        }
     }
 
     public boolean beforePlay(Client owner, boolean audible) {
@@ -108,7 +115,10 @@ public final class VideoPlaybackFocus {
     }
 
     public void pause(Client owner) {
-        if (owner == client) wanted = false;
+        if (owner == client) {
+            wanted = false;
+            if (listener == null) active.remove(this);
+        }
     }
 
     public boolean hasLease(Client owner) {
@@ -129,6 +139,7 @@ public final class VideoPlaybackFocus {
         if (owner != client) return;
         client = null;
         if (!handoff) release();
+        else if (listener == null) active.remove(this);
     }
 
     public void release() {

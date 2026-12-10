@@ -278,9 +278,11 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     }
 
     public void setInputBubbleOffsets(float left, float right) {
-        inputBubbleOffsetLeft = left;
-        inputBubbleOffsetRight = right;
-        invalidate();
+        if (inputBubbleOffsetLeft != left || inputBubbleOffsetRight != right) {
+            inputBubbleOffsetLeft = left;
+            inputBubbleOffsetRight = right;
+            invalidate();
+        }
     }
 
     public float getInputBubbleHeight() {
@@ -469,7 +471,6 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
 
     private final Rect tmpRect = new Rect();
     private final RectF tmpRectF = new RectF();
-    private final Rect inputCenterTouchBounds = new Rect();
     private final Rect inputLeadingTouchBounds = new Rect();
     private final Rect inputTrailingTouchBounds = new Rect();
     private int inputBubbleAlpha = 255;
@@ -487,7 +488,6 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
             updateComposerBackground(canvas, inputBubbleAlpha);
         } else {
             syncComposerDrawableAlphas();
-            inputCenterTouchBounds.setEmpty();
             inputLeadingTouchBounds.setEmpty();
             inputTrailingTouchBounds.setEmpty();
         }
@@ -509,7 +509,6 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     private void updateComposerBackground(@Nullable Canvas canvas, int alpha) {
         if (blurredBackgroundDrawable == null || alpha <= 0) {
             syncComposerDrawableAlphas();
-            inputCenterTouchBounds.setEmpty();
             inputLeadingTouchBounds.setEmpty();
             inputTrailingTouchBounds.setEmpty();
             return;
@@ -519,8 +518,6 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         final int drawablePadding = dp(INPUT_BUBBLE_DRAWABLE_PADDING);
         getInputBubbleDrawableBounds(tmpRect);
         final int bubbleBottom = tmpRect.bottom - drawablePadding;
-        inputCenterTouchBounds.set(tmpRect);
-        inputCenterTouchBounds.inset(drawablePadding, drawablePadding);
 
         final int centerAlpha = getCenterComposerAlpha(alpha);
         blurredBackgroundDrawable.setAlpha(centerAlpha);
@@ -774,10 +771,11 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
             final int x = (int) event.getX();
             final int y = (int) event.getY();
 
+            getInputBubbleContentBounds(tmpRectF);
             captured = drawInputBackground
                     && blurredBackgroundDrawable != null
                     && inputBubbleAlpha > 0
-                    && (inputCenterTouchBounds.contains(x, y)
+                    && (tmpRectF.contains(x, y)
                         || inputLeadingTouchBounds.contains(x, y)
                         || inputTrailingTouchBounds.contains(x, y))
                 || underKeyboardBackgroundDrawable != null && underKeyboardBackgroundDrawable.getBounds().contains(x, y);

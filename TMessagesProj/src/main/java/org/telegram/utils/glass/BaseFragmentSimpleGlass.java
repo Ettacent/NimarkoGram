@@ -141,6 +141,11 @@ public class BaseFragmentSimpleGlass {
     private IBlur3Capture capture;
 
     @NonNull
+    public GlassSourceColor getBackgroundColorSource() {
+        return glassBackgroundSourceColor;
+    }
+
+    @NonNull
     public Drawable createActionBarFadeDrawable(View view) {
         return createActionBarFadeDrawable(glassEngine, glassSourceForFadeDrawable, glassBackgroundSourceColor, view);
     }

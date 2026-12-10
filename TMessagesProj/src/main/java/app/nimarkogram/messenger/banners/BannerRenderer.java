@@ -119,7 +119,7 @@ public final class BannerRenderer {
     }
 
     private final BannerController ctrl = BannerController.getInstance();
-    private final BannerAudioFocus bannerAudioFocus = new BannerAudioFocus();
+    private final BannerAudioFocus bannerAudioFocus = new BannerAudioFocus(() -> !bannerAudioBlocked());
     private final FrameDecision decision = new FrameDecision();
 
     private volatile boolean inCall;
@@ -129,6 +129,18 @@ public final class BannerRenderer {
     private VideoPlayer outgoingAudioPlayer;
     private long outgoingAudioStarted;
     private final Runnable outgoingAudioTick = this::updateOutgoingAudio;
+    public void onProfileMusicPlaybackChanged() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            AndroidUtilities.runOnUIThread(this::onProfileMusicPlaybackChanged);
+            return;
+        }
+        bannerAudioFocus.onProfileMusicPlaybackChanged();
+    }
+
+    public void onAudioBecomingNoisy() {
+        bannerAudioFocus.onAudioBecomingNoisy();
+    }
+
     private boolean bannerAudioBlocked() {
         return inCall || profileExitActive || !BannerConfig.enabled || !isProfileOpen
                 || appPaused || overlayOpen || videoPausedByTab || profileCoveredByNavigation || removingPath != null;
@@ -152,9 +164,8 @@ public final class BannerRenderer {
         AndroidUtilities.cancelRunOnUIThread(outgoingAudioTick);
         VideoPlayer old = outgoingAudioPlayer;
         outgoingAudioPlayer = null;
-        if (videoPlayer != null) videoPlayer.setConcurrentPlaybackPeer(null);
         if (old != null) {
-            try { old.setVolume(0f); old.setConcurrentPlaybackPeer(null); } catch (Throwable ignored) {}
+            try { old.setVolume(0f); } catch (Throwable ignored) {}
             try { old.releasePlayer(true); } catch (Throwable ignored) {}
         }
     }
@@ -245,6 +256,7 @@ public final class BannerRenderer {
     private final int[] resumeFadeRootLocation = new int[2];
     private long viewedProfileId;
     private volatile boolean isProfileOpen, appPaused, overlayOpen, videoPausedByTab;
+    private boolean preferencesLoadRequested;
     private static final Object LEGACY_OVERLAY_OWNER = new Object();
     private final Object overlayOwnersLock = new Object();
     private final Set<Object> overlayOwners = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -790,7 +802,7 @@ public final class BannerRenderer {
     }
 
     public void onTabVisibilityChanged(ViewGroup topView, int account, long dialogId, float visibility) {
-        if (!isCurrentProfile(topView, account, dialogId)) return;
+        if (!isCurrentProfile(topView, account, dialogId) || !BannerConfig.enabled) return;
         if (visibility < 0.01f) {
             if (!videoPausedByTab) {
                 cancelResumeCapture();
@@ -847,6 +859,17 @@ public final class BannerRenderer {
                     resumePlayerIfReady();
                 }
             });
+        }
+        if (!preferencesLoadRequested) {
+            Context context = ApplicationLoader.applicationContext;
+            if (context != null) {
+                preferencesLoadRequested = Utilities.globalQueue.postRunnable(() -> {
+                    try {
+                        context.getSharedPreferences(BannerConfig.PREFS, Context.MODE_PRIVATE);
+                    } catch (IllegalStateException ignored) {
+                    }
+                });
+            }
         }
     }
 
@@ -2558,13 +2581,9 @@ public final class BannerRenderer {
             try {
                 float initialVolume = curVidSound && !bannerAudioBlocked()
                         ? bannerExpansionVolume() : 0f;
-                player = new VideoPlayer(new BannerAudioRenderersFactory(ApplicationLoader.applicationContext), 0f);
+                player = new VideoPlayer(new BannerAudioRenderersFactory(ApplicationLoader.applicationContext), 0f, false);
                 player.setCustomAudioFocusDelegate(bannerAudioFocus);
                 player.setVolume(initialVolume);
-                if (outgoingAudioPlayer != null) {
-                    outgoingAudioPlayer.setConcurrentPlaybackPeer(player);
-                    player.setConcurrentPlaybackPeer(outgoingAudioPlayer);
-                }
                 player.setDelegate(new BannerDelegate(sessionId, player, path));
                 player.setLooping(true);
                 videoPlayer = player; curVidPath = path; vidReady = false; lastVol = initialVolume;

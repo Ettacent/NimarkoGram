@@ -40,6 +40,7 @@ import androidx.annotation.Keep;
 
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.AnimatedFileDrawable;
@@ -378,6 +379,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private String currentImageKey;
     private int imageTag;
     private Drawable currentImageDrawable;
+    private FileLoader.TransferOwner storyImageBitmapOwner;
     private BitmapShader imageShader;
     protected int imageOrientation, imageInvert;
 
@@ -817,7 +819,31 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         return false;
     }
 
+    private boolean hasReadyStoryBitmap() {
+        if (!(currentImageDrawable instanceof BitmapDrawable)
+                || currentImageDrawable instanceof AnimatedFileDrawable || currentImageDrawable instanceof RLottieDrawable) {
+            return false;
+        }
+        Bitmap bitmap = ((BitmapDrawable) currentImageDrawable).getBitmap();
+        return bitmap != null && !bitmap.isRecycled();
+    }
+
+    private static boolean sameStoryImageOwner(Object first, Object second) {
+        if (!(first instanceof TL_stories.StoryItem) || !(second instanceof TL_stories.StoryItem)) return false;
+        TL_stories.StoryItem a = (TL_stories.StoryItem) first;
+        TL_stories.StoryItem b = (TL_stories.StoryItem) second;
+        return a.id > 0 && a.id == b.id && a.dialogId != 0 && a.dialogId == b.dialogId;
+    }
+
     public void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType) {
+        setImage(mediaLocation, mediaFilter, imageLocation, imageFilter, thumbLocation, thumbFilter, thumb, size, ext, parentObject, cacheType, false);
+    }
+
+    public void setStickerImage(ImageLocation media, ImageLocation preview, String filter, Drawable thumb, Object parent, boolean sameSavedGift) {
+        setImage(media, filter, preview, filter, null, null, thumb, 0, null, parent, 1, sameSavedGift);
+    }
+
+    private void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType, boolean sameSavedGift) {
         keepOnlyPreviewAfterCancel = false;
         if (allowLoadingOnAttachedOnly && !attachedToWindow) {
             if (setImageBackup != null && setImageBackup.isSet()
@@ -980,11 +1006,64 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 && currentMediaDrawable instanceof AnimatedFileDrawable
                 && isDrawableReadyForDraw(currentMediaDrawable)
                 && !isFailedLoadRetryExhausted(mediaKey, TYPE_MEDIA);
-        boolean sameImageRequest = mediaKey == null && currentMediaKey == null
-                && currentImageKey != null && currentImageKey.equals(imageKey)
-                && sameThumbKey && sameParent;
+        final boolean sameImageKeys = mediaKey == null && currentMediaKey == null
+                && currentImageKey != null && currentImageKey.equals(imageKey) && sameThumbKey;
+        final boolean sameReadyStoryImage = sameImageKeys && sameStoryImageOwner(currentParentObject, parentObject)
+                && hasReadyStoryBitmap();
+        final boolean storyBitmapOwnerRetired = sameReadyStoryImage && storyImageBitmapOwner != null
+                && !storyImageBitmapOwner.isCurrent();
+        final boolean retainReadyStoryImage = sameReadyStoryImage && !storyBitmapOwnerRetired
+                && !forcePreview && !canceledLoading && !reloadAfterCacheKeyReplacement
+                && !isFailedLoadRetryExhausted(imageKey, TYPE_IMAGE);
+        ImageLoadRequest stickerRequest = sameSavedGift ? imageLoadRequest : null;
+        final boolean sameStickerKeys = sameSavedGift && mediaKey != null && mediaKey.equals(currentMediaKey)
+                && Objects.equals(imageKey, currentImageKey) && sameThumbKey;
+        final boolean currentSticker = sameStickerKeys && stickerRequest != null && stickerRequest.owner.isCurrent()
+                && !canceledLoading && !reloadAfterCacheKeyReplacement
+                && !isFailedLoadRetryExhausted(mediaKey, TYPE_MEDIA) && !isFailedLoadRetryExhausted(imageKey, TYPE_IMAGE);
+        if (sameSavedGift) {
+            sameParent = currentSticker && currentParentObject == parentObject && currentMediaLocation.document == mediaLocation.document
+                    && (currentImageLocation == imageLocation || currentImageLocation != null && imageLocation != null
+                    && currentImageLocation.file_reference == imageLocation.file_reference
+                    && currentImageLocation.access_hash == imageLocation.access_hash
+                    && Objects.equals(currentImageLocation.thumbSize, imageLocation.thumbSize));
+        }
+        final boolean readyStickerMedia = currentSticker && currentMediaDrawable != null && isDrawableReadyForDraw(currentMediaDrawable);
+        final boolean refreshSticker = currentSticker && !sameParent && attachedToWindow && isVisible
+                && parentView != null && parentView.isShown() && !forcePreview && !forceNotMedia
+                && (readyStickerMedia || currentImageDrawable != null && isDrawableReadyForDraw(currentImageDrawable));
+        if (refreshSticker || retainReadyStoryImage && (currentParentObject != parentObject || currentImageLocation != imageLocation
+                || currentThumbLocation != thumbLocation || currentMediaLocation != mediaLocation
+                || !Objects.equals(currentImageFilter, imageFilter) || !Objects.equals(currentThumbFilter, thumbFilter)
+                || !Objects.equals(currentMediaFilter, mediaFilter) || !Objects.equals(currentExt, ext)
+                || currentSize != size || currentCacheType != cacheType)) {
+            getNewGuid();
+            resetFailedLoadRetry();
+            currentParentObject = parentObject;
+            currentImageLocation = imageLocation;
+            currentImageFilter = imageFilter;
+            currentThumbLocation = thumbLocation;
+            currentThumbFilter = thumbFilter;
+            currentMediaLocation = mediaLocation;
+            currentMediaFilter = mediaFilter;
+            currentExt = ext;
+            currentSize = size;
+            currentCacheType = cacheType;
+            ImageLoader.getInstance().cancelLoadingForImageReceiver(this, true);
+            if (refreshSticker) {
+                if (readyStickerMedia) {
+                    captureImageLoadRequest(stickerRequest.owner, currentGuid, false);
+                } else {
+                    recycleBitmap(null, TYPE_MEDIA);
+                    currentMediaKey = mediaKey;
+                    retainedImagePreviewGeneration = loadingPresentationGeneration;
+                    loadImage(stickerRequest.owner);
+                }
+            }
+        }
+        boolean sameImageRequest = sameImageKeys && (sameParent && !storyBitmapOwnerRetired || retainReadyStoryImage);
         boolean sameMediaRequest = currentMediaKey != null && currentMediaKey.equals(mediaKey)
-                && sameParent && (Objects.equals(currentImageKey, imageKey) && sameThumbKey
+                && (sameParent || refreshSticker) && (Objects.equals(currentImageKey, imageKey) && sameThumbKey
                 || retainReadyGifPresentation);
         if (sameImageRequest || sameMediaRequest || sameThumbOnlyRequest) {
             if (!retainReadyGifPresentation && !Objects.equals(staticThumbDrawable, thumb)) {
@@ -1032,7 +1111,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             resetLoadingPresentation();
         }
 
-        if (crossfadeWithOldImage) {
+        if (crossfadeWithOldImage && !storyBitmapOwnerRetired && !sameSavedGift) {
             if (currentParentObject instanceof MessageObject && ((MessageObject) currentParentObject).lastGeoWebFileSet != null && MessageObject.getMedia((MessageObject) currentParentObject) instanceof TLRPC.TL_messageMediaGeoLive) {
                 ((MessageObject) currentParentObject).lastGeoWebFileLoaded = ((MessageObject) currentParentObject).lastGeoWebFileSet;
             }
@@ -1059,6 +1138,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadeKey = currentImageKey;
                 crossfadingWithThumb = false;
                 currentImageDrawable = null;
+                storyImageBitmapOwner = null;
                 currentImageKey = null;
             } else if (crossfadeOnReadyWithOldImage && crossfadeOnReady && sameParent
                     && crossfadeImage != null && !crossfadingWithThumb && isDrawableReadyForDraw(crossfadeImage)) {
@@ -1780,6 +1860,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         currentImageLocation = null;
         currentImageFilter = null;
         currentImageDrawable = null;
+        storyImageBitmapOwner = null;
         currentImageKey = null;
         imageShader = null;
         composeShader = null;
@@ -4107,6 +4188,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 }
             }
             currentImageDrawable = drawable;
+            ImageLoadRequest request = imageLoadRequest;
+            storyImageBitmapOwner = currentParentObject instanceof TL_stories.StoryItem && request != null && request.guid == guid
+                    ? request.owner : null;
 
             if (drawable instanceof ExtendedBitmapDrawable) {
                 imageOrientation = ((ExtendedBitmapDrawable) drawable).getOrientation();
@@ -4305,6 +4389,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     public void recycleBitmap(String newKey, int type) {
         if (type == TYPE_IMAGE) {
             retainedImagePreviewGeneration = -1;
+            storyImageBitmapOwner = null;
         }
         String key;
         Drawable image;

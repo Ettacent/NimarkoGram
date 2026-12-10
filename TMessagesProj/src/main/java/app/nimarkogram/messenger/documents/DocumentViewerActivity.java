@@ -630,6 +630,10 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
             root.setContent(officeView);
         } else {
             textView = new TextDocumentView(context, !protectionLatched, new TextDocumentView.Listener() {
+                @Override public Theme.ResourcesProvider selectionResources() {
+                    return DocumentViewerActivity.this.getResourceProvider();
+                }
+
                 @Override public void onReady(int blocks) {
                     if (!currentDocument(generation, owner)) return;
                     showReady();
@@ -1274,7 +1278,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         int accent = uiColor(Theme.key_windowBackgroundWhiteBlueText);
         int[] contentColors = {background, foreground, accent, uiColor(Theme.key_divider),
                 uiColor(Theme.key_windowBackgroundWhiteGrayText), uiColor(Theme.key_windowBackgroundWhite),
-                nightPaper ? 1 : 0};
+                nightPaper ? 1 : 0, uiColor(Theme.key_chat_inTextSelectionHighlight), uiColor(Theme.key_chat_TextSelectionCursor)};
         if (!Arrays.equals(appliedContentColors, contentColors)) {
             appliedContentColors = contentColors;
             if (pdfView != null) {
@@ -1285,7 +1289,8 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                 officeView.setColors(background, foreground, accent);
                 officeView.setReadingColors(contentColors[5], foreground, nightPaper, true);
             }
-            if (textView != null) textView.setColors(contentColors[5], foreground, contentColors[4], (accent & 0x00ffffff) | 0x55000000);
+            if (textView != null) textView.setColors(contentColors[5], foreground, contentColors[4],
+                    (accent & 0x00ffffff) | 0x55000000, contentColors[7], contentColors[8]);
         }
     }
 

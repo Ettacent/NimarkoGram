@@ -11072,7 +11072,16 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 playerInjected = true;
                 updatePlayerState(videoPlayer.getPlayWhenReady(), videoPlayer.getPlaybackState());
             } else {
+                final int callbackPlayerGeneration = playerGeneration;
+                final int callbackOpenGeneration = openGeneration;
+                final int callbackAccount = currentAccount;
                 videoPlayer = new VideoPlayer() {
+                    @Override
+                    protected boolean canCommitLocalAutoplay() {
+                        return !switchingInlineMode && !isInline && isPlayerCallbackCurrent(
+                                this, callbackPlayerGeneration, callbackOpenGeneration, callbackAccount);
+                    }
+
                     @Override
                     public void play() {
                         super.play();
@@ -11134,9 +11143,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                 };
                 final VideoPlayer callbackPlayer = videoPlayer;
-                final int callbackPlayerGeneration = playerGeneration;
-                final int callbackOpenGeneration = openGeneration;
-                final int callbackAccount = currentAccount;
                 videoPlayer.setOnQualityChangeListener(() -> {
                     if (isPlayerCallbackCurrent(
                             callbackPlayer, callbackPlayerGeneration,
@@ -11397,7 +11403,13 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 });
             }
             updateQualityItems();
-            videoPlayer.setPlayWhenReady(playWhenReady && videoPlayer.canAutoStartTransientPlayback());
+            boolean start = playWhenReady && videoPlayer.canAutoStartTransientPlayback();
+            if (start && !preview && !livePhoto && sendPhotoType != SELECT_TYPE_AVATAR
+                    && !isInline && !isEmbedVideo && videoUrises == null && uri != null && "file".equals(uri.getScheme())) {
+                videoPlayer.startLocalViewerAutoplay();
+            } else {
+                videoPlayer.setPlayWhenReady(start);
+            }
             if (!isEmbedVideo) {
                 ensurePipSession();
             }
@@ -19673,7 +19685,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     public void injectVideoPlayerToMediaController() {
-        if (videoPlayer.isPlaying()) {
+        if (videoPlayer.isPlaying() && !videoPlayer.isWaitingForLocalTracks()) {
             if (playerLooping) {
                 videoPlayer.setLooping(false);
             }
@@ -24120,7 +24132,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     public boolean BLUR_RENDERNODE() {
         return !textureViewSkipRender
             && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            && SharedConfig.useNewBlur
             && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH
             && !AndroidUtilities.makingGlobalBlurBitmap;
     }

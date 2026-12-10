@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Manutenzione in corso</string>
+    <string name="NM_WL_MaintenanceBody">Il servizio per aggirare le liste di autorizzazione è temporaneamente indisponibile. Gli acquisti e i rinnovi degli abbonamenti sono sospesi. Il tempo residuo del tuo abbonamento è conservato. Il conteggio riprenderà automaticamente quando il servizio tornerà disponibile.</string>
+    <string name="NM_WL_MaintenanceFrozen">Il tempo residuo del tuo abbonamento è congelato: %1$s.</string>
+</resources>

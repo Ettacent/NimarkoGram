@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Texniki işlər</string>
+    <string name="NM_WL_MaintenanceBody">Ağ siyahılardan yan keçmə xidməti müvəqqəti olaraq əlçatan deyil. Abunəliklərin alınması və yenilənməsi dayandırılıb. Abunəliyinizin qalan müddəti saxlanılır. Xidmət bərpa olunanda geri sayım avtomatik davam edəcək.</string>
+    <string name="NM_WL_MaintenanceFrozen">Abunəliyinizin qalan müddəti dondurulub: %1$s.</string>
+</resources>

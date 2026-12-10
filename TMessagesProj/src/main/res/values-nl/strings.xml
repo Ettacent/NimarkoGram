@@ -228,8 +228,8 @@
     <string name="NotificationHiddenChatUserName">Gebruiker</string>
     <string name="NotificationHiddenMessage">Nieuw bericht</string>
     <string name="Reply">Antwoorden</string>
-    <string name="ReplyToGroup">Reageren</string>
-    <string name="ReplyToUser">Reageren</string>
+    <string name="ReplyToGroup">Reageren op %1$s</string>
+    <string name="ReplyToUser">Reageren op %1$s</string>
     <string name="NotificationMessagesPeopleDisplayOrder">%1$s %2$s</string>
     <string name="NotificationActionPinnedText">%1$s heeft \"%2$s\" vastgezet in de groep %3$s</string>
     <string name="NotificationActionPinnedNoText">%1$s heeft bericht vastgezet in de groep %2$s</string>

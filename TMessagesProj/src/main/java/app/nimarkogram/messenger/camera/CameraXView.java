@@ -277,6 +277,15 @@ public class CameraXView extends BaseCameraView {
         }
     }
 
+    public void setAttachmentPreviewScale(float scale) {
+        previewView.setScaleX(scale);
+        previewView.setScaleY(scale);
+        placeholderView.setScaleX(scale);
+        placeholderView.setScaleY(scale);
+        blurredStubView.setScaleX(scale);
+        blurredStubView.setScaleY(scale);
+    }
+
     @Override @Nullable public View getPreviewView() { return previewView; }
     @Override public boolean isFrontface() { return frontFacing; }
     @Override public boolean isInited() { return initied; }

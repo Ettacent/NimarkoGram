@@ -1029,9 +1029,17 @@ long call(uint32_t kind, const char *path, int32_t flags, int32_t statKind, uint
     return result;
 }
 
+long statOfDescriptor(int fd, struct stat *st) {
+#if defined(__NR_fstat64)
+    return syscall(__NR_fstat64, fd, st) == 0 ? 0 : -errno;
+#else
+    return syscall(__NR_fstat, fd, st) == 0 ? 0 : -errno;
+#endif
+}
+
 long statxOfDescriptor(int fd, void *buffer) {
     struct stat st = {};
-    if (syscall(__NR_fstat, fd, &st) != 0) return -errno;
+    if (long error = statOfDescriptor(fd, &st)) return error;
     struct statx sx = {};
     sx.stx_mask = STATX_BASIC_STATS;
     sx.stx_blksize = static_cast<uint32_t>(st.st_blksize);
@@ -1061,7 +1069,7 @@ long serve(long nr, const long *a) {
     if (nr == __NR_fstatat64) {
 #endif
         const char *path = reinterpret_cast<const char *>(a[1]);
-        if (path && !path[0] && (a[3] & AT_EMPTY_PATH)) return syscall(__NR_fstat, a[0], reinterpret_cast<void *>(a[2])) == 0 ? 0 : -errno;
+        if (path && !path[0] && (a[3] & AT_EMPTY_PATH)) return statOfDescriptor(static_cast<int>(a[0]), reinterpret_cast<struct stat *>(a[2]));
         return call(STAT, path, static_cast<int32_t>(a[3]), STAT_STAT, 0, reinterpret_cast<void *>(a[2]), sizeof(struct stat));
     }
     if (nr == __NR_statx) {
@@ -1584,10 +1592,14 @@ extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetEngineSe
         expect("gettid", syscall(__NR_gettid) > 0);
         expect("getuid", syscall(__NR_getuid) >= 0);
         timespec now = {};
-#ifdef __NR_clock_gettime64
-        expect("clock_gettime64", syscall(__NR_clock_gettime64, CLOCK_MONOTONIC, &now) == 0);
-#else
         expect("clock_gettime", syscall(__NR_clock_gettime, CLOCK_MONOTONIC, &now) == 0);
+#ifdef __NR_clock_gettime64
+        struct {
+            int64_t sec, nsec;
+        } now64 = {};
+        long gotTime = syscall(__NR_clock_gettime64, CLOCK_MONOTONIC, &now64);
+        if (gotTime < 0 && errno == ENOSYS) works++;
+        else expect("clock_gettime64", gotTime == 0);
 #endif
         timespec zero = {};
         expect("nanosleep", syscall(__NR_nanosleep, &zero, nullptr) == 0);
@@ -1611,8 +1623,12 @@ extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetEngineSe
                     expect("fstatat", fstatat(AT_FDCWD, path, &byPath, 0) == 0 && byPath.st_ino == st.st_ino);
                     struct statx sx = {};
                     expect("statx", syscall(__NR_statx, AT_FDCWD, path, 0, STATX_BASIC_STATS, &sx) == 0 && sx.stx_ino == st.st_ino);
+                    sx = {};
                     expect("statx(AT_EMPTY_PATH)", syscall(__NR_statx, file, "", AT_EMPTY_PATH, STATX_BASIC_STATS, &sx) == 0
-                            && sx.stx_size == static_cast<uint64_t>(st.st_size));
+                            && sx.stx_size == static_cast<uint64_t>(st.st_size) && sx.stx_ino == st.st_ino);
+                    struct stat byDescriptor = {};
+                    expect("fstatat(AT_EMPTY_PATH)", fstatat(file, "", &byDescriptor, AT_EMPTY_PATH) == 0
+                            && byDescriptor.st_ino == st.st_ino && byDescriptor.st_size == st.st_size);
                 }
                 expect("close", syscall(__NR_close, file) == 0);
             }

@@ -3448,6 +3448,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
         return null;
     }
 
+    final boolean hasConfiguredSections() {
+        return isSectionView != null && isViewTypeSection != null && drawSectionBackground != null;
+    }
+
     public boolean hasSections() {
         return sectionsItemDecoration != null || bitmapSectionsItemDecoration != null;
     }
@@ -3490,11 +3494,15 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
     public boolean applyPaddingToSections = false;
 
     public interface SectionContentAboveTop {
-        boolean hasSectionContentAboveTop();
+        int getSectionContentAboveTop();
+    }
+
+    static int getSectionContentAboveTop(View child) {
+        return child instanceof SectionContentAboveTop && child.getVisibility() == View.VISIBLE ? Math.max(0, ((SectionContentAboveTop) child).getSectionContentAboveTop()) : 0;
     }
 
     static boolean hasSectionContentAboveTop(View child) {
-        return child instanceof SectionContentAboveTop && ((SectionContentAboveTop) child).hasSectionContentAboveTop();
+        return getSectionContentAboveTop(child) > 0;
     }
 
     private int sectionsOverscanTop;
@@ -3659,7 +3667,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
             removeItemDecoration(bitmapSectionsItemDecoration);
             bitmapSectionsItemDecoration = null;
         }
-        if (isSectionView == null || isViewTypeSection == null || drawSectionBackground == null) {
+        if (!hasConfiguredSections()) {
             return;
         }
         if (!legacySections) {
@@ -3672,13 +3680,31 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
                     drawSectionBackground,
                     sectionTopPadding,
                     bitmapSectionsDrawBackground,
-                    bitmapSectionsDrawingMode
+                    bitmapSectionsDrawingMode,
+                    ownSectionsBackground
             );
             addItemDecoration(bitmapSectionsItemDecoration);
         } else {
             sectionsItemDecoration = new ListSectionsDecoration(this, isSectionView, sectionPadding, sectionTopPadding);
             addItemDecoration(sectionsItemDecoration);
         }
+    }
+
+    private boolean ownSectionsBackground;
+    private final Utilities.Callback5<Canvas, RectF, Float, Float, Float> defaultSectionDrawer = this::drawBackgroundRect;
+
+    public void setSectionsBackgroundDrawer(@Nullable Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawer) {
+        if (isSectionView == null) {
+            return;
+        }
+        final boolean ownBackground = drawer != null;
+        final Utilities.Callback5<Canvas, RectF, Float, Float, Float> next = ownBackground ? drawer : defaultSectionDrawer;
+        if (drawSectionBackground == next && ownSectionsBackground == ownBackground) {
+            return;
+        }
+        ownSectionsBackground = ownBackground;
+        drawSectionBackground = next;
+        requestSectionsDecorationUpdate(SECTIONS_DECORATION_REBUILD);
     }
 
     public void setSections() {
@@ -3735,7 +3761,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
             float roundRadius,
             boolean topPadding
     ) {
-        setSections(isSectionView, isViewTypeSection, padding, roundRadius, this::drawBackgroundRect, topPadding);
+        setSections(isSectionView, isViewTypeSection, padding, roundRadius, defaultSectionDrawer, topPadding);
     }
 
     private void setSections(
@@ -3765,6 +3791,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
             roundRadius, roundRadius
         };
         this.drawSectionBackground = drawSectionBackground;
+        this.ownSectionsBackground = false;
         requestSectionsDecorationUpdate(SECTIONS_DECORATION_REBUILD);
 
     }
@@ -3838,8 +3865,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
         }
     }
 
-    private void drawSectionBackground(
-        Canvas canvas,
+    private <T> void visitSectionGroup(
+        T target, SectionBoundsVisitor<T> visitor,
         View from, View to,
         boolean hasAbove, boolean hasBelow
     ) {
@@ -3857,10 +3884,16 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
             Math.min(sectionsEdgeBottom(), sectionBottom(to) + (hasBelow ? sectionRadius : 0) - bottomMargin)
         );
         if (AndroidUtilities.rectTmp.bottom < AndroidUtilities.rectTmp.top) return;
-        drawSectionBackgroundRect(canvas, AndroidUtilities.rectTmp, sectionRadius, sectionRadius, from.getAlpha());
+        visitor.onSection(target, AndroidUtilities.rectTmp, sectionRadius, sectionRadius, from.getAlpha());
     }
 
-    private void drawSectionBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha) {
+    protected interface SectionBoundsVisitor<T> {
+        void onSection(T target, RectF rect, float topRadius, float bottomRadius, float alpha);
+    }
+
+    private final SectionBoundsVisitor<Canvas> sectionBackgroundPainter = this::drawSectionBackgroundRect;
+
+    protected void drawSectionBackgroundRect(Canvas canvas, RectF rect, float topRadius, float bottomRadius, float alpha) {
         drawSectionBackground.run(canvas, rect, topRadius, bottomRadius, alpha);
     }
 
@@ -3922,11 +3955,13 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
     }
 
     public void drawSectionsBackgrounds(Canvas canvas) {
-        if (drawSectionBackground == null || sectionsItemDecoration == null) return;
-        drawSectionsBackgroundsInternal(canvas);
+        if (canvas != null) {
+            visitSectionBounds(canvas, sectionBackgroundPainter);
+        }
     }
 
-    private void drawSectionsBackgroundsInternal(Canvas canvas) {
+    protected final <T> void visitSectionBounds(T target, SectionBoundsVisitor<T> visitor) {
+        if (drawSectionBackground == null || sectionsItemDecoration == null) return;
         isReorderingSections();
         sectionChildren.clear();
         for (int i = 0; i < getChildCount(); i++) {
@@ -3998,7 +4033,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
             SectionsDrawer.draw(sections, sectionRadius, (from, to, topRoundRadius, bottomRoundRadius, alpha) -> {
                 if (to <= from) return;
                 AndroidUtilities.rectTmp.set(getPaddingLeft() + sectionsItemDecoration.padding, from, getWidth() - sectionsItemDecoration.padding - getPaddingRight(), to);
-                drawSectionBackgroundRect(canvas, AndroidUtilities.rectTmp, topRoundRadius, bottomRoundRadius, alpha);
+                visitor.onSection(target, AndroidUtilities.rectTmp, topRoundRadius, bottomRoundRadius, alpha);
             });
             sections.clear();
         } else {
@@ -4012,13 +4047,13 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
                     !sectionsItemDecoration.isSectionItem.run(child) ||
                     isInsideForcedSection(getChildAdapterPosition(child))
                 ) {
-                    drawSectionBackground(canvas, start, prev, hasAbove(start, startIndex), hasBelow(prev, prevIndex));
+                    visitSectionGroup(target, visitor, start, prev, hasAbove(start, startIndex), hasBelow(prev, prevIndex));
                     startIndex = prevIndex = -1;
                     start = prev = null;
                     continue;
                 }
                 if (start != null && Math.abs(prev.getAlpha() - child.getAlpha()) > 0.1f) {
-                    drawSectionBackground(canvas, start, prev, hasAbove(start, startIndex), hasBelow(prev, prevIndex));
+                    visitSectionGroup(target, visitor, start, prev, hasAbove(start, startIndex), hasBelow(prev, prevIndex));
                     startIndex = -1;
                     start = null;
                 }
@@ -4029,7 +4064,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
                 prevIndex = i;
                 prev = child;
             }
-            drawSectionBackground(canvas, start, prev, hasAbove(start, startIndex), hasBelow(prev, prevIndex));
+            visitSectionGroup(target, visitor, start, prev, hasAbove(start, startIndex), hasBelow(prev, prevIndex));
         }
 
         if (forcedSections != null) {
@@ -4056,7 +4091,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
                         getWidth() - getPaddingRight() - sectionsItemDecoration.padding,
                         to
                     );
-                    drawSectionBackgroundRect(canvas, AndroidUtilities.rectTmp, sectionRadius, sectionRadius, 1.0f);
+                    visitor.onSection(target, AndroidUtilities.rectTmp, sectionRadius, sectionRadius, 1.0f);
                 }
             }
         }
@@ -4176,7 +4211,36 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
         if (prev && next && !forceRound) {
             prev = top(child) >= rect.top;
             next = bottom(child) <= rect.bottom;
-            if (prev && next) return Theme.createRoundRectDrawable(0, Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+            if (prev && next && !ownSectionsBackground) return Theme.createRoundRectDrawable(0, Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+        }
+        if (ownSectionsBackground) {
+            final float topRadius = !prev || forceRound ? sectionRadius : 0f;
+            final float bottomRadius = !next || forceRound ? sectionRadius : 0f;
+            final Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawer = drawSectionBackground;
+            return new Drawable() {
+                private int alpha = 0xFF;
+
+                @Override
+                public void draw(@NonNull Canvas canvas) {
+                    canvas.save();
+                    canvas.translate(-child.getX(), -child.getY());
+                    drawer.run(canvas, rect, topRadius, bottomRadius, alpha / 255f);
+                    canvas.restore();
+                }
+
+                @Override
+                public void setAlpha(int alpha) {
+                    this.alpha = alpha;
+                }
+
+                @Override
+                public void setColorFilter(@Nullable ColorFilter colorFilter) {}
+
+                @Override
+                public int getOpacity() {
+                    return PixelFormat.TRANSLUCENT;
+                }
+            };
         }
         final Path clipPath = new Path();
         if (!prev && !next || forceRound) {

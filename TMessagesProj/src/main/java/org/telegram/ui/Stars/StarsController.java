@@ -3878,13 +3878,14 @@ public class StarsController {
                 request = req;
             }
             final int[] reqId = new int[1];
+            final int selfStateVersion = MessagesController.getInstance(currentAccount).getSelfStateVersion();
             reqId[0] = currentRequestId = ConnectionsManager.getInstance(currentAccount).sendRequest(request, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (reqId[0] != currentRequestId) return;
                 loading = false;
                 currentRequestId = -1;
                 if (res instanceof TL_stars.TL_payments_savedStarGifts) {
                     final TL_stars.TL_payments_savedStarGifts rez = (TL_stars.TL_payments_savedStarGifts) res;
-                    MessagesController.getInstance(currentAccount).putUsers(rez.users, false);
+                    MessagesController.getInstance(currentAccount).putUsers(rez.users, false, selfStateVersion);
                     MessagesController.getInstance(currentAccount).putChats(rez.chats, false);
 
                     if (first) {
@@ -4147,6 +4148,10 @@ public class StarsController {
         }
 
         public boolean contains(final TL_stars.SavedStarGift gift) {
+            if (gift == null) return false;
+            if (isCollection && collectionId > 0 && gift.collection_id != null && gift.collection_id.contains(collectionId)) {
+                return true;
+            }
             for (final TL_stars.SavedStarGift g : gifts) {
                 if (StarsController.eq(g, gift)) {
                     return true;
@@ -4157,10 +4162,22 @@ public class StarsController {
     }
 
     public static boolean eq(final TL_stars.SavedStarGift a, final TL_stars.SavedStarGift b) {
-        return (
-            (a.flags & 2048) != 0 && (b.flags & 2048) != 0 && a.saved_id == b.saved_id ||
-            (a.flags & 8) != 0 && (b.flags & 8) != 0 && a.msg_id == b.msg_id
-        );
+        if (a == null || b == null) return false;
+        if (a == b) return true;
+        if ((a.flags & b.flags & 2048) != 0) return a.saved_id != 0 && a.saved_id == b.saved_id;
+        if ((a.flags & b.flags & 8) != 0) return a.msg_id != 0 && a.msg_id == b.msg_id;
+        if (a.gift instanceof TL_stars.TL_starGiftUnique && b.gift instanceof TL_stars.TL_starGiftUnique) {
+            return sameUniqueGift((TL_stars.TL_starGiftUnique) a.gift, (TL_stars.TL_starGiftUnique) b.gift);
+        }
+        return a.gift instanceof TL_stars.TL_starGift && b.gift instanceof TL_stars.TL_starGift &&
+            a.gift.id != 0 && a.gift.id == b.gift.id && a.gift_num > 0 && a.gift_num == b.gift_num;
+    }
+
+    public static boolean sameUniqueGift(TL_stars.TL_starGiftUnique a, TL_stars.TL_starGiftUnique b) {
+        if (a == null || b == null) return false;
+        if (a == b) return true;
+        if (a.id != 0 && b.id != 0) return a.id == b.id;
+        return !TextUtils.isEmpty(a.slug) && a.slug.equals(b.slug);
     }
 
     public TL_stars.SavedStarGift findUserStarGift(long collection_id) {

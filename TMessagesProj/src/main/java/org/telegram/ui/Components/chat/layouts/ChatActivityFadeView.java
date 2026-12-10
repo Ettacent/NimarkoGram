@@ -110,7 +110,9 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
         int generation = photo == null || photo.isRecycled() ? 0 : photo.getGenerationId();
         if (feedEdgeGradient != null && feedEdgeColor == paper && feedEdgePhoto == photo
                 && feedEdgePhotoGeneration == generation && feedNewsStatusEdge == newsStyle) return;
-        if (feedEdgeGradient == null) feedEdgeGradient = new NewsHeaderGradient();
+        if (feedEdgeGradient == null || feedNewsStatusEdge != newsStyle) {
+            feedEdgeGradient = new NewsHeaderGradient(newsStyle);
+        }
         feedNewsStatusEdge = newsStyle;
         feedEdgeColor = paper;
         feedEdgePhoto = photo;
@@ -166,7 +168,11 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
     }
 
     public static int feedEdgeHeight(int inset, boolean newsStyle) {
-        return inset <= 0 ? 0 : inset + (newsStyle ? ActionBar.getCurrentActionBarHeight() + dp(8) : feedEdgeRamp());
+        return inset <= 0 ? 0 : inset + (newsStyle ? feedContentTailHeight() : feedEdgeRamp());
+    }
+
+    private static int feedContentTailHeight() {
+        return ActionBar.getCurrentActionBarHeight() + dp(16);
     }
 
     private static int feedEdgeRamp() {
@@ -185,7 +191,7 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
     }
 
     public void setFadeZoneTop(int height) {
-        final int ramp = feedEdgeGradient == null ? 0 : feedNewsStatusEdge ? dp(60) : feedEdgeRamp();
+        final int ramp = feedEdgeGradient == null ? 0 : feedNewsStatusEdge ? feedContentTailHeight() + dp(6) : feedEdgeRamp();
         if (fadeZoneTop != height || feedEdgeRampHeight != ramp) {
             fadeZoneTop = height;
             feedEdgeRampHeight = ramp;

@@ -10,6 +10,7 @@
 
 package org.telegram.ui;
 
+import org.telegram.messenger.simbinding.SimBindController;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.replaceArrows;
 import static org.telegram.messenger.AndroidUtilities.replaceSingleTag;
@@ -1826,6 +1827,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 ContactsController.getInstance(account).checkAppAccount();
                 MessagesController.getInstance(account).checkPromoInfo(true);
             ConnectionsManager.getInstance(account).updateDcSettings();
+            SimBindController.getInstance(account).onLogin();
             MessagesController.getInstance(account).loadAppConfig();
             MessagesController.getInstance(account).loadWebBrowserConfig();
             MessagesController.getInstance(account).checkPeerColors(false);

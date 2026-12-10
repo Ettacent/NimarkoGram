@@ -204,6 +204,7 @@ import org.telegram.ui.Components.FireworksOverlay;
 import org.telegram.ui.Components.FloatingDebug.FloatingDebugController;
 import org.telegram.ui.Components.FolderBottomSheet;
 import org.telegram.ui.Components.Forum.ForumUtilities;
+import org.telegram.ui.Components.FragmentContextView;
 import org.telegram.ui.Components.GroupCallPip;
 import org.telegram.ui.Components.JoinGroupAlert;
 import org.telegram.ui.Components.LayoutHelper;
@@ -345,6 +346,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public ActionBarLayout actionBarLayout;
     private ActionBarLayout layersActionBarLayout;
     public ActionBarLayout rightActionBarLayout;
+    private FragmentContextView.SplitMusicPanels splitMusicPanels;
     private RelativeLayout launchLayout;
     private FrameLayout shadowTablet;
     private SizeNotifierFrameLayout backgroundTablet;
@@ -1210,6 +1212,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             rightActionBarLayout.setFragmentStackChangedListener(
                     () -> navigationRequestGeneration.incrementAndGet());
             rightActionBarLayout.setDelegate(this);
+            splitMusicPanels = new FragmentContextView.SplitMusicPanels(actionBarLayout, rightActionBarLayout,
+                    () -> !tabletFullSize);
             launchLayout.addView(rightActionBarLayout.getView());
 
             shadowTablet = new FrameLayout(this);
@@ -7856,6 +7860,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     public INavigationLayout getRightActionBarLayout() {
         return rightActionBarLayout;
+    }
+
+    public FragmentContextView.SplitMusicPanels getSplitMusicPanels() {
+        return splitMusicPanels;
     }
 
     @Override

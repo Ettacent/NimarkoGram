@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">系统维护中</string>
+    <string name="NM_WL_MaintenanceBody">白名单绕过服务暂时不可用，订阅购买和续订已暂停。剩余订阅时长将予以保留，服务恢复后会自动继续计时。</string>
+    <string name="NM_WL_MaintenanceFrozen">您的订阅剩余时间已冻结：%1$s。</string>
+</resources>

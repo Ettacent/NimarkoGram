@@ -72,6 +72,7 @@ public class MediaActionDrawable extends Drawable {
     private float savedTransitionProgress;
     private long lastAnimationTime;
     private boolean animatingTransition;
+    private boolean reverseDownloadFrames;
 
     private float downloadRadOffset;
     private float downloadProgress;
@@ -493,7 +494,25 @@ public class MediaActionDrawable extends Drawable {
         delegate = mediaActionDrawableDelegate;
     }
 
+    private static boolean isDownloadCancelPair(int from, int to) {
+        return from == ICON_DOWNLOAD && (to == ICON_CANCEL || to == ICON_CANCEL_FILL)
+                || to == ICON_DOWNLOAD && (from == ICON_CANCEL || from == ICON_CANCEL_FILL);
+    }
+
     public boolean setIcon(int icon, boolean animated) {
+        if (animated && animatingTransition && icon == currentIcon && isDownloadCancelPair(currentIcon, nextIcon)) {
+            currentIcon = nextIcon;
+            nextIcon = icon;
+            transitionProgress = 1f - transitionProgress;
+            animatingTransition = transitionProgress < 1f;
+            reverseDownloadFrames = animatingTransition && !reverseDownloadFrames;
+            if (!animatingTransition) {
+                currentIcon = nextIcon;
+            }
+            lastAnimationTime = System.currentTimeMillis();
+            invalidateSelf();
+            return true;
+        }
         if (animated && animatingTransition && icon == currentIcon && currentIcon != nextIcon &&
                 (currentIcon == ICON_PLAY || currentIcon == ICON_PAUSE) &&
                 (nextIcon == ICON_PLAY || nextIcon == ICON_PAUSE)) {
@@ -547,6 +566,7 @@ public class MediaActionDrawable extends Drawable {
             savedTransitionProgress = transitionProgress;
             transitionProgress = 1.0f;
         }
+        reverseDownloadFrames = false;
         if (icon == ICON_CANCEL || icon == ICON_CANCEL_FILL) {
             downloadRadOffset = 112;
             animatedDownloadProgress = 0.0f;
@@ -650,6 +670,52 @@ public class MediaActionDrawable extends Drawable {
 
     @Override
     public void draw(Canvas canvas) {
+        int frameFrom = reverseDownloadFrames ? nextIcon : currentIcon;
+        int frameTo = reverseDownloadFrames ? currentIcon : nextIcon;
+        drawFrame(canvas, frameFrom, frameTo, reverseDownloadFrames ? 1f - transitionProgress : transitionProgress);
+
+        long newTime = System.currentTimeMillis();
+        long dt = newTime - lastAnimationTime;
+        if (dt > 17) {
+            dt = 17;
+        }
+        lastAnimationTime = newTime;
+
+        if (frameFrom == ICON_CANCEL || frameFrom == ICON_CANCEL_FILL || frameFrom == ICON_NONE && frameTo == ICON_CANCEL_FILL || frameFrom == ICON_EMPTY || frameFrom == ICON_CANCEL_PERCENT) {
+            downloadRadOffset += 360 * dt / 2500.0f;
+            downloadRadOffset = getCircleValue(downloadRadOffset);
+
+            if (frameTo != ICON_DOWNLOAD) {
+                float progressDiff = downloadProgress - downloadProgressAnimationStart;
+                if (progressDiff > 0) {
+                    downloadProgressTime += dt;
+                    if (downloadProgressTime >= 200.0f) {
+                        animatedDownloadProgress = downloadProgress;
+                        downloadProgressAnimationStart = downloadProgress;
+                        downloadProgressTime = 0;
+                    } else {
+                        animatedDownloadProgress = downloadProgressAnimationStart + progressDiff * interpolator.getInterpolation(downloadProgressTime / 200.0f);
+                    }
+                }
+            }
+            invalidateSelf();
+        }
+
+        if (animatingTransition) {
+            if (transitionProgress < 1.0f) {
+                transitionProgress += dt / transitionAnimationTime;
+                if (transitionProgress >= 1.0f) {
+                    currentIcon = nextIcon;
+                    transitionProgress = 1.0f;
+                    animatingTransition = false;
+                    reverseDownloadFrames = false;
+                }
+                invalidateSelf();
+            }
+        }
+    }
+
+    private void drawFrame(Canvas canvas, int currentIcon, int nextIcon, float transitionProgress) {
         android.graphics.Rect bounds = getBounds();
 
         IconResources.NavigationIcons pack = IconResources.activeNavigationIcons();
@@ -1307,44 +1373,6 @@ public class MediaActionDrawable extends Drawable {
                     overrideAlpha * (1 - progress), currentIcon == ICON_PLAY || currentIcon == ICON_PAUSE ? 0 : -45 * progress);
             packIconRenderer.draw(canvas, nextPack, paint, cx + (nextIcon == ICON_PLAY ? AndroidUtilities.dp(1) : 0), cy, packSize * nextScale,
                     overrideAlpha * nextProgress, nextIcon == ICON_PLAY || nextIcon == ICON_PAUSE ? 0 : 45 * (1 - nextProgress));
-        }
-        long newTime = System.currentTimeMillis();
-        long dt = newTime - lastAnimationTime;
-        if (dt > 17) {
-            dt = 17;
-        }
-        lastAnimationTime = newTime;
-
-        if (currentIcon == ICON_CANCEL || currentIcon == ICON_CANCEL_FILL || currentIcon == ICON_NONE && nextIcon == ICON_CANCEL_FILL || currentIcon == ICON_EMPTY || currentIcon == ICON_CANCEL_PERCENT) {
-            downloadRadOffset += 360 * dt / 2500.0f;
-            downloadRadOffset = getCircleValue(downloadRadOffset);
-
-            if (nextIcon != ICON_DOWNLOAD) {
-                float progressDiff = downloadProgress - downloadProgressAnimationStart;
-                if (progressDiff > 0) {
-                    downloadProgressTime += dt;
-                    if (downloadProgressTime >= 200.0f) {
-                        animatedDownloadProgress = downloadProgress;
-                        downloadProgressAnimationStart = downloadProgress;
-                        downloadProgressTime = 0;
-                    } else {
-                        animatedDownloadProgress = downloadProgressAnimationStart + progressDiff * interpolator.getInterpolation(downloadProgressTime / 200.0f);
-                    }
-                }
-            }
-            invalidateSelf();
-        }
-
-        if (animatingTransition) {
-            if (transitionProgress < 1.0f) {
-                transitionProgress += dt / transitionAnimationTime;
-                if (transitionProgress >= 1.0f) {
-                    currentIcon = nextIcon;
-                    transitionProgress = 1.0f;
-                    animatingTransition = false;
-                }
-                invalidateSelf();
-            }
         }
         if (saveCount >= 1) {
             canvas.restoreToCount(saveCount);

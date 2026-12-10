@@ -1,0 +1,6 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="24dp" android:height="24dp" android:gravity="fill">
+        <inset android:inset="-3dp" android:drawable="@drawable/filter_unmuted_solar" />
+    </item>
+</layer-list>

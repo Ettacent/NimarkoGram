@@ -77,7 +77,6 @@ import org.telegram.ui.Components.FireworksEffect;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.MessagePreviewCrossfade;
 import org.telegram.ui.Components.SectionsScrollView;
-import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.SnowflakesEffect;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
@@ -193,7 +192,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private View.OnTouchListener interceptTouchEventListener;
     private final Theme.ResourcesProvider resourcesProvider;
 
-    SizeNotifierFrameLayout contentView;
+    public interface BlurredBackgroundDrawer {
+        void drawBlurRect(Canvas canvas, float y, Rect rect, Paint scrimPaint);
+    }
+
+    private BlurredBackgroundDrawer blurredBackgroundDrawer;
     boolean blurredBackground;
     public Paint blurScrimPaint = new Paint();
     Rect rectTmp = new Rect();
@@ -1382,11 +1385,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 if (blurredBackground && drawBlur && actionModeColor != 0) {
                     rectTmp.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
                     blurScrimPaint.setColor(actionModeColor);
-                    if (contentView != null) {
-                        contentView.drawBlurRect(canvas, 0, rectTmp, blurScrimPaint, true);
-                    } else {
-                        canvas.drawRect(rectTmp, blurScrimPaint);
-                    }
+                    drawBlurredRect(canvas, 0, rectTmp, blurScrimPaint);
                 }
                 super.dispatchDraw(canvas);
             }
@@ -1401,22 +1400,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
                 if (doOnActionModeFactorChanged != null) {
                     doOnActionModeFactorChanged.run();
-                }
-            }
-
-            @Override
-            protected void onAttachedToWindow() {
-                super.onAttachedToWindow();
-                if (contentView != null) {
-                    contentView.blurBehindViews.add(this);
-                }
-            }
-
-            @Override
-            protected void onDetachedFromWindow() {
-                super.onDetachedFromWindow();
-                if (contentView != null) {
-                    contentView.blurBehindViews.remove(this);
                 }
             }
         };
@@ -3212,21 +3195,17 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return Theme.getColor(key, resourcesProvider);
     }
 
-    public void setDrawBlurBackground(SizeNotifierFrameLayout contentView) {
-        if (this.contentView != null) {
-            this.contentView.blurBehindViews.remove(this);
-            if (actionMode != null) {
-                this.contentView.blurBehindViews.remove(actionMode);
-            }
+    public void drawBlurredRect(Canvas canvas, float y, Rect bounds, Paint scrim) {
+        if (blurredBackgroundDrawer != null) {
+            blurredBackgroundDrawer.drawBlurRect(canvas, y, bounds, scrim);
+        } else {
+            canvas.drawRect(bounds, scrim);
         }
+    }
+
+    public void setDrawBlurBackground(BlurredBackgroundDrawer drawer) {
         blurredBackground = true;
-        this.contentView = contentView;
-        if (contentView != null) {
-            contentView.blurBehindViews.add(this);
-            if (actionMode != null && actionMode.isAttachedToWindow()) {
-                contentView.blurBehindViews.add(actionMode);
-            }
-        }
+        blurredBackgroundDrawer = drawer;
         setBackground(null);
         invalidate();
     }
@@ -3895,12 +3874,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         if (blurredBackground && actionBarColor != Color.TRANSPARENT) {
             rectTmp.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
             blurScrimPaint.setColor(actionBarColor);
-            if (contentView == null) {
+            drawBlurredRect(canvas, getY(), rectTmp, blurScrimPaint);
+            if (adaptiveBackground && blurredBackgroundDrawer != null) {
+                final int alpha = blurScrimPaint.getAlpha();
+                blurScrimPaint.setAlpha(Math.round(alpha * adaptive_backgroundFactor()));
                 canvas.drawRect(rectTmp, blurScrimPaint);
-            } else if (adaptiveBackground) {
-                contentView.drawBlurRect(canvas, getY(), rectTmp, blurScrimPaint, true, 1.0f - adaptive_backgroundFactor());
-            } else {
-                contentView.drawBlurRect(canvas, getY(), rectTmp, blurScrimPaint, true);
+                blurScrimPaint.setAlpha(alpha);
             }
         }
 
@@ -4192,11 +4171,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         if (blurredBackground && actionBarColor != Color.TRANSPARENT) {
             rectTmp.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
             blurScrimPaint.setColor(actionBarColor);
-            if (contentView != null) {
-                contentView.drawBlurRect(canvas, getY(), rectTmp, blurScrimPaint, true);
-            } else {
-                canvas.drawRect(rectTmp, blurScrimPaint);
-            }
+            drawBlurredRect(canvas, getY(), rectTmp, blurScrimPaint);
         } else {
             Drawable drawable = getBackground();
             if (drawable != null) {

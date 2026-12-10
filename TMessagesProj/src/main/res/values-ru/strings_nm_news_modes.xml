@@ -3,4 +3,5 @@
 <resources>
     <string name="NM_NewsModeMyFeed">Моя лента</string>
     <string name="NM_NewsModeTelegram">Новости Telegram</string>
+    <string name="NM_ChannelInChatsShort">В чатах</string>
 </resources>

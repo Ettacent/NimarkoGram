@@ -12,6 +12,7 @@ import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
@@ -260,6 +261,25 @@ public abstract class ViewPagerActivity extends BaseFragment {
         final int currentPosition = viewPager.getCurrentPosition();
         final FragmentState state = fragmentsArr.get(currentPosition);
         return state != null ? state.fragment : null;
+    }
+
+    public final boolean hasExposedPage(BaseFragment fragment) {
+        final View root = fragment.getFragmentView();
+        if (root == null || viewPager == null || fragmentView == null || viewPager.getParent() != fragmentView
+                || viewPager.getMeasuredWidth() <= 0 || viewPager.getWidth() <= 0) return false;
+        final ViewParent page = root.getParent();
+        if (page == null || page.getParent() != viewPager) return false;
+        final View[] pages = viewPager.getViewPages();
+        if (page == pages[0]) {
+            return isExposedPage(fragment, viewPager.getCurrentPosition(), viewPager.getCurrentPositionAlpha());
+        }
+        return page == pages[1]
+                && isExposedPage(fragment, viewPager.getNextPosition(), viewPager.getNextPositionAlpha());
+    }
+
+    private boolean isExposedPage(BaseFragment fragment, int position, float exposure) {
+        final FragmentState state = fragmentsArr.get(position);
+        return exposure > 0f && state != null && state.fragment == fragment;
     }
 
     @Override

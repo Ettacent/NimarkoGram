@@ -21,6 +21,7 @@ uint32_t tinyasr_version(void);
 
 tinyasr_models *tinyasr_load(const uint8_t *asr, size_t asr_len, const uint8_t *vad, size_t vad_len, char *err,
                              size_t err_len);
+int tinyasr_set_para(tinyasr_models *m, const uint8_t *para, size_t para_len, char *err, size_t err_len);
 void tinyasr_free(tinyasr_models *m);
 uint32_t tinyasr_chunk_ms(const tinyasr_models *m); /* 0 for NULL */
 /* The model's languages: codes its file names ("en", "uz_cyrillic", ...), in its order; the library knows none of its
@@ -96,18 +97,6 @@ typedef void (*tinyasr_parallel_for)(void *user, size_t n, tinyasr_task task, vo
 void tinyasr_set_threads(tinyasr_models *m, uint32_t threads);
 void tinyasr_set_parallel_for(tinyasr_models *m, tinyasr_parallel_for parallel_for, void *user, uint32_t threads);
 
-/* Live audio. langs: the codes of the languages to recognize in, comma-separated ("en", "en,ru"; NULL or "": all of
- * the model's; codes the model lacks are ignored), e.g. from a language ID the host runs. One fixes the language; with several every full-context pass runs in each of them and
- * the surest wins (that many times the cost). Starts from start_lang (may be NULL: the first).
- * clock: monotonic seconds, or NULL. beam: beam width of the full-context passes (0: the default, 4; 1: greedy,
- * fastest; streaming text is always greedy). push / finish return a JSON array of events:
- *   {"type":"commit","words":[{"text":"Hello,","start":0.52,"end":0.9}, ...]}   final words, appended
- *   {"type":"partial","open":[...],"tail":[...]}   words not final yet (replace the previous partial); in a pause the
- *                                                  end-of-turn head says the speaker goes on after, the last ends "..."
- *   {"type":"language","lang":"uk"}      several languages: the recognizer switched to this one
- *   {"type":"eou","at":3.1,"p":0.93}   the end-of-turn head at a pause (> 0.5: the sentence ends); also at finish when
- *                                      the last sentence is open: <= 0.5, its last word ends "..." (cut off mid-thought)
- */
 /* NULL if m is NULL. */
 tinyasr_session *tinyasr_session_new(const tinyasr_models *m, const char *langs, const char *start_lang,
                                      double (*clock)(void), uint32_t beam, int low_cpu);

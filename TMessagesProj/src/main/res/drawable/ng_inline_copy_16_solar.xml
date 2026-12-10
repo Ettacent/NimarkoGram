@@ -1,0 +1,5 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:gravity="fill" android:width="16dp" android:height="16dp"
+        android:drawable="@drawable/msg_copy_solar" />
+</layer-list>

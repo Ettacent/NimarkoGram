@@ -55,7 +55,6 @@ public class WidgetEngineService extends Service {
 
     public static final int SESSIONS_PER_PROCESS = 4;
     public static final String EXTRA_SHARED = "shared";
-    private static final int THREADS_PER_SESSION = 5, THREADS_AHEAD = 1;
 
     public static boolean isEngineProcess() {
         if (Build.VERSION.SDK_INT >= 28 && android.os.Process.isIsolated()) return true;
@@ -303,9 +302,8 @@ public class WidgetEngineService extends Service {
         }
         android.os.Debug.getNativeHeapAllocatedSize();
         long bundles = SystemClock.uptimeMillis() - start;
-        int reserved = shared ? 0 : WidgetSandboxNative.reserveThreads(SESSIONS_PER_PROCESS * THREADS_PER_SESSION + THREADS_AHEAD);
-        long threads = SystemClock.uptimeMillis() - start - bundles;
-        int seccomp = installSeccomp(SECCOMP_ENFORCE && !(SECCOMP_AUDIT_PRIVATE && verbose), verbose, shared, Build.VERSION.SDK_INT);
+        long threads = 0;
+        int seccomp = installSeccomp(SECCOMP_ENFORCE && !(SECCOMP_AUDIT_PRIVATE && verbose), verbose, true, Build.VERSION.SDK_INT);
         if (seccomp == 0) {
             selfTestProbes = probes;
             if (verbose && Build.VERSION.SDK_INT < 29) selfTest();
@@ -319,8 +317,8 @@ public class WidgetEngineService extends Service {
             return;
         }
         if (verbose) Log.i(TAG, "engine up: " + (Build.VERSION.SDK_INT >= 24 ? createdAt - android.os.Process.getStartUptimeMillis() : -1)
-                + " ms from fork to onCreate, library " + libraryMs + " ms, bundles " + bundles + " ms, " + (shared ? "shared, threads as needed"
-                : reserved + " session threads in " + threads + " ms") + ", seccomp " + (SystemClock.uptimeMillis() - start - bundles - threads)
+                + " ms from fork to onCreate, library " + libraryMs + " ms, bundles " + bundles + " ms, " + (shared ? "shared" : "one widget's")
+                + ", threads as needed, seccomp " + (SystemClock.uptimeMillis() - start - bundles - threads)
                 + " ms" + (resources != null ? ", bundles from the app zygote" : ""));
     }
 

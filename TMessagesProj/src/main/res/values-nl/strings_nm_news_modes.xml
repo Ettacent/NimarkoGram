@@ -5,4 +5,5 @@
     <string name="NM_NewsModeTelegram">Telegram-nieuws</string>
     <string name="NM_NewsAwaitingAccessTitle">Nieuws is momenteel niet beschikbaar</string>
     <string name="NM_NewsAwaitingAccessText">Telegram heeft de nieuwsfeed nog niet ingeschakeld voor dit account.</string>
+    <string name="NM_ChannelInChatsShort">In chats</string>
 </resources>

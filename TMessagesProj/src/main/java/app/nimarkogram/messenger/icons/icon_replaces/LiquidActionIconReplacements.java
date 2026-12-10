@@ -10,6 +10,7 @@ final class LiquidActionIconReplacements {
     private LiquidActionIconReplacements() {}
 
     static void apply(BaseIconReplace pack) {
+        ProfileGiftIconReplacements.applyLiquid(pack);
         replace(pack, R.drawable.ng_media_cancel, R.drawable.ng_media_cancel_liquid);
         replace(pack, R.drawable.ng_media_stop, R.drawable.ng_media_stop_liquid);
         replace(pack, R.drawable.msg_select_between_solar, R.drawable.ng_action_select_between_liquid);

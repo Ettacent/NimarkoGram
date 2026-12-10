@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Texnik ishlar</string>
+    <string name="NM_WL_MaintenanceBody">Oq roʻyxatlarni chetlab oʻtish xizmati vaqtincha ishlamayapti. Obunalarni sotib olish va uzaytirish toʻxtatib turilgan. Obunangizning qolgan muddati saqlanadi. Xizmat qayta ishga tushganda vaqt hisobi avtomatik davom etadi.</string>
+    <string name="NM_WL_MaintenanceFrozen">Obunangizning qolgan muddati muzlatilgan: %1$s.</string>
+</resources>

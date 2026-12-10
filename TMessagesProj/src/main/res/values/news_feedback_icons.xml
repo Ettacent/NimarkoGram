@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <item type="drawable" name="news_feedback_up">@drawable/msg_rate_up</item>
+    <item type="drawable" name="news_feedback_down">@drawable/msg_rate_down</item>
+</resources>

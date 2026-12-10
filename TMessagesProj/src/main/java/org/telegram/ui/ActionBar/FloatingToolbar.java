@@ -120,6 +120,17 @@ public final class FloatingToolbar {
     private int mSuggestedWidth;
     private boolean mWidthChanged = true;
 
+    private Rect viewportBounds;
+    private boolean viewportChanged;
+
+    public void setViewportBounds(Rect bounds) {
+        if (viewportBounds != null && viewportBounds.equals(bounds)) return;
+        if (viewportBounds == null || viewportBounds.width() != bounds.width()) mWidthChanged = true;
+        if (viewportBounds == null) viewportBounds = new Rect();
+        viewportBounds.set(bounds);
+        viewportChanged = true;
+    }
+
     private int currentStyle;
 
     public static final int STYLE_DIALOG = 0;
@@ -228,6 +239,11 @@ public final class FloatingToolbar {
         return this;
     }
 
+    public FloatingToolbar setInstantExit(boolean instantExit) {
+        mPopup.mInstantExit = instantExit;
+        return this;
+    }
+
     public boolean isShowing() {
         return mPopup.isShowing();
     }
@@ -255,10 +271,11 @@ public final class FloatingToolbar {
         }
         if (!mPopup.isShowing()) {
             mPopup.show(mContentRect);
-        } else if (!mPreviousContentRect.equals(mContentRect)) {
+        } else if (viewportChanged || !mPreviousContentRect.equals(mContentRect)) {
             mPopup.updateCoordinates(mContentRect);
         }
         mWidthChanged = false;
+        viewportChanged = false;
         mPreviousContentRect.set(mContentRect);
     }
 
@@ -346,6 +363,7 @@ public final class FloatingToolbar {
 
         private final ForwardingPopupContent mPopupContentHolder;
         private boolean mPreserveForwardedTouch;
+        private boolean mInstantExit;
         private long mWindowGeneration;
         private final int mMarginHorizontal;
         private final int mMarginVertical;
@@ -777,20 +795,35 @@ public final class FloatingToolbar {
             mPopupContentHolder.cancelForwardedTouch();
             if (generation != mWindowGeneration || !mDismissed) return;
             mHideAnimation.cancel();
-            runDismissAnimation();
-            setZeroTouchableSurface();
+            if (mInstantExit) {
+                setZeroTouchableSurface();
+                mShowAnimation.cancel();
+                mContentContainer.removeCallbacks(mPreparePopupContentRTLHelper);
+                mContentContainer.setAlpha(0f);
+                closeWindowIfCurrent(generation, true);
+            } else {
+                runDismissAnimation();
+                setZeroTouchableSurface();
+            }
         }
 
         public void hide() {
             if (!isShowing()) {
                 return;
             }
-            mWindowGeneration++;
+            final long generation = ++mWindowGeneration;
             mPopupContentHolder.cancelPendingClose();
             mPopupContentHolder.setContentTouchable(false);
             mHidden = true;
-            runHideAnimation();
-            setZeroTouchableSurface();
+            if (mInstantExit) {
+                setZeroTouchableSurface();
+                mShowAnimation.cancel();
+                mContentContainer.setAlpha(0f);
+                closeWindowIfCurrent(generation, false);
+            } else {
+                runHideAnimation();
+                setZeroTouchableSurface();
+            }
         }
 
         public boolean isShowing() {
@@ -813,7 +846,8 @@ public final class FloatingToolbar {
 
         private void refreshCoordinatesAndOverflowDirection(Rect contentRectOnScreen) {
             refreshViewPort();
-            final int x = Math.min(contentRectOnScreen.centerX() - mPopupWindow.getWidth() / 2, mViewPortOnScreen.right - mPopupWindow.getWidth());
+            int x = Math.min(contentRectOnScreen.centerX() - mPopupWindow.getWidth() / 2, mViewPortOnScreen.right - mPopupWindow.getWidth());
+            if (viewportBounds != null) x = Math.max(mViewPortOnScreen.left, x);
             final int y;
             final int availableHeightAboveContent = contentRectOnScreen.top - mViewPortOnScreen.top;
             final int availableHeightBelowContent = mViewPortOnScreen.bottom - contentRectOnScreen.bottom;
@@ -1161,6 +1195,9 @@ public final class FloatingToolbar {
 
         private void refreshViewPort() {
             mParent.getWindowVisibleDisplayFrame(mViewPortOnScreen);
+            if (viewportBounds != null && !mViewPortOnScreen.intersect(viewportBounds)) {
+                mViewPortOnScreen.setEmpty();
+            }
         }
 
         private int getAdjustedToolbarWidth(int suggestedWidth) {

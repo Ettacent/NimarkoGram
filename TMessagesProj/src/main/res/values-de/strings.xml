@@ -192,8 +192,8 @@
     <string name="NotificationHiddenChatUserName">Nutzer</string>
     <string name="NotificationHiddenMessage">Neue Nachricht</string>
     <string name="Reply">Antworten</string>
-    <string name="ReplyToGroup">Antworten</string>
-    <string name="ReplyToUser">Antworten</string>
+    <string name="ReplyToGroup">An %1$s antworten</string>
+    <string name="ReplyToUser">An %1$s antworten</string>
     <string name="NotificationMessagesPeopleDisplayOrder">%1$s %2$s</string>
     <string name="NotificationActionPinnedText">%1$s hat \"%2$s\" in der Gruppe %3$s angeheftet</string>
     <string name="NotificationActionPinnedNoText">%1$s hat eine Nachricht in der Gruppe %2$s angeheftet</string>
@@ -926,7 +926,7 @@
     <string name="GifSavedToDownloadsHintLinked">GIF in **Downloads** gespeichert.</string>
     <string name="AudioSavedHint">Datei in Musik gespeichert.</string>
     <string name="FileSavedHintLinked">Datei in **Downloads** gespeichert.</string>
-    <string name="FilesSavedHintLinked_one">Datei in **Downloads* gespeichert.</string>
+    <string name="FilesSavedHintLinked_one">Datei in **Downloads** gespeichert.</string>
     <string name="FilesSavedHintLinked_other">%1$d Dateien in **Downloads** gespeichert.</string>
     <string name="PhotosSavedHint_one">Bild in Galerie gespeichert.</string>
     <string name="PhotosSavedHint_other">%1$d Bilder in Galerie gespeichert.</string>

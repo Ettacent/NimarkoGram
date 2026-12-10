@@ -284,7 +284,7 @@
     <string name="AccountFrozen1Title">违反条款</string>
     <string name="AccountFrozen2Text">您可以访问您的账号，但不能发送消息或执行操作。</string>
     <string name="AccountFrozen2Title">只读模式</string>
-    <string name="AccountFrozen3Text">在 %s 之前通过 @SpamBot 申诉，否则您的账户将被删除。</string>
+    <string name="AccountFrozen3Text">在 %s 之前通过 **@SpamBot** 申诉，否则您的账户将被删除。</string>
     <string name="AccountFrozen3Title">停用前申诉</string>
     <string name="AccountFrozenAlertSubtitle">点击查看详细信息并提交申诉。</string>
     <string name="AccountFrozenAlertTitle">您的账号已被冻结！</string>
@@ -761,7 +761,7 @@
     <string name="AppsTab">应用</string>
     <string name="AppsTabInfo">这里包括哪些应用？ **了解 \\&gt;**</string>
     <string name="AppsTabInfoButton">已知悉</string>
-    <string name="AppsTabInfoText">此目录根据小程序的每日收入（以星星数量衡量）进行排名。若想要列入清单，开发人员必须在 [@botfather]() 中设定主要小程序（如 [此处](https://core.telegram.org/bots/webapps#launching-the-main-mini-app) 所述） ，该小程序应拥有超过 **1000** 名每日用户，且每日收入超过 **1000** 颗星星（基于每周平均值）。</string>
+    <string name="AppsTabInfoText">此目录根据小程序的每日收入（以星星数量衡量）进行排名。若想要列入清单，开发人员必须在 @botfather 中设定主要小程序（如 [此处](https://core.telegram.org/bots/webapps#launching-the-main-mini-app) 所述） ，该小程序应拥有超过 **1000** 名每日用户，且每日收入超过 **1000** 颗星星（基于每周平均值）。</string>
     <string name="AppsTabInfoTitle">热门小程序</string>
     <string name="April">四月</string>
     <string name="Archive">归档</string>
@@ -2686,7 +2686,7 @@
     <string name="ClearSearchSingleUserAlertText">您确定要将 “%1$s” 从您的搜索历史记录中移除吗？</string>
     <string name="ClearSelectedCache">清除所选</string>
     <string name="ClearStorageHintMessage">清理手机存储空间</string>
-    <string name="ClearStorageHintTitle">释放最多 %s 空间</string>
+    <string name="ClearStorageHintTitle">释放最多 **%s** 空间</string>
     <string name="ClearTelegramCache">清除 Telegram 缓存</string>
     <string name="ClearingCache">缓存清除中…</string>
     <string name="ClearingCacheDescription">请保持此窗口为打开状态，直到 Telegram 清理完您的缓存。</string>
@@ -3213,7 +3213,7 @@
     <string name="DeleteToggleBanUsers">彻底封禁用户</string>
     <string name="DeleteToggleRestrictUser">部分限制此用户</string>
     <string name="DeleteToggleRestrictUsers">部分限制用户</string>
-    <string name="DeleteTonesMessage_other">你想要删除 **%d 通知铃声吗？</string>
+    <string name="DeleteTonesMessage_other">你想要删除 **%d 个通知铃声**吗？</string>
     <string name="DeleteTones_one">删除 %d 个提示音</string>
     <string name="DeleteTones_other">删除 %d 个提示音</string>
     <string name="DeleteTopics_one">删除话题</string>
@@ -4815,7 +4815,7 @@
     <string name="GiftPremiumActivateErrorTitle">您已经拥有 Telegram 高级版</string>
     <string name="GiftPremiumActivateForFree">免费激活</string>
     <string name="GiftPremiumChooseRecipientsBtn">选择接收者</string>
-    <string name="GiftPremiumEventAdsTitle">👑 史努比狗狗礼物放送 🎁</string>
+    <string name="GiftPremiumEventAdsTitle">给**朋友们**送礼物吧！🎄</string>
     <string name="GiftPremiumFrequentContacts">常用联系人</string>
     <string name="GiftPremiumGifting">赠送 Telegram 高级版</string>
     <string name="GiftPremiumGiftsSentStatus">对方现已可以使用额外功能。</string>
@@ -5361,7 +5361,7 @@
     <string name="Language">语言</string>
     <string name="LanguageAlert">您将要使用一个完成度为 %2$d%% 的自定义语言包（**%1$s**）。\n\n此操作将会翻译整个界面。您可以通过 [翻译平台] 提出修改建议。\n\n您可以随时在“设置”中更改语言。</string>
     <string name="LanguageCustom">自定义</string>
-    <string name="LanguageCustomAlert">您即将使用一个完成度为（%2$d%%）的自定义语言包（%1$s）。\n\n此操作将会应用到整个界面。您可以通过建议进行更正 [翻译平台]()。\n\n您可以随时在“设置”中更改语言。</string>
+    <string name="LanguageCustomAlert">您即将使用一个完成度为（%2$d%%）的自定义语言包（%1$s）。\n\n此操作将会应用到整个界面。您可以通过[翻译平台]提出修改建议。\n\n您可以随时在“设置”中更改语言。</string>
     <string name="LanguageSame">你已经在使用这个语言包（**%1$s**）。你随时可以在设置更改你的语言包。</string>
     <string name="LanguageTitle">是否更改语言？</string>
     <string name="LanguageUnknownCustomAlert">很遗憾，这个自定义语言包（**%1$s**）不包含 Telegram Android 的数据。</string>

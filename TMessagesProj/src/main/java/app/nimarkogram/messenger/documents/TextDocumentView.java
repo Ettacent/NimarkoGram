@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.RecyclerListView;
 
 import java.io.File;
@@ -60,6 +61,7 @@ public final class TextDocumentView extends FrameLayout {
         void onSearchChanged(int zeroBasedIndex, int count, boolean truncated);
         void onFailure(int code);
         default void onScaleChanged(float scale) {}
+        default Theme.ResourcesProvider selectionResources() { return null; }
     }
 
     private boolean allowCopy;
@@ -134,7 +136,39 @@ public final class TextDocumentView extends FrameLayout {
                         || view.getParent() != list || view.documentOwner != ownerGeneration
                         || list.getAdapter() != adapter || list.hasPendingAdapterUpdates()) return false;
                 int position = list.getChildAdapterPosition(view);
-                return position >= 0 && position < document.blocks.size();
+                return position >= 0 && position < document.blocks.size()
+                        && document.blocks.get(position).start == view.blockStart;
+            }
+
+            @Override public boolean currentDocument(long owner) {
+                return allowCopy && !closed && document != null && ownerGeneration == owner
+                        && list.getAdapter() == adapter && !list.hasPendingAdapterUpdates();
+            }
+
+            @Override public int attachedRowCount() { return list.getChildCount(); }
+
+            @Override public TextDocumentSelection.BlockTextView attachedRow(int index) {
+                return (TextDocumentSelection.BlockTextView) list.getChildAt(index);
+            }
+
+            @Override public int topInset() { return topInset; }
+            @Override public int bottomInset() { return bottomInset; }
+
+            @Override public boolean scrollSelectionBy(float dx, float dy) {
+                if (list.isComputingLayout() || stopping || viewport.pinch) return false;
+                float previous = horizontalOffset;
+                horizontalOffset = TextZoomGeometry.horizontal(horizontalOffset - dx, viewport.getWidth(), zoomScale);
+                if (dy != 0 && canScrollDocument(dy > 0 ? 1 : -1)) {
+                    scrollNative(dy / zoomScale);
+                    return true;
+                }
+                if (previous == horizontalOffset) return false;
+                applyViewportTransform();
+                return true;
+            }
+
+            @Override public Theme.ResourcesProvider resourcesProvider() {
+                return listener == null ? null : listener.selectionResources();
             }
 
             @Override public String documentText() {
@@ -160,12 +194,9 @@ public final class TextDocumentView extends FrameLayout {
                 return TextDocumentView.this.selection.mapFromAncestor(view, viewport, point);
             }
         }, selectionOverlay);
+        selection.setColors(paperColor, textColor, Theme.getColor(Theme.key_chat_inTextSelectionHighlight),
+                Theme.getColor(Theme.key_chat_TextSelectionCursor));
         viewport.addView(selectionOverlay, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override public void onScrollStateChanged(RecyclerView recyclerView, int state) {
-                if (state != RecyclerView.SCROLL_STATE_IDLE) selection.onScrollStarted();
-            }
-        });
         addView(viewport, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         setBackgroundColor(0xffffffff);
     }
@@ -465,6 +496,10 @@ public final class TextDocumentView extends FrameLayout {
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) { return scrollTouchEvent(event, true); }
         @Override public boolean onTouchEvent(MotionEvent event) { return scrollTouchEvent(event, false); }
+        @Override public void onScrollStateChanged(int state) {
+            super.onScrollStateChanged(state);
+            if (selection != null) selection.setViewportScrolling(state != SCROLL_STATE_IDLE || viewport.pan);
+        }
         @Override protected boolean allowSelectChildAtPosition(View child) { return false; }
         @Override public boolean requestChildRectangleOnScreen(View child, Rect rect, boolean immediate) {
             return revealNativeRectangle(child, rect);
@@ -625,10 +660,14 @@ public final class TextDocumentView extends FrameLayout {
                 super.requestDisallowInterceptTouchEvent(false);
                 getParent().requestDisallowInterceptTouchEvent(true);
             }
-            boolean handled = super.dispatchTouchEvent(event);
+            if (!pinch && action == MotionEvent.ACTION_DOWN && selection.beginHandleDrag(event)) return true;
+            boolean dragged = !pinch && selection.dispatchDrag(event);
+            boolean handled = dragged && action == MotionEvent.ACTION_MOVE;
+            if (!handled) handled = super.dispatchTouchEvent(event) || dragged;
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 touchActive = false;
                 pinch = pan = false;
+                selection.setViewportScrolling(list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE);
                 resumePendingSearch();
             }
             return handled;
@@ -636,10 +675,11 @@ public final class TextDocumentView extends FrameLayout {
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
             if (pinch) return true;
-            if (event.getActionMasked() == MotionEvent.ACTION_MOVE && zoomScale > 1f && !hasTextSelection()) {
+            if (event.getActionMasked() == MotionEvent.ACTION_MOVE && zoomScale > 1f && !selection.isDragging()) {
                 float dx = event.getX() - downX, dy = event.getY() - downY;
                 if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy)) {
                     pan = true;
+                    selection.setViewportScrolling(true);
                     lastX = event.getX();
                     lastY = event.getY();
                     getParent().requestDisallowInterceptTouchEvent(true);
@@ -650,6 +690,7 @@ public final class TextDocumentView extends FrameLayout {
 
         @Override public boolean onTouchEvent(MotionEvent event) {
             if (!pinch && event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                selection.setViewportScrolling(true);
                 if (zoomScale > 1f) horizontalOffset += event.getX() - lastX;
                 scrollNative((lastY - event.getY()) / zoomScale);
                 lastX = event.getX();
@@ -660,15 +701,24 @@ public final class TextDocumentView extends FrameLayout {
         }
     }
 
-    private boolean hasTextSelection() {
-        for (int i = 0; i < list.getChildCount(); i++) {
-            View child = list.getChildAt(i);
-            if (child instanceof TextView && ((TextView) child).hasSelection()) return true;
+    @Override public boolean dispatchKeyShortcutEvent(android.view.KeyEvent event) {
+        if (hasFocus() && event.hasModifiers(android.view.KeyEvent.META_CTRL_ON)) {
+            int key = event.getKeyCode();
+            if (key == android.view.KeyEvent.KEYCODE_A || key == android.view.KeyEvent.KEYCODE_C) {
+                if (!allowCopy || closed) return true;
+                int action = key == android.view.KeyEvent.KEYCODE_A ? android.R.id.selectAll : android.R.id.copy;
+                if (selection.selectionStart() >= 0) return selection.documentAction(action);
+                if (action == android.R.id.selectAll) {
+                    View row = layout.findViewByPosition(layout.findFirstVisibleItemPosition());
+                    if (row instanceof TextView) return ((TextView) row).onTextContextMenuItem(action);
+                }
+            }
         }
-        return false;
+        return super.dispatchKeyShortcutEvent(event);
     }
 
     private boolean revealNativeRectangle(View child, Rect rect) {
+        if (selection != null && selection.suppressesNativeReveal(child)) return false;
         if (zoomAnimator != null || viewport.pinch || list.isComputingLayout() || stopping) return false;
         float left = child.getLeft() + rect.left - child.getScrollX();
         float right = child.getLeft() + rect.right - child.getScrollX();
@@ -761,6 +811,11 @@ public final class TextDocumentView extends FrameLayout {
         list.stopScroll();
     }
 
+    @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus && selection != null) cancelTextSelection();
+    }
+
     @Override protected void onDetachedFromWindow() {
         stopScrolling();
         cancelPresentation();
@@ -813,12 +868,18 @@ public final class TextDocumentView extends FrameLayout {
     }
 
     public void setColors(int background, int text, int secondary, int highlight) {
+        setColors(background, text, secondary, highlight, Theme.getColor(Theme.key_chat_inTextSelectionHighlight),
+                Theme.getColor(Theme.key_chat_TextSelectionCursor));
+    }
+
+    void setColors(int background, int text, int secondary, int highlight, int selectionFill, int selectionCursor) {
         requireUiThread();
         paperColor = background;
         setBackgroundColor(background);
         textColor = text;
         secondaryColor = secondary;
         highlightColor = highlight;
+        selection.setColors(background, text, selectionFill, selectionCursor);
         for (int i = 0; i < list.getChildCount(); i++) {
             if (!(list.getChildAt(i) instanceof TextView)) continue;
             applyTextColors((TextView) list.getChildAt(i));
@@ -828,7 +889,6 @@ public final class TextDocumentView extends FrameLayout {
     private void applyTextColors(TextView view) {
         view.setTextColor(textColor);
         view.setHintTextColor(secondaryColor);
-        view.setHighlightColor(highlightColor);
         view.invalidate();
     }
 
@@ -1269,12 +1329,13 @@ public final class TextDocumentView extends FrameLayout {
         selection.beforeRebind(row);
         row.documentOwner = -1;
         if (document == null || position < 0 || position >= document.blocks.size()) return;
-        row.documentOwner = ownerGeneration;
+        row.blockStart = document.blocks.get(position).start;
         view.clearFocus();
         setSelectionEnabled(view, allowCopy && view.isAttachedToWindow());
         applyTextColors(view);
         applyTextStyle(view);
         view.setText(new SpannableString(document.blocks.get(position).text), TextView.BufferType.SPANNABLE);
+        row.documentOwner = ownerGeneration;
         applyHighlights(view, position);
     }
 

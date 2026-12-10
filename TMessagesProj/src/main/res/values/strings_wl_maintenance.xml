@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Under maintenance</string>
+    <string name="NM_WL_MaintenanceBody">Whitelist bypass is temporarily unavailable. Subscription purchases and renewals are paused. Your remaining subscription time is saved and will start counting down again when the service resumes.</string>
+    <string name="NM_WL_MaintenanceFrozen">Your remaining subscription time is frozen: %1$s.</string>
+</resources>

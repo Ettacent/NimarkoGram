@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Onderhoud</string>
+    <string name="NM_WL_MaintenanceBody">De dienst voor het omzeilen van toestemmingslijsten is tijdelijk niet beschikbaar. Het kopen en verlengen van abonnementen is gepauzeerd. De resterende looptijd van je abonnement blijft behouden. Het aftellen van de resterende tijd wordt automatisch hervat zodra de dienst weer beschikbaar is.</string>
+    <string name="NM_WL_MaintenanceFrozen">De resterende looptijd van je abonnement is bevroren: %1$s.</string>
+</resources>

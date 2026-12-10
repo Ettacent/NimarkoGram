@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="ChannelAddedToChatsToast">已將頻道加入**聊天**。</string>
+    <string name="ChannelAddedToNewsToast">已將頻道加入**新聞**。</string>
+    <string name="ChannelRemovedFromChatsToast">已從**聊天**移除頻道。</string>
+    <string name="ChannelRemovedFromNewsToast">已從**新聞**移除頻道。</string>
+    <string name="NewsHiddenChannelsLimit">您最多可以隱藏 1000 個頻道。若要隱藏更多頻道，請先到新聞設定中取消隱藏部分頻道。</string>
+    <string name="NewsPinchInHint">兩指向內捏合即可收合清單</string>
+    <string name="NewsPinchOutHint">兩指向外張開即可展開清單</string>
+    <string name="NewsSettings">新聞設定</string>
+    <string name="NewsSettingsFolders">資料夾中的頻道</string>
+    <string name="NewsSettingsFoldersInfo">選取資料夾，即可在新聞中看到裡面的頻道。</string>
+    <string name="NewsSettingsHidden">已隱藏的頻道</string>
+    <string name="NewsSettingsHiddenEmpty">沒有已隱藏的頻道</string>
+    <string name="NewsSettingsHiddenInfo">您標示為不感興趣的頻道。</string>
+    <string name="NewsSettingsIncludeArchive">包含已封存的頻道</string>
+    <string name="NewsSettingsIncludeArchiveInfo">顯示您已封存頻道的貼文。</string>
+    <string name="NewsSettingsInterests">興趣</string>
+    <string name="NewsSettingsInterestsInfo">這些主題的貼文會出現在「為你推薦」中。</string>
+    <string name="NewsSettingsSaved">已儲存設定</string>
+    <string name="NewsSettingsSavedText">您可以隨時在這裡更改這些設定。</string>
+    <string name="NewsSettingsShowInNews">取消隱藏</string>
+    <string name="NewsSettingsSources">來源</string>
+    <string name="NewsSettingsTranslatePosts">翻譯貼文</string>
+    <string name="NewsSettingsTranslateTo">將貼文翻譯成</string>
+    <string name="NewsSettingsTranslation">翻譯</string>
+    <string name="NewsSettingsUnhidden">**%1$s** 會再次出現在「為你推薦」中。</string>
+    <string name="NewsShowTranslation">顯示譯文</string>
+    <string name="NewsSourcesArchive_one">要在這裡加入 %1$d 個已封存的頻道嗎？</string>
+    <string name="NewsSourcesArchive_other">要在這裡加入 %1$d 個已封存的頻道嗎？</string>
+    <string name="NewsSourcesFolders">顯示下列資料夾中的頻道：</string>
+    <string name="NewsSourcesFoldersSave">儲存</string>
+    <string name="NewsSourcesNo">否</string>
+    <string name="NewsSourcesYes">是</string>
+    <string name="NewsTranslateMore">更多</string>
+    <string name="NewsTranslateNotNow">暫時不要</string>
+    <string name="NewsTranslatePrompt">要將其他語言的貼文翻譯成%1$s嗎？</string>
+    <string name="NewsTranslateSave">儲存</string>
+    <string name="NewsTranslateSkip">不翻譯下列語言的貼文</string>
+    <string name="NewsTranslateYes">翻譯</string>
+    <string name="NewsTranslated">已翻譯。</string>
+    <string name="NewsTranslatedFrom">譯自%1$s。</string>
+    <string name="NewsTranslatedFromOther">譯自%1$s。</string>
+    <string name="NewsTranslating">正在翻譯…</string>
+    <string name="NewsTranslatingShort">正在翻譯</string>
+    <string name="SpeechToTextParagraphs">分段顯示</string>
+    <string name="SpeechToTextParagraphsInfo">超過 300 個字元的語音轉文字內容會分段顯示，方便閱讀。</string>
+    <string name="PreviewForwardFile_other">轉寄 %1$d 個檔案</string>
+</resources>

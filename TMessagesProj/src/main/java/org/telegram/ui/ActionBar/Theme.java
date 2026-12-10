@@ -107,7 +107,7 @@ import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_keyboard;
-import org.telegram.ui.BlurSettingsBottomSheet;
+import org.telegram.ui.Cells.BaseCell;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.AudioVisualizerDrawable;
 import org.telegram.ui.Components.BackgroundGradientDrawable;
@@ -1913,6 +1913,22 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         default boolean isCompactMode() {
             return SharedConfig.compactMode;
         }
+
+        default ResourcesProvider getWindowsProvider() {
+            return this;
+        }
+    }
+
+    public interface CardColorProvider {
+        int getCardColor();
+    }
+
+    public static int getCardColor(ResourcesProvider resourcesProvider) {
+        return resourcesProvider instanceof CardColorProvider ? ((CardColorProvider) resourcesProvider).getCardColor() : getColor(key_windowBackgroundWhite, resourcesProvider);
+    }
+
+    public static ResourcesProvider getWindowsProvider(ResourcesProvider resourcesProvider) {
+        return resourcesProvider == null ? null : resourcesProvider.getWindowsProvider();
     }
 
     public static boolean isCompactMode(ResourcesProvider resourcesProvider) {
@@ -2901,8 +2917,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
     public static final int key_chat_inTextSelectionHighlight = colorsCount++;
     public static final int key_chat_TextSelectionCursor = colorsCount++;
     public static final int key_chat_inBubbleLocationPlaceholder = colorsCount++;
-    public static final int key_chat_BlurAlpha = colorsCount++;
-    public static final int key_chat_BlurAlphaSlow = colorsCount++;
     public static final int key_chat_editMediaButton = colorsCount++;
 
     public static final int key_chat_msgIvButtonDefaultIn = colorsCount++;
@@ -5830,7 +5844,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         } catch (Exception e) {
             FileLog.e(e);
         }
-        BlurSettingsBottomSheet.onThemeApplyed();
         if (previousTheme == null && save && !switchingNightTheme) {
             MessagesController.getInstance(themeInfo.account).saveTheme(themeInfo, themeInfo.getAccent(false), nightTheme, false);
         }

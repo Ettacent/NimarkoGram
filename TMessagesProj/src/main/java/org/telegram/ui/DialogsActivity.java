@@ -1088,12 +1088,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return true;
         }
 
-        @Override
-        public void invalidateBlur() {
-            super.invalidateBlur();
-            glassEngine.invalidate();
-        }
-
         public boolean checkTabsAnimationInProgress() {
             if (tabsAnimationInProgress) {
                 boolean cancel = false;
@@ -1154,9 +1148,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (child == blurredView) {
                 return true;
             }
-            if (SizeNotifierFrameLayout.drawingBlur) {
-                return super.drawChild(canvas, child, drawingTime);
-            }
             boolean result;
             if (child == viewPages[0] || (viewPages.length > 1 && child == viewPages[1]) || child == topPanelLayout || child == filterTabsView
                     || child == homeInfoCards) {
@@ -1195,15 +1186,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return result;
         }
 
-        @Override
-        public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !SharedConfig.chatBlurEnabled() || iBlur3SourceGlassFrosted == null || !BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, resourceProvider)) {
+        public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint) {
+            if (!SharedConfig.chatBlurEnabled() || iBlur3SourceGlassFrosted == null || !BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, resourceProvider)) {
                 canvas.drawRect(rectTmp, blurScrimPaint);
                 return;
             }
 
             final boolean isThemeLight = resourceProvider != null ? !resourceProvider.isDark() : !Theme.isCurrentThemeDark();
-            int blurAlpha = isThemeLight ? 216 : ChatActivity.ACTION_BAR_BLUR_ALPHA;
+            int blurAlpha = app.nimarkogram.messenger.AppConfig.forceBlur ? 0xCF
+                    : isThemeLight ? 216 : ChatActivity.ACTION_BAR_BLUR_ALPHA;
             canvas.save();
             canvas.translate(0, -y);
             iBlur3SourceGlassFrosted.draw(canvas, rectTmp.left, rectTmp.top + y, rectTmp.right, rectTmp.bottom + y);
@@ -1270,14 +1261,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
                 blurBounds.set(0, top, getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
                 if (communityId == 0 && searchAnimationProgress < 0) {
-                    drawBlurRect(canvas, 0, blurBounds, searchAnimationProgress == 1f ? actionBarSearchPaint : actionBarDefaultPaint, true);
+                    drawBlurRect(canvas, 0, blurBounds, searchAnimationProgress == 1f ? actionBarSearchPaint : actionBarDefaultPaint);
                 }
                 if (searchAnimationProgress > 0 && searchAnimationProgress < 1f) {
                     actionBarSearchPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
                     if (searchIsShowed || !searchWasFullyShowed) {
                     } else if (communityId == 0) {
                         blurBounds.set(0, top, getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
-                        drawBlurRect(canvas, 0, blurBounds, actionBarSearchPaint, true);
+                        drawBlurRect(canvas, 0, blurBounds, actionBarSearchPaint);
                     }
                     if (fragmentSearchField != null) {
                         fragmentSearchField.setTranslationY(top + actionBarHeight - (actionBar.getHeight() + (filterTabsView != null && !foldersAtBottom() ? filterTabsView.getMeasuredHeight() : 0)) + getSearchFieldAdditionOffset());
@@ -1287,10 +1278,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 if (progressToActionMode > 0) {
                     actionBarSearchPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
                     blurBounds.set(0, Math.max(0, top), getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
-                    drawBlurRect(canvas, 0, blurBounds, actionBarSearchPaint, true);
+                    drawBlurRect(canvas, 0, blurBounds, actionBarSearchPaint);
                 } else {
                     blurBounds.set(0, Math.max(0, top), getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
-                    drawBlurRect(canvas, 0, blurBounds, actionBarDefaultPaint, true);
+                    drawBlurRect(canvas, 0, blurBounds, actionBarDefaultPaint);
                 }
             }
             updateHeaderTranslations();
@@ -1383,11 +1374,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             updateContextViewPosition();
             updateStoriesViewAlpha(storiesAlpha);
-        }
-
-        @Override
-        protected boolean invalidateOptimized() {
-            return true;
         }
 
         private boolean wasPortrait;
@@ -1888,15 +1874,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         @Override
         public boolean hasOverlappingRendering() {
             return false;
-        }
-
-        @Override
-        protected void drawList(Canvas blurCanvas, boolean top, ArrayList<IViewWithInvalidateCallback> views) {
-            if (searchIsShowed) {
-                if (searchViewPager != null && searchViewPager.getVisibility() == View.VISIBLE) {
-                    searchViewPager.drawForBlur(blurCanvas);
-                }
-            }
         }
 
         @Override
@@ -3543,6 +3520,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private NotificationCenter.ObserversGroup observersGroup;
+
+    public void invalidateGlass() {
+        glassEngine.invalidate();
+    }
 
     @Override
     public boolean onFragmentCreate() {
@@ -5552,9 +5533,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 @Override
                 public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
                     viewPage.listView.recordStoriesScrollHaptic(dy);
-                    if (contentView != null) {
-                        contentView.updateBlurContent();
-                    }
                     viewPage.dialogsItemAnimator.onListScroll(-dy);
                     int firstVisiblePosition = -1;
                     int lastVisiblePosition = -1;
@@ -5998,7 +5976,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             commentView.shouldDrawBackground = false;
             contentView.setClipChildren(false);
             contentView.setClipToPadding(false);
-            commentView.allowBlur = false;
             commentView.forceSmoothKeyboard(true);
             commentView.setAllowStickersAndGifs(true, false, false);
             commentView.setForceShowSendButton(true, false);
@@ -6548,7 +6525,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             FilesMigrationService.checkBottomSheet(this);
         }
         if (communityId == 0) {
-            actionBar.setDrawBlurBackground(contentView);
+            actionBar.setDrawBlurBackground(contentView::drawBlurRect);
         } else {
             // DialogsActivity content starts below the ActionBar, unlike the
             // chat wallpaper. A transparent bar therefore exposes the window's
@@ -6561,169 +6538,169 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         rightSlidingDialogContainer = new RightSlidingDialogContainer(context) {
 
-            boolean anotherFragmentOpened;
-            DialogsActivity.ViewPage transitionPage;
+        boolean anotherFragmentOpened;
+        DialogsActivity.ViewPage transitionPage;
 
-            float fromScrollYProperty;
+        float fromScrollYProperty;
 
-            @Override
-            boolean getOccupyStatusbar() {
-                return actionBar != null && actionBar.getOccupyStatusBar();
-            }
+        @Override
+        boolean getOccupyStatusbar() {
+            return actionBar != null && actionBar.getOccupyStatusBar();
+        }
 
-            @Override
-            public void openAnimationStarted(boolean open) {
-                rightFragmentTransitionInProgress = true;
-                rightFragmentTransitionIsOpen = open;
-                contentView.requestLayout();
-                fromScrollYProperty = scrollYOffset;
+        @Override
+        public void openAnimationStarted(boolean open) {
+            rightFragmentTransitionInProgress = true;
+            rightFragmentTransitionIsOpen = open;
+            contentView.requestLayout();
+            fromScrollYProperty = scrollYOffset;
 
-                transitionPage = viewPages[0];
-                if (transitionPage.animationSupportListView == null) {
-                    transitionPage.animationSupportListView = new BlurredRecyclerView(context) {
-                        @Override
-                        protected int measureBlurTopPadding() {
-                            return dp(48);
-                        }
-
-                        @Override
-                        protected void dispatchDraw(Canvas canvas) {
-
-                        }
-
-                        @Override
-                        public boolean dispatchTouchEvent(MotionEvent ev) {
-                            return false;
-                        }
-
-                        @Override
-                        public boolean onInterceptTouchEvent(MotionEvent e) {
-                            return false;
-                        }
-
-                        @Override
-                        public boolean onTouchEvent(MotionEvent e) {
-                            return false;
-                        }
-                    };
-                    glassEngine.addScrolledView(transitionPage.animationSupportListView);
-                    ViewPage page = transitionPage;
-                    LinearLayoutManager layoutManager = new LinearLayoutManager(context) {
-                        @Override
-                        protected int firstPosition() {
-                            if (page.dialogsType == DIALOGS_TYPE_DEFAULT && hasHiddenArchive() && page.archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN) {
-                                return 1;
-                            }
-                            return 0;
-                        }
-                    };
-                    transitionPage.animationSupportListView.setLayoutManager(layoutManager);
-                    transitionPage.animationSupportDialogsAdapter = new DialogsAdapter(DialogsActivity.this, context, transitionPage.dialogsType, folderId, onlySelect, selectedDialogs, currentAccount, requestPeerType);
-                    transitionPage.animationSupportDialogsAdapter.setIsTransitionSupport();
-                    transitionPage.animationSupportListView.setAdapter(transitionPage.animationSupportDialogsAdapter);
-                    transitionPage.addView(transitionPage.animationSupportListView);
-                }
-                if (!open) {
-                    invalidateScrollY = false;
-                    int firstItemPosition = hasHiddenArchive() && transitionPage.dialogsType == DIALOGS_TYPE_DEFAULT ? 1 : 0;
-                    RecyclerView.ViewHolder holder = transitionPage.listView.findViewHolderForLayoutPosition(firstItemPosition);
-                    boolean atTop = holder != null && holder.itemView.getTop() >= transitionPage.listView.getPaddingTop();
-                    DialogsActivity.this.setScrollY(atTop ? 0 : -getMaxScrollYOffset());
-                }
-
-                transitionPage.listView.stopScroll();
-                transitionPage.animationSupportDialogsAdapter.setDialogsType(transitionPage.dialogsType);
-                transitionPage.dialogsAdapter.setCollapsedView(false, transitionPage.listView);
-                transitionPage.animationSupportDialogsAdapter.setDialogsListFrozen(true);
-                transitionPage.layoutManager.setNeedFixEndGap(false);
-                setDialogsListFrozen(true, false);
-                hideFloatingButton(anotherFragmentOpened);
-                transitionPage.dialogsAdapter.notifyDataSetChanged();
-                transitionPage.animationSupportDialogsAdapter.notifyDataSetChanged();
-                float scrollOffset = !open ? scrollYOffset : -scrollYOffset;
-                transitionPage.listView.setAnimationSupportView(transitionPage.animationSupportListView, scrollOffset, open, false);
-                transitionPage.listView.setClipChildren(false);
-                transitionPage.listView.stopScroll();
-                checkUi_searchFieldHint();
-                updateDialogsHint();
-            }
-
-            @Override
-            public void openAnimationFinished(boolean backward) {
-                transitionPage.layoutManager.setNeedFixGap(true);
-                transitionPage.dialogsAdapter.setCollapsedView(hasFragment(), transitionPage.listView);
-                transitionPage.animationSupportDialogsAdapter.setDialogsListFrozen(false);
-                setDialogsListFrozen(false, true);
-                transitionPage.listView.setClipChildren(true);
-                transitionPage.listView.invalidate();
-                transitionPage.animationSupportDialogsAdapter.notifyDataSetChanged();
-                transitionPage.listView.setAnimationSupportView(null, 0, hasFragment(), backward);
-                rightFragmentTransitionInProgress = false;
-                contentView.requestLayout();
-                if (!hasFragment()) {
-                    invalidateScrollY = true;
-                    if (scrollYOffset != 0) {
-                        fixScrollYAfterArchiveOpened = true;
+            transitionPage = viewPages[0];
+            if (transitionPage.animationSupportListView == null) {
+                transitionPage.animationSupportListView = new BlurredRecyclerView(context) {
+                    @Override
+                    protected int measureBlurTopPadding() {
+                        return dp(48);
                     }
-                    if (fragmentView != null) {
-                        fragmentView.invalidate();
+
+                    @Override
+                    protected void dispatchDraw(Canvas canvas) {
+
                     }
-                }
-                if (searchViewPager != null) {
-                    searchViewPager.updateTabs();
-                }
-                updateFilterTabs(false, true);
-                checkUi_searchFieldHint();
-                updateDialogsHint();
+
+                    @Override
+                    public boolean dispatchTouchEvent(MotionEvent ev) {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean onInterceptTouchEvent(MotionEvent e) {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean onTouchEvent(MotionEvent e) {
+                        return false;
+                    }
+                };
+                glassEngine.addScrolledView(transitionPage.animationSupportListView);
+                ViewPage page = transitionPage;
+                LinearLayoutManager layoutManager = new LinearLayoutManager(context) {
+                    @Override
+                    protected int firstPosition() {
+                        if (page.dialogsType == DIALOGS_TYPE_DEFAULT && hasHiddenArchive() && page.archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN) {
+                            return 1;
+                        }
+                        return 0;
+                    }
+                };
+                transitionPage.animationSupportListView.setLayoutManager(layoutManager);
+                transitionPage.animationSupportDialogsAdapter = new DialogsAdapter(DialogsActivity.this, context, transitionPage.dialogsType, folderId, onlySelect, selectedDialogs, currentAccount, requestPeerType);
+                transitionPage.animationSupportDialogsAdapter.setIsTransitionSupport();
+                transitionPage.animationSupportListView.setAdapter(transitionPage.animationSupportDialogsAdapter);
+                transitionPage.addView(transitionPage.animationSupportListView);
+            }
+            if (!open) {
+                invalidateScrollY = false;
+                int firstItemPosition = hasHiddenArchive() && transitionPage.dialogsType == DIALOGS_TYPE_DEFAULT ? 1 : 0;
+                RecyclerView.ViewHolder holder = transitionPage.listView.findViewHolderForLayoutPosition(firstItemPosition);
+                boolean atTop = holder != null && holder.itemView.getTop() >= transitionPage.listView.getPaddingTop();
+                DialogsActivity.this.setScrollY(atTop ? 0 : -getMaxScrollYOffset());
             }
 
-            @Override
-            void setOpenProgress(float progress) {
-                boolean opened = progress > 0f;
-                if (anotherFragmentOpened != opened) {
-                    anotherFragmentOpened = opened;
+            transitionPage.listView.stopScroll();
+            transitionPage.animationSupportDialogsAdapter.setDialogsType(transitionPage.dialogsType);
+            transitionPage.dialogsAdapter.setCollapsedView(false, transitionPage.listView);
+            transitionPage.animationSupportDialogsAdapter.setDialogsListFrozen(true);
+            transitionPage.layoutManager.setNeedFixEndGap(false);
+            setDialogsListFrozen(true, false);
+            hideFloatingButton(anotherFragmentOpened);
+            transitionPage.dialogsAdapter.notifyDataSetChanged();
+            transitionPage.animationSupportDialogsAdapter.notifyDataSetChanged();
+            float scrollOffset = !open ? scrollYOffset : -scrollYOffset;
+            transitionPage.listView.setAnimationSupportView(transitionPage.animationSupportListView, scrollOffset, open, false);
+            transitionPage.listView.setClipChildren(false);
+            transitionPage.listView.stopScroll();
+            checkUi_searchFieldHint();
+            updateDialogsHint();
+        }
+
+        @Override
+        public void openAnimationFinished(boolean backward) {
+            transitionPage.layoutManager.setNeedFixGap(true);
+            transitionPage.dialogsAdapter.setCollapsedView(hasFragment(), transitionPage.listView);
+            transitionPage.animationSupportDialogsAdapter.setDialogsListFrozen(false);
+            setDialogsListFrozen(false, true);
+            transitionPage.listView.setClipChildren(true);
+            transitionPage.listView.invalidate();
+            transitionPage.animationSupportDialogsAdapter.notifyDataSetChanged();
+            transitionPage.listView.setAnimationSupportView(null, 0, hasFragment(), backward);
+            rightFragmentTransitionInProgress = false;
+            contentView.requestLayout();
+            if (!hasFragment()) {
+                invalidateScrollY = true;
+                if (scrollYOffset != 0) {
+                    fixScrollYAfterArchiveOpened = true;
                 }
                 if (fragmentView != null) {
                     fragmentView.invalidate();
                 }
-
-                if (actionBar.getTitleTextView() != null) {
-                    actionBar.getTitleTextView().setAlpha(1f - progress);
-                    if (actionBar.getTitleTextView().getAlpha() > 0) {
-                        actionBar.getTitleTextView().setVisibility(View.VISIBLE);
-                    }
-                }
-                if (actionBar.getBackButton() != null) {
-                    actionBar.getBackButton().setAlpha(progress == 1f ? 0f : 1f);
-                }
-
-                if (folderId != 0 || communityId != 0) {
-                    actionBarDefaultPaint.setColor(
-                            ColorUtils.blendARGB(
-                                    getThemedColor(Theme.key_windowBackgroundWhite),
-                                    getThemedColor(Theme.key_windowBackgroundWhite),
-                                    progress
-                            )
-                    );
-                }
-
-                if (transitionPage != null) {
-                    transitionPage.listView.setOpenRightFragmentProgress(progress);
-                }
-
-                checkUi_menuItems();
-                checkUi_topPanelVisible();
-                checkUi_filterTabsVisible();
-                checkUi_searchFieldVisibility();
-                if (viewPages[0] != null && viewPages[0].listView != null) {
-                    viewPages[0].listView.requestLayout();
-                }
-                if (fragmentView != null) {
-                    fragmentView.invalidate();
-                }
-                blur3_InvalidateBlur();
             }
-        };
+            if (searchViewPager != null) {
+                searchViewPager.updateTabs();
+            }
+            updateFilterTabs(false, true);
+            checkUi_searchFieldHint();
+            updateDialogsHint();
+        }
+
+        @Override
+        void setOpenProgress(float progress) {
+            boolean opened = progress > 0f;
+            if (anotherFragmentOpened != opened) {
+                anotherFragmentOpened = opened;
+            }
+            if (fragmentView != null) {
+                fragmentView.invalidate();
+            }
+
+            if (actionBar.getTitleTextView() != null) {
+                actionBar.getTitleTextView().setAlpha(1f - progress);
+                if (actionBar.getTitleTextView().getAlpha() > 0) {
+                    actionBar.getTitleTextView().setVisibility(View.VISIBLE);
+                }
+            }
+            if (actionBar.getBackButton() != null) {
+                actionBar.getBackButton().setAlpha(progress == 1f ? 0f : 1f);
+            }
+
+            if (folderId != 0 || communityId != 0) {
+                actionBarDefaultPaint.setColor(
+                        ColorUtils.blendARGB(
+                                getThemedColor(Theme.key_windowBackgroundWhite),
+                                getThemedColor(Theme.key_windowBackgroundWhite),
+                                progress
+                        )
+                );
+            }
+
+            if (transitionPage != null) {
+                transitionPage.listView.setOpenRightFragmentProgress(progress);
+            }
+
+            checkUi_menuItems();
+            checkUi_topPanelVisible();
+            checkUi_filterTabsVisible();
+            checkUi_searchFieldVisibility();
+            if (viewPages[0] != null && viewPages[0].listView != null) {
+                viewPages[0].listView.requestLayout();
+            }
+            if (fragmentView != null) {
+                fragmentView.invalidate();
+            }
+            blur3_InvalidateBlur();
+        }
+    };
         updateFilterTabs(true, false);
         rightSlidingDialogContainer.setOpenProgress(0f);
         contentView.addView(dialogStoriesCell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogStoriesCell.HEIGHT_IN_DP));

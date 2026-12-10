@@ -5,4 +5,5 @@
     <string name="NM_NewsModeTelegram">Notizie Telegram</string>
     <string name="NM_NewsAwaitingAccessTitle">Le notizie non sono al momento disponibili</string>
     <string name="NM_NewsAwaitingAccessText">Telegram non ha ancora attivato il feed delle notizie per questo account.</string>
+    <string name="NM_ChannelInChatsShort">Nelle chat</string>
 </resources>

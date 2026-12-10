@@ -37,8 +37,8 @@ new RandomAccessFile(lockFile, 'rw').withCloseable { handle ->
     }
     try {
         def head = git(['rev-parse', 'HEAD'])
-        if (head[0] != 0 || head[1].trim() != '21f54c13d1764ffacfdb7c528603c73d16cf43af') {
-            throw new GradleException('twidget requires pinned revision 21f54c13d1764ffacfdb7c528603c73d16cf43af; initialize submodules')
+        if (head[0] != 0 || head[1].trim() != 'fc24c4ebaf8cbdf4ffb4efa9b5ef2fbe504c11f4') {
+            throw new GradleException('twidget requires pinned revision fc24c4ebaf8cbdf4ffb4efa9b5ef2fbe504c11f4; initialize submodules')
         }
         if (!widgetPatch.isFile()) throw new GradleException('Required twidget source patch is missing')
         if (git(['apply', '--reverse', '--check', widgetPatch.absolutePath])[0] != 0) {

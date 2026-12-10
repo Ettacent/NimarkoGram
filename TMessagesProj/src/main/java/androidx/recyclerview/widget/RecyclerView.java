@@ -1631,11 +1631,31 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
         return mMaxFlingVelocity;
     }
 
-    private boolean isGlowDisabled() {
+    public boolean isGlowDisabled() {
         return glowColor != null && glowColor == 0;
     }
+
+    protected boolean allowsEdgeEffect(float overscrollX, float overscrollY) {
+        return true;
+    }
+
+    protected void finishVerticalEdgeEffects() {
+        finishTopEdgeEffect();
+        if (mBottomGlow != null && !mBottomGlow.isFinished()) {
+            mBottomGlow.finish();
+            invalidate();
+        }
+    }
+
+    protected void finishTopEdgeEffect() {
+        if (mTopGlow != null && !mTopGlow.isFinished()) {
+            mTopGlow.finish();
+            invalidate();
+        }
+    }
+
     private void pullGlows(float x, float overscrollX, float y, float overscrollY) {
-        if (isGlowDisabled()) {
+        if (isGlowDisabled() || !allowsEdgeEffect(overscrollX, overscrollY)) {
             return;
         }
         boolean invalidate = false;
@@ -1711,7 +1731,7 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
     }
 
     void absorbGlows(int velocityX, int velocityY) {
-        if (isGlowDisabled()) {
+        if (isGlowDisabled() || !allowsEdgeEffect(velocityX, velocityY)) {
             return;
         }
         if (velocityX < 0) {

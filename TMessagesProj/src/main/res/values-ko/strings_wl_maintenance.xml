@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">서비스 점검 중</string>
+    <string name="NM_WL_MaintenanceBody">허용 목록 우회 서비스를 일시적으로 이용할 수 없습니다. 구독 구매 및 갱신이 중단되었습니다. 구독 잔여 기간은 그대로 유지됩니다. 서비스가 재개되면 잔여 기간 차감이 자동으로 다시 시작됩니다.</string>
+    <string name="NM_WL_MaintenanceFrozen">남은 구독 기간은 %1$s이며 점검 중에는 차감되지 않습니다.</string>
+</resources>

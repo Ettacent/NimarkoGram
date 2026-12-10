@@ -924,7 +924,7 @@ public class NotificationsController extends BaseController implements Notificat
     public void processReadMessages(LongSparseIntArray inbox, long dialogId, int maxDate, int maxId, boolean isPopup) {
         ArrayList<MessageObject> popupArrayRemove = new ArrayList<>(0);
         notificationsQueue.postRunnable(() -> {
-            boolean refreshPendingBanner = pendingBannerEvent != null || visibleBannerEvent != null;
+            boolean refreshPendingBanner = pendingBannerEvent != null || visibleBannerEvent != null || retiringBannerEvent != null;
             if (inbox != null) {
                 for (int b = 0; b < inbox.size(); b++) {
                     long key = inbox.keyAt(b);
@@ -1434,7 +1434,8 @@ public class NotificationsController extends BaseController implements Notificat
         }
         long randomId = message.messageOwner.random_id;
         MessageObject match = randomId == 0 ? null : fcmRandomMessagesDict.get(randomId);
-        return match != null && match.getDialogId() == message.getDialogId()
+        return match != null && (message.getId() <= 0 || match.getId() <= 0 || message.getId() == match.getId())
+                && match.getDialogId() == message.getDialogId()
                 && match.isStoryReactionPush == message.isStoryReactionPush ? match : null;
     }
 
@@ -1913,8 +1914,11 @@ public class NotificationsController extends BaseController implements Notificat
         removeSnapshotMessages(message -> message.messageOwner.date <= dismissDate
                 || message.messageOwner.date <= preferences.getInt("dismissDate" + message.getDialogId(), 0), false);
         pushMessages.sort(Comparator.comparingInt((MessageObject message) -> message.messageOwner.date).reversed());
-        delayedPushMessages.retainAll(pushMessages);
-        pendingInAppMessages.retainAll(pushMessages);
+        reconcileUnreadMessages(delayedPushMessages);
+        reconcileUnreadMessages(pendingInAppMessages);
+        reconcileUnreadBanner(pendingBannerEvent);
+        if (visibleBannerEvent != pendingBannerEvent) reconcileUnreadBanner(visibleBannerEvent);
+        reconcileUnreadBanner(retiringBannerEvent);
         storyPushMessages.sort(Comparator.comparingLong(notification -> notification.date));
         updateStoryPushesRunnable();
         int pushDialogsCount = pushDialogs.size();
@@ -1932,10 +1936,39 @@ public class NotificationsController extends BaseController implements Notificat
         if (!token.isCurrent(getMessagesStorage())) {
             return;
         }
-        showOrUpdateNotification(!snapshot.liveAlerted && SystemClock.elapsedRealtime() / 1000 < 60);
+        boolean pendingAlert = pendingBannerEvent != null && pendingBannerEvent.valid();
+        showOrUpdateNotification(!snapshot.liveAlerted && !pendingAlert && SystemClock.elapsedRealtime() / 1000 < 60);
 
         if (showBadgeNumber) {
             setBadge(getTotalAllUnreadCount());
+        }
+    }
+
+    private MessageObject survivingUnreadMessage(MessageObject previous) {
+        if (pushMessages.contains(previous)) return previous;
+        MessageObject restored = findPushMessage(previous);
+        if (restored == null || restored.currentAccount != previous.currentAccount
+                || restored.isReactionPush != previous.isReactionPush
+                || MessageObject.getTopicId(currentAccount, previous.messageOwner, getMessagesController().isForum(previous))
+                != MessageObject.getTopicId(currentAccount, restored.messageOwner, getMessagesController().isForum(restored))) {
+            return null;
+        }
+        return restored;
+    }
+
+    private void reconcileUnreadMessages(ArrayList<MessageObject> list) {
+        for (int i = list.size() - 1; i >= 0; i--) {
+            MessageObject restored = survivingUnreadMessage(list.get(i));
+            if (restored == null) list.remove(i);
+            else list.set(i, restored);
+        }
+    }
+
+    private void reconcileUnreadBanner(BannerEvent event) {
+        if (event == null || !event.delivery.isActive()) return;
+        MessageObject restored = survivingUnreadMessage(event.message);
+        if (restored != null && restored != event.message) {
+            replaceBannerMessage(event, event.message, restored);
         }
     }
 
@@ -4495,7 +4528,7 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private int bannerDeliveryGeneration;
-    private BannerEvent pendingBannerEvent, visibleBannerEvent;
+    private BannerEvent pendingBannerEvent, visibleBannerEvent, retiringBannerEvent;
     private final ArrayList<MessageObject> pendingInAppMessages = new ArrayList<>();
 
     private final class BannerEvent {
@@ -4515,13 +4548,13 @@ public class NotificationsController extends BaseController implements Notificat
         }
 
         boolean valid() {
-            return delivery.isActive() && InAppNotifications.isCurrent(currentAccount, owner, loginSession)
+            return delivery.isActive() && delivery.isInCurrentForeground() && InAppNotifications.isCurrent(currentAccount, owner, loginSession)
                     && (SharedConfig.showNotificationsForAllAccounts || currentAccount == UserConfig.selectedAccount)
                     && privacy == bannerPrivacyRevision.get()
                     && previewAllowed == InAppNotifications.canPreview(currentAccount, dialogId, topicId, delivery.channelHint)
                     && pushMessages.contains(message)
                     && InAppNotifications.canNotifyDelivery(currentAccount, dialogId, topicId, delivery)
-                    && (delivery.wasHandled() || isInAppNotificationEligible(message, delivery.channelHint));
+                    && (delivery.wasHandled() || isBannerMessageEligible(message, delivery.channelHint, delivery.wasPresented()));
         }
     }
 
@@ -4529,7 +4562,9 @@ public class NotificationsController extends BaseController implements Notificat
         int index = pendingInAppMessages.indexOf(oldMessage);
         if (index >= 0) pendingInAppMessages.set(index, message);
         boolean owned = pendingBannerEvent != null && pendingBannerEvent.message == oldMessage
-                || visibleBannerEvent != null && visibleBannerEvent.message == oldMessage;
+                || visibleBannerEvent != null && visibleBannerEvent.message == oldMessage
+                || retiringBannerEvent != null && retiringBannerEvent.message == oldMessage && retiringBannerEvent.delivery.isRetiring();
+        replaceBannerMessage(retiringBannerEvent, oldMessage, message);
         replaceBannerMessage(pendingBannerEvent, oldMessage, message);
         if (visibleBannerEvent != pendingBannerEvent) replaceBannerMessage(visibleBannerEvent, oldMessage, message);
         return owned;
@@ -4544,7 +4579,7 @@ public class NotificationsController extends BaseController implements Notificat
         }
         event.delivery.setMentionSender(bannerMentionSender(message));
         event.message = message;
-        if (!event.valid() || !isInAppNotificationEligible(message, event.delivery.channelHint)) {
+        if (!event.valid() || !isBannerMessageEligible(message, event.delivery.channelHint, event.delivery.wasPresented())) {
             event.delivery.cancel();
             return;
         }
@@ -4552,7 +4587,11 @@ public class NotificationsController extends BaseController implements Notificat
             InAppNotifications.Content content = createInAppNotificationContent(message, event.delivery.channelHint);
             InAppNotifications.Content previous = event.delivery.getContent();
             if (previous != null && previous.preview != content.preview) event.delivery.cancel();
-            else event.delivery.setContent(content);
+            else if (previous == null || previous.messageId != content.messageId || content.messageId == 0 && previous.randomId != content.randomId
+                    || !TextUtils.equals(previous.title, content.title) || !TextUtils.equals(previous.text, content.text)) {
+                if (event == retiringBannerEvent) event.delivery.cancel();
+                else event.delivery.setContent(content);
+            }
         } catch (RuntimeException e) {
             event.delivery.cancel();
             if (BuildVars.LOGS_ENABLED) FileLog.e(e);
@@ -4614,11 +4653,18 @@ public class NotificationsController extends BaseController implements Notificat
         if (visibleBannerEvent != null && visibleBannerEvent.message == message) {
             visibleBannerEvent.delivery.cancel(); visibleBannerEvent = null; affected = true;
         }
+        if (retiringBannerEvent != null && retiringBannerEvent.message == message) {
+            retiringBannerEvent.delivery.cancel(); retiringBannerEvent = null; affected = true;
+        }
         pendingInAppMessages.remove(message);
         return affected;
     }
 
     private void pruneBannerEvents() {
+        if (retiringBannerEvent != null && (!retiringBannerEvent.delivery.isRetiring() || !retiringBannerEvent.valid())) {
+            retiringBannerEvent.delivery.cancel();
+            retiringBannerEvent = null;
+        }
         if (pendingBannerEvent != null && !pendingBannerEvent.valid()) {
             pendingBannerEvent.delivery.cancel(); pendingBannerEvent = null;
         }
@@ -4628,7 +4674,14 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private void retainVisibleBanner(BannerEvent event) {
-        if (visibleBannerEvent != null && visibleBannerEvent != event) visibleBannerEvent.delivery.cancel();
+        if (visibleBannerEvent != null && visibleBannerEvent != event) {
+            if (visibleBannerEvent.delivery.isRetiring()) {
+                if (retiringBannerEvent != null) retiringBannerEvent.delivery.cancel();
+                retiringBannerEvent = visibleBannerEvent;
+            } else {
+                visibleBannerEvent.delivery.cancel();
+            }
+        }
         visibleBannerEvent = event;
         if (pendingBannerEvent == event) pendingBannerEvent = null;
     }
@@ -4636,7 +4689,8 @@ public class NotificationsController extends BaseController implements Notificat
         ++bannerDeliveryGeneration;
         if (pendingBannerEvent != null) pendingBannerEvent.delivery.cancel();
         if (visibleBannerEvent != null) visibleBannerEvent.delivery.cancel();
-        pendingBannerEvent = visibleBannerEvent = null;
+        if (retiringBannerEvent != null) retiringBannerEvent.delivery.cancel();
+        pendingBannerEvent = visibleBannerEvent = retiringBannerEvent = null;
     }
 
     private void showOrUpdateNotification(boolean notifyAboutLast) {
@@ -4950,13 +5004,13 @@ public class NotificationsController extends BaseController implements Notificat
                             if (visibleBannerEvent != event) delivery.cancel();
                             return;
                         }
-                        if (!event.valid() || !isInAppNotificationEligible(event.message, delivery.channelHint)) {
+                        if (!event.valid() || !isBannerMessageEligible(event.message, delivery.channelHint, handled && delivery.wasPresented())) {
                             delivery.cancel();
                             pendingBannerEvent = null;
                             showOrUpdateNotification(false);
                             return;
                         }
-                        if (handled && delivery.wasPresented() && InAppNotifications.isAvailable()) retainVisibleBanner(event);
+                        if (handled && delivery.wasPresented()) retainVisibleBanner(event);
                         else { delivery.cancel(); pendingBannerEvent = null; }
                         showOrUpdateNotification(nativeAlertAllowed, handled, event.message);
                     });
@@ -5332,8 +5386,11 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private boolean isInAppNotificationEligible(MessageObject message, Boolean channelHint) {
-        if (!InAppNotifications.canFinishPendingDelivery()
-                || !getAccountInstance().getNotificationsSettings().getBoolean("EnableInAppPopup", true)
+        return InAppNotifications.canFinishPendingDelivery() && isBannerMessageEligible(message, channelHint, false);
+    }
+
+    private boolean isBannerMessageEligible(MessageObject message, Boolean channelHint, boolean presented) {
+        if (!getAccountInstance().getNotificationsSettings().getBoolean("EnableInAppPopup", true)
                 || MediaController.getInstance().isRecordingAudio()
                 || message == null || message.messageOwner == null || message.messageOwner.peer_id == null
                 || isSilentMessage(message) || message.isStoryPush || message.isStoryMentionPush
@@ -5342,7 +5399,7 @@ public class NotificationsController extends BaseController implements Notificat
         int date = message.messageOwner.date;
         int age = getConnectionsManager().getCurrentTime() - date;
         SharedPreferences preferences = getAccountInstance().getNotificationsSettings();
-        if (age < -5 || age > 120 || date <= preferences.getInt("dismissDate", 0)
+        if (!presented && (age < -5 || age > 120) || date <= preferences.getInt("dismissDate", 0)
                 || date <= preferences.getInt("dismissDate" + dialogId, 0)) return false;
         long topicId = MessageObject.getTopicId(currentAccount, message.messageOwner, getMessagesController().isForum(message));
         if (!InAppNotifications.canNotifyMessage(currentAccount, dialogId, topicId, channelHint, bannerMentionSender(message))

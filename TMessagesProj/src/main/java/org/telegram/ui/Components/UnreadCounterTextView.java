@@ -13,11 +13,13 @@ import android.graphics.drawable.Drawable;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
+import android.text.TextUtils;
 import android.view.View;
 
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.Theme;
 
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
@@ -51,7 +53,8 @@ public class UnreadCounterTextView extends View {
     CharSequence lastText;
 
     private boolean textInfo;
-    private ChannelMembershipLabel membershipLabel;
+    private ChannelMembershipLabel membershipLabel, membershipLabelOut;
+    private int deferredMembershipBell;
     private boolean presented;
     private CharSequence pendingText;
     private boolean pendingFromBottom;
@@ -79,6 +82,46 @@ public class UnreadCounterTextView extends View {
     };
     int textColorKey = Theme.key_chat_fieldOverlayText;
 
+    private long replaceDuration = 150;
+    private android.animation.TimeInterpolator replaceInterpolator;
+    private float replaceDistance = 18;
+    private int textColorKeyOut = -1;
+    private boolean rollChangedWords;
+    private StaticLayout rollPrefix, rollOut, rollIn;
+    private float rollPrefixWidth, rollOutWidth;
+
+    public void setRollChangedWords(boolean roll) {
+        rollChangedWords = roll;
+    }
+
+    private static int commonWordsPrefix(CharSequence a, CharSequence b) {
+        if (a == null || b == null) return 0;
+        int n = Math.min(a.length(), b.length()), i = 0;
+        while (i < n && a.charAt(i) == b.charAt(i)) i++;
+        if (i == a.length() || i == b.length()) return 0;
+        while (i > 0 && a.charAt(i - 1) != ' ') i--;
+        return i;
+    }
+
+    private float outEnd = 1f;
+
+    public void setReplaceOutEnd(float end) {
+        outEnd = end;
+    }
+
+    private float replaceTime = 1f;
+
+    private float outAlpha() {
+        if (outEnd >= 1f) return 1f - replaceProgress;
+        return Math.max(0f, 1f - replaceTime / outEnd);
+    }
+
+    public void setReplaceAnimation(long duration, android.animation.TimeInterpolator interpolator, float distanceDp) {
+        replaceDuration = duration;
+        replaceInterpolator = interpolator;
+        replaceDistance = distanceDp;
+    }
+
     public UnreadCounterTextView(Context context) {
         super(context);
         textPaint.setTextSize(AndroidUtilities.dp(13));
@@ -89,7 +132,10 @@ public class UnreadCounterTextView extends View {
     }
 
     public void setText(CharSequence text, boolean animatedFromBottom) {
-        membershipLabel = null;
+        if (membershipLabel != null) {
+            setText(text);
+            return;
+        }
         if (presented && isAttachedToWindow()
                 && (UiAnimationClock.isPaused() || getWindowVisibility() != VISIBLE)) {
             if (pendingText == null && (textInfo || !android.text.TextUtils.equals(lastText, text))
@@ -130,26 +176,40 @@ public class UnreadCounterTextView extends View {
                     || (snapshot != null && snapshot.isWindowPaused()))) postOnAnimation(resumeText);
             return;
         }
+        layoutPaint.setTypeface(AndroidUtilities.bold());
+        replaceText(singleLine(text, layoutPaint), text, animatedFromBottom);
+    }
+
+    private void replaceText(StaticLayout next, CharSequence description, boolean animatedFromBottom) {
         if (snapshot != null) snapshot.finish();
         finishReplacement();
-        lastText = text;
-        textInfo = false;
+        final CharSequence previous = textLayout != null ? textLayout.getText() : null;
+        final int previousWidth = layoutTextWidth;
         this.animatedFromBottom = animatedFromBottom;
         textLayoutOut = textLayout;
         iconOut = icon;
-        layoutPaint.setTypeface(AndroidUtilities.bold());
-        layoutTextWidth = (int) Math.ceil(Layout.getDesiredWidth(text, layoutPaint));
-        icon = null;
-        textLayout = new StaticLayout(text, layoutPaint, layoutTextWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
-        setContentDescription(text);
-        invalidate();
+        bindText(next, description);
+        CharSequence text = next.getText();
+
+        rollPrefix = rollOut = rollIn = null;
+        final int common = rollChangedWords && iconOut == null ? commonWordsPrefix(previous, text) : 0;
+        if (common > 0 && textLayoutOut != null) {
+            CharSequence prefix = text.subSequence(0, common), out = previous.subSequence(common, previous.length()), in = text.subSequence(common, text.length());
+            rollPrefixWidth = Layout.getDesiredWidth(prefix, layoutPaint);
+            rollOutWidth = previousWidth;
+            rollPrefix = new StaticLayout(prefix, layoutPaint, (int) Math.ceil(rollPrefixWidth), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
+            rollOut = new StaticLayout(out, layoutPaint, (int) Math.ceil(Layout.getDesiredWidth(out, layoutPaint)), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
+            rollIn = new StaticLayout(in, layoutPaint, (int) Math.ceil(Layout.getDesiredWidth(in, layoutPaint)), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
+        }
 
         if (textLayoutOut != null || iconOut != null) {
             replaceProgress = 0;
+            replaceTime = 0;
             replaceAnimator = ValueAnimator.ofFloat(0,1f);
             replaceAnimator.addUpdateListener(animation -> {
                 if (replaceAnimator != animation) return;
                 replaceProgress = (float) animation.getAnimatedValue();
+                replaceTime = animation.getAnimatedFraction();
                 invalidate();
             });
             replaceAnimator.addListener(new AnimatorListenerAdapter() {
@@ -160,7 +220,8 @@ public class UnreadCounterTextView extends View {
                     finishReplacement();
                 }
             });
-            replaceAnimator.setDuration(150);
+            replaceAnimator.setDuration(replaceDuration);
+            if (replaceInterpolator != null) replaceAnimator.setInterpolator(replaceInterpolator);
             replaceAnimator.start();
             UiAnimationClock.track(replaceAnimator, animationResumeGate);
         }
@@ -168,27 +229,92 @@ public class UnreadCounterTextView extends View {
 
     public void setText(CharSequence text) {
         membershipLabel = null;
+        layoutPaint.setTypeface(AndroidUtilities.bold());
+        setStaticText(singleLine(text, layoutPaint), text);
+    }
+
+    private void setStaticText(StaticLayout next, CharSequence description) {
         if (snapshot != null) snapshot.finish();
         pendingText = null;
         removeCallbacks(resumeText);
         presented = false;
-        windowPausedAnimator = null;
         finishReplacement();
-        lastText = text;
+        bindText(next, description);
+    }
+
+    static StaticLayout singleLine(CharSequence text, TextPaint paint) {
+        int width = (int) Math.ceil(Layout.getDesiredWidth(text, paint));
+        return new StaticLayout(text, paint, width, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, true);
+    }
+
+    private void bindText(StaticLayout next, CharSequence description) {
+        lastText = next.getText();
         textInfo = false;
-        layoutPaint.setTypeface(AndroidUtilities.bold());
-        layoutTextWidth = (int) Math.ceil(Layout.getDesiredWidth(text, layoutPaint));
         icon = null;
-        textLayout = new StaticLayout(text, layoutPaint, layoutTextWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, true);
-        setContentDescription(text);
+        textLayout = next;
+        layoutTextWidth = next.getWidth();
+        setContentDescription(description);
         invalidate();
     }
 
     public void setChannelMembershipText(CharSequence text, CharSequence compactText, int leading, int chevron) {
-        if (membershipLabel != null && membershipLabel.matches(text, compactText, leading, chevron)) return;
-        setText(text);
-        membershipLabel = new ChannelMembershipLabel(getContext(), text, compactText, leading, chevron);
-        invalidate();
+        setChannelMembershipText(text, compactText, leading, chevron, false);
+    }
+
+    public void setChannelMembershipText(CharSequence text, CharSequence compactText, int leading, int chevron, boolean sideMute) {
+        deferredMembershipBell = sideMute && ChannelMembershipLabel.isBell(leading) ? leading : 0;
+        if (deferredMembershipBell != 0) leading = 0;
+        ChannelMembershipLabel previous = membershipLabel;
+        if (sideMute && membershipLabelOut != null && ChannelMembershipLabel.isBell(membershipLabelOut.leadingId)) finishReplacement();
+        if (previous != null && previous.matches(text, compactText, leading, chevron)) {
+            updateMembershipMetrics();
+            return;
+        }
+
+        layoutPaint.setTypeface(AndroidUtilities.bold());
+        ChannelMembershipLabel next = new ChannelMembershipLabel(getContext(), text, compactText, leading, chevron);
+        next.prepare(layoutPaint);
+        boolean animate = previous != null && !TextUtils.equals(previous.text, text)
+                && !(sideMute && ChannelMembershipLabel.isBell(previous.leadingId)) && !previous.prepare(layoutPaint)
+                && fitsMembershipLine(previous.line) && fitsMembershipLine(next.line)
+                && isAttachedToWindow() && getWindowVisibility() == VISIBLE && !UiAnimationClock.isPaused();
+        membershipLabel = next;
+        if (animate) {
+            setReplaceAnimation(320, CubicBezierInterpolator.EASE_OUT_QUINT, 12);
+            setReplaceOutEnd(previous.isAddToChatsOffer() ? .6f : 1f);
+            setRollChangedWords(previous.leadingId == leading && !next.isAddToChatsOffer());
+            replaceText(next.line, text, true);
+            setRollChangedWords(false);
+            if (replaceAnimator != null) membershipLabelOut = previous;
+        } else {
+            setStaticText(next.line, text);
+        }
+    }
+
+    public void restoreChannelMembershipBell() {
+        if (membershipLabel != null && deferredMembershipBell != 0) {
+            setChannelMembershipText(membershipLabel.text, membershipLabel.compactText, deferredMembershipBell, membershipLabel.trailingId, false);
+        }
+    }
+
+    private boolean rtlMembership() {
+        return LocaleController.isRTL || getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+    }
+
+    private boolean fitsMembershipLine(StaticLayout line) {
+        return !rtlMembership() && getResources().getConfiguration().fontScale == 1f
+                && line.getLineCount() == 1 && line.getHeight() <= getHeight()
+                && line.getWidth() + circleWidth + AndroidUtilities.dp(24) <= getWidth();
+    }
+
+    private void updateMembershipMetrics() {
+        if (membershipLabel.prepare(layoutPaint)) {
+            finishReplacement();
+            bindText(membershipLabel.line, membershipLabel.text);
+        } else if (membershipLabelOut != null && (!fitsMembershipLine(membershipLabelOut.line)
+                || !fitsMembershipLine(membershipLabel.line))) {
+            finishReplacement();
+        }
     }
 
     public CharSequence getText() {
@@ -230,6 +356,7 @@ public class UnreadCounterTextView extends View {
     }
 
     private void finishReplacement() {
+        membershipLabelOut = null;
         windowPausedAnimator = null;
         ValueAnimator previous = replaceAnimator;
         replaceAnimator = null;
@@ -357,6 +484,9 @@ public class UnreadCounterTextView extends View {
     }
 
     private void drawContent(Canvas canvas) {
+        if (membershipLabel != null) updateMembershipMetrics();
+        final int viewWidth = membershipLabel == null ? getMeasuredWidth() : getWidth();
+        final int viewHeight = membershipLabel == null ? getMeasuredHeight() : getHeight();
         Layout layout = textLayout;
         int color = Theme.getColor(isEnabled() ? textColorKey : Theme.key_windowBackgroundWhiteGrayText, getResourceProvider());
         if (textColor != color) {
@@ -372,8 +502,8 @@ public class UnreadCounterTextView extends View {
         }
 
         if (getParent() != null) {
-            int contentWidth = getMeasuredWidth();
-            int x = (getMeasuredWidth() - contentWidth) / 2;
+            int contentWidth = viewWidth;
+            int x = (viewWidth - contentWidth) / 2;
             if (rippleColor != Theme.getColor(textColorKey, getResourceProvider()) || selectableBackground == null) {
                 selectableBackground = Theme.createSimpleSelectorCircleDrawable(AndroidUtilities.dp(60), 0, ColorUtils.setAlphaComponent(rippleColor = Theme.getColor(textColorKey, getResourceProvider()), 26));
                 selectableBackground.setCallback(this);
@@ -381,23 +511,42 @@ public class UnreadCounterTextView extends View {
             int start = (getLeft() + x) <= 0 ? x - AndroidUtilities.dp(20) : x;
             int end = x + contentWidth > ((View) getParent()).getMeasuredWidth() ? x + contentWidth + AndroidUtilities.dp(20) : x + contentWidth;
             selectableBackground.setBounds(
-                    start, getMeasuredHeight() / 2 - contentWidth / 2,
-                    end, getMeasuredHeight() / 2 + contentWidth / 2
+                    start, viewHeight / 2 - contentWidth / 2,
+                    end, viewHeight / 2 + contentWidth / 2
             );
             selectableBackground.draw(canvas);
         }
-        if (membershipLabel != null) {
-            membershipLabel.draw(canvas, getMeasuredWidth(), getMeasuredHeight(), textColor, getTopOffset());
+        if (membershipLabel != null && !fitsMembershipLine(membershipLabel.line)) {
+            membershipLabel.draw(canvas, getWidth(), getHeight(), textColor, getTopOffset(), rtlMembership());
             return;
         }
         if (textLayout != null) {
             canvas.save();
-            if (replaceProgress != 1f && textLayoutOut != null) {
+            if (replaceProgress != 1f && rollPrefix != null) {
+                final int oldAlpha = layoutPaint.getAlpha();
+                final float width = AndroidUtilities.lerp(rollOutWidth, layoutTextWidth, replaceProgress);
+                final float x = (viewWidth - width) / 2f - circleWidth / 2f, y = (viewHeight - textLayout.getHeight()) / 2f + getTopOffset();
+                final float distance = AndroidUtilities.dp(replaceDistance) * (animatedFromBottom ? 1f : -1f);
+                canvas.save();
+                canvas.translate(x, y);
+                rollPrefix.draw(canvas);
+                canvas.clipRect(rollPrefixWidth - AndroidUtilities.dp(1), -AndroidUtilities.dp(3), width + AndroidUtilities.dp(4), textLayout.getHeight() + AndroidUtilities.dp(3));
+                canvas.save();
+                canvas.translate(rollPrefixWidth, -distance * replaceProgress);
+                layoutPaint.setAlpha((int) (oldAlpha * (1f - replaceProgress)));
+                rollOut.draw(canvas);
+                canvas.restore();
+                canvas.translate(rollPrefixWidth, distance * (1f - replaceProgress));
+                layoutPaint.setAlpha((int) (oldAlpha * replaceProgress));
+                rollIn.draw(canvas);
+                layoutPaint.setAlpha(oldAlpha);
+                canvas.restore();
+            } else if (replaceProgress != 1f && textLayoutOut != null) {
                 int oldAlpha = layoutPaint.getAlpha();
 
                 canvas.save();
-                canvas.translate((getMeasuredWidth() - textLayoutOut.getWidth()) / 2 - circleWidth / 2, (getMeasuredHeight() - textLayout.getHeight()) / 2 + getTopOffset());
-                canvas.translate(+(iconOut != null ? iconOut.getIntrinsicWidth() / 2 + AndroidUtilities.dp(3) : 0), (animatedFromBottom ? -1f : 1f) * AndroidUtilities.dp(18) * replaceProgress);
+                canvas.translate((viewWidth - textLayoutOut.getWidth()) / 2 - circleWidth / 2, (viewHeight - textLayout.getHeight()) / 2 + getTopOffset());
+                canvas.translate(+(iconOut != null ? iconOut.getIntrinsicWidth() / 2 + AndroidUtilities.dp(3) : 0), (animatedFromBottom ? -1f : 1f) * AndroidUtilities.dp(replaceDistance) * replaceProgress);
                 if (iconOut != null) {
                     iconOut.setBounds(
                             -iconOut.getIntrinsicWidth() - AndroidUtilities.dp(6),
@@ -405,16 +554,18 @@ public class UnreadCounterTextView extends View {
                             -AndroidUtilities.dp(6),
                             (textLayout.getHeight() + iconOut.getIntrinsicHeight()) / 2 + AndroidUtilities.dp(1)
                     );
-                    iconOut.setAlpha((int) (oldAlpha * (1f - replaceProgress)));
+                    iconOut.setAlpha((int) (oldAlpha * outAlpha()));
                     iconOut.draw(canvas);
                 }
-                layoutPaint.setAlpha((int) (oldAlpha * (1f - replaceProgress)));
+                if (textColorKeyOut != -1 && isEnabled()) layoutPaint.setColor(Theme.getColor(textColorKeyOut, getResourceProvider()));
+                layoutPaint.setAlpha((int) (oldAlpha * outAlpha()));
                 textLayoutOut.draw(canvas);
+                if (textColorKeyOut != -1) layoutPaint.setColor(textColor);
                 canvas.restore();
 
                 canvas.save();
-                canvas.translate((getMeasuredWidth() - layoutTextWidth) / 2 - circleWidth / 2, (getMeasuredHeight() - textLayout.getHeight()) / 2 + getTopOffset());
-                canvas.translate(+(icon != null ? icon.getIntrinsicWidth() / 2 + AndroidUtilities.dp(3) : 0), (animatedFromBottom ? 1f : -1f) * AndroidUtilities.dp(18) * (1f - replaceProgress));
+                canvas.translate((viewWidth - layoutTextWidth) / 2 - circleWidth / 2, (viewHeight - textLayout.getHeight()) / 2 + getTopOffset());
+                canvas.translate(+(icon != null ? icon.getIntrinsicWidth() / 2 + AndroidUtilities.dp(3) : 0), (animatedFromBottom ? 1f : -1f) * AndroidUtilities.dp(replaceDistance) * (1f - replaceProgress));
                 if (icon != null) {
                     icon.setBounds(
                             -icon.getIntrinsicWidth() - AndroidUtilities.dp(6),
@@ -431,7 +582,8 @@ public class UnreadCounterTextView extends View {
 
                 layoutPaint.setAlpha(oldAlpha);
             } else {
-                canvas.translate((getMeasuredWidth() - layoutTextWidth) / 2 - circleWidth / 2 + (icon != null ? icon.getIntrinsicWidth() / 2 + AndroidUtilities.dp(3) : 0), (getMeasuredHeight() - textLayout.getHeight()) / 2 + getTopOffset());
+                textColorKeyOut = -1;
+                canvas.translate((viewWidth - layoutTextWidth) / 2 - circleWidth / 2 + (icon != null ? icon.getIntrinsicWidth() / 2 + AndroidUtilities.dp(3) : 0), (viewHeight - textLayout.getHeight()) / 2 + getTopOffset());
                 if (icon != null) {
                     icon.setBounds(
                             -icon.getIntrinsicWidth()-AndroidUtilities.dp(6),
@@ -451,8 +603,8 @@ public class UnreadCounterTextView extends View {
         if (currentCounterString != null) {
             if (layout != null) {
                 int lineWidth = (int) Math.ceil(layout.getLineWidth(0));
-                int x = (getMeasuredWidth() - lineWidth) / 2 + lineWidth - circleWidth / 2 + AndroidUtilities.dp(6);
-                rect.set(x, getMeasuredHeight() / 2 - AndroidUtilities.dp(10), x + circleWidth, getMeasuredHeight() / 2 + AndroidUtilities.dp(10));
+                int x = (viewWidth - lineWidth) / 2 + lineWidth - circleWidth / 2 + AndroidUtilities.dp(6);
+                rect.set(x, viewHeight / 2 - AndroidUtilities.dp(10), x + circleWidth, viewHeight / 2 + AndroidUtilities.dp(10));
                 canvas.drawRoundRect(rect, AndroidUtilities.dp(10), AndroidUtilities.dp(10), paint);
                 canvas.drawText(currentCounterString, rect.centerX() - textWidth / 2.0f, rect.top + AndroidUtilities.dp(14.5f), textPaint);
             }
@@ -460,6 +612,9 @@ public class UnreadCounterTextView extends View {
     }
 
     public void setTextColorKey(int textColorKey) {
+        if (this.textColorKey != textColorKey && replaceAnimator != null && replaceAnimator.isRunning() && textLayoutOut != null) {
+            textColorKeyOut = this.textColorKey;
+        }
         this.textColorKey = textColorKey;
         invalidate();
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Vedlikehold</string>
+    <string name="NM_WL_MaintenanceBody">Tjenesten for å omgå tillatelseslister er midlertidig utilgjengelig. Kjøp og fornyelse av abonnementer er satt på pause. Den gjenværende abonnementstiden din er bevart. Nedtellingen fortsetter automatisk når tjenesten er tilgjengelig igjen.</string>
+    <string name="NM_WL_MaintenanceFrozen">Den gjenværende abonnementstiden din er fryst: %1$s.</string>
+</resources>

@@ -4,9 +4,9 @@ import java.util.concurrent.TimeUnit
 
 def targets = [
     [path: 'TMessagesProj/jni/tgcalls', head: 'acbf59f0b6108af3afff0d64c7125ac25a27884a',
-     patches: ['tgcalls-audio-normalization.patch', 'tgcalls-video-capture-bridge.patch']],
+     patches: ['tgcalls-audio-normalization.patch', 'tgcalls-video-capture-bridge.patch', 'tgcalls-negotiation-state.patch']],
     [path: 'TMessagesProj/jni/voip/webrtc', head: 'f52456fd658c01de0551d23a44ebfffe0f35c128',
-     patches: ['webrtc-capture-observer-borrow.patch']]
+     patches: ['webrtc-capture-observer-borrow.patch', 'webrtc-call-certificate.patch']]
 ]
 def lockFile = new File(settingsDir, '.gradle/tgcalls-patches.lock')
 lockFile.parentFile.mkdirs()

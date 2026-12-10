@@ -111,6 +111,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
     private int lastWidth;
 
     private int offsetX;
+    private int layoutOffsetX;
     private int offsetY;
     private int textWidth;
     private int totalWidth;
@@ -536,7 +537,8 @@ public class SimpleTextView extends View implements Drawable.Callback {
             } else {
                 offsetX = -dp(8);
             }
-            offsetX += getPaddingLeft();
+            layoutOffsetX = horizontalGravity == Gravity.CENTER_HORIZONTAL ? -(int) firstLineLeft : 0;
+            offsetX += getPaddingLeft() - layoutOffsetX;
             textDoesNotFit = overflows;
             textOverflow = Math.max(0f, firstLineWidth + rightDrawableWidth - (width - paddingRight));
             checkUi_layerType();
@@ -1212,7 +1214,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
         if (replacedDrawable != null && replacedText != null) {
             int x = (int) (scrollX + replacingDrawableTextOffset);
             if ((gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL) {
-                x += offsetX;
+                x += offsetX + layoutOffsetX;
             }
             int y;
             if ((gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.CENTER_VERTICAL) {
@@ -1345,10 +1347,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 wrapBackgroundDrawable.setBounds(x, 0, x + w, getMeasuredHeight());
                 wrapBackgroundDrawable.draw(canvas);
             }
-            if (offsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
+            if (offsetX + layoutOffsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
                 canvas.save();
-                canvas.translate(offsetX + textOffsetX + scrollX, offsetY);
-                layoutX += offsetX + textOffsetX + scrollX;
+                canvas.translate(offsetX + layoutOffsetX + textOffsetX + scrollX, offsetY);
+                layoutX += offsetX + layoutOffsetX + textOffsetX + scrollX;
                 layoutY += offsetY;
             }
             drawLayout(canvas);
@@ -1384,7 +1386,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                 canvas.translate(nextScrollX, 0);
                 drawLayout(canvas);
             }
-            if (offsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
+            if (offsetX + layoutOffsetX + textOffsetX != 0 || offsetY != 0 || scrollingOffset != 0) {
                 canvas.restore();
             }
             if (isRightDrawableVisible(rightDrawable) && !rightDrawableHidden && !rightDrawableOutside && rightDrawableInside) {

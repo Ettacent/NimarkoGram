@@ -2,29 +2,36 @@
 package org.telegram.ui.Components;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.StaticLayout;
 import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 
-import androidx.core.content.ContextCompat;
-
 import app.nimarkogram.messenger.icons.IconResources;
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.R;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 final class ChannelMembershipLabel {
     private final Context context;
-    private final int leadingId, trailingId;
-    private final CharSequence text, compactText;
+    final int leadingId, trailingId;
+    final CharSequence text, compactText;
+    StaticLayout line;
+    private final TextPaint measuredPaint = new TextPaint();
+    private float density;
+    private Resources iconResources;
+    private int fittedTextWidth;
     private final TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private Drawable leading, trailing;
     private long iconGeneration = Long.MIN_VALUE;
@@ -39,7 +46,6 @@ final class ChannelMembershipLabel {
         this.compactText = TextUtils.stringOrSpannedString(compactText);
         leadingId = leading;
         trailingId = trailing;
-        paint.setTypeface(AndroidUtilities.bold());
     }
 
     boolean matches(CharSequence text, CharSequence compactText, int lead, int trail) {
@@ -47,17 +53,73 @@ final class ChannelMembershipLabel {
                 && TextUtils.equals(this.compactText, compactText);
     }
 
-    void draw(Canvas canvas, int width, int height, int color, float topOffset) {
+    static boolean isBell(int id) {
+        return id == R.drawable.news_muted || id == R.drawable.news_unmuted;
+    }
+
+    boolean isAddToChatsOffer() {
+        return leadingId == R.drawable.news_chat_add;
+    }
+
+    boolean prepare(TextPaint source) {
+        Resources resources = context.getResources();
+        if (!(resources instanceof IconResources)) {
+            Context app = context.getApplicationContext();
+            if (app != null && app.getResources() instanceof IconResources pack) resources = pack;
+        }
+        long generation = resources instanceof IconResources pack ? pack.getReplacementGeneration() : 0L;
+        if (line != null && resources == iconResources && generation == iconGeneration
+                && density == AndroidUtilities.density && sameMetrics(source)) {
+            return false;
+        }
+        iconResources = resources;
+        iconGeneration = generation;
+        density = AndroidUtilities.density;
+        measuredPaint.set(source);
+        paint.set(source);
+        SpannableStringBuilder full = new SpannableStringBuilder();
+        if (leadingId != 0) {
+            appendIcon(full, leadingId, leadingId == R.drawable.news_plus ? 24 : 20);
+            full.append(' ');
+        }
+        full.append(text);
+        if (trailingId != 0) {
+            full.append(' ');
+            appendIcon(full, trailingId, 18);
+        }
+        line = UnreadCounterTextView.singleLine(full, source);
+        leading = trailing = null;
+        width = -1;
+        return true;
+    }
+
+    private boolean sameMetrics(TextPaint source) {
+        if (Build.VERSION.SDK_INT >= 28) return measuredPaint.equalsForTextMeasurement(source);
+        return measuredPaint.getTypeface() == source.getTypeface()
+                && measuredPaint.getTextSize() == source.getTextSize()
+                && measuredPaint.getTextScaleX() == source.getTextScaleX()
+                && measuredPaint.getTextSkewX() == source.getTextSkewX()
+                && measuredPaint.getFlags() == source.getFlags()
+                && measuredPaint.getTextLocales().equals(source.getTextLocales())
+                && TextUtils.equals(measuredPaint.getFontFeatureSettings(), source.getFontFeatureSettings());
+    }
+
+    private void appendIcon(SpannableStringBuilder full, int id, int sizeDp) {
+        Drawable drawable = load(id);
+        if (drawable == null) return;
+        ColoredImageSpan span = new ColoredImageSpan(drawable, ColoredImageSpan.ALIGN_CENTER);
+        span.setSize(dp(sizeDp));
+        int start = full.length();
+        full.append('\uFFFC');
+        full.setSpan(span, start, full.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    void draw(Canvas canvas, int width, int height, int color, float topOffset, boolean rtl) {
         if (width <= 0 || height <= 0) return;
-        long generation = context.getResources() instanceof IconResources pack
-                ? pack.getReplacementGeneration() : 0L;
-        if (generation != iconGeneration) {
-            iconGeneration = generation;
+        if (this.width < 0) {
             leading = load(leadingId);
             trailing = load(trailingId);
-            this.width = -1;
         }
-        final boolean rtl = LocaleController.isRTL;
         final float textSize = sp(15f);
         if (width != this.width || height != this.height || rtl != this.rtl || textSize != this.textSize) {
             this.width = width;
@@ -78,10 +140,10 @@ final class ChannelMembershipLabel {
             start += leadingSize + (leadingSize > 0 ? gap : 0);
         }
         canvas.save();
-        canvas.translate(start, centerY - layout.getHeight() / 2f);
+        canvas.translate(start - (layout.getWidth() - fittedTextWidth) / 2f, centerY - layout.getHeight() / 2f);
         layout.draw(canvas);
         canvas.restore();
-        start += layout.getWidth();
+        start += fittedTextWidth;
         if (rtl) drawIcon(canvas, leading, leadingSize, start + gap, centerY, color);
         else drawIcon(canvas, trailing, trailingSize, start + gap, centerY, color);
     }
@@ -119,7 +181,12 @@ final class ChannelMembershipLabel {
                 }
             }
         }
-        groupWidth = layout.getWidth()
+        float widest = 0;
+        for (int i = 0; i < layout.getLineCount(); i++) {
+            widest = Math.max(widest, layout.getLineMax(i));
+        }
+        fittedTextWidth = Math.min(layout.getWidth(), (int) Math.ceil(widest));
+        groupWidth = fittedTextWidth
                 + (leadingSize > 0 ? leadingSize + gap : 0)
                 + (trailingSize > 0 ? trailingSize + gap : 0);
     }
@@ -151,7 +218,7 @@ final class ChannelMembershipLabel {
     }
 
     private Drawable load(int id) {
-        Drawable drawable = id == 0 ? null : ContextCompat.getDrawable(context, id);
+        Drawable drawable = id == 0 ? null : iconResources.getDrawable(id, context.getTheme());
         return drawable == null ? null : drawable.mutate();
     }
 

@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import java.util.concurrent.locks.ReentrantLock;
 import app.nimarkogram.messenger.banners.BannerConfig;
+import app.nimarkogram.messenger.banners.BannerHttp;
 import app.nimarkogram.messenger.utils.InlineAuth;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -281,7 +282,7 @@ public final class WlAccess {
         return ApplicationLoader.applicationContext.getSharedPreferences("nimarko_wl", Context.MODE_PRIVATE);
     }
 
-    public static boolean enabled() { return prefs().getBoolean("enabled", false); }
+    public static boolean enabled() { return false; }
 
     private static long uid(int account) {
         return account >= 0 && account < UserConfig.MAX_ACCOUNT_COUNT
@@ -340,6 +341,43 @@ public final class WlAccess {
             return host.equals("yoomoney.ru") || host.endsWith(".yoomoney.ru")
                     || host.equals("yookassa.ru") || host.endsWith(".yookassa.ru");
         } catch (Exception ignored) { return false; }
+    }
+
+    public interface FrozenTimeCallback {
+        void done(long seconds);
+    }
+
+    static long frozenSeconds(JSONObject state, long owner) {
+        Object uid = state.opt("uid");
+        Object seconds = state.opt("frozen_remaining_seconds");
+        if (owner <= 0 || !Boolean.TRUE.equals(state.opt("maintenance"))
+                || !"maintenance".equals(state.opt("status"))
+                || !(uid instanceof Long || uid instanceof Integer) || ((Number) uid).longValue() != owner
+                || !(seconds instanceof Long || seconds instanceof Integer)) return 0;
+        long value = ((Number) seconds).longValue();
+        return value > 0 && value / 86400 <= Integer.MAX_VALUE ? value : 0;
+    }
+
+    public static void readFrozenTime(int account, long owner, long epoch, FrozenTimeCallback callback) {
+        try {
+            execute(() -> {
+                if (!current(account, owner, epoch) || UserConfig.selectedAccount != account) return;
+                String token = BannerConfig.getAuthToken(account, owner);
+                if (token == null || token.isEmpty()) return;
+                try {
+                    Request request = new Request.Builder().url(BannerHttp.API + "/wl/status")
+                            .header("X-Auth-Token", token).build();
+                    JSONObject state = executeRequest(request);
+                    long seconds = frozenSeconds(state, owner);
+                    if (seconds > 0) AndroidUtilities.runOnUIThread(() -> {
+                        if (current(account, owner, epoch) && UserConfig.selectedAccount == account)
+                            callback.done(seconds);
+                    });
+                } catch (Exception ignored) {
+                }
+            }, () -> {});
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
     public static void checkout(int account, CheckoutCallback callback) {
@@ -1354,7 +1392,11 @@ public final class WlAccess {
         Request.Builder builder = new Request.Builder().url(ORIGIN + path);
         if (auth != null) builder.header("X-Auth-Token", auth);
         if (method.equals("POST")) builder.post(RequestBody.create(JSON, body == null ? EMPTY : body));
-        okhttp3.Call call = httpClient().newCall(builder.build());
+        return executeRequest(builder.build());
+    }
+
+    private static JSONObject executeRequest(Request request) throws Exception {
+        okhttp3.Call call = httpClient().newCall(request);
         call.timeout().timeout(remainingRequestMillis(), TimeUnit.MILLISECONDS);
         try (Response response = call.execute()) {
             if (response.handshake() == null) throw new IOException("untrusted_response");

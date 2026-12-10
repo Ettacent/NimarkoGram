@@ -1,6 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
-#include "filters.h"
-#include "twidget/gesture_policy.h"
+#include "twidget_client.h"
 
 #include <android/bitmap.h>
 #include <fcntl.h>
@@ -12,89 +11,46 @@
 #include <cerrno>
 
 #include <cstdint>
-#include <optional>
-#include <vector>
 
 namespace {
-jint verdictBits(const twidget::GestureVerdict &v) {
-    return jint(int(v.owner) | int(v.gesture) << 2 | (v.cancel ? 1 : 0) << 5 | (v.action ? int(*v.action) + 1 : 0) << 6 |
-                (v.event ? int(*v.event) + 1 : 0) << 9 | (v.edge ? 1 : 0) << 11);
-}
-jint verdictBits(const std::optional<twidget::GestureVerdict> &v) { return v ? verdictBits(*v) : -1; }
-twidget::GestureArbiter *arbiterOf(jlong h) { return reinterpret_cast<twidget::GestureArbiter *>(h); }
-
-template <class T, class Body> T guarded(T failed, Body body) noexcept {
-    try {
-        return body();
-    } catch (...) {
-        return failed;
-    }
-}
-template <class Body> void guarded(Body body) noexcept {
-    try {
-        body();
-    } catch (...) {
-    }
-}
-
 constexpr uint64_t kMaxFilterPixels = 8u * 1024 * 1024;
+constexpr jsize kMaxFilterSteps = 64;
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_arbiterCreate(JNIEnv *, jclass) {
-    return guarded(jlong(0), [] { return reinterpret_cast<jlong>(new twidget::GestureArbiter()); });
+    return twc_arbiter_create();
 }
 extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_arbiterDestroy(JNIEnv *, jclass,
                                                                                                     jlong h) {
-    delete arbiterOf(h);
+    twc_arbiter_destroy(h);
 }
 extern "C" JNIEXPORT jint JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_arbiterDown(
     JNIEnv *, jclass, jlong h, jdouble t, jdouble x, jdouble y, jboolean claimX, jboolean claimY, jboolean hold,
     jboolean mouse, jint button) {
-    if (!h)
-        return -1;
-    twidget::WidgetGestureClaim claim;
-    claim.x = claimX;
-    claim.y = claimY;
-    claim.hold = hold;
-    return guarded(jint(-1), [&] {
-        return verdictBits(arbiterOf(h)->down(t, x, y, claim, mouse ? twidget::PointerKind::Mouse : twidget::PointerKind::Touch, button));
-    });
+    return twc_arbiter_down(h, t, x, y, claimX, claimY, hold, mouse, button);
 }
 extern "C" JNIEXPORT jint JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_arbiterMove(JNIEnv *, jclass,
                                                                                                  jlong h, jdouble t,
                                                                                                  jdouble x, jdouble y) {
-    if (!h)
-        return -1;
-    return guarded(jint(-1), [&] { return verdictBits(arbiterOf(h)->move(t, x, y)); });
+    return twc_arbiter_move(h, t, x, y);
 }
 extern "C" JNIEXPORT jint JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_arbiterTick(JNIEnv *, jclass,
                                                                                                  jlong h, jdouble t) {
-    if (!h)
-        return -1;
-    return guarded(jint(-1), [&] { return verdictBits(arbiterOf(h)->tick(t)); });
+    return twc_arbiter_tick(h, t);
 }
 extern "C" JNIEXPORT jint JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_arbiterUp(JNIEnv *, jclass,
                                                                                                jlong h, jdouble t,
                                                                                                jdouble x, jdouble y) {
-    if (!h)
-        return -1;
-    return guarded(jint(-1), [&] { return verdictBits(arbiterOf(h)->up(t, x, y)); });
+    return twc_arbiter_up(h, t, x, y);
 }
 extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_arbiterCancel(JNIEnv *, jclass,
                                                                                                    jlong h) {
-    if (!h)
-        return;
-    guarded([&] { arbiterOf(h)->cancel(); });
+    twc_arbiter_cancel(h);
 }
 extern "C" JNIEXPORT jdouble JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_arbiterHoldDeadline(JNIEnv *,
                                                                                                            jclass,
                                                                                                            jlong h) {
-    if (!h)
-        return -1;
-    return guarded(jdouble(-1), [&]() -> jdouble {
-        auto deadline = arbiterOf(h)->holdDeadline();
-        return deadline ? *deadline : -1;
-    });
+    return twc_arbiter_hold_deadline(h);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetClientNative_filterPixels(
@@ -103,43 +59,25 @@ extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetClientNa
     if (!bitmap || !kinds || !amounts || !xs || !ys || !colors)
         return;
     jsize n = e->GetArrayLength(kinds);
-    if (n <= 0 || n > 64 || e->GetArrayLength(amounts) != n || e->GetArrayLength(xs) != n ||
+    if (n <= 0 || n > kMaxFilterSteps || e->GetArrayLength(amounts) != n || e->GetArrayLength(xs) != n ||
         e->GetArrayLength(ys) != n || e->GetArrayLength(colors) != n)
         return;
-    twlite::Filters steps;
-    bool read = guarded(false, [&] {
-        std::vector<jint> kind(n), color(n);
-        std::vector<jfloat> amount(n), x(n), y(n);
-        e->GetIntArrayRegion(kinds, 0, n, kind.data());
-        e->GetIntArrayRegion(colors, 0, n, color.data());
-        e->GetFloatArrayRegion(amounts, 0, n, amount.data());
-        e->GetFloatArrayRegion(xs, 0, n, x.data());
-        e->GetFloatArrayRegion(ys, 0, n, y.data());
-        for (jsize k = 0; k < n; k++) {
-            if (kind[k] < 0 || kind[k] > int(twlite::Filter::DropShadow))
-                continue;
-            twlite::Filter step;
-            step.kind = twlite::Filter::Kind(kind[k]);
-            step.amount = amount[k];
-            step.x = x[k];
-            step.y = y[k];
-            auto argb = uint32_t(color[k]);
-            step.color = twlite::Color{uint8_t(argb >> 16), uint8_t(argb >> 8), uint8_t(argb), uint8_t(argb >> 24)};
-            steps.push_back(step);
-        }
-        return true;
-    });
+    jint kind[kMaxFilterSteps], color[kMaxFilterSteps];
+    jfloat amount[kMaxFilterSteps], x[kMaxFilterSteps], y[kMaxFilterSteps];
+    e->GetIntArrayRegion(kinds, 0, n, kind);
+    e->GetIntArrayRegion(colors, 0, n, color);
+    e->GetFloatArrayRegion(amounts, 0, n, amount);
+    e->GetFloatArrayRegion(xs, 0, n, x);
+    e->GetFloatArrayRegion(ys, 0, n, y);
     AndroidBitmapInfo info;
     void *pixels = nullptr;
-    if (!read || steps.empty() || AndroidBitmap_getInfo(e, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+    if (AndroidBitmap_getInfo(e, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
         info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || uint64_t(info.width) * info.height > kMaxFilterPixels)
         return;
     if (AndroidBitmap_lockPixels(e, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
         return;
-    guarded([&] {
-        twlite::filter_pixels(static_cast<uint8_t *>(pixels), int(info.width), int(info.height), info.stride, false,
-                              steps, scale);
-    });
+    twc_filter_pixels(static_cast<uint8_t *>(pixels), int32_t(info.width), int32_t(info.height), info.stride, kind,
+                      amount, x, y, color, size_t(n), scale);
     AndroidBitmap_unlockPixels(e, bitmap);
 }
 

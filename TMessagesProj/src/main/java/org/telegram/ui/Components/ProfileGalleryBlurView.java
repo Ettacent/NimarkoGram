@@ -77,8 +77,8 @@ public class ProfileGalleryBlurView extends View {
 
     private RenderNode blurNode;
 
-    private final SizeNotifierFrameLayout.IViewWithInvalidateCallback[] listeners =
-            new SizeNotifierFrameLayout.IViewWithInvalidateCallback[3];
+    private final IViewWithInvalidateCallback[] listeners =
+            new IViewWithInvalidateCallback[3];
 
     private final AnimatedFloat alpha = new AnimatedFloat(this, 0, 350, CubicBezierInterpolator.DEFAULT);
 
@@ -182,7 +182,6 @@ public class ProfileGalleryBlurView extends View {
         super(context);
         alpha.set(1f, true);
 
-        usingRenderNode &= SharedConfig.useNewBlur;
         if (usingRenderNode) {
             setLayerType(View.LAYER_TYPE_HARDWARE, null);
             return;
@@ -413,7 +412,7 @@ public class ProfileGalleryBlurView extends View {
                 listeners[i] = null;
                 sourceViews[i] = source;
                 changed = true;
-                if (source instanceof SizeNotifierFrameLayout.IViewWithInvalidateCallback) {
+                if (source instanceof IViewWithInvalidateCallback) {
                     final Runnable callback = new Runnable() {
                         @Override
                         public void run() {
@@ -426,7 +425,7 @@ public class ProfileGalleryBlurView extends View {
                         }
             };
                     sourceCallbacks[i] = callback;
-                    listeners[i] = (SizeNotifierFrameLayout.IViewWithInvalidateCallback) source;
+                    listeners[i] = (IViewWithInvalidateCallback) source;
                     listeners[i].listenInvalidate(callback);
                 }
             }
@@ -823,8 +822,8 @@ public class ProfileGalleryBlurView extends View {
             recordingCanvas.restore();
         }
 
-        if (drawingView instanceof SizeNotifierFrameLayout.IViewWithInvalidateCallback) {
-            listeners[index] = (SizeNotifierFrameLayout.IViewWithInvalidateCallback) drawingView;
+        if (drawingView instanceof IViewWithInvalidateCallback) {
+            listeners[index] = (IViewWithInvalidateCallback) drawingView;
             listeners[index].listenInvalidate(invalidateTask);
         } else {
             listeners[index] = null;

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Wartungsarbeiten</string>
+    <string name="NM_WL_MaintenanceBody">Die Umgehung von Positivlisten ist vorübergehend nicht verfügbar. Der Kauf und die Verlängerung von Abonnements sind ausgesetzt. Die verbleibende Laufzeit deines Abos bleibt erhalten und läuft automatisch weiter, sobald der Dienst wieder verfügbar ist.</string>
+    <string name="NM_WL_MaintenanceFrozen">Die Restlaufzeit deines Abonnements ist eingefroren: %1$s.</string>
+</resources>

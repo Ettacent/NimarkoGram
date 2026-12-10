@@ -31,6 +31,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -49,6 +50,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -87,6 +89,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSlider;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ChatActivity;
@@ -103,6 +106,7 @@ import org.telegram.ui.Stories.LivePlayer;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
+import java.util.function.BooleanSupplier;
 
 import me.vkryl.android.animator.ListAnimator;
 import me.vkryl.android.animator.ReplaceAnimator;
@@ -138,6 +142,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private AudioPlayerAlert.ClippingTextViewSwitcher subtitleTextView;
     private AnimatorSet animatorSet;
     private boolean attachedToWindow;
+    private SplitMusicPanels splitMusicPanels;
+    private boolean musicSuppressedByRightPane;
     private VoIPService registeredVoIPService;
     private BaseFragment fragment;
     private ChatActivityInterface chatActivity;
@@ -1436,6 +1442,11 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     @Override
     protected void onDetachedFromWindow() {
         attachedToWindow = false;
+        if (splitMusicPanels != null) {
+            splitMusicPanels.remove(this);
+            splitMusicPanels = null;
+        }
+        musicSuppressedByRightPane = false;
         super.onDetachedFromWindow();
         checkCallAfterAnimation = false;
         checkLiveStoryAfterAnimation = false;
@@ -1522,6 +1533,12 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 .add(NotificationCenter.groupCallVisibilityChanged);
 
             prepareCurrentState();
+            if (fragment.getParentActivity() instanceof LaunchActivity launch) {
+                SplitMusicPanels panels = launch.getSplitMusicPanels();
+                if (panels != null && panels.add(this)) {
+                    splitMusicPanels = panels;
+                }
+            }
         }
 
         if (currentStyle == STYLE_ACTIVE_GROUP_CALL || currentStyle == STYLE_CONNECTING_GROUP_CALL) {
@@ -1881,11 +1898,162 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         titleTextView.setText(stringBuilder, false);
     }
 
+    public static final class SplitMusicPanels implements ViewTreeObserver.OnPreDrawListener {
+        private final INavigationLayout main;
+        private final INavigationLayout right;
+        private final BooleanSupplier isSplit;
+        private final ArrayList<FragmentContextView> panels = new ArrayList<>();
+        private final Rect visibleBounds = new Rect();
+        private ViewTreeObserver observer;
+
+        public SplitMusicPanels(INavigationLayout main, INavigationLayout right, BooleanSupplier isSplit) {
+            this.main = main;
+            this.right = right;
+            this.isSplit = isSplit;
+        }
+
+        private boolean add(FragmentContextView panel) {
+            INavigationLayout layout = panel.fragment.getParentLayout();
+            if (layout != main && layout != right) {
+                return false;
+            }
+            panels.add(panel);
+            if (observer == null || !observer.isAlive()) {
+                observer = panel.getViewTreeObserver();
+                observer.addOnPreDrawListener(this);
+            }
+            return true;
+        }
+
+        private void remove(FragmentContextView panel) {
+            panels.remove(panel);
+            if (panels.isEmpty() && observer != null) {
+                if (observer.isAlive()) {
+                    observer.removeOnPreDrawListener(this);
+                }
+                observer = null;
+            }
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            if (panels.isEmpty()) {
+                return true;
+            }
+            MessageObject track = MediaController.getInstance().getPlayingMessageObject();
+            View rightContent = isSplit.getAsBoolean() && track != null && track.isMusic() ? topView(right) : null;
+            boolean rightOwnsMusic = false;
+            if (rightContent != null) {
+                for (FragmentContextView panel : panels) {
+                    if (panel.fragment.getParentLayout() == right
+                            && panel.visible && panel.currentStyle == STYLE_AUDIO_PLAYER
+                            && panel.lastMessageObject == track && panel.isEnabled()
+                            && panel.getWindowVisibility() == VISIBLE && panel.isShown()
+                            && isUnder(panel, rightContent, true)
+                            && isUnder(rightContent, right.getView(), true)
+                            && panel.getGlobalVisibleRect(visibleBounds)) {
+                        rightOwnsMusic = true;
+                        break;
+                    }
+                }
+            }
+
+            View mainContent = rightOwnsMusic ? topView(main) : null;
+            boolean layoutChanged = false;
+            for (FragmentContextView panel : panels) {
+                if (panel.fragment.getParentLayout() == main) {
+                    layoutChanged |= panel.setMusicSuppressedByRightPane(
+                            mainContent != null && isUnder(panel, mainContent, false)
+                                    && isUnder(mainContent, main.getView(), false), track);
+                }
+            }
+            return !layoutChanged;
+        }
+
+        private static View topView(INavigationLayout layout) {
+            BaseFragment top = layout.getLastFragment();
+            return top == null ? null : top.getFragmentView();
+        }
+
+        private static boolean isUnder(View child, View ancestor, boolean requireVisible) {
+            View view = child;
+            while (view != null) {
+                if (requireVisible && (view.getVisibility() != VISIBLE || view.getAlpha() <= 0f)) {
+                    return false;
+                }
+                if (view == ancestor) {
+                    return true;
+                }
+                view = view.getParent() instanceof View ? (View) view.getParent() : null;
+            }
+            return false;
+        }
+    }
+
+    private boolean setMusicSuppressedByRightPane(boolean suppressed, MessageObject track) {
+        if (musicSuppressedByRightPane == suppressed) {
+            return false;
+        }
+        musicSuppressedByRightPane = suppressed;
+        if (track == null || !track.isMusic()) {
+            return false;
+        }
+        boolean wasVisible = visible;
+        boolean wasClosingAudio = suppressed && currentStyle == STYLE_AUDIO_PLAYER && animatorSet != null;
+        if (suppressed || !visible) {
+            checkPlayer(true, true);
+        }
+        return visible != wasVisible || wasClosingAudio;
+    }
+
+    private void setPlayerVisibility(int visibility, boolean paneHandoff) {
+        if (paneHandoff && getParent() instanceof View wrapper
+                && wrapper.getParent() instanceof AnimatedLinearLayout layout) {
+            layout.setViewVisible(wrapper, visibility == VISIBLE, false);
+        }
+        setVisibility(visibility);
+    }
+
     private void checkPlayer(boolean create) {
+        checkPlayer(create, false);
+    }
+
+    private void checkPlayer(boolean create, boolean paneHandoff) {
         if (visible && (currentStyle == STYLE_CONNECTING_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL || (currentStyle == STYLE_INACTIVE_GROUP_CALL || currentStyle == STYLE_IMPORTING_MESSAGES) && !isPlayingVoice())) {
             return;
         }
         MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
+        if (musicSuppressedByRightPane && messageObject != null && messageObject.isMusic()) {
+            if (currentStyle == STYLE_AUDIO_PLAYER && (visible || animatorSet != null)) {
+                if (playbackSpeedButton != null && playbackSpeedButton.isSubMenuShowing()) {
+                    playbackSpeedButton.toggleSubMenu();
+                }
+                if (animatorSet != null) {
+                    AnimatorSet animation = animatorSet;
+                    animatorSet = null;
+                    animation.cancel();
+                }
+                visible = false;
+                lastMessageObject = null;
+                setTopPadding(0);
+                setPlayerVisibility(GONE, true);
+                boolean checkStory = checkLiveStoryAfterAnimation;
+                boolean checkCall = checkCallAfterAnimation;
+                boolean checkImport = checkImportAfterAnimation;
+                checkLiveStoryAfterAnimation = false;
+                checkCallAfterAnimation = false;
+                checkPlayerAfterAnimation = false;
+                checkImportAfterAnimation = false;
+                if (checkStory) {
+                    checkLiveStory(true);
+                } else if (checkCall) {
+                    checkCall(true);
+                } else if (checkImport) {
+                    checkImport(true);
+                }
+            }
+            return;
+        }
         View fragmentView = fragment.getFragmentView();
         if (!create && fragmentView != null) {
             if (fragmentView.getParent() == null || ((View) fragmentView.getParent()).getVisibility() != VISIBLE) {
@@ -1959,7 +2127,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             }
         } else {
             checkCreateView();
-            if (currentStyle != STYLE_AUDIO_PLAYER && animatorSet != null && !create) {
+            if (currentStyle != STYLE_AUDIO_PLAYER && animatorSet != null && (!create || paneHandoff)) {
                 checkPlayerAfterAnimation = true;
                 return;
             }
@@ -2013,7 +2181,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                     animatorSet.start();
                 }
                 visible = true;
-                setVisibility(VISIBLE);
+                setPlayerVisibility(VISIBLE, paneHandoff);
             }
             if (MediaController.getInstance().isMessagePaused()) {
                 playPauseDrawable.setPause(false, !create);

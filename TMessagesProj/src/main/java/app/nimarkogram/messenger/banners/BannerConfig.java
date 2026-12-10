@@ -15,7 +15,7 @@ import java.io.File;
 
 public final class BannerConfig {
 
-    private static final String PREFS = "nimarko_banners";
+    static final String PREFS = "nimarko_banners";
 
     private static SharedPreferences prefs() {
         return ApplicationLoader.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);

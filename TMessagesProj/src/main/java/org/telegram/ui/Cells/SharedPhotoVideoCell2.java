@@ -31,6 +31,7 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
 import app.nimarkogram.messenger.icons.IconResources;
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import android.text.TextUtils;
 import android.util.Pair;
 import android.util.SparseArray;
@@ -54,9 +55,11 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.AvatarSpan;
 import org.telegram.ui.Components.AnimatedFloat;
@@ -69,6 +72,7 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.FlickerLoadingView;
 import org.telegram.ui.Components.Shaker;
 import org.telegram.ui.Components.Text;
+import org.telegram.ui.Components.VideoPlayer;
 import org.telegram.ui.Components.spoilers.SpoilerEffect;
 import org.telegram.ui.Components.spoilers.SpoilerEffect2;
 import org.telegram.ui.PhotoViewer;
@@ -77,6 +81,7 @@ import org.telegram.ui.Stories.recorder.DominantColors;
 import org.telegram.ui.Stories.recorder.StoryPrivacyBottomSheet;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 
 public class SharedPhotoVideoCell2 extends FrameLayout {
@@ -254,24 +259,192 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
                 + ":" + (media == null || media.video_cover == null ? 0 : media.video_cover.id);
     }
 
-    private TLRPC.Document getImageDocument(MessageObject messageObject) {
-        TLRPC.Document selected = messageObject.getDocument();
-        if (!messageObject.isStory()) return selected;
-        TLRPC.MessageMedia media = messageObject.storyItem.media;
-        if (media == null || media.document == null) return null;
-        if (selected != null && selected.id == media.document.id) return selected;
-        if (selected != null && media.alt_documents != null) {
-            for (TLRPC.Document alternative : media.alt_documents) {
-                if (alternative.id == selected.id) return selected;
-            }
+    private volatile StoryPreviewRequest storyPreviewRequest;
+    private boolean storyFullSizeRequested;
+    private StoryPreviewRequest retainedPosterOwner;
+
+    private static final class StoryPreviewRequest {
+        final int account;
+        final long accountSession, accountUser;
+        final MessageObject owner;
+        final TL_stories.StoryItem story;
+        TLRPC.Document initialPoster;
+        final TLRPC.MessageMedia media;
+        final TLRPC.Document original;
+        final ArrayList<TLRPC.Document> alternatives;
+        TLRPC.Document document;
+        Object lookup = new Object();
+        boolean resolving;
+        boolean needsRebind;
+        String retainedFullSizeKey;
+
+        StoryPreviewRequest(MessageObject message, TLRPC.MessageMedia media, TLRPC.Document preview) {
+            account = message.currentAccount;
+            accountSession = InAppNotifications.session(account);
+            accountUser = UserConfig.getInstance(account).getClientUserId();
+            owner = message;
+            story = message.storyItem;
+            initialPoster = MessageObject.isVideoDocument(preview) && canShowStoryPoster(message) ? preview : null;
+            this.media = media;
+            original = media.document;
+            alternatives = new ArrayList<>(media.alt_documents);
+            document = preview;
         }
-        return media.document;
+
+        boolean matches(MessageObject message) {
+            return message == owner && message.storyItem == story && message.storyItem.media == media
+                    && original == media.document
+                    && alternatives.equals(media.alt_documents);
+        }
     }
 
-    private String getStoryImageKey(MessageObject messageObject, int columns) {
+    private static boolean canShowStoryPoster(MessageObject message) {
+        return !message.hasMediaSpoilers() && TextUtils.isEmpty(MessagesController.getInstance(message.currentAccount)
+                .getRestrictionReason(message.messageOwner.restriction_reason));
+    }
+
+    private static TLRPC.Document currentRendition(TLRPC.MessageMedia media, TLRPC.Document selected) {
+        if (selected == null) return null;
+        if (selected == media.document || media.alt_documents.contains(selected)) return selected;
+        if (selected.id == 0) return null;
+        if (media.document.id == selected.id) return media.document;
+        for (TLRPC.Document alt : media.alt_documents) {
+            if (alt != null && alt.id == selected.id) return alt;
+        }
+        return null;
+    }
+
+    private static boolean sameRendition(TLRPC.Document a, TLRPC.Document b) {
+        if (a == null || b == null || a.id == 0 || a.id != b.id || a.dc_id != b.dc_id
+                || a.size != b.size || !TextUtils.equals(a.mime_type, b.mime_type) || a.thumbs.size() != b.thumbs.size()) return false;
+        for (int i = 0; i < a.thumbs.size(); i++) {
+            TLRPC.PhotoSize x = a.thumbs.get(i), y = b.thumbs.get(i);
+            if (x == y) continue;
+            if (x == null || y == null || x.getClass() != y.getClass() || x.w != y.w || x.h != y.h
+                    || !TextUtils.equals(x.type, y.type) || !Arrays.equals(x.bytes, y.bytes)) return false;
+            if (x.location != y.location && (x.location == null || y.location == null
+                    || x.location.volume_id != y.location.volume_id || x.location.local_id != y.location.local_id)) return false;
+        }
+        return true;
+    }
+
+    private boolean canReuseStoryLookup(StoryPreviewRequest old, StoryPreviewRequest fresh) {
+        if (old == null || old.initialPoster == null || fresh.initialPoster == null
+                || old.account != fresh.account || old.accountUser != fresh.accountUser
+                || old.accountSession != fresh.accountSession
+                || !InAppNotifications.isCurrent(fresh.account, fresh.accountUser, fresh.accountSession)
+                || old.story.id <= 0 || old.story.id != fresh.story.id
+                || old.story.dialogId == 0 || old.story.dialogId != fresh.story.dialogId
+                || fresh.owner.uploadingStory != null || getStoryPhoto(fresh.owner) != null
+                || !TextUtils.equals(boundStoryMediaKey, getStoryMediaKey(fresh.owner))
+                || old.alternatives.size() != fresh.alternatives.size()
+                || !sameRendition(old.original, fresh.original)) return false;
+        for (int i = 0; i < old.alternatives.size(); i++) {
+            if (!sameRendition(old.alternatives.get(i), fresh.alternatives.get(i))) return false;
+        }
+        return true;
+    }
+
+    private static boolean hasPreviewThumb(TLRPC.Document doc) {
+        if (doc == null) return false;
+        for (TLRPC.PhotoSize size : doc.thumbs) {
+            if (size instanceof TLRPC.TL_photoStrippedSize) {
+                if (size.bytes != null && size.bytes.length > 0) return true;
+            } else if (size != null && size.location != null && !(size instanceof TLRPC.TL_photoSizeEmpty) && !(size instanceof TLRPC.TL_photoPathSize)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private TLRPC.Document getStoryPreviewDocument(MessageObject message) {
+        TLRPC.MessageMedia media = getStoryMedia(message);
+        if (media == null || media.document == null || media.video_cover != null
+                || message.mediaThumb != null || (message.uploadingStory != null && message.uploadingStory.firstFramePath != null)
+                || media.alt_documents == null || media.alt_documents.isEmpty()
+                || MessagesController.getInstance(message.currentAccount).config.videoIgnoreAltDocuments.get()) {
+            storyPreviewRequest = null;
+            return media == null ? null : media.document;
+        }
+        TLRPC.Document original = media.document;
+        if (message.messageOwner.media == media && message.videoQualities != null && message.videoQualities.size() > 1
+                && message.highestQuality != null) {
+            TLRPC.Document known = currentRendition(media, message.highestQuality.document);
+            if (hasPreviewThumb(known)) {
+                if (storyPreviewRequest == null || !storyPreviewRequest.matches(message) || storyPreviewRequest.document != known) {
+                    storyPreviewRequest = new StoryPreviewRequest(message, media, known);
+                }
+                return known;
+            }
+        }
+        if (storyPreviewRequest == null || !storyPreviewRequest.matches(message)) {
+            StoryPreviewRequest previous = storyPreviewRequest;
+            boolean originalHasThumb = hasPreviewThumb(original);
+            for (TLRPC.Document alt : media.alt_documents) {
+                if (MessageObject.isVideoDocument(alt) && hasPreviewThumb(alt)) {
+                    StoryPreviewRequest request = new StoryPreviewRequest(message, media, originalHasThumb ? original : alt);
+                    boolean startLookup = true;
+                    if (canReuseStoryLookup(previous, request)) {
+                        TLRPC.Document selected = currentRendition(media, previous.document);
+                        if (hasPreviewThumb(selected)) {
+                            request.lookup = previous.lookup;
+                            request.initialPoster = request.document = selected;
+                            startLookup = !previous.resolving;
+                        }
+                    }
+                    request.resolving = true;
+                    storyPreviewRequest = request;
+                    if (startLookup) {
+                        FileLoader.getInstance(request.account).getFileDatabase().getQueue().postRunnable(() -> resolveStoryPreview(request));
+                    }
+                    return request.document;
+                }
+            }
+            storyPreviewRequest = null;
+            return original;
+        }
+        return storyPreviewRequest.document;
+    }
+
+    private void resolveStoryPreview(StoryPreviewRequest request) {
+        StoryPreviewRequest active = storyPreviewRequest;
+        if (active == null || active.lookup != request.lookup) return;
+        TLRPC.Document selected = request.original;
+        try {
+            FileLoader.getInstance(request.account).getFileDatabase().ensureDatabaseCreated();
+            ArrayList<VideoPlayer.Quality> qualities = VideoPlayer.getQualities(request.account, request.original, request.alternatives, 0, false);
+            if (qualities.size() > 1) {
+                VideoPlayer.VideoUri best = VideoPlayer.getQualityForPlayer(qualities);
+                if (best != null) selected = best.document;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+            selected = null;
+        }
+        TLRPC.Document resolved = selected;
+        AndroidUtilities.runOnUIThread(() -> {
+            StoryPreviewRequest current = storyPreviewRequest;
+            if (current == null || current.lookup != request.lookup) return;
+            current.resolving = false;
+            if (!current.matches(currentMessageObject)) return;
+            TLRPC.Document document = currentRendition(current.media, resolved);
+            if (!hasPreviewThumb(document) || current.document == document) return;
+            current.document = document;
+            current.needsRebind = true;
+            applyResolvedStoryPreview();
+        });
+    }
+
+    private void applyResolvedStoryPreview() {
+        StoryPreviewRequest request = storyPreviewRequest;
+        if (!attached || request == null || !request.needsRebind || !request.matches(currentMessageObject)) return;
+        request.needsRebind = false;
+        setMessageObject(currentMessageObject, currentParentColumnsCount);
+    }
+
+    private String getStoryImageKey(MessageObject messageObject, int columns, TLRPC.Document document) {
         if (messageObject == null || !messageObject.isStory()) return null;
-        Object parent = messageObject.isStory() ? messageObject.storyItem : messageObject;
-        TLRPC.Document document = getImageDocument(messageObject);
+        Object parent = messageObject.storyItem;
         TLRPC.Photo photo = getStoryPhoto(messageObject);
         ImageLocation image = null, thumb = null;
         if (messageObject.uploadingStory != null && messageObject.uploadingStory.firstFramePath != null) {
@@ -335,15 +508,109 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         }
     }
 
+    private static void setPosterHandoff(ImageReceiver receiver, boolean keep) {
+        receiver.setCrossfadeWithOldImage(keep);
+        receiver.setCrossfadeAlpha((byte) (keep ? 2 : 1));
+        receiver.setForceCrossfade(keep);
+    }
+
+    private static boolean retainPoster(ImageReceiver receiver, StoryPreviewRequest request, TLRPC.Document target, int stride) {
+        if (receiver.getParentObject() != request.story || receiver.getCurrentAccount() != request.account
+                || !receiver.getVisible() || receiver.isForcePreview() || !receiver.hasFullyVisibleImage()) return false;
+        String oldKey = posterKey(request.initialPoster, stride, receiver);
+        String newKey = posterKey(target, stride, receiver);
+        if (newKey == null || oldKey == null || oldKey.equals(newKey) || !oldKey.equals(receiver.getImageKey())) return false;
+        setPosterHandoff(receiver, true);
+        return true;
+    }
+
+    private static String posterKey(TLRPC.Document doc, int stride, ImageReceiver receiver) {
+        TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, stride, false, null, true);
+        ImageLocation loc = ImageLocation.getForDocument(size, doc);
+        return loc == null ? null : loc.getKey(receiver.getParentObject(), null, false) + "@" + receiver.getImageFilter();
+    }
+
+    private void endPosterHandoff() {
+        for (ImageReceiver receiver : new ImageReceiver[]{imageReceiver, imageReceiverFullSize}) {
+            if (receiver.isCrossfadingWithOldImage()) receiver.clearImage();
+            setPosterHandoff(receiver, false);
+        }
+        retainedPosterOwner.retainedFullSizeKey = null;
+        retainedPosterOwner = null;
+    }
+
+    private boolean updatePosterHandoff(MessageObject message, int columns, StoryPreviewRequest pending, TLRPC.Document target, String imageKey) {
+        StoryPreviewRequest fresh = storyPreviewRequest;
+        if (retainedPosterOwner != null && fresh != null && retainedPosterOwner != fresh
+                && retainedPosterOwner.lookup == fresh.lookup) {
+            for (ImageReceiver receiver : new ImageReceiver[]{imageReceiver, imageReceiverFullSize}) {
+                if (!receiver.isCrossfadingWithOldImage() || !receiver.hasReadyImage()) {
+                    if (receiver.isCrossfadingWithOldImage()) receiver.clearImage();
+                    setPosterHandoff(receiver, false);
+                }
+            }
+            fresh.retainedFullSizeKey = imageReceiverFullSize.isCrossfadingWithOldImage() ? retainedPosterOwner.retainedFullSizeKey : null;
+            retainedPosterOwner = imageReceiver.isCrossfadingWithOldImage() || imageReceiverFullSize.isCrossfadingWithOldImage() ? fresh : null;
+        }
+        StoryPreviewRequest owner = retainedPosterOwner != null ? retainedPosterOwner : pending;
+        if (owner == null) return false;
+        boolean eligible = attached && owner.matches(message) && owner.initialPoster != null
+                && InAppNotifications.isCurrent(owner.account, owner.accountUser, owner.accountSession)
+                && currentParentColumnsCount == columns && TextUtils.equals(boundStoryMediaKey, getStoryMediaKey(message))
+                && message.uploadingStory == null && message.mediaThumb == null && getStoryPhoto(message) == null
+                && canShowStoryPoster(message);
+        if (retainedPosterOwner != null) {
+            if (eligible && TextUtils.equals(boundStoryImageKey, imageKey)
+                    && (owner.retainedFullSizeKey == null || owner.retainedFullSizeKey.equals(getStoryImageKey(message, 1, target)))) return false;
+            endPosterHandoff();
+            return true;
+        }
+        if (eligible && target != owner.initialPoster && MessageObject.isVideoDocument(target)
+                && (target == owner.original || owner.alternatives.contains(target))
+                && TextUtils.equals(boundStoryImageKey, getStoryImageKey(message, columns, owner.initialPoster))) {
+            boolean grid = retainPoster(imageReceiver, owner, target, columns <= 2 ? AndroidUtilities.getPhotoSize() : 320);
+            boolean full = storyFullSizeRequested && retainPoster(imageReceiverFullSize, owner, target, AndroidUtilities.getPhotoSize());
+            if (full) owner.retainedFullSizeKey = getStoryImageKey(message, 1, target);
+            if (grid || full) retainedPosterOwner = owner;
+        }
+        return false;
+    }
+
     public void setMessageObject(MessageObject messageObject, int parentColumnsCount) {
-        setMessageObject(messageObject, parentColumnsCount, false);
+        if (messageObject != null && messageObject.isStory()) {
+            imageReceiver.setCurrentAccount(messageObject.currentAccount);
+            imageReceiverFullSize.setCurrentAccount(messageObject.currentAccount);
+            blurImageReceiver.setCurrentAccount(messageObject.currentAccount);
+        }
+        MessageObject previous = currentMessageObject;
+        boolean sameStory = previous != null && previous.isStory() && messageObject != null && messageObject.isStory()
+                && previous.currentAccount == messageObject.currentAccount && previous.getDialogId() == messageObject.getDialogId()
+                && previous.getId() == messageObject.getId();
+        if (!sameStory) storyFullSizeRequested = false;
+        String oldKey = boundStoryImageKey;
+        int oldColumns = currentParentColumnsCount;
+        StoryPreviewRequest pending = storyPreviewRequest;
+        TLRPC.Document document = getStoryPreviewDocument(messageObject);
+        String imageKey = getStoryImageKey(messageObject, Math.max(1, parentColumnsCount), document);
+        boolean revoke = updatePosterHandoff(messageObject, parentColumnsCount, pending, document, imageKey);
+        boolean rebind = revoke || pending != storyPreviewRequest;
+        setMessageObject(messageObject, parentColumnsCount, false, document, imageKey, rebind);
+        if (storyFullSizeRequested && (rebind || previous.storyItem != messageObject.storyItem
+                || oldColumns != currentParentColumnsCount || !TextUtils.equals(oldKey, boundStoryImageKey))) {
+            setMessageObject(messageObject, currentParentColumnsCount, true, document, imageKey, false);
+        }
     }
 
     public void initFullSizeReceiver() {
-        setMessageObject(currentMessageObject, currentParentColumnsCount, true);
+        if (currentMessageObject != null && currentMessageObject.isStory()) {
+            setMessageObject(currentMessageObject, currentParentColumnsCount);
+            storyFullSizeRequested = true;
+        }
+        setMessageObject(currentMessageObject, currentParentColumnsCount, true, getStoryPreviewDocument(currentMessageObject), boundStoryImageKey, false);
     }
 
-    private void setMessageObject(MessageObject messageObject, int parentColumnsCount, boolean fullSize) {
+    private void setMessageObject(MessageObject messageObject, int parentColumnsCount, boolean fullSize,
+                                  TLRPC.Document storyDocument, String storyImageKey, boolean forceRebind) {
         if (parentColumnsCount < 1) {
             parentColumnsCount = 1;
         }
@@ -353,7 +620,6 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         if (currentMessageObject == null && messageObject == null) {
             return;
         }
-        final String storyImageKey = getStoryImageKey(messageObject, parentColumnsCount);
         final String storyMediaKey = getStoryMediaKey(messageObject);
         final boolean storyMediaChanged = !TextUtils.equals(boundStoryMediaKey, storyMediaKey);
         final boolean storyImageChanged = storyMediaChanged || !TextUtils.equals(boundStoryImageKey, storyImageKey);
@@ -363,13 +629,20 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
             currentMessageObject.getDialogId() == messageObject.getDialogId() &&
             ((currentMessageObject != null ? currentMessageObject.uploadingStory : null) == (messageObject != null ? messageObject.uploadingStory : null)) &&
             ((currentMessageObject != null ? currentMessageObject.parentStoriesList : null) == (messageObject != null ? messageObject.parentStoriesList : null)) &&
+            currentMessageObject.storyItem == messageObject.storyItem &&
+            (messageObject.storyItem == null || (currentMessageObject.hasMediaSpoilers() == messageObject.hasMediaSpoilers()
+                    && currentMessageObject.isMediaSpoilersRevealedInSharedMedia == messageObject.isMediaSpoilersRevealedInSharedMedia)) &&
             mediaEqual(getStoryMedia(currentMessageObject), getStoryMedia(messageObject)) &&
             !storyImageChanged &&
             oldParentColumnsCount == parentColumnsCount &&
             (privacyType == 100) == isStoryPinned &&
             privacyType == getPrivacyType(messageObject) &&
-            !fullSize
+            !fullSize && !forceRebind
         ) {
+            if (messageObject.isStory() && currentMessageObject != messageObject) {
+                resetSpoilerReveal();
+                currentMessageObject = messageObject;
+            }
             return;
         }
         if (storyImageChanged) {
@@ -465,7 +738,7 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         } else if (messageObject.uploadingStory != null && messageObject.uploadingStory.firstFramePath != null) {
             imageReceiver.setImage(ImageLocation.getForPath(messageObject.uploadingStory.firstFramePath), imageFilter, null, null, parentObject, 0);
         } else {
-            final TLRPC.Document video = getImageDocument(messageObject);
+            final TLRPC.Document video = isStory ? storyDocument : messageObject.getDocument();
             final TLRPC.MessageMedia storyMedia = getStoryMedia(messageObject);
             final TLRPC.Photo photo = isStory ? storyMedia != null ? storyMedia.photo : null : messageObject.getPhoto();
             final TLRPC.Photo storyPhoto = getStoryPhoto(messageObject);
@@ -512,7 +785,7 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
                     }
                 }
             } else if (photo != null && !photoThumbs.isEmpty()) {
-                if (messageObject.mediaExists || canAutoDownload(messageObject) || isStory) {
+                if (isStory || messageObject.mediaExists || canAutoDownload(messageObject)) {
                     if (messageObject.mediaThumb != null) {
                         if (strippedThumb != null) {
                             imageReceiver.setImage(messageObject.mediaThumb, imageFilter, strippedThumb, null, parentObject, 0);
@@ -950,7 +1223,7 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         canvas.clipPath(clipPath);
         canvas.scale(width / getWidth(), height / getHeight());
 
-        boolean fullSizeReady = imageReceiverFullSize.hasImageLoaded();
+        boolean fullSizeReady = imageReceiverFullSize.hasImageLoaded() || imageReceiverFullSize.isCrossfadingWithOldImage();
 
         if (!fullSizeReady || progress < 1) {
             drawImpl(canvas, false, 1f - progress, 1f, 1f - progress);
@@ -1168,12 +1441,14 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
             blurImageReceiver.onAttachedToWindow();
         }
         updateSpoilers2();
+        applyResolvedStoryPreview();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attached = false;
+        if (retainedPosterOwner != null) endPosterHandoff();
         resetSpoilerReveal();
         if (checkBoxBase != null) {
             checkBoxBase.onDetachedFromWindow();
@@ -1234,9 +1509,10 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         if (currentMessageObject != null && currentMessageObject.hasMediaSpoilers()
                 && !currentMessageObject.isMediaSpoilersRevealedInSharedMedia) {
             TLRPC.MessageMedia media = currentMessageObject.messageOwner == null ? null : currentMessageObject.messageOwner.media;
+            TLRPC.Document document = currentMessageObject.isStory() ? null : currentMessageObject.getDocument();
             key = currentAccount + ":" + currentMessageObject.getDialogId() + ":" + currentMessageObject.getId()
                     + ":" + (media != null && media.photo != null ? media.photo.id : 0)
-                    + ":" + (currentMessageObject.getDocument() != null ? currentMessageObject.getDocument().id : 0);
+                    + ":" + (currentMessageObject.isStory() ? boundStoryImageKey : (document == null ? 0 : document.id));
         }
         if (key != null && key.equals(spoilerBlurKey)
                 && previous != null && !previous.isRecycled()) return;

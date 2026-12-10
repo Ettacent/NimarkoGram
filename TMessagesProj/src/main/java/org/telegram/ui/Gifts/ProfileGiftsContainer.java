@@ -15,6 +15,7 @@ import static org.telegram.ui.Stars.StarGiftSheet.isMineWithActions;
 
 import android.app.Activity;
 import android.content.Context;
+import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.utils.glass.GlassEngine;
 import android.graphics.RectF;
@@ -25,6 +26,7 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.SpannableStringBuilder;
@@ -41,6 +43,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -82,6 +86,7 @@ import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
 import org.telegram.ui.ActionBar.ThemeBind;
+import org.telegram.ui.Cells.LoadingCell;
 import org.telegram.ui.Components.AnimatedColor;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
@@ -109,6 +114,7 @@ import org.telegram.ui.Components.ViewPagerFixed;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProviderThemed;
+import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.PeerColorActivity;
 import org.telegram.ui.ProfileActivity;
@@ -133,12 +139,37 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     private final Theme.ResourcesProvider resourcesProvider;
     private int backgroundColor;
 
+    private final HashMap<Integer, ScrollAnchor> scrollAnchors = new HashMap<>();
+
+    private static class ScrollAnchor {
+        final int position, offset;
+        final TL_stars.SavedStarGift gift;
+
+        ScrollAnchor(int position, int offset, TL_stars.SavedStarGift gift) {
+            this.position = position;
+            this.offset = offset;
+            this.gift = gift;
+        }
+    }
+
     private final ViewPagerFixed viewPager;
     private final ViewPagerFixed.TabsView tabsView;
 
     private final FrameLayout buttonContainer;
     private final CharSequence sendGiftsToFriendsText, addGiftsText;
     private final ButtonWithCounterView button;
+    private ProfileActivity.Button2 button2;
+
+    public void setButtonGlass(BlurredBackgroundDrawableViewFactory factory, BlurredBackgroundProvider colors) {
+        if (button2 == null) {
+            return;
+        }
+        final BlurredBackgroundDrawable drawable = factory.create(button2, colors != null ? colors
+                : new BlurredBackgroundColorProviderThemed(resourcesProvider, Theme.key_windowBackgroundWhite));
+        drawable.setPadding(dp(8));
+        drawable.setRadius(dp(22));
+        button2.setBackground(drawable);
+    }
     private int buttonContainerHeightDp;
 
     private final LinearLayout checkboxLayout;
@@ -157,8 +188,45 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     private CharSequence addCollectionTabText;
     private void fillTabs(boolean animated) {
         if (viewPager == null || tabsView == null) return;
-        viewPager.fillTabs(animated);
+        final Page current = getCurrentPage();
+        final Page incoming = (Page) viewPager.getViewPages()[1];
+        final int currentIndex = indexOfPage(current);
+        final int nextIndex = indexOfPage(incoming);
+        if (current != null && (!pageMatches(current, currentIndex, viewPager.getCurrentPosition()) ||
+                incoming != null && !pageMatches(incoming, nextIndex, viewPager.getNextPosition()))) {
+            final boolean selectingIncoming = incoming != null && (tabsView.isAnimatingIndicator() ||
+                    viewPager.getSelectionForRebind() == viewPager.getNextPosition());
+            int position = selectingIncoming && nextIndex >= 0 ? nextIndex : Math.max(0, currentIndex);
+            if (currentIndex < 0 && current.reordering) {
+                current.reorderSnapshot = null;
+                current.setReordering(false);
+            }
+            viewPager.rebindCurrentPage(position);
+        } else {
+            viewPager.fillTabs(animated);
+        }
+        scrollAnchors.keySet().removeIf(id -> id != 0 && visibleCollectionIndex(id) < 0);
         checkScrollToCollection();
+    }
+
+    private int visibleCollectionIndex(int id) {
+        final ArrayList<TL_stars.TL_starGiftCollection> visible = collections.getCollections();
+        for (int i = 0; i < visible.size(); i++) {
+            if (visible.get(i).collection_id == id) return i;
+        }
+        return -1;
+    }
+
+    private int indexOfPage(Page page) {
+        if (page == null || page.list == null) return -1;
+        if (!page.isCollection) return 0;
+        int index = visibleCollectionIndex(page.list.collectionId);
+        return index < 0 ? -1 : 1 + index;
+    }
+
+    private boolean pageMatches(Page page, int visibleIndex, int pagerIndex) {
+        return visibleIndex >= 0 && visibleIndex == pagerIndex &&
+            page.list == (visibleIndex == 0 ? list : collections.getListByIndex(visibleIndex - 1));
     }
 
     private int externalPaddingTop;
@@ -238,7 +306,50 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         private final UniversalRecyclerView listView;
         private final ItemTouchHelper reorder;
 
+        private LoadingCell initialLoadingView;
         private boolean reordering;
+        private StarsController.GiftsList pressedList;
+        private TL_stars.SavedStarGift pressedGift;
+
+        private boolean restoreScroll = true;
+
+        private void rememberScroll() {
+            if (list == null || restoreScroll) return;
+            final int position = listView.layoutManager.findFirstVisibleItemPosition();
+            final View row = listView.layoutManager.findViewByPosition(position);
+            if (row == null || !listView.canScrollVertically(-1)) {
+                parent.scrollAnchors.remove(list.collectionId);
+                return;
+            }
+            final TL_stars.SavedStarGift gift = row instanceof GiftSheet.GiftCell ? ((GiftSheet.GiftCell) row).getSavedGift() : null;
+            final int offset = listView.layoutManager.getDecoratedTop(row) - listView.getPaddingTop();
+            parent.scrollAnchors.put(list.collectionId, new ScrollAnchor(position, offset, gift));
+        }
+
+        private void applyScroll() {
+            if (list == null) return;
+            if (list.gifts.isEmpty()) parent.scrollAnchors.remove(list.collectionId);
+            final ScrollAnchor anchor = parent.scrollAnchors.get(list.collectionId);
+            int position = 0;
+            if (anchor != null) {
+                position = Math.min(anchor.position, Math.max(0, listView.adapter.getItemCount() - 1));
+                if (anchor.gift != null) {
+                    position = Math.min(position, list.gifts.size());
+                    if (position == 0 || !StarsController.eq(anchor.gift, list.gifts.get(position - 1))) {
+                        for (int i = 0; i < list.gifts.size(); i++) {
+                            if (StarsController.eq(anchor.gift, list.gifts.get(i))) {
+                                position = 1 + i;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (restoreScroll || anchor == null || position != anchor.position) {
+                restoreScroll = true;
+                listView.layoutManager.scrollToPositionWithOffset(position, anchor == null ? 0 : anchor.offset);
+            }
+        }
 
         private boolean updatePosted;
         private boolean pendingUpdateAnimated;
@@ -259,19 +370,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 updatePosted = false;
                 listView.removeCallbacks(updateAfterLayout);
             }
-            final boolean atTop = !listView.canScrollVertically(-1);
-            final int spanCount = Math.max(1, list == null || list.totalCount == 0 ? 3 : Math.min(3, list.totalCount));
-            final boolean columnsChanged = listView.getSpanCount() != spanCount;
-            if ((!animated || columnsChanged) && listView.getItemAnimator() != null) {
+            rememberScroll();
+            if (!animated && listView.getItemAnimator() != null) {
                 listView.getItemAnimator().endAnimations();
             }
-            if (columnsChanged) {
-                listView.setSpanCount(spanCount);
-            }
-            listView.adapter.update(animated && !columnsChanged);
-            if (atTop) {
-                listView.scrollToPosition(0);
-            }
+            listView.setSpanCount(gridColumns(list == null ? 0 : expectedGiftCount()));
+            listView.adapter.update(animated);
+            applyScroll();
         }
 
         private final Runnable updateAfterLayout = () -> update(pendingUpdateAnimated);
@@ -283,13 +388,40 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             this.currentAccount = currentAccount;
             this.resourcesProvider = resourcesProvider;
 
-            listView = new UniversalRecyclerView(context, currentAccount, 0, false, this::fillItems, this::onItemClick, this::onItemLongPress, resourcesProvider, 3, LinearLayoutManager.VERTICAL) {
+            listView = new UniversalRecyclerView(context, currentAccount, 0, false, this::fillItems, null, null, resourcesProvider, 3, LinearLayoutManager.VERTICAL) {
+                @Override
+                public boolean dispatchTouchEvent(MotionEvent event) {
+                    int action = event.getActionMasked();
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        pressedList = list;
+                        pressedGift = liveGift(findChildViewUnder(event.getX(), event.getY()));
+                    }
+                    boolean handled = super.dispatchTouchEvent(event);
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        pressedList = null;
+                        pressedGift = null;
+                    }
+                    return handled;
+                }
+
+                @Override
+                public void onChildAttachedToWindow(View child) {
+                    super.onChildAttachedToWindow(child);
+                    if (child instanceof GiftSheet.GiftCell) {
+                        child.setAccessibilityDelegate(giftAccessibility);
+                    }
+                }
+
                 @Override
                 protected void onLayout(boolean changed, int l, int t, int r, int b) {
                     super.onLayout(changed, l, t, r, b);
+                    restoreScroll = false;
                     parent.updateTabsY();
                 }
             };
+            listView.setInstantClick(true);
+            listView.setOnItemClickListener((view, position, x, y) -> dispatchGiftAction(view, false, true));
+            listView.setOnItemLongClickListener((view, position, x, y) -> dispatchGiftAction(view, true, true));
             profilePadding = new ProfileListPadding(listView);
             listView.adapter.setApplyBackground(false);
             listView.setSelectorType(9);
@@ -301,7 +433,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
                 public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                    if (isAttachedToWindow() && (!listView.canScrollVertically(1) || isLoadingVisible())) {
+                    if (list != null && isAttachedToWindow() && (!listView.canScrollVertically(1) || isLoadingVisible())) {
                         list.load();
                     }
                     parent.updateTabsY();
@@ -336,24 +468,8 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             listView.setItemAnimator(itemAnimator);
 
             reorder = new ItemTouchHelper(new ItemTouchHelper.Callback() {
-                private TL_stars.SavedStarGift getSavedGift(RecyclerView.ViewHolder holder) {
-                    if (holder.itemView instanceof GiftSheet.GiftCell) {
-                        final GiftSheet.GiftCell cell = (GiftSheet.GiftCell) holder.itemView;
-                        return cell.getSavedGift();
-                    }
-                    return null;
-                }
-                private boolean isPinnedAndSaved(TL_stars.SavedStarGift gift) {
-                    return gift != null && gift.pinned_to_top && !gift.unsaved;
-                }
-
                 private boolean canReorder(TL_stars.SavedStarGift gift) {
-                    if (!reordering) return false;
-                    if (list == parent.list) {
-                        return isPinnedAndSaved(gift);
-                    } else {
-                        return true;
-                    }
+                    return reordering && gift != null && (isCollection || gift.pinned_to_top && !gift.unsaved);
                 }
 
                 @Override
@@ -368,11 +484,16 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
                 @Override
                 public int getMovementFlags(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
-                    final TL_stars.SavedStarGift savedStarGift = getSavedGift(viewHolder);
-                    if (canReorder(savedStarGift)) {
+                    final TL_stars.SavedStarGift savedStarGift = liveGift(viewHolder.itemView);
+                    if (canReorder(savedStarGift) && isPressedGift(savedStarGift)) {
                         return makeMovementFlags(ItemTouchHelper.UP | ItemTouchHelper.DOWN | ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT, 0);
                     }
                     return makeMovementFlags(0, 0);
+                }
+
+                @Override
+                public boolean canDropOver(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder current, @NonNull RecyclerView.ViewHolder target) {
+                    return canReorder(liveGift(target.itemView));
                 }
 
                 @Override
@@ -380,22 +501,13 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     if (list == null || !reordering) {
                         return false;
                     }
-                    final TL_stars.SavedStarGift fromGift = getSavedGift(viewHolder);
-                    final TL_stars.SavedStarGift toGift = getSavedGift(target);
-                    if (!canReorder(fromGift) || !canReorder(toGift)) {
-                        return false;
-                    }
+                    final int fromGiftIndex = liveGiftIndex(viewHolder.itemView);
+                    final int toGiftIndex = liveGiftIndex(target.itemView);
+                    if (fromGiftIndex < 0 || toGiftIndex < 0 || fromGiftIndex == toGiftIndex) return false;
+                    final TL_stars.SavedStarGift fromGift = list.gifts.get(fromGiftIndex);
+                    if (!isPressedGift(fromGift) || !canReorder(fromGift) || !canReorder(list.gifts.get(toGiftIndex))) return false;
                     final int fromPosition = viewHolder.getAdapterPosition();
                     final int toPosition = target.getAdapterPosition();
-                    // Adapter positions include the tabs/header spacer and can
-                    // also include loading/footer rows. Resolve the actual
-                    // gift indices by object identity instead of forwarding UI
-                    // positions into the model list.
-                    final int fromGiftIndex = list.indexOf(fromGift);
-                    final int toGiftIndex = list.indexOf(toGift);
-                    if (fromGiftIndex < 0 || toGiftIndex < 0 || fromGiftIndex == toGiftIndex) {
-                        return false;
-                    }
                     if (isCollection) {
                         list.reorder(fromGiftIndex, toGiftIndex);
                         parent.collections.updateIcon(list.collectionId);
@@ -442,8 +554,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         }
 
         public void bind(boolean isCollection, StarsController.GiftsList list) {
+            if (this.list != list) {
+                rememberScroll();
+                restoreScroll = true;
+                listView.stopScroll();
+            }
             this.isCollection = isCollection;
             this.list = list;
+            updatePadding();
             hasTabs = !parent.collections.getCollections().isEmpty() || parent.canAdd();
             if (parent.list == list ? emptyView1 == null : emptyView2 == null) {
                 updateEmptyView();
@@ -496,6 +614,10 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
         @Override
         protected void onDetachedFromWindow() {
+            rememberScroll();
+            restoreScroll = true;
+            pressedGift = null;
+            pressedList = null;
             super.onDetachedFromWindow();
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftsLoaded);
             listView.removeCallbacks(updateAfterLayout);
@@ -715,31 +837,89 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             return reordering;
         }
 
+        private int expectedGiftCount() {
+            final int loaded = list.gifts.size();
+            if (list.endReached) return loaded;
+            if ((loaded > 0 || list.lastOffset != null) && list.totalCount > 0) {
+                return Math.max(loaded, list.totalCount);
+            }
+            if (list.hasFilters()) return 0;
+            int hint = 0;
+            if (isCollection) {
+                final TL_stars.TL_starGiftCollection collection = parent.collections.findById(list.collectionId);
+                if (collection != null) hint = collection.gifts_count;
+            } else if (parent.fragment instanceof ProfileActivity profile) {
+                if (parent.dialogId > 0) {
+                    final TLRPC.UserFull user = profile.getUserInfo();
+                    if (user != null && user.id == parent.dialogId) hint = user.stargifts_count;
+                } else {
+                    final TLRPC.ChatFull chat = profile.getChatInfo();
+                    if (chat != null && chat.id == -parent.dialogId) hint = chat.stargifts_count;
+                }
+            }
+            return hint >= loaded ? hint : 0;
+        }
+
+        private static int gridColumns(int expected) {
+            return expected > 0 ? Math.min(3, expected) : 3;
+        }
+
+        private static class LoadingGiftFactory extends UItem.UItemFactory<FlickerLoadingView> {
+            static { setup(new LoadingGiftFactory()); }
+
+            static UItem at(int slot, int columns) {
+                final UItem item = UItem.ofFactory(LoadingGiftFactory.class).setId(slot).setSpanCount(1);
+                item.intValue = columns;
+                return item;
+            }
+
+            @Override
+            public FlickerLoadingView createView(Context context, RecyclerListView listView, int currentAccount, int classGuid, Theme.ResourcesProvider resourcesProvider) {
+                FlickerLoadingView view = new FlickerLoadingView(context, resourcesProvider) {
+                    @Override
+                    protected void onMeasure(int widthSpec, int heightSpec) {
+                        setMeasuredDimension(MeasureSpec.getSize(widthSpec), resolveSize(GiftSheet.GiftCell.getProfileRowMinHeight(), heightSpec));
+                    }
+                };
+                view.setIsSingleCell(true);
+                view.setViewType(FlickerLoadingView.STAR_GIFT);
+                return view;
+            }
+
+            @Override
+            public boolean isClickable() {
+                return false;
+            }
+        }
+
         public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
             if (list == null)
                 return;
             if (list.hasFilters() && list.gifts.size() <= 0 && list.endReached && !list.loading)
                 return;
-            final int columns = Math.max(1, list.totalCount == 0 ? 3 : Math.min(3, list.totalCount));
-            if (list != null) {
-                int spanCountLeft = columns;
-                for (TL_stars.SavedStarGift userGift : list.gifts) {
-                    items.add(
-                        GiftSheet.GiftCell.Factory.asStarGift(0, userGift, true, false, isCollection)
-                            .setReordering(reordering && (list == parent.list ? userGift.pinned_to_top && !userGift.unsaved : true))
-                    );
-                    spanCountLeft--;
-                    if (spanCountLeft == 0) {
-                        spanCountLeft = columns;
+            final int loaded = list.gifts.size();
+            final int expected = expectedGiftCount();
+            final int columns = gridColumns(expected);
+            for (TL_stars.SavedStarGift userGift : list.gifts) {
+                items.add(GiftSheet.GiftCell.Factory.asStarGift(0, userGift, true, false, isCollection)
+                    .setId(columns)
+                    .setReordering(reordering && (list != parent.list || userGift.pinned_to_top && !userGift.unsaved)));
+            }
+            if (!list.endReached) {
+                if (loaded == 0 && expected <= 0) {
+                    if (initialLoadingView == null) {
+                        initialLoadingView = new LoadingCell(getContext(), dp(28), GiftSheet.GiftCell.getProfileRowMinHeight());
                     }
-                }
-                if (list.loading || !list.endReached) {
-                    for (int i = 0; i < spanCountLeft; ++i) {
-                        items.add(UItem.asFlicker(1 + i, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
+                    items.add(UItem.asCustom(initialLoadingView, LayoutHelper.WRAP_CONTENT));
+                } else {
+                    final int rowRemaining = columns - loaded % columns;
+                    final int placeholders = expected > 0 ? Math.min(rowRemaining, expected - loaded) : rowRemaining;
+                    for (int i = 0; i < placeholders; ++i) {
+                        items.add(LoadingGiftFactory.at(loaded + i, columns));
                     }
                 }
             }
-            if (parent.list == list) {
+            if (parent.list == list && (loaded > 0 || list.endReached)) {
                 items.add(UItem.asSpace(dp(20)));
                 if (parent.dialogId == UserConfig.getInstance(currentAccount).getClientUserId()) {
                     final UItem infoItem = TextFactory.asText(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider), Gravity.CENTER, 14, LocaleController.getString(R.string.ProfileGiftsInfo), false, dp(24), 0);
@@ -748,12 +928,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     items.add(infoItem);
                 }
                 items.add(UItem.asSpace(dp(24 + 48 + 10)));
-            } else if (!items.isEmpty()) {
+            } else if (loaded > 0) {
                 items.add(UItem.asSpace(dp(24 + 48 + 10)));
             }
 
             if (!items.isEmpty()) {
-                items.add(0, UItem.asSpace(dp(hasTabs ? 42 : 12)));
+                items.add(0, UItem.asSpace(1, dp(hasTabs ? 42 : 12)));
             }
 
             if (parent != null) {
@@ -761,6 +941,80 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 parent.post(parent::updateTabsY);
             }
         }
+
+        private static boolean sameGift(TL_stars.SavedStarGift a, TL_stars.SavedStarGift b) {
+            return a != null && b != null && (a == b || a.msg_id == b.msg_id && a.saved_id == b.saved_id
+                && (a.msg_id != 0 || a.saved_id != 0) && StarsController.eq(a, b));
+        }
+
+        private boolean isPressedGift(TL_stars.SavedStarGift gift) {
+            return pressedList == list && sameGift(pressedGift, gift);
+        }
+
+        private int liveGiftIndex(View view) {
+            if (!(view instanceof GiftSheet.GiftCell cell) || list == null || !view.isEnabled()
+                    || !view.isAttachedToWindow() || view.getParent() != listView) return -1;
+            int position = listView.getChildAdapterPosition(view);
+            int index = position - 1;
+            if (index < 0 || index >= list.gifts.size()) return -1;
+            UItem item = listView.adapter.getItem(position);
+            TL_stars.SavedStarGift gift = list.gifts.get(index);
+            return item != null && item.object == gift && sameGift(cell.getSavedGift(), gift) ? index : -1;
+        }
+
+        private TL_stars.SavedStarGift liveGift(View view) {
+            int index = liveGiftIndex(view);
+            return index < 0 ? null : list.gifts.get(index);
+        }
+
+        private TL_stars.SavedStarGift collectionActionGift(View view, TL_stars.SavedStarGift openedGift,
+                StarsController.GiftsList collection, boolean wasMember) {
+            TL_stars.SavedStarGift current = liveGift(view);
+            if (!StarsController.eq(openedGift, current) || collection.contains(current) != wasMember) return null;
+            return current;
+        }
+
+        private boolean canClickGift(TL_stars.SavedStarGift gift) {
+            return gift != null && (!reordering || !isCollection && gift.gift instanceof TL_stars.TL_starGiftUnique);
+        }
+
+        private boolean dispatchGiftAction(View view, boolean longClick, boolean fromTouch) {
+            TL_stars.SavedStarGift gift = liveGift(view);
+            if (gift == null || fromTouch && !isPressedGift(gift)) return false;
+            int position = listView.getChildAdapterPosition(view);
+            UItem item = listView.adapter.getItem(position);
+            if (longClick) return onItemLongPress(item, view, position, 0, 0);
+            if (!canClickGift(gift)) return false;
+            onItemClick(item, view, position, 0, 0);
+            return true;
+        }
+
+        private final View.AccessibilityDelegate giftAccessibility = new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                TL_stars.SavedStarGift gift = liveGift(host);
+                if (!canClickGift(gift)) {
+                    info.setClickable(false);
+                    info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+                }
+                if (gift != null) {
+                    info.setLongClickable(true);
+                    info.addAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
+                }
+            }
+
+            @Override
+            public boolean performAccessibilityAction(View host, int action, Bundle args) {
+                boolean longClick = action == AccessibilityNodeInfo.ACTION_LONG_CLICK;
+                if (!longClick && action != AccessibilityNodeInfo.ACTION_CLICK) {
+                    return super.performAccessibilityAction(host, action, args);
+                }
+                if (!dispatchGiftAction(host, longClick, false)) return false;
+                host.sendAccessibilityEvent(longClick ? AccessibilityEvent.TYPE_VIEW_LONG_CLICKED : AccessibilityEvent.TYPE_VIEW_CLICKED);
+                return true;
+            }
+        };
 
         public void onItemClick(UItem item, View view, int position, float x, float y) {
             if (list == null) return;
@@ -789,7 +1043,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                         listView.scrollToPosition(0);
                     }
                 } else {
-                    new StarGiftSheet(getContext(), currentAccount, parent.dialogId, resourcesProvider)
+                    new StarGiftSheet(getContext(), currentAccount, parent.dialogId, Theme.getWindowsProvider(resourcesProvider))
                         .setOnGiftUpdatedListener(() -> {
                             update(false);
                         })
@@ -900,20 +1154,25 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                             subitem.setTextAndIcon(collection.title, R.drawable.msg_folders);
                         }
                         subitem.setOnClickListener(v -> {
+                            TL_stars.SavedStarGift current = collectionActionGift(view, savedStarGift, list, contains);
+                            if (current == null || parent.collections.findById(collection.collection_id) == null) {
+                                o.dismiss();
+                                return;
+                            }
                             if (!contains) {
-                                parent.collections.addGift(collection.collection_id, savedStarGift, true);
+                                parent.collections.addGift(collection.collection_id, current, true);
                                 BulletinFactory.of(parent.fragment)
                                     .createSimpleMultiBulletin(
-                                        savedStarGift.gift.getDocument(),
-                                        AndroidUtilities.replaceTags(formatString(R.string.Gift2AddedToCollection, getGiftName(savedStarGift.gift), collection.title))
+                                        current.gift.getDocument(),
+                                        AndroidUtilities.replaceTags(formatString(R.string.Gift2AddedToCollection, getGiftName(current.gift), collection.title))
                                     )
                                     .show();
                             } else {
-                                parent.collections.removeGift(collection.collection_id, savedStarGift);
+                                parent.collections.removeGift(collection.collection_id, current);
                                 BulletinFactory.of(parent.fragment)
                                     .createSimpleMultiBulletin(
-                                        savedStarGift.gift.getDocument(),
-                                        AndroidUtilities.replaceTags(formatString(R.string.Gift2RemovedFromCollection, getGiftName(savedStarGift.gift), collection.title))
+                                        current.gift.getDocument(),
+                                        AndroidUtilities.replaceTags(formatString(R.string.Gift2RemovedFromCollection, getGiftName(current.gift), collection.title))
                                     )
                                     .show();
                             }
@@ -943,7 +1202,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
                             final boolean newPinned = !savedStarGift.pinned_to_top;
                             if (list.togglePinned(savedStarGift, newPinned, false)) {
-                                new UnpinSheet(getContext(), parent.dialogId, savedStarGift, resourcesProvider, () -> {
+                                new UnpinSheet(getContext(), parent.dialogId, savedStarGift, Theme.getWindowsProvider(resourcesProvider), () -> {
                                     ((GiftSheet.GiftCell) view).setPinned(newPinned, true);
                                     listView.scrollToPosition(0);
                                     return BulletinFactory.of(parent.fragment);
@@ -980,7 +1239,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     if (isMineWithActions(currentAccount, DialogObject.getPeerDialogId(gift.owner_id))) {
                         final boolean worn = StarGiftSheet.isWorn(currentAccount, gift);
                         o.add(worn ? R.drawable.menu_takeoff : R.drawable.menu_wear, getString(worn ? R.string.Gift2Unwear : R.string.Gift2Wear), () -> {
-                            new StarGiftSheet(getContext(), currentAccount, parent.dialogId, resourcesProvider) {
+                            new StarGiftSheet(getContext(), currentAccount, parent.dialogId, Theme.getWindowsProvider(resourcesProvider)) {
                                 @Override
                                 public BulletinFactory getBulletinFactory() {
                                     return BulletinFactory.of(parent.fragment);
@@ -997,7 +1256,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                             .show();
                     });
                     o.addIf(link != null, R.drawable.msg_share, getString(R.string.ShareFile), () -> {
-                        new StarGiftSheet(getContext(), currentAccount, parent.dialogId, resourcesProvider) {
+                        new StarGiftSheet(getContext(), currentAccount, parent.dialogId, Theme.getWindowsProvider(resourcesProvider)) {
                             @Override
                             public BulletinFactory getBulletinFactory() {
                                 return BulletinFactory.of(parent.fragment);
@@ -1033,7 +1292,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
                     final boolean canTransfer = DialogObject.getPeerDialogId(gift.owner_id) == selfId;
                     o.addIf(canTransfer, R.drawable.menu_transfer, getString(R.string.Gift2TransferOption), () -> {
-                        new StarGiftSheet(getContext(), currentAccount, parent.dialogId, resourcesProvider) {
+                        new StarGiftSheet(getContext(), currentAccount, parent.dialogId, Theme.getWindowsProvider(resourcesProvider)) {
                             @Override
                             public BulletinFactory getBulletinFactory() {
                                 return BulletinFactory.of(parent.fragment);
@@ -1095,6 +1354,8 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         return viewPager.getCurrentPosition() <= 0;
     }
 
+    private final ViewPagerFixed.Adapter giftsAdapter;
+
     public ProfileGiftsContainer(
         BaseFragment fragment,
         Context context,
@@ -1102,6 +1363,18 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         long did,
         Theme.ResourcesProvider resourcesProvider,
         BlurredBackgroundDrawableViewFactory buttonGlassFactory
+    ) {
+        this(fragment, context, currentAccount, did, resourcesProvider, buttonGlassFactory, false);
+    }
+
+    public ProfileGiftsContainer(
+        BaseFragment fragment,
+        Context context,
+        int currentAccount,
+        long did,
+        Theme.ResourcesProvider resourcesProvider,
+        BlurredBackgroundDrawableViewFactory buttonGlassFactory,
+        boolean deferFirstPage
     ) {
         super(context);
         this.fragment = fragment;
@@ -1122,14 +1395,15 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         this.collections.all = list;
         this.list.shown = true;
         if (fragment instanceof ProfileActivity && ((ProfileActivity) fragment).openGiftsUpgradable) {
-            this.list.setFilters(StarsController.GiftsList.INCLUDE_TYPE_UPGRADABLE_FLAG);
+            this.list.setFilters(StarsController.GiftsList.INCLUDE_TYPE_UPGRADABLE_FLAG |
+                StarsController.GiftsList.INCLUDE_VISIBILITY_DISPLAYED_FLAG | StarsController.GiftsList.INCLUDE_VISIBILITY_HIDDEN_FLAG);
         } else {
             this.list.resetFilters();
         }
         this.list.load();
         this.resourcesProvider = resourcesProvider;
 
-        viewPager = new ViewPagerFixed(context) {
+        viewPager = new ViewPagerFixed(context, resourcesProvider) {
             @Override
             public void onTabAnimationUpdate(boolean manual) {
                 super.onTabAnimationUpdate(manual);
@@ -1173,7 +1447,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             }
         };
         viewPager.setAllowDisallowInterceptTouch(true);
-        viewPager.setAdapter(new ViewPagerFixed.Adapter() {
+        giftsAdapter = new ViewPagerFixed.Adapter() {
             @Override
             public int getItemCount() {
                 return 1 + collections.getCollections().size();
@@ -1244,9 +1518,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
             @Override
             public boolean canReorder(int position) {
-                if (position == 0)
-                    return false;
-                return true;
+                return position > 0 && position < getItemCount();
             }
 
             @Override
@@ -1258,23 +1530,19 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 }
                 collections.reorder(collectionIds);
 
-                final Page current = getCurrentPage();
-                if (current != null) {
-                    final int position =
-                        !current.isCollection ?
-                            0 :
-                            1 + collections.indexOf(current.list.collectionId);
-                    tabsView.selectTab(position, position, 0.0f);
-                }
+                fillTabs(false);
             }
-        });
+        };
+        if (!deferFirstPage) {
+            viewPager.setAdapter(giftsAdapter);
+        }
         addView(viewPager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         tabsView = viewPager.createTabsView(true, 10);
         tabsView.setColors(
             Theme.key_profile_tabSelectedLine,
             Theme.key_windowBackgroundWhiteBlackText,
-            Theme.key_profile_tabText,
+            Theme.key_windowBackgroundWhiteGrayText2,
             Theme.key_profile_tabSelector,
             Theme.key_actionBarDefault
         );
@@ -1378,7 +1646,6 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     if (index != -1) {
                         collections.removeCollection(collection.collection_id);
                         fillTabs(true);
-                        tabsView.scrollToTab(-1, index >= collections.getCollections().size() ? (1 + index - 1) : (1 + index));
                         updateTabsShown(true);
                     }
                 });
@@ -1388,7 +1655,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 //        tabsView.setBackgroundColor(backgroundColor);
         addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 42, Gravity.TOP));
 
-        ProfileActivity.Button2 button2 = new ProfileActivity.Button2(context);
+        final ProfileActivity.Button2 button2 = this.button2 = new ProfileActivity.Button2(context);
         BlurredBackgroundDrawable drawable = buttonGlassFactory.create(button2, new BlurredBackgroundColorProviderThemed(resourcesProvider, Theme.key_windowBackgroundWhite));
         drawable.setPadding(dp(8));
         drawable.setRadius(dp(22));
@@ -1494,6 +1761,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         updateTabsShown(false);
     }
 
+    public void prepareFirstPage() {
+        if (viewPager.adapter == null) {
+            viewPager.setAdapter(giftsAdapter);
+            getCurrentPage().updateColors();
+            checkScrollToCollection();
+        }
+    }
+
     public void updateTabsShown(boolean animated) {
         final boolean shown = !collections.getCollections().isEmpty() || canAdd();
         if (viewPager.getViewPages() != null) {
@@ -1574,20 +1849,16 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     }
 
     private void checkScrollToCollection() {
-        if (pendingScrollToCollectionId <= 0) return;
-        int index = -1;
-        TL_stars.TL_starGiftCollection collection = null;
-        final ArrayList<TL_stars.TL_starGiftCollection> collections = this.collections.getCollections();
-        for (int i = 0; i < collections.size(); ++i) {
-            if (collections.get(i).collection_id == pendingScrollToCollectionId) {
-                collection = collections.get(i);
-                index = i;
-                break;
-            }
-        }
-        if (index >= 0 && collection != null) {
+        if (pendingScrollToCollectionId <= 0 || viewPager.adapter == null) return;
+        final int index = visibleCollectionIndex(pendingScrollToCollectionId);
+        if (index >= 0) {
+            final int id = pendingScrollToCollectionId;
             pendingScrollToCollectionId = 0;
-            tabsView.scrollToTab(collection.collection_id, 1 + index);
+            if (viewPager.getCurrentPosition() != index + 1 || viewPager.getViewPages()[1] != null) {
+                tabsView.scrollToTab(id, 1 + index);
+            }
+        } else if (collections.loaded) {
+            pendingScrollToCollectionId = 0;
         }
     }
 
@@ -1616,11 +1887,6 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         } else if (!save && collectionsSnapshot != null && !org.telegram.messenger.Utilities.restoreReorderSnapshot(collectionsSnapshot, getCollectionIds()).equals(getCollectionIds())) {
             collections.reorder(org.telegram.messenger.Utilities.restoreReorderSnapshot(collectionsSnapshot, getCollectionIds()));
             fillTabs(false);
-            final Page current = getCurrentPage();
-            if (current != null) {
-                final int position = !current.isCollection ? 0 : 1 + collections.indexOf(current.list.collectionId);
-                tabsView.selectTab(position, position, 0.0f);
-            }
         }
         this.reorderingCollections = reordering;
         updatedReordering(isReordering());
@@ -1763,10 +2029,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             if (list.chat_notifications_enabled != null) {
                 checkbox.setChecked(list.chat_notifications_enabled, true);
             }
+            updateButton();
         } else if (id == NotificationCenter.starUserGiftCollectionsLoaded) {
             if ((Long) args[0] != dialogId) return;
             fillTabs(true);
             updateTabsShown(true);
+            updateButton();
         } else if (id == NotificationCenter.updateInterfaces) {
             button.setVisibility(canSwitchNotify() ? View.GONE : View.VISIBLE);
             checkboxLayout.setVisibility(canSwitchNotify() ? View.VISIBLE : View.GONE);
@@ -1807,11 +2075,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
     @Override
     protected void onDetachedFromWindow() {
-        final Page currentPage = getCurrentPage();
-        resetReordering();
-        if (currentPage != null) {
-            currentPage.resetReordering();
-        }
+        discardReordering();
         super.onDetachedFromWindow();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftsLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftCollectionsLoaded);
@@ -1834,10 +2098,18 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
     public int getGiftsCount() {
         final Page page = getCurrentPage();
-        if (page == null || page.list == list) {
-            if (list != null && list.totalCount > 0) return list.totalCount;
-        } else {
-            if (page.list != null && page.list.totalCount > 0) return page.list.totalCount;
+        final StarsController.GiftsList selected = page == null ? list : page.list;
+        if (selected != null) {
+            if (selected.endReached) return selected.gifts.size();
+            if (selected.hasFilters() && selected.gifts.isEmpty()) return 0;
+            if (selected.totalCount > 0 && (!selected.gifts.isEmpty() || selected.lastOffset != null)) {
+                return Math.max(selected.gifts.size(), selected.totalCount);
+            }
+        }
+        if (page != null && page.isCollection) {
+            if (selected == null) return 0;
+            TL_stars.TL_starGiftCollection collection = collections.findById(selected.collectionId);
+            return Math.max(selected.gifts.size(), collection == null ? 0 : collection.gifts_count);
         }
         if (dialogId >= 0) {
             final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
@@ -2087,164 +2359,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     }
 
     private void openEnterNameAlert(String editing, Utilities.Callback<String> whenDone) {
-        final Context context = getContext();
-
-        Activity activity = AndroidUtilities.findActivity(context);
-        View currentFocus = activity != null ? activity.getCurrentFocus() : null;
-        final boolean adaptive = false;
-        AlertDialog[] dialog = new AlertDialog[1];
-        AlertDialog.Builder builder;
-        if (adaptive) {
-            builder = new AlertDialogDecor.Builder(context, resourcesProvider);
-        } else {
-            builder = new AlertDialog.Builder(context, resourcesProvider);
-        }
-        TextView[] positiveButton = new TextView[1];
-
-        if (editing != null) {
-            builder.setTitle(getString(R.string.Gift2EditCollectionNameTitle));
-        } else {
-            builder.setTitle(getString(R.string.Gift2NewCollectionTitle));
-            builder.setMessage(getString(R.string.Gift2NewCollectionText));
-        }
-        final int MAX_LENGTH = 12;
-        EditTextCaption editText = new EditTextCaption(context, resourcesProvider) {
-            AnimatedColor limitColor = new AnimatedColor(this);
-            private int limitCount;
-            AnimatedTextView.AnimatedTextDrawable limit = new AnimatedTextView.AnimatedTextDrawable(false, true, true); {
-                limit.setAnimationProperties(.2f, 0, 160, CubicBezierInterpolator.EASE_OUT_QUINT);
-                limit.setTextSize(dp(15.33f));
-                limit.setCallback(this);
-                limit.setGravity(Gravity.RIGHT);
-            }
-
-            @Override
-            protected boolean verifyDrawable(@NonNull Drawable who) {
-                return who == limit || super.verifyDrawable(who);
-            }
-
-            @Override
-            protected void onTextChanged(CharSequence text, int start, int lengthBefore, int lengthAfter) {
-                super.onTextChanged(text, start, lengthBefore, lengthAfter);
-
-                if (limit != null) {
-                    limitCount = MAX_LENGTH - text.length();
-                    limit.cancelAnimation();
-                    limit.setText(limitCount > 4 ? "" : "" + limitCount);
-                }
-            }
-
-            @Override
-            protected void dispatchDraw(Canvas canvas) {
-                super.dispatchDraw(canvas);
-
-                limit.setTextColor(limitColor.set(Theme.getColor(limitCount < 0 ? Theme.key_text_RedRegular : Theme.key_dialogSearchHint, resourcesProvider)));
-                limit.setBounds(getScrollX(), 0, getScrollX() + getWidth(), getHeight());
-                limit.draw(canvas);
-            }
-        };
-        editText.lineYFix = true;
-        editText.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override
-            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    String text = editText.getText().toString();
-                    if (text.length() <= 0 || text.length() > MAX_LENGTH) {
-                        AndroidUtilities.shakeView(editText);
-                        return true;
-                    }
-
-                    whenDone.run(text);
-
-                    if (dialog[0] != null) {
-                        dialog[0].dismiss();
-                    }
-                    if (currentFocus != null) {
-                        currentFocus.requestFocus();
-                    }
-                    return true;
-                }
-                return false;
-            }
-        });
-        MediaDataController.getInstance(currentAccount).fetchNewEmojiKeywords(AndroidUtilities.getCurrentKeyboardLanguage(), true);
-        editText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
-        ThemeBind.textColor(editText, Theme.key_dialogTextBlack, resourcesProvider);
-        ThemeBind.editHintColor(editText, Theme.key_groupcreate_hintText, resourcesProvider);
-        editText.setHintText(getString(R.string.Gift2NewCollectionHint));
-        editText.setFocusable(true);
-        editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        ThemeBind.lineColors(editText, Theme.key_windowBackgroundWhiteInputField, Theme.key_windowBackgroundWhiteInputFieldActivated, Theme.key_text_RedRegular, resourcesProvider);
-        editText.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        editText.setBackgroundDrawable(null);
-        editText.setPadding(0, dp(6), 0, dp(6));
-
-        editText.addTextChangedListener(new TextWatcher() {
-            boolean ignoreTextChange;
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                if (ignoreTextChange) {
-                    return;
-                }
-                if (s.length() > MAX_LENGTH) {
-                    ignoreTextChange = true;
-                    s.delete(MAX_LENGTH, s.length());
-                    AndroidUtilities.shakeView(editText);
-                    try {
-                        editText.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-                    } catch (Exception ignore) {}
-                    ignoreTextChange = false;
-                }
-            }
-        });
-
-        LinearLayout container = new LinearLayout(context);
-        container.setOrientation(LinearLayout.VERTICAL);
-
-        editText.setText(editing);
-        container.addView(editText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 24, 0, 24, 10));
-        builder.makeCustomMaxHeight();
-        builder.setView(container);
-        builder.setWidth(dp(292));
-
-        builder.setPositiveButton(getString(editing != null ? R.string.Edit : R.string.Create), (dialogInterface, i) -> {
-            String text = editText.getText().toString();
-            if (text.length() <= 0 || text.length() > MAX_LENGTH) {
-                AndroidUtilities.shakeView(editText);
-                return;
-            }
-
-            whenDone.run(text);
-
-            dialogInterface.dismiss();
-        });
-        builder.setNegativeButton(getString(R.string.Cancel), (dialogInterface, i) -> {
-            dialogInterface.dismiss();
-        });
-        dialog[0] = builder.create();
         if (currentMenu != null && currentMenu.actionBarPopupWindow != null) {
             currentMenu.actionBarPopupWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         }
-        AndroidUtilities.requestAdjustNothing(activity, fragment.getClassGuid());
-        dialog[0].setOnDismissListener(d -> {
-            AndroidUtilities.hideKeyboard(editText);
-            AndroidUtilities.requestAdjustResize(activity, fragment.getClassGuid());
-        });
-        dialog[0].setOnShowListener(d -> {
-            editText.requestFocus();
-            AndroidUtilities.showKeyboard(editText);
-        });
-        dialog[0].show();
-        dialog[0].setDismissDialogByButtons(false);
-        View button = dialog[0].getButton(DialogInterface.BUTTON_POSITIVE);
-        if (button instanceof TextView) {
-            positiveButton[0] = (TextView) button;
-        }
-        editText.setSelection(editText.getText().length());
+        AlertsCreator.createSimpleTextInputAlert(getContext(), fragment,
+            getString(editing != null ? R.string.Gift2EditCollectionNameTitle : R.string.Gift2NewCollectionTitle),
+            editing != null ? null : getString(R.string.Gift2NewCollectionText),
+            getString(R.string.Gift2NewCollectionHint), editing, 12,
+            getString(editing != null ? R.string.Edit : R.string.Create), resourcesProvider, whenDone::run);
     }
 
     public void createCollection() {

@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Cells;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -29,6 +31,7 @@ import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.R;
+import org.telegram.ui.NewsIcons;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AvatarDrawable;
@@ -116,7 +119,7 @@ public class FeedAdCell extends View implements ItemOptions.ScrimView {
         inlinePaint.setTypeface(AndroidUtilities.bold());
         inlinePaint.setTextSize(dp(14));
         domainPaint.setTextSize(dp(14));
-        external = ContextCompat.getDrawable(context, R.drawable.mini_external_link).mutate();
+        external = ContextCompat.getDrawable(context, NewsIcons.solar(context, R.drawable.mini_external_link, R.drawable.msg_instant_link_solar)).mutate();
         org.telegram.messenger.NotificationCenter.listenEmojiLoading(this);
     }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Тэхнічныя работы</string>
+    <string name="NM_WL_MaintenanceBody">Абыход белых спісаў часова недаступны. Купля і падаўжэнне падпісак прыпынены. Астатні час падпіскі захаваны. Адлік аўтаматычна працягнецца, калі сэрвіс зноў запрацуе.</string>
+    <string name="NM_WL_MaintenanceFrozen">Астатні час вашай падпіскі замарожаны: %1$s.</string>
+</resources>

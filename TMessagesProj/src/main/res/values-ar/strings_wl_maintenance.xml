@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">أعمال صيانة</string>
+    <string name="NM_WL_MaintenanceBody">خدمة تجاوز القوائم البيضاء غير متاحة مؤقتًا. أُوقف شراء الاشتراكات وتجديدها مؤقتًا. تُحفظ المدة المتبقية من اشتراكك، ويُستأنف احتسابها تلقائيًا عند عودة الخدمة.</string>
+    <string name="NM_WL_MaintenanceFrozen">جُمّدت المدة المتبقية من اشتراكك: %1$s.</string>
+</resources>

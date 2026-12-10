@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">تعمیرات فنی</string>
+    <string name="NM_WL_MaintenanceBody">سرویس عبور از فهرست سفید موقتاً در دسترس نیست. خرید و تمدید اشتراک‌ها متوقف شده است. زمان باقی‌ماندهٔ اشتراک شما محفوظ می‌ماند. پس از برقراری دوبارهٔ سرویس، شمارش زمان به‌طور خودکار ادامه می‌یابد.</string>
+    <string name="NM_WL_MaintenanceFrozen">زمان باقی‌ماندهٔ اشتراک شما تا پایان تعمیرات ثابت می‌ماند: %1$s.</string>
+</resources>

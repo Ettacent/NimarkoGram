@@ -1,0 +1,45 @@
+Modifications Copyright (C) 2026 Ettacent
+
+diff --git a/rtc_base/boringssl_certificate.cc b/rtc_base/boringssl_certificate.cc
+--- a/rtc_base/boringssl_certificate.cc
++++ b/rtc_base/boringssl_certificate.cc
+@@ -215,12 +215,12 @@
+
+   // Sign the TBSCertificate and write the entire certificate.
+   CBB cert, signature;
+-  bssl::ScopedEVP_MD_CTX ctx;
++  bssl::UniquePtr<EVP_MD_CTX> ctx(EVP_MD_CTX_new());
+   uint8_t* sig_out;
+   size_t sig_len;
+   uint8_t* cert_bytes;
+   size_t cert_len;
+-  if (!CBB_init(cbb.get(), tbs_cert_len) ||
++  if (!ctx || !CBB_init(cbb.get(), tbs_cert_len) ||
+       !CBB_add_asn1(cbb.get(), &cert, CBS_ASN1_SEQUENCE) ||
+       !CBB_add_bytes(&cert, tbs_cert_bytes, tbs_cert_len) ||
+       !AddSHA256SignatureAlgorithm(&cert, params.key_params.type()) ||
+diff --git a/pc/media_session.cc b/pc/media_session.cc
+--- a/pc/media_session.cc
++++ b/pc/media_session.cc
+@@ -1189,8 +1189,8 @@
+       transport_desc_factory_->CreateOffer(transport_options, current_tdesc,
+                                            ice_credentials));
+   if (!new_tdesc) {
+-    RTC_LOG(LS_ERROR) << "Failed to AddTransportOffer, content name="
+-                      << content_name;
++    return RTC_LOG_ERROR(RTCError(RTCErrorType::INTERNAL_ERROR)
++                         << "Failed to create transport offer for " << content_name);
+   }
+   offer_desc->AddTransportInfo(TransportInfo(content_name, *new_tdesc));
+   return RTCError::OK();
+diff --git a/p2p/base/transport_description_factory.cc b/p2p/base/transport_description_factory.cc
+--- a/p2p/base/transport_description_factory.cc
++++ b/p2p/base/transport_description_factory.cc
+@@ -131,7 +131,6 @@
+   }
+   // Negotiate security params.
+   // The offer supports DTLS, so answer with DTLS.
+-  RTC_CHECK(certificate_);
+   ConnectionRole role = CONNECTIONROLE_NONE;
+   // If the offer does not constrain the role, go with preference.
+   if (offer->connection_role == CONNECTIONROLE_ACTPASS) {

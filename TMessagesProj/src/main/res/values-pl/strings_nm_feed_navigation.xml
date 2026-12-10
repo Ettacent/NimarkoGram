@@ -12,8 +12,8 @@
     <string name="AttachSticker">Naklejka</string>
     <string name="AttachVideo">Wideo</string>
     <string name="NM_BT_ShowSourceButton">Pokaż przycisk „%1$s”</string>
-    <string name="NM_BT_NoSourcesHint">Aby wyświetlić ten przycisk, włącz kanał aktualności na tym koncie.</string>
-    <string name="NM_BT_SourceNavigation">Przycisk kanału i aktualności</string>
+    <string name="NM_BT_NoSourcesHint">Aby wyświetlić ten przycisk, włącz strumień wpisów z kanałów na tym koncie.</string>
+    <string name="NM_BT_SourceNavigation">Przycisk strumienia i aktualności</string>
     <string name="NM_BT_News">Aktualności</string>
     <string name="NM_Feed_PullUpNext">Pociągnij w górę, aby przejść do następnego strumienia</string>
     <string name="NM_Feed_PullDownNext">Pociągnij w dół, aby przejść do następnego strumienia</string>

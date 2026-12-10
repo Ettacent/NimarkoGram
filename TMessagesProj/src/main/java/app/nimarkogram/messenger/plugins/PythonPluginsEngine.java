@@ -3294,9 +3294,11 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             if (z && pyObject == null && plugin != null) {
                 try {
                     String path = getPluginPath(str);
+                    invalidatePluginMetadata(new File(path));
                     loadPlugin(
-                            str, path, plugin, true, enableGeneration,
+                            str, path, null, true, enableGeneration,
                             false, deferDependencyCleanup, false);
+                    plugin = getPluginsController().plugins.get(str);
                     pyObject = this.pluginInstances.get(str);
                     runtimeToken = this.pluginRuntimeTokens.get(str);
                     operationObject = pyObject;
@@ -5700,20 +5702,19 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         String appVersion = BuildVars.BUILD_VERSION_STRING;
         String minVersion = metadata.get("min_version");
         if (minVersion != null) {
-            String error = checkAppVersion(appVersion, ">=" + minVersion, "__min_version__");
+            String error = checkAppVersion(appVersion, ">=" + minVersion, "__min_version__", "app");
             if (error != null) return error;
         }
         String appRequirement = metadata.get("app_version");
         if (appRequirement != null) {
-            String error = checkAppVersion(appVersion, appRequirement, "__app_version__");
+            String error = checkAppVersion(appVersion, appRequirement, "__app_version__", "app");
             if (error != null) return error;
         }
         String sdkRequirement = metadata.get("sdk_version");
         if (sdkRequirement != null) {
-            if (host == null) {
-                return "Plugin requires SDK version " + sdkRequirement + ". No compatible SDK mapping is available.";
-            }
-            String error = checkAppVersion(PluginsConstants.NIMARKOGRAM_SDK_VERSION, sdkRequirement, "__sdk_version__");
+            String sdk = host == null ? PluginsConstants.EXTERAGRAM_SDK_COMPAT_VERSION : PluginsConstants.NIMARKOGRAM_SDK_VERSION;
+            String component = host == null ? "exteraGram-compatible SDK" : "NimarkoGram SDK";
+            String error = checkAppVersion(sdk, sdkRequirement, "__sdk_version__", component);
             if (error != null) return error;
         }
         String requiredApis = metadata.get("required_apis");
@@ -5734,7 +5735,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         return null;
     }
 
-    private static String checkAppVersion(String current, String requirement, String field) {
+    private static String checkAppVersion(String current, String requirement, String field, String component) {
         if (requirement.length() > 128) return "Invalid plugin " + field + " version requirement.";
         Matcher matcher = APP_VERSION_REQUIREMENT.matcher(requirement);
         if (!matcher.matches()) {
@@ -5750,7 +5751,6 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             if (comparison != 0) break;
         }
         if (!AppUtils.compareVersions(matcher.group(1), comparison, 0)) {
-            String component = "__sdk_version__".equals(field) ? "NimarkoGram SDK" : "app";
             return "Plugin requires " + component + " version " + requirement + ". Current is " + current + ".";
         }
         return null;

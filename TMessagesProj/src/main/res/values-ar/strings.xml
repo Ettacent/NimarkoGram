@@ -190,8 +190,8 @@
     <string name="NotificationHiddenChatUserName">مستخدم</string>
     <string name="NotificationHiddenMessage">رسالة جديدة</string>
     <string name="Reply">رد</string>
-    <string name="ReplyToGroup">رد</string>
-    <string name="ReplyToUser">رد</string>
+    <string name="ReplyToGroup">الرد على %1$s</string>
+    <string name="ReplyToUser">الرد على %1$s</string>
     <string name="NotificationMessagesPeopleDisplayOrder">%1$s %2$s</string>
     <string name="NotificationActionPinnedText">ثبّتَ %1$s «%2$s» في مجموعة %3$s</string>
     <string name="NotificationActionPinnedNoText">ثبّتَ %1$s رسالةً في مجموعة %2$s</string>
@@ -393,7 +393,7 @@
     <string name="ShowTranslateButton">إظهار زر الترجمة</string>
     <string name="ShowTranslateChatButton">ترجمة المحادثات بأكملها</string>
     <string name="DoNotTranslate">عدم ترجمة</string>
-    <string name="Languages_zero" />
+    <string name="Languages_zero">لا توجد لغات</string>
     <string name="Languages_one">لغة واحدة</string>
     <string name="Languages_two">لغتين</string>
     <string name="Languages_few">%1$d لغات</string>
@@ -1124,7 +1124,7 @@
     <string name="AreYouSureRegistration">هل ترغب حقًا في إلغاء التسجيل؟</string>
     <string name="StopVerification">هل تريدون إيقاف عملية التحقق؟</string>
     <string name="AreYouSureClearHistoryWithUser">هل تريدون فعلًا مسح سجل المحادثة مع **%1$s**؟</string>
-    <string name="AreYouSureClearHistoryWithSecretUser">سيؤدي هذا إلى حذف كل الرسائل عندك وعند *%1$s**. هل تريدون فعلًا حذفها؟</string>
+    <string name="AreYouSureClearHistoryWithSecretUser">سيؤدي هذا إلى حذف كل الرسائل عندك وعند **%1$s**. هل تريدون فعلًا حذفها؟</string>
     <string name="AreYouSureClearHistoryWithChat">هل تريدون فعلًا مسح سجل المحادثة في **%1$s**؟</string>
     <string name="AreYouSureClearHistoryWithChannel">هل تريدون مسح سجل القناة في **%1$s**؟</string>
     <string name="AreYouSureClearHistory">هل ترغب حقًا في حذف جميع الرسائل في هذه المحادثة؟</string>

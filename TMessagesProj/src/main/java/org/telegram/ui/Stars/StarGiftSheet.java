@@ -785,8 +785,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             final Object gift = giftsList.get(i);
             if (gift instanceof TL_stars.SavedStarGift) {
                 if (
-                    savedStarGift != null && eq(savedStarGift, (TL_stars.SavedStarGift) gift) ||
-                    currentGift != null && eq(currentGift, (TL_stars.SavedStarGift) gift)
+                    savedStarGift != null ? eq(savedStarGift, (TL_stars.SavedStarGift) gift) :
+                        eq(currentGift, (TL_stars.SavedStarGift) gift)
                 ) {
                     return i;
                 }
@@ -886,22 +886,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
     }
 
     public boolean eq(TL_stars.TL_starGiftUnique a, TL_stars.TL_starGiftUnique b) {
-        if (a == b) return true;
-        if (a == null || b == null) return false;
-        return a.id == b.id || TextUtils.equals(a.slug, b.slug);
+        return StarsController.sameUniqueGift(a, b);
     }
 
     public boolean eq(TL_stars.SavedStarGift a, TL_stars.SavedStarGift b) {
-        if (a == b) return true;
-        if (a == null || b == null) return false;
-        if (a.gift == b.gift) return true;
-        if (a.gift instanceof TL_stars.TL_starGiftUnique && b.gift instanceof TL_stars.TL_starGiftUnique) {
-            return a.gift.id == b.gift.id;
-        }
-        if (a.gift instanceof TL_stars.TL_starGift && b.gift instanceof TL_stars.TL_starGift) {
-            return a.gift.id == b.gift.id && a.date == b.date;
-        }
-        return false;
+        return StarsController.eq(a, b);
     }
 
     public boolean eq(TL_stars.SavedStarGift a, TL_stars.InputSavedStarGift input) {
@@ -920,9 +909,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
     public boolean eq(TL_stars.StarGift a, TL_stars.SavedStarGift b) {
         if (a == null || b == null) return false;
-        if (a == b.gift) return true;
         if (a instanceof TL_stars.TL_starGiftUnique && b.gift instanceof TL_stars.TL_starGiftUnique) {
-            return a.id == b.gift.id;
+            return eq((TL_stars.TL_starGiftUnique) a, (TL_stars.TL_starGiftUnique) b.gift);
         }
         return false;
     }

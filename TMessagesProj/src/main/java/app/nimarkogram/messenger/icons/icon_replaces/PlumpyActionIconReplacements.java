@@ -10,6 +10,7 @@ final class PlumpyActionIconReplacements {
     private PlumpyActionIconReplacements() {}
 
     static void apply(BaseIconReplace pack) {
+        ProfileGiftIconReplacements.applyPlumpy(pack);
         replace(pack, R.drawable.ng_media_cancel, R.drawable.ng_media_cancel_plumpy);
         replace(pack, R.drawable.ng_media_stop, R.drawable.ng_media_stop_plumpy);
         replace(pack, R.drawable.msg_select_between_solar, R.drawable.ng_action_select_between_plumpy);

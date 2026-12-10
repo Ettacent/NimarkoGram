@@ -1,0 +1,15 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <group>
+        <clip-path android:pathData="M0,0H24V13.4H13.45V24H0Z" />
+        <group android:pivotX="2" android:pivotY="2" android:scaleX="0.94" android:scaleY="0.94">
+            <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.65"
+                android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12,8.35C8.7,8.35 6.7,7.25 6.7,5.25C6.7,3.85 7.65,2.95 8.95,2.95C10.95,2.95 11.8,5.65 12,8.35Z M12,8.35C15.3,8.35 17.3,7.25 17.3,5.25C17.3,3.85 16.35,2.95 15.05,2.95C13.05,2.95 12.2,5.65 12,8.35Z" />
+            <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.65"
+                android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4.6,8.45H19.4Q20.55,8.45 20.55,9.65V11.65Q20.55,12.7 19.5,12.7H4.5Q3.45,12.7 3.45,11.65V9.65Q3.45,8.45 4.6,8.45Z M4.95,12.7V18.45Q4.95,21.15 7.65,21.15H16.35Q19.05,21.15 19.05,18.45V12.7 M12,8.55V21.05" />
+        </group>
+    </group>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M15.25,18.25H21.9 M18.6,14.95V21.6" />
+</vector>

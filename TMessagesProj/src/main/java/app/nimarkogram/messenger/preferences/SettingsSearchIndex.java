@@ -502,7 +502,7 @@ final class SettingsSearchIndex {
                 204, R.string.NM_WSB_VoIP_Enable,
                 205, R.string.NM_WSB_SuspendOnVpn);
         pageRow(entries, guid, SCREEN_WHITELIST, R.string.NM_WL_Title, R.drawable.msg_satellite_solar,
-                R.string.NM_WSB_Title, R.string.NM_WL_Network);
+                R.string.NM_WSB_Title, R.string.NM_WL_MaintenanceTitle);
         row(entries, guid, SCREEN_WHITELIST, 301, R.string.NM_WL_Enable, R.string.NM_WL_About,
                 R.drawable.msg_satellite_solar, R.string.NM_WSB_Title, R.string.NM_WL_Title);
         rows(entries, guid, SCREEN_WHITELIST, R.drawable.msg_satellite_solar,
@@ -632,6 +632,7 @@ final class SettingsSearchIndex {
         if (entry.screen == SCREEN_PLUGINS || entry.screen == SCREEN_PLUGIN_SETTINGS) {
             return ClientPlugins.supported();
         }
+        if (entry.screen == SCREEN_WHITELIST) return id == 0;
         if (id == 0) return true;
         switch (entry.screen) {
             case SCREEN_GENERAL:

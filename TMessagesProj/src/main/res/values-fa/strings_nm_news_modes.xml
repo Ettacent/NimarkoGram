@@ -5,4 +5,5 @@
     <string name="NM_NewsModeTelegram">اخبار تلگرام</string>
     <string name="NM_NewsAwaitingAccessTitle">اخبار فعلاً در دسترس نیست</string>
     <string name="NM_NewsAwaitingAccessText">Telegram هنوز فید اخبار را برای این حساب فعال نکرده است.</string>
+    <string name="NM_ChannelInChatsShort">در گفتگوها</string>
 </resources>

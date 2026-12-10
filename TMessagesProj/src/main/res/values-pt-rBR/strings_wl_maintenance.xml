@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<resources>
+    <string name="NM_WL_MaintenanceTitle">Em manutenção</string>
+    <string name="NM_WL_MaintenanceBody">O serviço para contornar listas de permissões está temporariamente indisponível. A compra e a renovação de assinaturas estão suspensas. O tempo restante da sua assinatura está preservado. A contagem será retomada automaticamente quando o serviço voltar.</string>
+    <string name="NM_WL_MaintenanceFrozen">O tempo restante da sua assinatura está congelado: %1$s.</string>
+</resources>

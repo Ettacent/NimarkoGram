@@ -2583,6 +2583,32 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         return fragmentsStack.get(fragmentsStack.size() - 1);
     }
 
+    private final Rect foregroundSurfaceVisibleRect = new Rect();
+
+    public boolean hasVisibleForegroundSurface(BaseFragment fragment) {
+        final BaseFragment foreground = getLastFragment();
+        if (foreground == null || foreground.getParentLayout() != this || foreground.isPaused()
+                || foreground.getFragmentView() == null || foreground.getFragmentView().getParent() != containerView
+                || fragment == null || fragment.getParentLayout() != this || fragment.isPaused()) return false;
+        if (fragment != foreground && (!(foreground instanceof MainTabsActivity)
+                || !((MainTabsActivity) foreground).hasExposedPage(fragment))) return false;
+        if (foreground.hasShownFullyVisibleSheet() || fragment != foreground && fragment.hasShownFullyVisibleSheet()
+                || sheetFragment != null && sheetFragment.hasShownFullyVisibleSheet()) return false;
+
+        final View root = fragment.getFragmentView();
+        if (!root.isAttachedToWindow() || root.getWindowVisibility() != View.VISIBLE || !root.isShown()
+                || root.getWidth() <= 0 || root.getHeight() <= 0
+                || !root.getGlobalVisibleRect(foregroundSurfaceVisibleRect)) return false;
+        for (View view = root; view != null;
+                view = view.getParent() instanceof View ? (View) view.getParent() : null) {
+            if (!(view.getAlpha() > 0f)) return false;
+        }
+        if (!materialTransitionActive) return true;
+        final int topAlpha = Math.round(255f * materialTopAlpha);
+        return materialTopSurface == containerView ? topAlpha > 0
+                : topAlpha < 255 && Math.round(255f * materialBottomAlpha) > 0;
+    }
+
     public BaseFragment getLastFragmentIncludeMainTabs() {
         BaseFragment lastFragment = getLastFragment();
         if (lastFragment instanceof MainTabsActivity) {

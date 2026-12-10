@@ -85,7 +85,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
 
     public ActionBarMenuSubItem(Context context, int needCheck, boolean top, boolean bottom, Theme.ResourcesProvider resourcesProvider) {
         super(context);
-        this.resourcesProvider = resourcesProvider;
+        this.resourcesProvider = resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
 
         this.top = top;
         this.bottom = bottom;
@@ -146,10 +146,30 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             return;
         }
-        super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(dp(itemHeight), View.MeasureSpec.EXACTLY));
+        final int insets = edgeInsetTop + edgeInsetBottom;
+        super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(dp(itemHeight) + insets, View.MeasureSpec.EXACTLY));
         if (expandIfMultiline && textView.getLayout().getLineCount() > 1) {
-            super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(dp(itemHeight + 8), View.MeasureSpec.EXACTLY));
+            super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(dp(itemHeight + 8) + insets, View.MeasureSpec.EXACTLY));
         }
+    }
+
+    private int edgeInsetTop, edgeInsetBottom;
+
+    public void setEdgeInsets(int top, int bottom) {
+        if (edgeInsetTop == top && edgeInsetBottom == bottom) {
+            return;
+        }
+        final int paddingTop = getPaddingTop() - edgeInsetTop;
+        final int paddingBottom = getPaddingBottom() - edgeInsetBottom;
+        edgeInsetTop = top;
+        edgeInsetBottom = bottom;
+        super.setPadding(getPaddingLeft(), paddingTop + top, getPaddingRight(), paddingBottom + bottom);
+        requestLayout();
+    }
+
+    @Override
+    public void setPadding(int left, int top, int right, int bottom) {
+        super.setPadding(left, top + edgeInsetTop, right, bottom + edgeInsetBottom);
     }
 
     public void setItemHeight(int itemHeight) {

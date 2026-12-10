@@ -567,6 +567,12 @@ public final class ChannelFeedActivity extends FeedFragment implements MainTabsA
                     && categoryMotion != null && !categoryMotion.isSwitching();
         }
 
+        @Override public boolean canStretchAtTop() {
+            return enabled();
+        }
+
+        @Override public boolean canStretchAtBottom() { return enabled(); }
+
         @Override public ChatActivity.FeedPullTarget nextTarget() {
             offered = null;
             if (!enabled()) return null;
