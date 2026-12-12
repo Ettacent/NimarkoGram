@@ -26,7 +26,7 @@ final class FeedGroups {
             LinkedHashSet<Long> uniquePeers = new LinkedHashSet<>(peers);
             if (id.isEmpty() || this.name.isEmpty() || this.name.length() > FeedCategoryName.MAX_UTF16
                     || (this.name.length() > LEGACY_NAME_UTF16_LIMIT && FeedCategoryName.length(this.name) > MAX_NAME_LENGTH)
-                    || uniquePeers.isEmpty() || uniquePeers.size() > MAX_SOURCES
+                    || uniquePeers.size() > MAX_SOURCES
                     || uniquePeers.stream().anyMatch(peer -> peer == null || peer <= 0)) {
                 throw new IllegalArgumentException();
             }
@@ -104,7 +104,7 @@ final class FeedGroups {
             throw new IllegalArgumentException();
         }
         if (current == null) {
-            if (next.size() >= MAX_GROUPS) {
+            if (updated.peers.isEmpty() || next.size() >= MAX_GROUPS) {
                 throw new IllegalArgumentException();
             }
             next.add(updated);
@@ -112,6 +112,20 @@ final class FeedGroups {
             next.set(next.indexOf(current), updated);
         }
         return new FeedGroups(next, updated.id);
+    }
+
+    FeedGroups withoutChannel(long peer) {
+        List<Group> next = new ArrayList<>(groups);
+        boolean removed = false;
+        for (int i = 0; i < next.size(); i++) {
+            Group group = next.get(i);
+            if (!group.peers.contains(peer)) continue;
+            List<Long> peers = new ArrayList<>(group.peers);
+            peers.remove(Long.valueOf(peer));
+            next.set(i, new Group(group.id, group.name, peers));
+            removed = true;
+        }
+        return removed ? new FeedGroups(next, selected) : this;
     }
 
     FeedGroups delete(Group expected) {

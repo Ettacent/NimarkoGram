@@ -836,14 +836,18 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType) {
-        setImage(mediaLocation, mediaFilter, imageLocation, imageFilter, thumbLocation, thumbFilter, thumb, size, ext, parentObject, cacheType, false);
+        setImage(mediaLocation, mediaFilter, imageLocation, imageFilter, thumbLocation, thumbFilter, thumb, size, ext, parentObject, cacheType, false, false);
     }
 
     public void setStickerImage(ImageLocation media, ImageLocation preview, String filter, Drawable thumb, Object parent, boolean sameSavedGift) {
-        setImage(media, filter, preview, filter, null, null, thumb, 0, null, parent, 1, sameSavedGift);
+        setStickerImage(media, preview, filter, thumb, parent, sameSavedGift, false);
     }
 
-    private void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType, boolean sameSavedGift) {
+    public void setStickerImage(ImageLocation media, ImageLocation preview, String filter, Drawable thumb, Object parent, boolean sameSavedGift, boolean visibleRebind) {
+        setImage(media, filter, preview, filter, null, null, thumb, 0, null, parent, 1, sameSavedGift, visibleRebind);
+    }
+
+    private void setImage(ImageLocation mediaLocation, String mediaFilter, ImageLocation imageLocation, String imageFilter, ImageLocation thumbLocation, String thumbFilter, Drawable thumb, long size, String ext, Object parentObject, int cacheType, boolean sameSavedGift, boolean visibleStickerRebind) {
         keepOnlyPreviewAfterCancel = false;
         if (allowLoadingOnAttachedOnly && !attachedToWindow) {
             if (setImageBackup != null && setImageBackup.isSet()
@@ -1030,7 +1034,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         }
         final boolean readyStickerMedia = currentSticker && currentMediaDrawable != null && isDrawableReadyForDraw(currentMediaDrawable);
         final boolean refreshSticker = currentSticker && !sameParent && attachedToWindow && isVisible
-                && parentView != null && parentView.isShown() && !forcePreview && !forceNotMedia
+                && parentView != null && (parentView.isShown() || visibleStickerRebind) && !forcePreview && !forceNotMedia
                 && (readyStickerMedia || currentImageDrawable != null && isDrawableReadyForDraw(currentImageDrawable));
         if (refreshSticker || retainReadyStoryImage && (currentParentObject != parentObject || currentImageLocation != imageLocation
                 || currentThumbLocation != thumbLocation || currentMediaLocation != mediaLocation

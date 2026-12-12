@@ -45,6 +45,7 @@ import java.util.concurrent.ThreadFactory;
 
 public final class BannerController {
 
+    private static final long VIDEO_RETRY_DELAY_MS = 5_000L;
     private static final long FAIL_CD       = 30_000L;   // C.FAIL_CD
     private static final long VER_CHECK_INT = 60_000L;   // was 300_000 (plugin C.VER_CHECK_INT);
     private static final long STATUS_INT    = 300_000L;  // C.STATUS_INT
@@ -157,6 +158,7 @@ public final class BannerController {
     private Scope cacheRestoreScheduledFor;
     private Scope pendingCacheRestore;
     private final Set<CacheKey> deferredBannerLoads = new HashSet<>();
+    private final Set<CacheKey> pausedVideoRetries = new HashSet<>();
 
     private volatile Runnable settingsReloader;
 
@@ -207,8 +209,12 @@ public final class BannerController {
     public synchronized void onAppVisibilityChanged() {
         if (ApplicationLoader.mainInterfacePaused) {
             setPollingEnabled(false);
-        } else if (started) {
-            startStatusLoop();
+        } else {
+            if (started) startStatusLoop();
+            for (CacheKey key : pausedVideoRetries) {
+                executor.submit(() -> retryVideo(key));
+            }
+            pausedVideoRetries.clear();
         }
     }
     public synchronized void setSettingsReloader(Runnable r) { settingsReloader = r; }
@@ -261,6 +267,7 @@ public final class BannerController {
                     || next.uid != UserConfig.getInstance(next.account).getClientUserId()) return;
             previous = currentScope;
             if (next.equals(previous)) return;
+            pausedVideoRetries.clear();
             synchronized (statusStateLock) {
                 statusRevision++;
                 moderationRevision++;
@@ -1381,14 +1388,36 @@ public final class BannerController {
 
     public String storageDir() { return storageDir; }
 
+    private void scheduleVideoRetry(CacheKey key) {
+        AndroidUtilities.runOnUIThread(() -> executor.submit(() -> retryVideo(key)), VIDEO_RETRY_DELAY_MS);
+    }
+
+    private void retryVideo(CacheKey key) {
+        synchronized (this) {
+            if (!BannerConfig.enabled || key != null && !isCurrentScope(key.scope)) return;
+            if (ApplicationLoader.mainInterfacePaused) {
+                pausedVideoRetries.add(key);
+                return;
+            }
+        }
+        if (key == null) {
+            dlPlaceholder();
+            return;
+        }
+        synchronized (cacheLock) {
+            if (!cachedBanners.containsKey(key) && shouldCheckBanner(key)) {
+                loadBannerAsync(key);
+            }
+        }
+    }
+
     public void handleVideoFail(String path) {
         try {
             if (placeholderFile != null && path != null && path.equals(placeholderFile.getAbsolutePath())) {
                 phReady = false;
                 safeRemove(placeholderFile);
                 phDownloading = false;
-                try { Thread.sleep(5000); } catch (InterruptedException ie) { return; }
-                dlPlaceholder();
+                scheduleVideoRetry(null);
                 return;
             }
             final CacheKey k;
@@ -1401,8 +1430,7 @@ public final class BannerController {
                 usersNoBanner.remove(k);
             }
             writeIndexAsync(k.scope);
-            try { Thread.sleep(5000); } catch (InterruptedException ie) { return; }
-            loadBannerAsync(k);
+            scheduleVideoRetry(k);
         } catch (Throwable ignored) {}
     }
 

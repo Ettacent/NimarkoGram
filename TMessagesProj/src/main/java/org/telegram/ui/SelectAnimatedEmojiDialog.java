@@ -5000,6 +5000,9 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         isAttached = true;
+        if (rowsUpdatePending) {
+            updateRowsDelayed();
+        }
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.featuredEmojiDidLoad);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.stickersDidLoad);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recentEmojiStatusesUpdate);
@@ -5019,6 +5022,9 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         super.onDetachedFromWindow();
         setBigReactionAnimatedEmoji(null);
         isAttached = false;
+        AndroidUtilities.cancelRunOnUIThread(updateRowsDelayed);
+        AndroidUtilities.cancelRunOnUIThread(updateRows);
+        NotificationCenter.getGlobalInstance().removeDelayed(updateRows);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.featuredEmojiDidLoad);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.stickersDidLoad);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.recentEmojiStatusesUpdate);
@@ -5033,13 +5039,22 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         }
     }
 
-    private final Runnable updateRows = () -> updateRows(true, true);
+    private boolean rowsUpdatePending;
+    private final Runnable updateRows = () -> {
+        if (isAttached && rowsUpdatePending) {
+            rowsUpdatePending = false;
+            updateRows(true, true);
+        }
+    };
     private final Runnable updateRowsDelayed = () -> {
+        if (!isAttached || !rowsUpdatePending) return;
         NotificationCenter.getGlobalInstance().removeDelayed(updateRows);
         NotificationCenter.getGlobalInstance().doOnIdle(updateRows);
     };
 
     private void updateRowsDelayed() {
+        rowsUpdatePending = true;
+        if (!isAttached) return;
         AndroidUtilities.cancelRunOnUIThread(updateRowsDelayed);
         AndroidUtilities.runOnUIThread(updateRowsDelayed);
     }

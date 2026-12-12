@@ -21,9 +21,11 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.Accessibilit
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.RadialProgressView;
 
 import java.text.NumberFormat;
 import java.util.List;
@@ -31,6 +33,7 @@ import java.util.Locale;
 
 public final class PluginUpdateReviewView extends BottomSheet {
     private final ReportScrollView scroll;
+    private final Runnable revealLoading;
 
     public PluginUpdateReviewView(Context context, Theme.ResourcesProvider resources) {
         super(context, true, resources);
@@ -61,10 +64,15 @@ public final class PluginUpdateReviewView extends BottomSheet {
         scroll.setNestedScrollingEnabled(false);
         scroll.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         panel.addView(scroll, LayoutHelper.createLinear(-1, 0, 1f));
-        LinearLayout loading = createBody(context);
-        addText(loading, LocaleController.getString(R.string.NM_PluginReviewLoading), textColor, 0, false);
-        addLimits(loading, getThemedColor(Theme.key_dialogTextGray2));
-        scroll.addView(loading, new ScrollView.LayoutParams(-1, -2));
+        RadialProgressView loading = new RadialProgressView(context, resources);
+        loading.setSize(AndroidUtilities.dp(24));
+        loading.setContentDescription(LocaleController.getString(R.string.NM_PluginReviewLoading));
+        loading.setVisibility(View.INVISIBLE);
+        scroll.addView(loading, new ScrollView.LayoutParams(-1, AndroidUtilities.dp(48)));
+        revealLoading = () -> {
+            if (loading.isAttachedToWindow()) loading.setVisibility(View.VISIBLE);
+        };
+        scroll.postDelayed(revealLoading, 250);
 
         Button close = new Button(context);
         close.setAllCaps(false);
@@ -82,9 +90,14 @@ public final class PluginUpdateReviewView extends BottomSheet {
     }
 
     public void setReport(PluginUpdateReview.Report report) {
+        scroll.removeCallbacks(revealLoading);
         LinearLayout contents = createContents(getContext(), resourcesProvider, report);
         scroll.removeAllViews();
         scroll.addView(contents, new ScrollView.LayoutParams(-1, -2));
+        if (scroll.isLaidOut() && SharedConfig.animationsEnabled()) {
+            contents.setAlpha(0f);
+            contents.animate().alpha(1f).setDuration(150).start();
+        }
     }
 
     private static LinearLayout createBody(Context context) {

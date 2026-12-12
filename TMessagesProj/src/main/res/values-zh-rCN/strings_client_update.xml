@@ -47,4 +47,5 @@
     <string name="SpeechToTextParagraphs">分段显示</string>
     <string name="SpeechToTextParagraphsInfo">超过 300 个字符的语音转写文本会分段显示，方便阅读。</string>
     <string name="PreviewForwardFile_other">转发 %1$d 个文件</string>
+    <string name="NM_WidgetUnavailable">小组件不可用</string>
 </resources>

@@ -6,19 +6,8 @@ import android.content.Context;
 import java.nio.charset.StandardCharsets;
 
 abstract class WidgetEngine {
-    static volatile boolean conformance;
-    static volatile byte[] limits;
-
     static WidgetEngine current() {
         return WidgetRemoteEngine.INSTANCE;
-    }
-
-    static void conformance(boolean enabled) {
-        conformance = enabled;
-    }
-
-    static void limits(byte[] json) {
-        limits = json;
     }
 
     abstract long create(Context context, String html, String theme, float width, float density, int cpuMultiplier,

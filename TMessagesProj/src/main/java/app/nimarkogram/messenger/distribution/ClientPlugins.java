@@ -13,6 +13,7 @@ import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.DialogsActivity;
 import app.nimarkogram.messenger.plugins.PluginsController;
 import app.nimarkogram.messenger.plugins.hooks.MenuItemRecord;
@@ -40,7 +41,52 @@ public final class ClientPlugins {
             this.record = record; text = record.text; pluginId = record.pluginId;
             itemId = record.itemId; iconResId = record.iconResId;
         }
-        public void click(Map<String,Object> context) { record.onClickCallback.call(context); }
+        public void click(Map<String,Object> context) {
+            invoke(context, false);
+        }
+
+        public void bindLongClick(android.view.View view, Map<String,Object> context, Runnable dismiss) {
+            if (view == null || record.onLongClickCallback == null) return;
+            view.setOnLongClickListener(v -> {
+                dismiss.run();
+                invoke(context, true);
+                return true;
+            });
+        }
+
+        private void invoke(Map<String,Object> context, boolean longClick) {
+            PluginsController controller = PluginsController.getInstance();
+            if (controller.getPluginRuntimeTaskDecision(record.runtimeToken) != PluginsController.RUNTIME_TASK_RUN
+                    || !controller.enterPluginRuntime(record.runtimeToken)) return;
+            boolean started = false;
+            try {
+                PyObject action = longClick ? record.onLongClickCallback : record.onClickCallback;
+                if (action == null) return;
+                controller.getWatchdog().onPluginExecutionStarted(pluginId);
+                started = true;
+                action.call(context);
+            } catch (RuntimeException e) {
+                controller.getWatchdog().onPluginExecutionFailed(pluginId, e);
+                org.telegram.messenger.FileLog.e(e);
+            } finally {
+                try {
+                    if (started) controller.getWatchdog().onPluginExecutionFinished(pluginId);
+                } finally {
+                    controller.exitPluginRuntime(record.runtimeToken);
+                }
+            }
+        }
+    }
+
+    public static BottomSheet pluginSheet(BottomSheet.Builder builder, List<MenuItem> items, Map<String,Object> context) {
+        BottomSheet sheet = builder.create();
+        sheet.setOnShowListener(dialog -> {
+            List<BottomSheet.BottomSheetCell> cells = sheet.getItemViews();
+            for (int i = 0; i < items.size() && i < cells.size(); ++i) {
+                items.get(i).bindLongClick(cells.get(i), context, sheet::dismiss);
+            }
+        });
+        return sheet;
     }
     public static final class Lease {
         private final ManagedResponseLease actual;
@@ -67,8 +113,12 @@ public final class ClientPlugins {
     public static void showInstallDialog(BaseFragment fragment, MessageObject message) { PluginsController.getInstance().showInstallDialog(fragment, message); }
     public static boolean maybeShowInstallDialog(MessageObject message, BaseFragment fragment) { return PluginsController.maybeShowInstallDialog(message, fragment); }
     public static boolean openFile(File file, String name, String mime) {
+        return openFile(file, name, mime, null, null, null);
+    }
+    public static boolean openFile(File file, String name, String mime, MessageObject message,
+                                   android.app.Activity activity, BaseFragment owner) {
         if (file == null || !Python.isStarted()) return false;
-        PyObject value = Python.getInstance().getModule("file_utils").callAttr("_dispatch_open_from_java", file.getAbsolutePath(), name, mime);
+        PyObject value = Python.getInstance().getModule("file_utils").callAttr("_dispatch_open_from_java", file.getAbsolutePath(), name, mime, file, message, activity, owner);
         return value != null && value.toBoolean();
     }
     public static DialogsActivity.DialogsActivityDelegate adaptDialogsDelegate(DialogsActivity.DialogsActivityDelegate delegate) { return app.nimarkogram.messenger.plugins.bridge.PythonInterfaceProxy.adaptDialogsDelegate(delegate); }

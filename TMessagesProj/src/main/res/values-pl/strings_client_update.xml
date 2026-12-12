@@ -87,4 +87,5 @@
     <string name="PreviewForwardFile_few">Przekaż dalej %1$d pliki</string>
     <string name="PreviewForwardFile_many">Przekaż dalej %1$d plików</string>
     <string name="PreviewForwardFile_other">Przekaż dalej pliki (%1$d)</string>
+    <string name="NM_WidgetUnavailable">Widżet niedostępny</string>
 </resources>

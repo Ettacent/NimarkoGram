@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui;
 
 import android.content.SharedPreferences;
@@ -7,6 +8,7 @@ import android.util.Base64;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessagesController;
@@ -31,12 +33,35 @@ public class NewsSettings {
     private static final String INTERESTS_KEY = "news_interests_cache";
     private static final NewsSettings[] instances = new NewsSettings[UserConfig.MAX_ACCOUNT_COUNT];
 
-    private static NewsSettings get(int account) {
-        if (instances[account] == null) {
-            instances[account] = new NewsSettings();
-            instances[account].read(account);
+    public record Owner(int slot, long user, int login, long session) {
+        public static Owner capture(int account) {
+            UserConfig config = UserConfig.getInstance(account);
+            return new Owner(account, config.getClientUserId(), config.loginTime, InAppNotifications.session(account));
         }
-        return instances[account];
+
+        public boolean current(int account) {
+            return account == slot && InAppNotifications.isCurrent(account, user, session)
+                    && UserConfig.getInstance(account).loginTime == login;
+        }
+
+        String key(String name) {
+            return name + "_" + user + "_" + login;
+        }
+    }
+
+    private final Owner owner;
+
+    private NewsSettings(int account) {
+        owner = Owner.capture(account);
+        if (owner.current(account)) read(account);
+    }
+
+    private static NewsSettings get(int account) {
+        NewsSettings settings = instances[account];
+        if (settings == null || !settings.owner.current(account)) {
+            instances[account] = settings = new NewsSettings(account);
+        }
+        return settings;
     }
 
     private boolean includeArchive = true;
@@ -49,7 +74,7 @@ public class NewsSettings {
 
 
     private void read(int account) {
-        String value = MessagesController.getMainSettings(account).getString(CACHE_KEY, null);
+        String value = MessagesController.getMainSettings(account).getString(owner.key(CACHE_KEY), null);
         if (value == null) return;
         try {
             SerializedData data = new SerializedData(Base64.decode(value, Base64.DEFAULT));
@@ -82,14 +107,18 @@ public class NewsSettings {
             data.writeInt32(skipped.size());
             for (String code : skipped) data.writeString(code);
         }
-        MessagesController.getMainSettings(account).edit().putString(CACHE_KEY, Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP)).apply();
+        MessagesController.getMainSettings(account).edit().putString(owner.key(CACHE_KEY), Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP)).apply();
         data.cleanup();
     }
 
     public static void apply(int account, TL_feed.FeedSettings settings) {
-        if (settings == null) return;
+        apply(account, settings, Owner.capture(account));
+    }
+
+    private static void apply(int account, TL_feed.FeedSettings settings, Owner requestOwner) {
+        if (settings == null || !requestOwner.current(account)) return;
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            AndroidUtilities.runOnUIThread(() -> apply(account, settings));
+            AndroidUtilities.runOnUIThread(() -> apply(account, settings, requestOwner));
             return;
         }
         if (settings.exclude_archive) NewsHints.setArchiveAnswered(account);
@@ -124,8 +153,9 @@ public class NewsSettings {
 
 
     public static void load(int account) {
+        Owner requestOwner = Owner.capture(account);
         ConnectionsManager.getInstance(account).sendRequest(new TL_feed.TL_feed_getSettings(), (response, error) -> {
-            if (response instanceof TL_feed.FeedSettings) apply(account, (TL_feed.FeedSettings) response);
+            if (response instanceof TL_feed.FeedSettings) apply(account, (TL_feed.FeedSettings) response, requestOwner);
         });
     }
 
@@ -138,6 +168,7 @@ public class NewsSettings {
         req.settings.exclude_archive = !s.includeArchive;
         req.settings.filter_ids = new ArrayList<>(s.folders);
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (!s.owner.current(account)) return;
             TL_feed.FeedSettings settings = response instanceof TL_feed.FeedMessages ? settingsOf((TL_feed.FeedMessages) response) : null;
             apply(account, settings);
             if (done != null) done.run(settings != null);
@@ -150,6 +181,7 @@ public class NewsSettings {
         if (s.translateEnabled) req.translate_to_lang = NewsTranslator.target(account);
         req.do_not_translate_langs = s.skipped == null ? new ArrayList<>() : new ArrayList<>(s.skipped);
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (!s.owner.current(account)) return;
             boolean ok = response instanceof TL_feed.FeedSettings;
             if (ok) apply(account, (TL_feed.FeedSettings) response);
             if (done != null) done.run(ok);
@@ -163,12 +195,14 @@ public class NewsSettings {
         s.write(account);
         TL_feed.TL_feed_setSelectedTab req = new TL_feed.TL_feed_setSelectedTab();
         req.open_added = added;
+        Owner requestOwner = s.owner;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
-            if (response instanceof TL_feed.FeedSettings) apply(account, (TL_feed.FeedSettings) response);
+            if (response instanceof TL_feed.FeedSettings) apply(account, (TL_feed.FeedSettings) response, requestOwner);
         });
     }
 
     public static void setChannelHidden(int account, long chatId, boolean hide, Utilities.Callback<TLRPC.TL_error> done) {
+        Owner requestOwner = Owner.capture(account);
         if (hide) addHiddenChannel(account, chatId);
         else removeHiddenChannel(account, chatId);
         MessagesController controller = MessagesController.getInstance(account);
@@ -182,6 +216,7 @@ public class NewsSettings {
         req.channel = channel;
         req.hidden = hide;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (!requestOwner.current(account)) return;
             if (error != null && hide && "HIDDEN_CHANNELS_LIMIT".equals(error.text)) removeHiddenChannel(account, chatId);
             if (done != null) done.run(error);
         }));
@@ -358,7 +393,7 @@ public class NewsSettings {
         NewsSettings s = get(account);
         if (!s.interestsRead) {
             s.interestsRead = true;
-            String value = MessagesController.getMainSettings(account).getString(INTERESTS_KEY, null);
+            String value = MessagesController.getMainSettings(account).getString(s.owner.key(INTERESTS_KEY), null);
             if (value != null) {
                 try {
                     SerializedData data = new SerializedData(Base64.decode(value, Base64.DEFAULT));
@@ -391,7 +426,7 @@ public class NewsSettings {
     private void writeInterests(int account) {
         SerializedData data = new SerializedData();
         interests.serializeToStream(data);
-        MessagesController.getMainSettings(account).edit().putString(INTERESTS_KEY, Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP)).apply();
+        MessagesController.getMainSettings(account).edit().putString(owner.key(INTERESTS_KEY), Base64.encodeToString(data.toByteArray(), Base64.NO_WRAP)).apply();
         data.cleanup();
     }
 

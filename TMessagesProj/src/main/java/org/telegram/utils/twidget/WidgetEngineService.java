@@ -173,13 +173,6 @@ public class WidgetEngineService extends Service {
             fileGate(gate);
             if (org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION) selfTest();
         }
-
-        @Override
-        public void debug(boolean conformance, boolean reserved, byte[] limits) {
-            if (!org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION || !WidgetSandboxNative.available()) return;
-            WidgetSandboxNative.conformance(conformance);
-            WidgetSandboxNative.limits(limits);
-        }
     };
 
     private static final boolean SECCOMP_ENFORCE = true;
@@ -269,7 +262,6 @@ public class WidgetEngineService extends Service {
 
     @Override
     public IBinder onBind(Intent intent) {
-        if (org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION && intent.getBooleanExtra("noFilter", false)) unfiltered = true;
         if (!WidgetSandboxNative.available()) return engine;
         String[] probes = null;
         if (org.telegram.messenger.BuildConfig.DEBUG_PRIVATE_VERSION) {

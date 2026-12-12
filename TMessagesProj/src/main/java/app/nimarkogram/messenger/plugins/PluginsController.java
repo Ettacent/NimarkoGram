@@ -3,12 +3,10 @@
 package app.nimarkogram.messenger.plugins;
 
 import app.nimarkogram.messenger.banners.BannerController;
-import app.nimarkogram.messenger.media.MediaControllerExt;
 import app.nimarkogram.messenger.plugins.intents.IntentsController;
 import app.nimarkogram.messenger.plugins.ui.PluginUiRegistry;
 import app.nimarkogram.messenger.plugins.utils.PluginsWatchdog;
 import app.nimarkogram.messenger.utils.AppRestartHelper;
-import app.nimarkogram.messenger.distribution.ClientRelays;
 import java.util.Objects;
 import java.util.function.Predicate;
 
@@ -22,6 +20,7 @@ import com.chaquo.python.PyObject;
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.plugins.hooks.EventHookRecord;
 import app.nimarkogram.messenger.plugins.hooks.HookRecord;
+import app.nimarkogram.messenger.plugins.partial.PartialHooks;
 import app.nimarkogram.messenger.plugins.hooks.MenuItemRecord;
 import app.nimarkogram.messenger.plugins.hooks.PluginsHooks;
 import app.nimarkogram.messenger.plugins.hooks.XposedHookRecord;
@@ -1038,6 +1037,7 @@ public class PluginsController implements PluginsHooks {
                     .putBoolean(PREF_PLUGIN_ENABLED_KEY_PREFIX + token.pluginId, true)
                     .commit();
             slot.state = RuntimeState.ACTIVE;
+            invalidateInterestedPluginsCache();
             callbacksToActivate =
                     new ArrayList<>(slot.preparingCallbacks);
             slot.preparingCallbacks.clear();
@@ -1090,6 +1090,7 @@ public class PluginsController implements PluginsHooks {
     private void revokeRuntimeSlotLocked(RuntimeSlot slot) {
         if (slot == null) return;
         slot.state = RuntimeState.REVOKED;
+        invalidateInterestedPluginsCache();
         slot.token.stopLatch.getAndSet(PluginRuntimeToken.RETIRED).countDown();
         ArrayList<RuntimeCallbackHolder> holders =
                 new ArrayList<>();
@@ -2164,12 +2165,13 @@ public class PluginsController implements PluginsHooks {
         }
         this.settings.clear();
         this.settingsRuntimeTokens.clear();
-        for (MenuItemRecord record :
-                new ArrayList<>(this.menuItemsById.values())) {
-            record.releaseCallback(record.runtimeToken);
+        synchronized (menuItemsById) {
+            for (MenuItemRecord record : menuItemsById.values()) {
+                record.releaseCallback(record.runtimeToken);
+            }
+            menuItemsById.clear();
+            menuItemsByMenuType.clear();
         }
-        this.menuItemsById.clear();
-        this.menuItemsByMenuType.clear();
         this.hooks.clear();
         this.activePluginInitializations.clear();
         invalidateHooksCache();
@@ -2669,6 +2671,10 @@ public class PluginsController implements PluginsHooks {
     }
 
     public boolean forceDisablePluginDurably(String pluginId) {
+        return forceDisablePluginDurably(pluginId, null, null);
+    }
+
+    public boolean forceDisablePluginDurably(String pluginId, Plugin expected, PluginRuntimeToken runtime) {
         if (TextUtils.isEmpty(pluginId)) return false;
         final PluginCleanup cleanup;
         final List<PendingToggleCallback> supersededCallbacks;
@@ -2676,6 +2682,8 @@ public class PluginsController implements PluginsHooks {
         RuntimeCleanupPhase cleanupPhase37 = beginRuntimeCleanupPhase();
         Throwable cleanupBodyFailure37 = null;
         try { synchronized (generationLock(pluginId)) {
+            if (expected != null && (plugins.get(pluginId) != expected
+                    || !Objects.equals(getCurrentPluginRuntime(pluginId), runtime))) return false;
             toggleGenerations.put(
                     pluginId,
                     toggleGenerations.getOrDefault(pluginId, 0) + 1);
@@ -2722,6 +2730,10 @@ public class PluginsController implements PluginsHooks {
     }
 
     public boolean forceDeletePluginDurably(String pluginId) {
+        return forceDeletePluginDurably(pluginId, null, null);
+    }
+
+    public boolean forceDeletePluginDurably(String pluginId, Plugin expected, PluginRuntimeToken runtime) {
         if (TextUtils.isEmpty(pluginId)
                 || !pluginId.matches("^[a-zA-Z][a-zA-Z0-9_-]{1,31}$")) {
             return false;
@@ -2732,6 +2744,8 @@ public class PluginsController implements PluginsHooks {
         RuntimeCleanupPhase cleanupPhase38 = beginRuntimeCleanupPhase();
         Throwable cleanupBodyFailure38 = null;
         try { synchronized (generationLock(pluginId)) {
+            if (expected != null && (plugins.get(pluginId) != expected
+                    || !Objects.equals(getCurrentPluginRuntime(pluginId), runtime))) return false;
             try {
                 if (!PythonPluginsEngine.prepareDurablePluginDeletion(
                         this, pluginId)) {
@@ -2974,18 +2988,9 @@ public class PluginsController implements PluginsHooks {
         for (MenuItemRecord record : new ArrayList<>(this.menuItemsById.values())) {
             if (!str.equals(record.pluginId)
                     || (detachToken != null && !detachToken.equals(record.runtimeToken))
-                    || !this.menuItemsById.remove(record.itemId, record)) {
+                    || !detachMenuItem(record)) {
                 continue;
             }
-            CopyOnWriteArrayList<MenuItemRecord> items =
-                    this.menuItemsByMenuType.get(record.menuType);
-            if (items != null) {
-                items.remove(record);
-                if (items.isEmpty()) {
-                    this.menuItemsByMenuType.remove(record.menuType, items);
-                }
-            }
-            record.releaseCallback(record.runtimeToken);
             menuItemsDetached = true;
         }
         IntentsController.getInstance()
@@ -3116,24 +3121,10 @@ public class PluginsController implements PluginsHooks {
             return;
         }
         File file = new File(pluginInstallParams.filePath);
-        if (MediaControllerExt.isNimarkoMediaPluginFile(file)) {
-            BulletinFactory.of(baseFragment)
-                    .createSimpleBulletin(R.raw.info,
-                            AndroidUtilities.replaceTags(LocaleController.getString(R.string.NM_MediaBuiltIn)))
-                    .show();
-            return;
-        }
         if (BannerController.isBannerPluginFile(file)) {
             BulletinFactory.of(baseFragment)
                     .createSimpleBulletin(R.raw.info,
                             AndroidUtilities.replaceTags(LocaleController.getString(R.string.NM_BAN_PluginIntegrated)))
-                    .show();
-            return;
-        }
-        if (ClientRelays.isLegacyPlugin(file)) {
-            BulletinFactory.of(baseFragment)
-                    .createSimpleBulletin(R.raw.info,
-                            AndroidUtilities.replaceTags(LocaleController.getString(R.string.NM_WSBypassBuiltIn)))
                     .show();
             return;
         }
@@ -3311,13 +3302,13 @@ public class PluginsController implements PluginsHooks {
         return null;
     }
 
-    private PluginRuntimeToken pluginSettingsUiCaller() {
+    private PluginRuntimeToken registrationCaller() {
         PluginRuntimeToken caller = captureCurrentPluginRuntime();
         return caller != null ? caller : pluginWorkerRuntime.get();
     }
 
     private boolean isPluginSettingsUiCaller(PluginSettingsUiSource source) {
-        PluginRuntimeToken caller = pluginSettingsUiCaller();
+        PluginRuntimeToken caller = registrationCaller();
         return source != null && source.controller == this
                 && (caller == null || caller.equals(source.runtimeToken));
     }
@@ -3433,7 +3424,7 @@ public class PluginsController implements PluginsHooks {
 
     public void applyPluginSettingsUiEdit(PluginSettingsUiEdit edit, Object value,
             Utilities.Callback<PluginSettingsUiResult> callback) {
-        PluginRuntimeToken caller = pluginSettingsUiCaller();
+        PluginRuntimeToken caller = registrationCaller();
         if (edit == null || !isPluginSettingsUiCaller(edit.source)) {
             completePluginSettingsUiAction(callback, PluginSettingsUiResult.STALE, caller);
             return;
@@ -3509,7 +3500,7 @@ public class PluginsController implements PluginsHooks {
 
     public long resetPluginSettingsUi(PluginSettingsUiSource source,
             Utilities.Callback<PluginSettingsUiResult> callback) {
-        PluginRuntimeToken caller = pluginSettingsUiCaller();
+        PluginRuntimeToken caller = registrationCaller();
         if (!isPluginSettingsUiCaller(source) || !source.isCurrent()) {
             completePluginSettingsUiAction(callback, PluginSettingsUiResult.STALE, caller);
             return -1;
@@ -3637,9 +3628,14 @@ public class PluginsController implements PluginsHooks {
         if (TextUtils.isEmpty(str)) {
             return;
         }
-        PluginRuntimeToken runtimeToken =
-                this.settingsRuntimeTokens.remove(str);
-        List<SettingItem> removedSettings = this.settings.remove(str);
+        PluginRuntimeToken caller = registrationCaller();
+        final PluginRuntimeToken runtimeToken;
+        final List<SettingItem> removedSettings;
+        synchronized (generationLock(str)) {
+            if (caller != null && !caller.equals(settingsRuntimeTokens.get(str))) return;
+            runtimeToken = settingsRuntimeTokens.remove(str);
+            removedSettings = settings.remove(str);
+        }
         clearSettingPythonReferences(removedSettings);
         AndroidUtilities.runOnUIThread(() ->
                 NotificationCenter.getGlobalInstance()
@@ -3775,13 +3771,15 @@ public class PluginsController implements PluginsHooks {
 
     private void removeHook(String str, Predicate<HookRecord> predicate, String str2) {
         if (TextUtils.isEmpty(str)) return;
+        final PluginRuntimeToken caller = registrationCaller();
         final List<HookRecord> toRemove;
         RuntimeCleanupPhase cleanupPhase44 = beginRuntimeCleanupPhase();
         Throwable cleanupBodyFailure44 = null;
         try { synchronized (generationLock(str)) {
             Set<HookRecord> set = this.hooks.get(str);
             if (set == null || set.isEmpty()) return;
-            toRemove = set.stream().filter(predicate).collect(Collectors.toList());
+            toRemove = set.stream().filter(record -> caller == null || caller.equals(record.getRuntimeToken()))
+                    .filter(predicate).collect(Collectors.toList());
             if (toRemove.isEmpty()) return;
             set.removeAll(toRemove);
             if (set.isEmpty()) {
@@ -3801,6 +3799,19 @@ public class PluginsController implements PluginsHooks {
 
     public void removeEventHook(String str, final String str2) {
         removeHook(str, hookRecord -> (hookRecord instanceof EventHookRecord) && Objects.equals(((EventHookRecord) hookRecord).getHookName(), str2), "Removed event hook(s) matching name '" + str2 + "' for plugin " + str);
+    }
+
+    public void addPartialHook(String pluginId, PartialHooks.Handle handle) {
+        if (handle == null || !handle.getRuntimeToken().getPluginId().equals(pluginId)
+                || !handle.getRuntimeToken().equals(captureCurrentPluginRuntime())) {
+            throw new IllegalArgumentException("Invalid partial hook owner");
+        }
+        addHook(pluginId, handle, "Added partial hook for " + pluginId);
+    }
+
+    public void removePartialHook(String pluginId, PartialHooks.Handle handle) {
+        if (handle == null || !handle.getRuntimeToken().getPluginId().equals(pluginId)) return;
+        removeHook(pluginId, record -> record == handle, "Removed partial hook for " + pluginId);
     }
 
     public void addXposedHook(String str, XC_MethodHook.Unhook unhook) {
@@ -3852,22 +3863,47 @@ public class PluginsController implements PluginsHooks {
     }
 
     public void removeHooksByPluginId(String str) {
-        if (TextUtils.isEmpty(str)) return;
-        final List<HookRecord> detachedHooks;
-        RuntimeCleanupPhase cleanupPhase46 = beginRuntimeCleanupPhase();
-        Throwable cleanupBodyFailure46 = null;
-        try { synchronized (generationLock(str)) {
-            Set<HookRecord> setRemove = this.hooks.remove(str);
-            if (setRemove == null) return;
-            detachedHooks = new ArrayList<>(setRemove);
-            invalidateHooksCache();
-        } } catch (Throwable cleanupFailure46) {
-            cleanupBodyFailure46 = cleanupFailure46;
-            throw cleanupFailure46;
-        } finally {
-            cleanupPhase46.close(cleanupBodyFailure46);
+        removeHook(str, record -> true, "Removed runtime hooks for plugin " + str);
+    }
+
+    private boolean publishMenuItem(MenuItemRecord record) {
+        synchronized (menuItemsById) {
+            MenuItemRecord previous = menuItemsById.get(record.itemId);
+            if (previous != null && !previous.pluginId.equals(record.pluginId)) {
+                record.releaseCallback(record.runtimeToken);
+                return false;
+            }
+            menuItemsById.put(record.itemId, record);
+            for (Map.Entry<String, CopyOnWriteArrayList<MenuItemRecord>> entry : menuItemsByMenuType.entrySet()) {
+                CopyOnWriteArrayList<MenuItemRecord> items = entry.getValue();
+                for (MenuItemRecord stale : items) {
+                    if (record.itemId.equals(stale.itemId) && items.remove(stale)) {
+                        stale.releaseCallback(stale.runtimeToken);
+                    }
+                }
+                if (items.isEmpty()) menuItemsByMenuType.remove(entry.getKey(), items);
+            }
+            CopyOnWriteArrayList<MenuItemRecord> existing = menuItemsByMenuType.get(record.menuType);
+            ArrayList<MenuItemRecord> items = existing == null ? new ArrayList<>() : new ArrayList<>(existing);
+            items.add(record);
+            items.sort((a, b) -> Integer.compare(b.priority, a.priority));
+            menuItemsByMenuType.put(record.menuType, new CopyOnWriteArrayList<>(items));
+            return true;
         }
-        finishPluginDeactivation(new PluginCleanup(str, detachedHooks, false, false, false));
+    }
+
+    private boolean detachMenuItem(MenuItemRecord record) {
+        synchronized (menuItemsById) {
+            if (menuItemsById.get(record.itemId) != record) return false;
+            menuItemsById.remove(record.itemId);
+            CopyOnWriteArrayList<MenuItemRecord> items = menuItemsByMenuType.get(record.menuType);
+            if (items != null) {
+                items.remove(record);
+                if (items.isEmpty()) menuItemsByMenuType.remove(record.menuType, items);
+            }
+            record.releaseCallback(record.runtimeToken);
+            return true;
+        }
     }
 
     public String addMenuItem(String str, PyObject pyObject) {
@@ -3886,42 +3922,7 @@ public class PluginsController implements PluginsHooks {
                             menuItemRecord.runtimeToken);
                     return null;
                 }
-                MenuItemRecord menuItemRecord2 = this.menuItemsById.get(menuItemRecord.itemId);
-                if (menuItemRecord2 != null && !menuItemRecord2.pluginId.equals(str)) {
-                    FileLog.w(String.format("Plugin %s tried to add a menu item: %s, which is already used by plugin %s", str, menuItemRecord.itemId, menuItemRecord2.pluginId));
-                    menuItemRecord.releaseCallback(
-                            menuItemRecord.runtimeToken);
-                    return null;
-                }
-                this.menuItemsById.put(
-                        menuItemRecord.itemId, menuItemRecord);
-                for (Map.Entry<String, CopyOnWriteArrayList<MenuItemRecord>>
-                        entry : this.menuItemsByMenuType.entrySet()) {
-                    CopyOnWriteArrayList<MenuItemRecord> oldItems =
-                            entry.getValue();
-                    for (MenuItemRecord stale :
-                            new ArrayList<>(oldItems)) {
-                        if (stale != menuItemRecord
-                                && str.equals(stale.pluginId)
-                                && menuItemRecord.itemId.equals(
-                                        stale.itemId)
-                                && oldItems.remove(stale)) {
-                            stale.releaseCallback(stale.runtimeToken);
-                        }
-                    }
-                    if (oldItems.isEmpty()) {
-                        this.menuItemsByMenuType.remove(
-                                entry.getKey(), oldItems);
-                    }
-                }
-
-                this.menuItemsByMenuType.compute(menuItemRecord.menuType, (key, list) -> {
-                     CopyOnWriteArrayList<MenuItemRecord> newList = list == null ? new CopyOnWriteArrayList<>() : new CopyOnWriteArrayList<>(list);
-                     newList.removeIf(item -> item.itemId.equals(menuItemRecord.itemId));
-                     newList.add(menuItemRecord);
-                     Collections.sort(newList, (o1, o2) -> Integer.compare(o2.priority, o1.priority));
-                     return newList;
-                });
+                if (!publishMenuItem(menuItemRecord)) return null;
             } } catch (Throwable cleanupFailure47) {
                 cleanupBodyFailure47 = cleanupFailure47;
                 throw cleanupFailure47;
@@ -3939,26 +3940,16 @@ public class PluginsController implements PluginsHooks {
 
     public boolean removeMenuItem(String str, String str2) {
         if (TextUtils.isEmpty(str) || TextUtils.isEmpty(str2)) return false;
-        final MenuItemRecord menuItemRecordRemove;
+        final PluginRuntimeToken caller = registrationCaller();
         RuntimeCleanupPhase cleanupPhase48 = beginRuntimeCleanupPhase();
         Throwable cleanupBodyFailure48 = null;
         try { synchronized (generationLock(str)) {
             MenuItemRecord current = this.menuItemsById.get(str2);
             if (current == null || current.menuType == null || !str.equals(current.pluginId)
-                    || !this.menuItemsById.remove(str2, current)) {
+                    || caller != null && !caller.equals(current.runtimeToken)
+                    || !detachMenuItem(current)) {
                 return false;
             }
-            menuItemRecordRemove = current;
-            CopyOnWriteArrayList<MenuItemRecord> items =
-                    this.menuItemsByMenuType.get(menuItemRecordRemove.menuType);
-            if (items != null) {
-                items.remove(menuItemRecordRemove);
-                if (items.isEmpty()) {
-                    this.menuItemsByMenuType.remove(menuItemRecordRemove.menuType, items);
-                }
-            }
-            menuItemRecordRemove.releaseCallback(
-                    menuItemRecordRemove.runtimeToken);
         } } catch (Throwable cleanupFailure48) {
             cleanupBodyFailure48 = cleanupFailure48;
             throw cleanupFailure48;
@@ -3976,20 +3967,12 @@ public class PluginsController implements PluginsHooks {
         RuntimeCleanupPhase cleanupPhase49 = beginRuntimeCleanupPhase();
         Throwable cleanupBodyFailure49 = null;
         try { synchronized (generationLock(str)) {
+            PluginRuntimeToken caller = registrationCaller();
             for (MenuItemRecord record : new ArrayList<>(this.menuItemsById.values())) {
-                if (!str.equals(record.pluginId)
-                        || !this.menuItemsById.remove(record.itemId, record)) {
+                if (!str.equals(record.pluginId) || caller != null && !caller.equals(record.runtimeToken)
+                        || !detachMenuItem(record)) {
                     continue;
                 }
-                CopyOnWriteArrayList<MenuItemRecord> items =
-                        this.menuItemsByMenuType.get(record.menuType);
-                if (items != null) {
-                    items.remove(record);
-                    if (items.isEmpty()) {
-                        this.menuItemsByMenuType.remove(record.menuType, items);
-                    }
-                }
-                record.releaseCallback(record.runtimeToken);
                 removed = true;
             }
         } } catch (Throwable cleanupFailure49) {

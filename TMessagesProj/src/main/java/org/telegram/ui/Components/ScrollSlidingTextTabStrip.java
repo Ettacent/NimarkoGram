@@ -615,6 +615,23 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     }
 
     public void finishAddingTabs() {
+        applyTabLayout();
+    }
+
+    final void finishProfileTabs() {
+        try {
+            finishAddingTabs();
+        } catch (NoSuchMethodError error) {
+            String message = error.getMessage();
+            if (message == null || !message.contains("ScrollSlidingTextTabStrip") || !message.contains("finishAddingTabs()V")) {
+                throw error;
+            }
+            org.telegram.messenger.FileLog.e(error);
+            applyTabLayout();
+        }
+    }
+
+    private void applyTabLayout() {
         int count = tabsContainer.getChildCount();
         for (int a = 0; a < count; a++) {
             TextView tab = (TextView) tabsContainer.getChildAt(a);
@@ -694,7 +711,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         if (child != null) {
             currentPosition = pos;
             prevLayoutWidth = 0;
-            finishAddingTabs();
+            finishProfileTabs();
             requestLayout();
         }
     }

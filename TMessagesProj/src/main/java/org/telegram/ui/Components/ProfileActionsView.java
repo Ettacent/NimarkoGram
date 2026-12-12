@@ -181,6 +181,7 @@ public class ProfileActionsView extends View {
     }
 
     public void setOnActionClickListener(OnActionClickListener onActionClickListener) {
+        if (this.onActionClickListener != onActionClickListener) cancelPendingActions();
         this.onActionClickListener = onActionClickListener;
     }
 
@@ -250,6 +251,7 @@ public class ProfileActionsView extends View {
 
     public void updatePosition(float y, float newHeight) {
         currentHeight = newHeight;
+        if (hit != null && newHeight < dp(8)) cancelPress();
         setTranslationY(y);
         invalidate();
     }
@@ -556,12 +558,44 @@ public class ProfileActionsView extends View {
     }
 
     private Action hit = null;
+    private Action delayedAction;
+    private final Runnable dispatchDelayedAction = () -> {
+        Action action = delayedAction;
+        delayedAction = null;
+        if (action == null) return;
+        if (isAttachedToWindow() && isShown() && find(action.key) == action && onActionClickListener != null) {
+            onActionClickListener.onClick(action.key, action.rect.left, action.rect.top);
+        } else {
+            stopLoading(action);
+        }
+    };
+
+    private void cancelPress() {
+        if (hit == null) return;
+        hit.bounce.setPressed(false);
+        hit = null;
+    }
+
+    public void cancelPendingActions() {
+        cancelPress();
+        cancelDelayedAction();
+    }
+
+    private void cancelDelayedAction() {
+        if (delayedAction != null) {
+            removeCallbacks(dispatchDelayedAction);
+            stopLoading(delayedAction);
+            delayedAction = null;
+        }
+    }
+
     private float downX, downY;
     private long downTime;
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (currentHeight < dp(8)) {
+            cancelPress();
             return false;
         }
 
@@ -570,11 +604,11 @@ public class ProfileActionsView extends View {
         int eventAction = event.getAction();
 
         if (eventAction == MotionEvent.ACTION_DOWN) {
-            hit = null;
+            cancelPress();
             int c = actions.size();
             for (int i = 0; i < c; i++) {
                 Action a = actions.get(i);
-                if (!a.isDeleting && a.rect.contains(x, y)) {
+                if (!a.isDeleting && a != delayedAction && a.rect.contains(x, y)) {
                     hit = a;
                     downX = x;
                     downY = y;
@@ -613,9 +647,8 @@ public class ProfileActionsView extends View {
                         if (finalHit.callDelay == 0) {
                             onActionClickListener.onClick(hit.key, hit.rect.left, hit.rect.top);
                         } else {
-                            postDelayed(() -> {
-                                onActionClickListener.onClick(finalHit.key, finalHit.rect.left, finalHit.rect.top);
-                            }, finalHit.callDelay);
+                            delayedAction = finalHit;
+                            if (!postDelayed(dispatchDelayedAction, finalHit.callDelay)) cancelPendingActions();
                         }
                     }
                 }
@@ -633,6 +666,7 @@ public class ProfileActionsView extends View {
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelPendingActions();
         for (Action action : actions) {
             action.finishPackAnimation();
         }
@@ -1131,6 +1165,8 @@ public class ProfileActionsView extends View {
         }
 
         public void delete() {
+            if (hit == this) cancelPress();
+            if (delayedAction == this) cancelDelayedAction();
             finishPackAnimation();
             if (loadingDrawable != null) {
                 loadingDrawable.disappear();

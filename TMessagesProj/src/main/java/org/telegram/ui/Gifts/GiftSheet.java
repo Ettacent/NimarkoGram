@@ -118,6 +118,7 @@ import org.telegram.ui.Components.CompatDrawable;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.EffectsTextView;
 import org.telegram.ui.Components.ExtendedGridLayoutManager;
+import org.telegram.ui.Components.ListView.AdapterWithDiffUtils;
 import org.telegram.ui.Components.FlickerLoadingView;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
@@ -183,6 +184,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
 
     private final ArrayList<GiftPremiumBottomSheet.GiftTier> premiumTiers = new ArrayList<>();
 
+    private static final int RETRY_MY_GIFTS = -1001;
     private final StarsController.GiftsList myGifts;
     private int TAB_ALL = -1;
     private int TAB_MY_GIFTS = -1;
@@ -471,6 +473,12 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         recyclerListView.setOnItemClickListener((view, position) -> {
             final UItem item = adapter.getItem(position - 1);
             if (item == null) return;
+            if (item.id == RETRY_MY_GIFTS) {
+                if (selectedTab == TAB_MY_GIFTS && myGifts != null && recyclerListView.getChildAdapterPosition(view) == position) {
+                    myGifts.retryLoad();
+                }
+                return;
+            }
 
             if (item.instanceOf(GiftCell.Factory.class)) {
                 if (item.object instanceof GiftPremiumBottomSheet.GiftTier) {
@@ -1144,6 +1152,22 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         return adapter;
     }
 
+    private static void appendMyGiftsFooter(ArrayList<UItem> items, StarsController.GiftsList list) {
+        if (list == null) return;
+        if (list.hasLoadError()) {
+            items.add(UItem.asButton(RETRY_MY_GIFTS, getString(R.string.Retry)).accent());
+        } else if (!list.endReached) {
+            list.load();
+            if (list.loading) appendLoadingGifts(items);
+        }
+    }
+
+    private static void appendLoadingGifts(ArrayList<UItem> items) {
+        for (int i = 4; i <= 6; i++) {
+            items.add(UItem.asFlicker(i, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
+        }
+    }
+
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         tabsShown = false;
         premiumShown = false;
@@ -1267,15 +1291,10 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                     giftsCount++;
                 }
             }
-            if (selectedTab == TAB_MY_GIFTS && myGifts != null && !myGifts.endReached) {
-                myGifts.load();
-                items.add(UItem.asFlicker(4, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
-                items.add(UItem.asFlicker(5, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
-                items.add(UItem.asFlicker(6, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
-            } else if (selectedTab != TAB_MY_GIFTS && s.giftsLoading) {
-                items.add(UItem.asFlicker(4, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
-                items.add(UItem.asFlicker(5, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
-                items.add(UItem.asFlicker(6, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
+            if (selectedTab == TAB_MY_GIFTS) {
+                appendMyGiftsFooter(items, myGifts);
+            } else if (s.giftsLoading) {
+                appendLoadingGifts(items);
             }
             items.add(UItem.asSpace(dp(giftsCount < 9 ? 300 : 40)));
         } else if (userSettings != null && !userSettings.disallow_unique_stargifts && gifts.isEmpty()) {
@@ -1899,8 +1918,18 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
             return false;
         }
 
+        private static boolean samePublicArtwork(TL_stars.SavedStarGift a, TL_stars.SavedStarGift b) {
+            if (!(a.gift instanceof TL_stars.TL_starGift) || !(b.gift instanceof TL_stars.TL_starGift)
+                    || a.saved_id != 0 || b.saved_id != 0 || a.msg_id != 0 || b.msg_id != 0
+                    || a.gift_num != 0 || b.gift_num != 0 || a.gift.id == 0 || a.gift.id != b.gift.id
+                    || a.date != b.date || a.name_hidden != b.name_hidden
+                    || MessageObject.getPeerId(a.from_id) != MessageObject.getPeerId(b.from_id)) return false;
+            final TLRPC.Document first = a.gift.getDocument(), second = b.gift.getDocument();
+            return first != null && second != null && first.id != 0 && first.id == second.id && first.dc_id == second.dc_id;
+        }
+
         private TLRPC.Document lastDocument;
-        private void setSticker(TLRPC.Document document, Object parentObject) {
+        private void setSticker(TLRPC.Document document, Object parentObject, UniversalRecyclerView profileGrid) {
             if (document == null) {
                 imageView.setImageBitmap(null);
                 lastDocument = null;
@@ -1910,7 +1939,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
             final ImageReceiver receiver = imageView.getImageReceiver();
             boolean sameSavedGift = parentObject instanceof TL_stars.SavedStarGift saved
                     && receiver.getParentObject() instanceof TL_stars.SavedStarGift previous
-                    && StarsController.eq(previous, saved);
+                    && (StarsController.eq(previous, saved) || profileGrid != null && samePublicArtwork(previous, saved));
             if (lastDocument == document && parentObject == gift) return;
             final String filter = "80_80_nolimit_pcache";
             TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, dp(100));
@@ -1919,8 +1948,11 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                     ? receiver.getStaticThumb() : DocumentObject.getSvgThumb(document, Theme.key_windowBackgroundGray, 0.3f);
             lastDocument = document;
 
+            final boolean visibleRebind = sameSavedGift && profileGrid != null && profileGrid.isComputingLayout()
+                    && profileGrid.isShown() && isAttachedToWindow() && getParent() == null
+                    && getVisibility() == VISIBLE && card.getVisibility() == VISIBLE && imageView.getVisibility() == VISIBLE;
             receiver.setStickerImage(ImageLocation.getForDocument(document), ImageLocation.getForDocument(photoSize, document),
-                    filter, thumb, parentObject, sameSavedGift);
+                    filter, thumb, parentObject, sameSavedGift, visibleRebind);
             imageView.onNewImageSet();
         }
 
@@ -1938,7 +1970,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 cancel = null;
             }
 
-            setSticker(gift.getDocument(), gift);
+            setSticker(gift.getDocument(), gift, null);
             final TL_stars.starGiftAttributeBackdrop backdrop = findAttribute(gift.attributes, TL_stars.starGiftAttributeBackdrop.class);
             cardBackground.setBackdrop(backdrop);
             cardBackground.setPattern(findAttribute(gift.attributes, TL_stars.starGiftAttributePattern.class));
@@ -2080,12 +2112,16 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         private TL_stars.SavedStarGift lastUserGift;
 
         public boolean setStarsGift(TL_stars.SavedStarGift userGift, boolean noprice, boolean inCollection) {
+            return setStarsGift(userGift, noprice, inCollection, null);
+        }
+
+        private boolean setStarsGift(TL_stars.SavedStarGift userGift, boolean noprice, boolean inCollection, UniversalRecyclerView profileGrid) {
             if (cancel != null) {
                 cancel.run();
                 cancel = null;
             }
 
-            setSticker(userGift.gift.getDocument(), userGift);
+            setSticker(userGift.gift.getDocument(), userGift, profileGrid);
             final TL_stars.starGiftAttributeBackdrop backdrop = findAttribute(userGift.gift.attributes, TL_stars.starGiftAttributeBackdrop.class);
             cardBackground.setBackdrop(backdrop);
             cardBackground.setPattern(findAttribute(userGift.gift.attributes, TL_stars.starGiftAttributePattern.class));
@@ -2500,7 +2536,9 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                     animated = cell.setStarsGift(gift, item.checked, item.object2 instanceof Boolean ? (Boolean) item.object2 : false, item.accent, item.red, item.locked);
                 } else if (item.object instanceof TL_stars.SavedStarGift) {
                     TL_stars.SavedStarGift gift = (TL_stars.SavedStarGift) item.object;
-                    animated = cell.setStarsGift(gift, item.accent, item.red);
+                    animated = item instanceof ProfileGiftItem
+                            ? cell.setStarsGift(gift, item.accent, item.red, listView)
+                            : cell.setStarsGift(gift, item.accent, item.red);
                 }
                 if (item.collapsed) { // checkable
                     cell.setChecked(item.checked, animated);
@@ -2531,6 +2569,33 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 item.accent = allowResaleInGifts;
                 item.locked = inCrafting;
                 return item;
+            }
+
+            private static final class ProfileGiftItem extends UItem {
+                private final StarsController.GiftsList source;
+                private final int position;
+
+                ProfileGiftItem(StarsController.GiftsList source, int position, boolean inCollection) {
+                    super(UItem.getFactory(Factory.class).viewType);
+                    this.source = source;
+                    this.position = position;
+                    object = source.gifts.get(position);
+                    spanCount = 1;
+                    accent = true;
+                    red = inCollection;
+                }
+
+                @Override
+                public boolean compare(AdapterWithDiffUtils.Item item) {
+                    if (super.compare(item)) return true;
+                    return item instanceof ProfileGiftItem other && source == other.source
+                            && position == other.position && id == other.id && red == other.red
+                            && samePublicArtwork((TL_stars.SavedStarGift) object, (TL_stars.SavedStarGift) other.object);
+                }
+            }
+
+            static UItem asProfileGift(StarsController.GiftsList source, int position, boolean inCollection) {
+                return new ProfileGiftItem(source, position, inCollection);
             }
 
             public static UItem asStarGift(int tab, TL_stars.SavedStarGift gift) {

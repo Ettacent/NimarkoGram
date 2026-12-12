@@ -82,4 +82,5 @@
     <string name="VoipInVideoCallBrandingWithName">%sへのNimarkoGramビデオ通話</string>
     <string name="VoipNeedCameraPermission">ビデオ通話をするには、NimarkoGramにカメラへのアクセスを許可してください。</string>
     <string name="PreviewForwardFile_other">ファイル%1$d件を転送</string>
+    <string name="NM_WidgetUnavailable">ウィジェットを利用できません</string>
 </resources>

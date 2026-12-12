@@ -13,7 +13,6 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.R;
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.Utilities;
 
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -94,9 +93,6 @@ public final class WidgetSandboxSession {
         return visible && !closed;
     }
 
-    long engineSession() {
-        return session;
-    }
     private volatile boolean closed;
     private volatile java.util.function.BooleanSupplier owner = () -> true;
 
@@ -108,7 +104,6 @@ public final class WidgetSandboxSession {
         return owner.getAsBoolean();
     }
     private volatile boolean loaded;
-    volatile long bootStartedAt, bootCreatedAt, bootFirstFrameAt, bootLoadedAt;
     private volatile boolean rendered, renderedHeight;
     private volatile boolean anchorBottom;
     private String theme;
@@ -119,28 +114,12 @@ public final class WidgetSandboxSession {
     private JSONObject pendingDiagnostics;
     private boolean publicationScheduled;
     private Listener listener;
-    private volatile Utilities.Callback<String> conformanceListener;
-    private volatile Utilities.Callback2<Integer, String> stressListener;
-    private volatile Utilities.Callback<float[]> workListener;
-    private float[] nativeWork;
     private Listener storageListener;
     private String failure;
-
-    volatile byte[] lastList, lastComposition;
 
     public float layoutMs, recordMs;
     public int layoutPasses, nativeBuilds, displayOps, records;
     public JSONObject diagnostics = new JSONObject();
-
-    public String dump() {
-        byte[] list = lastList, composition = lastComposition;
-        if (list == null) return null;
-        return "{\"list\":"
-                + WidgetDisplayList.toJson(list)
-                + ",\"composition\":"
-                + (composition == null ? "null" : new String(composition, StandardCharsets.UTF_8))
-                + "}";
-    }
 
     private final Runnable publish = this::publishPending;
     private final Runnable wake = this::scheduleFrame;
@@ -169,7 +148,7 @@ public final class WidgetSandboxSession {
                 tickWatched = false;
                 long id = session;
                 if (closed || id == 0 || !tickInFlight.get()) return;
-                if (visible && WidgetEngine.limits == null && android.os.SystemClock.uptimeMillis() - tickSentAt > TICK_TIMEOUT_MS) {
+                if (visible && android.os.SystemClock.uptimeMillis() - tickSentAt > TICK_TIMEOUT_MS) {
                     engine.hung(id);
                     return;
                 }
@@ -253,17 +232,6 @@ public final class WidgetSandboxSession {
         if (!disabledByConfig()) WidgetRemoteEngine.INSTANCE.expect();
     }
 
-    public static void setDebugProcesses(int max, boolean zygote) {
-        if (!org.telegram.messenger.BuildVars.DEBUG_PRIVATE_VERSION) return;
-        WidgetRemoteEngine.debugMaxProcesses = max;
-        WidgetRemoteEngine.debugForked = zygote;
-    }
-
-    public static void setDebugNoFilter(boolean noFilter) {
-        if (!org.telegram.messenger.BuildVars.DEBUG_PRIVATE_VERSION) return;
-        WidgetRemoteEngine.INSTANCE.debugNoFilter(noFilter);
-    }
-
     public static void prewarmEngine(Context context) {
         if (disabledByConfig()) return;
         android.app.ActivityManager activityManager = (android.app.ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
@@ -313,7 +281,6 @@ public final class WidgetSandboxSession {
             throw new IllegalStateException("Start WidgetSandboxSession off UI");
         if (disabledByConfig()) throw new IllegalStateException("Widgets are disabled by the app config");
         if (this.widthPx == 0) this.widthPx = widthPx;
-        bootStartedAt = android.os.SystemClock.uptimeMillis();
         Trace.beginSection("WidgetSandbox:Create");
         long id = 0;
         try {
@@ -346,7 +313,6 @@ public final class WidgetSandboxSession {
                             LocaleController.getString(R.string.WidgetStopped),
                             visible,
                             backend);
-            bootCreatedAt = android.os.SystemClock.uptimeMillis();
             final String createdTheme = theme;
             final long created = id;
             main.post(
@@ -377,28 +343,6 @@ public final class WidgetSandboxSession {
         } finally {
             Trace.endSection();
         }
-    }
-
-    void setStressListener(Utilities.Callback2<Integer, String> listener) {
-        stressListener = listener;
-    }
-
-    void setWorkListener(Utilities.Callback<float[]> listener) {
-        workListener = listener;
-    }
-
-    void onRecorded(float parseMs, float canvasMs) {
-        Utilities.Callback<float[]> listener = workListener;
-        float[] work = nativeWork;
-        nativeWork = null;
-        if (listener == null || work == null) return;
-        work[4] = parseMs;
-        work[5] = canvasMs;
-        listener.run(work);
-    }
-
-    void setConformanceListener(Utilities.Callback<String> listener) {
-        conformanceListener = listener;
     }
 
     public void setListener(Listener listener) {
@@ -590,29 +534,7 @@ public final class WidgetSandboxSession {
                     });
             return;
         }
-        if (kind == 18) {
-            try {
-                JSONObject work = new JSONObject(message);
-                nativeWork = new float[] {
-                        (float) work.optDouble("receive"), (float) work.optDouble("animate"),
-                        (float) work.optDouble("paint"), (float) work.optDouble("serialize"), 0, 0,
-                        (float) work.optDouble("ticks"), (float) work.optDouble("framesSent"),
-                        (float) work.optDouble("opsLatency"), (float) work.optDouble("validate", -1),
-                        (float) work.optDouble("hop", -1)};
-            } catch (Exception ignored) {
-            }
-            return;
-        }
-        if (kind == 16 || kind == 17) {
-            Utilities.Callback2<Integer, String> stress = stressListener;
-            if (stress != null) stress.run(kind, message);
-            return;
-        }
-        if (kind == 9) {
-            Utilities.Callback<String> report = conformanceListener;
-            if (report != null) main.post(() -> report.run(message));
-            return;
-        }
+        if (kind == 9 || kind == 16 || kind == 17 || kind == 18) return;
         if (kind == 3) {
             boolean x, y, hold;
             try {
@@ -643,7 +565,6 @@ public final class WidgetSandboxSession {
                     double last = Math.min(page ? 4000 : 600, Math.max(50, lastFrameHeight / density));
                     if (framed && height > 0 && Math.abs(last - height) <= 1) {
                         renderedHeight = true;
-                        if (bootLoadedAt == 0) bootLoadedAt = android.os.SystemClock.uptimeMillis();
                     }
                     rendered = true;
                 }
@@ -720,11 +641,6 @@ public final class WidgetSandboxSession {
             int ops,
             WidgetText text) {
         boolean loaded = rendered;
-        if (bootLoadedAt == 0) {
-            long now = android.os.SystemClock.uptimeMillis();
-            if (bootFirstFrameAt == 0) bootFirstFrameAt = now;
-            if (loaded) bootLoadedAt = now;
-        }
         synchronized (publicationLock) {
             if (closed || !isOwned()) {
                 node.discard();

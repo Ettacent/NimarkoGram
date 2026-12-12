@@ -16055,6 +16055,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             FileLog.e("nimarko: plugin menu click failed in DialogsActivity", t);
                         }
                     });
+                    rec.bindLongClick(pluginOptions.getLast(), nimarkoCtx, io::dismiss);
                 }
                 if (pluginOptions.getLinearLayout().getChildCount() > 2) {
                     io.add(R.drawable.msg_plugins, getString(R.string.Plugins), () -> io.openSwipeback(pluginOptions));

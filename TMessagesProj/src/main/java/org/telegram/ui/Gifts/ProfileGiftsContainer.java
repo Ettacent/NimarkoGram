@@ -306,12 +306,23 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         private final UniversalRecyclerView listView;
         private final ItemTouchHelper reorder;
 
+        private static final int RETRY_GIFTS = -1001;
         private LoadingCell initialLoadingView;
         private boolean reordering;
         private StarsController.GiftsList pressedList;
         private TL_stars.SavedStarGift pressedGift;
 
         private boolean restoreScroll = true;
+
+        private void updateRefreshDepth() {
+            if (list == null || restoreScroll) return;
+            if (!listView.canScrollVertically(-1)) {
+                list.setRefreshDepth(0);
+                return;
+            }
+            int last = listView.layoutManager.findLastVisibleItemPosition();
+            if (last >= 0) list.setRefreshDepth(last + 3);
+        }
 
         private void rememberScroll() {
             if (list == null || restoreScroll) return;
@@ -416,11 +427,20 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 protected void onLayout(boolean changed, int l, int t, int r, int b) {
                     super.onLayout(changed, l, t, r, b);
                     restoreScroll = false;
+                    updateRefreshDepth();
                     parent.updateTabsY();
                 }
             };
             listView.setInstantClick(true);
-            listView.setOnItemClickListener((view, position, x, y) -> dispatchGiftAction(view, false, true));
+            listView.setOnItemClickListener((view, position, x, y) -> {
+                UItem item = listView.adapter.getItem(position);
+                if (item != null && item.id == RETRY_GIFTS && list != null && list.hasLoadError()
+                        && listView.getChildAdapterPosition(view) == position) {
+                    list.retryLoad();
+                } else {
+                    dispatchGiftAction(view, false, true);
+                }
+            });
             listView.setOnItemLongClickListener((view, position, x, y) -> dispatchGiftAction(view, true, true));
             profilePadding = new ProfileListPadding(listView);
             listView.adapter.setApplyBackground(false);
@@ -433,6 +453,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
                 public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                    if (dy != 0) updateRefreshDepth();
                     if (list != null && isAttachedToWindow() && (!listView.canScrollVertically(1) || isLoadingVisible())) {
                         list.load();
                     }
@@ -895,17 +916,20 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
             if (list == null)
                 return;
-            if (list.hasFilters() && list.gifts.size() <= 0 && list.endReached && !list.loading)
+            if (!list.hasLoadError() && list.hasFilters() && list.gifts.size() <= 0 && list.endReached && !list.loading)
                 return;
             final int loaded = list.gifts.size();
             final int expected = expectedGiftCount();
             final int columns = gridColumns(expected);
-            for (TL_stars.SavedStarGift userGift : list.gifts) {
-                items.add(GiftSheet.GiftCell.Factory.asStarGift(0, userGift, true, false, isCollection)
+            for (int i = 0; i < loaded; i++) {
+                TL_stars.SavedStarGift userGift = list.gifts.get(i);
+                items.add(GiftSheet.GiftCell.Factory.asProfileGift(list, i, isCollection)
                     .setId(columns)
                     .setReordering(reordering && (list != parent.list || userGift.pinned_to_top && !userGift.unsaved)));
             }
-            if (!list.endReached) {
+            if (list.hasLoadError()) {
+                items.add(UItem.asButton(RETRY_GIFTS, getString(R.string.Retry)).accent());
+            } else if (!list.endReached) {
                 if (loaded == 0 && expected <= 0) {
                     if (initialLoadingView == null) {
                         initialLoadingView = new LoadingCell(getContext(), dp(28), GiftSheet.GiftCell.getProfileRowMinHeight());

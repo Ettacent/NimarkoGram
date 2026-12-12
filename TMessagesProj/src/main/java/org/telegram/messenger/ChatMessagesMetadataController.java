@@ -275,11 +275,7 @@ public class ChatMessagesMetadataController {
         if (request.id.isEmpty()) return;
         sendRequest(request, reactionsRequests, MAX_REACTIONS_REQUESTS, true, (response, error) -> {
             if (error != null) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (!destroyed && chatActivity.getCurrentAccount() == account && TimelineController.peekInstance(account) == controller) {
-                        controller.onScopedChannelFailure(dialog, error, access);
-                    }
-                });
+                AndroidUtilities.runOnUIThread(() -> TimelineController.onScopedChannelFailure(account, dialog, error, access));
                 return;
             }
             if (destroyed || chatActivity.getCurrentAccount() != account || TimelineController.peekInstance(account) != controller
@@ -355,17 +351,19 @@ public class ChatMessagesMetadataController {
     private final class PendingRequest implements ConnectionsManager.RequestDelegateWithCancellation {
         private final ArrayDeque<PendingRequest> requests;
         private final RequestDelegate callback;
+        private final boolean scoped;
         private int id;
 
         private PendingRequest(ArrayDeque<PendingRequest> requests, RequestDelegate callback) {
             this.requests = requests;
             this.callback = callback;
+            scoped = chatActivity.isFeedSearch();
         }
 
         @Override
         public void run(TLObject response, TLRPC.TL_error error) {
             synchronized (requests) {
-                if (!requests.remove(this) || destroyed) {
+                if ((!requests.remove(this) || destroyed) && !(error != null && requests == reactionsRequests && scoped)) {
                     return;
                 }
             }

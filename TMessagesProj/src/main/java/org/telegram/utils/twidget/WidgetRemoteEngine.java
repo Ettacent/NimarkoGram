@@ -67,44 +67,10 @@ final class WidgetRemoteEngine extends WidgetEngine {
     private volatile String unsupported;
     private boolean libraryChecked;
 
-    static volatile int debugMaxProcesses = -1;
-    static volatile boolean debugForked = true;
-    static volatile boolean debugNoSpare;
-    private volatile boolean debugNoFilter;
-
-    void debugNoFilter(boolean noFilter) {
-        if (debugNoFilter == noFilter) return;
-        debugNoFilter = noFilter;
-        unsupported = null;
-        debugDrop();
-    }
-
     private WidgetRemoteEngine() {}
-
-    void debugDrop() {
-        ArrayList<EngineProcess> all;
-        synchronized (lock) {
-            all = new ArrayList<>(processes);
-        }
-        for (EngineProcess process : all) lost(process, null);
-    }
-
-    int debugProcessOf(long session) {
-        Client client = clients.get(session);
-        return client == null || client.process.closed ? 0 : client.process.id;
-    }
-
-    String debugState() {
-        synchronized (lock) {
-            return processes.size() + " processes (" + spares.size() + " spare), " + clients.size() + " sessions"
-                    + (forked ? ", app zygote" : "");
-        }
-    }
 
     private int maxProcesses() {
         if (Build.VERSION.SDK_INT < 29) return 1;
-        int debug = debugMaxProcesses;
-        if (debug >= 0) return Math.max(1, Math.min(PROCESSES_LIMIT, debug));
         if (lowRam == null && context != null) {
             ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
             lowRam = manager != null && manager.isLowRamDevice();
@@ -252,13 +218,12 @@ final class WidgetRemoteEngine extends WidgetEngine {
     private EngineProcess start(boolean warm) {
         checkLibrary();
         if (unsupported != null) throw new IllegalStateException(unsupported);
-        boolean zygote = forked && debugForked;
+        boolean zygote = forked;
         boolean shared = maxProcesses() <= 1;
         EngineProcess created = new EngineProcess(++nextProcess, zygote, shared);
         created.warm = warm;
         Intent intent = new Intent(context, zygote ? WidgetEngineService.Forked.class : WidgetEngineService.class);
         intent.putExtra(WidgetEngineService.EXTRA_SHARED, shared);
-        if (BuildVars.DEBUG_PRIVATE_VERSION && debugNoFilter) intent.putExtra("noFilter", true);
         int flags = Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT;
         boolean bound;
         try {
@@ -311,7 +276,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
     }
 
     private void topUp() {
-        if (context == null || !kept || !foreground || debugNoSpare) return;
+        if (context == null || !kept || !foreground) return;
         checkLibrary();
         if (unsupported != null) return;
         int max = maxProcesses();
@@ -573,7 +538,6 @@ final class WidgetRemoteEngine extends WidgetEngine {
         main.postDelayed(stuck, CREATE_TIMEOUT_MS);
         long nativeId;
         try {
-            if (BuildVars.DEBUG_PRIVATE_VERSION) engine.debug(conformance, false, limits);
             nativeId = engine.create(utf8(html), utf8(theme), width, density, cpuMultiplier, utf8(locale),
                     utf8(storage), utf8(sdk), utf8(stoppedLabel), visible, client);
         } catch (Exception error) {

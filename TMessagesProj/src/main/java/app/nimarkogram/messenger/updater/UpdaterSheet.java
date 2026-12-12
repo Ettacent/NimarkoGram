@@ -262,11 +262,7 @@ public class UpdaterSheet extends BottomSheet implements AppUpdater.DownloadUiOw
 
             ButtonWithCounterView checkUpdatesButton = new ButtonWithCounterView(context, resourcesProvider).setRound();
             checkUpdatesButton.setText(getString(R.string.UP_CheckForUpdates), true);
-            checkUpdatesButton.setOnClickListener(v ->
-                    AppUpdater.checkUpdates(fragment, true,
-                            () -> BulletinFactory.of(getContainer(), resourcesProvider).createErrorBulletin(getString(R.string.UP_Not_Found)).show(),
-                            this::dismissForReplacement,
-                            () -> BulletinFactory.of(getContainer(), resourcesProvider).createErrorBulletin(getString(R.string.UP_CheckFailed)).show()));
+            checkUpdatesButton.setOnClickListener(v -> AppUpdater.checkFromSheet(fragment, this));
             footerLayout.addView(checkUpdatesButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 16, 16, 16, 16));
         }
 
@@ -573,16 +569,64 @@ public class UpdaterSheet extends BottomSheet implements AppUpdater.DownloadUiOw
         if (fragment == null || fragment.getParentActivity() == null || fragment.getContext() == null) {
             return;
         }
-        BooleanSupplier navigation = fragment.captureNavigationRequest();
-        Utilities.globalQueue.postRunnable(() -> {
+        View host = fragment.getFragmentView();
+        if (host == null) host = fragment.getParentActivity().getWindow().getDecorView();
+        PendingAlert alert = new PendingAlert(fragment, host, available, update);
+        host.addOnAttachStateChangeListener(alert);
+        WeakReference<PendingAlert> pending = new WeakReference<>(alert);
+        if (!Utilities.globalQueue.postRunnable(() -> prepareAlert(pending))) alert.release();
+    }
+
+    private static void prepareAlert(WeakReference<PendingAlert> pending) {
+        if (pending.get() == null) return;
+        try {
             AppUpdater.getCurrentVersionCode();
             UpdateConfig.getAutoOTA();
             AppUpdater.restoreDownloadedUpdate();
+        } finally {
             AndroidUtilities.runOnUIThread(() -> {
-                if (!navigation.getAsBoolean() || fragment.getParentActivity() == null) return;
-                showAlertWithPreparedConfig(fragment, available, update);
+                PendingAlert alert = pending.get();
+                if (alert != null) alert.present();
             });
-        });
+        }
+    }
+
+    private static final class PendingAlert implements View.OnAttachStateChangeListener {
+        private final View host;
+        private final BaseFragment fragment;
+        private final BooleanSupplier navigation;
+        private final WeakReference<android.app.Dialog> initialDialog;
+        private final boolean available;
+        private final AppUpdater.Update update;
+        private boolean released;
+
+        PendingAlert(BaseFragment fragment, View host, boolean available, AppUpdater.Update update) {
+            this.host = host;
+            this.fragment = fragment;
+            this.navigation = fragment.captureNavigationRequest();
+            this.initialDialog = new WeakReference<>(fragment.getVisibleDialog());
+            this.available = available;
+            this.update = update;
+        }
+
+        void release() {
+            if (released) return;
+            released = true;
+            host.removeOnAttachStateChangeListener(this);
+        }
+
+        void present() {
+            if (released) return;
+            release();
+            android.app.Dialog visible = fragment.getVisibleDialog();
+            if (visible != null && visible != initialDialog.get()) return;
+            if (navigation.getAsBoolean() && !fragment.isPaused() && fragment.getParentActivity() != null) {
+                showAlertWithPreparedConfig(fragment, available, update);
+            }
+        }
+
+        @Override public void onViewAttachedToWindow(View view) {}
+        @Override public void onViewDetachedFromWindow(View view) { release(); }
     }
     private static void showAlertWithPreparedConfig(BaseFragment fragment, boolean available, AppUpdater.Update update) {
         boolean effectiveAvailable = available && update != null && update.isNew();
@@ -601,9 +645,24 @@ public class UpdaterSheet extends BottomSheet implements AppUpdater.DownloadUiOw
         showPreparedAlert(fragment, effectiveAvailable, effectiveUpdate);
     }
 
-    private void dismissForReplacement() {
+    boolean isCheckOwner(BaseFragment expected) {
+        return !bindingDetached && !isDismissed() && isShowing() && fragment == expected && !expected.isPaused()
+                && (expected.getVisibleDialog() == null || expected.getVisibleDialog() == this);
+    }
+
+    void reportCheck(boolean failed) {
+        BulletinFactory.of(getContainer(), resourcesProvider).createErrorBulletin(
+                getString(failed ? R.string.UP_CheckFailed : R.string.UP_Not_Found)).show();
+    }
+
+    void dismissForReplacement() {
         skipDismissAnimation();
         dismiss();
+    }
+
+    @Override public void dismissInternal() {
+        detachBindings();
+        super.dismissInternal();
     }
 
     private void detachBindings() {
@@ -620,6 +679,7 @@ public class UpdaterSheet extends BottomSheet implements AppUpdater.DownloadUiOw
     private static void showPreparedAlert(BaseFragment fragment, boolean available, AppUpdater.Update update) {
         UpdaterSheet alert = new UpdaterSheet(fragment.getContext(), fragment.getResourceProvider(), available, update);
         alert.setFragmentParams(fragment);
-        fragment.showDialog(alert);
+        if (fragment.showDialog(alert) == null) alert.detachBindings();
+        else if (!available) AppUpdater.attachPendingCheck(fragment, alert);
     }
 }

@@ -6,7 +6,7 @@ import traceback
 
 
 _COMPATIBILITY_KEYS = {
-    '__host__', '__app_version__', '__sdk_version__', '__required_apis__',
+    '__host__', '__app_version__', '__required_apis__',
 }
 _ALLOWED_KEYS = _COMPATIBILITY_KEYS | {
     '__min_version__', '__version__', '__id__', '__icon__', '__name__',
@@ -36,6 +36,13 @@ def get_metadata_from_source(source, filename):
         alias_value = (aliases.get(node.value.id, _UNRESOLVED)
                        if isinstance(node.value, ast.Name) else _UNRESOLVED)
         for key in names:
+            if key == '__sdk_version__':
+                sdk = node.value.value if isinstance(node.value, ast.Constant) else None
+                if isinstance(sdk, str) and sdk.strip():
+                    metadata['sdk_version'] = sdk.strip()
+                else:
+                    metadata.pop('sdk_version', None)
+                continue
             if key not in _ALLOWED_KEYS:
                 continue
             value = literal

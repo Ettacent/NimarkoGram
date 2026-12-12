@@ -79,6 +79,7 @@ public class PlayingGameDrawable extends StatusDrawable {
     }
 
     public void stop() {
+        cancelDelayedUpdate();
         progress = 0.0f;
         started = false;
     }
@@ -130,12 +131,26 @@ public class PlayingGameDrawable extends StatusDrawable {
         checkUpdate();
     }
 
+    private Runnable delayedUpdate;
+
+    private void cancelDelayedUpdate() {
+        if (delayedUpdate != null) {
+            AndroidUtilities.cancelRunOnUIThread(delayedUpdate);
+            delayedUpdate = null;
+        }
+    }
+
     private void checkUpdate() {
         if (started) {
             if (!NotificationCenter.getInstance(currentAccount).isAnimationInProgress()) {
+                cancelDelayedUpdate();
                 update();
-            } else {
-                AndroidUtilities.runOnUIThread(this::checkUpdate, 100);
+            } else if (delayedUpdate == null) {
+                delayedUpdate = () -> {
+                    delayedUpdate = null;
+                    checkUpdate();
+                };
+                AndroidUtilities.runOnUIThread(delayedUpdate, 100);
             }
         }
     }

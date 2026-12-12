@@ -345,6 +345,8 @@ public final class BannerRenderer {
     private volatile String frozenPath, curVidPath;
     private final Object latestVideoFrameLock = new Object();
     private Bitmap latestVideoFrame;
+    private volatile long renderedFrame;
+    private long sampledFrame = -1;
     private String latestVideoFramePath;
     private static final Handler VIDEO_CAPTURE_HANDLER = new Handler(Looper.getMainLooper());
     private String videoPreparing;
@@ -456,6 +458,10 @@ public final class BannerRenderer {
         clearBmps();
         pausedAvatarStates.clear();
         bannerHosts.clear();
+        clearProfileViews();
+    }
+
+    private void clearProfileViews() {
         avatarImage = null;
         avatarContainer = null;
         avatarsViewPager = null;
@@ -525,6 +531,12 @@ public final class BannerRenderer {
         if (!BannerConfig.enabled) {
             if (lastFadeA >= 0f) setAvAlpha(1f, 1f);
             resetState();
+            postInv();
+            clearProfileViews();
+            frameBfByEid.clear();
+            frameIvByEid.clear();
+            photoFadeKey.clear();
+            photoFadeStart.clear();
             pausedAvatarStates.clear();
             bannerHosts.clear();
         } else if (BannerConfig.liteMode) {
@@ -534,6 +546,14 @@ public final class BannerRenderer {
             startBlur();
         }
         invalidateBannerState();
+    }
+
+    private Runnable profileRedraw;
+
+    private void cancelProfileRedraws() {
+        if (profileRedraw == null) return;
+        AndroidUtilities.cancelRunOnUIThread(profileRedraw);
+        profileRedraw = null;
     }
 
     private void postInv() {
@@ -687,8 +707,14 @@ public final class BannerRenderer {
             firstCommitTime = 0;            // let markFirstCommit re-stamp this open
             setupVideoAfter = 0;            // drop any stale debounce from the dead instance
         }
+        cancelProfileRedraws();
+        profileRedraw = new Runnable() {
+            @Override public void run() {
+                if (profileRedraw == this && isProfileOpen && !appPaused && !videoPausedByTab) postInv();
+            }
+        };
         for (long d : new long[]{150, 500, 1200, 2200}) {
-            AndroidUtilities.runOnUIThread(this::postInv, d);
+            AndroidUtilities.runOnUIThread(profileRedraw, d);
         }
         postInv();
     }
@@ -718,6 +744,7 @@ public final class BannerRenderer {
         if (topView != null && currentTopView != null && topView != currentTopView) {
             return;
         }
+        cancelProfileRedraws();
         releaseOutgoingAudio();
         saveAvatarState(topView);
         if (profileInfoViewport != null && !profileInfoViewport.frozen) clearProfileInfoViewport();
@@ -734,28 +761,36 @@ public final class BannerRenderer {
         onProfileDestroyed(null, rendererAccount, dialogId);
     }
 
+    private void forgetProfileFrame(long dialogId) {
+        frameBfByEid.remove(dialogId);
+        frameIvByEid.remove(dialogId);
+        photoFadeKey.remove(dialogId);
+        photoFadeStart.remove(dialogId);
+    }
+
     public void onProfileDestroyed(ViewGroup topView, int account, long dialogId) {
-        if (!isActiveAccount(account) || viewedAccount != account) return;
         if (topView != null) {
             pausedAvatarStates.remove(topView);
             bannerHosts.remove(topView);
         }
+        if (!isActiveAccount(account)) return;
+        if (viewedAccount != account) {
+            if (dialogId != 0 && viewedAccount == -1) forgetProfileFrame(dialogId);
+            return;
+        }
         if (dialogId != 0 && viewedProfileId != 0 && dialogId != viewedProfileId) {
-            frameBfByEid.remove(dialogId);
-            frameIvByEid.remove(dialogId);
+            forgetProfileFrame(dialogId);
             return;
         }
         if (topView != null && currentTopView != null && topView != currentTopView) {
             return;
         }
         if (dialogId != 0) {
-            frameBfByEid.remove(dialogId);
-            frameIvByEid.remove(dialogId);
+            forgetProfileFrame(dialogId);
         }
         resetState();
         removeAvatarObserver();
-        avatarImage = null; avatarContainer = null; avatarsViewPager = null;
-        storyView = null; avatarGooey = null; giftsView = null; currentTopView = null;
+        clearProfileViews();
     }
 
     public void onOverlayOpen() {
@@ -960,6 +995,7 @@ public final class BannerRenderer {
     }
 
     private void resetState() {
+        cancelProfileRedraws();
         clearBannerRemoval();
         removalVideoHidden = false;
         lastPhotoAlpha = 0f;
@@ -2898,12 +2934,23 @@ public final class BannerRenderer {
         void onFrame(Bitmap bitmap);
     }
 
+    private static Bitmap newCaptureTarget(int width, int height) {
+        final float scale = Math.min(1f, (float) BMP_MAX / Math.max(width, height));
+        return Bitmap.createBitmap(Math.max(1, Math.round(width * scale)),
+                Math.max(1, Math.round(height * scale)), Bitmap.Config.ARGB_8888);
+    }
+
     private void captureVideoFrameAsync(long expectedSession, String expectedPath, VideoFrameCallback callback) {
+        captureVideoFrameAsync(expectedSession, expectedPath, null, callback);
+    }
+
+    private void captureVideoFrameAsync(long expectedSession, String expectedPath, Bitmap prepared, VideoFrameCallback callback) {
         final Runnable request = () -> {
             final TextureView texture = videoTexture;
             if (texture == null || !texture.isAvailable()
                     || expectedSession != videoSessionId
                     || !pathEq(expectedPath, curVidPath)) {
+                recycle(prepared);
                 callback.onFrame(null);
                 return;
             }
@@ -2924,24 +2971,22 @@ public final class BannerRenderer {
             final int width = vidW;
             final int height = vidH;
             if (width <= 0 || height <= 0 || texture.getSurfaceTexture() == null) {
+                recycle(prepared);
                 callback.onFrame(null);
                 return;
             }
-            final float scale = Math.min(1f, (float) BMP_MAX / Math.max(width, height));
             final Bitmap target;
             final Surface surface;
             final SurfaceTexture sourceTexture = texture.getSurfaceTexture();
             try {
                 surface = new Surface(sourceTexture);
             } catch (IllegalArgumentException | Surface.OutOfResourcesException error) {
+                recycle(prepared);
                 callback.onFrame(null);
                 return;
             }
             try {
-                target = Bitmap.createBitmap(
-                        Math.max(1, Math.round(width * scale)),
-                        Math.max(1, Math.round(height * scale)),
-                        Bitmap.Config.ARGB_8888);
+                target = prepared != null ? prepared : newCaptureTarget(width, height);
             } catch (IllegalArgumentException | OutOfMemoryError error) {
                 surface.release();
                 callback.onFrame(null);
@@ -3354,12 +3399,29 @@ public final class BannerRenderer {
             final CountDownLatch latch = new CountDownLatch(1);
             final long captureSession = videoSessionId;
             final String capturePath = curVidPath;
+            final long frame = renderedFrame;
+            synchronized (latestVideoFrameLock) {
+                if (usesLiveVideoBlur() && sampledFrame == frame && okBmp(latestVideoFrame)
+                        && pathEq(latestVideoFramePath, capturePath)) return true;
+            }
+            final int width = vidW, height = vidH;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                if (width <= 0 || height <= 0) return false;
+                cap[0] = newCaptureTarget(width, height);
+            }
             AndroidUtilities.runOnUIThread(() -> {
-                if (gen != blurGen || !canRefreshVideoBlur(captureSession, capturePath)) {
+                final Bitmap prepared;
+                synchronized (captureLock) {
+                    if (!acceptingCapture[0]) return;
+                    prepared = cap[0];
+                    cap[0] = null;
+                }
+                if (gen != blurGen || width != vidW || height != vidH || !canRefreshVideoBlur(captureSession, capturePath)) {
+                    recycle(prepared);
                     latch.countDown();
                     return;
                 }
-                captureVideoFrameAsync(captureSession, capturePath, captured -> {
+                captureVideoFrameAsync(captureSession, capturePath, prepared, captured -> {
                     Bitmap discard = null;
                     synchronized (captureLock) {
                         if (acceptingCapture[0] && gen == blurGen) {
@@ -3393,7 +3455,7 @@ public final class BannerRenderer {
             int fw = fr.getWidth(), fh = fr.getHeight();
             if (fw <= 0 || fh <= 0) { recycle(fr); return false; }
             if (usesLiveVideoBlur()) {
-                publishBlurVideoFrame(fr, capturePath, captureSession, gen);
+                publishBlurVideoFrame(fr, capturePath, captureSession, gen, frame);
                 return true;
             }
             Bitmap sm = Bitmap.createScaledBitmap(fr, Math.max(1, fw / BLUR_DS), Math.max(1, fh / BLUR_DS), true);
@@ -3403,7 +3465,7 @@ public final class BannerRenderer {
                 recycle(sm);
                 return false;
             }
-            publishBlurVideoFrame(fr, capturePath, captureSession, gen);
+            publishBlurVideoFrame(fr, capturePath, captureSession, gen, frame);
             if (!okBmp(sm)) return false;
             Utilities.stackBlurBitmap(sm, BLUR_SR);
             final Bitmap fin = sm;
@@ -3459,13 +3521,16 @@ public final class BannerRenderer {
             return true;
         } catch (Throwable e) { return false; }
     }
-    private void publishBlurVideoFrame(Bitmap bitmap, String path, long session, int generation) {
+    private void publishBlurVideoFrame(Bitmap bitmap, String path, long session, int generation, long frame) {
         AndroidUtilities.runOnUIThread(() -> {
             if (generation != blurGen || !canRefreshVideoBlur(session, path)) {
                 recycle(bitmap);
                 return;
             }
             publishLatestVideoFrame(bitmap, path, session);
+            synchronized (latestVideoFrameLock) {
+                if (latestVideoFrame == bitmap) sampledFrame = frame;
+            }
         });
     }
     private boolean canRefreshVideoBlur(long session, String path) {
@@ -3550,6 +3615,7 @@ public final class BannerRenderer {
                 if (isCurrentVideoSession(sessionId, player, cp) && videoDecoderFrameReady
                         && isVideoAttachedTo(currentTopView)
                         && videoTexture.getSurfaceTexture() == surfaceTexture) {
+                    renderedFrame++;
                     if (!videoFrameReady) {
                         videoFrameReady = true;
                         captureVideoFrameAsync(sessionId, cp, frame -> publishLatestVideoFrame(frame, cp, sessionId));

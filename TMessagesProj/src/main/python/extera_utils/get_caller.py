@@ -1,3 +1,4 @@
+# Modifications Copyright (C) 2026 Ettacent
 """
 extera_utils.get_caller — resolve which plugin is currently executing.
 
@@ -25,8 +26,13 @@ def _loaded_plugin_ids():
     except Exception:
         return None
 
-def get_plugin_id():
+def get_plugin_id(fn=None):
     """Return the id of the plugin calling this function, or ``None``."""
+    if fn is not None:
+        from plugin_runtime import capture_callback_owner
+        token = capture_callback_owner(fn)
+        if token is not None:
+            return str(token.getPluginId())
     ids = _loaded_plugin_ids()
     fallback = None
     frame = sys._getframe(1)  

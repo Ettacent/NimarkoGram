@@ -102,7 +102,21 @@ final class FeedData {
     }
 
     static boolean eligible(MessagesController controller, int account, TLRPC.Chat chat, boolean archived) {
-        return PostAdmission.channel(account, chat, archived);
+        return canUseCachedChat(controller, chat) && PostAdmission.channel(account, chat, archived);
+    }
+
+    private static boolean canUseCachedChat(MessagesController controller, TLRPC.Chat chat) {
+        if (chat == null) return false;
+        TLRPC.Chat live = controller.getChat(chat.id);
+        return live == null || live == chat || (!live.left && !ChatObject.isKickedFromChat(live)
+                && !live.noforwards && !live.restricted && !PostAdmission.restricted(controller, live.restriction_reason));
+    }
+
+    static void putCachedChats(MessagesController controller, java.util.ArrayList<TLRPC.Chat> chats) {
+        if (chats == null) return;
+        for (TLRPC.Chat chat : chats) {
+            if (canUseCachedChat(controller, chat)) controller.putChat(chat, true);
+        }
     }
 
     static boolean mayAffectChannels(Object[] args) {

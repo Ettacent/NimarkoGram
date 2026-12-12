@@ -23,6 +23,4 @@ interface IWidgetEngine {
     oneway void warmup();
 
     void files(IBinder gate);
-
-    void debug(boolean conformance, boolean reserved, in byte[] limits);
 }

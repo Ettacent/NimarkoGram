@@ -31,7 +31,8 @@ public class IntentHookRecord {
     private final String host;
     private final String action;
     private final String mime;
-    private final String pathExact;       
+    private final boolean template;
+    private final String pathExact;
     private final Pattern pathPattern;    
     private final List<String> pathArgNames;
     private final Set<String> categories;
@@ -55,11 +56,11 @@ public class IntentHookRecord {
         this.whitelistFlags = PyObjectUtils.getInt(f, "whitelist_flags", 0, true);
         this.blacklistFlags = PyObjectUtils.getInt(f, "blacklist_flags", 0, true);
         this.categories = new HashSet<>(Arrays.asList(
-                PyObjectUtils.getStringArray(f, "categories", new String[0])));
+                filterStrings(f, "categories")));
         this.requiredPathArgs = Arrays.asList(
-                PyObjectUtils.getStringArray(f, "required_path_args_names", new String[0]));
+                filterStrings(f, "required_path_args_names"));
         this.requiredQueryArgs = Arrays.asList(
-                PyObjectUtils.getStringArray(f, "required_query_args", new String[0]));
+                filterStrings(f, "required_query_args"));
 
         String pathRegex = nullIfEmpty(PyObjectUtils.getString(f, "path_regex", null, true));
         String path = nullIfEmpty(PyObjectUtils.getString(f, "path", null, true));
@@ -80,6 +81,7 @@ public class IntentHookRecord {
             exact = path;
             pat = null;
         }
+        this.template = pathRegex == null && !argNames.isEmpty();
         this.pathPattern = pat;
         this.pathArgNames = argNames;
         this.pathExact = exact;
@@ -98,9 +100,10 @@ public class IntentHookRecord {
             if (path == null) return null;
             Matcher m = pathPattern.matcher(path);
             if (!m.matches()) return null;
-            for (String gn : pathArgNames) {
+            for (int i = 0; i < pathArgNames.size(); i++) {
+                String gn = pathArgNames.get(i);
                 try {
-                    String v = m.group(gn);
+                    String v = template ? m.group(i + 1) : m.group(gn);
                     if (v != null) pathArgs.put(gn, v);
                 } catch (Exception ignored) {}
             }
@@ -120,6 +123,15 @@ public class IntentHookRecord {
         return pathArgs;
     }
 
+    private static String[] filterStrings(PyObject filter, String key) {
+        PyObject items = filter.callAttr("get", key);
+        if (items == null) return new String[0];
+        List<PyObject> list = items.asList();
+        String[] result = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) result[i] = list.get(i).toString();
+        return result;
+    }
+
     private static String nullIfEmpty(String s) {
         return TextUtils.isEmpty(s) ? null : s;
     }
@@ -132,7 +144,7 @@ public class IntentHookRecord {
             sb.append(Pattern.quote(path.substring(last, m.start())));
             String gn = m.group(1);
             outArgNames.add(gn);
-            sb.append("(?<").append(gn).append(">[^/]+)");
+            sb.append("([^/]+)");
             last = m.end();
         }
         sb.append(Pattern.quote(path.substring(last)));

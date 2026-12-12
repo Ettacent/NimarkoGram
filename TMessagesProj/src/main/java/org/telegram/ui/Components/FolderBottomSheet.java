@@ -41,6 +41,7 @@ import androidx.annotation.NonNull;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
+import app.nimarkogram.messenger.feed.NativeFeedSources;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BotWebViewVibrationEffect;
 import org.telegram.messenger.ChatObject;
@@ -54,6 +55,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
@@ -436,6 +438,12 @@ public class FolderBottomSheet extends BottomSheetWithRecyclerListView {
             reqObject = req;
         }
 
+        final ArrayList<TLRPC.InputChannel> membershipChannels = new ArrayList<>();
+        for (TLRPC.InputPeer peer : inputPeers) {
+            if (peer.channel_id > 0 && (deleting || !alreadyJoined.contains(-peer.channel_id))) {
+                membershipChannels.add(MessagesController.getInputChannel(peer));
+            }
+        }
         final INavigationLayout parentLayout = getBaseFragment().getParentLayout();
         if (deleting) {
             if (parentLayout != null) {
@@ -457,7 +465,7 @@ public class FolderBottomSheet extends BottomSheetWithRecyclerListView {
                 }
                 if (undoView == null) {
                     button.setLoading(true);
-                    reqId = getBaseFragment().getConnectionsManager().sendRequest(reqObject, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    reqId = sendMembershipRequest(reqObject, membershipChannels, (res, err) -> {
                         reqId = -1;
                         BulletinFactory.of(fragment)
                             .createSimpleBulletin(R.raw.ic_delete, formatString(R.string.FolderLinkDeletedTitle, title), formatPluralString("FolderLinkDeletedSubtitle", inputPeers.size()))
@@ -466,7 +474,7 @@ public class FolderBottomSheet extends BottomSheetWithRecyclerListView {
                         success = true;
                         dismiss();
                         getBaseFragment().getMessagesController().invalidateChatlistFolderUpdate(filterId);
-                    }));
+                    });
                     return;
                 }
 
@@ -477,10 +485,10 @@ public class FolderBottomSheet extends BottomSheetWithRecyclerListView {
 
                 final Pair<Runnable, Runnable> applyOrUndo = getBaseFragment().getMessagesController().removeFolderTemporarily(filterId, dids);
                 undoView.showWithAction(0, UndoView.ACTION_SHARED_FOLDER_DELETED, title, (Integer) inputPeers.size(), () -> {
-                    reqId = getBaseFragment().getConnectionsManager().sendRequest(reqObject, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    reqId = sendMembershipRequest(reqObject, membershipChannels, (res, err) -> {
                         reqId = -1;
                         applyOrUndo.first.run();
-                    }));
+                    });
                 }, applyOrUndo.second);
 
                 success = true;
@@ -567,7 +575,7 @@ public class FolderBottomSheet extends BottomSheetWithRecyclerListView {
             }
 
             button.setLoading(true);
-            reqId = getBaseFragment().getConnectionsManager().sendRequest(reqObject, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+            reqId = sendMembershipRequest(reqObject, membershipChannels, (res, err) -> {
                 reqId = -1;
                 if (FilterCreateActivity.processErrors(err, getBaseFragment(), BulletinFactory.of(getBaseFragment())) && res != null) {
                     int foundFilterId = -1;
@@ -605,8 +613,23 @@ public class FolderBottomSheet extends BottomSheetWithRecyclerListView {
                 } else {
                     button.setLoading(false);
                 }
-            }));
+            });
         }
+    }
+
+    private int sendMembershipRequest(TLObject request, ArrayList<TLRPC.InputChannel> channels, RequestDelegate callback) {
+        final NativeFeedSources.MembershipRequest membership =
+                NativeFeedSources.beginMembershipRequest(getBaseFragment().getCurrentAccount());
+        final boolean leave = request instanceof TL_chatlists.TL_chatlists_leaveChatlist;
+        return getBaseFragment().getConnectionsManager().sendRequest(request, (result, error) -> {
+            if (error == null && result instanceof TLRPC.Updates) {
+                for (TLRPC.InputChannel channel : channels) {
+                    if (leave) membership.left(channel.channel_id);
+                    else membership.joined(channel);
+                }
+            }
+            AndroidUtilities.runOnUIThread(() -> callback.run(result, error));
+        });
     }
 
     private boolean success;

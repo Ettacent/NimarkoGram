@@ -47,4 +47,5 @@
     <string name="SpeechToTextParagraphs">分段顯示</string>
     <string name="SpeechToTextParagraphsInfo">超過 300 個字元的語音轉文字內容會分段顯示，方便閱讀。</string>
     <string name="PreviewForwardFile_other">轉寄 %1$d 個檔案</string>
+    <string name="NM_WidgetUnavailable">小工具無法使用</string>
 </resources>

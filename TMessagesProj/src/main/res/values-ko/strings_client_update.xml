@@ -74,4 +74,5 @@
     <string name="VoipInVideoCallBrandingWithName">%s 계정으로 걸려 온 NimarkoGram 영상 통화</string>
     <string name="VoipNeedCameraPermission">영상 통화를 하려면 NimarkoGram에 카메라 접근 권한을 허용해 주세요.</string>
     <string name="PreviewForwardFile_other">파일 %1$d개 전달</string>
+    <string name="NM_WidgetUnavailable">위젯을 사용할 수 없습니다</string>
 </resources>

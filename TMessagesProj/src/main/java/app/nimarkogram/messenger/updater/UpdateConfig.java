@@ -59,11 +59,36 @@ public final class UpdateConfig {
     public static String getPausedDownloadSha256() { return prefs().getString("pausedDownloadSha256", ""); }
     public static void setPausedDownloadSha256(String v) { prefs().edit().putString("pausedDownloadSha256", v == null ? "" : v).apply(); }
 
+    static void beginDownload(AppUpdater.Update target) {
+        prefs().edit()
+                .putString("pausedDownloadLink", target.downloadURL)
+                .putString("pausedDownloadVersion", target.version)
+                .putInt("pausedDownloadVersionCode", target.versionCode)
+                .putLong("pausedDownloadSize", target.sizeBytes)
+                .putString("pausedDownloadSha256", target.sha256 == null ? "" : target.sha256)
+                .putLong("pausedDownloadOffset", 0L)
+                .putFloat("updateDownloadingProgress", 0f)
+                .putBoolean("updateIsDownloading", true)
+                .apply();
+    }
+
+    static int getPausedDownloadVersionCode(int legacyCode) {
+        return prefs().getInt("pausedDownloadVersionCode", legacyCode);
+    }
+
+    static void recordDownloadProgress(long offset, int progress) {
+        prefs().edit().putLong("pausedDownloadOffset", offset)
+                .putFloat("updateDownloadingProgress", progress).apply();
+    }
+
     public static void clearPausedDownload() {
         prefs().edit()
                 .remove("pausedDownloadLink")
                 .remove("pausedDownloadOffset")
                 .remove("pausedDownloadVersion")
+                .remove("pausedDownloadVersionCode")
+                .putBoolean("updateIsDownloading", false)
+                .putFloat("updateDownloadingProgress", 0f)
                 .remove("pausedDownloadSize")
                 .remove("pausedDownloadSha256")
                 .apply();

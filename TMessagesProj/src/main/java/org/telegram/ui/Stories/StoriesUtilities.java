@@ -173,12 +173,14 @@ public class StoriesUtilities {
         }
 
         if (params.currentState != state) {
+            params.lastStateTime = android.os.SystemClock.uptimeMillis();
             if (params.currentState == STATE_PROGRESS) {
                 animated = true;
             }
             if (state == STATE_PROGRESS) {
                 params.animateFromUnreadState = unreadState;
                 params.progressToProgressSegments = 0;
+                params.lastProgressTime = params.lastStateTime;
             }
             if (animated) {
                 params.prevState = params.currentState;
@@ -361,7 +363,7 @@ public class StoriesUtilities {
             rectTmp.set(params.originalAvatarRect);
             rectTmp.inset(inset, inset);
             if (params.drawSegments && params.currentState == STATE_PROGRESS && params.progressToProgressSegments != 1f) {
-                params.progressToProgressSegments += 16 / 200f;
+                params.progressToProgressSegments += params.progressDelta() / 200f;
                 if (params.progressToProgressSegments > 1f) {
                     params.progressToProgressSegments = 1f;
                 }
@@ -398,7 +400,9 @@ public class StoriesUtilities {
         }
 
         if (params.progressToSate != 1f) {
-            params.progressToSate += AndroidUtilities.screenRefreshTime / 250;
+            long now = android.os.SystemClock.uptimeMillis();
+            params.progressToSate += Math.min(50L, Math.max(0L, now - params.lastStateTime)) / 250f;
+            params.lastStateTime = now;
             if (params.progressToSate > 1f) {
                 params.progressToSate = 1f;
             }
@@ -604,7 +608,7 @@ public class StoriesUtilities {
     private static void drawProgress(Canvas canvas, AvatarStoryParams params, View view, Paint paint) {
         float len = 360 / (float) ANIMATION_SEGMENT_COUNT;
         params.updateProgressParams();
-        view.invalidate();
+        if (view != null && view.isShown() && view.getWindowVisibility() == View.VISIBLE) view.invalidate();
 
         boolean rounded = params.ringRounded;
         float rr = params.ringCornerRadius;
@@ -1146,8 +1150,23 @@ public class StoriesUtilities {
         private boolean cancelled = false;
         ImageReceiver imageReceiver;
 
+        private void finish() {
+            if (runnable == null) return;
+            Runnable callback = runnable;
+            runnable = null;
+            AndroidUtilities.cancelRunOnUIThread(timeout);
+            ImageReceiver receiver = imageReceiver;
+            imageReceiver = null;
+            if (receiver != null) AndroidUtilities.runOnUIThread(receiver::onDetachedFromWindow);
+            if (!cancelled) callback.run();
+        }
+
+        private final Runnable timeout = this::finish;
+
         public void cancel() {
+            if (cancelled) return;
             cancelled = true;
+            finish();
             storiesController.setLoading(dialogId, false);
         }
     }
@@ -1208,30 +1227,13 @@ public class StoriesUtilities {
         }
 
         EnsureStoryFileLoadedObject ensureStoryFileLoadedObject = new EnsureStoryFileLoadedObject(storiesController, DialogObject.getPeerDialogId(stories.peer));
-        ensureStoryFileLoadedObject.runnable = () -> {
-            if (ensureStoryFileLoadedObject.cancelled) {
-                return;
-            }
-            onDoneOrTimeout.run();
-        };
-        Runnable[] runnableRef = new Runnable[1];
-        runnableRef[0] = () -> {
-            runnableRef[0] = null;
-            ensureStoryFileLoadedObject.runnable.run();
-            if (ensureStoryFileLoadedObject.imageReceiver != null) {
-                ensureStoryFileLoadedObject.imageReceiver.onDetachedFromWindow();
-            }
-        };
-        AndroidUtilities.runOnUIThread(runnableRef[0], 3000);
+        ensureStoryFileLoadedObject.runnable = onDoneOrTimeout;
+        AndroidUtilities.runOnUIThread(ensureStoryFileLoadedObject.timeout, 3000);
         ensureStoryFileLoadedObject.imageReceiver = new ImageReceiver() {
             @Override
             protected boolean setImageBitmapByKey(Drawable drawable, String key, int type, boolean memCache, int guid) {
                 boolean res = super.setImageBitmapByKey(drawable, key, type, memCache, guid);
-                if (runnableRef[0] != null) {
-                    AndroidUtilities.cancelRunOnUIThread(runnableRef[0]);
-                    ensureStoryFileLoadedObject.runnable.run();
-                }
-                AndroidUtilities.runOnUIThread(this::onDetachedFromWindow);
+                if (res) ensureStoryFileLoadedObject.finish();
                 return res;
             }
         };
@@ -1248,7 +1250,7 @@ public class StoriesUtilities {
                 TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, Integer.MAX_VALUE);
                 ensureStoryFileLoadedObject.imageReceiver.setImage(null, null, ImageLocation.getForPhoto(size, photo), filter, null, null, null, 0, null, storyItem, 0);
             } else {
-                ensureStoryFileLoadedObject.runnable.run();
+                ensureStoryFileLoadedObject.finish();
                 return null;
             }
         }
@@ -1335,21 +1337,24 @@ public class StoriesUtilities {
         boolean pressed;
         UserStoriesLoadOperation operation;
 
+        private long lastStateTime;
+        private long lastProgressTime = -1;
+
+        private int progressDelta() {
+            long now = android.os.SystemClock.uptimeMillis();
+            long elapsed = lastProgressTime < 0 ? 0 : now - lastProgressTime;
+            lastProgressTime = now;
+            return (int) Math.max(0, Math.min(50, elapsed));
+        }
+
         private void updateProgressParams() {
-            if (inc) {
-                sweepAngle += 16 / 1000f;
-                if (sweepAngle >= 1f) {
-                    sweepAngle = 1f;
-                    inc = false;
-                }
-            } else {
-                sweepAngle -= 16 / 1000f;
-                if (sweepAngle < 0) {
-                    sweepAngle = 0;
-                    inc = true;
-                }
-            }
-            globalAngle += 16 / 5000f * 360;
+            int dt = progressDelta();
+            if (dt == 0) return;
+            float phase = (inc ? sweepAngle : 2f - sweepAngle) + dt / 1000f;
+            if (phase >= 2f) phase -= 2f;
+            inc = phase < 1f;
+            sweepAngle = inc ? phase : 2f - phase;
+            globalAngle = (globalAngle + dt * (360f / 5000f)) % 360f;
         }
 
         float startX, startY;
@@ -1366,7 +1371,10 @@ public class StoriesUtilities {
 
         public boolean checkOnTouchEvent(MotionEvent event, View view) {
 
-            if (app.nimarkogram.messenger.AppConfig.hideStories) return false;
+            if (app.nimarkogram.messenger.AppConfig.hideStories) {
+                if (pressed || operation != null) reset();
+                return false;
+            }
             child = view;
             StoriesController storiesController = MessagesController.getInstance(UserConfig.selectedAccount).getStoriesController();
             if (event.getAction() == MotionEvent.ACTION_DOWN && originalAvatarRect.contains(event.getX(), event.getY())) {
@@ -1406,6 +1414,8 @@ public class StoriesUtilities {
                             AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
                         }
                         AndroidUtilities.runOnUIThread(longPressRunnable = () -> {
+                            longPressRunnable = null;
+                            if (!pressed || child != view || !view.isShown() || view.getWindowVisibility() != View.VISIBLE) return;
                             try {
                                 view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                             } catch (Exception ignored) {}
@@ -1458,6 +1468,7 @@ public class StoriesUtilities {
         }
 
         private void processOpenStory(View view) {
+            if (operation != null) return;
             if (onAvatarClick(view, dialogId)) {
                 return;
             }
@@ -1477,15 +1488,13 @@ public class StoriesUtilities {
                 if (dialogId > 0) {
                     TLRPC.User user = messagesController.getUser(dialogId);
                     if (user != null && !user.stories_unavailable && user.stories_max_id != null && user.stories_max_id.max_id > 0) {
-                        UserStoriesLoadOperation operation = new UserStoriesLoadOperation();
-                        operation.load(dialogId, view, this);
+                        new UserStoriesLoadOperation().load(dialogId, view, this);
                         return;
                     }
                 } else {
                     TLRPC.Chat chat = messagesController.getChat(-dialogId);
                     if (chat != null && !chat.stories_unavailable && chat.stories_max_id != null && chat.stories_max_id.max_id > 0) {
-                        UserStoriesLoadOperation operation = new UserStoriesLoadOperation();
-                        operation.load(dialogId, view, this);
+                        new UserStoriesLoadOperation().load(dialogId, view, this);
                         return;
                     }
                 }
@@ -1510,6 +1519,15 @@ public class StoriesUtilities {
         }
 
         public void reset() {
+            if (longPressRunnable != null) {
+                AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
+                longPressRunnable = null;
+            }
+            lastProgressTime = -1;
+            if (pressed && child != null && child.getParent() != null) {
+                child.getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            child = null;
             if (operation != null) {
                 operation.cancel();
                 operation = null;
@@ -1523,81 +1541,121 @@ public class StoriesUtilities {
         }
     }
 
-    public static class UserStoriesLoadOperation {
-
-        int guid = ConnectionsManager.generateClassGuid();
-        long dialogId;
+    public static class UserStoriesLoadOperation implements ConnectionsManager.RequestDelegateWithCancellation {
+        private long dialogId;
         private int currentAccount;
-        AvatarStoryParams params;
-        View view;
-
-        boolean canceled;
-        int reqId;
+        private long userId, session;
+        private int loginTime;
+        private AvatarStoryParams params;
+        private View view;
+        private int reqId;
+        private EnsureStoryFileLoadedObject pendingImage;
+        private final Runnable finishLoading = this::finish;
 
         void load(long dialogId, View view, AvatarStoryParams params) {
             currentAccount = UserConfig.selectedAccount;
+            session = app.nimarkogram.messenger.notifications.InAppNotifications.session(currentAccount);
+            userId = UserConfig.getInstance(currentAccount).getClientUserId();
+            loginTime = UserConfig.getInstance(currentAccount).loginTime;
             this.dialogId = dialogId;
             this.params = params;
             this.view = view;
-            MessagesController messagesController = MessagesController.getInstance(UserConfig.selectedAccount);
-            StoriesController storiesController = messagesController.getStoriesController();
-
-            storiesController.setLoading(dialogId, true);
+            params.operation = this;
+            MessagesController controller = MessagesController.getInstance(currentAccount);
+            controller.getStoriesController().setLoading(dialogId, true);
             view.invalidate();
-
             TL_stories.TL_stories_getPeerStories req = new TL_stories.TL_stories_getPeerStories();
-            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-            reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                boolean openned = false;
-                boolean finished = true;
-                if (response != null) {
-                    TL_stories.TL_stories_peerStories stories_userStories = (TL_stories.TL_stories_peerStories) response;
-                    MessagesController.getInstance(currentAccount).putUsers(stories_userStories.users, false);
-                    MessagesController.getInstance(currentAccount).putChats(stories_userStories.chats, false);
-                    TL_stories.PeerStories stories = stories_userStories.stories;
-                    if (!stories.stories.isEmpty()) {
-                        MessagesController.getInstance(currentAccount).getStoriesController().putStories(dialogId, stories);
-                        finished = false;
-                        ensureStoryFileLoaded(stories, () -> {
-                            AndroidUtilities.runOnUIThread(() -> {
-                                view.invalidate();
-                                MessagesController.getInstance(currentAccount).getStoriesController().setLoading(dialogId, false);
-                            }, 500);
-                            params.openStory(dialogId, null);
-                        });
-                    }
-                }
-                if (!openned) {
-                    if (dialogId > 0) {
-                        TLRPC.User user2 = messagesController.getUser(dialogId);
-                        if (user2 != null) {
-                            user2.stories_unavailable = true;
-                            MessagesStorage.getInstance(currentAccount).putUsersAndChats(Collections.singletonList(user2), null, false, true);
-                            messagesController.putUser(user2, false);
-                        }
-                    }
+            req.peer = controller.getInputPeer(dialogId);
+            reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, this);
+        }
 
-                    if (dialogId < 0) {
-                        TLRPC.Chat chat = messagesController.getChat(-dialogId);
-                        if (chat != null) {
-                            chat.stories_unavailable = true;
-                            MessagesStorage.getInstance(currentAccount).putUsersAndChats(null, Collections.singletonList(chat), false, true);
-                            messagesController.putChat(chat, false);
-                        }
-                    }
-                }
+        @Override
+        public void run(TLObject response, TLRPC.TL_error error) {
+            AndroidUtilities.runOnUIThread(() -> onResponse(response));
+        }
 
-                if (finished) {
-                    view.invalidate();
-                    MessagesController.getInstance(currentAccount).getStoriesController().setLoading(dialogId, false);
+        @Override
+        public void onCancelled() {
+            AndroidUtilities.runOnUIThread(finishLoading);
+        }
+
+        private boolean sameLogin() {
+            return app.nimarkogram.messenger.notifications.InAppNotifications.isCurrent(currentAccount, userId, session)
+                    && UserConfig.getInstance(currentAccount).loginTime == loginTime;
+        }
+
+        private boolean current() {
+            return params != null && params.operation == this && params.dialogId == dialogId
+                    && currentAccount == UserConfig.selectedAccount && sameLogin()
+                    && view.isAttachedToWindow() && view.isShown() && view.getWindowVisibility() == View.VISIBLE;
+        }
+
+        private void onResponse(TLObject response) {
+            reqId = 0;
+            if (!current() || !(response instanceof TL_stories.TL_stories_peerStories result)
+                    || result.stories == null || DialogObject.getPeerDialogId(result.stories.peer) != dialogId) {
+                finish();
+                return;
+            }
+            MessagesController controller = MessagesController.getInstance(currentAccount);
+            controller.putUsers(result.users, false);
+            controller.putChats(result.chats, false);
+            if (!result.stories.stories.isEmpty()) {
+                controller.getStoriesController().putStories(dialogId, result.stories);
+                if (!current()) {
+                    finish();
+                    return;
                 }
-            }));
+                pendingImage = ensureStoryFileLoaded(result.stories, this::open);
+                return;
+            }
+            if (dialogId > 0) {
+                TLRPC.User user = controller.getUser(dialogId);
+                if (user != null) {
+                    user.stories_unavailable = true;
+                    MessagesStorage.getInstance(currentAccount).putUsersAndChats(Collections.singletonList(user), null, false, true);
+                    controller.putUser(user, false);
+                }
+            } else if (dialogId < 0) {
+                TLRPC.Chat chat = controller.getChat(-dialogId);
+                if (chat != null) {
+                    chat.stories_unavailable = true;
+                    MessagesStorage.getInstance(currentAccount).putUsersAndChats(null, Collections.singletonList(chat), false, true);
+                    controller.putChat(chat, false);
+                }
+            }
+            finish();
+        }
+
+        private void open() {
+            if (!current()) {
+                finish();
+                return;
+            }
+            AndroidUtilities.runOnUIThread(finishLoading, 500);
+            params.openStory(dialogId, null);
+        }
+
+        private void finish() {
+            if (params == null) return;
+            AndroidUtilities.cancelRunOnUIThread(finishLoading);
+            if (params.operation == this) {
+                params.operation = null;
+                if (sameLogin()) MessagesController.getInstance(currentAccount).getStoriesController().setLoading(dialogId, false);
+            }
+            params = null;
+            pendingImage = null;
+            view.invalidate();
+            view = null;
         }
 
         void cancel() {
-            ConnectionsManager.getInstance(currentAccount).cancelRequest(reqId, false);
-            canceled = true;
-            params = null;
+            if (reqId != 0 && sameLogin()) ConnectionsManager.getInstance(currentAccount).cancelRequest(reqId, false);
+            if (pendingImage != null) {
+                pendingImage.cancelled = true;
+                pendingImage.finish();
+            }
+            finish();
         }
     }
 

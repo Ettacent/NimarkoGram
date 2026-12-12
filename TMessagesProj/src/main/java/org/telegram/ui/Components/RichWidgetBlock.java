@@ -8,6 +8,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.text.Layout;
 import android.text.TextPaint;
@@ -45,6 +46,7 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
     public final boolean first;
     private int themeSignature;
     private final Path clip = new Path();
+    private final RectF widgetBounds = new RectF();
     private final float[] radii = new float[8];
     private static final AtomicInteger serials = new AtomicInteger();
     public final int serial = serials.incrementAndGet();
@@ -381,11 +383,14 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
         canvas.translate(-bleedLeft, 0);
         clip.rewind();
         cornerRadii();
-        AndroidUtilities.rectTmp.set(0, top, width, bottom);
-        clip.addRoundRect(AndroidUtilities.rectTmp, radii, Path.Direction.CW);
+        widgetBounds.set(0, top, width, bottom);
+        clip.addRoundRect(widgetBounds, radii, Path.Direction.CW);
         canvas.clipPath(clip);
         canvas.translate(0, shift);
-        if (player.draw(canvas, width) && view != null) view.postInvalidateOnAnimation();
+        widgetBounds.offset(0, -shift);
+        if (player.draw(canvas, width, widgetBounds, timeOver ? timeBand() : 0) && view != null) {
+            view.postInvalidateOnAnimation();
+        }
         canvas.restore();
     }
 
@@ -618,6 +623,11 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
 
     private static int css(int px) {
         return Math.round(px / AndroidUtilities.density);
+    }
+
+    @Override
+    public int widgetPlaceholderColor() {
+        return Theme.getColor(root.isOut() ? Theme.key_chat_messageTextOut : Theme.key_chat_messageTextIn, resourcesProvider());
     }
 
     @Override

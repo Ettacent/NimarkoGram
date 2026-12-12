@@ -19,6 +19,8 @@ import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicInteger;
 import top.canyie.pine.Pine;
+import top.canyie.pine.PartialDispatch;
+import app.nimarkogram.messenger.plugins.partial.PartialHooks;
 
 @Keep
 public final class ManagedHookBridge {
@@ -45,13 +47,16 @@ public final class ManagedHookBridge {
     private static Pine.HookEntry create(Pine.HookRecord record) throws Exception {
         Member target = record.target;
         for (Class<?> owner = target.getDeclaringClass(); owner != null; owner = owner.getEnclosingClass()) {
-            if (owner == ManagedHookBridge.class || owner.getName().startsWith(GENERATED_PREFIX)) {
+            if (owner == ManagedHookBridge.class || owner == PartialDispatch.class
+                    || owner.getName().startsWith(GENERATED_PREFIX)
+                    || owner.getName().startsWith("app.nimarkogram.messenger.plugins.partial.")
+                    || owner.getName().startsWith("app.nimarkogram.generated.Body")) {
                 throw new IllegalArgumentException("Managed bridge implementation cannot be hooked");
             }
         }
         Class<?> result = target instanceof Method ? ((Method) target).getReturnType() : void.class;
         return generate(applicationContext, record.paramTypes, result, record.isStatic,
-                (receiver, args) -> Pine.handleCall(record, receiver, args));
+                (receiver, args) -> PartialDispatch.invoke(record, receiver, args, PartialHooks.body(record)));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

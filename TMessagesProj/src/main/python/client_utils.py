@@ -197,11 +197,7 @@ def _format_message_text(text, entities, parse_mode: Optional[str]):
 def _parse_html(text: str):
     from extera_utils.text_formatting import ParsedMessage, _HTMLToEntities
 
-    class MessageHTMLParser(_HTMLToEntities):
-        def updatepos(self, start, end):
-            return end
-
-    parser = MessageHTMLParser()
+    parser = _HTMLToEntities()
     parser.feed(text)
     parser.close()
     entities = sorted(parser.entities, key=lambda entity: (entity.offset, entity.length))
@@ -217,7 +213,15 @@ def _to_java_entities(entities):
     return result
 
 
-def send_message(params: dict, account: Optional[int]=None, *, parse_mode: Optional[str]=None):
+def send_message(params: dict, mode_or_account=None, *, account: Optional[int]=None, parse_mode: Optional[str]=None):
+    if isinstance(mode_or_account, str) and mode_or_account.lower() in ('html', 'markdown'):
+        if parse_mode is not None:
+            raise TypeError('parse_mode specified twice')
+        parse_mode = mode_or_account
+    elif mode_or_account is not None:
+        if account is not None:
+            raise TypeError('account specified twice')
+        account = int(mode_or_account)
     params = dict(params or {})
     if parse_mode:
         field = 'message' if params.get('message') else 'caption'

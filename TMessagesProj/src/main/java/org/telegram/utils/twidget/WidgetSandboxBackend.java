@@ -37,7 +37,7 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     private final java.util.concurrent.ConcurrentHashMap<Integer, WidgetCanvas> canvases = new java.util.concurrent.ConcurrentHashMap<>();
     private final Object canvasLock = new Object();
     private final HashMap<Integer, WidgetDisplayList> pendingLayers = new HashMap<>();
-    private long layerParseNanos, pendingLayerBytes;
+    private long pendingLayerBytes;
     private HashMap<Long, LayerContent> layerContents = new HashMap<>();
     private final WidgetSandboxPainter painter = new WidgetSandboxPainter();
     private int nextFont;
@@ -320,12 +320,10 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     private void clearPendingLayers() {
         pendingLayers.clear();
         pendingLayerBytes = 0;
-        layerParseNanos = 0;
     }
 
     void recordLayer(int index, int version, byte[] encodedList) throws Exception {
         assertWorker();
-        long started = System.nanoTime();
         if (index < 0 || index >= MAX_LAYERS || encodedList.length > MAX_LIST_BYTES) throw new IllegalArgumentException("Layer");
         WidgetDisplayList list = WidgetDisplayList.parse(encodedList, MAX_DISPLAY_OPS);
         synchronized (recordLock) {
@@ -335,7 +333,6 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
             }
             pendingLayerBytes += encodedList.length;
             pendingLayers.put(index, list);
-            layerParseNanos += System.nanoTime() - started;
         }
     }
 
@@ -378,8 +375,6 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
         }
         recordTimes[nextRecord] = now;
         nextRecord = (nextRecord + 1) % recordTimes.length;
-        owner.lastList = encodedList;
-        owner.lastComposition = encodedComposition;
         Trace.beginSection("WidgetSandbox:Record");
         long started = System.nanoTime();
         double clockOffset = nativeClock - started / 1e9;
@@ -389,7 +384,6 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
             String compositionJson = text(encodedComposition);
             checkJsonDepth(compositionJson);
             JSONObject composition = new JSONObject(compositionJson);
-            long parsed = System.nanoTime();
             painter.beginFrame(width, height);
             Canvas canvas = node.beginRecording();
             try {
@@ -399,7 +393,6 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
                 node.endRecording();
             }
             WidgetSandboxSession.Layer[] layers = layers(composition, density);
-            owner.onRecorded((parsed - started + layerParseNanos) / 1e6f, (System.nanoTime() - parsed) / 1e6f);
             owner.onWorkerFrame(
                     node,
                     layers,

@@ -18,7 +18,6 @@ import android.hardware.biometrics.BiometricManager;
 import android.hardware.fingerprint.FingerprintManager;
 import android.os.Build;
 import android.os.SystemClock;
-import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.biometric.BiometricPrompt;
@@ -38,7 +37,6 @@ import java.util.List;
 
 public class AppBiometricPrompt {
 
-    private static final String TAG = "AppBiometricPrompt";
 
     private static BiometricPrompt.PromptInfo createPromptInfo(boolean allowSystem) {
         BiometricPrompt.PromptInfo.Builder builder = new BiometricPrompt.PromptInfo.Builder();
@@ -388,7 +386,6 @@ public class AppBiometricPrompt {
                 new BiometricListener() {
             @Override
             public void onSuccess(BiometricPrompt.AuthenticationResult result) {
-                Log.d(TAG, "PasscodeView onAuthenticationSucceeded");
                 if (FingerprintController.isKeyReady() && FingerprintController.checkDeviceFingerprintsChanged()) {
                     FingerprintController.deleteInvalidKey();
                 }
@@ -402,7 +399,6 @@ public class AppBiometricPrompt {
 
             @Override
             public void onError(int error, CharSequence msg) {
-                Log.d(TAG, "PasscodeView onAuthenticationError: " + error + " \"" + msg + "\"");
                 if (callback != null) callback.onError(error, msg);
             }
         });

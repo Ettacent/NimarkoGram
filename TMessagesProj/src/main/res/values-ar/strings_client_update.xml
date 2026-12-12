@@ -73,4 +73,5 @@
     <string name="PreviewForwardFile_few">إعادة توجيه %1$d ملفات</string>
     <string name="PreviewForwardFile_many">إعادة توجيه %1$d ملفًا</string>
     <string name="PreviewForwardFile_other">إعادة توجيه الملفات (%1$d)</string>
+    <string name="NM_WidgetUnavailable">الأداة غير متاحة</string>
 </resources>

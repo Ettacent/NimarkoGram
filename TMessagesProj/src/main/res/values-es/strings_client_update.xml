@@ -65,4 +65,5 @@
     <string name="VoipNeedCameraPermission">NimarkoGram necesita acceso a tu cámara para que puedas hacer videollamadas.</string>
     <string name="PreviewForwardFile_one">Reenviar archivo</string>
     <string name="PreviewForwardFile_other">Reenviar %1$d archivos</string>
+    <string name="NM_WidgetUnavailable">Widget no disponible</string>
 </resources>

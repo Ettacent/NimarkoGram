@@ -13,8 +13,8 @@ package org.telegram.ui;
 import app.nimarkogram.messenger.utils.AppMotionBlur;
 
 import app.nimarkogram.messenger.banners.BannerRenderer;
-
 import app.nimarkogram.messenger.notifications.InAppNotifications;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.LocaleController.formatString;
@@ -128,8 +128,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager.widget.PagerAdapter;
 import androidx.viewpager.widget.ViewPager;
 
-
 import org.json.JSONObject;
+import app.nimarkogram.messenger.feed.NativeFeedSources;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.ApplicationLoader;
@@ -459,7 +459,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
     private int previewsReqAccount = -1;
     private int previewsReqGeneration;
     private int lastReqId;
-
     private long navigationGeneration;
     private int navigationInvalidationDepth;
     private OpenUrlOwner openUrlOwner;
@@ -537,6 +536,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
             response.run();
         }) && owner.isCurrent()) invalidateNavigation(false);
     }
+
     private int currentHeaderHeight;
 
     private boolean checkingForLongPress = false;
@@ -615,6 +615,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         }
         if (opened) ReactionsEffectOverlay.dismissChatEffects(parentActivity);
     }
+
     private FontCell[] fontCells = new FontCell[2];
 
     public static class TL_pageBlockRelatedArticlesChild extends TL_iv.PageBlock {
@@ -1157,6 +1158,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
             colors.add(Theme.key_switchTrack);
             colors.add(Theme.key_chat_inReplyLine);
         }
+
         private Runnable attachRunnable;
         private int startedTrackingPointerId;
         private boolean maybeStartTracking;
@@ -2232,10 +2234,10 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
             pages[index].setType(PageLayout.TYPE_ARTICLE);
             adapter.isRtl = webPage.cached_page.rtl;
             adapter.currentPage = webPage;
-
             adapter.pageAccount = currentAccount;
             adapter.pageUserId = accountUserId;
             adapter.pageSession = accountSession;
+
             int numBlocks = 0;
             int count = webPage.cached_page.blocks.size();
             for (int a = 0; a < count; a++) {
@@ -3745,7 +3747,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
             if (channelNamePaint == null) {
                 channelNamePaint = new SystemTextPaint(Paint.ANTI_ALIAS_FLAG);
                 channelNamePaint.setTypeface(AndroidUtilities.bold());
-
             }
             if (channelNamePhotoPaint == null) {
                 channelNamePhotoPaint = new SystemTextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -4179,7 +4180,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
     }
     private void openWebpageUrlInternal(String url, String anchor, Browser.Progress progress, OpenUrlOwner owner) {
         if (!owner.isCurrent()) return;
-
         final boolean[] forceBrowser = new boolean[1];
         if (Browser.openInExternalApp(owner.activity, url, false)) {
             if (loadingProgress == progress) loadingProgress = null;
@@ -4235,20 +4235,20 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                     if (!owner.isCurrent()) return;
                     if (response instanceof TLRPC.TL_messages_webPage) {
                         TLRPC.TL_messages_webPage res = (TLRPC.TL_messages_webPage) response;
-                    if (res.webpage != null && res.webpage.cached_page instanceof TL_iv.TL_page) {
-                        addPageToStack(res.webpage, anchor, 1);
+                        if (res.webpage != null && res.webpage.cached_page instanceof TL_iv.TL_page) {
+                            addPageToStack(res.webpage, anchor, 1);
+                        } else if (!checkInternal.run()) {
+                            if (MessagesController.getInstance(requestAccount).isWebBrowserOpenInApp(req.url)) {
+                                addPageToStack(req.url, 1);
+                            } else if (owner.isCurrent()) {
+                                Browser.openUrl(owner.activity, req.url);
+                            }
+                        }
+                    } else if (response instanceof TLRPC.TL_webPage && ((TLRPC.TL_webPage) response).cached_page instanceof TL_iv.TL_page) {
+                        addPageToStack((TLRPC.TL_webPage) response, anchor, 1);
                     } else if (!checkInternal.run()) {
                         if (MessagesController.getInstance(requestAccount).isWebBrowserOpenInApp(req.url)) {
                             addPageToStack(req.url, 1);
-                            } else if (owner.isCurrent()) {
-                                Browser.openUrl(owner.activity, req.url);
-                        }
-                    }
-                } else if (response instanceof TLRPC.TL_webPage && ((TLRPC.TL_webPage) response).cached_page instanceof TL_iv.TL_page) {
-                    addPageToStack((TLRPC.TL_webPage) response, anchor, 1);
-                } else if (!checkInternal.run()) {
-                    if (MessagesController.getInstance(requestAccount).isWebBrowserOpenInApp(req.url)) {
-                        addPageToStack(req.url, 1);
                         } else if (owner.isCurrent()) {
                             Browser.openUrl(owner.activity, req.url);
                         }
@@ -4256,7 +4256,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                     if (openUrlOwner == owner && loadingProgress == null) openUrlOwner = null;
                 };
                 runPendingOpenUrlResponse();
-        }));
+            }));
             if (owner.isCurrent() && openUrlReqId == -1 && openUrlReqAccount == requestAccount) {
                 openUrlReqId = requestId;
             } else {
@@ -4470,9 +4470,9 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
     private WindowVisibilityManager.Controller activityVisibilityController;
 
     public void setParentActivity(Activity activity, BaseFragment fragment) {
+        final boolean parentChanged = parentActivity != activity || parentFragment != fragment;
         // Do not receive player/emoji callbacks while the two PageLayout
         // instances below are being rebuilt.
-        final boolean parentChanged = parentActivity != activity || parentFragment != fragment;
         unregisterNotificationObservers();
         if (activityVisibilityController != null) {
             activityVisibilityController.destroy();
@@ -5911,8 +5911,8 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                 || sheet == null && isVisible && !collapsed) {
             return false;
         }
-
         invalidateNavigation(false);
+
         if (parentFragment != null && parentFragment.getParentLayout() instanceof ActionBarLayout) {
             AndroidUtilities.hideKeyboard((ActionBarLayout) parentFragment.getParentLayout());
         }
@@ -6037,18 +6037,18 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                         final Utilities.Callback0Return<Boolean> canUpdateReader = () -> !destroyed && isVisible
                                 && currentAccount == this.currentAccount && navigationGeneration == requestNavigation
                                 && InAppNotifications.isCurrent(currentAccount, requestUserId, requestSession);
-                    Object response = _response;
-                    if (response instanceof TLRPC.TL_messages_webPage) {
-                        TLRPC.TL_messages_webPage res = (TLRPC.TL_messages_webPage) response;
-                        MessagesController.getInstance(currentAccount).putUsers(res.users, false);
-                        MessagesController.getInstance(currentAccount).putChats(res.chats, false);
-                        response = res.webpage;
-                    }
-                    if (response instanceof TLRPC.TL_webPage) {
-                        final TLRPC.TL_webPage webPage = (TLRPC.TL_webPage) response;
-                        if (webPage.cached_page == null) {
-                            return;
+                        Object response = _response;
+                        if (response instanceof TLRPC.TL_messages_webPage) {
+                            TLRPC.TL_messages_webPage res = (TLRPC.TL_messages_webPage) response;
+                            MessagesController.getInstance(currentAccount).putUsers(res.users, false);
+                            MessagesController.getInstance(currentAccount).putChats(res.chats, false);
+                            response = res.webpage;
                         }
+                        if (response instanceof TLRPC.TL_webPage) {
+                            final TLRPC.TL_webPage webPage = (TLRPC.TL_webPage) response;
+                            if (webPage.cached_page == null) {
+                                return;
+                            }
 
                             if (canUpdateReader.run() && !pagesStack.isEmpty() && pagesStack.get(0) == webPageFinal) {
                                 if (messageObject != null && sourceMessage != null && messageObject.messageOwner == sourceMessage
@@ -6058,44 +6058,44 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                                         && webPageFinal.cached_page != null && webPageFinal.cached_page.views == requestViews
                                         && requestViewsKnown == ((webPageFinal.cached_page.flags & 8) != 0)) {
                                     sourceMedia.webpage = webPage;
-                            }
-                            if (openingAbove) {
-                                pagesStack.add(webPage);
-                            } else {
-                                pagesStack.set(0, webPage);
-                            }
-                            if (pagesStack.size() == 1) {
-                                ApplicationLoader.applicationContext.getSharedPreferences("articles", Activity.MODE_PRIVATE).edit().remove("article" + webPage.id).commit();
-                                updateInterfaceForCurrentPage(webPage, false, openingAbove ? 1 : 0);
-                                if (anchorFinal != null) {
-                                    scrollToAnchor(anchorFinal, false);
+                                }
+                                if (openingAbove) {
+                                    pagesStack.add(webPage);
+                                } else {
+                                    pagesStack.set(0, webPage);
+                                }
+                                if (pagesStack.size() == 1) {
+                                    ApplicationLoader.applicationContext.getSharedPreferences("articles", Activity.MODE_PRIVATE).edit().remove("article" + webPage.id).commit();
+                                    updateInterfaceForCurrentPage(webPage, false, openingAbove ? 1 : 0);
+                                    if (anchorFinal != null) {
+                                        scrollToAnchor(anchorFinal, false);
+                                    }
                                 }
                             }
-                        }
 
                             if (standalonePage != null) {
-                        LongSparseArray<TLRPC.WebPage> webpages = new LongSparseArray<>(1);
+                                LongSparseArray<TLRPC.WebPage> webpages = new LongSparseArray<>(1);
                                 webpages.put(standalonePage.id, standalonePage);
                                 storage.putWebPages(webpages);
                             }
-                    } else if (response instanceof TLRPC.TL_webPageNotModified) {
-                        final TLRPC.TL_webPageNotModified webPage = (TLRPC.TL_webPageNotModified) response;
+                        } else if (response instanceof TLRPC.TL_webPageNotModified) {
+                            final TLRPC.TL_webPageNotModified webPage = (TLRPC.TL_webPageNotModified) response;
                             if ((webPage.flags & 1) != 0 && canUpdateReader.run()
                                     && webPageFinal != null && webPageFinal.cached_page != null
                                     && webPageFinal.cached_page.views == requestViews
                                     && requestViewsKnown == ((webPageFinal.cached_page.flags & 8) != 0)) {
                                 if (webPageFinal.cached_page.views != webPage.cached_page_views || !requestViewsKnown) {
-                                webPageFinal.cached_page.views = webPage.cached_page_views;
-                                webPageFinal.cached_page.flags |= 8;
+                                    webPageFinal.cached_page.views = webPage.cached_page_views;
+                                    webPageFinal.cached_page.flags |= 8;
                                     for (int a = 0; canUpdateReader.run() && pages != null && a < pages.length; a++) {
-                                    if (pages[a].adapter.currentPage == webPageFinal) {
-                                        int p = pages[a].adapter.getItemCount() - 1;
-                                        RecyclerView.ViewHolder holder = pages[a].listView.findViewHolderForAdapterPosition(p);
-                                        if (holder != null) {
-                                            pages[a].adapter.onViewAttachedToWindow(holder);
+                                        if (pages[a].adapter.currentPage == webPageFinal) {
+                                            int p = pages[a].adapter.getItemCount() - 1;
+                                            RecyclerView.ViewHolder holder = pages[a].listView.findViewHolderForAdapterPosition(p);
+                                            if (holder != null) {
+                                                pages[a].adapter.onViewAttachedToWindow(holder);
+                                            }
                                         }
                                     }
-                                }
                                 }
                             }
                         }
@@ -6361,6 +6361,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
             FileLog.e(e);
         }
     }
+
     private void refreshThemeColors() {
         if (deleteView != null) {
             ThemeBind.selectorBackground(deleteView, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 2), null, ThemeBind.of(Theme.key_listSelector), getResourcesProvider());
@@ -6539,7 +6540,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                 if (!binding.isSessionCurrent()) return;
                 TLRPC.Chat resolved = null;
                 if (error == null && response instanceof TLRPC.TL_contacts_resolvedPeer) {
-                TLRPC.TL_contacts_resolvedPeer res = (TLRPC.TL_contacts_resolvedPeer) response;
+                    TLRPC.TL_contacts_resolvedPeer res = (TLRPC.TL_contacts_resolvedPeer) response;
                     MessagesController.getInstance(currentAccount).putUsers(res.users, false);
                     MessagesController.getInstance(currentAccount).putChats(res.chats, false);
                     MessagesStorage.getInstance(currentAccount).putUsersAndChats(res.users, res.chats, false, true);
@@ -6564,8 +6565,8 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         } catch (RuntimeException failure) {
             if (cell.resolveRequest == operation && cell.isBindingCurrent(binding)) {
                 cell.resolveRequest = null;
-                        cell.setState(4, false);
-                    }
+                cell.setState(4, false);
+            }
             FileLog.e(failure);
         }
     }
@@ -6583,16 +6584,17 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         cell.joinRequest = operation;
         cell.setState(1, true);
         final long channelId = binding.channelId;
+        final var feedJoin = NativeFeedSources.beginMembershipRequest(currentAccount);
         final TLRPC.TL_channels_joinChannel req = new TLRPC.TL_channels_joinChannel();
         req.channel = MessagesController.getInputChannel(cell.resolvedChannel);
         try {
             operation.requestId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, (response, error) -> {
                 if (!binding.isSessionCurrent()) return;
-            if (error != null) {
-                AndroidUtilities.runOnUIThread(() -> {
+                if (error != null) {
+                    AndroidUtilities.runOnUIThread(() -> {
                         if (cell.joinRequest != operation || !cell.isBindingCurrent(binding)) return;
                         cell.joinRequest = null;
-                    cell.setState(0, false);
+                        cell.setState(0, false);
                         if (cell.isBindingVisible(binding)) AlertsCreator.processError(currentAccount, error, null, req, true);
                     });
                     return;
@@ -6604,45 +6606,52 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                         if (cell.joinRequest != operation || !cell.isBindingCurrent(binding)) return;
                         cell.joinRequest = null;
                         cell.setState(0, false);
-                });
-                return;
-            }
-
-            boolean hasJoinMessage = false;
-            if (response instanceof TLRPC.TL_chatInviteJoinResultOk) {
-                final TLRPC.Updates updates = ((TLRPC.TL_chatInviteJoinResultOk) response).updates;
-                for (int a = 0; a < updates.updates.size(); a++) {
-                    TLRPC.Update update = updates.updates.get(a);
-                    if (update instanceof TL_update.TL_updateNewChannelMessage) {
-                        if (((TL_update.TL_updateNewChannelMessage) update).message.action instanceof TLRPC.TL_messageActionChatAddUser) {
-                            hasJoinMessage = true;
-                            break;
+                    });
+                    return;
+                }
+                boolean hasJoinMessage = false;
+                if (response instanceof TLRPC.TL_chatInviteJoinResultOk) {
+                    final TLRPC.Updates updates = ((TLRPC.TL_chatInviteJoinResultOk) response).updates;
+                    for (int a = 0; a < updates.updates.size(); a++) {
+                        TLRPC.Update update = updates.updates.get(a);
+                        if (update instanceof TL_update.TL_updateNewChannelMessage) {
+                            if (((TL_update.TL_updateNewChannelMessage) update).message.action instanceof TLRPC.TL_messageActionChatAddUser) {
+                                hasJoinMessage = true;
+                                break;
+                            }
                         }
                     }
-                }
-                MessagesController.getInstance(currentAccount).processUpdates(updates, false);
-            } else if (response instanceof TLRPC.TL_chatInviteJoinResultWebView) {
-                TLRPC.TL_chatInviteJoinResultWebView resultWebView = (TLRPC.TL_chatInviteJoinResultWebView) response;
-                AndroidUtilities.runOnUIThread(() -> {
+                    if (!feedJoin.joined(req.channel)) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (cell.joinRequest != operation || !cell.isBindingCurrent(binding)) return;
+                            cell.joinRequest = null;
+                            cell.setState(0, false);
+                        });
+                        return;
+                    }
+                    MessagesController.getInstance(currentAccount).processUpdates(updates, false);
+                } else if (response instanceof TLRPC.TL_chatInviteJoinResultWebView) {
+                    TLRPC.TL_chatInviteJoinResultWebView resultWebView = (TLRPC.TL_chatInviteJoinResultWebView) response;
+                    AndroidUtilities.runOnUIThread(() -> {
                         if (!binding.isSessionCurrent()) return;
-                    MessagesController.getInstance(currentAccount).putUsers(resultWebView.users, false);
+                        MessagesController.getInstance(currentAccount).putUsers(resultWebView.users, false);
                         if (cell.joinRequest == operation && cell.isBindingVisible(binding)) {
                             BotGuardHelper.getInstance(currentAccount).openGuardBotWebApp(-channelId,
-                        resultWebView.bot_id, resultWebView.query_id);
+                                resultWebView.bot_id, resultWebView.query_id);
                         }
-                });
-                hasJoinMessage = true; // do not generate join message
-            }
+                    });
+                    hasJoinMessage = true; // do not generate join message
+                }
 
                 if (!binding.isSessionCurrent()) return;
-            if (!hasJoinMessage) {
+                if (!hasJoinMessage) {
                     MessagesController.getInstance(currentAccount).generateJoinMessage(channelId, true);
                 }
                 AndroidUtilities.runOnUIThread(() -> {
                     if (cell.joinRequest != operation || !cell.isBindingCurrent(binding)) return;
                     cell.joinRequest = null;
                     cell.setState(2, false);
-        });
+                });
                 AndroidUtilities.runOnUIThread(() -> {
                     if (binding.isSessionCurrent()) MessagesController.getInstance(currentAccount).loadFullChat(channelId, 0, true);
                 }, 1000);
@@ -13843,7 +13852,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         private int currentType;
 
         private TL_iv.pageBlockChannel currentBlock;
-
         private ChannelBinding channelBinding;
         private ChannelRequest resolveRequest;
         private ChannelRequest joinRequest;
@@ -13911,6 +13919,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                 ConnectionsManager.getInstance(operation.binding.account).cancelRequest(operation.requestId, false);
             }
         }
+
         public BlockChannelCell(Context context, IArticleViewer parent, WebpageAdapter adapter, int type) {
             super(context);
             this.parent = parent;
@@ -14796,6 +14805,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                 }
             }
         }
+
         public void setBlock(TL_iv.pageBlockPreformatted block) {
             text = null;
             currentBlock = block;
@@ -15595,7 +15605,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         public boolean backButton, forwardButton;
         public int webActionBarColor = getThemedColor(Theme.key_iv_background);
         public int webBackgroundColor = getThemedColor(Theme.key_iv_background);
-
         private int themedWebColor = webBackgroundColor;
 
         public void updateThemedWebColors(int ivBackground) {
@@ -15613,6 +15622,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                 errorContainer.setDark(AndroidUtilities.computePerceivedBrightness(ivBackground) <= .721f, false);
             }
         }
+
         public WebInstantView.Loader currentInstantLoader;
 
         public boolean paused = false;
@@ -16347,6 +16357,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         private final int account = currentAccount;
         private final long userId = accountUserId;
         private final long session = accountSession;
+
         public CachedWeb(String url) {
             lastUrl = url;
             currentUrl = url;
@@ -16513,6 +16524,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         public long getPresentationGeneration() {
             return presentationGeneration;
         }
+
         public BottomSheetTabDialog dialog;
         private boolean hadDialog;
 

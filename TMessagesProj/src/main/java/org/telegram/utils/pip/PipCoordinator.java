@@ -254,7 +254,12 @@ public final class PipCoordinator {
         cancelAllResumeActions();
         for (PipSession session : new ArrayList<>(sessions)) {
             if (this.activity != activity || activityGeneration != generation) return;
-            if (isRegistered(session)) session.dismiss();
+            if (!isRegistered(session)) continue;
+            try {
+                session.dismiss();
+            } catch (RuntimeException error) {
+                FileLog.e(error);
+            }
         }
         if (this.activity != activity || activityGeneration != generation) return;
         systemHost.detach();

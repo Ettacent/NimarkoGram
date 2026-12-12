@@ -159,13 +159,15 @@ public final class PipSession {
         final int prevState = state;
         state = STATE_DISMISSED;
         dismissedByUser = byUser;
-        if (floating != null) {
-            final FloatingHost host = floating;
-            floating = null;
-            host.dismiss(animated && prevState == STATE_FLOATING, content::onDismissed);
-            coordinator.onSessionDismissed(this, prevState);
-        } else {
-            content.onDismissed();
+        try {
+            if (floating != null) {
+                final FloatingHost host = floating;
+                floating = null;
+                host.dismiss(animated && prevState == STATE_FLOATING, content::onDismissed);
+            } else {
+                content.onDismissed();
+            }
+        } finally {
             coordinator.onSessionDismissed(this, prevState);
         }
     }

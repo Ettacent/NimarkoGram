@@ -1369,6 +1369,10 @@ public abstract class BaseFragment {
                 return null;
             }
         }
+        if (fragment instanceof org.telegram.ui.ChatActivity chat && chat.needsPeerPreparation()
+                && chat.preparePeerForNavigation(requestCurrent, () -> {
+                    if (chat.getMessagesController().checkCanOpenChat(chat.getArguments(), this)) showAsSheet(chat, params);
+                }, () -> {})) return null;
         BottomSheet[] bottomSheet = new BottomSheet[1];
         INavigationLayout[] actionBarLayout = new INavigationLayout[]{INavigationLayout.newLayout(getParentActivity(), false, () -> bottomSheet[0])};
         actionBarLayout[0].setIsSheet(true);

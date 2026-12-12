@@ -47,10 +47,6 @@ final class WidgetSandboxNative {
 
     static native void hover(long session, int action, float x, float y, int modifiers);
 
-    static native void conformance(boolean enabled);
-
-    static native void limits(byte[] json);
-
     static native void attackScan(boolean enabled);
 
     private static String loadError;

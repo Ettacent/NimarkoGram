@@ -1,3 +1,4 @@
+# Modifications Copyright (C) 2026 Ettacent
 """
 extera_utils.classes — subclass Java from Python (exteraGram-compat shim).
 
@@ -33,7 +34,9 @@ NOT supported (raise ``NotImplementedError`` with a clear message)
 from java import jclass  # noqa: F401  (jclass re-exported for convenience)
 from plugin_runtime import capture_callback_owner, make_interface_proxy
 
-__all__ = ['Base', 'JHelper', 'JavaSuper', 'jclass', 'java_subclass', 'joverride', 'joverload']
+__all__ = ['Base', 'JHelper', 'JavaSuper', 'jclass', 'java_subclass', 'joverride', 'joverload',
+           'jmethod', 'jfield', 'jconstructor', 'jpreconstructor', 'jgetmethod', 'jsetmethod',
+           'jclassbuilder']
 
 def _build_proxy_base(java_classes):
     """Validate and return the requested Java callback interfaces."""
@@ -60,10 +63,12 @@ class _ManagedField:
     """Descriptor backing JHelper.Field / GetMethod / SetMethod."""
 
     def __init__(self, field_type=None, java_name=None, modifiers=None,
-                 getter=None, setter=None):
+                 getter=None, setter=None, default=None, methods=None):
         self.field_type = field_type
         self.java_name = java_name
         self.modifiers = modifiers or []
+        self.default = default
+        self.methods = methods or ()
         self.getter = getter
         self.setter = setter
         self._py_name = None
@@ -72,19 +77,34 @@ class _ManagedField:
         self._py_name = name
         if self.java_name is None:
             self.java_name = name
+        for method in self.methods:
+            if not isinstance(method, _ManagedField):
+                raise TypeError('Expected a getter or setter')
+            if method.getter:
+                def read(instance, key=name):
+                    return getattr(instance, key)
+                setattr(owner, method.getter, read)
+            if method.setter:
+                def write(instance, value, key=name):
+                    setattr(instance, key, value)
+                setattr(owner, method.setter, write)
 
     def __get__(self, instance, owner=None):
         if instance is None:
             return self
         if self.getter:
             return getattr(instance, self.getter)()
+        if self.java_name == self._py_name:
+            return vars(instance).get(self._py_name, self.default)
         return getattr(instance, self.java_name)
 
     def __set__(self, instance, value):
-        if 'FINAL' in self.modifiers:
+        if (self.modifiers & 16 if isinstance(self.modifiers, int) else 'FINAL' in self.modifiers):
             raise AttributeError(f"field '{self.java_name}' is final")
         if self.setter:
             getattr(instance, self.setter)(value)
+        elif self.java_name == self._py_name:
+            vars(instance)[self._py_name] = value
         else:
             setattr(instance, self.java_name, value)
 
@@ -182,6 +202,20 @@ class Base:
         """Best-effort: wrap/return an existing Java object."""
         return java_obj
 
+    def on_release(self):
+        pass
+
+    def jrelease(self):
+        proxy = getattr(self, '_nimarko_java_proxy', None)
+        if proxy is None:
+            return
+        from app.nimarkogram.messenger.plugins.bridge import PythonInterfaceProxy
+        self._nimarko_java_proxy = None
+        try:
+            self.on_release()
+        finally:
+            PythonInterfaceProxy.release(proxy)
+
     def bind(self, *args, **kwargs):
         return self.this
 
@@ -214,6 +248,8 @@ def _passthrough_decorator(*_args, **_kwargs):
     Override/Method/Overload/Constructor markers are accepted for source
     compatibility but don't need to alter the function.
     """
+    if len(_args) == 1 and not _kwargs and callable(_args[0]) and not isinstance(_args[0], type):
+        return _args[0]
     def deco(fn):
         return fn
     return deco
@@ -228,15 +264,16 @@ class JHelper:
     ClassBuilder = staticmethod(_passthrough_decorator)
 
     @staticmethod
-    def Field(field_type=None, java_name=None, modifiers=None):
-        return _ManagedField(field_type=field_type, java_name=java_name, modifiers=modifiers)
+    def Field(field_type=None, java_name=None, modifiers=None, *, default=None, methods=None):
+        return _ManagedField(field_type=field_type, java_name=java_name, modifiers=modifiers,
+                             default=default, methods=methods)
 
     @staticmethod
-    def GetMethod(name=None):
+    def GetMethod(name=None, *, modifiers=None):
         return _ManagedField(getter=name, java_name=name)
 
     @staticmethod
-    def SetMethod(name=None):
+    def SetMethod(name=None, *, modifiers=None):
         return _ManagedField(setter=name, java_name=name)
 
     @staticmethod
@@ -275,3 +312,10 @@ def joverride(*args, **kwargs):
     return deco
 
 joverload = joverride
+jmethod = JHelper.Method
+jconstructor = JHelper.Constructor
+jpreconstructor = JHelper.PreConstructor
+jfield = JHelper.Field
+jgetmethod = JHelper.GetMethod
+jsetmethod = JHelper.SetMethod
+jclassbuilder = JHelper.ClassBuilder

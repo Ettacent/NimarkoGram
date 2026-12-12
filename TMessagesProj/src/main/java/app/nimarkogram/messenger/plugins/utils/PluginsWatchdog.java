@@ -20,6 +20,9 @@ import java.util.WeakHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 
 import app.nimarkogram.messenger.plugins.Plugin;
 import app.nimarkogram.messenger.plugins.PluginsController;
@@ -45,21 +48,25 @@ public final class PluginsWatchdog {
             Collections.synchronizedMap(new WeakHashMap<>());
     private final Map<Thread, CrashSnapshot> callbackFailures =
             Collections.synchronizedMap(new WeakHashMap<>());
-    private volatile String lastReportedFrozenPluginId;
-    private volatile PluginsController.PluginRuntimeToken lastReportedFrozenRuntime;
+    private record FrozenCall(Thread thread, ExecutionInfo info, Plugin plugin) {}
+    private volatile FrozenCall reported;
+    private FrozenCall shown;
+    private final AtomicReference<PendingRestart> actionPending = new AtomicReference<>();
+    private final Consumer<Activity> restart;
     private volatile ScheduledExecutorService scheduler;
-    private final Runnable watchdogRunnable;
      
     private volatile boolean wasBackgrounded;
      
     private volatile long foregroundResumedAtMs;
     private volatile WeakReference<AlertDialog> visibleAlert = new WeakReference<>(null);
-    private volatile String visibleAlertPluginId;
-    private volatile PluginsController.PluginRuntimeToken visibleAlertRuntime;
 
     public PluginsWatchdog(PluginsController controller) {
+        this(controller, PluginsWatchdog::doRestart);
+    }
+
+    PluginsWatchdog(PluginsController controller, Consumer<Activity> restart) {
+        this.restart = restart;
         this.controller = controller;
-        this.watchdogRunnable = this::tick;
         activeWatchdog = this;
     }
 
@@ -82,73 +89,55 @@ public final class PluginsWatchdog {
                 ? active.controller.plugins.get(id) : null;
     }
 
-    private void tick() {
+    private void tick(ScheduledExecutorService source) {
         try {
             
-            if (ApplicationLoader.mainInterfacePaused) {
-                wasBackgrounded = true;
-                return;
-            }
             long now = SystemClock.elapsedRealtime();
-            if (wasBackgrounded) {
-                wasBackgrounded = false;
-                foregroundResumedAtMs = now;
-            }
             long worst = 0L;
             ExecutionInfo frozenInfo = null;
+            Thread frozenThread = null;
             Map<Thread, ExecutionInfo> executions;
             synchronized (executingPlugins) {
-                executions = new HashMap<>(executingPlugins);
+                if (source != scheduler) return;
+                wasBackgrounded |= ApplicationLoader.mainInterfacePaused;
+                if (wasBackgrounded && !ApplicationLoader.mainInterfacePaused) {
+                    wasBackgrounded = false;
+                    foregroundResumedAtMs = now;
+                }
+                executions = wasBackgrounded ? Collections.emptyMap() : new HashMap<>(executingPlugins);
             }
             for (Map.Entry<Thread, ExecutionInfo> entry : executions.entrySet()) {
                 Thread thread = entry.getKey();
                 ExecutionInfo info = entry.getValue();
-                if (info.runtimeToken != null
-                        && !controller.isPluginRuntimeExecuting(
-                                info.runtimeToken)) {
-                    executingPlugins.remove(thread, info);
-                    continue;
-                }
+                if (!thread.isAlive() || info.runtimeToken == null && (info.legacyOwner == null
+                        || info.legacyOwner != controller.plugins.get(info.pluginId))
+                        || !Objects.equals(info.runtimeToken, controller.getCurrentPluginRuntime(info.pluginId))
+                        || info.runtimeToken != null && !controller.isPluginRuntimeExecuting(info.runtimeToken)) continue;
                 long elapsed = now - Math.max(info.getStartTime(), foregroundResumedAtMs);
                 if (elapsed > 5000L && elapsed > worst) {
                     frozenInfo = info;
+                    frozenThread = thread;
                     worst = elapsed;
                 }
             }
-            String prev = lastReportedFrozenPluginId;
-            PluginsController.PluginRuntimeToken prevRuntime =
-                    lastReportedFrozenRuntime;
-            if (frozenInfo != null) {
+            Plugin plugin = frozenInfo == null ? null : frozenInfo.runtimeToken == null
+                    ? frozenInfo.legacyOwner : controller.plugins.get(frozenInfo.pluginId);
+            synchronized (executingPlugins) {
+                if (source != scheduler) return;
+                if (frozenInfo != null && executingPlugins.get(frozenThread) != frozenInfo) return;
+                if (plugin == null) {
+                    if (reported == null) return;
+                    reported = null;
+                } else {
+                    if (reported != null && reported.info == frozenInfo && reported.plugin == plugin) return;
+                    reported = new FrozenCall(frozenThread, frozenInfo, plugin);
+                }
+            }
+            if (plugin != null) {
                 String frozen = frozenInfo.getPluginId();
-                if (Objects.equals(frozen, prev)
-                        && Objects.equals(frozenInfo.runtimeToken, prevRuntime)) {
-                    return;
-                }
-                lastReportedFrozenPluginId = frozen;
-                lastReportedFrozenRuntime = frozenInfo.runtimeToken;
-                Plugin plugin = controller.plugins.get(frozen);
-                if (plugin != null) plugin.setNotResponding(true);
                 FileLog.w("nimarko: PluginsWatchdog detected stuck plugin id=" + frozen + " elapsedMs=" + worst);
-                NotificationCenter.getGlobalInstance().postNotificationNameOnUIThread(NotificationCenter.pluginIsNotResponding);
-                
-                if (plugin != null) {
-                    final Plugin frozenPlugin = plugin;
-                    final PluginsController.PluginRuntimeToken frozenRuntime =
-                            frozenInfo.runtimeToken;
-                    AndroidUtilities.runOnUIThread(() ->
-                            showNotRespondingAlertInternal(
-                                    frozenPlugin, frozenRuntime));
-                }
-                return;
             }
-            if (prev != null) {
-                Plugin plugin = controller.plugins.get(prev);
-                if (plugin != null) plugin.setNotResponding(false);
-                lastReportedFrozenPluginId = null;
-                lastReportedFrozenRuntime = null;
-                NotificationCenter.getGlobalInstance().postNotificationNameOnUIThread(NotificationCenter.pluginIsNotResponding);
-                dismissStaleAlert(prev);
-            }
+            AndroidUtilities.runOnUIThread(this::refreshAlert);
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -158,6 +147,7 @@ public final class PluginsWatchdog {
         private final String pluginId;
         private final PluginsController.PluginRuntimeToken runtimeToken;
         private final long startTime;
+        private final Plugin legacyOwner;
          
         final ExecutionInfo prev;
 
@@ -169,6 +159,12 @@ public final class PluginsWatchdog {
                 String pluginId,
                 PluginsController.PluginRuntimeToken runtimeToken,
                 long startTime, ExecutionInfo prev) {
+            this(pluginId, runtimeToken, startTime, prev, null);
+        }
+
+        private ExecutionInfo(String pluginId, PluginsController.PluginRuntimeToken runtimeToken,
+                              long startTime, ExecutionInfo prev, Plugin legacyOwner) {
+            this.legacyOwner = legacyOwner;
             this.pluginId = pluginId;
             this.runtimeToken = runtimeToken;
             this.startTime = startTime;
@@ -217,37 +213,42 @@ public final class PluginsWatchdog {
         }
     }
 
-    public void start() {
+    public synchronized void start() {
         ScheduledExecutorService s = scheduler;
         if (s == null || s.isShutdown()) {
             ScheduledExecutorService ns = Executors.newSingleThreadScheduledExecutor();
-            ns.scheduleWithFixedDelay(watchdogRunnable, 1L, 1L, TimeUnit.SECONDS);
             scheduler = ns;
+            ns.scheduleWithFixedDelay(() -> tick(ns), 1L, 1L, TimeUnit.SECONDS);
         }
     }
 
-    public void stop() {
+    public synchronized void stop() {
         ScheduledExecutorService s = scheduler;
+        synchronized (executingPlugins) {
+            scheduler = null;
+            actionPending.set(null);
+            reported = null;
+            wasBackgrounded = false;
+            foregroundResumedAtMs = 0L;
+            executingPlugins.clear();
+            callbackFailures.clear();
+        }
         if (s != null) s.shutdownNow();
-        scheduler = null;
-        lastReportedFrozenPluginId = null;
-        lastReportedFrozenRuntime = null;
-        wasBackgrounded = false;
-        foregroundResumedAtMs = 0L;
-        executingPlugins.clear();
-        callbackFailures.clear();
-        dismissStaleAlert(null);
+        AndroidUtilities.runOnUIThread(this::refreshAlert);
     }
 
     public void onPluginExecutionStarted(String pluginId) {
         if (pluginId == null) return;
         Thread t = Thread.currentThread();
         
-        ExecutionInfo previous = executingPlugins.get(t);
-        if (previous == null) callbackFailures.remove(t);
-        executingPlugins.put(t, new ExecutionInfo(
-                pluginId, controller.captureCurrentPluginRuntime(),
-                SystemClock.elapsedRealtime(), previous));
+        PluginsController.PluginRuntimeToken runtime = controller.captureCurrentPluginRuntime();
+        Plugin legacyOwner = runtime == null ? controller.plugins.get(pluginId) : null;
+        long started = SystemClock.elapsedRealtime();
+        synchronized (executingPlugins) {
+            ExecutionInfo previous = executingPlugins.get(t);
+            if (previous == null) callbackFailures.remove(t);
+            executingPlugins.put(t, new ExecutionInfo(pluginId, runtime, started, previous, legacyOwner));
+        }
     }
 
     public void onPluginExecutionFailed(String pluginId, Throwable throwable) {
@@ -270,22 +271,15 @@ public final class PluginsWatchdog {
 
     public void onPluginExecutionFinished(String pluginId) {
         Thread t = Thread.currentThread();
-        ExecutionInfo info = executingPlugins.get(t);
-        if (info == null || !Objects.equals(info.getPluginId(), pluginId)) return;
-        if (info.prev != null) {
-            executingPlugins.put(t, info.prev);
-        } else {
-            executingPlugins.remove(t);
+        synchronized (executingPlugins) {
+            ExecutionInfo info = executingPlugins.get(t);
+            if (info == null || !Objects.equals(info.getPluginId(), pluginId)) return;
+            if (info.prev != null) executingPlugins.put(t, info.prev);
+            else executingPlugins.remove(t);
+            if (reported == null || reported.info != info) return;
+            reported = null;
         }
-        if (Objects.equals(pluginId, lastReportedFrozenPluginId)
-                && Objects.equals(info.runtimeToken, lastReportedFrozenRuntime)) {
-            Plugin plugin = controller.plugins.get(pluginId);
-            if (plugin != null) plugin.setNotResponding(false);
-            lastReportedFrozenPluginId = null;
-            lastReportedFrozenRuntime = null;
-            NotificationCenter.getGlobalInstance().postNotificationNameOnUIThread(NotificationCenter.pluginIsNotResponding);
-            dismissStaleAlert(pluginId);
-        }
+        AndroidUtilities.runOnUIThread(this::refreshAlert);
     }
 
     public String getExecutingPluginId(Thread thread) {
@@ -304,12 +298,35 @@ public final class PluginsWatchdog {
         return active != null ? active.getPluginId() : null;
     }
 
-    private void dismissStaleAlert(String pluginId) {
-        if (pluginId != null && !Objects.equals(pluginId, visibleAlertPluginId)) return;
+    private boolean isCurrent(FrozenCall call) {
+        if (call == null || reported != call || !call.thread.isAlive() || ApplicationLoader.mainInterfacePaused
+                || controller.plugins.get(call.info.pluginId) != call.plugin
+                || !Objects.equals(controller.getCurrentPluginRuntime(call.info.pluginId), call.info.runtimeToken)) return false;
+        synchronized (executingPlugins) {
+            return reported == call && executingPlugins.get(call.thread) == call.info;
+        }
+    }
+
+    private void refreshAlert() {
+        FrozenCall next = reported;
+        if (next != null && !isCurrent(next)) {
+            synchronized (executingPlugins) {
+                if (reported == next) reported = null;
+            }
+            next = null;
+        }
+        if (shown == next) return;
+        dismissStaleAlert();
+        if (shown != null) shown.plugin.setNotResponding(false);
+        shown = next;
+        if (next != null) next.plugin.setNotResponding(true);
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pluginIsNotResponding);
+        if (next != null) showNotRespondingAlertInternal(next);
+    }
+
+    private void dismissStaleAlert() {
         AlertDialog dialog = visibleAlert.get();
         visibleAlert = new WeakReference<>(null);
-        visibleAlertPluginId = null;
-        visibleAlertRuntime = null;
         if (dialog != null) {
             
             PluginUiRegistry.dismissDialog(dialog);
@@ -317,67 +334,120 @@ public final class PluginsWatchdog {
     }
 
     public void forceDisablePlugin(String pluginId, Activity activity) {
-        if (controller.forceDisablePluginDurably(pluginId)) {
-            restartApp(activity);
-        } else {
-            FileLog.e("Frozen plugin could not be disabled durably: "
-                    + pluginId);
-        }
+        forceAction(pluginId, activity, false);
     }
 
     public void forceDeletePlugin(String pluginId, Activity activity) {
-        if (!controller.forceDeletePluginDurably(pluginId)) {
-            FileLog.e("Frozen plugin deletion could not be made durable: "
-                    + pluginId);
-            return;
-        }
-        restartApp(activity);
+        forceAction(pluginId, activity, true);
     }
 
-    private void restartApp(final Activity activity) {
-        AndroidUtilities.runOnUIThread(() -> doRestart(activity), 200L);
+    private void forceAction(String pluginId, Activity activity, boolean delete) {
+        if (pluginId == null || pluginId.isEmpty()) return;
+        Plugin plugin = controller.plugins.get(pluginId);
+        PendingRestart pending = new PendingRestart(activity, pluginId, plugin);
+        if (actionPending.compareAndSet(null, pending)) {
+            commitAction(pending, plugin, controller.getCurrentPluginRuntime(pluginId), delete);
+        }
+    }
+
+    private final class PendingRestart implements Runnable {
+        final WeakReference<Activity> host;
+        final WeakReference<Plugin> owner;
+        final InAppNotifications.ForegroundSession foreground;
+        final String pluginId;
+        final int committedGeneration;
+        final long lifecycle;
+
+        PendingRestart(Activity activity, String pluginId, Plugin plugin) {
+            host = new WeakReference<>(activity);
+            owner = new WeakReference<>(plugin);
+            foreground = InAppNotifications.foregroundSession();
+            this.pluginId = pluginId;
+            committedGeneration = controller.getPluginToggleGeneration(pluginId) + 1;
+            lifecycle = controller.getControllerLifecycleEpoch();
+        }
+
+        @Override public void run() {
+            if (!actionPending.compareAndSet(this, null)) return;
+            Activity activity = host.get();
+            Plugin plugin = owner.get();
+            if (activity == null || activity != LaunchActivity.instance || !LaunchActivity.isActive
+                    || activity.isFinishing() || activity.isDestroyed() || activity.isChangingConfigurations()
+                    || foreground == null || foreground != InAppNotifications.foregroundSession()
+                    || ApplicationLoader.mainInterfacePaused || !ApplicationLoader.isScreenOn
+                    || activeWatchdog != PluginsWatchdog.this
+                    || controller.getControllerLifecycleEpoch() != lifecycle
+                    || controller.getPluginToggleGeneration(pluginId) != committedGeneration
+                    || plugin == null || controller.plugins.get(pluginId) != plugin || plugin.isEnabled()
+                    || controller.getCurrentPluginRuntime(pluginId) != null) return;
+            restart.accept(activity);
+        }
+    }
+
+    private void commitAction(PendingRestart pending, Plugin plugin,
+                              PluginsController.PluginRuntimeToken runtime, boolean delete) {
+        boolean scheduled = false;
+        try {
+            if (actionPending.get() != pending) return;
+            boolean committed = delete
+                    ? controller.forceDeletePluginDurably(pending.pluginId, plugin, runtime)
+                    : controller.forceDisablePluginDurably(pending.pluginId, plugin, runtime);
+            if (committed && actionPending.get() == pending) {
+                AndroidUtilities.runOnUIThread(pending, 200L);
+                scheduled = true;
+            }
+        } finally {
+            if (!scheduled) actionPending.compareAndSet(pending, null);
+        }
     }
 
     private static void doRestart(Activity activity) {
         try {
-            if (activity != null) {
-                PackageManager pm = activity.getPackageManager();
-                Intent launch = pm.getLaunchIntentForPackage(activity.getPackageName());
-                activity.finishAffinity();
-                if (launch != null) activity.startActivity(launch);
-            }
-        } catch (Throwable ignored) {}
+            PackageManager pm = activity.getPackageManager();
+            Intent launch = pm.getLaunchIntentForPackage(activity.getPackageName());
+            if (launch == null) return;
+            activity.finishAffinity();
+            activity.startActivity(launch);
+        } catch (RuntimeException failure) {
+            FileLog.e(failure);
+            return;
+        }
         System.exit(0);
     }
 
     public static void showNotRespondingAlert(final Plugin plugin) {
         PluginsController controller = PluginsController.getInstance();
         PluginsWatchdog watchdog = controller.getWatchdog();
-        PluginsController.PluginRuntimeToken runtimeToken = null;
-        if (plugin != null) {
-            runtimeToken = Objects.equals(
-                    plugin.getId(), watchdog.lastReportedFrozenPluginId)
-                    ? watchdog.lastReportedFrozenRuntime
-                    : controller.getCurrentPluginRuntime(plugin.getId());
-        }
-        watchdog.showNotRespondingAlertInternal(plugin, runtimeToken);
+        FrozenCall call = watchdog.reported;
+        if (call != null && call.plugin == plugin) watchdog.showNotRespondingAlertInternal(call);
     }
 
-    private void showNotRespondingAlertInternal(
-            final Plugin plugin,
-            final PluginsController.PluginRuntimeToken runtimeToken) {
-        if (plugin == null) return;
-        if (!plugin.isNotResponding()
-                || !Objects.equals(plugin.getId(), lastReportedFrozenPluginId)
-                || !Objects.equals(runtimeToken, lastReportedFrozenRuntime)
-                || !isRuntimeStillFrozenOwner(plugin.getId(), runtimeToken)) {
-            return;
+    private void requestAction(FrozenCall call, Activity activity, boolean delete) {
+        if (!isCurrent(call)) return;
+        PendingRestart pending = new PendingRestart(activity, call.info.pluginId, call.plugin);
+        if (!actionPending.compareAndSet(null, pending)) return;
+        try {
+            new Thread(() -> {
+                try {
+                    commitAction(pending, call.plugin, call.info.runtimeToken, delete);
+                } catch (RuntimeException failure) {
+                    FileLog.e(failure);
+                }
+            }, "pluginWatchdogAction").start();
+        } catch (RuntimeException failure) {
+            actionPending.compareAndSet(pending, null);
+            FileLog.e(failure);
         }
+    }
+
+    private void showNotRespondingAlertInternal(FrozenCall call) {
+        if (!isCurrent(call)) return;
+        final Plugin plugin = call.plugin;
         BaseFragment last = LaunchActivity.getLastFragment();
         if (last == null) return;
         final Activity parent = last.getParentActivity();
         if (parent == null || parent.isFinishing() || parent.isDestroyed()) return;
-        dismissStaleAlert(null);
+        dismissStaleAlert();
         AlertDialog dlg = new AlertDialog.Builder(parent, last.getResourceProvider())
                 .setTitle(LocaleController.formatString(R.string.PluginIsNotRespondingAlert, plugin.getName()))
                 .setItems(
@@ -390,65 +460,29 @@ public final class PluginsWatchdog {
                         new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface dialog, int which) {
-                                if (!isRuntimeStillFrozenOwner(
-                                        plugin.getId(), runtimeToken)) {
-                                    dialog.dismiss();
-                                    return;
-                                }
-                                if (which == 1) {
-                                    PluginsController.getInstance().getWatchdog().forceDisablePlugin(plugin.getId(), parent);
-                                } else if (which == 2) {
-                                    PluginsController.getInstance().getWatchdog().forceDeletePlugin(plugin.getId(), parent);
-                                }
+                                if (which == 1 || which == 2) requestAction(call, parent, which == 2);
                             }
                         }
                 ).create();
-        visibleAlertPluginId = plugin.getId();
-        visibleAlertRuntime = runtimeToken;
         visibleAlert = new WeakReference<>(dlg);
         dlg.setOnDismissListener(dialog -> {
             if (visibleAlert.get() == dlg) {
                 visibleAlert = new WeakReference<>(null);
-                visibleAlertPluginId = null;
-                visibleAlertRuntime = null;
             }
         });
-        if (!plugin.isNotResponding()
-                || !Objects.equals(plugin.getId(), lastReportedFrozenPluginId)
-                || !Objects.equals(runtimeToken, lastReportedFrozenRuntime)
-                || parent.isFinishing() || parent.isDestroyed()
-                || !isRuntimeStillFrozenOwner(plugin.getId(), runtimeToken)) {
-            dismissStaleAlert(plugin.getId());
+        if (parent.isFinishing() || parent.isDestroyed() || !isCurrent(call)) {
+            dismissStaleAlert();
             return;
         }
         try {
             dlg.show();
         } catch (Throwable showFailure) {
             FileLog.e("nimarko: unable to show plugin watchdog dialog", showFailure);
-            dismissStaleAlert(plugin.getId());
+            dismissStaleAlert();
             return;
         }
         try {
             dlg.setItemColor(dlg.getItemsCount() - 1, Theme.getColor(Theme.key_text_RedBold), Theme.getColor(Theme.key_text_RedRegular));
         } catch (Throwable ignored) {}
-    }
-
-    private boolean isRuntimeStillFrozenOwner(
-            String pluginId, PluginsController.PluginRuntimeToken runtimeToken) {
-        List<ExecutionInfo> executions;
-        synchronized (executingPlugins) {
-            executions = new ArrayList<>(executingPlugins.values());
-        }
-        for (ExecutionInfo info : executions) {
-            if (!Objects.equals(pluginId, info.pluginId)
-                    || !Objects.equals(runtimeToken, info.runtimeToken)) {
-                continue;
-            }
-            if (runtimeToken == null
-                    || controller.isPluginRuntimeExecuting(runtimeToken)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

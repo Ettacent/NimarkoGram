@@ -66,6 +66,8 @@ import app.nimarkogram.messenger.plugins.Plugin;
 import app.nimarkogram.messenger.plugins.PluginsController;
 import app.nimarkogram.messenger.plugins.ui.components.EmptyPluginsView;
 import app.nimarkogram.messenger.plugins.ui.components.PluginCell;
+import java.lang.ref.WeakReference;
+import org.telegram.messenger.Utilities;
 import app.nimarkogram.messenger.plugins.ui.components.PluginCellDelegate;
 import app.nimarkogram.messenger.plugins.utils.PluginsWatchdog;
 import app.nimarkogram.messenger.preferences.BasePreferencesActivity;
@@ -239,6 +241,39 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
                 && lifecycleEpoch == expectedLifecycleEpoch;
     }
 
+    private static Utilities.Callback<String> uiCompletion(PluginsActivity screen, PluginCell cell,
+            String pluginId, String name, long lifecycle, long operation, long binding, boolean enable) {
+        WeakReference<PluginsActivity> owner = new WeakReference<>(screen);
+        WeakReference<PluginCell> target = new WeakReference<>(cell);
+        boolean deleting = cell == null;
+        return error -> AndroidUtilities.runOnUIThread(() -> {
+            PluginsActivity current = owner.get();
+            if (current == null || !current.isPluginUiOperationEpochCurrent(lifecycle, pluginId, operation)) return;
+            current.finishPluginUiOperation(pluginId, operation);
+            if (!current.isUiLifecycleCurrent(lifecycle)) return;
+            PluginCell row = target.get();
+            if (row != null && row.isBoundTo(pluginId, binding) && row.isAttachedToWindow()) {
+                row.setLoading(current.isPluginToggleLoading(pluginId));
+                row.setChecked(PluginsController.getInstance().getRequestedPluginEnabled(pluginId), true);
+            }
+            if (current.listView != null && current.listView.adapter != null) current.listView.adapter.update(true);
+            if (error == null) return;
+            if (deleting) {
+                BulletinFactory.of(current).createSimpleBulletin(R.raw.error,
+                        LocaleController.getString(R.string.NM_PluginDeleteIncomplete)).show();
+            } else {
+                BulletinFactory.of(current).createSimpleBulletin(R.raw.error,
+                        AndroidUtilities.replaceTags(LocaleController.formatString(
+                                enable ? R.string.PluginEnableError : R.string.PluginDisableError, name)),
+                        LocaleUtils.createCopySpan(current), () -> {
+                            if (current.isUiLifecycleCurrent(lifecycle) && AndroidUtilities.addToClipboard(error)) {
+                                BulletinFactory.of(current).createCopyBulletin(LocaleController.getString(R.string.TextCopied)).show();
+                            }
+                        }).show();
+            }
+        });
+    }
+
     private void finishPluginUiOperation(
             String pluginId, long expectedOperationEpoch) {
         Long currentOperationEpoch = pluginUiOperationEpochs.get(pluginId);
@@ -299,26 +334,10 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
             return;
         }
         final long operationEpoch = ++pickerIoOperationEpoch;
+        WeakReference<PluginsActivity> owner = new WeakReference<>(this);
         boolean accepted = PluginUiDiskExecutor.execute(
                 "copy picker plugin",
-                () -> {
-
-                    if (!isPickerIoOperationCurrent(
-                            callbackLifecycleEpoch, operationEpoch)) {
-                        return;
-                    }
-                    final String path = copyUriToCache(uri);
-                    if (!isPickerIoOperationCurrent(
-                            callbackLifecycleEpoch, operationEpoch)) {
-                        releaseUnclaimedPickerImportSource(path);
-                        return;
-                    }
-                    AndroidUtilities.runOnUIThread(() ->
-                            publishPickerImportResult(
-                                    path,
-                                    callbackLifecycleEpoch,
-                                    operationEpoch));
-                });
+                () -> copyPickedPlugin(owner, uri, callbackLifecycleEpoch, operationEpoch));
         if (!accepted) {
             AndroidUtilities.runOnUIThread(() -> {
                 if (isPickerUiOperationCurrent(
@@ -383,6 +402,11 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
                 && isUiLifecycleCurrent(expectedLifecycleEpoch);
     }
 
+    private static boolean sweepCurrent(WeakReference<PluginsActivity> owner, long lifecycle, long operation) {
+        PluginsActivity screen = owner.get();
+        return screen != null && screen.isSweepIoOperationCurrent(lifecycle, operation);
+    }
+
     private boolean isSweepIoOperationCurrent(
             long expectedLifecycleEpoch,
             long expectedOperationEpoch) {
@@ -391,7 +415,27 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
                 && sweepIoOperationEpoch == expectedOperationEpoch;
     }
 
-    private String copyUriToCache(Uri uri) {
+    private static void copyPickedPlugin(WeakReference<PluginsActivity> owner, Uri uri,
+                                         long lifecycle, long operation) {
+        if (!pickerCurrent(owner, lifecycle, operation)) return;
+        String path = copyUriToCache(uri);
+        if (!pickerCurrent(owner, lifecycle, operation)) {
+            releaseUnclaimedPickerImportSource(path);
+            return;
+        }
+        AndroidUtilities.runOnUIThread(() -> {
+            PluginsActivity screen = owner.get();
+            if (screen != null) screen.publishPickerImportResult(path, lifecycle, operation);
+            else releaseUnclaimedPickerImportSource(path);
+        });
+    }
+
+    private static boolean pickerCurrent(WeakReference<PluginsActivity> owner, long lifecycle, long operation) {
+        PluginsActivity screen = owner.get();
+        return screen != null && screen.isPickerIoOperationCurrent(lifecycle, operation);
+    }
+
+    private static String copyUriToCache(Uri uri) {
         File outDir = getPickerImportDirectory(true);
         if (outDir == null) {
             return null;
@@ -822,28 +866,9 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
                     }
                     final long callbackLifecycleEpoch = dialogLifecycleEpoch;
                     final long operationEpoch = beginPluginUiOperation(pluginId);
-                    PluginsController.getInstance().deletePlugin(pluginId, str ->
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if (!isPluginUiOperationEpochCurrent(
-                                    callbackLifecycleEpoch, pluginId, operationEpoch)) {
-                                return;
-                            }
-                            finishPluginUiOperation(pluginId, operationEpoch);
-                            if (!isUiLifecycleCurrent(callbackLifecycleEpoch)) {
-                                return;
-                            }
-                            if (PluginsActivity.this.listView != null
-                                    && PluginsActivity.this.listView.adapter != null) {
-                                PluginsActivity.this.listView.adapter.update(true);
-                            }
-                            if (str != null) {
-                                BulletinFactory.of(PluginsActivity.this)
-                                        .createSimpleBulletin(R.raw.error,
-                                                LocaleController.getString(R.string.NM_PluginDeleteIncomplete))
-                                        .show();
-                            }
-                        })
-                    );
+                    PluginsController.getInstance().deletePlugin(pluginId,
+                            uiCompletion(PluginsActivity.this, null, pluginId, null,
+                                    callbackLifecycleEpoch, operationEpoch, 0, false));
                 }
                 ).setNegativeButton(LocaleController.getString(R.string.Cancel), null).create();
                 alertDialogCreate.show();
@@ -873,38 +898,8 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
                 pluginCell.setChecked(z, true);
 
                 pluginCell.setLoading(isPluginToggleLoading(pluginId));
-                controller.setPluginEnabled(pluginId, z, str ->
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (!isPluginUiOperationEpochCurrent(
-                                callbackLifecycleEpoch, pluginId, operationEpoch)) {
-                            return;
-                        }
-                        finishPluginUiOperation(pluginId, operationEpoch);
-                        if (!isUiLifecycleCurrent(callbackLifecycleEpoch)) {
-                            return;
-                        }
-                        boolean stillBound = pluginCell.isBoundTo(
-                                pluginId, cellBindingEpoch);
-                        if (stillBound && pluginCell.isAttachedToWindow()) {
-                            pluginCell.setLoading(isPluginToggleLoading(pluginId));
-                            pluginCell.setChecked(
-                                    controller.getRequestedPluginEnabled(pluginId), true);
-                        }
-
-                        if (PluginsActivity.this.listView != null
-                                && PluginsActivity.this.listView.adapter != null) {
-                            PluginsActivity.this.listView.adapter.update(true);
-                        }
-                        if (str != null) {
-                            BulletinFactory.of(PluginsActivity.this).createSimpleBulletin(R.raw.error, AndroidUtilities.replaceTags(LocaleController.formatString(z ? R.string.PluginEnableError : R.string.PluginDisableError, plugin.getName())), LocaleUtils.createCopySpan(PluginsActivity.this), () -> {
-                                if (isUiLifecycleCurrent(callbackLifecycleEpoch)
-                                        && AndroidUtilities.addToClipboard(str)) {
-                                    BulletinFactory.of(PluginsActivity.this).createCopyBulletin(LocaleController.getString(R.string.TextCopied)).show();
-                                }
-                            }).show();
-                        }
-                    })
-                );
+                controller.setPluginEnabled(pluginId, z, uiCompletion(PluginsActivity.this,
+                        pluginCell, pluginId, plugin.getName(), callbackLifecycleEpoch, operationEpoch, cellBindingEpoch, z));
             }
 
             @Override
@@ -1069,19 +1064,10 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
         uiLifecycleActive = true;
         final long callbackLifecycleEpoch = lifecycleEpoch;
         final long operationEpoch = ++sweepIoOperationEpoch;
-        PluginUiDiskExecutor.execute(
-                "sweep picker plugins",
-                () -> {
-                    if (!isSweepIoOperationCurrent(
-                            callbackLifecycleEpoch, operationEpoch)) {
-                        return;
-                    }
-                    sweepOrphanedPickerImports();
-                    if (!isSweepIoOperationCurrent(
-                            callbackLifecycleEpoch, operationEpoch)) {
-                        return;
-                    }
-                });
+        WeakReference<PluginsActivity> owner = new WeakReference<>(this);
+        PluginUiDiskExecutor.execute("sweep picker plugins", () -> {
+            if (sweepCurrent(owner, callbackLifecycleEpoch, operationEpoch)) sweepOrphanedPickerImports();
+        });
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginsUpdated);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.reloadInterface);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.pluginIsNotResponding);

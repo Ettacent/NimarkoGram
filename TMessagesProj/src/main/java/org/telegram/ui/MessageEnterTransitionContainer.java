@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui;
 
 import android.annotation.SuppressLint;
@@ -5,6 +6,7 @@ import android.graphics.Canvas;
 import android.view.View;
 import android.view.ViewGroup;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.NotificationCenter;
 
 import java.util.ArrayList;
@@ -16,7 +18,13 @@ public class MessageEnterTransitionContainer extends View {
     private final int currentAccount;
     private final ViewGroup parent;
 
-    Runnable hideRunnable = () -> setVisibility(View.GONE);
+    private boolean hidePending;
+    private final Runnable hideRunnable = () -> {
+        hidePending = false;
+        if (transitions.isEmpty()) {
+            setVisibility(View.GONE);
+        }
+    };
 
     public MessageEnterTransitionContainer(ViewGroup parent, int currentAccount) {
         super(parent.getContext());
@@ -50,14 +58,35 @@ public class MessageEnterTransitionContainer extends View {
         }
     }
 
-    private void checkVisibility() {
-        if (transitions.isEmpty() && getVisibility() != View.GONE) {
+    private void cancelPendingHide() {
+        if (hidePending) {
+            hidePending = false;
             NotificationCenter.getInstance(currentAccount).removeDelayed(hideRunnable);
-            NotificationCenter.getInstance(currentAccount).doOnIdle(hideRunnable);
-        } else if (!transitions.isEmpty() && getVisibility() != View.VISIBLE) {
-            NotificationCenter.getInstance(currentAccount).removeDelayed(hideRunnable);
-            setVisibility(View.VISIBLE);
+            AndroidUtilities.cancelRunOnUIThread(hideRunnable);
         }
+    }
+
+    private void checkVisibility() {
+        if (!transitions.isEmpty()) {
+            cancelPendingHide();
+            if (getVisibility() != View.VISIBLE) {
+                setVisibility(View.VISIBLE);
+            }
+        } else if (!isAttachedToWindow()) {
+            setVisibility(View.GONE);
+        } else if (!hidePending && getVisibility() != View.GONE) {
+            hidePending = true;
+            NotificationCenter.getInstance(currentAccount).doOnIdle(hideRunnable);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelPendingHide();
+        if (transitions.isEmpty()) {
+            setVisibility(View.GONE);
+        }
+        super.onDetachedFromWindow();
     }
 
     public boolean isRunning() {

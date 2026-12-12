@@ -1,4 +1,6 @@
+# Modifications Copyright (C) 2026 Ettacent
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import List, Tuple, Optional
@@ -16,6 +18,14 @@ class TLEntityType(Enum):
     UNDERLINE = 'underline'
     SPOILER = 'spoiler'
     CUSTOM_EMOJI = 'custom_emoji'
+    BLOCKQUOTE = 'blockquote'
+
+    @classmethod
+    def from_(cls, entity):
+        if isinstance(entity, RawEntity):
+            return entity.type
+        return next((kind for kind, java_type in TLRPC_ENTITIES_MAP.items()
+                     if isinstance(entity, java_type)), None)
 
 @dataclass
 class RawEntity:
@@ -30,6 +40,7 @@ class RawEntity:
     language: Optional[str] = None
     url: Optional[str] = None
     document_id: Optional[int] = None
+    collapsed: Optional[bool] = None
 
     def to_tlrpc_object(self):
         entity = TLRPC_ENTITIES_MAP[self.type]()
@@ -41,15 +52,31 @@ class RawEntity:
             entity.url = self.url
         if self.document_id is not None:
             entity.document_id = self.document_id
+        if self.collapsed is not None and self.type is TLEntityType.BLOCKQUOTE:
+            entity.collapsed = self.collapsed
         return entity
 
 @dataclass
-class ParsedMessage:
+class ParsedMessage(Mapping):
     """
     An object containing the final message text and a list of RawEntity objects.
     """
     text: str
     entities: Tuple[RawEntity, ...]
+
+    def __iter__(self):
+        return iter(('message', 'entities'))
+
+    def __len__(self):
+        return 2
+
+    def __getitem__(self, key):
+        if key == 'message':
+            return self.text
+        if key == 'entities':
+            return list(self.entities)
+        raise KeyError(key)
+
 
 def count_chars_until(string: str, stop_chars: str, start_index: int = 0) -> int:
     """
@@ -122,6 +149,10 @@ def parse_markdown(markdown: str) -> ParsedMessage:
                 flush_text_to_message(marker_char)
             continue
 
+        if marker_char == '!' and next_char_in_markdown == '[':
+            if re.match(r'\[[^\]]+\]\(tg://emoji\?id=\d+\)', markdown[offset:]):
+                marker_char = '['
+                offset += 1
         if marker_char == '[':
             _py_link_text_start_in_message = message_len
             _link_text = ''
@@ -164,6 +195,9 @@ def parse_markdown(markdown: str) -> ParsedMessage:
             flush_text_to_message(_link_text)
             _py_link_text_len = len(_link_text)
             
+            emoji_id = _url_or_doc_id.removeprefix('tg://emoji?id=')
+            if emoji_id.isdigit():
+                _url_or_doc_id = emoji_id
             if _url_or_doc_id.isdigit() and _py_link_text_len > 0:
                 doc_id = int(_url_or_doc_id)
                 python_entities.append(RawEntity(
@@ -305,5 +339,7 @@ TLRPC_ENTITIES_MAP = {
     TLEntityType.ITALIC: TLRPC.TL_messageEntityItalic,
     TLEntityType.UNDERLINE: TLRPC.TL_messageEntityUnderline,
     TLEntityType.SPOILER: TLRPC.TL_messageEntitySpoiler,
-    TLEntityType.CUSTOM_EMOJI: TLRPC.TL_messageEntityCustomEmoji
+    TLEntityType.CUSTOM_EMOJI: TLRPC.TL_messageEntityCustomEmoji,
 }
+if hasattr(TLRPC, 'TL_messageEntityBlockquote'):
+    TLRPC_ENTITIES_MAP[TLEntityType.BLOCKQUOTE] = TLRPC.TL_messageEntityBlockquote

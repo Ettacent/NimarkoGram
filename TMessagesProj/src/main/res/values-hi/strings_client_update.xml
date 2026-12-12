@@ -83,4 +83,5 @@
     <string name="VoipNeedCameraPermission">वीडियो कॉल करने के लिए NimarkoGram को कैमरे का ऐक्सेस दें।</string>
     <string name="PreviewForwardFile_one">%1$d फ़ाइल फ़ॉरवर्ड करें</string>
     <string name="PreviewForwardFile_other">%1$d फ़ाइलें फ़ॉरवर्ड करें</string>
+    <string name="NM_WidgetUnavailable">विजेट उपलब्ध नहीं है</string>
 </resources>

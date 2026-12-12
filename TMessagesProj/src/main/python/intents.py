@@ -1,3 +1,4 @@
+# Modifications Copyright (C) 2026 Ettacent
 """
 intents — Android-intent routing for plugins (exteraGram-compat).
 
@@ -19,8 +20,10 @@ Recognised filter keys (all optional): ``scheme``, ``host``, ``path`` (supports
 
 import traceback
 import threading
+import inspect
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, MISSING
+from collections.abc import Mapping
 from typing import Any, Callable, Dict, List, Optional
 
 from android_utils import log
@@ -36,10 +39,10 @@ class HandlerNotRegistered(Exception):
         self.handler_id = handler_id
         super().__init__(f"Handler '{handler_id}' is not registered.")
 
-@dataclass
+@dataclass(init=False)
 class HandlerInfo:
-    handler_id: str
-    callback: Callable
+    handler_id: Optional[str] = None
+    callback: Optional[Callable] = None
     plugin_id: Optional[str] = None
     priority: int = 0
     name: Optional[str] = None
@@ -56,8 +59,67 @@ class HandlerInfo:
     type: Optional[str] = None
     hook_type: str = 'standard'
     runtime_token: Any = None
+    phase: Optional[str] = None
 
-class IntentContext:
+    def __init__(self, *args, **kwargs):
+        schema = fields(self)
+        names = [f.name for f in schema]
+        if args and callable(args[0]):
+            names = ['callback', 'scheme', 'host', 'path', 'required_path_args_names',
+                     'priority', 'action', 'whitelist_flags', 'blacklist_flags', 'type', 'categories']
+        if len(args) > len(names) or set(names[:len(args)]) & kwargs.keys():
+            raise TypeError('Invalid handler arguments')
+        kwargs.update(zip(names, args))
+        for f in schema:
+            if f.name in kwargs:
+                value = kwargs.pop(f.name)
+            elif f.default_factory is not MISSING:
+                value = f.default_factory()
+            else:
+                value = f.default
+            setattr(self, f.name, value)
+        if kwargs or not callable(self.callback):
+            raise TypeError('Invalid handler options or callback')
+
+
+def _mask(flags):
+    if not isinstance(flags, (list, tuple, set)):
+        return int(flags or 0)
+    value = 0
+    for bit in flags:
+        value |= int(bit)
+    return value
+
+
+def _named_callback(callback):
+    signature = inspect.signature(callback)
+    params = tuple(signature.parameters.values())
+    names = ('intent', 'scheme', 'host', 'path', 'query_args', 'action', 'flags', 'type', 'categories')
+
+    def invoke(ctx):
+        values = {**ctx.path_args, **ctx.query_args}
+        values.update((name, getattr(ctx, name)) for name in names)
+        args, kwargs = [], {}
+        for param in params:
+            name = param.name
+            if param.kind == param.VAR_POSITIONAL:
+                args.extend(values[key] for key in names if key not in signature.parameters)
+            elif param.kind == param.VAR_KEYWORD:
+                kwargs.update((k, v) for k, v in values.items() if k not in signature.parameters)
+            elif param.kind == param.KEYWORD_ONLY:
+                if name in values:
+                    kwargs[name] = values[name]
+            elif name in values:
+                args.append(values[name])
+            elif param.default is not param.empty:
+                args.append(param.default)
+            else:
+                raise TypeError('No matching intent argument for ' + name)
+        return callback(*args, **kwargs)
+    return invoke
+
+
+class IntentContext(Mapping):
     """Parsed view of an incoming ``android.content.Intent`` passed to handlers."""
 
     def __init__(self, intent, path_args=None):
@@ -90,6 +152,25 @@ class IntentContext:
                 pass
         self._consumed = False
 
+    def _parts(self):
+        parts = {'scheme': self.scheme, 'host': self.host}
+        if self.path:
+            parts['path'] = str(self.path).lstrip('/')
+        if self.data is not None and self.data.isHierarchical():
+            query = self.data.getEncodedQuery()
+            if query is not None:
+                parts['query'] = str(query)
+        return parts
+
+    def __getitem__(self, name):
+        return self._parts()[name]
+
+    def __iter__(self):
+        return iter(self._parts())
+
+    def __len__(self):
+        return len(self._parts())
+
     def consume(self):
         """Mark the intent handled — the app's default handling will be skipped."""
         self._consumed = True
@@ -117,7 +198,23 @@ class _IntentsManager:
         self._global_after: List[Any] = []
         self._lock = threading.RLock()
 
-    def add_handler(self, plugin_id, filters, callback, priority=0, name=None):
+    def add_info(self, plugin_id, info, phase):
+        if not isinstance(info, HandlerInfo) or phase not in ('before', 'after'):
+            raise TypeError('Expected handler info and a before/after phase')
+        owner = capture_callback_owner(info.callback)
+        if owner is None:
+            return None
+        owner_id = str(owner.getPluginId())
+        if plugin_id is not None and owner_id != str(plugin_id):
+            return None
+        filters = vars(info).copy()
+        path = (info.path or '').strip()
+        filters.update(path='/' + path.lstrip('/') if path else None, hook_type=phase,
+                       whitelist_flags=_mask(info.whitelist_flags), blacklist_flags=_mask(info.blacklist_flags))
+        return self.add_handler(owner_id, filters, _named_callback(info.callback), info.priority,
+                                info.name, owner=owner, phase=phase)
+
+    def add_handler(self, plugin_id, filters, callback, priority=0, name=None, *, owner=None, phase=None):
         if callback is None:
             return None
         plugin_id = str(plugin_id)
@@ -136,7 +233,7 @@ class _IntentsManager:
             required_query_args=list(filters.get('required_query_args') or []),
             type=filters.get('type', filters.get('mime')),
             hook_type=filters.get('hook_type') or 'standard',
-            runtime_token=capture_callback_owner(callback),
+            runtime_token=owner if owner is not None else capture_callback_owner(callback), phase=phase,
         )
         result = {'registered': None}
         def commit():
@@ -152,9 +249,9 @@ class _IntentsManager:
         except Exception:
             accepted = False
         if not accepted or not result['registered']:
+            with self._lock:
+                self._handlers.pop(handler_id, None)
             if result['registered']:
-                with self._lock:
-                    self._handlers.pop(handler_id, None)
                 try:
                     IntentsController.getInstance().removeIntentHook(handler_id)
                 except Exception:
@@ -182,9 +279,13 @@ class _IntentsManager:
             IntentsController.getInstance().removeIntentHook(handler_id)
 
     def new_global_before_handler(self, callback, priority=0):
+        if isinstance(callback, HandlerInfo):
+            return self.add_info(None, callback, 'before')
         return self._add_global(self._global_before, callback, priority)
 
     def new_global_after_handler(self, callback, priority=0):
+        if isinstance(callback, HandlerInfo):
+            return self.add_info(None, callback, 'after')
         return self._add_global(self._global_after, callback, priority)
 
     def _add_global(self, lst, callback, priority):
@@ -323,18 +424,22 @@ class _IntentsManager:
         for record in list(self._global_before):
             if self._global_is_active(record):
                 self._invoke(record[1], ctx, record[4] if len(record) > 4 else None)
-        try:
-            for m in matched:
-                hid = m.get('handler_id')
-                if hid is None:
+        pending = []
+        for match in matched:
+            handler_id = str(match.get('handler_id'))
+            info = self._handlers.get(handler_id)
+            if info is not None:
+                pending.append((info, _jmap_to_dict(match.get('path_args'))))
+        for phase in ('before', None, 'after'):
+            if phase is not None and ctx.consumed:
+                continue
+            for info, path_args in pending:
+                if info.phase != phase or self._handlers.get(info.handler_id) is not info:
                     continue
-                info = self._handlers.get(str(hid))
-                if info is None:
-                    continue
-                ctx.path_args = _jmap_to_dict(m.get('path_args'))
+                ctx.path_args = path_args
                 self._invoke(info.callback, ctx, info.runtime_token)
-        except Exception:
-            log(f"Failed to dispatch intent handlers: {traceback.format_exc()}")
+                if phase is not None and ctx.consumed:
+                    break
         ctx.path_args = {}
         for record in list(self._global_after):
             if self._global_is_active(record):
@@ -377,15 +482,19 @@ class IntentsManager:
         return _INSTANCE
 
     @classmethod
-    def parse(cls, uri_or_intent):
-        return _INSTANCE.parse(uri_or_intent)
+    def parse(cls, uri_or_intent=None, *, url=None):
+        return _INSTANCE.parse(url if url is not None else uri_or_intent)
 
     @classmethod
-    def new_global_before_handler(cls, callback, priority=0):
+    def new_global_before_handler(cls, callback=None, priority=0, *, info=None):
+        if info is not None:
+            callback = info
         return _INSTANCE.new_global_before_handler(callback, priority)
 
     @classmethod
-    def new_global_after_handler(cls, callback, priority=0):
+    def new_global_after_handler(cls, callback=None, priority=0, *, info=None):
+        if info is not None:
+            callback = info
         return _INSTANCE.new_global_after_handler(callback, priority)
 
     @classmethod
@@ -393,6 +502,8 @@ class IntentsManager:
         return _INSTANCE.unhandle(handler_id)
 
 def _jmap_to_dict(m):
+    if isinstance(m, dict):
+        return dict(m)
     d = {}
     if m is None:
         return d

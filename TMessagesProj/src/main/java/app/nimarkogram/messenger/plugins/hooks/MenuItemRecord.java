@@ -26,6 +26,7 @@ public class MenuItemRecord {
     public final String itemId;
     public final String menuType;
     public volatile PyObject onClickCallback;
+    public volatile PyObject onLongClickCallback;
     public final String pluginId;
     public final PluginsController.PluginRuntimeToken runtimeToken;
     public final int priority;
@@ -44,6 +45,7 @@ public class MenuItemRecord {
         this.text = PyObjectUtils.getString(pyObject, "text", null, true);
 
         this.onClickCallback = pyObject.callAttr("get", "on_click");
+        this.onLongClickCallback = pyObject.callAttr("get", "on_long_click");
 
         String id = PyObjectUtils.getString(pyObject, PluginsConstants.MenuItemProperties.ITEM_ID, null, true);
         this.itemId = TextUtils.isEmpty(id) ? UUID.randomUUID().toString() : id;
@@ -100,6 +102,7 @@ public class MenuItemRecord {
         if (expectedRuntime != null
                 && expectedRuntime.equals(this.runtimeToken)) {
             this.onClickCallback = null;
+            this.onLongClickCallback = null;
         }
     }
 

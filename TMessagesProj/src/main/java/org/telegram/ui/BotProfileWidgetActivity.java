@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -51,7 +52,6 @@ import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundPro
 import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.ui.bots.BotWebViewAttachedSheet;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
-import org.telegram.utils.twidget.WidgetProfileDebug;
 import org.telegram.utils.twidget.WidgetSandboxSession;
 
 import java.util.List;
@@ -91,7 +91,7 @@ public class BotProfileWidgetActivity extends BaseFragment implements Notificati
         TLRPC.User user = MessagesController.getInstance(account).getUser(userId);
         if (user == null || !user.bot || WidgetSandboxSession.disabledByConfig()) return null;
         TLRPC.UserFull full = MessagesController.getInstance(account).getUserFull(userId);
-        if (WidgetProfileDebug.override(userId) == null && (full == null || full.bot_profile_widget == null)) return null;
+        if (full == null || full.bot_profile_widget == null) return null;
         Bundle args = new Bundle();
         args.putLong("user_id", userId);
         return new BotProfileWidgetActivity(args);
@@ -150,8 +150,6 @@ public class BotProfileWidgetActivity extends BaseFragment implements Notificati
     }
 
     private TL_bots.TL_botProfileWidget widget() {
-        TL_bots.TL_botProfileWidget debug = WidgetProfileDebug.override(userId);
-        if (debug != null) return debug;
         return userFull != null ? userFull.bot_profile_widget : null;
     }
 

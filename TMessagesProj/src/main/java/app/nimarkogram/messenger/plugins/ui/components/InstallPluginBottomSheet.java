@@ -3,14 +3,12 @@
 package app.nimarkogram.messenger.plugins.ui.components;
 
 
-import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
-import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Looper;
 import android.text.Layout;
@@ -28,6 +26,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
+import androidx.core.view.OneShotPreDrawListener;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Utilities;
@@ -96,7 +95,6 @@ public class InstallPluginBottomSheet extends BottomSheet {
     private volatile long installOperationEpoch;
     private volatile long sourceViewOperationEpoch;
     private boolean pickerImportSourceClaimed;
-    private boolean pickerImportReleaseDeferred;
     private final ReviewActionView reviewButton;
     private volatile long reviewEpoch;
     private PluginUpdateReviewView reviewSheet;
@@ -132,6 +130,10 @@ public class InstallPluginBottomSheet extends BottomSheet {
                 private final Paint paintStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private final Paint paintFill = new Paint(Paint.ANTI_ALIAS_FLAG);
                 private final Drawable badgeDrawable;
+                private final Path clip = new Path();
+                private final int radius = AndroidUtilities.dp(12);
+                private final int inset = AndroidUtilities.dp(10);
+                private int badgeColor;
                 {
                     paintStroke.setStyle(Paint.Style.STROKE);
                     paintStroke.setStrokeWidth(AndroidUtilities.dp(4.0f));
@@ -145,32 +147,39 @@ public class InstallPluginBottomSheet extends BottomSheet {
                 }
 
                 @Override
-                @SuppressLint("DrawAllocation")
+                protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                    super.onSizeChanged(w, h, oldw, oldh);
+                    clip.rewind();
+                    clip.addRoundRect(0, 0, w, h, radius, radius, Path.Direction.CW);
+                    if (badgeDrawable != null) {
+                        int half = AndroidUtilities.dp(16) / 2;
+                        int x = w - inset, y = h - inset;
+                        badgeDrawable.setBounds(x - half, y - half, x + half, y + half);
+                        updateBadgeColor();
+                    }
+                }
+
+                private void updateBadgeColor() {
+                    badgeColor = getThemedColor(Theme.key_featuredStickers_buttonText);
+                    badgeDrawable.setColorFilter(new PorterDuffColorFilter(badgeColor, PorterDuff.Mode.SRC_IN));
+                }
+
+                @Override
                 protected void onDraw(Canvas canvas) {
-                    Path path = new Path();
-                    float fDp = AndroidUtilities.dp(12.0f);
-                    path.addRoundRect(new RectF(0.0f, 0.0f, getWidth(), getHeight()), fDp, fDp, Path.Direction.CW);
-                    canvas.save();
-                    canvas.clipPath(path);
+                    int save = canvas.save();
+                    canvas.clipPath(clip);
                     super.onDraw(canvas);
-                    canvas.restore();
+                    canvas.restoreToCount(save);
 
                     paintStroke.setColor(getThemedColor(Theme.key_dialogBackground));
                     paintFill.setColor(getThemedColor(Theme.key_featuredStickers_addButton));
-                    float badgeX = getMeasuredWidth() - AndroidUtilities.dp(10.0f);
-                    float badgeY = getMeasuredHeight() - AndroidUtilities.dp(10.0f);
-                    float badgeRadius = AndroidUtilities.dp(12.0f);
-                    canvas.drawCircle(badgeX, badgeY, badgeRadius, paintStroke);
-                    canvas.drawCircle(badgeX, badgeY, badgeRadius, paintFill);
+                    int x = getWidth() - inset, y = getHeight() - inset;
+                    canvas.drawCircle(x, y, radius, paintStroke);
+                    canvas.drawCircle(x, y, radius, paintFill);
                     if (badgeDrawable != null) {
-                        badgeDrawable.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_featuredStickers_buttonText), PorterDuff.Mode.SRC_IN));
-                        int size = AndroidUtilities.dp(16.0f);
-                        badgeDrawable.setBounds(
-                                (int) (badgeX - size / 2),
-                                (int) (badgeY - size / 2),
-                                (int) (badgeX + size / 2),
-                                (int) (badgeY + size / 2)
-                        );
+                        if (badgeColor != getThemedColor(Theme.key_featuredStickers_buttonText)) {
+                            updateBadgeColor();
+                        }
                         badgeDrawable.draw(canvas);
                     }
                 }
@@ -387,7 +396,7 @@ public class InstallPluginBottomSheet extends BottomSheet {
         }
         cancelPluginUpdateReview();
         revokeUnqueuedAuthority();
-        releasePickerImportSource(false);
+        releasePickerImportSource();
     }
 
     public final void bindPluginUpdateReview(PluginReviewSource source, int account, long user,
@@ -422,7 +431,7 @@ public class InstallPluginBottomSheet extends BottomSheet {
             sheet.setReport(PluginUpdateReview.unavailable());
             return;
         }
-        reviewButton.setLoading(true);
+        reviewButton.setEnabled(false);
         boolean queued = PluginReviewSource.execute(() -> {
             PluginUpdateReview.Report report = source.compare(() -> isReviewRequestCurrent(epoch)
                     && authorized.getAsBoolean());
@@ -432,13 +441,13 @@ public class InstallPluginBottomSheet extends BottomSheet {
                     cancelPluginUpdateReview();
                     return;
                 }
-                reviewButton.setLoading(false);
+                reviewButton.setEnabled(true);
                 sheet.setReport(source.isCurrent() && authorized.getAsBoolean()
                         ? report : PluginUpdateReview.unavailable());
             });
         });
         if (!queued) {
-            reviewButton.setLoading(false);
+            reviewButton.setEnabled(true);
             sheet.setReport(PluginUpdateReview.unavailable());
         }
     }
@@ -468,13 +477,10 @@ public class InstallPluginBottomSheet extends BottomSheet {
         if (reviewSheet != sheet) return;
         reviewEpoch++;
         reviewSheet = null;
-        reviewButton.setLoading(false);
+        reviewButton.setEnabled(true);
     }
 
     private static final class ReviewActionView extends LinearLayout {
-        private final TextView action;
-        private final TextView loading;
-
         ReviewActionView(Activity context, Theme.ResourcesProvider resources) {
             super(context);
             setOrientation(HORIZONTAL);
@@ -486,7 +492,6 @@ public class InstallPluginBottomSheet extends BottomSheet {
             setPaddingRelative(AndroidUtilities.dp(12), AndroidUtilities.dp(8),
                     AndroidUtilities.dp(12), AndroidUtilities.dp(8));
             setFocusable(true);
-            setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
             int accent = Theme.getColor(Theme.key_dialogTextBlue2, resources);
             ImageView icon = new ImageView(context);
@@ -497,31 +502,15 @@ public class InstallPluginBottomSheet extends BottomSheet {
             iconParams.setMarginEnd(AndroidUtilities.dp(12));
             addView(icon, iconParams);
 
-            FrameLayout labels = new FrameLayout(context);
-            labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            int textColor = Theme.getColor(Theme.key_dialogTextBlack, resources);
-            action = addLabel(labels, R.string.NM_PluginReviewAction, textColor);
-            loading = addLabel(labels, R.string.NM_PluginReviewLoading, textColor);
-            addView(labels, LayoutHelper.createLinear(0, -2, 1f));
-            setLoading(false);
-        }
-
-        private static TextView addLabel(FrameLayout labels, int text, int color) {
-            TextView label = new TextView(labels.getContext());
-            label.setText(LocaleController.getString(text));
+            TextView label = new TextView(context);
+            label.setText(LocaleController.getString(R.string.NM_PluginReviewAction));
             label.setTextSize(15);
-            label.setTextColor(color);
+            label.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resources));
             label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             label.setTextDirection(View.TEXT_DIRECTION_LOCALE);
-            labels.addView(label, LayoutHelper.createFrame(-1, -2, Gravity.CENTER_VERTICAL));
-            return label;
-        }
-
-        void setLoading(boolean pending) {
-            action.setVisibility(pending ? INVISIBLE : VISIBLE);
-            loading.setVisibility(pending ? VISIBLE : INVISIBLE);
-            setContentDescription((pending ? loading : action).getText());
-            setEnabled(!pending);
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(label, LayoutHelper.createLinear(0, -2, 1f));
+            setContentDescription(label.getText());
         }
 
         @Override
@@ -887,11 +876,7 @@ public class InstallPluginBottomSheet extends BottomSheet {
                     file, file.getName(), "text/plain",
                     fragment.getParentActivity(),
                     fragment.getResourceProvider(), false);
-            if (opened && deferPickerImportRelease()) {
-                AndroidUtilities.runOnUIThread(
-                        () -> releasePickerImportSource(true),
-                        EXTERNAL_VIEW_SOURCE_GRACE_MS);
-            }
+            if (opened) deferPickerImportRelease();
         }
         dismiss();
     }
@@ -940,11 +925,21 @@ public class InstallPluginBottomSheet extends BottomSheet {
         try {
             super.show();
             if (!isShowing() || isDismissed()) {
-                releasePickerImportSource(true);
+                releasePickerImportSource();
+                return;
+            }
+            final Runnable pending = startAnimationRunnable;
+            if (pending != null && !waitingKeyboard) {
+                OneShotPreDrawListener.add(getContainer(), () -> {
+                    if (pending != startAnimationRunnable || waitingKeyboard || isDismissed()
+                            || !isShowing() || containerView == null || containerView.getHeight() == 0) return;
+                    AndroidUtilities.cancelRunOnUIThread(pending);
+                    pending.run();
+                });
             }
         } catch (RuntimeException | Error failure) {
             if (claimed) {
-                releasePickerImportSource(true);
+                releasePickerImportSource();
             }
             throw failure;
         }
@@ -960,26 +955,22 @@ public class InstallPluginBottomSheet extends BottomSheet {
         return pickerImportSourceClaimed;
     }
 
-    private synchronized boolean deferPickerImportRelease() {
-        if (!pickerImportSourceClaimed) {
-            return false;
-        }
-        pickerImportReleaseDeferred = true;
-        return true;
+    private synchronized String takePickerImportSource() {
+        if (!pickerImportSourceClaimed) return null;
+        pickerImportSourceClaimed = false;
+        return pickerImportSourcePath;
     }
 
-    private void releasePickerImportSource(boolean force) {
-        final String path;
-        synchronized (this) {
-            if (!pickerImportSourceClaimed
-                    || (!force && pickerImportReleaseDeferred)) {
-                return;
-            }
-            pickerImportSourceClaimed = false;
-            pickerImportReleaseDeferred = false;
-            path = pickerImportSourcePath;
-        }
-        PluginsActivity.releasePickerImportSource(path);
+    private void deferPickerImportRelease() {
+        String path = takePickerImportSource();
+        if (path == null) return;
+        AndroidUtilities.runOnUIThread(() -> PluginsActivity.releasePickerImportSource(path),
+                EXTERNAL_VIEW_SOURCE_GRACE_MS);
+    }
+
+    private void releasePickerImportSource() {
+        String path = takePickerImportSource();
+        if (path != null) PluginsActivity.releasePickerImportSource(path);
     }
 
     @Override
@@ -995,7 +986,7 @@ public class InstallPluginBottomSheet extends BottomSheet {
         } finally {
 
             revokeUnqueuedAuthority();
-            releasePickerImportSource(false);
+            releasePickerImportSource();
         }
     }
 

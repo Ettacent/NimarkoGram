@@ -68,6 +68,18 @@ public final class FeedStore {
         if (!lifetime.owns(UserConfig.selectedAccount, owner, loginTime)) {
             return false;
         }
+        if (!write(config, owner, loginTime, state, lifetime)) return false;
+        TimelineController.sourcesChanged(UserConfig.selectedAccount, visibleScope, beforeReload);
+        return true;
+    }
+
+    static boolean removeChannel(UserConfig config, NativeFeedSources.AccessStamp owner, long peer) {
+        FeedGroups previous = load(config);
+        FeedGroups next = previous.withoutChannel(peer);
+        return next != previous && write(config, owner.user(), owner.login(), next, null);
+    }
+
+    private static boolean write(UserConfig config, long owner, int loginTime, FeedGroups state, FeedLifetime lifetime) {
         SharedPreferences preferences = config.getPreferences();
         try {
             JSONArray records = new JSONArray();
@@ -77,11 +89,11 @@ public final class FeedStore {
             }
             JSONObject data = new JSONObject().put("user", owner).put("loginTime", loginTime)
                     .put("selected", state.selected).put("groups", records);
-            if (!lifetime.owns(UserConfig.selectedAccount, config.getClientUserId(), config.loginTime)) {
+            if (config.getClientUserId() != owner || config.loginTime != loginTime
+                    || lifetime != null && !lifetime.owns(UserConfig.selectedAccount, owner, loginTime)) {
                 return false;
             }
             preferences.edit().putString(PREFERENCE_KEY, data.toString()).apply();
-            TimelineController.sourcesChanged(UserConfig.selectedAccount, visibleScope, beforeReload);
             return true;
         } catch (JSONException ignored) {
             return false;

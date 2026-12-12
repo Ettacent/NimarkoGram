@@ -10,6 +10,8 @@ import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.view.MotionEvent;
 
 import org.telegram.messenger.LocaleController;
@@ -30,6 +32,8 @@ public final class WidgetSandboxPlayer {
         default void onBubbleHold() {}
 
         default void setCursor(String cursor) {}
+
+        default int widgetPlaceholderColor() { return 0xff808080; }
     }
 
     private static final long CLAIM_WAIT_MS = 150;
@@ -39,7 +43,8 @@ public final class WidgetSandboxPlayer {
     private final Host host;
     private final float density;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Paint placeholderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint placeholderPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF defaultBounds = new RectF();
     private final Matrix layerMatrix = new Matrix();
     private final float[] layerValues = new float[9];
     private final float[] layerKey = new float[7];
@@ -66,22 +71,26 @@ public final class WidgetSandboxPlayer {
     private float pressX, pressY, lastX, lastY;
     private int drawnWidth;
     private long loadingSince = -1;
-    private boolean placeholderShown;
+    private Runnable loadingWakeup;
+    private int failedSession = -1;
+    private int placeholderText, previousText;
+    private float labelWidth;
+    private String loadingText, unavailableText, loadingLabel, unavailableLabel;
+    private long textTransitionStart = -1;
+    private static final long LOADING_TIMEOUT_MS = 15_000;
+    private static final long TEXT_FADE_MS = 180;
     private static final long LOADING_HINT_DELAY_MS = 150;
 
     public WidgetSandboxPlayer(Host host, float density) {
         this.host = host;
         this.density = density;
-        placeholderPaint.setTextSize(14 * density);
-        placeholderPaint.setColor(0xff808080);
+        placeholderPaint.setTextAlign(Paint.Align.CENTER);
     }
 
     public void bind(WidgetSandboxMessage message) {
         if (this.message == message) return;
         unbind();
         this.message = message;
-        loadingSince = -1;
-        placeholderShown = false;
         if (message == null) return;
         message.bind(this);
         message.setVisible(visible);
@@ -94,6 +103,8 @@ public final class WidgetSandboxPlayer {
     }
 
     public void unbind() {
+        resetPlaceholder();
+        failedSession = -1;
         if (message == null) return;
         if (previewing) {
             previewing = false;
@@ -122,6 +133,7 @@ public final class WidgetSandboxPlayer {
     public void setVisible(boolean visible) {
         if (this.visible == visible) return;
         this.visible = visible;
+        if (!visible) resetPlaceholder();
         if (message != null && !previewing) message.setVisible(visible);
     }
 
@@ -136,16 +148,28 @@ public final class WidgetSandboxPlayer {
     }
 
     public boolean draw(Canvas canvas, int width) {
+        defaultBounds.set(0, 0, width, heightPx());
+        return draw(canvas, width, defaultBounds, 0);
+    }
+
+    boolean isShowingPlaceholder() {
+        return placeholderText != 0;
+    }
+
+    boolean draw(Canvas canvas, int width, RectF bounds, int timeBand) {
         drawnWidth = width;
         WidgetSandboxSession.Frame frame = message == null ? null : message.frame();
         if (frame != null && frame.width > 0 && frame.node.canDraw(canvas) && message.isDisplayReady(frame)) {
             if (!frame.recorded()) message.ensureDisplayList();
             if (frame != shownFrame) onNewFrame(frame);
-            boolean animated = SharedConfig.animationsEnabled()
-                    && (android.os.Build.VERSION.SDK_INT >= 26 ? android.animation.ValueAnimator.areAnimatorsEnabled()
-                        : org.telegram.messenger.AndroidUtilities.getAnimatorDurationScale() > 0);
-            float alpha = message.contentAlpha(SystemClock.uptimeMillis(), visible && !previewing, animated);
-            if (placeholderShown && !previewing && alpha < 1) drawPlaceholder(canvas, null, 1 - alpha);
+            stopLoadingWatch();
+            failedSession = -1;
+            long now = SystemClock.uptimeMillis();
+            boolean animated = animationsEnabled();
+            float alpha = message.contentAlpha(now, visible && !previewing, animated);
+            if (placeholderText != 0 && !previewing && alpha < 1) {
+                drawPlaceholder(canvas, now, 1 - alpha, animated, bounds, timeBand);
+            }
             int revealSave = alpha < 1 ? canvas.saveLayerAlpha(0, 0, width,
                     Math.max(heightPx(), (float) frame.height * width / frame.width), Math.round(alpha * 255)) : -1;
             boolean scaled = Math.abs(frame.width - width) > 1;
@@ -158,30 +182,114 @@ public final class WidgetSandboxPlayer {
             boolean moving = frame.layers.length > 0 && drawLayers(canvas, frame) && visible;
             if (scaled) canvas.restore();
             if (revealSave >= 0) canvas.restoreToCount(revealSave);
-            loadingSince = -1;
-            if (alpha >= 1) placeholderShown = false;
+            if (alpha >= 1 && placeholderText != 0) resetPlaceholder();
             return moving || visible && alpha < 1;
         }
-        if (previewing) return false;
-        if (message != null) message.ensureDisplayList();
-        if (message != null && visible && canvas.isHardwareAccelerated()) message.contentUnavailable();
-        String failure = message == null ? null : message.failure();
+        if (previewing || message == null || !visible) return false;
+        message.ensureDisplayList();
+        if (canvas.isHardwareAccelerated()) message.contentUnavailable();
         long now = SystemClock.uptimeMillis();
-        if (loadingSince < 0) loadingSince = now;
-        if (failure == null && now - loadingSince < LOADING_HINT_DELAY_MS) return visible;
-        placeholderShown = true;
-        drawPlaceholder(canvas, failure, 1);
-        return false;
+        boolean failed = message.failure() != null || failedSession == message.sessions();
+        if (failed) {
+            stopLoadingWatch();
+        } else {
+            if (loadingSince < 0) startLoadingWatch(now);
+            if (now - loadingSince < LOADING_HINT_DELAY_MS) return false;
+        }
+        int text = failed || now - loadingSince >= LOADING_TIMEOUT_MS
+                ? R.string.NM_WidgetUnavailable : R.string.WidgetLoading;
+        if (text != placeholderText) {
+            previousText = placeholderText;
+            placeholderText = text;
+            textTransitionStart = now;
+        }
+        return drawPlaceholder(canvas, now, 1f, animationsEnabled(), bounds, timeBand);
     }
 
-    private void drawPlaceholder(Canvas canvas, String failure, float alpha) {
-        placeholderPaint.setAlpha(Math.round(255 * alpha));
-        canvas.drawText(
-                LocaleController.getString(failure == null ? R.string.WidgetLoading : R.string.WidgetLoadFailed),
-                12 * density,
-                28 * density,
-                placeholderPaint);
-        placeholderPaint.setAlpha(255);
+    private static boolean animationsEnabled() {
+        return SharedConfig.animationsEnabled()
+                && (android.os.Build.VERSION.SDK_INT >= 26 ? android.animation.ValueAnimator.areAnimatorsEnabled()
+                    : org.telegram.messenger.AndroidUtilities.getAnimatorDurationScale() > 0);
+    }
+
+    private void startLoadingWatch(long now) {
+        loadingSince = now;
+        loadingWakeup = new Runnable() {
+            @Override public void run() {
+                if (loadingWakeup == this && visible && !previewing && message != null) host.invalidateWidget();
+            }
+        };
+        main.postAtTime(loadingWakeup, now + LOADING_HINT_DELAY_MS);
+        main.postAtTime(loadingWakeup, now + LOADING_TIMEOUT_MS);
+    }
+
+    private void stopLoadingWatch() {
+        if (loadingWakeup != null) {
+            main.removeCallbacks(loadingWakeup);
+            loadingWakeup = null;
+        }
+        loadingSince = -1;
+    }
+
+    private void resetPlaceholder() {
+        stopLoadingWatch();
+        placeholderText = previousText = 0;
+        textTransitionStart = -1;
+    }
+
+    private boolean drawPlaceholder(Canvas canvas, long now, float alpha, boolean animated,
+                                    RectF bounds, int timeBand) {
+        float t = animated && textTransitionStart >= 0
+                ? Math.min(1f, (now - textTransitionStart) / (float) TEXT_FADE_MS) : 1f;
+        float progress = t * t * (3f - 2f * t);
+        if (t >= 1f) {
+            previousText = 0;
+            textTransitionStart = -1;
+        }
+        float available = bounds.width() - 24 * density;
+        if (available <= 0 || bounds.isEmpty()) return t < 1f;
+        fitPlaceholderText(available);
+        placeholderPaint.setColor(host.widgetPlaceholderColor());
+        int opacity = Math.round(placeholderPaint.getAlpha() * alpha);
+        float ascent = placeholderPaint.ascent(), descent = placeholderPaint.descent();
+        float baseline = bounds.centerY() - (ascent + descent) * 0.5f;
+        if (timeBand > 0) {
+            float limit = bounds.bottom - timeBand - 3 * density - descent;
+            baseline = Math.max(bounds.top - ascent, Math.min(baseline, limit));
+        }
+        if (previousText != 0) {
+            drawPlaceholderText(canvas, bounds, previousText, baseline, Math.round(opacity * (1f - progress)));
+        }
+        drawPlaceholderText(canvas, bounds, placeholderText, baseline, Math.round(opacity * progress));
+        return t < 1f;
+    }
+
+    private void fitPlaceholderText(float width) {
+        String loading = LocaleController.getString(R.string.WidgetLoading);
+        String unavailable = LocaleController.getString(R.string.NM_WidgetUnavailable);
+        if (labelWidth == width && loading.equals(loadingText) && unavailable.equals(unavailableText)) return;
+        labelWidth = width;
+        loadingText = loading;
+        unavailableText = unavailable;
+        placeholderPaint.setTextSize(14 * density);
+        if (Math.max(placeholderPaint.measureText(loading), placeholderPaint.measureText(unavailable)) > width) {
+            placeholderPaint.setTextSize(12 * density);
+        }
+        loadingLabel = fitLabel(loading, width);
+        unavailableLabel = fitLabel(unavailable, width);
+    }
+
+    private String fitLabel(String text, float width) {
+        if (placeholderPaint.measureText(text) <= width) return text;
+        float limit = Math.max(0, width - placeholderPaint.getTextSize() * 0.5f);
+        return TextUtils.ellipsize(text, placeholderPaint, limit, TextUtils.TruncateAt.END).toString();
+    }
+
+    private void drawPlaceholderText(Canvas canvas, RectF bounds, int id, float baseline, int alpha) {
+        if (alpha <= 0) return;
+        String text = id == R.string.WidgetLoading ? loadingLabel : unavailableLabel;
+        placeholderPaint.setAlpha(alpha);
+        canvas.drawText(text, bounds.centerX(), baseline, placeholderPaint);
     }
 
     private boolean drawLayers(Canvas canvas, WidgetSandboxSession.Frame frame) {
@@ -273,6 +381,9 @@ public final class WidgetSandboxPlayer {
     }
 
     public void onMessageFailure() {
+        if (message == null || previewing) return;
+        failedSession = message.sessions();
+        stopLoadingWatch();
         host.invalidateWidget();
     }
 

@@ -50,8 +50,11 @@ public class NewsHiddenChannelsActivity extends UniversalFragment {
         this.onChanged = onChanged;
     }
 
+    private NewsSettings.Owner settingsOwner;
+
     @Override
     public boolean onFragmentCreate() {
+        settingsOwner = NewsSettings.Owner.capture(currentAccount);
         hidden.addAll(NewsSettings.getHiddenChannels(currentAccount));
         count = hidden.size();
         for (Long chatId : hidden) {
@@ -64,6 +67,7 @@ public class NewsHiddenChannelsActivity extends UniversalFragment {
     }
 
     private void load(boolean reset) {
+        if (isFinished || !settingsOwner.current(currentAccount)) return;
         if (reset) {
             if (requestId != 0) getConnectionsManager().cancelRequest(requestId, true);
             requestId = 0;
@@ -80,6 +84,7 @@ public class NewsHiddenChannelsActivity extends UniversalFragment {
         req.limit = PAGE;
         final boolean first = TextUtils.isEmpty(req.offset);
         requestId = getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (isFinished || !settingsOwner.current(currentAccount)) return;
             requestId = 0;
             loading = false;
             if (!TextUtils.equals(q, TextUtils.isEmpty(query) ? null : query)) return;

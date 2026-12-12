@@ -4572,7 +4572,7 @@ public class AndroidUtilities {
         }
         String mimeType = message.type == MessageObject.TYPE_FILE || message.type == MessageObject.TYPE_TEXT ? message.getMimeType() : null;
         try {
-            if (!protectedDocument && app.nimarkogram.messenger.distribution.ClientPlugins.openFile(f, message.getFileName(), mimeType)) return true;
+            if (!protectedDocument && app.nimarkogram.messenger.distribution.ClientPlugins.openFile(f, message.getFileName(), mimeType, message, activity, owner)) return true;
         } catch (Throwable t) {
             FileLog.e("nimarko: file-hook dispatch failed", t);
         }

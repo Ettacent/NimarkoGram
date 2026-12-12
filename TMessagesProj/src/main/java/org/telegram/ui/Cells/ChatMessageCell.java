@@ -1581,6 +1581,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public boolean isForumGeneral;
     public boolean isThreadChat;
     public boolean hasDiscussion;
+    private boolean hadLinkedDiscussion;
     public boolean isPinned;
     private boolean wasPinned;
     public boolean isReportChat;
@@ -6207,17 +6208,15 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return true;
     }
 
+    private boolean hasLinkedDiscussion(MessageObject message, MessageObject.GroupedMessages group) {
+        if (!hasDiscussion) return false;
+        MessageObject first = group != null && !group.messages.isEmpty() ? group.messages.get(0) : message;
+        return first.isLinkedToChat(linkedChatId);
+    }
+
     private void updateCommentLayout(MessageObject messageObject, int maxWidth) {
-        boolean linked = false;
-        if (currentMessagesGroup != null && currentMessagesGroup.messages.size() > 0) {
-            MessageObject object = currentMessagesGroup.messages.get(0);
-            if (object.isLinkedToChat(linkedChatId)) {
-                linked = true;
-            }
-        } else {
-            linked = messageObject.isLinkedToChat(linkedChatId);
-        }
-        if ((hasDiscussion && linked || isRepliesChat && !messageObject.isOutOwner()) && (currentPosition == null || (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0) && (messageObject.searchType == 0 || messageObject.searchType == ChatActivity.SEARCH_FEED) && !messageObject.isEphemeral()) {
+        hadLinkedDiscussion = hasLinkedDiscussion(messageObject, currentMessagesGroup);
+        if ((hadLinkedDiscussion || isRepliesChat && !messageObject.isOutOwner()) && (currentPosition == null || (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0) && (messageObject.searchType == 0 || messageObject.searchType == ChatActivity.SEARCH_FEED) && !messageObject.isEphemeral()) {
             int commentCount = getRepliesCount();
             if (!messageObject.shouldDrawWithoutBackground() && !messageObject.isAnimatedEmoji()) {
                 drawCommentButton = true;
@@ -7188,7 +7187,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 || currentMessageObject.getDialogId() != messageObject.getDialogId();
         boolean messageChanged = currentMessageObject != messageObject || messageObject.forceUpdate || (isRoundVideo && isPlayingRound != (MediaController.getInstance().isPlayingMessage(currentMessageObject) && delegate != null && !delegate.keyboardIsOpened()));
         boolean dataChanged = currentMessageObject != null && currentMessageObject.getId() == messageObject.getId() && lastSendState == MessageObject.MESSAGE_SEND_STATE_EDITING && messageObject.isSent() ||
-                currentMessageObject == messageObject && (isUserDataChanged() || photoNotSet) ||
+                currentMessageObject == messageObject && (isUserDataChanged() || photoNotSet
+                        || hadLinkedDiscussion != hasLinkedDiscussion(messageObject, groupedMessages)) ||
                 lastPostAuthor != messageObject.messageOwner.post_author ||
                 wasPinned != isPinned ||
                 newReply != lastReplyMessage ||
@@ -15664,6 +15664,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         final boolean mediaLoadingCancelled = isMediaLoadingCancelled(currentMessageObject);
+        final boolean downloadCancelled = mediaLoadingCancelled && !DownloadController.getInstance(currentAccount)
+                .isActiveDownloadForMessage(currentMessageObject, fileName);
         if (mediaLoadingCancelled && (autoPlayingMedia || currentMessageObject.hadAnimationNotReadyLoading)) {
             stopCancelledMediaLoading();
         }
@@ -15761,7 +15763,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         miniButtonState = -1;
                     } else {
                         DownloadController.getInstance(currentAccount).addLoadingFileObserver(fileName, currentMessageObject, this);
-                        if (mediaLoadingCancelled || !isMiniDownloadLoading(fileName)) {
+                        if (downloadCancelled || !isMiniDownloadLoading(fileName)) {
                             createLoadingProgressLayout(documentAttach);
                             miniButtonState = 0;
                         } else {
@@ -15788,7 +15790,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     radialProgress.setIcon(getIconForCurrentState(), ifSame, animated);
                 } else {
                     DownloadController.getInstance(currentAccount).addLoadingFileObserver(fileName, currentMessageObject, this);
-                    if (mediaLoadingCancelled || !FileLoader.getInstance(currentAccount).isLoadingFile(fileName)) {
+                    if (downloadCancelled || !FileLoader.getInstance(currentAccount).isLoadingFile(fileName)) {
                         buttonState = 2;
                     } else {
                         buttonState = 4;
@@ -15820,7 +15822,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (!fileExists) {
                 DownloadController.getInstance(currentAccount).addLoadingFileObserver(fileName, currentMessageObject, this);
                 float setProgress = 0;
-                if (mediaLoadingCancelled || !FileLoader.getInstance(currentAccount).isLoadingFile(fileName)) {
+                if (downloadCancelled || !FileLoader.getInstance(currentAccount).isLoadingFile(fileName)) {
                     if (
                         !currentMessageObject.loadingCancelled && autoDownload && (
                             documentAttachType == 0 ||
@@ -15935,7 +15937,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         miniButtonState = -1;
                     } else {
                         DownloadController.getInstance(currentAccount).addLoadingFileObserver(fileName, currentMessageObject, this);
-                        if (mediaLoadingCancelled || !isMiniDownloadLoading(fileName)) {
+                        if (downloadCancelled || !isMiniDownloadLoading(fileName)) {
                             miniButtonState = 0;
                         } else {
                             miniButtonState = 1;
@@ -16000,7 +16002,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     }
                     DownloadController.getInstance(currentAccount).addLoadingFileObserver(fileName, currentMessageObject, this);
                     boolean progressVisible = false;
-                    if (mediaLoadingCancelled || !FileLoader.getInstance(currentAccount).isLoadingFile(fileName) && !currentMessageObject.hadAnimationNotReadyLoading) {
+                    if (downloadCancelled || !FileLoader.getInstance(currentAccount).isLoadingFile(fileName) && !currentMessageObject.hadAnimationNotReadyLoading) {
                         if (!currentMessageObject.loadingCancelled && autoDownload) {
                             buttonState = 1;
                         } else if (currentMessageObject.type == MessageObject.TYPE_GEO) {
@@ -16504,7 +16506,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     @Override
     public void onProgressDownload(String fileName, long downloadedSize, long totalSize) {
-        if (currentMessageObject == null || isMediaLoadingCancelled(currentMessageObject)) {
+        if (currentMessageObject == null || isMediaLoadingCancelled(currentMessageObject)
+                && !DownloadController.getInstance(currentAccount).isActiveDownloadForMessage(currentMessageObject, fileName)) {
             return;
         }
         float progress = totalSize == 0 ? 0 : Math.min(1f, downloadedSize / (float) totalSize);

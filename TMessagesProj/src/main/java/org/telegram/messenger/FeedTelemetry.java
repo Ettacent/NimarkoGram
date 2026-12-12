@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.messenger;
 
 import java.util.ArrayList;
@@ -521,6 +522,7 @@ public final class FeedTelemetry {
             if (event == null) return;
             Event e = event;
             event = null;
+            cover = null;
             sink.end(e, seen ? (int) (clock.now() - start) : null);
         }
 

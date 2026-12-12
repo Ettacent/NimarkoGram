@@ -469,9 +469,10 @@ final class FloatingHost {
             AndroidUtilities.removeFromParent(floatingView);
             floatingView = null;
         }
-        onContentRelease.run();
-        if (target != null) {
-            target.releaseSurfaceTexture();
+        try {
+            onContentRelease.run();
+        } finally {
+            if (target != null) target.releaseSurfaceTexture();
         }
     }
 

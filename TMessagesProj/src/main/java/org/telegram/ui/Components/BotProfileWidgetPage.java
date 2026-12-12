@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Components;
 
 import android.annotation.SuppressLint;
@@ -21,7 +22,6 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.capture.IBlur3Capture;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 import org.telegram.utils.twidget.WidgetMedia;
-import org.telegram.utils.twidget.WidgetProfileDebug;
 import org.telegram.utils.twidget.WidgetSandboxMessage;
 import org.telegram.utils.twidget.WidgetSandboxTheme;
 
@@ -71,6 +71,7 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
     private WidgetSandboxMessage message;
     /** The device's edges: the status bar or the cutout, the navigation bar, the sides in landscape. */
     private final Rect device = new Rect();
+    private final RectF placeholderBounds = new RectF();
     /** The header's height inside the device's edges (contentSafeArea.top), px. */
     private int chromeTop;
     private boolean attached, active = true, shown;
@@ -88,6 +89,7 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
             @Override
             protected void onScrollChanged(int l, int t, int oldl, int oldt) {
                 super.onScrollChanged(l, t, oldl, oldt);
+                if (t != oldt && player.isShowingPlaceholder()) widgetView.invalidate();
                 delegate.onContentChanged();
             }
         };
@@ -160,7 +162,6 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
         player.setVisible(true);
         WidgetMedia.setPage(message, this);
         WidgetMedia.onShown(message);
-        WidgetProfileDebug.watch(message);
         widgetView.requestLayout();
         widgetView.invalidate();
     }
@@ -176,6 +177,7 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
     /** The device's edges and the chrome inside them, and the whole area: before the first render, then on a layout change. */
     private void updateGeometry() {
         if (message == null || getHeight() <= 0) return;
+        if (player.isShowingPlaceholder()) widgetView.invalidate();
         float d = AndroidUtilities.density;
         float chromeBottom = AndroidUtilities.dp(BOTTOM_PAD_DP + BOTTOM_BUTTON_DP + BOTTOM_PAD_DP);
         message.setPageGeometry(device.top / d, device.bottom / d, device.left / d, device.right / d, chromeTop / d, chromeBottom / d, getHeight() / d);
@@ -262,16 +264,28 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
         if (!canvas.isHardwareAccelerated()) return;
         canvas.save();
         canvas.translate(widgetView.getLeft() - scroll.getScrollX(), widgetView.getTop() - scroll.getScrollY());
-        player.draw(canvas, widgetView.getWidth());
+        drawWidget(canvas);
         canvas.restore();
+    }
+
+    private boolean drawWidget(Canvas canvas) {
+        int y = scroll.getScrollY();
+        int top = y + device.top + chromeTop;
+        int bottom = y + scroll.getHeight() - device.bottom - bottomBar.getHeight();
+        placeholderBounds.set(device.left, top, widgetView.getWidth() - device.right, bottom);
+        return player.draw(canvas, widgetView.getWidth(), placeholderBounds, 0);
     }
 
     // ── WidgetSandboxPlayer.Host, WidgetMedia.PageHost ──
 
     @Override
     public void onWidgetResized() {
-        WidgetProfileDebug.watch(message);
         widgetView.requestLayout();
+    }
+
+    @Override
+    public int widgetPlaceholderColor() {
+        return Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
     }
 
     @Override
@@ -317,7 +331,7 @@ public class BotProfileWidgetPage extends FrameLayout implements WidgetSandboxPl
         @Override
         protected void onDraw(@NonNull Canvas canvas) {
             canvas.drawColor(background);
-            if (player.draw(canvas, getWidth())) invalidate();
+            if (drawWidget(canvas)) invalidate();
         }
 
         @SuppressLint("ClickableViewAccessibility")

@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package de.robv.android.xposed;
 
 import org.telegram.messenger.FileLog;
@@ -14,7 +15,7 @@ public final class XposedBridge {
 
     private XposedBridge() {}
 
-    private static boolean ensureHookBackend(Member member) {
+    public static boolean ensureHookBackend(Member member) {
         if (org.telegram.messenger.ApplicationLoader.isPineAvailable()) {
             return true;
         }

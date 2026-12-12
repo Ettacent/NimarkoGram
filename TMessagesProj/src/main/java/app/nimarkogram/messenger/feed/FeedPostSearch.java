@@ -28,9 +28,30 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
     private static final int LIMIT = MessageSearchRequests.PAGE_LIMIT, PARALLEL = 3;
     private static final int[] EVENTS = { NotificationCenter.replaceMessagesObjects, NotificationCenter.updateMessageMedia,
             NotificationCenter.messagesDeleted, NotificationCenter.historyCleared, NotificationCenter.removeAllMessagesFromDialog,
-            NotificationCenter.feedNeedReload, NotificationCenter.appDidLogout };
+            NotificationCenter.feedNeedReload, NotificationCenter.feedChannelAccessChanged,
+            NotificationCenter.didUpdateConnectionState, NotificationCenter.appDidLogout };
 
-    private static final class Request { int token; }
+    private static final long PAGE_TIMEOUT_MS = 30_000L;
+    private final Runnable pageTimeout = this::interruptPage;
+
+    private final class Request implements ConnectionsManager.RequestDelegateWithCancellation {
+        final Peer peer;
+        final NativeFeedSources.AccessStamp access;
+        int token;
+
+        Request(Peer peer) {
+            this.peer = peer;
+            access = NativeFeedSources.accessStamp(account, peer.dialog);
+        }
+
+        @Override public void run(TLObject response, TLRPC.TL_error error) {
+            AndroidUtilities.runOnUIThread(() -> receive(peer, this, response, error));
+        }
+
+        @Override public void onCancelled() {
+            run(null, null);
+        }
+    }
     private static final class Peer {
         final long dialog;
         final HashMap<Integer, MessageObject> hits = new HashMap<>();
@@ -47,7 +68,7 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
     private final MessageSearchDateRange dates;
     private final boolean history;
     private final NativeFeedSources.Snapshot scope;
-    private final Consumer<Boolean> listener;
+    private Consumer<Boolean> listener;
     private final LinkedHashMap<Long, Peer> peers = new LinkedHashMap<>();
     private final ArrayDeque<Peer> pending = new ArrayDeque<>();
     private List<MessageObject> visible = Collections.emptyList();
@@ -80,6 +101,7 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
         if (!isOpen()) return;
         if (!observing) {
             observing = true;
+            NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.activeAccountChanged);
             for (int event : EVENTS) NotificationCenter.getInstance(account).addObserver(this, event);
             load(0, jump);
         } else if (jump && selected() == null && loading()) {
@@ -142,16 +164,44 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
         }
         if (pending.isEmpty()) { rebuild(); publish(false); return; }
         navigation = new Page(target, jump);
+        AndroidUtilities.runOnUIThread(pageTimeout, PAGE_TIMEOUT_MS);
         rebuild();
         publish(false);
         pump(false);
     }
 
-    @Override protected void publish(boolean jump) { listener.accept(jump); }
+    @Override protected void publish(boolean jump) {
+        if (listener != null) listener.accept(jump);
+    }
+
+    private void interruptPage() {
+        if (!loading() || !validateSource()) return;
+        for (Peer peer : pending) peer.failed = true;
+        pending.clear();
+        for (Peer peer : peers.values()) {
+            if (peer.request != null) {
+                peer.failed = true;
+                cancel(peer);
+            }
+        }
+        finishPage();
+    }
+
+    private void finishPage() {
+        AndroidUtilities.cancelRunOnUIThread(pageTimeout);
+        Page page = navigation;
+        navigation = null;
+        rebuild();
+        publish(page.apply(false));
+    }
 
     private void pump(boolean changed) {
         if (!isOpen() || !loading()) return;
         if (!validateSource()) return;
+        if (TimelineController.isFeedNetworkOffline(account)) {
+            interruptPage();
+            return;
+        }
         int running = 0;
         for (Peer p : peers.values()) if (p.request != null) running++;
         while (running < PARALLEL && !pending.isEmpty()) {
@@ -159,10 +209,7 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
             if (send(p)) running++;
         }
         if (running == 0) {
-            Page page = navigation;
-            navigation = null;
-            rebuild();
-            publish(page.apply(false));
+            finishPage();
         } else if (changed) {
             rebuild();
             publish(false);
@@ -178,33 +225,10 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
         TLObject request = history
                 ? MessageSearchRequests.history(peer, p.offset, p.offset == 0 ? dates.getMaxDate() : 0, 0, LIMIT)
                 : MessageSearchRequests.search(peer, query, filter, dates, null, p.offset, LIMIT);
-        Request flight = p.request = new Request();
-        var access = NativeFeedSources.accessStamp(account, p.dialog);
+        Request flight = p.request = new Request(p);
         try {
-            flight.token = ConnectionsManager.getInstance(account).sendRequest(request, (response, error) ->
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (p.request != flight || !validateSource()) return;
-                        TLRPC.messages_Messages page = error == null && response instanceof TLRPC.messages_Messages result
-                                && !(result instanceof TLRPC.TL_messages_messagesNotModified) ? result : null;
-                        boolean currentAccess = access.equals(NativeFeedSources.accessStamp(account, p.dialog));
-                        if (page != null && currentAccess) {
-                            currentAccess = MessageSearchRequests.cachePagePeers(account, page,
-                                    () -> p.request == flight && hasCurrentScope()
-                                            && access.equals(NativeFeedSources.accessStamp(account, p.dialog)));
-                        }
-                        if (p.request != flight || !validateSource()) return;
-                        p.request = null;
-                        if (page != null && currentAccess) {
-                            merge(p, page);
-                        } else {
-                            p.failed = true;
-                            TimelineController controller = TimelineController.peekInstance(account);
-                            if (currentAccess && error != null && controller != null) controller.onScopedChannelFailure(p.dialog, error, access);
-                        }
-                        if (!isOpen()) return;
-                        if (!validateSource()) return;
-                        pump(true);
-                    }), ConnectionsManager.RequestFlagFailOnServerErrors);
+            flight.token = ConnectionsManager.getInstance(account).sendRequest(request, flight,
+                    ConnectionsManager.RequestFlagFailOnServerErrors);
             if (flight.token > 0) return true;
         } catch (RuntimeException failure) {
             FileLog.e(failure);
@@ -212,6 +236,32 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
         p.request = null;
         p.failed = true;
         return false;
+    }
+
+    private void receive(Peer p, Request flight, TLObject response, TLRPC.TL_error error) {
+        final NativeFeedSources.AccessStamp access = flight.access;
+        if (error != null) {
+            TimelineController.onScopedChannelFailure(account, p.dialog, error, access);
+        }
+        if (p.request != flight || !validateSource()) return;
+        TLRPC.messages_Messages page = error == null && response instanceof TLRPC.messages_Messages result
+                && !(result instanceof TLRPC.TL_messages_messagesNotModified) ? result : null;
+        boolean currentAccess = access.equals(NativeFeedSources.accessStamp(account, p.dialog));
+        if (page != null && currentAccess) {
+            currentAccess = MessageSearchRequests.cachePagePeers(account, page,
+                    () -> p.request == flight && hasCurrentScope()
+                            && access.equals(NativeFeedSources.accessStamp(account, p.dialog)));
+        }
+        if (p.request != flight || !validateSource()) return;
+        p.request = null;
+        if (page != null && currentAccess) {
+            merge(p, page);
+        } else {
+            p.failed = true;
+        }
+        if (!isOpen()) return;
+        if (!validateSource()) return;
+        pump(true);
     }
 
     private void merge(Peer p, TLRPC.messages_Messages page) {
@@ -310,10 +360,22 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
     private static final Comparator<MessageObject> ORDER = (a, b) -> TimelineStore.compareRows(b, a);
 
     @Override public void didReceivedNotification(int event, int eventAccount, Object... args) {
-        if (eventAccount != account || !isOpen()) return;
+        if (!isOpen()) return;
+        if (event == NotificationCenter.activeAccountChanged) {
+            validateSource();
+            return;
+        }
+        if (eventAccount != account) return;
+        if (event == NotificationCenter.didUpdateConnectionState) {
+            if (loading() && TimelineController.isFeedNetworkOffline(account)) interruptPage();
+            return;
+        }
         if (event == NotificationCenter.appDidLogout) { invalidate(); return; }
         if (!validateSource()) return;
-        if (event == NotificationCenter.feedNeedReload) { refresh(); return; }
+        if (event == NotificationCenter.feedNeedReload || event == NotificationCenter.feedChannelAccessChanged) {
+            refresh();
+            return;
+        }
         long dialog;
         if (event == NotificationCenter.messagesDeleted) {
             if (args.length < 3 || !(args[0] instanceof List<?>) || !(args[1] instanceof Long channel)
@@ -363,14 +425,24 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
     }
     private void invalidate() {
         if (!isOpen()) return;
+        final Consumer<Boolean> notify = listener;
         close();
-        publish(false);
+        if (notify != null) notify.accept(false);
     }
     @Override protected void onClose() {
-        if (observing) for (int event : EVENTS) NotificationCenter.getInstance(account).removeObserver(this, event);
+        listener = null;
+        AndroidUtilities.cancelRunOnUIThread(pageTimeout);
+        if (observing) {
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.activeAccountChanged);
+            for (int event : EVENTS) NotificationCenter.getInstance(account).removeObserver(this, event);
+        }
         navigation = null;
         pending.clear();
-        for (Peer p : peers.values()) cancel(p);
+        for (Peer p : peers.values()) {
+            p.hits.clear();
+            p.invalidIds.clear();
+            cancel(p);
+        }
         peers.clear();
         visible = Collections.emptyList();
     }

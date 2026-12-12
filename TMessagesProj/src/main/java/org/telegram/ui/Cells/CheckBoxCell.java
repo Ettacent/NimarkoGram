@@ -438,6 +438,7 @@ public class CheckBoxCell extends FrameLayout {
 
     public void bindUserOrChat(int account, TLObject userOrChat) {
         if (avatarImageView == null) return;
+        avatarImageView.setVisibility(userOrChat == null ? INVISIBLE : VISIBLE);
         avatarImageView.getImageReceiver().cancelLoadImage();
         avatarImageView.getImageReceiver().setCurrentAccount(account);
         avatarImageView.getImageReceiver().setAllowLoadingOnAttachedOnly(true);

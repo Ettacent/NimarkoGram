@@ -82,4 +82,5 @@
     <string name="VoipInVideoCallBrandingWithName">NimarkoGram görüntülü araması · Aranan: %s</string>
     <string name="VoipNeedCameraPermission">Görüntülü arama yapabilmeniz için NimarkoGram uygulamasının kameranıza erişmesi gerekiyor.</string>
     <string name="PreviewForwardFile_other">%1$d dosyayı ilet</string>
+    <string name="NM_WidgetUnavailable">Widget kullanılamıyor</string>
 </resources>

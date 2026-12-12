@@ -4541,8 +4541,10 @@ public class NotificationsController extends BaseController implements Notificat
             this.message = message; this.owner = owner; this.loginSession = loginSession; this.privacy = privacy;
             dialogId = message.getDialogId();
             topicId = MessageObject.getTopicId(currentAccount, message.messageOwner, getMessagesController().isForum(message));
+            var access = dialogId < 0 ? app.nimarkogram.messenger.feed.NativeFeedSources.accessStamp(currentAccount, dialogId) : null;
             delivery = new InAppNotifications.Delivery(getInAppChannelHint(message),
-                    () -> privacy == bannerPrivacyRevision.get(), pendingInAppSession);
+                    () -> privacy == bannerPrivacyRevision.get() && (access == null || access.equals(
+                            app.nimarkogram.messenger.feed.NativeFeedSources.accessStamp(currentAccount, dialogId))), pendingInAppSession);
             delivery.setMentionSender(bannerMentionSender(message));
             previewAllowed = InAppNotifications.canPreview(currentAccount, dialogId, topicId, delivery.channelHint);
         }
@@ -4550,7 +4552,7 @@ public class NotificationsController extends BaseController implements Notificat
         boolean valid() {
             return delivery.isActive() && delivery.isInCurrentForeground() && InAppNotifications.isCurrent(currentAccount, owner, loginSession)
                     && (SharedConfig.showNotificationsForAllAccounts || currentAccount == UserConfig.selectedAccount)
-                    && privacy == bannerPrivacyRevision.get()
+                    && delivery.canRetainPrivacy() && InAppNotifications.channelAccessAllowed(currentAccount, dialogId)
                     && previewAllowed == InAppNotifications.canPreview(currentAccount, dialogId, topicId, delivery.channelHint)
                     && pushMessages.contains(message)
                     && InAppNotifications.canNotifyDelivery(currentAccount, dialogId, topicId, delivery)
@@ -5402,7 +5404,8 @@ public class NotificationsController extends BaseController implements Notificat
         if (!presented && (age < -5 || age > 120) || date <= preferences.getInt("dismissDate", 0)
                 || date <= preferences.getInt("dismissDate" + dialogId, 0)) return false;
         long topicId = MessageObject.getTopicId(currentAccount, message.messageOwner, getMessagesController().isForum(message));
-        if (!InAppNotifications.canNotifyMessage(currentAccount, dialogId, topicId, channelHint, bannerMentionSender(message))
+        if (!InAppNotifications.channelAccessAllowed(currentAccount, dialogId)
+                || !InAppNotifications.canNotifyMessage(currentAccount, dialogId, topicId, channelHint, bannerMentionSender(message))
                 || !preferences.getBoolean("sound_enabled_" + getSharedPrefKey(dialogId, topicId), true)) return false;
         long senderId = message.isFromUser() ? message.getFromChatId() : dialogId > 0 ? dialogId : 0;
         return !AppConfig.silenceNonContacts || senderId <= 0

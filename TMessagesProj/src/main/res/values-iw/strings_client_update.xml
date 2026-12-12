@@ -83,4 +83,5 @@
     <string name="VoipNeedCameraPermission">ל־NimarkoGram דרושה גישה למצלמה כדי לאפשר לך לבצע שיחות וידאו.</string>
     <string name="PreviewForwardFile_one">העברת קובץ</string>
     <string name="PreviewForwardFile_other">העברת %1$d קבצים</string>
+    <string name="NM_WidgetUnavailable">הווידג׳ט אינו זמין</string>
 </resources>

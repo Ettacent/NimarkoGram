@@ -40,6 +40,8 @@ _MAX_FIELD_CACHE_SIZE = 256
 # getDeclaredConstructor lookup to resolve. Remapping these nested types does
 # not affect resolution of the PluginsController class itself.
 _HOOK_TARGET_REMAP = {
+    'org.telegram.ui.ActionBar.Theme$MessageDrawable': 'org.telegram.ui.ActionBar.MessageDrawable',
+    'org.telegram.ui.ActionBar.Theme$MessageDrawable$PathDrawParams': 'org.telegram.ui.ActionBar.MessageDrawable$PathDrawParams',
     'com.exteragram.messenger.plugins.ui.PluginsActivity':
         'app.nimarkogram.messenger.plugins.ui.PluginsActivity',
     'com.exteragram.messenger.plugins.ui.PluginSettingsActivity':
@@ -134,6 +136,74 @@ def _find_private_field(clazz: JavaClass, field_name: str):
         except Exception:
             current_class = current_class.getSuperclass()
     return None
+
+_PRIMITIVES = dict(zip(
+    'boolean byte char short int long float double void'.split(),
+    'Boolean Byte Character Short Integer Long Float Double Void'.split()))
+
+
+def java_class(clazz):
+    if clazz is None:
+        return None
+    try:
+        if not isinstance(clazz, str):
+            if isinstance(clazz, JavaClass):
+                return clazz.getClass()
+            if isinstance(clazz, jclass('java.lang.Class')):
+                return clazz
+            return getattr(clazz, 'class_', None)
+        name = clazz.strip()
+        if name.endswith('[]'):
+            component = java_class(name[:-2])
+            if component is None:
+                return None
+            return jclass('java.lang.reflect.Array').newInstance(component, 0).getClass()
+        if name in _PRIMITIVES:
+            return jclass('java.lang.' + _PRIMITIVES[name]).TYPE
+        target = _HOOK_TARGET_REMAP.get(name) or _remap_proxy_class(name) or _remap_legacy_class(name) or name
+        loader = jclass('org.telegram.messenger.ApplicationLoader').applicationContext.getClassLoader()
+        try:
+            return jclass('java.lang.Class').forName(target, False, loader)
+        except Exception:
+            return java_class(find_class(name))
+    except Exception:
+        return None
+
+
+def _member(clazz, name, types):
+    owner = java_class(clazz)
+    params = [java_class(t) for t in types]
+    if any(t is None for t in params):
+        return None
+    while owner is not None:
+        try:
+            member = (owner.getDeclaredConstructor(*params) if name is None
+                      else owner.getDeclaredMethod(name, *params))
+            member.setAccessible(True)
+            return member
+        except Exception:
+            if name is None:
+                break
+            owner = owner.getSuperclass()
+    return None
+
+
+def get_method(clazz, method_name, *param_types):
+    if isinstance(method_name, str) and method_name:
+        return _member(clazz, method_name, param_types)
+    return None
+
+
+def get_constructor(clazz, *param_types):
+    return _member(clazz, None, param_types)
+
+
+def get_field(clazz, field_name):
+    owner = java_class(clazz)
+    if owner is not None and isinstance(field_name, str):
+        return _find_private_field(owner, field_name)
+    return None
+
 
 def get_private_field(obj: JavaObject, field_name: str) -> Optional[Any]:
     if not isinstance(obj, JavaObject) or not isinstance(field_name, str):

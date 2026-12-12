@@ -82,4 +82,5 @@
     <string name="VoipInVideoCallBrandingWithName">تماس تصویری در NimarkoGram برای ⁨%s⁩</string>
     <string name="VoipNeedCameraPermission">NimarkoGram باید به دوربین شما دسترسی داشته باشد تا بتوانید تماس تصویری بگیرید.</string>
     <string name="PreviewForwardFile_other">بازفرستادن %1$d فایل</string>
+    <string name="NM_WidgetUnavailable">ویجت در دسترس نیست</string>
 </resources>

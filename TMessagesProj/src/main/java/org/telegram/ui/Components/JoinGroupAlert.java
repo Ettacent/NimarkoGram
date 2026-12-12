@@ -27,6 +27,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import app.nimarkogram.messenger.feed.NativeFeedSources;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BotGuardHelper;
 import org.telegram.messenger.ChatObject;
@@ -250,13 +251,14 @@ public class JoinGroupAlert extends BottomSheet {
                             }
                     );
                 } else {
+                    final var feedJoin = NativeFeedSources.beginMembershipRequest(currentAccount);
                     final TLRPC.TL_messages_importChatInvite request = new TLRPC.TL_messages_importChatInvite();
                     request.hash = hash;
                     ConnectionsManager.getInstance(currentAccount).sendRequest(request, (response, error) -> {
                         final TLRPC.Updates updates;
                         if (response instanceof TLRPC.TL_chatInviteJoinResultOk) {
-                            updates = ((TLRPC.TL_chatInviteJoinResultOk) response).updates;
-                            MessagesController.getInstance(currentAccount).processUpdates(updates, false);
+                            updates = feedJoin.joinedInvite(((TLRPC.TL_chatInviteJoinResultOk) response).updates);
+                            if (updates != null) MessagesController.getInstance(currentAccount).processUpdates(updates, false);
                         } else if (response instanceof TLRPC.TL_chatInviteJoinResultWebView) {
                             TLRPC.TL_chatInviteJoinResultWebView resultWebView = (TLRPC.TL_chatInviteJoinResultWebView) response;
                             AndroidUtilities.runOnUIThread(() -> {
@@ -360,13 +362,14 @@ public class JoinGroupAlert extends BottomSheet {
             linearLayout.addView(joinTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, Gravity.START, 14, 0, 14, 14));
             joinTextView.setOnClickListener(v -> {
                 dismiss();
+                final var feedJoin = NativeFeedSources.beginMembershipRequest(currentAccount);
                 final TLRPC.TL_messages_importChatInvite req = new TLRPC.TL_messages_importChatInvite();
                 req.hash = hash;
                 ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, null, (response, error) -> {
                     final TLRPC.Updates updates;
                     if (response instanceof TLRPC.TL_chatInviteJoinResultOk) {
-                        updates = ((TLRPC.TL_chatInviteJoinResultOk) response).updates;
-                        MessagesController.getInstance(currentAccount).processUpdates(updates, false);
+                        updates = feedJoin.joinedInvite(((TLRPC.TL_chatInviteJoinResultOk) response).updates);
+                        if (updates != null) MessagesController.getInstance(currentAccount).processUpdates(updates, false);
                     } else if (response instanceof TLRPC.TL_chatInviteJoinResultWebView) {
                         TLRPC.TL_chatInviteJoinResultWebView resultWebView = (TLRPC.TL_chatInviteJoinResultWebView) response;
                         AndroidUtilities.runOnUIThread(() -> {
@@ -383,7 +386,7 @@ public class JoinGroupAlert extends BottomSheet {
                             return;
                         }
                         if (error == null) {
-                            if (updates != null && !updates.chats.isEmpty()) {
+                            if (feedJoin.canOpenInvite(updates)) {
                                 final TLRPC.Chat chat = updates.chats.get(0);
                                 chat.left = false;
                                 chat.kicked = false;

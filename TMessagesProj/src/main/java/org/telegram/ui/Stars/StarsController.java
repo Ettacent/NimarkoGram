@@ -50,6 +50,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.TopicsController;
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
@@ -3071,6 +3072,35 @@ public class StarsController {
         }));
     }
 
+    private record GiftOwner(int account, long user, int loginTime, long session) {
+        static GiftOwner capture(int account) {
+            UserConfig config = UserConfig.getInstance(account);
+            long session = InAppNotifications.session(account);
+            return new GiftOwner(account, config.getClientUserId(), config.loginTime, session);
+        }
+
+        boolean isCurrent() {
+            return InAppNotifications.isCurrent(account, user, session)
+                    && UserConfig.getInstance(account).loginTime == loginTime;
+        }
+    }
+
+    private GiftOwner giftOwner;
+    private NotificationCenter.NotificationCenterDelegate giftLogoutObserver;
+
+    private void checkGiftOwner() {
+        if (giftLogoutObserver == null && android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            giftLogoutObserver = (id, account, args) -> checkGiftOwner();
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(giftLogoutObserver, NotificationCenter.appDidLogout);
+        }
+        if (giftOwner != null && giftOwner.isCurrent()) return;
+        for (int i = 0; i < giftLists.size(); i++) giftLists.valueAt(i).retire();
+        for (int i = 0; i < giftCollections.size(); i++) giftCollections.valueAt(i).retire();
+        giftLists.clear();
+        giftCollections.clear();
+        giftOwner = GiftOwner.capture(currentAccount);
+    }
+
     public final LongSparseArray<GiftsCollections> giftCollections = new LongSparseArray<>();
     public final LongSparseArray<GiftsList> giftLists = new LongSparseArray<>();
     public GiftsList getProfileGiftsList(long dialogId) {
@@ -3081,6 +3111,7 @@ public class StarsController {
         return list != null && !list.gifts.isEmpty();
     }
     public GiftsList getProfileGiftsList(long dialogId, boolean create) {
+        checkGiftOwner();
         GiftsList list = giftLists.get(dialogId);
         if (list == null && create) {
             giftLists.put(dialogId, list = new GiftsList(currentAccount, dialogId));
@@ -3088,6 +3119,7 @@ public class StarsController {
         return list;
     }
     public GiftsCollections getProfileGiftCollectionsList(long dialogId, boolean create) {
+        checkGiftOwner();
         GiftsCollections list = giftCollections.get(dialogId);
         if (list == null && create) {
             giftCollections.put(dialogId, list = new GiftsCollections(currentAccount, dialogId));
@@ -3107,6 +3139,7 @@ public class StarsController {
     }
 
     public void invalidateProfileGiftsWith(String slug) {
+        checkGiftOwner();
         if (TextUtils.isEmpty(slug)) return;
         final ArrayList<Long> dialogIds = new ArrayList<>();
         for (int i = 0; i < giftLists.size(); ++i) {
@@ -3126,6 +3159,7 @@ public class StarsController {
     }
 
     public void replaceUniqueGiftLocally(TL_stars.TL_starGiftUnique gift) {
+        checkGiftOwner();
         if (gift == null || TextUtils.isEmpty(gift.slug)) return;
         for (int i = 0; i < giftLists.size(); ++i) {
             giftLists.valueAt(i).replaceUniqueGiftLocally(gift);
@@ -3170,11 +3204,31 @@ public class StarsController {
         public final int currentAccount;
         public final long dialogId;
 
+        private final GiftOwner owner;
+
+        private boolean currentOwner() {
+            if (owner.isCurrent()) return true;
+            retire();
+            return false;
+        }
+
+        private void retire() {
+            currentRequestId = -1;
+            loading = loaded = creating = shown = false;
+            for (GiftsList list : gifts.values()) list.retire();
+            if (all != null) all.retire();
+            all = null;
+            gifts.clear();
+            collections.clear();
+            filteredCollections.clear();
+        }
+
         public GiftsCollections(int currentAccount, long dialogId) {
             this(currentAccount, dialogId, true);
         }
         public GiftsCollections(int currentAccount, long dialogId, boolean load) {
             this.currentAccount = currentAccount;
+            owner = GiftOwner.capture(currentAccount);
             this.dialogId = dialogId;
             if (load) load();
         }
@@ -3194,6 +3248,7 @@ public class StarsController {
         }
 
         public ArrayList<TL_stars.TL_starGiftCollection> getCollections() {
+            if (!currentOwner()) return filteredCollections;
             return isMine() ? collections : filteredCollections;
         }
 
@@ -3263,10 +3318,11 @@ public class StarsController {
         }
 
         public GiftsList getListById(int collection_id) {
-            return gifts.get(collection_id);
+            return currentOwner() ? gifts.get(collection_id) : null;
         }
 
         public void load() {
+            if (!currentOwner()) return;
             if (loading || loaded) return;
 
             loading = true;
@@ -3276,6 +3332,7 @@ public class StarsController {
             req.hash = getHash(collections);
             final int[] requestId = new int[1];
             requestId[0] = currentRequestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (!currentOwner()) return;
                 if (requestId[0] != currentRequestId) return;
                 currentRequestId = -1;
                 loading = false;
@@ -3311,6 +3368,7 @@ public class StarsController {
         public boolean shown;
 
         public void invalidate(boolean load) {
+            if (!currentOwner()) return;
             if (currentRequestId != -1) {
                 ConnectionsManager.getInstance(currentAccount).cancelRequest(currentRequestId, true);
                 currentRequestId = -1;
@@ -3322,6 +3380,7 @@ public class StarsController {
 
         public boolean creating;
         public void createCollection(String title, Utilities.Callback<TL_stars.TL_starGiftCollection> created) {
+            if (!currentOwner()) return;
             if (creating) return;
 
             creating = true;
@@ -3342,6 +3401,7 @@ public class StarsController {
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
             req.title = title;
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (!currentOwner()) return;
                 creating = false;
                 if (res instanceof TL_stars.TL_starGiftCollection) {
                     final TL_stars.TL_starGiftCollection loaded = (TL_stars.TL_starGiftCollection) res;
@@ -3394,6 +3454,7 @@ public class StarsController {
         }
 
         public void removeCollection(int id) {
+            if (!currentOwner()) return;
             final int index = indexOf(id);
             if (index == -1) return;
 
@@ -3422,6 +3483,7 @@ public class StarsController {
         }
 
         public void rename(int id, String newName) {
+            if (!currentOwner()) return;
             final TL_stars.updateStarGiftCollection req = new TL_stars.updateStarGiftCollection();
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
             req.collection_id = id;
@@ -3437,6 +3499,7 @@ public class StarsController {
         }
 
         public void addGifts(int id, ArrayList<TL_stars.SavedStarGift> gifts, boolean insert) {
+            if (!currentOwner()) return;
             if (gifts.isEmpty()) return;
             final GiftsList list = getListById(id);
             if (list != null && insert) {
@@ -3465,6 +3528,7 @@ public class StarsController {
                 }
             }
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (!currentOwner()) return;
                 if (res instanceof TL_stars.TL_starGiftCollection) {
                     final TL_stars.TL_starGiftCollection loaded = (TL_stars.TL_starGiftCollection) res;
                     int index = indexOf(loaded.collection_id);
@@ -3482,6 +3546,7 @@ public class StarsController {
         }
 
         public void removeGifts(int id, final ArrayList<TL_stars.SavedStarGift> gifts) {
+            if (!currentOwner()) return;
             if (gifts.isEmpty()) return;
             final GiftsList list = getListById(id);
             if (list != null && !list.gifts.isEmpty()) {
@@ -3523,6 +3588,7 @@ public class StarsController {
             }
             final int count = req.delete_stargift.size();
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (!currentOwner()) return;
                 if (res instanceof TL_stars.TL_starGiftCollection) {
                     final TL_stars.TL_starGiftCollection loaded = (TL_stars.TL_starGiftCollection) res;
                     int index = indexOf(loaded.collection_id);
@@ -3553,6 +3619,7 @@ public class StarsController {
         }
 
         public void sendOrder() {
+            if (!currentOwner()) return;
             final TL_stars.reorderStarGiftCollections req = new TL_stars.reorderStarGiftCollections();
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
             for (final TL_stars.TL_starGiftCollection collection : collections) {
@@ -3581,11 +3648,30 @@ public class StarsController {
         public final int currentAccount;
         public final long dialogId;
 
+        private final GiftOwner owner;
+
+        private boolean currentOwner() {
+            if (owner.isCurrent()) return true;
+            retire();
+            return false;
+        }
+
+        private void retire() {
+            currentRequestId = -1;
+            loading = refreshPending = loadFailed = shown = false;
+            endReached = true;
+            refreshDepth = totalCount = 0;
+            chat_notifications_enabled = null;
+            lastOffset = null;
+            gifts.clear();
+        }
+
         public GiftsList(int currentAccount, long dialogId) {
             this(currentAccount, dialogId, true);
         }
         public GiftsList(int currentAccount, long dialogId, boolean load) {
             this.currentAccount = currentAccount;
+            owner = GiftOwner.capture(currentAccount);
             this.dialogId = dialogId;
             if (load) load();
         }
@@ -3599,6 +3685,7 @@ public class StarsController {
 
         @Override
         public void notifyUpdate() {
+            if (!currentOwner()) return;
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
         }
 
@@ -3815,6 +3902,7 @@ public class StarsController {
         public boolean shown;
 
         public void invalidate(boolean load) {
+            if (!currentOwner()) return;
             if (currentRequestId != -1) {
                 ConnectionsManager.getInstance(currentAccount).cancelRequest(currentRequestId, true);
                 currentRequestId = -1;
@@ -3822,14 +3910,37 @@ public class StarsController {
             loading = false;
             gifts.clear();
             refreshPending = false;
+            refreshDepth = 0;
+            loadFailed = false;
             lastOffset = null;
             endReached = false;
             if (load || shown) load();
         }
 
+        private int refreshDepth;
+        private boolean loadFailed;
+        private boolean failedRefresh;
+
+        public void setRefreshDepth(int depth) {
+            refreshDepth = Math.max(0, Math.min(depth, gifts.size()));
+        }
+
+        public boolean hasLoadError() {
+            return loadFailed;
+        }
+
+        public void retryLoad() {
+            if (!currentOwner()) return;
+            if (!loadFailed || loading) return;
+            loadFailed = false;
+            load(failedRefresh);
+            notifyUpdate();
+        }
+
         private long craftingGiftId = 0;
         private boolean refreshPending;
         public void refresh() {
+            if (!currentOwner()) return;
             if (loading) {
                 refreshPending = true;
             } else {
@@ -3844,14 +3955,20 @@ public class StarsController {
             load(false);
         }
         private void load(boolean refreshing) {
-            if (loading || endReached && !refreshing) return;
-            boolean first = refreshing || lastOffset == null;
+            if (!currentOwner() || loading || !refreshing && (loadFailed || endReached)) return;
+            requestPage(refreshing, refreshing ? null : lastOffset, null);
+        }
+
+        private void requestPage(boolean refreshing, String offset, ArrayList<TL_stars.SavedStarGift> pending) {
+            if (!currentOwner()) return;
+            final boolean first = offset == null;
             loading = true;
+            loadFailed = false;
             final TLObject request;
             if (craftingGiftId != 0) {
                 final TL_stars.getCraftStarGifts req = new TL_stars.getCraftStarGifts();
                 req.gift_id = craftingGiftId;
-                req.offset = first ? "" : lastOffset;
+                req.offset = first ? "" : offset;
                 req.limit = first ? 15 : 30;
                 request = req;
             } else {
@@ -3869,8 +3986,11 @@ public class StarsController {
                 } else {
                     req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
                 }
-                req.offset = first ? "" : lastOffset;
+                req.offset = first ? "" : offset;
                 req.limit = first ? Math.max(MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get(), 15) : 30;
+                if (refreshing) {
+                    req.limit = Math.max(req.limit, Math.min(100, refreshDepth - (pending == null ? 0 : pending.size())));
+                }
                 if (isCollection) {
                     req.flags |= 64;
                     req.collection_id = collectionId;
@@ -3880,6 +4000,7 @@ public class StarsController {
             final int[] reqId = new int[1];
             final int selfStateVersion = MessagesController.getInstance(currentAccount).getSelfStateVersion();
             reqId[0] = currentRequestId = ConnectionsManager.getInstance(currentAccount).sendRequest(request, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (!currentOwner()) return;
                 if (reqId[0] != currentRequestId) return;
                 loading = false;
                 currentRequestId = -1;
@@ -3888,14 +4009,25 @@ public class StarsController {
                     MessagesController.getInstance(currentAccount).putUsers(rez.users, false, selfStateVersion);
                     MessagesController.getInstance(currentAccount).putChats(rez.chats, false);
 
-                    if (first) {
-                        gifts.clear();
+                    final int received = (pending == null ? 0 : pending.size()) + rez.gifts.size();
+                    if (refreshing && received < Math.min(refreshDepth, rez.count)
+                            && !rez.gifts.isEmpty() && !TextUtils.isEmpty(rez.next_offset)
+                            && !TextUtils.equals(offset, rez.next_offset)) {
+                        ArrayList<TL_stars.SavedStarGift> batch = pending == null ? new ArrayList<>() : pending;
+                        batch.addAll(rez.gifts);
+                        requestPage(true, rez.next_offset, batch);
+                        return;
                     }
+                    if (first || refreshing) gifts.clear();
+                    if (pending != null) gifts.addAll(pending);
                     gifts.addAll(rez.gifts);
                     lastOffset = rez.next_offset;
                     totalCount = rez.count;
                     chat_notifications_enabled = (rez.flags & 2) != 0 ? rez.chat_notifications_enabled : null;
                     endReached = gifts.size() > totalCount || lastOffset == null;
+                } else if (isCollection || StarsController.getInstance(currentAccount).getProfileGiftsList(dialogId, false) == this) {
+                    loadFailed = true;
+                    failedRefresh = refreshing;
                 } else if (!refreshing) {
                     endReached = true;
                 }
@@ -3908,6 +4040,7 @@ public class StarsController {
         }
 
         public void cancel() {
+            if (!currentOwner()) return;
             refreshPending = false;
             if (currentRequestId != -1) {
                 ConnectionsManager.getInstance(currentAccount).cancelRequest(currentRequestId, true);
@@ -3917,6 +4050,7 @@ public class StarsController {
         }
 
         public void processCrafting(ArrayList<TL_stars.StarGift> giftsToRemove, TL_stars.StarGift giftToAdd) {
+            if (!currentOwner()) return;
             if (giftsToRemove != null && !giftsToRemove.isEmpty()) {
                 boolean changed = false;
                 for (final TL_stars.StarGift gift : giftsToRemove) {
@@ -3940,6 +4074,7 @@ public class StarsController {
                 input.slug = giftToAdd.slug;
                 req.stargift.add(input);
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (!currentOwner()) return;
                     if (res instanceof TL_stars.TL_payments_savedStarGifts) {
                         final TL_stars.TL_payments_savedStarGifts r = (TL_stars.TL_payments_savedStarGifts) res;
                         MessagesController.getInstance(currentAccount).putUsers(r.users, false);
@@ -4126,6 +4261,7 @@ public class StarsController {
         }
 
         public void sendPinnedOrder() {
+            if (!currentOwner()) return;
             if (isCollection) {
                 final TL_stars.updateStarGiftCollection req = new TL_stars.updateStarGiftCollection();
                 req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
@@ -4181,6 +4317,7 @@ public class StarsController {
     }
 
     public TL_stars.SavedStarGift findUserStarGift(long collection_id) {
+        checkGiftOwner();
         for (int i = 0; i < giftLists.size(); ++i) {
             final GiftsList list = giftLists.valueAt(i);
             for (int j = 0; j < list.gifts.size(); ++j) {

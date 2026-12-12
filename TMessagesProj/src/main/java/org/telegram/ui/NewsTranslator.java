@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui;
 
 import android.text.TextUtils;
@@ -13,6 +14,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
+import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_feed;
 
@@ -33,7 +35,7 @@ public class NewsTranslator {
     private static final int GROUPING_DELAY = 80;
 
     private final int account;
-    private final Utilities.Callback<TLRPC.Message> onChanged;
+    private Utilities.Callback<TLRPC.Message> onChanged;
     private final HashMap<String, String> languages = new HashMap<>();
     private final java.util.HashMap<String, ArrayList<Runnable>> detecting = new java.util.HashMap<>();
     private final HashSet<String> translating = new HashSet<>();
@@ -45,7 +47,7 @@ public class NewsTranslator {
         final String[] keys;
         final HashSet<String> live = new HashSet<>();
         int requestId;
-        boolean cancelled;
+        Runnable timeout;
 
         Batch(ArrayList<TLRPC.Message> posts, String to) {
             this.posts = posts;
@@ -59,10 +61,13 @@ public class NewsTranslator {
     private int queuedChars;
     private boolean stopped;
 
+    private final Cache cache;
+
     public NewsTranslator(int account, Utilities.Callback<TLRPC.Message> onChanged) {
+        cache = Cache.get(account);
         this.account = account;
         this.onChanged = onChanged;
-        Cache.get(account).load(null);
+        cache.load(this, null, null);
     }
 
     public static boolean isActive(int account) {
@@ -98,7 +103,7 @@ public class NewsTranslator {
 
 
     public int state(TLRPC.Message m) {
-        if (!hasText(m) || !isActive(account)) return STATE_NONE;
+        if (!cache.owner.current(account) || !hasText(m) || !isActive(account)) return STATE_NONE;
         final String to = target(account), k = key(m);
         final boolean translated = hasTranslation(m, to);
         if (isSkipped(languages.get(k))) return STATE_NONE;
@@ -117,6 +122,7 @@ public class NewsTranslator {
     }
 
     public void toggleOriginal(TLRPC.Message m) {
+        if (onChanged == null) return;
         final String k = key(m);
         if (!shownOriginal.remove(k)) shownOriginal.add(k);
         onChanged.run(m);
@@ -124,7 +130,7 @@ public class NewsTranslator {
 
     private boolean hasTranslation(TLRPC.Message m, String to) {
         if (m.translatedText != null && to.equals(m.translatedToLanguage) && !TextUtils.isEmpty(m.translatedText.text)) return true;
-        Translation cached = Cache.get(account).get(cacheKey(m, to));
+        Translation cached = cache.get(cacheKey(m, to));
         if (cached == null) return false;
         m.translatedText = cached.text;
         m.translatedToLanguage = to;
@@ -147,7 +153,7 @@ public class NewsTranslator {
 
     public void check(TLRPC.Message m) {
         if (!hasText(m) || !isActive(account) || stopped) return;
-        Cache.get(account).load(() -> detect(m, () -> {
+        cache.load(this, key(m), () -> detect(m, () -> {
             final String to = target(account);
             if (hasTranslation(m, to)) {
                 onChanged.run(m);
@@ -172,7 +178,7 @@ public class NewsTranslator {
         if (!hasText(m) || !isActive(account) || stopped) return;
         final String k = key(m);
         if (languages.containsKey(k) || detecting.containsKey(k)) return;
-        Cache.get(account).load(() -> {
+        cache.load(this, k, () -> {
             if (hasTranslation(m, target(account))) {
                 onChanged.run(m);
                 return;
@@ -198,16 +204,20 @@ public class NewsTranslator {
             return;
         }
         final String to = target(account);
+        final ArrayList<Runnable> all = new ArrayList<>();
         final Utilities.Callback<String> done = result -> {
+            if (detecting.get(k) != all || !cache.owner.current(account)) return;
             String lang = normalize(result);
             if ((lang.isEmpty() || "und".equals(lang)) && mostlyOtherScript(m.message, to)) {
                 lang = scriptLanguage(m.message);
             }
             languages.put(k, lang);
-            ArrayList<Runnable> all = detecting.remove(k);
-            if (all != null) for (Runnable r : all) r.run();
+            detecting.remove(k);
+            for (Runnable r : all) {
+                if (onChanged == null) break;
+                r.run();
+            }
         };
-        ArrayList<Runnable> all = new ArrayList<>();
         all.add(then);
         detecting.put(k, all);
         try {
@@ -248,10 +258,16 @@ public class NewsTranslator {
 
     private void flush() {
         flush = null;
+        if (!cache.owner.current(account)) return;
         queuedChars = 0;
         final String to = target(account);
         ArrayList<TLRPC.Message> posts = new ArrayList<>(queue);
         queue.clear();
+        posts.removeIf(m -> {
+            if (app.nimarkogram.messenger.feed.NativeFeedSources.allowsNews(account, MessageObject.getDialogId(m), false)) return false;
+            translating.remove(cacheKey(m, to));
+            return true;
+        });
         for (ArrayList<TLRPC.Message> batch : batches(posts)) send(batch, to);
     }
 
@@ -285,33 +301,61 @@ public class NewsTranslator {
         }
         req.to_lang = to;
         sending.add(batch);
-        batch.requestId = ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            sending.remove(batch);
-            if (batch.cancelled) return;
-            ArrayList<TLRPC.TL_textWithEntities> result = response instanceof TLRPC.TL_messages_translateResult ? ((TLRPC.TL_messages_translateResult) response).result : null;
-            if (error != null) {
-                FileLog.d("news translate: " + error.text);
-                if (error.text != null && (error.text.contains("QUOTA") || error.text.contains("PREMIUM") || error.text.contains("FLOOD"))) stopped = true;
+        batch.timeout = () -> {
+            if (!sending.contains(batch)) return;
+            if (batch.requestId > 0) ConnectionsManager.getInstance(account).cancelRequest(batch.requestId, true);
+            finishBatch(batch, to, null, null);
+        };
+        AndroidUtilities.runOnUIThread(batch.timeout, 30_000L);
+        batch.requestId = ConnectionsManager.getInstance(account).sendRequest(req, new ConnectionsManager.RequestDelegateWithCancellation() {
+            @Override public void run(TLObject response, TLRPC.TL_error error) {
+                AndroidUtilities.runOnUIThread(() -> finishBatch(batch, to, response, error));
             }
-            for (int i = 0; i < posts.size(); i++) {
-                final String ck = batch.keys[i];
-                if (!batch.live.contains(ck)) continue;
-                TLRPC.Message m = posts.get(i);
-                translating.remove(ck);
-                TLRPC.TL_textWithEntities text = result != null && i < result.size() ? result.get(i) : null;
-                if (text == null || TextUtils.isEmpty(text.text) || TextUtils.equals(text.text, m.message)) {
-                    untranslatable.add(ck);
-                } else {
-                    m.translatedText = text;
-                    m.translatedToLanguage = to;
-                    Cache.get(account).put(ck, languages.get(key(m)), text);
-                }
-                onChanged.run(m);
+
+            @Override public void onCancelled() {
+                run(null, null);
             }
-        }));
+        });
+    }
+
+    private void finishBatch(Batch batch, String to, TLObject response, TLRPC.TL_error error) {
+        if (!sending.remove(batch)) return;
+        AndroidUtilities.cancelRunOnUIThread(batch.timeout);
+        if (!cache.owner.current(account)) {
+            translating.removeAll(batch.live);
+            return;
+        }
+        ArrayList<TLRPC.Message> posts = batch.posts;
+        ArrayList<TLRPC.TL_textWithEntities> result = response instanceof TLRPC.TL_messages_translateResult ? ((TLRPC.TL_messages_translateResult) response).result : null;
+        if (error != null) {
+            FileLog.d("news translate: " + error.text);
+            if (error.text != null && (error.text.contains("QUOTA") || error.text.contains("PREMIUM") || error.text.contains("FLOOD"))) stopped = true;
+        }
+        for (int i = 0; i < posts.size(); i++) {
+            final String ck = batch.keys[i];
+            if (!batch.live.contains(ck)) continue;
+            TLRPC.Message m = posts.get(i);
+            translating.remove(ck);
+            if (!app.nimarkogram.messenger.feed.NativeFeedSources.allowsNews(account, MessageObject.getDialogId(m), false)) continue;
+            TLRPC.TL_textWithEntities text = result != null && i < result.size() ? result.get(i) : null;
+            if (text == null || TextUtils.isEmpty(text.text) || TextUtils.equals(text.text, m.message)) {
+                untranslatable.add(ck);
+            } else {
+                m.translatedText = text;
+                m.translatedToLanguage = to;
+                cache.put(ck, languages.get(key(m)), text);
+            }
+            onChanged.run(m);
+        }
     }
 
     public void retain(java.util.Set<String> present) {
+        cache.waiting.removeIf(w -> w.reader == this && !present.contains(w.key));
+        detecting.entrySet().removeIf(entry -> {
+            if (present.contains(entry.getKey())) return false;
+            entry.getValue().clear();
+            return true;
+        });
         final String to = target(account);
         for (int i = queue.size() - 1; i >= 0; i--) {
             TLRPC.Message m = queue.get(i);
@@ -336,11 +380,22 @@ public class NewsTranslator {
                 translating.remove(ck);
             }
             if (batch.live.isEmpty()) {
-                batch.cancelled = true;
+                AndroidUtilities.cancelRunOnUIThread(batch.timeout);
                 sending.remove(b);
                 ConnectionsManager.getInstance(account).cancelRequest(batch.requestId, true);
             }
         }
+    }
+
+    void close() {
+        if (onChanged == null) return;
+        onChanged = null;
+        stopped = true;
+        retain(java.util.Collections.emptySet());
+        languages.clear();
+        shownOriginal.clear();
+        translating.clear();
+        untranslatable.clear();
     }
 
 
@@ -354,7 +409,7 @@ public class NewsTranslator {
         private static final Cache[] instances = new Cache[UserConfig.MAX_ACCOUNT_COUNT];
 
         static Cache get(int account) {
-            if (instances[account] == null) instances[account] = new Cache(account);
+            if (instances[account] == null || !instances[account].owner.current(account)) instances[account] = new Cache(account);
             return instances[account];
         }
 
@@ -366,23 +421,28 @@ public class NewsTranslator {
             }
         };
         private boolean loaded, loading;
-        private final ArrayList<Runnable> waiting = new ArrayList<>();
+        private record Waiter(NewsTranslator reader, String key, Runnable action) {}
+        private final ArrayList<Waiter> waiting = new ArrayList<>();
         private Runnable save;
 
+        private final NewsSettings.Owner owner;
+
         private Cache(int account) {
+            owner = NewsSettings.Owner.capture(account);
             this.account = account;
         }
 
         private File file() {
-            return new File(ApplicationLoader.getFilesDirFixed(), "news_translations_" + account + ".dat");
+            return new File(ApplicationLoader.getFilesDirFixed(), owner.key("news_translations_" + account) + ".dat");
         }
 
-        void load(Runnable then) {
+        void load(NewsTranslator reader, String postKey, Runnable then) {
+            if (!owner.current(account)) return;
             if (loaded) {
                 if (then != null) then.run();
                 return;
             }
-            if (then != null) waiting.add(then);
+            if (then != null) waiting.add(new Waiter(reader, postKey, then));
             if (loading) return;
             loading = true;
             Utilities.globalQueue.postRunnable(() -> {
@@ -406,12 +466,16 @@ public class NewsTranslator {
                     FileLog.e(e);
                 }
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (!owner.current(account)) {
+                        waiting.clear();
+                        return;
+                    }
                     for (Map.Entry<String, Translation> e : read.entrySet()) if (!entries.containsKey(e.getKey())) entries.put(e.getKey(), e.getValue());
                     loaded = true;
                     loading = false;
-                    ArrayList<Runnable> run = new ArrayList<>(waiting);
+                    ArrayList<Waiter> run = new ArrayList<>(waiting);
                     waiting.clear();
-                    for (Runnable r : run) r.run();
+                    for (Waiter w : run) if (w.reader.onChanged != null) w.action.run();
                 });
             });
         }
@@ -431,6 +495,7 @@ public class NewsTranslator {
 
         private void save() {
             save = null;
+            if (!owner.current(account)) return;
             final ArrayList<Map.Entry<String, Translation>> copy = new ArrayList<>(entries.entrySet());
             Utilities.globalQueue.postRunnable(() -> {
                 try {

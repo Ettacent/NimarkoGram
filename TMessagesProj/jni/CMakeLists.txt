@@ -213,6 +213,7 @@ set(NATIVE_LIB "tmessages.49")
 #tmessages
 add_library(${NATIVE_LIB} SHARED
         jni.c
+        partial_super.cpp
         audio.c
         webm_encoder.c
         image.cpp
@@ -227,7 +228,6 @@ add_library(${NATIVE_LIB} SHARED
         genann.c
         secureid_ocr.cpp
         tde2e/bridge.cpp
-        tests.cpp
 )
 
 include(twidget/twidget.cmake)

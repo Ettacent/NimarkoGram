@@ -669,8 +669,10 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     @Override
     public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
-        if (!hasWindowFocus) pauseRingPresentation();
-        else {
+        if (!hasWindowFocus) {
+            cancelStoryPress();
+            pauseRingPresentation();
+        } else {
             refreshOnResume();
             invalidate();
         }
@@ -679,8 +681,10 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility != VISIBLE) pauseRingPresentation();
-        else {
+        if (visibility != VISIBLE) {
+            cancelStoryPress();
+            pauseRingPresentation();
+        } else {
             refreshOnResume();
             invalidate();
         }
@@ -689,8 +693,10 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     @Override
     protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
-        if (visibility != VISIBLE) pauseRingPresentation();
-        else {
+        if (visibility != VISIBLE) {
+            cancelStoryPress();
+            pauseRingPresentation();
+        } else {
             refreshOnResume();
             invalidate();
         }
@@ -1299,6 +1305,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelStoryPress();
         pauseRingPresentation();
         super.onDetachedFromWindow();
 
@@ -1394,9 +1401,19 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
 
     }
 
-    private Runnable onLongPressRunnable = () -> onLongPress();
+    private long tapTime = -1;
+    private final Runnable onLongPressRunnable = () -> {
+        if (tapTime < 0) return;
+        tapTime = -1;
+        if (attached && isShown() && hasWindowFocus() && getWindowVisibility() == VISIBLE) onLongPress();
+    };
 
-    private long tapTime;
+    private void cancelStoryPress() {
+        if (tapTime < 0) return;
+        tapTime = -1;
+        AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
+    }
+
     private float tapX, tapY;
 
     private float getExpandRight() {
@@ -1412,21 +1429,25 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
             hit = event.getX() >= left && event.getX() <= right && Math.abs(event.getY() - cy) < dp(32);
         }
         if (hit && event.getAction() == MotionEvent.ACTION_DOWN) {
-            tapTime = System.currentTimeMillis();
+            tapTime = event.getEventTime();
             tapX = event.getX();
             tapY = event.getY();
             AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
             AndroidUtilities.runOnUIThread(onLongPressRunnable, ViewConfiguration.getLongPressTimeout());
             return true;
+        } else if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN
+                || event.getActionMasked() == MotionEvent.ACTION_MOVE && (!hit
+                || MathUtils.distance(tapX, tapY, event.getX(), event.getY()) > AndroidUtilities.dp(12))) {
+            cancelStoryPress();
         } else if (event.getAction() == MotionEvent.ACTION_UP) {
-            AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
-            if (hit && System.currentTimeMillis() - tapTime <= ViewConfiguration.getTapTimeout() && MathUtils.distance(tapX, tapY, event.getX(), event.getY()) <= AndroidUtilities.dp(12) && (storiesController.hasUploadingStories(dialogId) || storiesController.hasStories(dialogId) || !circles.isEmpty())) {
+            long downTime = tapTime;
+            cancelStoryPress();
+            if (hit && downTime >= 0 && event.getEventTime() - downTime <= ViewConfiguration.getTapTimeout() && MathUtils.distance(tapX, tapY, event.getX(), event.getY()) <= AndroidUtilities.dp(12) && (storiesController.hasUploadingStories(dialogId) || storiesController.hasStories(dialogId) || !circles.isEmpty())) {
                 onTap(provider);
                 return true;
             }
         } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
-            tapTime = -1;
-            AndroidUtilities.cancelRunOnUIThread(onLongPressRunnable);
+            cancelStoryPress();
         }
         return super.onTouchEvent(event);
     }

@@ -58,7 +58,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 
 import app.nimarkogram.messenger.AppConfig;
 
@@ -71,7 +73,8 @@ final class FeedEditorActivity extends FeedFragment {
     private static final int SEARCH = 3;
     private static final int MORE = 4;
     private static final int CHOICE_MIN_HEIGHT_DP = 60;
-    private final FeedGroups.Group original;
+    private static final Set<FeedEditorActivity> openEditors = Collections.newSetFromMap(new WeakHashMap<>());
+    private FeedGroups.Group original;
     private final LinkedHashSet<Long> selected = new LinkedHashSet<>();
     private final Map<Long, FeedData.Subscription> cached = new HashMap<>();
     private EditText name;
@@ -116,14 +119,34 @@ final class FeedEditorActivity extends FeedFragment {
         return true;
     }
 
+    static boolean hasDraftChannel(int account, long peer) {
+        for (FeedEditorActivity editor : openEditors) {
+            if (editor.currentAccount == account && editor.isOwner()
+                    && (editor.selected.contains(peer) || editor.cached.containsKey(peer))) return true;
+        }
+        return false;
+    }
+
+    static void onChannelRemoved(int account, long peer) {
+        for (FeedEditorActivity editor : openEditors) {
+            if (editor.currentAccount == account && editor.isOwner()) {
+                editor.selected.remove(peer);
+                editor.reconcileSelection();
+            }
+        }
+    }
+
     @Override
     public boolean onFragmentCreate() {
         if (!super.onFragmentCreate()) {
             return false;
         }
+        openEditors.add(this);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.nimarkoChatProtectionChanged);
         getNotificationCenter().addObserver(this, NotificationCenter.dialogsNeedReload);
         getNotificationCenter().addObserver(this, NotificationCenter.updateInterfaces);
         getNotificationCenter().addObserver(this, NotificationCenter.channelRightsUpdated);
+        getNotificationCenter().addObserver(this, NotificationCenter.feedChannelAccessChanged);
         return true;
     }
 
@@ -662,6 +685,7 @@ final class FeedEditorActivity extends FeedFragment {
     public void onResume() {
         super.onResume();
         if (canInteract()) {
+            rebuildChoices();
             updateImeBackRegistration();
             loadCatalog();
         }
@@ -680,12 +704,15 @@ final class FeedEditorActivity extends FeedFragment {
         getNotificationCenter().removeObserver(this, NotificationCenter.dialogsNeedReload);
         getNotificationCenter().removeObserver(this, NotificationCenter.updateInterfaces);
         getNotificationCenter().removeObserver(this, NotificationCenter.channelRightsUpdated);
+        getNotificationCenter().removeObserver(this, NotificationCenter.feedChannelAccessChanged);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.nimarkoChatProtectionChanged);
         super.onFragmentDestroy();
         onSessionEnded();
     }
 
     @Override
     void onSessionEnded() {
+        openEditors.remove(this);
         finishSearchMotion();
         catalogChoices = Collections.emptyList();
         unregisterImeBack();
@@ -713,12 +740,17 @@ final class FeedEditorActivity extends FeedFragment {
     @Override
     public void didReceivedNotification(int event, int account, Object... args) {
         super.didReceivedNotification(event, account, args);
+        if (event == NotificationCenter.nimarkoChatProtectionChanged) {
+            if (args.length > 0 && args[0] instanceof Integer changed
+                    && (changed < 0 || changed == currentAccount) && isOwner()) rebuildChoices();
+            return;
+        }
         if (account != currentAccount || !isOwner()) {
             return;
         }
         boolean avatarChanged = args.length > 0 && args[0] instanceof Integer
                 && ((Integer) args[0] & MessagesController.UPDATE_MASK_CHAT_AVATAR) != 0;
-        if (event == NotificationCenter.dialogsNeedReload || event == NotificationCenter.channelRightsUpdated
+        if (event == NotificationCenter.feedChannelAccessChanged || event == NotificationCenter.dialogsNeedReload || event == NotificationCenter.channelRightsUpdated
                 || event == NotificationCenter.updateInterfaces && (FeedData.mayAffectChannels(args) || avatarChanged)) {
             rebuildChoices();
         }
@@ -764,10 +796,24 @@ final class FeedEditorActivity extends FeedFragment {
         return FeedData.eligible(getMessagesController(), currentAccount, chat, archived) ? chat : null;
     }
 
+    private void reconcileSelection() {
+        if (original != null) {
+            FeedGroups.Group current = FeedStore.load(getUserConfig()).find(original.id);
+            if (current != null && current.name.equals(original.name) && current.peers.size() < original.peers.size()
+                    && original.peers.containsAll(current.peers)) {
+                for (long peer : original.peers) {
+                    if (!current.peers.contains(peer)) selected.remove(peer);
+                }
+                original = current;
+            }
+        }
+    }
+
     private void rebuildChoices() {
         if (adapter == null || !isOwner()) {
             return;
         }
+        reconcileSelection();
         FeedData.mergeLiveDialogs(cached, getMessagesController(), null);
         List<Choice> next = new ArrayList<>();
         for (long peer : cached.keySet()) {
@@ -782,7 +828,8 @@ final class FeedEditorActivity extends FeedFragment {
             return titleOrder == 0 ? Long.compare(first.peer, second.peer) : titleOrder;
         });
         for (long peer : selected) {
-            if ((cached.containsKey(peer) || !loading || catalogLoaded) && eligibleChat(peer) == null) {
+            if ((cached.containsKey(peer) || !loading || catalogLoaded || NativeFeedSources.knownUnavailable(currentAccount, peer))
+                    && eligibleChat(peer) == null) {
                 next.add(unavailableChoice(peer));
             }
         }
@@ -988,8 +1035,11 @@ final class FeedEditorActivity extends FeedFragment {
         if (original == null) {
             return !title.isEmpty() || !selected.isEmpty();
         }
-        return !title.equals(original.name) || selected.size() != original.peers.size()
-                || !selected.containsAll(original.peers);
+        return !title.equals(original.name) || !sameSources();
+    }
+
+    private boolean sameSources() {
+        return original != null && selected.size() == original.peers.size() && selected.containsAll(original.peers);
     }
 
     @Override
@@ -1074,7 +1124,8 @@ final class FeedEditorActivity extends FeedFragment {
             focusNameError(R.string.NM_Feed_NameTooLong);
             return;
         }
-        if (selected.isEmpty()) {
+        reconcileSelection();
+        if (original == null && selected.isEmpty()) {
             showMessage(R.string.NM_Feed_ChannelsRequired);
             return;
         }
@@ -1093,7 +1144,7 @@ final class FeedEditorActivity extends FeedFragment {
             return;
         }
         try {
-            FeedGroups.Group updated = new FeedGroups.Group(id, title, selected);
+            FeedGroups.Group updated = new FeedGroups.Group(id, title, sameSources() ? original.peers : selected);
             FeedGroups next = latest.save(original, updated);
             boolean unchangedSelected = updated.equals(original) && id.equals(latest.selected);
             if (unchangedSelected ? canInteract() : FeedStore.save(getUserConfig(), lifetime, next)) {

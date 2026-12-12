@@ -121,6 +121,16 @@ public final class VideoPlaybackFocus {
         }
     }
 
+    public void pauseForNoisyRoute(Client owner) {
+        if (owner != client) return;
+        autoStartCancelled = true;
+        pause(owner);
+    }
+
+    public boolean awaitingGain(Client owner) {
+        return suspended && wanted && hasLease(owner);
+    }
+
     public boolean hasLease(Client owner) {
         return owner == client && listener != null;
     }

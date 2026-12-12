@@ -174,7 +174,7 @@ public class RecyclerItemsEnterAnimator {
                         AlphaAnimation owner = new AlphaAnimation(child, listView.getChildViewHolder(child), listView.getAdapter());
                         alphaOwners.put(child, owner);
                         int s = Math.min(height, Math.max(0, child.getTop()));
-                        int delay = height > 0 ? (int) ((s / (float) height) * (eligible != null ? 36 : 100)) : 0;
+                        int delay = eligible == null && height > 0 ? (int) ((s / (float) height) * 100) : 0;
                         ValueAnimator a = owner.animator;
                         if (eligible != null) {
                             child.setAlpha(0f);
@@ -237,6 +237,7 @@ public class RecyclerItemsEnterAnimator {
     }
 
     public void cancel() {
+        if (preDrawListener == null && progressAnimations.isEmpty() && currentAnimations.isEmpty() && alphaOwners.isEmpty()) return;
         if (preDrawListener != null) {
             listView.getViewTreeObserver().removeOnPreDrawListener(preDrawListener);
             preDrawListener = null;

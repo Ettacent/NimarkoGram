@@ -78,9 +78,18 @@ public final class ChannelFeedActivity extends FeedFragment implements MainTabsA
         return isOwner() && NativeFeedSources.selectedId(currentAccount).isEmpty();
     }
 
+    public boolean needsSourceSelection() {
+        return isOwner() && NativeFeedSources.needsSourceSelection(currentAccount);
+    }
+
+    public int feedSetupActionLabel() {
+        return hasNoConfiguredCategory() ? R.string.NM_Feed_NewCategory : R.string.NM_Feed_EditCategory;
+    }
+
     public void openFeedSetup() {
-        if (initialized && foreground() && hasNoConfiguredCategory() && !nativeHeaderCovered) {
-            openEditor(null);
+        if (initialized && foreground() && needsSourceSelection() && !nativeHeaderCovered) {
+            FeedGroups state = FeedStore.load(getUserConfig());
+            openEditor(state.find(state.selected));
         }
     }
 

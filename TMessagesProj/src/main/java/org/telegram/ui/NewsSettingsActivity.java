@@ -63,8 +63,11 @@ public class NewsSettingsActivity extends UniversalFragment implements Notificat
         this.delegate = delegate;
     }
 
+    private NewsSettings.Owner settingsOwner;
+
     @Override
     public boolean onFragmentCreate() {
+        settingsOwner = NewsSettings.Owner.capture(currentAccount);
         folders.addAll(NewsSettings.foldersWithChannels(currentAccount));
         if (folders.isEmpty()) {
             for (MessagesController.DialogFilter filter : getMessagesController().getDialogFilters()) {
@@ -110,6 +113,7 @@ public class NewsSettingsActivity extends UniversalFragment implements Notificat
         TL_feed.TL_feed_getHiddenChannels req = new TL_feed.TL_feed_getHiddenChannels();
         req.limit = 1;
         getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (isFinished || !settingsOwner.current(currentAccount)) return;
             if (!(response instanceof TL_feed.HiddenChannels)) return;
             int count = ((TL_feed.HiddenChannels) response).count;
             if (count == 0) NewsSettings.setHiddenChannels(currentAccount, new ArrayList<>());
@@ -121,6 +125,7 @@ public class NewsSettingsActivity extends UniversalFragment implements Notificat
 
     private void loadCategories() {
         getConnectionsManager().sendRequest(new TL_feed.TL_feed_getInterestCategories(), (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (isFinished || !settingsOwner.current(currentAccount)) return;
             if (!(response instanceof TL_feed.TL_interestCategories)) return;
             TL_feed.TL_interestCategories result = (TL_feed.TL_interestCategories) response;
             NewsSettings.setInterests(currentAccount, result);
@@ -408,6 +413,7 @@ public class NewsSettingsActivity extends UniversalFragment implements Notificat
     public void onFragmentDestroy() {
         getNotificationCenter().removeObserver(this, NotificationCenter.newsSettingsUpdated);
         super.onFragmentDestroy();
+        if (settingsOwner == null || !settingsOwner.current(currentAccount)) return;
         final boolean interestsChanged = categoriesLoaded && !interests.isEmpty() && !interests.equals(savedInterests);
         final boolean sources = sourcesChanged;
         final boolean anyChange = changed || interestsChanged;
@@ -425,6 +431,7 @@ public class NewsSettingsActivity extends UniversalFragment implements Notificat
             TL_feed.TL_feed_setInterestCategories req = new TL_feed.TL_feed_setInterestCategories();
             req.category_ids.addAll(interests);
             ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                if (!settingsOwner.current(account)) return;
                 final boolean ok = response instanceof TLRPC.TL_boolTrue;
                 if (ok) NewsSettings.setSelectedInterests(account, req.category_ids);
                 done.run(ok);

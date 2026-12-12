@@ -1894,9 +1894,26 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         }
     }
 
-    private void dismissWindow() {
+    @Override
+    public void onDetachedFromWindow() {
+        stopWindowAnimations();
+        AndroidUtilities.cancelRunOnUIThread(showRunnable);
+        releaseBlurSnapshot();
+        super.onDetachedFromWindow();
+    }
+
+    private void stopWindowAnimations() {
+        if (exiting && !exitKeyboardHidden && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && getWindow() != null) {
+            View decor = getWindow().peekDecorView();
+            if (decor != null) decor.setWindowInsetsAnimationCallback(null);
+        }
         exiting = false;
         AndroidUtilities.cancelRunOnUIThread(exitTimeout);
+        cancelWindowAnimation();
+    }
+
+    private void dismissWindow() {
+        stopWindowAnimations();
         try {
             super.dismiss();
         } catch (Throwable ignore) {
@@ -1950,7 +1967,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
     private void animateDim(float dim) {
         final Window window = getWindow();
-        if (window == null || windowDim <= 0f) {
+        final View decor = window == null ? null : window.peekDecorView();
+        if (decor == null || windowDim <= 0f || !super.isShowing()) {
             return;
         }
         if (dimAnimator != null) {
@@ -1958,9 +1976,17 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         }
         final ValueAnimator animator = dimAnimator = ValueAnimator.ofFloat(window.getAttributes().dimAmount, dim);
         animator.addUpdateListener(a -> {
-            if (dimAnimator == animator) {
-                window.setDimAmount((float) a.getAnimatedValue());
+            if (dimAnimator != animator) return;
+            if (super.isShowing() && decor.isAttachedToWindow() && window.peekDecorView() == decor) {
+                try {
+                    window.setDimAmount((float) a.getAnimatedValue());
+                    return;
+                } catch (IllegalArgumentException error) {
+                    if (error.getMessage() == null || !error.getMessage().contains("not attached to window manager")) throw error;
+                }
             }
+            dimAnimator = null;
+            animator.cancel();
         });
         animator.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(CubicBezierInterpolator.EASE_BOTH);
         animator.start();
@@ -1980,9 +2006,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             return;
         }
         final boolean fromExit = exiting;
-        exiting = false;
-        AndroidUtilities.cancelRunOnUIThread(exitTimeout);
-        cancelWindowAnimation();
+        stopWindowAnimations();
         if (!fromExit) {
             containerView.setScaleX(WINDOW_ANIMATION_SCALE);
             containerView.setScaleY(WINDOW_ANIMATION_SCALE);
@@ -2030,9 +2054,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 }
             }
         });
-        animator.start();
-        animateDim(0f);
         AndroidUtilities.runOnUIThread(exitTimeout, EXIT_TIMEOUT);
+        animateDim(0f);
+        animator.start();
         return true;
     }
 

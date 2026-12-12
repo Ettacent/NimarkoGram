@@ -1,3 +1,4 @@
+# Modifications Copyright (C) 2026 Ettacent
 [workspace]
 resolver = "3"
 members = ["."]
@@ -11,7 +12,7 @@ license = "BSD-3-Clause"
 publish = false
 
 [lib]
-crate-type = ["staticlib", "rlib"]
+crate-type = ["staticlib"]
 
 [dependencies]
 nova_meter = { path = "../nova-safe/nova_meter" }
@@ -28,9 +29,6 @@ twidget_renderer = { path = "../twidget/rust/crates/renderer" }
 twidget_sdk_policy = { path = "../widget-sandbox/packages/rust/crates/sdk_policy" }
 twidget_server = { path = "../widget-sandbox/packages/rust/crates/server" }
 twidget_wire = { path = "../twidget/rust/crates/wire" }
-
-[dev-dependencies]
-twidget_testkit = { path = "../widget-sandbox/packages/rust/crates/testkit" }
 
 [patch.crates-io]
 bitflags = { path = "../nova-safe/oxc/vendor/bitflags" }

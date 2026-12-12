@@ -103,6 +103,7 @@ public class TypingDotsDrawable extends StatusDrawable {
     }
 
     public void stop() {
+        cancelDelayedUpdate();
         for (int a = 0; a < 3; a++) {
             elapsedTimes[a] = 0;
             scales[a] = RESTING_RADIUS;
@@ -136,12 +137,26 @@ public class TypingDotsDrawable extends StatusDrawable {
         checkUpdate();
     }
 
+    private Runnable delayedUpdate;
+
+    private void cancelDelayedUpdate() {
+        if (delayedUpdate != null) {
+            AndroidUtilities.cancelRunOnUIThread(delayedUpdate);
+            delayedUpdate = null;
+        }
+    }
+
     private void checkUpdate() {
         if (started) {
             if (!NotificationCenter.getInstance(currentAccount).isAnimationInProgress() || ignoreAnimationLocks) {
+                cancelDelayedUpdate();
                 update();
-            } else {
-                AndroidUtilities.runOnUIThread(this::checkUpdate, 100);
+            } else if (delayedUpdate == null) {
+                delayedUpdate = () -> {
+                    delayedUpdate = null;
+                    checkUpdate();
+                };
+                AndroidUtilities.runOnUIThread(delayedUpdate, 100);
             }
         }
     }

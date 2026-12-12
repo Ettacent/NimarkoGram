@@ -919,6 +919,24 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         }
 
         private final NotificationCenter.ObserversGroup observersGroup;
+        private SavedMessagesController savedChecks;
+        private final Utilities.Callback<Boolean> savedResult = hasMessages -> {
+            savedChecks = null;
+            if (destroyed) return;
+            hasSavedMessages = hasMessages;
+            checkedHasSavedMessages = true;
+            if (hasMessages) {
+                for (SharedMediaPreloaderDelegate delegate : new ArrayList<>(delegates)) {
+                    if (destroyed) break;
+                    delegate.mediaCountUpdated();
+                }
+            }
+        };
+
+        private void checkSavedMessages(BaseFragment fragment) {
+            savedChecks = fragment.getMessagesController().getSavedMessagesController();
+            savedChecks.hasSavedMessages(dialogId, savedResult);
+        }
 
         public SharedMediaPreloader(BaseFragment fragment) {
             parentFragment = fragment;
@@ -928,15 +946,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 mergeDialogId = chatActivity.getMergeDialogId();
                 topicId = chatActivity.getTopicId();
                 if (dialogId != fragment.getUserConfig().getClientUserId()) {
-                    fragment.getMessagesController().getSavedMessagesController().hasSavedMessages(dialogId, hasMessages -> {
-                        this.hasSavedMessages = hasMessages;
-                        this.checkedHasSavedMessages = true;
-                        if (hasSavedMessages) {
-                            for (int a = 0, N = delegates.size(); a < N; a++) {
-                                delegates.get(a).mediaCountUpdated();
-                            }
-                        }
-                    });
+                    checkSavedMessages(fragment);
                 }
             } else if (fragment instanceof ProfileActivity) {
                 ProfileActivity profileActivity = (ProfileActivity) fragment;
@@ -952,15 +962,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     }
 
                     if (dialogId != fragment.getUserConfig().getClientUserId()) {
-                        fragment.getMessagesController().getSavedMessagesController().hasSavedMessages(dialogId, hasMessages -> {
-                            this.hasSavedMessages = hasMessages;
-                            this.checkedHasSavedMessages = true;
-                            if (hasSavedMessages) {
-                                for (int a = 0, N = delegates.size(); a < N; a++) {
-                                    delegates.get(a).mediaCountUpdated();
-                                }
-                            }
-                        });
+                        checkSavedMessages(fragment);
                     }
                 }
             } else if (fragment instanceof MediaActivity) {
@@ -1018,6 +1020,10 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 return;
             }
             destroyed = true;
+            if (savedChecks != null) {
+                savedChecks.removeSavedMessagesCallback(dialogId, savedResult);
+                savedChecks = null;
+            }
             AndroidUtilities.cancelRunOnUIThread(mediaCountRetry);
             mediaCountRetryPosted = false;
             delegates.clear();
@@ -7837,7 +7843,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             mediaPages[0].selectedType = id;
         }
         wasReordering = scrollSlidingTextTabStrip.isReordering();
-        scrollSlidingTextTabStrip.finishAddingTabs();
+        scrollSlidingTextTabStrip.finishProfileTabs();
     }
 
     private ArrayList<Pair<Integer, CharSequence>> createTabs(boolean hasRecommendations, boolean hasSavedDialogs, boolean hasSavedMessages, boolean hasEditBotPreviews, boolean hasBotPreviews, boolean hasStories, boolean hasGifts, TLRPC.ProfileTab mainTab) {

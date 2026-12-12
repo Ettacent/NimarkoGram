@@ -13,7 +13,6 @@ include ':TMessagesProj_App'
 include ':TMessagesProj_AppHuawei'
 include ':TMessagesProj_AppHockeyApp'
 include ':TMessagesProj_AppStandalone'
-include ':TMessagesProj_AppTests'
 include ':TMessagesProj_Modules:webrtc'
 include ':TMessagesProj_Modules:jlatexmath'
 project(':TMessagesProj_Modules:jlatexmath').projectDir = file('TMessagesProj_Modules/jlatexmath/jlatexmath')

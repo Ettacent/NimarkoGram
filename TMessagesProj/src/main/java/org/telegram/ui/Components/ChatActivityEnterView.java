@@ -74,7 +74,6 @@ import android.text.TextPaint;
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.text.style.ImageSpan;
 import android.util.Property;
 import android.util.TypedValue;
 import android.view.ActionMode;
@@ -9424,7 +9423,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                         delegate.onTextChanged(charSequence, before > count + 1 || (count - before) > 2, false);
                     }
                 }
-                if (innerTextChange != 2 && (count - before) > 1) {
+                if (innerTextChange != 2 && (count > 1 || before > 0 && count > 0)) {
                     processChange = true;
                 }
                 if (editingMessageObject == null && !canWriteToChannel && message.length() != 0 && lastTypingTimeSend < System.currentTimeMillis() - 5000 && !ignoreTextChange) {
@@ -9490,12 +9489,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                         nextChangeIsSend = false;
                     }
                     if (processChange) {
-                        ImageSpan[] spans = editable.getSpans(0, editable.length(), ImageSpan.class);
-                        for (int i = 0; i < spans.length; i++) {
-                            editable.removeSpan(spans[i]);
-                        }
-                        Emoji.replaceEmoji(editable, messageEditText.getPaint().getFontMetricsInt(), false, null);
                         processChange = false;
+                        Emoji.updateInputEmoji(editable, messageEditText.getPaint().getFontMetricsInt());
                     }
                 }
 
@@ -17200,7 +17195,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             SpannableStringBuilder builder = new SpannableStringBuilder(messageEditText.getText());
             builder.replace(start, start + len, text);
             if (parseEmoji) {
-                Emoji.replaceEmoji(builder, messageEditText.getPaint().getFontMetricsInt(), false, null);
+                Emoji.updateInputEmoji(builder, messageEditText.getPaint().getFontMetricsInt());
             }
             messageEditText.setText(builder);
             messageEditText.setSelection(start + text.length());

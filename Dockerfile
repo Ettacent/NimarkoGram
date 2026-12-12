@@ -37,7 +37,6 @@ RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" /home/gradle/.android && \
 RUN yes | sdkmanager --sdk_root="${ANDROID_HOME}" --licenses
 RUN sdkmanager \
     --sdk_root="${ANDROID_HOME}" \
-    "build-tools;36.0.0" \
     "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
     "platforms;android-${ANDROID_VERSION}" \
     "platform-tools" \
@@ -45,7 +44,7 @@ RUN sdkmanager \
     "cmake;3.22.1"
 
 CMD mkdir -p /home/source/TMessagesProj/build/outputs/apk && \
-    mkdir -p /home/gradle/TMessagesProj/build/outputs/bundle && \
+    mkdir -p /home/source/TMessagesProj/build/outputs/bundle && \
     mkdir -p /home/source/TMessagesProj/build/outputs/native-debug-symbols && \
     mkdir -p /home/source/TMessagesProj/build/outputs/mapping/TMessagesProj_App \
              /home/source/TMessagesProj/build/outputs/mapping/TMessagesProj_AppHuawei \

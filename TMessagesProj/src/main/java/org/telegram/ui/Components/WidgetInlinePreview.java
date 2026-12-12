@@ -5,6 +5,7 @@ package org.telegram.ui.Components;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.view.View;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -24,6 +25,7 @@ public final class WidgetInlinePreview implements WidgetSandboxPlayer.Host {
     private final Theme.ResourcesProvider resourcesProvider;
     private final Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clip = new Path();
+    private final RectF widgetBounds = new RectF();
     private WidgetSandboxPlayer player;
     private int widthPx;
     private boolean shown;
@@ -72,12 +74,12 @@ public final class WidgetInlinePreview implements WidgetSandboxPlayer.Host {
         canvas.save();
         canvas.translate(x, y);
         clip.rewind();
-        AndroidUtilities.rectTmp.set(0, 0, widthPx, height);
-        clip.addRoundRect(AndroidUtilities.rectTmp, radius, radius, Path.Direction.CW);
+        widgetBounds.set(0, 0, widthPx, height);
+        clip.addRoundRect(widgetBounds, radius, radius, Path.Direction.CW);
         canvas.clipPath(clip);
         background.setColor(Theme.getColor(Theme.key_chat_outBubble, resourcesProvider) | 0xff000000);
-        canvas.drawRect(AndroidUtilities.rectTmp, background);
-        if (player != null && player.draw(canvas, widthPx)) view.postInvalidateOnAnimation();
+        canvas.drawRect(widgetBounds, background);
+        if (player != null && player.draw(canvas, widthPx, widgetBounds, 0)) view.postInvalidateOnAnimation();
         canvas.restore();
     }
 
@@ -85,6 +87,11 @@ public final class WidgetInlinePreview implements WidgetSandboxPlayer.Host {
     public void onWidgetResized() {
         view.requestLayout();
         view.invalidate();
+    }
+
+    @Override
+    public int widgetPlaceholderColor() {
+        return Theme.getColor(Theme.key_chat_messageTextOut, resourcesProvider);
     }
 
     @Override

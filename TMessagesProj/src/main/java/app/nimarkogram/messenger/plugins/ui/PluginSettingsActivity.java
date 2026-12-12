@@ -57,6 +57,7 @@ import app.nimarkogram.messenger.plugins.models.SwitchSetting;
 import app.nimarkogram.messenger.plugins.models.TextSetting;
 import app.nimarkogram.messenger.plugins.ui.components.PluginEditTextCell;
 import android.view.HapticFeedbackConstants;
+import java.lang.ref.WeakReference;
 import app.nimarkogram.messenger.preferences.BasePreferencesActivity;
 
 public class PluginSettingsActivity extends BasePreferencesActivity implements
@@ -124,6 +125,11 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
             PluginResultMapper<T> resultMapper,
             T staleResult,
             Object... args) {
+        return invokePluginCallback(plugin, runtimeToken, callback, resultMapper, staleResult, args);
+    }
+
+    private static <T> T invokePluginCallback(Plugin plugin, PluginsController.PluginRuntimeToken runtimeToken,
+            PyObject callback, PluginResultMapper<T> resultMapper, T staleResult, Object... args) {
         if (callback == null || plugin == null) {
             return staleResult;
         }
@@ -160,10 +166,6 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         callPluginCallback(callback, result -> null, null, args);
     }
 
-    private List<SettingItem> callSettingsCallback(PyObject callback) {
-        return callPluginCallback(callback, result -> parseSettingsResult(result, runtimeToken), null);
-    }
-
     private static List<SettingItem> parseSettingsResult(PyObject result,
             PluginsController.PluginRuntimeToken runtimeToken) {
             ArrayList<SettingItem> items = new ArrayList<>();
@@ -193,6 +195,13 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
             clearPluginUiReferences(runtimeToken);
         }
         return true;
+    }
+
+    @Override
+    public void clearViews() {
+        customViewCache.clear();
+        resetItem = null;
+        super.clearViews();
     }
 
     @Override
@@ -251,7 +260,8 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
                     return;
                 }
                 if (this.createSubFragmentCallback != null) {
-                    Utilities.pluginsQueue.postRunnable(this::lambda$didReceivedNotification$1);
+                    WeakReference<PluginSettingsActivity> owner = new WeakReference<>(this);
+                    Utilities.pluginsQueue.postRunnable(() -> refreshSubSettings(owner));
                     return;
                 }
                 if (this.listView != null && this.listView.adapter != null) {
@@ -295,19 +305,23 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         });
     }
 
-    private void lambda$didReceivedNotification$1() {
-        if (settingsUiDestroyed || createSubFragmentCallback == null) return;
+    private static PluginsController.PluginSettingsUiSource liveSource(WeakReference<PluginSettingsActivity> owner) {
+        PluginSettingsActivity screen = owner.get();
+        return screen == null || screen.settingsUiDestroyed || screen.createSubFragmentCallback == null
+                ? null : screen.settingsUiSource;
+    }
+
+    private static void refreshSubSettings(WeakReference<PluginSettingsActivity> owner) {
+        PluginsController.PluginSettingsUiSource source = liveSource(owner);
+        if (source == null) return;
         try {
-            if (!PluginsController.getInstance().refreshPluginSettingsUiSource(settingsUiSource)) {
-                return;
-            }
+            if (!PluginsController.getInstance().refreshPluginSettingsUiSource(source)) return;
             AndroidUtilities.runOnUIThread(() -> {
-                if (!isRuntimeCurrentForUi()) {
-                    return;
-                }
-                customViewCache.clear();
-                if (this.listView != null && this.listView.adapter != null) {
-                    this.listView.adapter.update(true);
+                PluginSettingsActivity screen = owner.get();
+                if (screen == null || !screen.isRuntimeCurrentForUi()) return;
+                screen.customViewCache.clear();
+                if (screen.listView != null && screen.listView.adapter != null) {
+                    screen.listView.adapter.update(true);
                 }
             });
         } catch (Exception unused) {
@@ -321,6 +335,8 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
 
     @Override
     public View createView(Context context) {
+        customViewCache.clear();
+        resetItem = null;
         super.createView(context);
 
         if (this.createSubFragmentCallback == null && this.plugin != null) {
@@ -341,21 +357,10 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
                     final long operation = ++resetOperation;
                     if (resetItem != null) resetItem.setEnabled(false);
                     PluginsController controller = PluginsController.getInstance();
+                    WeakReference<PluginSettingsActivity> owner = new WeakReference<>(this);
                     resetRevision = controller.resetPluginSettingsUi(settingsUiSource, result -> {
-                        if (operation != resetOperation) return;
-                        resetPending = false;
-                        if (!isSettingsUiActive()) return;
-                        if (resetItem != null) resetItem.setEnabled(true);
-                        refreshSettingsUi();
-                        if (resetRevision != controller.getPluginSettingsUiRevision(plugin.getId())) return;
-                        if (result == PluginsController.PluginSettingsUiResult.APPLIED) {
-                            BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
-                                    AndroidUtilities.replaceTags(LocaleController.formatString(
-                                            R.string.ResetPluginSettings, plugin.getName()))).show();
-                        } else if (result == PluginsController.PluginSettingsUiResult.FAILED) {
-                            BulletinFactory.of(this).createErrorBulletin(
-                                    LocaleController.getString(R.string.PluginCallbackError)).show();
-                        }
+                        PluginSettingsActivity screen = owner.get();
+                        if (screen != null) screen.onResetComplete(operation, result);
                     });
                 });
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
@@ -767,29 +772,41 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
     }
 
     private void openNestedSettings(CharSequence text, SettingItem setting, PyObject callback) {
-        final View ownerView = fragmentView;
+        final WeakReference<PluginSettingsActivity> owner = new WeakReference<>(this);
+        final WeakReference<View> ownerView = new WeakReference<>(fragmentView);
         final String title = !TextUtils.isEmpty(text) ? text.toString()
                 : customTitle != null ? customTitle : plugin.getName();
         final String alias = setting.linkAlias;
         final String prefix = TextUtils.isEmpty(alias) ? settingsLinkPrefix
                 : TextUtils.isEmpty(settingsLinkPrefix) ? alias : settingsLinkPrefix + ":" + alias;
+        final Plugin target = plugin;
+        final PluginsController.PluginRuntimeToken token = runtimeToken;
         Utilities.pluginsQueue.postRunnable(() -> {
-            if (!canOpenNestedSettings(setting)) return;
+            if (!canOpenNestedSettings(owner, ownerView, setting)) return;
             try {
-                List<SettingItem> items = callSettingsCallback(callback);
+                List<SettingItem> items = invokePluginCallback(target, token, callback,
+                        result -> parseSettingsResult(result, token), null);
                 if (items == null || items.isEmpty()) return;
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (fragmentView == ownerView && isSettingsUiActive()
-                            && canOpenNestedSettings(setting) && getParentActivity() != null) {
+                    PluginSettingsActivity screen = owner.get();
+                    if (screen != null && screen.fragmentView == ownerView.get() && screen.isSettingsUiActive()
+                            && screen.canOpenNestedSettings(setting) && screen.getParentActivity() != null) {
                         PluginSettingsActivity sub =
-                                new com.exteragram.messenger.plugins.ui.PluginSettingsActivity(plugin, title, items, callback);
-                        presentFragment(sub.setSettingsLinkPrefix(prefix));
+                                new com.exteragram.messenger.plugins.ui.PluginSettingsActivity(target, title, items, callback);
+                        screen.presentFragment(sub.setSettingsLinkPrefix(prefix));
                     }
                 });
             } catch (Throwable t) {
                 FileLog.e("nimarko: plugin create_sub_fragment failed", t);
             }
         });
+    }
+
+    private static boolean canOpenNestedSettings(WeakReference<PluginSettingsActivity> owner,
+                                                 WeakReference<View> ownerView, SettingItem setting) {
+        PluginSettingsActivity screen = owner.get();
+        return screen != null && ownerView.get() != null && ownerView.get() == screen.fragmentView
+                && screen.canOpenNestedSettings(setting);
     }
 
     private boolean isRuntimeCurrentForUi() {
@@ -804,6 +821,24 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         return isRuntimeCurrentForUi() && PluginUiRegistry.isFragmentUiActive(this);
     }
 
+    private void onResetComplete(long operation, PluginsController.PluginSettingsUiResult result) {
+        PluginsController controller = PluginsController.getInstance();
+        if (operation != resetOperation) return;
+        resetPending = false;
+        if (!isSettingsUiActive()) return;
+        if (resetItem != null) resetItem.setEnabled(true);
+        refreshSettingsUi();
+        if (resetRevision != controller.getPluginSettingsUiRevision(plugin.getId())) return;
+        if (result == PluginsController.PluginSettingsUiResult.APPLIED) {
+            BulletinFactory.of(this).createSimpleBulletin(R.raw.info,
+                    AndroidUtilities.replaceTags(LocaleController.formatString(
+                            R.string.ResetPluginSettings, plugin.getName()))).show();
+        } else if (result == PluginsController.PluginSettingsUiResult.FAILED) {
+            BulletinFactory.of(this).createErrorBulletin(
+                    LocaleController.getString(R.string.PluginCallbackError)).show();
+        }
+    }
+
     private void refreshSettingsUi() {
         if (listView != null && listView.adapter != null) listView.adapter.update(true);
         if (resetItem != null) {
@@ -815,11 +850,13 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
 
     private void applySettingsUiEdit(PluginsController.PluginSettingsUiEdit edit, Object value) {
         PluginsController controller = PluginsController.getInstance();
+        WeakReference<PluginSettingsActivity> owner = new WeakReference<>(this);
         controller.applyPluginSettingsUiEdit(edit, value, result -> {
-            if (!isSettingsUiActive() || edit != null && !controller.isPluginSettingsUiEditCurrent(edit)) return;
-            refreshSettingsUi();
+            PluginSettingsActivity screen = owner.get();
+            if (screen == null || !screen.isSettingsUiActive() || edit != null && !controller.isPluginSettingsUiEditCurrent(edit)) return;
+            screen.refreshSettingsUi();
             if (result == PluginsController.PluginSettingsUiResult.FAILED) {
-                BulletinFactory.of(this).createErrorBulletin(
+                BulletinFactory.of(screen).createErrorBulletin(
                         LocaleController.getString(R.string.PluginCallbackError)).show();
             }
         });

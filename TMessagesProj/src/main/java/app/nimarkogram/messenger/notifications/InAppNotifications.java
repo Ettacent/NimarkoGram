@@ -481,11 +481,17 @@ public final class InAppNotifications {
 
     private static final class RecentDelivery {
         final long shownAt;
-        final Delivery delivery;
+        final AtomicInteger state;
 
         RecentDelivery(long shownAt, Delivery delivery) {
             this.shownAt = shownAt;
-            this.delivery = delivery;
+            state = delivery.state;
+        }
+
+        boolean suppressesDuplicate(long now) {
+            int flags = state.get();
+            return now - shownAt < 120_000
+                    && ((flags & Delivery.CANCELED) == 0 || (flags & Delivery.HANDLED) != 0);
         }
     }
 
@@ -656,12 +662,24 @@ public final class InAppNotifications {
                 mentionSender instanceof TLRPC.TL_peerChannel);
     }
 
+    public static boolean channelAccessAllowed(int account, long dialogId) {
+        if (dialogId >= 0) return true;
+        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+        if (chat != null && !ChatObject.isChannelAndNotMegaGroup(chat)) return true;
+        return !app.nimarkogram.messenger.feed.NativeFeedSources.isServerDenied(account, dialogId)
+                && (chat == null || !chat.left && !ChatObject.isKickedFromChat(chat));
+    }
+
+    public static void onChannelAccessChanged() {
+        pruneRetainedBanners();
+    }
+
     public static boolean canPreview(int account, long dialogId, long topicId) {
         return canPreview(account, dialogId, topicId, null);
     }
 
     public static boolean canPreview(int account, long dialogId, long topicId, Boolean channelHint) {
-        if (DialogObject.isEncryptedDialog(dialogId)
+        if (DialogObject.isEncryptedDialog(dialogId) || !channelAccessAllowed(account, dialogId)
                 || ChatsPasswordHelper.isChatLocked(account, dialogId)) return false;
         SharedPreferences p = MessagesController.getNotificationsSettings(account);
         if (!p.getBoolean("EnableInAppPreview", true) || !NotificationsController.getInstance(account)
@@ -700,7 +718,7 @@ public final class InAppNotifications {
                             : account + ":" + owner + ":" + loginSession + ":" + dialogId + ":" + topicId
                             + ":" + (content.messageId != 0 ? "m" + content.messageId : "r" + content.randomId);
                     RecentDelivery shown = recent.get(key);
-                    if (shown != null && (shown.delivery.isActive() || shown.delivery.wasHandled()) && now - shown.shownAt < 120_000) {
+                    if (shown != null && shown.suppressesDuplicate(now)) {
                         handled = true;
                         return;
                     }
@@ -800,7 +818,7 @@ public final class InAppNotifications {
         if (sample) return true;
         if (!SharedConfig.showNotificationsForAllAccounts && account != UserConfig.selectedAccount) return false;
         if (!MessagesController.getNotificationsSettings(account).getBoolean("EnableInAppPopup", true)) return false;
-        if (ChatsPasswordHelper.isChatLocked(account, dialogId)) return false;
+        if (!channelAccessAllowed(account, dialogId) || ChatsPasswordHelper.isChatLocked(account, dialogId)) return false;
         if (AppConfig.askBiometricsToOpenArchive) {
             TLRPC.Dialog dialog = MessagesController.getInstance(account).dialogs_dict.get(dialogId);
             if (dialog == null || dialog.folder_id == 1) return false;

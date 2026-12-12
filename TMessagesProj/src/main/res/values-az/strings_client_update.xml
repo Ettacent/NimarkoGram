@@ -82,4 +82,5 @@
     <string name="VoipInVideoCallBrandingWithName">NimarkoGram videozəngi — alıcı: %s</string>
     <string name="VoipNeedCameraPermission">Videozənglər edə bilməyiniz üçün NimarkoGram kameranıza giriş icazəsi istəyir.</string>
     <string name="PreviewForwardFile_other">%1$d faylı yönləndirin</string>
+    <string name="NM_WidgetUnavailable">Vidcet əlçatan deyil</string>
 </resources>

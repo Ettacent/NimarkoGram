@@ -566,7 +566,6 @@ dependencies = [
  "twidget_renderer",
  "twidget_sdk_policy",
  "twidget_server",
- "twidget_testkit",
  "twidget_wire",
 ]
 
@@ -604,10 +603,6 @@ dependencies = [
 
 [[package]]
 name = "twidget_stream"
-version = "0.1.0"
-
-[[package]]
-name = "twidget_testkit"
 version = "0.1.0"
 
 [[package]]

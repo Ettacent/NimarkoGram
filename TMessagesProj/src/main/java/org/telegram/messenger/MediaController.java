@@ -1287,7 +1287,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private int audioInfoLoadGeneration;
     private String cachedAudioInfoKey;
     private AudioInfo cachedAudioInfo;
-    private VideoPlayer videoPlayer;
+    private volatile VideoPlayer videoPlayer;
     private boolean playerWasReady;
     private TextureView currentTextureView;
     private RoundVideoPip roundPip;
@@ -1841,13 +1841,16 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     public void onCallStateChanged(final int state, String incomingNumber) {
                         if (state == TelephonyManager.CALL_STATE_RINGING || state == TelephonyManager.CALL_STATE_OFFHOOK) {
                             cancelAutomaticMusicReturn();
-                            playbackIntentPaused = true;
-                            playbackIntentGeneration.incrementAndGet();
+                            VideoPlayer current = videoPlayer;
+                            if (current == null || !current.isInlineCallMuted()) {
+                                playbackIntentPaused = true;
+                                playbackIntentGeneration.incrementAndGet();
+                            }
                         }
                         AndroidUtilities.runOnUIThread(() -> {
                             if (state == TelephonyManager.CALL_STATE_RINGING) {
                                 cancelAutomaticMusicReturn();
-                                if (playingMessageObject != null && (!isMessagePaused() || downloadingCurrentMessage)) {
+                                if (!isMutedInlineHandoff() && playingMessageObject != null && (!isMessagePaused() || downloadingCurrentMessage)) {
                                     pauseMessage(playingMessageObject);
                                 } else if (isRecordingAudio()) {
                                     stopRecording(2, false, 0, false, 0);
@@ -1861,13 +1864,14 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                 callInProgress = false;
                             } else if (state == TelephonyManager.CALL_STATE_OFFHOOK) {
                                 cancelAutomaticMusicReturn();
-                                pauseMessage(playingMessageObject, false);
+                                if (!isMutedInlineHandoff()) pauseMessage(playingMessageObject, false);
                                 EmbedBottomSheet embedBottomSheet = EmbedBottomSheet.getInstance();
                                 if (embedBottomSheet != null) {
                                     embedBottomSheet.pause();
                                 }
                                 callInProgress = true;
                             }
+                            onPlaybackCallStateChanged();
                         });
                     }
                 };
@@ -1905,6 +1909,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 NotificationCenter.getInstance(a).addObserver(MediaController.this, NotificationCenter.musicListLoaded);
                 NotificationCenter.getGlobalInstance().addObserver(MediaController.this, NotificationCenter.playerDidStartPlaying);
             }
+            NotificationCenter.getGlobalInstance().addObserver(MediaController.this, NotificationCenter.didStartedCall);
+            NotificationCenter.getGlobalInstance().addObserver(MediaController.this, NotificationCenter.didEndCall);
         });
 
         mediaProjections = new String[]{
@@ -1946,6 +1952,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     || intent != playbackIntentGeneration.get() || !currentPlaybackIntent(owner)) return;
             if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
                 if (event != playbackFocusEventGeneration.get()) return;
+                if (isPaused && videoPlayer != null && videoPlayer.isInlineCallMuted()
+                        && (!resumeAudioOnFocusGain || isSilent || CastSync.isActive() || !canStartLocalPlayback(owner))) {
+                    abandonPlaybackFocus(playbackFocusListener, lease);
+                    return;
+                }
                 playbackFocusGranted = true;
                 audioFocus = AUDIO_FOCUSED;
                 if (resumeAudioOnFocusGain && focusResumeMessage == owner && focusResumePlayerNum == playerNum
@@ -1990,8 +2001,18 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return !isTemporaryPlayback(message) || canStartVideoPlayback();
     }
 
+    public boolean isCallActiveForPlayback() {
+        if (callInProgress || VoIPService.isAnyKindOfCallActive()) return true;
+        final VoIPService incoming = VoIPService.getSharedInstance();
+        return incoming != null && incoming.getCallState() == VoIPService.STATE_WAITING_INCOMING;
+    }
+
     public boolean canStartVideoPlayback() {
-        if (callInProgress || VoIPService.isAnyKindOfCallActive() || raiseToEarRecord
+        return !isCallActiveForPlayback() && canStartVideoPlaybackOutsideCall();
+    }
+
+    public boolean canStartVideoPlaybackOutsideCall() {
+        if (raiseToEarRecord
                 || hasRecordAudioFocus || pendingVoiceRecordingGeneration >= 0
                 || recordStartRunnable != null || audioRecorderV2StartRunnable != null) {
             return false;
@@ -2113,6 +2134,42 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         failCurrentPlayback(message, playerNum, null);
     }
 
+    private boolean isMutedInlineHandoff() {
+        return videoPlayer != null && videoPlayer.isInlineCallMuted() && !isPaused && videoPlayer.isPlaying();
+    }
+
+    private boolean muteInlineVideoForCall(MessageObject message) {
+        return message != null && message.isVideo() && !message.isRoundVideo() && isCallActiveForPlayback();
+    }
+
+    private void onPlaybackCallStateChanged() {
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.playbackCallStateChanged);
+        refreshInlineCallVolume();
+    }
+
+    private void refreshInlineCallVolume() {
+        final VideoPlayer owner = videoPlayer;
+        final MessageObject message = playingMessageObject;
+        if (owner == null || !currentPlaybackIntent(message) || !message.isVideo() || message.isRoundVideo()) return;
+        if (isCallActiveForPlayback()) {
+            setPlayerVolume();
+            if (!playbackFocusGranted && playbackIntentPaused && !isSilent
+                    && focusLossWantsResume && focusLossIntent == playbackIntentGeneration.get()) return;
+            abandonPlaybackFocus(playbackFocusListener, playbackFocusLeaseGeneration);
+            return;
+        }
+        if (!owner.isInlineCallMuted() || isPaused || playbackIntentPaused || !owner.isPlaying()) return;
+        final long intent = playbackIntentGeneration.get();
+        boolean granted = checkAudioFocus(message);
+        if (owner != videoPlayer || message != playingMessageObject || intent != playbackIntentGeneration.get()
+                || isPaused || !currentPlaybackIntent(message)) return;
+        if (!granted) {
+            if (!isCallActiveForPlayback()) pauseMessage(message, false);
+        } else if (!playbackIntentPaused) {
+            setPlayerVolume();
+        }
+    }
+
     private void setPlayerVolume() {
         try {
             float volume;
@@ -2126,7 +2183,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             if (audioPlayer != null) {
                 audioPlayer.setVolume(CastSync.isActive() ? 0.0f : volume * audioVolume);
             } else if (videoPlayer != null) {
-                videoPlayer.setVolume(CastSync.isActive() ? 0.0f : volume);
+                boolean holdSilence = videoPlayer.isInlineCallMuted() && !playbackFocusGranted;
+                videoPlayer.setInlineVideoVolume(CastSync.isActive() ? 0.0f : volume,
+                        holdSilence || muteInlineVideoForCall(playingMessageObject));
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -2508,6 +2567,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     @SuppressWarnings("unchecked")
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.didStartedCall || id == NotificationCenter.didEndCall) {
+            onPlaybackCallStateChanged();
+            return;
+        }
         if (isFeedMusicPlaylist() && (id == NotificationCenter.feedNeedReload || id == NotificationCenter.channelRightsUpdated
                 || id == NotificationCenter.dialogsNeedReload || id == NotificationCenter.chatInfoDidLoad
                 || id == NotificationCenter.appDidLogout || id == NotificationCenter.messagesDeleted
@@ -4937,7 +5000,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         final boolean shouldPlay = player.isPlaying();
         player.pause();
-        final boolean muted = player.isMuted();
+        final boolean muted = player.isViewerMuteRequested();
+        VideoPlaybackFocus viewerFocus = player.detachTransientAudioFocus();
+        if (viewerFocus != null) viewerFocus.release();
         final long generation = musicReturnIntentGeneration.get();
         final long admissionIntent = playbackIntentGeneration.get();
         final MessageObject previousMessage = playingMessageObject;
@@ -4958,6 +5023,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             }
             return;
         }
+        final boolean silentHandoff = shouldPlay && muteInlineVideoForCall(messageObject) && canStartVideoPlaybackOutsideCall();
+        if (silentHandoff) player.setInlineVideoVolume(muted ? 0f : VOLUME_NORMAL, true);
+        videoPlayer = player;
         isSilent = muted;
         beginPlaybackIntent(messageObject, !shouldPlay);
         final long intent = playbackIntentGeneration.get();
@@ -4980,7 +5048,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (roundPip != null && playingMessageObject != null && !isSamePlayingMessage(messageObject)) {
             roundPip.retainPlaybackFrame();
         }
-        videoPlayer = player;
         playingMessageObject = messageObject;
         int tag = ++playerNum;
         ++roundVideoOutputGeneration;
@@ -5052,8 +5119,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             videoPlayer.setTextureView(currentTextureView);
         }
 
-        final boolean granted = !shouldPlay || checkAudioFocus(messageObject);
-        if (intent != playbackIntentGeneration.get() || generation != musicReturnIntentGeneration.get()
+        if (silentHandoff) abandonPlaybackFocus(playbackFocusListener, playbackFocusLeaseGeneration);
+        final boolean granted = !shouldPlay || (silentHandoff && isCallActiveForPlayback()
+                ? canStartVideoPlaybackOutsideCall() : checkAudioFocus(messageObject));
+        if (intent != playbackIntentGeneration.get() || (!silentHandoff && generation != musicReturnIntentGeneration.get())
                 || videoPlayer != player || playingMessageObject != messageObject) return;
         setPlayerVolume();
 
@@ -5067,7 +5136,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         if (!isPaused) startProgressTimer(playingMessageObject);
         NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingDidStart, messageObject, previousMessage);
-        if (intent != playbackIntentGeneration.get() || generation != musicReturnIntentGeneration.get()
+        if (intent != playbackIntentGeneration.get() || (!silentHandoff && generation != musicReturnIntentGeneration.get())
                 || videoPlayer != player || playingMessageObject != messageObject) return;
         if (!isPaused && !playbackIntentPaused && granted) player.play();
 
@@ -6000,6 +6069,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         isSilent = value;
         if (videoPlayer != null) {
             videoPlayer.setLooping(value);
+            if (!value && isMutedInlineHandoff() && !isCallActiveForPlayback()) {
+                refreshInlineCallVolume();
+            }
         }
         setPlayerVolume();
         if (profileMusicIntent) notifyBannerProfileMusicChanged();
@@ -6082,6 +6154,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
     public boolean isStreamingCurrentAudio() {
         return isStreamingCurrentAudio;
+    }
+
+    public void onViewerAdoptedVideoPlayer(VideoPlayer adopted) {
+        if (videoPlayer == adopted && (playingMessageObject == null || playingMessageObject == goingToShowMessageObject)) {
+            videoPlayer = null;
+        }
     }
 
     public boolean isCurrentPlayer(VideoPlayer player) {

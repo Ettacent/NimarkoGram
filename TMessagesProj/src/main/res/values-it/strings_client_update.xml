@@ -76,4 +76,5 @@
     <string name="VoipNeedCameraPermission">NimarkoGram deve poter accedere alla fotocamera per permetterti di effettuare videochiamate.</string>
     <string name="PreviewForwardFile_one">Inoltra un file</string>
     <string name="PreviewForwardFile_other">Inoltra %1$d file</string>
+    <string name="NM_WidgetUnavailable">Widget non disponibile</string>
 </resources>

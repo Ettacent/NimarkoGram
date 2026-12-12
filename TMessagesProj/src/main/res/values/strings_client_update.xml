@@ -2,4 +2,5 @@
 <!-- Modifications Copyright (C) 2026 Ettacent -->
 <resources>
     <string name="PreviewForwardFile_other">Forward %1$d files</string>
+    <string name="NM_WidgetUnavailable">Widget unavailable</string>
 </resources>

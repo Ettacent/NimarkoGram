@@ -1182,7 +1182,7 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     protected void processDownloadObjects(int type, ArrayList<DownloadObject> objects) {
-        if (objects.isEmpty()) {
+        if (objects.isEmpty() || (getCurrentDownloadMask() & type) == 0) {
             return;
         }
         ArrayList<DownloadObject> queue;
@@ -1589,6 +1589,16 @@ public class DownloadController extends BaseController implements NotificationCe
             previous.active = false;
         }
         return attempt;
+    }
+
+    public boolean isActiveDownloadForMessage(MessageObject message, String fileName) {
+        if (message == null || message.currentAccount != currentAccount || fileName == null
+                || message.isRoundVideo()) return false;
+        DownloadAttempt attempt = downloadAttempts.get(downloadKey(message.getDocument()));
+        return attempt != null && attempt.active && !attempt.cancelled && attempt.owner.isCurrent()
+                && attempt.requester.getDialogId() == message.getDialogId()
+                && attempt.requester.getFeedRealId() == message.getFeedRealId()
+                && fileName.equals(attempt.row.getFileName()) && getFileLoader().isLoadingFile(fileName);
     }
 
     private DownloadAttempt getRoundVideoDownloadAttempt(TLRPC.Document document) {

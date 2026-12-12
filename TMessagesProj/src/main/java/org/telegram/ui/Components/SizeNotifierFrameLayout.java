@@ -64,6 +64,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private boolean animationInProgress;
     private boolean skipBackgroundDrawing;
     SnowflakesEffect snowflakesEffect;
+    private boolean snowPaused;
     public View backgroundView;
     private GiftContainer giftContainer;
     private GiftView giftView;
@@ -194,7 +195,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                         canvas.clipRect(0, actionBarHeight, width, getMeasuredHeight() - bottomClip);
                         drawable.setBounds(x, y, x + width, y + height);
                         drawable.draw(canvas);
-                        checkSnowflake(canvas);
+                        if (a == 1) checkSnowflake(canvas);
                         canvas.restore();
                         if (a == 1) {
                             placeGift(motionBackgroundDrawable);
@@ -221,7 +222,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     }
                     drawable.setBounds(0, 0, getMeasuredWidth(), getRootView().getMeasuredHeight());
                     drawable.draw(canvas);
-                    checkSnowflake(canvas);
+                    if (a == 1) checkSnowflake(canvas);
                     if (bottomClip != 0) {
                         canvas.restore();
                     }
@@ -232,7 +233,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     }
                     drawable.setBounds(0, backgroundTranslationY, getMeasuredWidth(), backgroundTranslationY + getRootView().getMeasuredHeight());
                     drawable.draw(canvas);
-                    checkSnowflake(canvas);
+                    if (a == 1) checkSnowflake(canvas);
                     if (bottomClip != 0) {
                         canvas.restore();
                     }
@@ -244,7 +245,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                         canvas.scale(scale, scale);
                         drawable.setBounds(0, 0, (int) Math.ceil(getMeasuredWidth() / scale), (int) Math.ceil(getRootView().getMeasuredHeight() / scale));
                         drawable.draw(canvas);
-                        checkSnowflake(canvas);
+                        if (a == 1) checkSnowflake(canvas);
                         canvas.restore();
                     } else {
                         int actionBarHeight = (isActionBarVisible() ? ActionBar.getCurrentActionBarHeight() : 0) + (isStatusBarVisible() && occupyStatusBar ? AndroidUtilities.statusBarHeight : 0);
@@ -260,7 +261,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                         canvas.clipRect(0, actionBarHeight, width, getMeasuredHeight() - bottomClip);
                         drawable.setBounds(x, y, x + width, y + height);
                         drawable.draw(canvas);
-                        checkSnowflake(canvas);
+                        if (a == 1) checkSnowflake(canvas);
                         canvas.restore();
                     }
                 } else {
@@ -281,7 +282,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     );
 
                     drawable.draw(canvas);
-                    checkSnowflake(canvas);
+                    if (a == 1) checkSnowflake(canvas);
                     if (bottomClip != 0) {
                         canvas.restore();
                     }
@@ -532,6 +533,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     }
 
     public void onPause() {
+        snowPaused = true;
         if (parallaxEffect != null) {
             parallaxEffect.setEnabled(false);
         }
@@ -539,6 +541,9 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     }
 
     public void onResume() {
+        snowPaused = false;
+        if (backgroundView != null && (snowflakesEffect != null || app.nimarkogram.messenger.AppConfig.drawSnowInChat
+                || Theme.canStartHolidayAnimation())) backgroundView.invalidate();
         if (parallaxEffect != null) {
             parallaxEffect.setEnabled(true);
         }
@@ -642,16 +647,18 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     }
 
     private void checkSnowflake(Canvas canvas) {
+        if (snowPaused || backgroundView == null) return;
         boolean userForced = app.nimarkogram.messenger.AppConfig.drawSnowInChat;
         boolean wantSnow = userForced
                 || (Theme.canStartHolidayAnimation() && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND));
-        if (backgroundView != null && wantSnow) {
-            if (snowflakesEffect == null) {
-                snowflakesEffect = new SnowflakesEffect(1);
-                snowflakesEffect.setForcedColor(0xFFFFFFFF);
-            }
+        if (wantSnow != (snowflakesEffect != null)) {
+            snowflakesEffect = wantSnow ? new SnowflakesEffect(1) : null;
+            if (wantSnow) snowflakesEffect.setForcedColor(0xFFFFFFFF);
+            backgroundView.post(staticChangedListener);
+        }
+        if (snowflakesEffect != null) {
+            snowflakesEffect.bypassLiteMode = userForced;
             snowflakesEffect.onDraw(backgroundView, canvas);
-            backgroundView.invalidate();
         }
     }
 

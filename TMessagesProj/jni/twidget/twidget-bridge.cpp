@@ -6,10 +6,8 @@
 #include <ctime>
 #include <jni.h>
 #include <memory>
-#include <mutex>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #ifdef __ANDROID__
 #include <android/log.h>
 #include <sys/resource.h>
@@ -106,9 +104,6 @@ class AndroidBackend final {
         check(e);
     }
     ~AndroidBackend() { env()->DeleteGlobalRef(object_); }
-#ifdef WIDGET_SANDBOX_TESTING
-    jobject test_object(JNIEnv *e) { return e->NewLocalRef(object_); }
-#endif
 
     static TwsHost table(std::shared_ptr<AndroidBackend> *holder) {
         TwsHost t{};
@@ -328,10 +323,6 @@ class AndroidBackend final {
         layer_;
 };
 
-#ifdef WIDGET_SANDBOX_TESTING
-std::mutex backendsMutex;
-std::unordered_map<jlong, std::weak_ptr<AndroidBackend>> backends;
-#endif
 
 const TwsPlatform platform = {
     []() -> double {
@@ -410,20 +401,10 @@ extern "C" JNIEXPORT jlong JNICALL Java_org_telegram_utils_twidget_WidgetSandbox
         e->DeleteLocalRef(type);
         return 0;
     }
-#ifdef WIDGET_SANDBOX_TESTING
-    {
-        std::lock_guard lock(backendsMutex);
-        backends[jlong(id)] = owner;
-    }
-#endif
     return jlong(id);
 }
 extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_destroy(JNIEnv *, jclass, jlong id) {
     tws_destroy(id);
-#ifdef WIDGET_SANDBOX_TESTING
-    std::lock_guard lock(backendsMutex);
-    backends.erase(id);
-#endif
 }
 extern "C" JNIEXPORT void JNICALL
 Java_org_telegram_utils_twidget_WidgetSandboxNative_visible(JNIEnv *, jclass, jlong id, jboolean visible) {
@@ -469,41 +450,11 @@ extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxN
     JNIEnv *, jclass, jlong id, jint action, jfloat x, jfloat y, jint modifiers) {
     tws_hover(id, action, x, y, modifiers);
 }
-extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_conformance(JNIEnv *, jclass,
-                                                                                                  jboolean enabled) {
-    tws_set_conformance(enabled ? 1 : 0);
-}
-extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_limits(JNIEnv *e, jclass,
-                                                                                              jbyteArray json) {
-    auto value = json ? bytes(e, json) : std::string();
-    tws_set_limits(view(value));
-}
 extern "C" JNIEXPORT void JNICALL Java_org_telegram_utils_twidget_WidgetSandboxNative_attackScan(JNIEnv *, jclass,
                                                                                                  jboolean enabled) {
     attackScan = enabled;
     tws_set_attack_scan(enabled ? 1 : 0);
 }
-
-#ifdef WIDGET_SANDBOX_TESTING
-extern "C" JNIEXPORT jobject JNICALL
-Java_org_telegram_ui_Components_WidgetSandboxTestNative_backend(JNIEnv *e, jclass, jlong id) {
-    std::lock_guard lock(backendsMutex);
-    auto it = backends.find(id);
-    auto backend = it == backends.end() ? nullptr : it->second.lock();
-    return backend ? backend->test_object(e) : nullptr;
-}
-extern "C" JNIEXPORT jbyteArray JNICALL
-Java_org_telegram_ui_Components_WidgetSandboxTestNative_probe(JNIEnv *e, jclass, jlong id, jbyteArray code) {
-    auto value = bytes(e, code);
-    std::string answer;
-    tws_probe(id, view(value), stringSink(answer));
-    return bytes(e, answer);
-}
-extern "C" JNIEXPORT jint JNICALL
-Java_org_telegram_ui_Components_WidgetSandboxTestNative_liveSessions(JNIEnv *, jclass) {
-    return tws_live_sessions();
-}
-#endif
 
 extern "C" bool registerTwidgetNatives(JNIEnv *e) {
     if (!e || e->GetJavaVM(&vm) != JNI_OK)
@@ -532,7 +483,6 @@ extern "C" bool registerTwidgetNatives(JNIEnv *e) {
         BIND(tick, "(JFZZZ)V"),
         BIND(touch, "(JIFFIZZII)V"),
         BIND(hover, "(JIFFI)V"),
-        BIND(conformance, "(Z)V"),
         BIND(attackScan, "(Z)V")};
 #undef BIND
     int status = e->RegisterNatives(type, methods, sizeof(methods) / sizeof(methods[0]));

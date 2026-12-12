@@ -141,6 +141,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     private boolean supportsHolidayImage;
     private SnowflakesEffect snowflakesEffect;
+    private boolean snowPaused;
     private FireworksEffect fireworksEffect;
     private Paint.FontMetricsInt fontMetricsInt;
     private boolean manualStart;
@@ -856,8 +857,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
             }
             if (snowflakesEffect != null) {
-                snowflakesEffect.onDraw(this, canvas);
-                invalidate();
+                if (!snowPaused) snowflakesEffect.onDraw(this, canvas);
             } else if (fireworksEffect != null) {
                 fireworksEffect.onDraw(this, canvas);
             }
@@ -2107,8 +2107,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         ignoreLayoutRequest = false;
 
         setMeasuredDimension(width, actionBarHeight + (occupyStatusBar ? getStatusBarInset() : 0) + extraHeight);
-        if (prevWidth != width && chatAvatarContainer != null && chatAvatarContainer.isFeedHeader()
-                && chatAvatarContainer.shouldUseCompactTitleIsland()) {
+        if (prevWidth != width && chatAvatarContainer != null && chatAvatarContainer.shouldUseCompactTitleIsland()) {
             checkAvatarContainerWidth(animatorAvatarContainerWidth.isAnimating());
         }
 
@@ -2388,12 +2387,15 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     public void onResume() {
+        if (snowPaused && snowflakesEffect != null) invalidate();
+        snowPaused = false;
         menuOverlayUnavailable = false;
         resumed = true;
         updateAttachState();
     }
 
     protected void onPause() {
+        snowPaused = true;
         closeMenuOverlay(false);
         resumed = false;
         deferTitlePresentation();
@@ -3508,8 +3510,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             return 0;
         }
         final boolean scheduled = chatAvatarContainer.isScheduledHeader();
-        if (!calculateChatAvatarOvalBounds(chatAvatarOvalBounds, scheduled || chatAvatarContainer.isFeedHeader()
-                ? getMeasuredWidth() : getWidth())) return 0;
+        if (!calculateChatAvatarOvalBounds(chatAvatarOvalBounds, getMeasuredWidth())) return 0;
         final int glassPadding = dp(6);
         final int drawableContentWidth = Math.max(
                 0, chatAvatarOvalBounds.width() - glassPadding * 2);
@@ -3539,12 +3540,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             return chatAvatarOvalBounds.width() - dp(6);
         }
         if (container == null || container != chatAvatarContainer
-                || !container.isLaidOut()
                 || container.isCenterChatTitleEnabled()
-                || !calculateChatAvatarOvalBounds(chatAvatarOvalBounds)) {
+                || !calculateChatAvatarOvalBounds(chatAvatarOvalBounds, getMeasuredWidth())) {
             return -1;
         }
-        return Math.round(chatAvatarOvalBounds.right - container.getX()) - dp(6);
+        final float left = container.isLaidOut() ? container.getX() : getChatAvatarContainerLeftMargin(container);
+        return Math.round(chatAvatarOvalBounds.right - left) - dp(6);
     }
 
     public float getChatAvatarOvalCenterInContainer(ChatAvatarContainer container) {

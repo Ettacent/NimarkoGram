@@ -3241,15 +3241,30 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
     }
 
-    private boolean deferProfileNavigation(BaseFragment fragment, Runnable onReady) {
-        if (!(fragment instanceof org.telegram.ui.ProfileActivity)) {
+    private static boolean canDeferChatNavigation(NavigationParams params) {
+        return !params.preview && !params.removeLast && !params.noAnimation
+                && params.fragment instanceof ChatActivity chat && chat.needsPeerPreparation();
+    }
+
+    private boolean deferPeerNavigation(BaseFragment fragment, NavigationParams deferred) {
+        if (deferred == null) {
             invalidateDeferredProfileNavigation();
             return false;
         }
         final BaseFragment source = getLastFragmentIncludeMainTabs();
-        final java.util.function.BooleanSupplier requestCurrent = source != null
+        final java.util.function.BooleanSupplier requestCurrent = source != null && source.getParentLayout() != null
                 ? source.captureNavigationRequest() : captureNavigationRequest();
-        return ((org.telegram.ui.ProfileActivity) fragment).prepareChatForNavigation(requestCurrent, onReady);
+        if (fragment instanceof ChatActivity chat) {
+            return chat.preparePeerForNavigation(requestCurrent, () -> {
+                if (chat.getMessagesController().checkCanOpenChat(chat.getArguments(), source)) presentFragment(deferred);
+            }, () -> {
+                if (requestCurrent.getAsBoolean() && source != null && source.getParentActivity() != null) {
+                    org.telegram.ui.Components.BulletinFactory.of(source).createErrorBulletin(
+                            org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.ErrorOccurred)).show();
+                }
+            });
+        }
+        return ((org.telegram.ui.ProfileActivity) fragment).prepareChatForNavigation(requestCurrent, () -> presentFragment(deferred));
     }
 
     @Override
@@ -3294,7 +3309,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             return false;
         }
         final NavigationParams deferredParams;
-        if (fragment instanceof org.telegram.ui.ProfileActivity) {
+        if (fragment instanceof org.telegram.ui.ProfileActivity || canDeferChatNavigation(params)) {
             deferredParams = new NavigationParams(fragment);
             deferredParams.removeLast = params.removeLast;
             deferredParams.noAnimation = params.noAnimation;
@@ -3308,7 +3323,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         } else {
             deferredParams = null;
         }
-        if (deferProfileNavigation(fragment, () -> presentFragment(deferredParams))) {
+        if (deferPeerNavigation(fragment, deferredParams)) {
             return true;
         }
 

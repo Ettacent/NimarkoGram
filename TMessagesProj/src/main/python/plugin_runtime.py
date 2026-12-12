@@ -532,6 +532,28 @@ def _install_thread_propagation():
 
         if not _TIMER_PATCHED:
             original_timer_init = threading.Timer.__init__
+            original_timer_run = threading.Timer.run
+
+            @functools.wraps(original_timer_run)
+            def owned_timer_run(self):
+                token = getattr(self, "_nimarko_runtime_token", None)
+                if token is None:
+                    return original_timer_run(self)
+                try:
+                    handle = _register_cleanup(
+                        _StopEvent(token), self.finished.set)
+                except RuntimeError:
+                    self.finished.set()
+                    return
+                try:
+                    return original_timer_run(self)
+                finally:
+                    with _cleanup_lock:
+                        pending = _cleanups.get(token)
+                        if pending is not None:
+                            pending.pop(handle, None)
+                            if not pending:
+                                del _cleanups[token]
 
             @functools.wraps(original_timer_init)
             def owned_timer_init(
@@ -554,6 +576,7 @@ def _install_thread_propagation():
                     args=args, kwargs=kwargs)
                 self._nimarko_runtime_token = token
 
+            threading.Timer.run = owned_timer_run
             threading.Timer.__init__ = owned_timer_init
             _TIMER_PATCHED = True
     except Exception:

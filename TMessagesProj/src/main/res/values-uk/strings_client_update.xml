@@ -73,4 +73,5 @@
     <string name="PreviewForwardFile_few">Переслати %1$d файли</string>
     <string name="PreviewForwardFile_many">Переслати %1$d файлів</string>
     <string name="PreviewForwardFile_other">Переслати файли (%1$d)</string>
+    <string name="NM_WidgetUnavailable">Віджет недоступний</string>
 </resources>

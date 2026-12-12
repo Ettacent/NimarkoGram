@@ -289,7 +289,7 @@ final class SystemHost {
             return false;
         }
         final PictureInPictureParams params = buildParams(session);
-        startEnter(session);
+        if (!startEnter(session)) return false;
         try {
             if (activity.enterPictureInPictureMode(params)) {
                 return true;
@@ -361,8 +361,9 @@ final class SystemHost {
         if (candidate == null) {
             return;
         }
-        final PictureInPictureParams params = buildParams(candidate);
-        startEnter(candidate);
+        final PipSession session = candidate;
+        final PictureInPictureParams params = buildParams(session);
+        if (!startEnter(session)) return;
         try {
             if (!activity.enterPictureInPictureMode(params)) {
                 exitToApp();
@@ -415,53 +416,67 @@ final class SystemHost {
         }
     }
 
-    private void startEnter(@NonNull PipSession session) {
-        if (layout == null || activity == null) {
-            return;
+    private boolean startEnter(@NonNull PipSession session) {
+        if (layout == null || activity == null || active != null || !coordinator.isRegistered(session)) {
+            return false;
         }
         PipCoordinator.log("system: start enter, from state " + session.state);
         final Rect hint = new Rect();
         if (!getSourceRect(session, hint)) {
             hint.setEmpty();
         }
+        if (layout == null || activity == null || active != null || !coordinator.isRegistered(session)) return false;
         active = session;
         candidate = null;
         entering = true;
         session.stateBeforeSystem = session.state;
 
         final View systemView = session.floating == null ? session.content.createSystemView(activity) : null;
+        if (active != session || !coordinator.isRegistered(session)) {
+            if (systemView != null) session.content.releaseSystemView(systemView);
+            return false;
+        }
+        activeSystemView = systemView;
         final boolean showOnComplete = systemView != null && hint.isEmpty();
         if (contentVisibility != null && !showOnComplete) {
             contentVisibility.setHidden(true);
         }
-        final PipTextureView target;
+        if (active != session) return false;
         if (systemView != null) {
-            target = null;
             if (showOnComplete) {
                 systemView.setVisibility(View.INVISIBLE);
             }
             layout.setTarget(systemView, hint);
+            if (active != session) return false;
             session.content.onSystemEnter(systemView);
         } else if (session.state == PipSession.STATE_FLOATING && session.floating != null) {
-            target = session.floating.detachForSystem();
+            final PipTextureView target = session.floating.detachForSystem();
+            if (active != session || !coordinator.isRegistered(session)) {
+                if (target != null) target.releaseSurfaceTexture();
+                return false;
+            }
+            activeTarget = target;
             layout.setTarget(target, hint);
         } else {
-            target = new PipTextureView(activity);
-            layout.setTarget(target, hint);
-            session.content.releasePrimary(target);
+            activeTarget = new PipTextureView(activity);
+            layout.setTarget(activeTarget, hint);
+            if (active != session) return false;
+            session.content.releasePrimary(activeTarget);
         }
+        if (active != session || !coordinator.isRegistered(session)) return false;
         layout.bringToFront();
-        activeTarget = target;
-        activeSystemView = systemView;
         session.state = PipSession.STATE_SYSTEM;
         updateMediaSession(session);
+        return active == session;
     }
 
     private void completeEnter() {
         PipCoordinator.log("system: complete enter");
         isInPip = true;
         if (entering && active != null && activeSystemView != null) {
-            active.content.onSystemEntered(activeSystemView);
+            final PipSession session = active;
+            session.content.onSystemEntered(activeSystemView);
+            if (active != session) return;
         }
         if (entering) {
             entering = false;
@@ -506,9 +521,15 @@ final class SystemHost {
         }
         if (session != null && systemView != null) {
             session.state = session.stateBeforeSystem;
-            session.content.onSystemExit(systemView);
-            session.content.releaseSystemView(systemView);
-            coordinator.invalidateSystem();
+            try {
+                session.content.onSystemExit(systemView);
+            } finally {
+                try {
+                    session.content.releaseSystemView(systemView);
+                } finally {
+                    coordinator.invalidateSystem();
+                }
+            }
             return;
         }
         if (session == null || target == null) {
@@ -555,6 +576,7 @@ final class SystemHost {
         active = null;
         activeTarget = null;
         activeSystemView = null;
+        entering = false;
         if (layout != null) {
             layout.setTarget(null, null);
         }

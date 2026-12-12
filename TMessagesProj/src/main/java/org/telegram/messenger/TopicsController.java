@@ -544,6 +544,11 @@ public class TopicsController extends BaseController {
     }
 
     public void reloadTopics(long chatId, ArrayList<TLRPC.TL_forumTopic> topicsToReload, Runnable callback) {
+        reloadTopics(chatId, topicsToReload, callback, null);
+    }
+
+    private void reloadTopics(long chatId, ArrayList<TLRPC.TL_forumTopic> topicsToReload, Runnable callback,
+                              java.util.function.BooleanSupplier navigation) {
         final boolean isMonoForum = getMessagesController().isMonoForum(-chatId);
         TLObject request;
 
@@ -566,6 +571,7 @@ public class TopicsController extends BaseController {
             request = req;
         }
         getConnectionsManager().sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (navigation != null && !navigation.getAsBoolean()) return;
             if (response != null && isMonoForum) {
                 LongSparseArray<TLRPC.Message> messagesMap = new LongSparseArray<>();
                 TLRPC.TL_messages_savedDialogs dialogs = (TLRPC.TL_messages_savedDialogs) response;
@@ -575,6 +581,7 @@ public class TopicsController extends BaseController {
                 }
 
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (navigation != null && !navigation.getAsBoolean()) return;
                     getMessagesController().putUsers(dialogs.users, false);
                     getMessagesController().putChats(dialogs.chats, false);
 
@@ -601,6 +608,7 @@ public class TopicsController extends BaseController {
                     messagesMap.put(topics.messages.get(i).id, topics.messages.get(i));
                 }
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (navigation != null && !navigation.getAsBoolean()) return;
                     getMessagesController().putUsers(((TLRPC.TL_messages_forumTopics) response).users, false);
                     getMessagesController().putChats(((TLRPC.TL_messages_forumTopics) response).chats, false);
 
@@ -611,6 +619,8 @@ public class TopicsController extends BaseController {
                         callback.run();
                     }
                 });
+            } else if (navigation != null) {
+                callback.run();
             }
         }));
     }
@@ -1390,8 +1400,13 @@ public class TopicsController extends BaseController {
     }
 
     public void loadTopic(long chatId, long topicId, Runnable runnable) {
+        loadTopicForNavigation(chatId, topicId, null, runnable);
+    }
+
+    public void loadTopicForNavigation(long chatId, long topicId, java.util.function.BooleanSupplier navigation, Runnable runnable) {
         getMessagesStorage().loadTopics(-chatId, topics -> {
             AndroidUtilities.runOnUIThread(() -> {
+                if (navigation != null && !navigation.getAsBoolean()) return;
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("loaded from cache " + chatId + " topics_count=" + (topics == null ? 0 : topics.size()));
                 }
@@ -1409,7 +1424,7 @@ public class TopicsController extends BaseController {
                         topic.id = (int) topicId;
                     }
                     topicToReload.add(topic);
-                    reloadTopics(chatId, topicToReload, runnable);
+                    reloadTopics(chatId, topicToReload, runnable, navigation);
                 }
             });
         });

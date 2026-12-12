@@ -42,7 +42,9 @@ public class SnowflakesEffect {
 
     Bitmap particleBitmap;
 
-    private long lastAnimationTime;
+    private long lastAnimationTime = -1;
+    private int emissionRemainder;
+    private final java.util.Random random = new java.util.Random();
 
     private static int alphaToInt(float alpha) {
         return Math.round(255f * Utilities.clamp01(alpha));
@@ -146,9 +148,9 @@ public class SnowflakesEffect {
                 if (freeParticles.size() < 40) {
                     freeParticles.add(particle);
                 }
-                particles.remove(a);
+                Particle last = particles.remove(--count);
+                if (a < count) particles.set(a, last);
                 a--;
-                count--;
                 continue;
             }
             if (viewType == 0) {
@@ -162,6 +164,8 @@ public class SnowflakesEffect {
                     particle.alpha = AndroidUtilities.accelerateInterpolator.getInterpolation(particle.currentTime / 200.0f);
                 } else if (particle.lifeTime - particle.currentTime < 2000) {
                     particle.alpha = AndroidUtilities.decelerateInterpolator.getInterpolation((particle.lifeTime - particle.currentTime) / 2000);
+                } else {
+                    particle.alpha = 1f;
                 }
             }
             particle.x += particle.vx * particle.velocity * dt / 500.0f;
@@ -171,10 +175,10 @@ public class SnowflakesEffect {
     }
 
     public void onDraw(View parent, Canvas canvas) {
-        if (parent == null || canvas == null) {
-            return;
-        }
-        if (!bypassLiteMode && !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)) {
+        if (parent == null || canvas == null || !parent.isShown() || parent.getWindowVisibility() != View.VISIBLE
+                || parent.getMeasuredWidth() <= 0 || parent.getMeasuredHeight() <= 0
+                || !bypassLiteMode && !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)) {
+            lastAnimationTime = -1;
             return;
         }
 
@@ -203,27 +207,33 @@ public class SnowflakesEffect {
             }
         }
 
-        int createPerFrame = viewType == 0 ? 1 : 10;
+        long now = SystemClock.uptimeMillis();
+        long elapsed = lastAnimationTime < 0 ? 0 : now - lastAnimationTime;
+        lastAnimationTime = now;
+        int dt = elapsed < 0 || elapsed > 250 ? 0 : (int) Math.min(50, elapsed);
+        if (dt > 0) updateParticles(dt);
+        emissionRemainder += dt * 60 * (viewType == 0 ? 1 : 10);
+        int attempts = emissionRemainder / 1000;
+        emissionRemainder %= 1000;
         if (particles.size() < maxCount) {
-            for (int i = 0; i < createPerFrame; i++) {
-                if (particles.size() < maxCount && Utilities.random.nextFloat() > 0.7f) {
+            for (int i = 0; i < attempts; i++) {
+                if (particles.size() < maxCount && random.nextFloat() > 0.7f) {
                     int statusBarHeight = AndroidUtilities.statusBarHeight;
-                    float cx = Utilities.random.nextFloat() * parent.getMeasuredWidth();
+                    float cx = random.nextFloat() * parent.getMeasuredWidth();
                     float cy;
                     if (viewType == 0) {
-                        cy = statusBarHeight + Utilities.random.nextFloat() * (parent.getMeasuredHeight() - dp(20) - statusBarHeight);
+                        cy = statusBarHeight + random.nextFloat() * (parent.getMeasuredHeight() - dp(20) - statusBarHeight);
                     } else {
-                        cy = Utilities.random.nextFloat() * (parent.getMeasuredHeight());
+                        cy = random.nextFloat() * (parent.getMeasuredHeight());
                     }
 
-                    int angle = Utilities.random.nextInt(40) - 20 + 90;
+                    int angle = random.nextInt(40) - 20 + 90;
                     float vx = (float) Math.cos(Math.PI / 180.0 * angle);
                     float vy = (float) Math.sin(Math.PI / 180.0 * angle);
 
                     Particle newParticle;
                     if (!freeParticles.isEmpty()) {
-                        newParticle = freeParticles.get(0);
-                        freeParticles.remove(0);
+                        newParticle = freeParticles.remove(freeParticles.size() - 1);
                     } else {
                         newParticle = new Particle();
                     }
@@ -236,26 +246,20 @@ public class SnowflakesEffect {
                     newParticle.alpha = 0.0f;
                     newParticle.currentTime = 0;
 
-                    newParticle.scale = Utilities.random.nextFloat() * 1.2f;
-                    newParticle.type = Utilities.random.nextInt(2);
+                    newParticle.scale = random.nextFloat() * 1.2f;
+                    newParticle.type = random.nextInt(2);
 
                     if (viewType == 0) {
-                        newParticle.lifeTime = 2000 + Utilities.random.nextInt(100);
+                        newParticle.lifeTime = 2000 + random.nextInt(100);
                     } else {
-                        newParticle.lifeTime = 3000 + Utilities.random.nextInt(2000);
+                        newParticle.lifeTime = 3000 + random.nextInt(2000);
                     }
-                    newParticle.velocity = 20.0f + Utilities.random.nextFloat() * 4.0f;
+                    newParticle.velocity = 20.0f + random.nextFloat() * 4.0f;
                     particles.add(newParticle);
                 }
             }
         }
 
-        long newTime = SystemClock.elapsedRealtime();
-        long dt = lastAnimationTime == 0
-                ? 0
-                : Math.max(0, Math.min(17, newTime - lastAnimationTime));
-        updateParticles(dt);
-        lastAnimationTime = newTime;
         parent.invalidate();
     }
 

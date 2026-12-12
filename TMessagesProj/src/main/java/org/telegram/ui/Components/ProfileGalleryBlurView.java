@@ -320,7 +320,9 @@ public class ProfileGalleryBlurView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         softwareDetached = false;
-        if (!usingRenderNode) {
+        if (usingRenderNode) {
+            invalidate();
+        } else {
             captureGeneration++;
             needNewFrame = sizeChanged = true;
             requestCapture();
@@ -330,10 +332,14 @@ public class ProfileGalleryBlurView extends View {
     @Override
     protected void onDetachedFromWindow() {
         softwareDetached = true;
-        if (!usingRenderNode) {
+        clearSourceListeners();
+        if (usingRenderNode) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && blurNode != null) {
+                blurNode.discardDisplayList();
+            }
+        } else {
             captureGeneration++;
             cancelCaptureInvalidation();
-            clearSourceListeners();
             retireNextFrames();
             loopInvalidate = false;
             needNewFrame = sizeChanged = true;
@@ -774,8 +780,12 @@ public class ProfileGalleryBlurView extends View {
     public void drawRenderNode(Canvas canvas, float width) {
         initRenderNode();
 
-        if (listeners[0] != null) listeners[0].listenInvalidate(null);
-        if (listeners[1] != null) listeners[1].listenInvalidate(null);
+        for (int i = 0; i < 2; i++) {
+            if (listeners[i] != null) {
+                listeners[i].listenInvalidate(null);
+                listeners[i] = null;
+            }
+        }
 
         float scale = getRenderNodeScale();
         blurNode.setPosition(0, 0, (int) Math.ceil(width / scale), (int) Math.ceil((size + actionSize) / scale));

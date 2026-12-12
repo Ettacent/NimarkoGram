@@ -223,6 +223,12 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	private static final int PROXIMITY_SCREEN_OFF_WAKE_LOCK = 32;
 	private static final long PROXIMITY_NEAR_DEBOUNCE_MS = 160L;
 	private static volatile VoIPService sharedInstance;
+	private final Object audioOwner = new Object();
+
+	static Object currentAudioOwner() {
+		final VoIPService service = sharedInstance;
+		return service == null || service.serviceDestroyed || service.isCallEnded ? null : service.audioOwner;
+	}
 	private static Runnable setModeRunnable;
 	private static final Object sync = new Object();
 	private static long soundServiceGeneration;
@@ -255,6 +261,8 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	private int proximityNearGeneration;
 	private boolean isHeadsetPlugged;
 	private int previousAudioOutput = -1;
+	private int audioRouteGeneration;
+	private boolean wiredPlugHandled;
 	private ArrayList<StateListener> stateListeners = new ArrayList<>();
 	private MediaPlayer ringtonePlayer;
 	private Vibrator vibrator;
@@ -577,13 +585,13 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	private BluetoothProfile.ServiceListener serviceListener = new BluetoothProfile.ServiceListener() {
 		@Override
 		public void onServiceDisconnected(int profile) {
-
+			fetchingBluetoothDeviceName = false;
 		}
 
 		@Override
 		public void onServiceConnected(int profile, BluetoothProfile proxy) {
 			try {
-				if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+				if (!serviceDestroyed && !isCallEnded && isBtHeadsetConnected && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
 					for (BluetoothDevice device : proxy.getConnectedDevices()) {
 						if (proxy.getConnectionState(device) != BluetoothProfile.STATE_CONNECTED) {
 							continue;
@@ -592,10 +600,16 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 						break;
 					}
 				}
-				BluetoothAdapter.getDefaultAdapter().closeProfileProxy(profile, proxy);
-				fetchingBluetoothDeviceName = false;
 			} catch (Throwable e) {
 				FileLog.e(e);
+			} finally {
+				fetchingBluetoothDeviceName = false;
+				try {
+					BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+					if (adapter != null) adapter.closeProfileProxy(profile, proxy);
+				} catch (Exception e) {
+					FileLog.e(e);
+				}
 			}
 		}
 	};
@@ -607,24 +621,19 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 
 		@Override
 		public void onReceive(Context context, Intent intent) {
+			if (serviceDestroyed || isCallEnded || sharedInstance != null && sharedInstance != VoIPService.this) return;
 			if (ACTION_HEADSET_PLUG.equals(intent.getAction())) {
-				isHeadsetPlugged = intent.getIntExtra("state", 0) == 1;
-				if (isHeadsetPlugged) {
-					AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-					VoipAudioManager vam = VoipAudioManager.get();
-					if (vam.isSpeakerphoneOn()) {
-						previousAudioOutput = 0;
-					} else if (VoipAudioManager.get().isBluetoothOn()) {
-						previousAudioOutput = 2;
-					} else {
-						previousAudioOutput = 1;
-					}
-					setAudioOutput(1);
-				} else {
-					if (previousAudioOutput >= 0) {
-						setAudioOutput(previousAudioOutput);
-						previousAudioOutput = -1;
-					}
+				final boolean plugged = intent.getIntExtra("state", 0) == 1;
+				if (plugged && wiredPlugHandled) return;
+				wiredPlugHandled = plugged;
+				isHeadsetPlugged = plugged;
+				if (plugged) {
+					previousAudioOutput = VoipAudioManager.get().isSpeakerphoneOn() ? 0 : isBluetoothOn() ? 2 : 1;
+					applyAudioOutput(1);
+				} else if (previousAudioOutput >= 0) {
+					int restore = previousAudioOutput;
+					previousAudioOutput = -1;
+					applyAudioOutput(restore == 2 && !isBluetoothHeadsetConnected() ? 1 : restore);
 				}
 				checkIsNear();
 				updateOutputGainControlState();
@@ -634,7 +643,11 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 				if (BuildVars.LOGS_ENABLED) {
 					FileLog.e("bt headset state = " + intent.getIntExtra(BluetoothProfile.EXTRA_STATE, 0));
 				}
-				updateBluetoothHeadsetState(intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED) == BluetoothProfile.STATE_CONNECTED);
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+					checkUpdateBluetoothHeadset();
+				} else {
+					updateBluetoothHeadsetState(intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED) == BluetoothProfile.STATE_CONNECTED);
+				}
 			} else if (AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED.equals(intent.getAction())) {
 				int state = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_DISCONNECTED);
 				if (BuildVars.LOGS_ENABLED) {
@@ -646,6 +659,8 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 						return;
 					}
 				}
+				if (!isBtHeadsetConnected && (state == AudioManager.SCO_AUDIO_STATE_CONNECTING
+						|| state == AudioManager.SCO_AUDIO_STATE_CONNECTED)) return;
 				bluetoothScoConnecting = state == AudioManager.SCO_AUDIO_STATE_CONNECTING;
 				bluetoothScoActive = state == AudioManager.SCO_AUDIO_STATE_CONNECTED;
 				if (bluetoothScoActive) {
@@ -4473,7 +4488,9 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	}
 
 	public void switchToSpeaker() {
+		final int generation = audioRouteGeneration;
 		AndroidUtilities.runOnUIThread(() -> {
+			if (serviceDestroyed || isCallEnded || sharedInstance != this || generation != audioRouteGeneration) return;
 			VoipAudioManager vam = VoipAudioManager.get();
 			if ((isBluetoothHeadsetConnected() && hasEarpiece()) || isHeadsetPlugged || isSpeakerphoneOn()) {
 				checkIsNear();
@@ -4482,7 +4499,9 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 			vam.setSpeakerphoneOn(true);
 			audioRouteToSet = AUDIO_ROUTE_SPEAKER;
 			checkIsNear();
+			final int route = audioRouteGeneration;
 			vam.isBluetoothAndSpeakerOnAsync((isBluetoothOn, isSpeakerOn) -> {
+				if (serviceDestroyed || isCallEnded || sharedInstance != this || route != audioRouteGeneration) return;
 				checkIsNear();
 				updateOutputGainControlState();
 				for (StateListener l : stateListeners) {
@@ -4492,8 +4511,32 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		}, 500);
 	}
 
+	static void onBluetoothRouteRejected(Object owner) {
+		final VoIPService service = sharedInstance;
+		if (service == null || service.audioOwner != owner || service.serviceDestroyed || service.isCallEnded
+				|| !service.needSwitchToBluetoothAfterScoActivates) return;
+		service.needSwitchToBluetoothAfterScoActivates = false;
+		service.bluetoothScoConnecting = false;
+		service.audioRouteToSet = service.getCurrentAudioRoute();
+		service.checkIsNear();
+		service.notifyBluetoothRouteChanged();
+	}
+
+	private int availableBluetoothRouteId() {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || USE_CONNECTION_SERVICE) return 0;
+		try {
+			AudioDeviceInfo device = VoipAudioManager.get().findBluetoothDevice();
+			return device == null ? -1 : device.getId();
+		} catch (RuntimeException error) {
+			FileLog.e(error);
+			return -1;
+		}
+	}
+
 	public void toggleSpeakerphoneOrShowRouteSheet(Context context, boolean fromOverlayWindow, Integer selectedPos) {
 		if (isBluetoothHeadsetConnected() && hasEarpiece()) {
+			final int menuGeneration = audioRouteGeneration;
+			final int bluetoothRoute = availableBluetoothRouteId();
 			BottomSheet.Builder builder = new BottomSheet.Builder(context)
 					.setTitle(LocaleController.getString(R.string.VoipOutputDevices), true)
 					.selectedPos(selectedPos)
@@ -4505,9 +4548,9 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 							new int[]{R.drawable.msg_call_speaker,
 									isHeadsetPlugged ? R.drawable.calls_menu_headset : R.drawable.msg_call_earpiece,
 									R.drawable.msg_call_bluetooth}, (dialog, which) -> {
-								if (getSharedInstance() == null) {
-									return;
-								}
+								if (sharedInstance != this || serviceDestroyed || isCallEnded || menuGeneration != audioRouteGeneration) return;
+								if (which == 2 && (!isBluetoothHeadsetConnected() || bluetoothRoute < 0
+										|| bluetoothRoute != availableBluetoothRouteId())) return;
 								setAudioOutput(which);
 							});
 
@@ -4531,6 +4574,8 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 			builder.show();
 			return;
 		}
+		++audioRouteGeneration;
+		previousAudioOutput = -1;
 		if (USE_CONNECTION_SERVICE && systemCallConnection != null && systemCallConnection.getCallAudioState() != null) {
 			if (hasEarpiece()) {
 				boolean speakerOn = systemCallConnection.getCallAudioState().getRoute()
@@ -4558,7 +4603,9 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 				audioRouteToSet = bluetoothOn ? AUDIO_ROUTE_BLUETOOTH : AUDIO_ROUTE_EARPIECE;
 			}
 			checkIsNear();
+			final int route = audioRouteGeneration;
 			vam.isBluetoothAndSpeakerOnAsync((isBluetoothOn, isSpeakerOn) -> {
+				if (serviceDestroyed || isCallEnded || sharedInstance != this || route != audioRouteGeneration) return;
 				checkIsNear();
 				updateOutputGainControlState();
 				for (StateListener l : stateListeners) {
@@ -4578,6 +4625,13 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	}
 
 	public void setAudioOutput(int which) {
+		previousAudioOutput = -1;
+		applyAudioOutput(which);
+	}
+
+	private void applyAudioOutput(int which) {
+		++audioRouteGeneration;
+		if (which == 0 || which == 1) needSwitchToBluetoothAfterScoActivates = false;
 		if (BuildVars.LOGS_ENABLED) {
 			FileLog.d("setAudioOutput " + which);
 		}
@@ -4619,7 +4673,6 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 					audioRouteToSet = AUDIO_ROUTE_BLUETOOTH;
 					break;
 				case 1:
-					needSwitchToBluetoothAfterScoActivates = false;
 					if (bluetoothScoActive || bluetoothScoConnecting) {
 						vam.stopBluetooth();
 						bluetoothScoActive = false;
@@ -4630,7 +4683,6 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 					audioRouteToSet = AUDIO_ROUTE_EARPIECE;
 					break;
 				case 0:
-					needSwitchToBluetoothAfterScoActivates = false;
 					if (bluetoothScoActive || bluetoothScoConnecting) {
 						vam.stopBluetooth();
 						bluetoothScoActive = false;
@@ -4692,7 +4744,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		}
 		if (audioConfigured) {
 			VoipAudioManager vam = VoipAudioManager.get();
-			if (vam.isBluetoothOn()) {
+			if (isBluetoothOn()) {
 				return AUDIO_ROUTE_BLUETOOTH;
 			} else if (vam.isSpeakerphoneOn()) {
 				return AUDIO_ROUTE_SPEAKER;
@@ -5499,34 +5551,25 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	}
 
 	private void checkUpdateBluetoothHeadset() {
-		if (USE_CONNECTION_SERVICE || isCallEnded) return;
+		if (USE_CONNECTION_SERVICE || serviceDestroyed || isCallEnded || sharedInstance != null && sharedInstance != this) return;
 		try {
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 				AudioDeviceInfo device = VoipAudioManager.get().findBluetoothDevice();
 				if (device != null) {
 					currentBluetoothDeviceName = device.getProductName().toString();
 				}
-				updateBluetoothHeadsetState(device != null);
-				for (StateListener l : stateListeners) {
-					l.onAudioSettingsChanged();
-				}
+				if (!updateBluetoothHeadsetState(device != null)) notifyBluetoothRouteChanged();
 			} else if (btAdapter == null || !btAdapter.isEnabled()) {
 				updateBluetoothHeadsetState(false);
 			} else if (Build.VERSION.SDK_INT < 24) {
 				int headsetState = btAdapter.getProfileConnectionState(BluetoothProfile.HEADSET);
-				updateBluetoothHeadsetState(headsetState == BluetoothProfile.STATE_CONNECTED);
-				for (StateListener l : stateListeners) {
-					l.onAudioSettingsChanged();
-				}
+				if (!updateBluetoothHeadsetState(headsetState == BluetoothProfile.STATE_CONNECTED)) notifyBluetoothRouteChanged();
 			} else {
 				MediaRouter router = (MediaRouter) getSystemService(Context.MEDIA_ROUTER_SERVICE);
 				MediaRouter.RouteInfo route = router.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO);
 				if (PermissionRequest.hasPermission(Manifest.permission.BLUETOOTH_CONNECT) && route.getDeviceType() == MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH) {
 					int headsetState = btAdapter.getProfileConnectionState(BluetoothProfile.HEADSET);
-					updateBluetoothHeadsetState(headsetState == BluetoothProfile.STATE_CONNECTED);
-					for (StateListener l : stateListeners) {
-						l.onAudioSettingsChanged();
-					}
+					if (!updateBluetoothHeadsetState(headsetState == BluetoothProfile.STATE_CONNECTED)) notifyBluetoothRouteChanged();
 				} else {
 					AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
 					updateBluetoothHeadsetState(am.isBluetoothA2dpOn());
@@ -5708,14 +5751,16 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	}
 
 	private void fetchBluetoothDeviceName() {
-		if (fetchingBluetoothDeviceName) {
-			return;
-		}
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || fetchingBluetoothDeviceName) return;
 		try {
 			currentBluetoothDeviceName = null;
+			BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
 			fetchingBluetoothDeviceName = true;
-			BluetoothAdapter.getDefaultAdapter().getProfileProxy(this, serviceListener, BluetoothProfile.HEADSET);
+			if (adapter == null || !adapter.getProfileProxy(this, serviceListener, BluetoothProfile.HEADSET)) {
+				fetchingBluetoothDeviceName = false;
+			}
 		} catch (Throwable e) {
+			fetchingBluetoothDeviceName = false;
 			FileLog.e(e);
 		}
 	}
@@ -5886,13 +5931,20 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		}
 	}
 
-	private void updateBluetoothHeadsetState(boolean connected) {
+	private void notifyBluetoothRouteChanged() {
+		for (StateListener l : stateListeners) {
+			l.onAudioSettingsChanged();
+		}
+	}
+
+	private boolean updateBluetoothHeadsetState(boolean connected) {
 		boolean routePending = needSwitchToBluetoothAfterScoActivates || bluetoothScoActive || bluetoothScoConnecting
 				|| currentBluetoothDeviceName != null || audioRouteToSet == AUDIO_ROUTE_BLUETOOTH || previousAudioOutput == 2;
-		if (connected == isBtHeadsetConnected && (connected || !routePending)) return;
+		if (connected == isBtHeadsetConnected && (connected || !routePending)) return false;
 		if (BuildVars.LOGS_ENABLED) {
 			FileLog.d("updateBluetoothHeadsetState: " + connected);
 		}
+		final int generation = ++audioRouteGeneration;
 		isBtHeadsetConnected = connected;
 		if (!connected) {
 			needSwitchToBluetoothAfterScoActivates = false;
@@ -5917,8 +5969,15 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 				}
 				if (!hasRtmpStream()) {
 					needSwitchToBluetoothAfterScoActivates = true;
+					final int requestedDevice = availableBluetoothRouteId();
 					AndroidUtilities.runOnUIThread(() -> {
-						if (isCallEnded || sharedInstance != this || !isBtHeadsetConnected || !needSwitchToBluetoothAfterScoActivates) return;
+						if (serviceDestroyed || isCallEnded || sharedInstance != this || generation != audioRouteGeneration
+								|| !isBtHeadsetConnected || !needSwitchToBluetoothAfterScoActivates) return;
+						if (requestedDevice >= 0 && requestedDevice != availableBluetoothRouteId()) {
+							needSwitchToBluetoothAfterScoActivates = false;
+							checkUpdateBluetoothHeadset();
+							return;
+						}
 						try {
 							vam.startBluetooth();
 						} catch (Throwable ignore) {
@@ -5934,9 +5993,8 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 			VoipAudioManager.get().setBluetoothOn(false);
 		}
 		checkIsNear();
-		for (StateListener l : stateListeners) {
-			l.onAudioSettingsChanged();
-		}
+		notifyBluetoothRouteChanged();
+		return true;
 	}
 
 	public String getLastError() {
@@ -6576,10 +6634,8 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 	}
 
 	public static boolean isAnyKindOfCallActive() {
-		if (VoIPService.getSharedInstance() != null) {
-			return VoIPService.getSharedInstance().getCallState() != VoIPService.STATE_WAITING_INCOMING;
-		}
-		return false;
+		VoIPService service = getSharedInstance();
+		return service != null && service.getCallState() != STATE_WAITING_INCOMING;
 	}
 
 	private boolean isFinished() {

@@ -26,6 +26,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.DynamicDrawableSpan;
 import android.text.style.ImageSpan;
+import android.util.SparseArray;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -675,7 +676,42 @@ public class Emoji {
         return replaceEmoji(cs, fontMetrics, createNew, emojiOnly, alignment, 1.0f, 0);
     }
 
+    public static void updateInputEmoji(Spannable text, Paint.FontMetricsInt fontMetrics) {
+        ImageSpan[] existing = text.getSpans(0, text.length(), ImageSpan.class);
+        if (existing.length == 0) {
+            replaceEmoji(text, fontMetrics, false);
+            return;
+        }
+        SparseArray<EmojiSpan> remaining = new SparseArray<>(existing.length);
+        boolean hasImages = false;
+        for (ImageSpan image : existing) {
+            if (!(image instanceof EmojiSpan span)) {
+                hasImages = true;
+                continue;
+            }
+            int start = text.getSpanStart(span);
+            if (start < 0) continue;
+            if (remaining.get(start) != null) text.removeSpan(span);
+            else remaining.put(start, span);
+        }
+        replaceEmoji(text, fontMetrics, false, null, DynamicDrawableSpan.ALIGN_BOTTOM, 1f, 0, remaining, hasImages);
+        for (int i = 0; i < remaining.size(); i++) {
+            text.removeSpan(remaining.valueAt(i));
+        }
+    }
+
+    private static boolean sameMetrics(Paint.FontMetricsInt a, Paint.FontMetricsInt b) {
+        return a == b || a != null && b != null && a.top == b.top && a.ascent == b.ascent
+                && a.descent == b.descent && a.bottom == b.bottom && a.leading == b.leading;
+    }
+
     public static CharSequence replaceEmoji(CharSequence cs, Paint.FontMetricsInt fontMetrics, boolean createNew, int[] emojiOnly, int alignment, float scale, int minusLimit) {
+        return replaceEmoji(cs, fontMetrics, createNew, emojiOnly, alignment, scale, minusLimit, null, false);
+    }
+
+    private static CharSequence replaceEmoji(CharSequence cs, Paint.FontMetricsInt fontMetrics, boolean createNew,
+                                             int[] emojiOnly, int alignment, float scale, int minusLimit,
+                                             SparseArray<EmojiSpan> remaining, boolean hasImages) {
         if (SharedConfig.useSystemEmoji || cs == null || cs.length() == 0) {
             return cs;
         }
@@ -685,7 +721,7 @@ public class Emoji {
         } else {
             s = Spannable.Factory.getInstance().newSpannable(cs);
         }
-        ArrayList<EmojiSpanRange> emojis = parseEmojis(s, emojiOnly);
+        ArrayList<EmojiSpanRange> emojis = parseEmojis(remaining == null ? s : s.toString(), emojiOnly);
         if (emojis.isEmpty()) {
             return cs;
         }
@@ -724,12 +760,29 @@ public class Emoji {
                         continue;
                     }
                 }
-                drawable = Emoji.getEmojiDrawable(emojiRange.code);
-                if (drawable != null) {
-                    span = new EmojiSpan(drawable, alignment, fontMetrics);
-                    span.emoji = emojiRange.code == null ? null : emojiRange.code.toString();
-                    span.scale = scale;
-                    s.setSpan(span, emojiRange.start, emojiRange.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (hasImages) {
+                    boolean occupied = false;
+                    for (ImageSpan image : s.getSpans(emojiRange.start, emojiRange.end, ImageSpan.class)) {
+                        if (!(image instanceof EmojiSpan)) {
+                            occupied = true;
+                            break;
+                        }
+                    }
+                    if (occupied) continue;
+                }
+                EmojiSpan old = remaining == null ? null : remaining.get(emojiRange.start);
+                if (old != null && s.getSpanFlags(old) == Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        && s.getSpanEnd(old) == emojiRange.end && TextUtils.equals(old.emoji, emojiRange.code)
+                        && old.scale == scale && old.getVerticalAlignment() == alignment && sameMetrics(old.fontMetrics, fontMetrics)) {
+                    remaining.remove(emojiRange.start);
+                } else {
+                    drawable = Emoji.getEmojiDrawable(emojiRange.code);
+                    if (drawable != null) {
+                        span = new EmojiSpan(drawable, alignment, fontMetrics);
+                        span.emoji = emojiRange.code == null ? null : emojiRange.code.toString();
+                        span.scale = scale;
+                        s.setSpan(span, emojiRange.start, emojiRange.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
                 }
             } catch (Exception e) {
                 FileLog.e(e);

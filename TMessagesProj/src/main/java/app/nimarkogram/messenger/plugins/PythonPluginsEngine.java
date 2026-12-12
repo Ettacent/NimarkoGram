@@ -5702,19 +5702,12 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         String appVersion = BuildVars.BUILD_VERSION_STRING;
         String minVersion = metadata.get("min_version");
         if (minVersion != null) {
-            String error = checkAppVersion(appVersion, ">=" + minVersion, "__min_version__", "app");
+            String error = checkAppVersion(appVersion, ">=" + minVersion, "__min_version__");
             if (error != null) return error;
         }
         String appRequirement = metadata.get("app_version");
         if (appRequirement != null) {
-            String error = checkAppVersion(appVersion, appRequirement, "__app_version__", "app");
-            if (error != null) return error;
-        }
-        String sdkRequirement = metadata.get("sdk_version");
-        if (sdkRequirement != null) {
-            String sdk = host == null ? PluginsConstants.EXTERAGRAM_SDK_COMPAT_VERSION : PluginsConstants.NIMARKOGRAM_SDK_VERSION;
-            String component = host == null ? "exteraGram-compatible SDK" : "NimarkoGram SDK";
-            String error = checkAppVersion(sdk, sdkRequirement, "__sdk_version__", component);
+            String error = checkAppVersion(appVersion, appRequirement, "__app_version__");
             if (error != null) return error;
         }
         String requiredApis = metadata.get("required_apis");
@@ -5735,7 +5728,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         return null;
     }
 
-    private static String checkAppVersion(String current, String requirement, String field, String component) {
+    private static String checkAppVersion(String current, String requirement, String field) {
         if (requirement.length() > 128) return "Invalid plugin " + field + " version requirement.";
         Matcher matcher = APP_VERSION_REQUIREMENT.matcher(requirement);
         if (!matcher.matches()) {
@@ -5751,7 +5744,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             if (comparison != 0) break;
         }
         if (!AppUtils.compareVersions(matcher.group(1), comparison, 0)) {
-            return "Plugin requires " + component + " version " + requirement + ". Current is " + current + ".";
+            return "Plugin requires app version " + requirement + ". Current is " + current + ".";
         }
         return null;
     }
@@ -6684,6 +6677,12 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
         }
     }
 
+    static int builtInPluginMessage(String id) {
+        if ("NimarkoMedia".equals(id)) return R.string.NM_MediaBuiltIn;
+        if ("wsbypass".equals(id)) return R.string.NM_WSBypassBuiltIn;
+        return 0;
+    }
+
     @Override
     public void showInstallDialog(final BaseFragment baseFragment, InstallPluginBottomSheet.PluginInstallParams pluginInstallParams) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -6713,6 +6712,11 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
             } catch (Throwable failure) {
                 error = installFailureMessage(failure);
             }
+            final int notice = candidate == null ? 0 : builtInPluginMessage(candidate.plugin.getId());
+            if (notice != 0) {
+                candidate.cleanup();
+                candidate = null;
+            }
             final AuthorizedCandidate prepared = candidate;
             final String validationError = error;
             final PluginReviewSource review = reviewSourceMatchesAccount
@@ -6733,6 +6737,11 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                 }
                 if (claimed) PluginsActivity.returnPickerImportSource(path);
                 try {
+                    if (notice != 0) {
+                        BulletinFactory.of(fragment).createSimpleBulletin(R.raw.info,
+                                AndroidUtilities.replaceTags(LocaleController.getString(notice))).show();
+                        return;
+                    }
                     showPreparedInstallDialog(fragment, pluginInstallParams, prepared, validationError,
                             review, reviewAccount, reviewUser);
                 } catch (Throwable failure) {

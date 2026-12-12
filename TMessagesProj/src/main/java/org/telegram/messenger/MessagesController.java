@@ -52,6 +52,8 @@ import androidx.collection.LongSparseArray;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationManagerCompat;
 
+import app.nimarkogram.messenger.feed.NativeFeedSources;
+import app.nimarkogram.messenger.feed.TimelineController;
 import app.nimarkogram.messenger.notifications.InAppNotifications;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.util.Consumer;
@@ -322,7 +324,7 @@ public class MessagesController extends BaseController implements NotificationCe
     private LongSparseLongArray loadedFullUsers = new LongSparseLongArray();
     private final ConcurrentHashMap<Long, Integer> botInfoVersions = new ConcurrentHashMap<>();
     private final int botInfoRefreshGuid = ConnectionsManager.generateClassGuid();
-    private HashSet<Long> loadingFullChats = new HashSet<>();
+    private final ConcurrentHashMap<Long, FullChatLoad> loadingFullChats = new ConcurrentHashMap<>();
     private HashSet<Long> loadingGroupCalls = new HashSet<>();
     private HashSet<Long> loadingFullParticipants = new HashSet<>();
     private HashSet<Long> loadedFullParticipants = new HashSet<>();
@@ -5611,23 +5613,70 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
+    public void refreshJoinedFeedChannel(TLRPC.InputChannel channel, NativeFeedSources.MembershipRequest join) {
+        long chatId = channel.channel_id;
+        if (!loadingFullChats.containsKey(chatId) && !NativeFeedSources.isServerDenied(currentAccount, -chatId)) return;
+        AndroidUtilities.runOnUIThread(() -> {
+            if (!join.isLatest(chatId)) return;
+            FullChatLoad load = loadingFullChats.get(chatId);
+            if (load != null) {
+                if (load.access != null && load.isCurrent()) return;
+                load.finish();
+            }
+            loadFullChat(chatId, 0, true, channel);
+        });
+    }
+
+    private final class FullChatLoad implements ConnectionsManager.RequestDelegateWithCancellation {
+        final long chatId;
+        final NativeFeedSources.AccessStamp access;
+        RequestDelegate callback;
+
+        FullChatLoad(long chatId, NativeFeedSources.AccessStamp access) {
+            this.chatId = chatId;
+            this.access = access;
+        }
+
+        boolean isCurrent() {
+            return loadingFullChats.get(chatId) == this && (access == null || access.matchesMembership(currentAccount));
+        }
+
+        void finish() {
+            loadingFullChats.remove(chatId, this);
+        }
+
+        @Override
+        public void onCancelled() {
+            AndroidUtilities.runOnUIThread(this::finish);
+        }
+
+        @Override
+        public void run(TLObject response, TLRPC.TL_error error) {
+            if (isCurrent()) callback.run(response, error);
+            else finish();
+        }
+    }
+
     public void loadFullChat(long chatId, int classGuid, boolean force) {
+        loadFullChat(chatId, classGuid, force, null);
+    }
+
+    private void loadFullChat(long chatId, int classGuid, boolean force, TLRPC.InputChannel joinedChannel) {
         long lastLoadedTime = loadedFullChats.get(chatId, 0);
         boolean loaded = lastLoadedTime > 0;
-        if (loadingFullChats.contains(chatId) || !force && loaded) {
-            return;
-        }
-        loadingFullChats.add(chatId);
+        if (!force && loaded) return;
         TLObject request;
         long dialogId = -chatId;
         TLRPC.Chat chat = getChat(chatId);
-        var feedAccess = ChatObject.isChannel(chat) && app.nimarkogram.messenger.feed.TimelineController.peekInstance(currentAccount) != null
-                ? app.nimarkogram.messenger.feed.NativeFeedSources.accessStamp(currentAccount, dialogId) : null;
-        if (ChatObject.isChannel(chat)) {
+        var feedAccess = joinedChannel != null || ChatObject.isChannel(chat)
+                ? NativeFeedSources.accessStamp(currentAccount, dialogId) : null;
+        FullChatLoad load = new FullChatLoad(chatId, feedAccess);
+        if (loadingFullChats.putIfAbsent(chatId, load) != null) return;
+        if (feedAccess != null) {
             TLRPC.TL_channels_getFullChannel req = new TLRPC.TL_channels_getFullChannel();
-            req.channel = getInputChannel(chat);
+            req.channel = joinedChannel != null ? joinedChannel : getInputChannel(chat);
             request = req;
-            loadChannelAdmins(chatId, !loaded);
+            if (ChatObject.isChannel(chat)) loadChannelAdmins(chatId, !loaded);
         } else {
             TLRPC.TL_messages_getFullChat req = new TLRPC.TL_messages_getFullChat();
             req.chat_id = chatId;
@@ -5636,14 +5685,14 @@ public class MessagesController extends BaseController implements NotificationCe
                 reloadDialogsReadValue(null, dialogId);
             }
         }
-        int reqId = getConnectionsManager().sendRequest(request, (response, error) -> {
+        load.callback = (response, error) -> {
             if (error == null) {
                 TLRPC.TL_messages_chatFull res = (TLRPC.TL_messages_chatFull) response;
                 getMessagesStorage().putUsersAndChats(res.users, res.chats, true, true);
                 getMessagesStorage().updateChatInfo(res.full_chat, false);
                 getStoriesController().updateStoriesFromFullPeer(dialogId, res.full_chat.stories);
                 ChatThemeController.getInstance(currentAccount).saveChatWallpaper(-chatId, res.full_chat.wallpaper);
-                if (ChatObject.isChannel(chat)) {
+                if (feedAccess != null) {
                     Integer value = dialogs_read_inbox_max.get(dialogId);
                     if (value == null) {
                         value = getMessagesStorage().getDialogReadMax(false, dialogId);
@@ -5676,6 +5725,10 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
 
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (!load.isCurrent()) {
+                        load.finish();
+                        return;
+                    }
                     TLRPC.ChatFull old = fullChats.get(chatId);
                     if (old != null) {
                         res.full_chat.inviterId = old.inviterId;
@@ -5701,15 +5754,13 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     }
                     exportedChats.put(chatId, res.full_chat.exported_invite);
-                    loadingFullChats.remove(chatId);
+                    load.finish();
                     loadedFullChats.put(chatId,  System.currentTimeMillis());
 
                     putUsers(res.users, false);
                     putChats(res.chats, false);
-                    if (feedAccess != null && res.full_chat.id == chatId
-                            && ChatObject.isChannelAndNotMegaGroup(getChat(chatId)) && !ChatObject.isNotInChat(getChat(chatId))) {
-                        var feed = app.nimarkogram.messenger.feed.TimelineController.peekInstance(currentAccount);
-                        if (feed != null) feed.onScopedChannelRecovered(dialogId, feedAccess);
+                    if (feedAccess != null && res.full_chat.id == chatId) {
+                        TimelineController.onChannelInfoReceived(currentAccount, chatId, res.chats, feedAccess);
                     }
                     if (res.full_chat.stickerset != null) {
                         getMediaDataController().getGroupStickerSetById(res.full_chat.stickerset);
@@ -5740,11 +5791,12 @@ public class MessagesController extends BaseController implements NotificationCe
                 });
             } else {
                 AndroidUtilities.runOnUIThread(() -> {
-                    checkChannelError(error.text, chatId, feedAccess);
-                    loadingFullChats.remove(chatId);
+                    if (load.isCurrent()) checkChannelError(error.text, chatId, feedAccess);
+                    load.finish();
                 });
             }
-        });
+        };
+        int reqId = getConnectionsManager().sendRequest(request, load);
         if (classGuid != 0) {
             getConnectionsManager().bindRequestToGuid(reqId, classGuid);
         }
@@ -9827,13 +9879,13 @@ public class MessagesController extends BaseController implements NotificationCe
     public final static int LOAD_AROUND_MESSAGE = 3;
     public final static int LOAD_AROUND_DATE = 4;
 
-    private final Set<Integer> skipPeerDialogOnLoadGuids = Collections.synchronizedSet(new HashSet<>());
+    private final ConcurrentHashMap<Integer, org.telegram.ui.NewsSettings.Owner> newsHistoryOwners = new ConcurrentHashMap<>();
 
     public void setSkipPeerDialogOnLoad(int classGuid, boolean skip) {
         if (skip) {
-            skipPeerDialogOnLoadGuids.add(classGuid);
+            newsHistoryOwners.put(classGuid, org.telegram.ui.NewsSettings.Owner.capture(currentAccount));
         } else {
-            skipPeerDialogOnLoadGuids.remove(classGuid);
+            newsHistoryOwners.remove(classGuid);
         }
     }
 
@@ -10042,7 +10094,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 });
                 getConnectionsManager().bindRequestToGuid(reqId, classGuid);
             } else {
-                final boolean skipPeerDialog = skipPeerDialogOnLoadGuids.contains(classGuid) && dialogs_dict.get(dialogId) == null;
+                final boolean skipPeerDialog = newsHistoryOwners.containsKey(classGuid) && dialogs_dict.get(dialogId) == null;
                 if (!ChatObject.isMonoForum(chat) && loadDialog && !skipPeerDialog && (load_type == LOAD_AROUND_MESSAGE || load_type == LOAD_FROM_UNREAD) && last_message_id == 0) {
                     TLRPC.TL_messages_getPeerDialogs req = new TLRPC.TL_messages_getPeerDialogs();
                     TLRPC.InputPeer inputPeer = getInputPeer(dialogId);
@@ -10050,7 +10102,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     inputDialogPeer.peer = inputPeer;
                     req.peers.add(inputDialogPeer);
 
-                    getConnectionsManager().sendRequest(req, (response, error) -> {
+                    int requestId = sendHistoryRequest(req, classGuid, load_type, null, (response, error) -> {
                         if (response != null) {
                             TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
                             if (!res.dialogs.isEmpty()) {
@@ -10066,17 +10118,24 @@ public class MessagesController extends BaseController implements NotificationCe
                                 }
 
                                 loadMessagesInternal(dialogId, mergeDialogId, loadInfo, count, max_id, offset_date, false, minDate, classGuid, load_type, dialog.top_message, 0, threadMessageId, loadIndex, first_unread, dialog.unread_count, last_date, queryFromServer, dialog.unread_mentions_count, false, processMessages, isTopic, null, 0L);
+                            } else if (load_type == LOAD_AROUND_MESSAGE && newsHistoryOwners.containsKey(classGuid)) {
+                                loadMessagesInternal(dialogId, mergeDialogId, loadInfo, count, max_id, offset_date, false, minDate,
+                                        classGuid, load_type, 0, mode, threadMessageId, loadIndex, first_unread, unread_count,
+                                        last_date, queryFromServer, mentionsCount, false, processMessages, isTopic, null, 0L);
                             }
                         } else {
                             AndroidUtilities.runOnUIThread(() -> {
-                                getNotificationCenter().postNotificationName(NotificationCenter.loadingMessagesFailed, classGuid, req, error);
+                                notifyHistoryLoadFailed(classGuid, req, error, loadIndex, dialogId);
                             });
                         }
                     });
+                    if (newsHistoryOwners.containsKey(classGuid)) getConnectionsManager().bindRequestToGuid(requestId, classGuid);
                     return;
                 }
                 TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
                 req.peer = getInputPeer(dialogId);
+                var feedAccess = req.peer instanceof TLRPC.TL_inputPeerChannel && req.peer.channel_id == -dialogId
+                        ? NativeFeedSources.accessStamp(currentAccount, dialogId) : null;
                 if (load_type == 4) {
                     req.add_offset = -count + 5;
                 } else if (load_type == 3) {
@@ -10097,7 +10156,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 req.offset_id = max_id;
                 req.offset_date = offset_date;
 //                req.hash = hash;
-                int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+                int reqId = sendHistoryRequest(req, classGuid, load_type, feedAccess, (response, error) -> {
                     if (response != null) {
                         TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
                         removeDeletedMessagesFromArray(dialogId, res.messages);
@@ -10117,11 +10176,82 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                         processLoadedMessages(res, res.messages.size(), dialogId, mergeDialogId, count, mid, offset_date, false, classGuid, first_unread, last_message_id, unread_count, last_date, load_type, false, mode, threadMessageId, loadIndex, queryFromServer, mentionsCount, processMessages, isTopic, null);
                     } else {
-                        AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.loadingMessagesFailed, classGuid, req, error));
+                        AndroidUtilities.runOnUIThread(() -> {
+                            TimelineController.onScopedChannelFailure(currentAccount, dialogId, error, feedAccess);
+                            notifyHistoryLoadFailed(classGuid, req, error, loadIndex, dialogId);
+                        });
                     }
                 });
                 getConnectionsManager().bindRequestToGuid(reqId, classGuid);
             }
+        }
+    }
+
+    private int sendHistoryRequest(TLObject request, int guid, int type,
+                                   NativeFeedSources.AccessStamp access, RequestDelegate callback) {
+        final var owner = newsHistoryOwners.get(guid);
+        if (owner == null || type != LOAD_AROUND_MESSAGE && type != LOAD_AROUND_DATE) {
+            return getConnectionsManager().sendRequest(request, callback);
+        }
+        if (!owner.current(currentAccount)) return 0;
+        final class NewsRead implements ConnectionsManager.RequestDelegateWithCancellation, Runnable {
+            final java.util.concurrent.atomic.AtomicBoolean finished = new java.util.concurrent.atomic.AtomicBoolean();
+            int token;
+
+            boolean current() {
+                return newsHistoryOwners.get(guid) == owner && owner.current(currentAccount);
+            }
+
+            @Override public void run(TLObject response, TLRPC.TL_error error) {
+                boolean first = finished.compareAndSet(false, true);
+                if (first) AndroidUtilities.cancelRunOnUIThread(this);
+                if (!first || !current()) {
+                    if (access != null && error != null) {
+                        AndroidUtilities.runOnUIThread(() -> TimelineController.onScopedChannelFailure(
+                                currentAccount, access.dialog(), error, access));
+                    }
+                    return;
+                }
+                callback.run(response, error);
+            }
+
+            private void fail() {
+                if (!current()) return;
+                TLRPC.TL_error error = new TLRPC.TL_error();
+                error.code = 408;
+                error.text = "TIMEOUT";
+                callback.run(null, error);
+            }
+
+            @Override public void onCancelled() {
+                if (!finished.compareAndSet(false, true)) return;
+                AndroidUtilities.cancelRunOnUIThread(this);
+                fail();
+            }
+
+            @Override public void run() {
+                if (!finished.compareAndSet(false, true)) return;
+                fail();
+                if (token > 0 && owner.current(currentAccount)) getConnectionsManager().cancelRequest(token, true);
+            }
+        }
+        NewsRead read = new NewsRead();
+        AndroidUtilities.runOnUIThread(read, 30_000L);
+        try {
+            read.token = getConnectionsManager().sendRequest(request, read);
+            if (read.token <= 0) read.onCancelled();
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+            read.onCancelled();
+        }
+        return read.token;
+    }
+
+    private void notifyHistoryLoadFailed(int classGuid, TLObject request, TLRPC.TL_error error, int index, long dialogId) {
+        if (newsHistoryOwners.containsKey(classGuid)) {
+            getNotificationCenter().postNotificationName(NotificationCenter.loadingMessagesFailed, classGuid, request, error, index, dialogId);
+        } else {
+            getNotificationCenter().postNotificationName(NotificationCenter.loadingMessagesFailed, classGuid, request, error);
         }
     }
 
@@ -14138,6 +14268,8 @@ public class MessagesController extends BaseController implements NotificationCe
             request = req;
         }
 
+        var feedJoin = request instanceof TLRPC.TL_channels_joinChannel
+                ? NativeFeedSources.beginMembershipRequest(currentAccount) : null;
         getConnectionsManager().sendRequest(request, (response, error) -> {
             if (isChannel && inputUser instanceof TLRPC.TL_inputUserSelf) {
                 AndroidUtilities.runOnUIThread(() -> joiningToChannels.remove(chatId));
@@ -14240,6 +14372,13 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                 }
             }
+            if (feedJoin != null && !feedJoin.joined(((TLRPC.TL_channels_joinChannel) request).channel)) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (processInvitedUsers != null) processInvitedUsers.run(null);
+                    if (onFinishRunnable != null) onFinishRunnable.run();
+                });
+                return;
+            }
             processUpdates(updates, false);
             if (invitedUsers != null && !invitedUsers.missing_invitees.isEmpty()) {
                 AndroidUtilities.runOnUIThread(() -> {
@@ -14265,8 +14404,10 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             if (onFinishRunnable != null) {
                 AndroidUtilities.runOnUIThread(() -> {
-                    putUsers(updates.users, false);
-                    putChats(updates.chats, false);
+                    if (feedJoin == null || feedJoin.isLatest(chatId)) {
+                        putUsers(updates.users, false);
+                        putChats(updates.chats, false);
+                    }
                     onFinishRunnable.run();
                 });
             }
@@ -14347,11 +14488,19 @@ public class MessagesController extends BaseController implements NotificationCe
             req.revoke_history = true;
             request = req;
         }
+        var leavingFeedChannel = isChannel && self
+                ? NativeFeedSources.beginMembershipRequest(currentAccount) : null;
         if (self) {
             deleteDialog(-chatId, 0, revoke);
         }
         getConnectionsManager().sendRequest(request, (response, error) -> {
+            if (leavingFeedChannel != null && (error == null && response instanceof TLRPC.Updates
+                    || error != null && "USER_NOT_PARTICIPANT".equals(error.text))
+                    && !leavingFeedChannel.left(chatId)) return;
             if (error != null) {
+                if (leavingFeedChannel != null && whenDone != null && "USER_NOT_PARTICIPANT".equals(error.text)) {
+                    AndroidUtilities.runOnUIThread(whenDone);
+                }
                 return;
             }
             TLRPC.Updates updates = (TLRPC.Updates) response;
@@ -14431,10 +14580,15 @@ public class MessagesController extends BaseController implements NotificationCe
             req.revoke_history = true;
             request = req;
         }
+        var leavingFeedChannel = isChannel && UserObject.isUserSelf(user)
+                ? NativeFeedSources.beginMembershipRequest(currentAccount) : null;
         if (UserObject.isUserSelf(user)) {
             deleteDialog(-chatId, 0, revoke);
         }
         getConnectionsManager().sendRequest(request, (response, error) -> {
+            if (leavingFeedChannel != null && (error == null && response instanceof TLRPC.Updates
+                    || error != null && "USER_NOT_PARTICIPANT".equals(error.text))
+                    && !leavingFeedChannel.left(chatId)) return;
             if (error != null) {
                 return;
             }
@@ -14609,6 +14763,7 @@ public class MessagesController extends BaseController implements NotificationCe
             getConnectionsManager().cleanup(type == 2);
         }
         getUserConfig().clearConfig();
+        if (savedMessagesController != null) savedMessagesController.resetDialogs();
         FeedReports.loggedOut(currentAccount);
         SharedPrefsHelper.cleanupAccount(currentAccount);
 
@@ -15133,6 +15288,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
 
         gettingDifferenceChannels.put(channelId, true);
+        var feedAccess = NativeFeedSources.accessStamp(currentAccount, -channelId);
         TLRPC.TL_updates_getChannelDifference req = new TLRPC.TL_updates_getChannelDifference();
         req.channel = inputChannel;
         req.filter = new TLRPC.TL_channelMessagesFilterEmpty();
@@ -15317,7 +15473,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 });
             } else if (error != null) {
                 AndroidUtilities.runOnUIThread(() -> {
-                    checkChannelError(error.text, channelId);
+                    checkChannelError(error.text, channelId, feedAccess);
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onReceivedChannelDifference, channelId);
                 });
                 gettingDifferenceChannels.delete(channelId);
@@ -15328,11 +15484,7 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
-    private void checkChannelError(String text, long channelId) {
-        checkChannelError(text, channelId, null);
-    }
-
-    private void checkChannelError(String text, long channelId, app.nimarkogram.messenger.feed.NativeFeedSources.AccessStamp feedAccess) {
+    private void checkChannelError(String text, long channelId, NativeFeedSources.AccessStamp feedAccess) {
         switch (text) {
             case "CHANNEL_PRIVATE":
                 postChannelInfoError(channelId, 0, feedAccess);
@@ -15346,7 +15498,10 @@ public class MessagesController extends BaseController implements NotificationCe
         }
     }
 
-    private void postChannelInfoError(long channelId, int reason, app.nimarkogram.messenger.feed.NativeFeedSources.AccessStamp feedAccess) {
+    private void postChannelInfoError(long channelId, int reason, NativeFeedSources.AccessStamp feedAccess) {
+        if (feedAccess != null) {
+            TimelineController.onChannelAccessLost(currentAccount, channelId, feedAccess);
+        }
         if (feedAccess == null) getNotificationCenter().postNotificationName(NotificationCenter.chatInfoCantLoad, channelId, reason);
         else getNotificationCenter().postNotificationName(NotificationCenter.chatInfoCantLoad, channelId, reason, feedAccess);
     }
@@ -17054,6 +17209,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
     private boolean processUpdateArray(ArrayList<TLRPC.Update> updates, ArrayList<TLRPC.User> usersArr, ArrayList<TLRPC.Chat> chatsArr, boolean fromGetDifference, int date, IdentityHashMap<TLRPC.Update, ArrayDeque<TLRPC.Update>> preparedHooks, long walletLifecycleGeneration) {
         final InAppNotifications.ForegroundSession receivedIn = InAppNotifications.foregroundSession();
+        final var newsUpdateOwner = org.telegram.ui.NewsSettings.Owner.capture(currentAccount);
         if (updates.isEmpty()) {
             if (usersArr != null || chatsArr != null) {
                 AndroidUtilities.runOnUIThread(() -> {
@@ -18943,6 +19099,11 @@ public class MessagesController extends BaseController implements NotificationCe
                         TLRPC.Dialog dialog = dialogs_dict.get(-update.channel_id);
                         TLRPC.Chat chat = getChat(update.channel_id);
                         if (chat != null) {
+                            if (ChatObject.isKickedFromChat(chat)) {
+                                TimelineController.onChannelAccessLost(currentAccount, chat.id, NativeFeedSources.accessStamp(currentAccount, -chat.id));
+                            } else if (chat.left) {
+                                TimelineController.onChannelMembershipUnavailable(currentAccount, chat.id, NativeFeedSources.accessStamp(currentAccount, -chat.id));
+                            }
                             if (dialog == null && chat instanceof TLRPC.TL_channel && !chat.left) {
                                 Utilities.stageQueue.postRunnable(() -> getChannelDifference(update.channel_id, 1, 0, null));
                             } else if (ChatObject.isNotInChat(chat) && dialog != null && !isNewsOnlyDialog(dialog.id) && (promoDialog == null || promoDialog.id != dialog.id)) {
@@ -19467,9 +19628,10 @@ public class MessagesController extends BaseController implements NotificationCe
                             .putLong("paidReactionsDialogId", paidReactionsPrivacy = upd.privacy.getDialogId())
                             .apply();
                         loadingArePaidReactionsAnonymous = false;
-                    } else if (baseUpdate instanceof TL_update.TL_updateReadFeed) {
-                        getNotificationCenter().postNotificationName(NotificationCenter.newsFeedRead, baseUpdate);
-                    } else if (baseUpdate instanceof TL_update.TL_updateForYouSettings) {
+                    } else if (baseUpdate instanceof TL_update.TL_updateReadFeed && newsUpdateOwner.current(currentAccount)) {
+                        getNotificationCenter().postNotificationName(NotificationCenter.newsFeedRead, baseUpdate, newsUpdateOwner);
+                    } else if (baseUpdate instanceof TL_update.TL_updateForYouSettings
+                            && newsUpdateOwner.current(currentAccount)) {
                         org.telegram.ui.NewsSettings.apply(currentAccount, ((TL_update.TL_updateForYouSettings) baseUpdate).settings);
                     } else if (baseUpdate instanceof TL_update.TL_updateGroupCallChainBlocks) {
                         final VoIPService service = VoIPService.getSharedInstance();

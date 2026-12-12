@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.messenger;
 
 public class LanguageDetector {
@@ -21,18 +22,23 @@ public class LanguageDetector {
             if (initializeFirst) {
                 com.google.mlkit.common.sdkinternal.MlKitContext.zza(ApplicationLoader.applicationContext);
             }
-            com.google.mlkit.nl.languageid.LanguageIdentification.getClient()
-                .identifyLanguage(text)
-                .addOnSuccessListener(str -> {
-                    if (onSuccess != null) {
-                        onSuccess.run(str);
-                    }
-                })
-                .addOnFailureListener(e -> {
-                    if (onFail != null) {
-                        onFail.run(e);
+            final var client = com.google.mlkit.nl.languageid.LanguageIdentification.getClient();
+            try {
+                client.identifyLanguage(text).addOnCompleteListener(result -> {
+                    try {
+                        if (result.isSuccessful()) {
+                            if (onSuccess != null) onSuccess.run(result.getResult());
+                        } else if (onFail != null && !result.isCanceled()) {
+                            onFail.run(result.getException());
+                        }
+                    } finally {
+                        client.close();
                     }
                 });
+            } catch (RuntimeException | Error failure) {
+                client.close();
+                throw failure;
+            }
         } catch (IllegalStateException e) {
             if (!initializeFirst) {
                 detectLanguage(text, onSuccess, onFail, true);

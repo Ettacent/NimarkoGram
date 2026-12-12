@@ -158,9 +158,7 @@ public class FileUploadOperation {
         if (!postStageTask(() -> {
             if (state != 1) return;
             preferences = ApplicationLoader.applicationContext.getSharedPreferences("uploadinfo", Activity.MODE_PRIVATE);
-            slowNetwork = ApplicationLoader.isConnectionSlow()
-                    && !app.nimarkogram.messenger.AppConfig.uploadSpeedBoost
-                    || app.nimarkogram.messenger.AppConfig.slowNetworkMode;
+            slowNetwork = useSlowNetwork(ApplicationLoader.isConnectionSlow());
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("start upload on slow network = " + slowNetwork);
             }
@@ -232,18 +230,25 @@ public class FileUploadOperation {
         }
     }
 
+    private static boolean useSlowNetwork(boolean slow) {
+        return slow && !app.nimarkogram.messenger.AppConfig.uploadSpeedBoost
+                || app.nimarkogram.messenger.AppConfig.slowNetworkMode;
+    }
+
     protected void onNetworkChanged(final boolean slow) {
         if (state != 1) {
             return;
         }
         if (!postStageTask(() -> {
             if (state != 1) return;
-            if (slowNetwork != slow) {
-                slowNetwork = slow;
+            final boolean nextSlow = useSlowNetwork(slow);
+            if (slowNetwork != nextSlow) {
+                slowNetwork = nextSlow;
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("network changed to slow = " + slowNetwork);
                 }
                 cancelRequests();
+                AndroidUtilities.runOnUIThread(uiRequestTokens::clear);
                 cleanup(false);
                 isLastPart = false;
                 nextPartFirst = false;
@@ -269,7 +274,6 @@ public class FileUploadOperation {
         })) {
             failUpload();
         }
-        AndroidUtilities.runOnUIThread(() -> uiRequestTokens.clear());
     }
 
     public void cancel() {

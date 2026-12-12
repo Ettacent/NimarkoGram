@@ -82,4 +82,5 @@
     <string name="VoipInVideoCallBrandingWithName">Panggilan video NimarkoGram ke %s</string>
     <string name="VoipNeedCameraPermission">NimarkoGram memerlukan akses ke kamera agar Anda dapat melakukan panggilan video.</string>
     <string name="PreviewForwardFile_other">Teruskan %1$d berkas</string>
+    <string name="NM_WidgetUnavailable">Widget tidak tersedia</string>
 </resources>

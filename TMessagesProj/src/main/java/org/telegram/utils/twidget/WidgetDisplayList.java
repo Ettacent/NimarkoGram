@@ -3,9 +3,6 @@ package org.telegram.utils.twidget;
 
 import android.graphics.RectF;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -128,94 +125,6 @@ final class WidgetDisplayList {
         void skip(int words) {
             if (words < 0 || (long) words * 4 > end - at) throw invalid();
             at += words * 4;
-        }
-    }
-
-
-    static String toJson(byte[] bytes) {
-        try {
-            WidgetDisplayList list = parse(bytes, Integer.MAX_VALUE);
-            Cursor c = list.cursor();
-            JSONArray out = new JSONArray();
-            RectF r = new RectF();
-            for (int n = 0; n < list.count; n++) {
-                int head = c.i(), kind = head & 0xff, present = head >>> 8;
-                JSONObject o = new JSONObject().put("k", kind);
-                if ((present & HAS_RECT) != 0) o.put("r", rect(c.rect(r)));
-                if ((present & HAS_RADII) != 0) o.put("q", floats(c, 8));
-                if ((present & HAS_CLIP) != 0) o.put("l", rect(c.rect(r)));
-                switch (kind) {
-                    case 0: case 2: o.put("c", c.i() & 0xffffffffL); break;
-                    case 1: case 3: o.put("c", c.i() & 0xffffffffL).put("w", c.f()); break;
-                    case 4: o.put("c", c.i() & 0xffffffffL).put("f", c.i()).put("x", c.f()).put("y", c.f()).put("t", list.string(c.i())); break;
-                    case 5: { int canvas = c.i(); o.put(canvas != 0 ? "cv" : "i", c.i()); break; }
-                    case 6: case 7: case 8: o.put("a", floats(c, 4)).put("s", stops(c)); break;
-                    case 9: if (c.i() != 0) o.put("p", path(c)); break;
-                    case 11: if (c.i() != 0) { JSONObject p = path(c); svg(c, p); o.put("p", p); } break;
-                    case 12: o.put("m", floats(c, 6)).put("o", c.f()); if (c.i() != 0) o.put("h", 1); break;
-                    case 14: { o.put("c", c.i() & 0xffffffffL).put("a", floats(c, 4)); if (c.i() != 0) o.put("n", 1); break; }
-                    case 15: case 17: {
-                        int k = c.count(MAX_FILTERS, 5);
-                        JSONArray fl = new JSONArray();
-                        for (int j = 0; j < k; j++)
-                            fl.put(new JSONArray().put(c.i()).put(c.f()).put(c.f()).put(c.f()).put(c.i() & 0xffffffffL));
-                        o.put("fl", fl);
-                        break;
-                    }
-                    default: break;
-                }
-                out.put(o);
-            }
-            return out.toString();
-        } catch (Exception e) {
-            return "{\"error\":" + JSONObject.quote(String.valueOf(e)) + "}";
-        }
-    }
-
-    private static JSONArray rect(RectF r) throws Exception {
-        return new JSONArray().put(r.left).put(r.top).put(r.width()).put(r.height());
-    }
-
-    private static JSONArray floats(Cursor c, int n) throws Exception {
-        JSONArray a = new JSONArray();
-        for (int k = 0; k < n; k++) a.put(c.f());
-        return a;
-    }
-
-    private static JSONArray stops(Cursor c) throws Exception {
-        int n = c.count(MAX_STOPS, 2);
-        JSONArray a = new JSONArray();
-        for (int k = 0; k < n; k++) a.put(c.f()).put(c.i() & 0xffffffffL);
-        return a;
-    }
-
-    private static JSONObject path(Cursor c) throws Exception {
-        int ops = c.count(MAX_PATH_OPS, 0), points = c.count(MAX_PATH_OPS * 6, 1);
-        int start = c.ops(ops);
-        JSONArray o = new JSONArray(), v = new JSONArray();
-        for (int k = 0; k < ops; k++) o.put(c.op(start, k));
-        for (int k = 0; k < points; k++) v.put(c.f());
-        JSONObject p = new JSONObject().put("o", o).put("v", v);
-        if (c.i() != 0) p.put("e", 1);
-        return p;
-    }
-
-    private static void svg(Cursor c, JSONObject p) throws Exception {
-        int flags = c.i();
-        if ((flags & 1) != 0) {
-            int g = c.i();
-            if (g == 0) p.put("f", c.i() & 0xffffffffL);
-            else p.put("g", g).put("ga", floats(c, 7)).put("s", stops(c));
-        }
-        if ((flags & 2) != 0) {
-            p.put("sc", c.i() & 0xffffffffL);
-            int g = c.i();
-            if (g != 0) p.put("sg", g).put("sga", floats(c, 7)).put("ss", stops(c));
-            p.put("sw", c.f()).put("lc", c.i()).put("lj", c.i()).put("ml", c.f());
-            int n = c.count(MAX_DASHES, 1);
-            if (n > 0) p.put("d", floats(c, n));
-            float offset = c.f();
-            if (n > 0) p.put("do", offset);
         }
     }
 }

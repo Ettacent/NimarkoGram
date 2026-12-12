@@ -82,10 +82,12 @@ public class AppUpdater {
     }
 
     private static boolean validateApkFully(File file, String wantHash) {
-        return validateApkFully(file, wantHash, expectedSizeBytes);
+        int expectedCode = versionCode > 0 ? versionCode : UpdateConfig.getLastUpdateVersionCode();
+        return validateApkFully(file, wantHash, expectedSizeBytes, expectedCode);
     }
 
-    private static boolean validateApkFully(File file, String wantHash, long expectedLength) {
+    private static boolean validateApkFully(File file, String wantHash, long expectedLength, int expectedCode) {
+        if (expectedCode <= 0) return false;
         if (file == null || !file.exists() || file.length() <= 0) return false;
         if (file.length() > MAX_APK_BYTES) return false;
         if (expectedLength > 0 && file.length() != expectedLength) return false;
@@ -95,11 +97,14 @@ public class AppUpdater {
             if (!SHA256_PATTERN.matcher(wantHash).matches()) return false;
             if (!contentDigest.equalsIgnoreCase(wantHash)) return false;
         }
-        if (matchesValidatedDigest(file, wantHash, contentDigest)) return true;
+        if (matchesValidatedDigest(file, wantHash, contentDigest, expectedLength, expectedCode)) return true;
         try {
-            String signer = trustedSignerFingerprint(file);
+            String signer = trustedSignerFingerprint(file, expectedCode);
             boolean trustedPackage = signer != null;
-            if (trustedPackage) rememberValidatedApk(file, wantHash, contentDigest, signer);
+            if (trustedPackage) {
+                validatedApk = new ValidatedApk(file, wantHash == null ? "" : wantHash.toLowerCase(Locale.ROOT),
+                        contentDigest, signer, expectedLength, expectedCode);
+            }
             return trustedPackage;
         } catch (Exception e) {
             FileLog.e(e);
@@ -107,7 +112,7 @@ public class AppUpdater {
         }
     }
 
-    private static String trustedSignerFingerprint(File file) throws Exception {
+    private static String trustedSignerFingerprint(File file, int expectedCode) throws Exception {
         Context context = ApplicationLoader.applicationContext;
         PackageManager pm = context.getPackageManager();
         int flags = Build.VERSION.SDK_INT >= 28
@@ -116,6 +121,7 @@ public class AppUpdater {
         PackageInfo archive = pm.getPackageArchiveInfo(file.getAbsolutePath(), flags);
         PackageInfo installed = pm.getPackageInfo(context.getPackageName(), flags);
         if (archive == null || installed == null
+                || PackageInfoCompat.getLongVersionCode(archive) != expectedCode
                 || !context.getPackageName().equals(archive.packageName)) {
             return null;
         }
@@ -156,13 +162,14 @@ public class AppUpdater {
         final long expectedLength;
         final int expectedVersionCode;
 
-        ValidatedApk(File file, String expectedHash, String contentDigest, String signer) {
+        ValidatedApk(File file, String expectedHash, String contentDigest, String signer,
+                     long expectedLength, int expectedCode) {
             this.path = file.getAbsolutePath();
             this.expectedHash = expectedHash;
             this.contentDigest = contentDigest;
             this.signer = signer;
-            this.expectedLength = expectedSizeBytes;
-            this.expectedVersionCode = versionCode;
+            this.expectedLength = expectedLength;
+            this.expectedVersionCode = expectedCode;
         }
     }
 
@@ -175,24 +182,19 @@ public class AppUpdater {
         String norm = wantHash.toLowerCase(Locale.ROOT);
         if (!norm.isEmpty() && !SHA256_PATTERN.matcher(norm).matches()) return false;
         String digest = sha256OfFile(file);
-        return digest != null && matchesValidatedDigest(file, norm, digest);
+        return digest != null && matchesValidatedDigest(file, norm, digest, expectedSizeBytes, versionCode);
     }
 
-    private static boolean matchesValidatedDigest(File file, String wantHash, String contentDigest) {
+    private static boolean matchesValidatedDigest(File file, String wantHash, String contentDigest,
+                                                  long expectedLength, int expectedCode) {
         ValidatedApk cached = validatedApk;
         String norm = wantHash == null ? "" : wantHash.toLowerCase(Locale.ROOT);
         return file != null && cached != null && cached.signer != null && contentDigest != null
                 && cached.path.equals(file.getAbsolutePath())
-                && cached.expectedLength == expectedSizeBytes
-                && cached.expectedVersionCode == versionCode
+                && cached.expectedLength == expectedLength
+                && cached.expectedVersionCode == expectedCode
                 && norm.equals(cached.expectedHash)
                 && contentDigest.equalsIgnoreCase(cached.contentDigest);
-    }
-
-    private static void rememberValidatedApk(File file, String wantHash, String contentDigest, String signer) {
-        if (file == null || contentDigest == null || signer == null) return;
-        validatedApk = new ValidatedApk(file,
-                wantHash == null ? "" : wantHash.toLowerCase(Locale.ROOT), contentDigest, signer);
     }
 
     public static String sha256OfFile(File file) {
@@ -236,6 +238,7 @@ public class AppUpdater {
     private static final long updateCheckInterval = 3600000L; // 1 hour
     private static volatile boolean updateDownloaded = false;
     private static volatile boolean checkingForUpdates = false;
+    private static CheckRequest activeCheck;
 
     public static boolean isUpdateDownloaded() {
         return updateDownloaded && apkFile != null && apkFile.isFile()
@@ -261,7 +264,7 @@ public class AppUpdater {
     }
 
     }
-    private static Runnable progressRunnable;
+    private static volatile Runnable progressRunnable;
 
     public static boolean restoreDownloadedUpdate() {
         if (Looper.myLooper() == Looper.getMainLooper()) return false;
@@ -282,12 +285,8 @@ public class AppUpdater {
             File external = context.getExternalFilesDir(null);
             if (external == null) return false;
             directory = new File(external, "ota/" + target.version);
-            candidate = new File(directory, "update.apk");
-            valid = validateApkFully(candidate, target.sha256, target.sizeBytes);
-            if (valid) {
-                PackageInfo archive = context.getPackageManager().getPackageArchiveInfo(candidate.getAbsolutePath(), 0);
-                valid = archive != null && PackageInfoCompat.getLongVersionCode(archive) == target.versionCode;
-            }
+            candidate = transferFile(directory);
+            valid = validateApkFully(candidate, target.sha256, target.sizeBytes, target.versionCode);
         } catch (RuntimeException error) {
             FileLog.e(error);
             return false;
@@ -362,39 +361,143 @@ public class AppUpdater {
     }
 
     public static void checkUpdates(BaseFragment fragment, boolean manual, OnUpdateNotFound onUpdateNotFound, Runnable onUpdateFound, OnCheckFailed onCheckFailed) {
+        checkUpdates(new CheckUi(fragment, null), manual, onUpdateNotFound, onUpdateFound, onCheckFailed);
+    }
+
+    static void checkFromSheet(BaseFragment fragment, UpdaterSheet sheet) {
+        checkUpdates(new CheckUi(fragment, sheet), true, null, null, null);
+    }
+
+    private static final class CheckUi {
+        private final WeakReference<BaseFragment> target;
+        private final WeakReference<Activity> window;
+        private final WeakReference<UpdaterSheet> source;
+
+        CheckUi(BaseFragment fragment, UpdaterSheet sheet) {
+            target = new WeakReference<>(fragment);
+            window = new WeakReference<>(fragment == null ? null : fragment.getParentActivity());
+            source = sheet == null ? null : new WeakReference<>(sheet);
+        }
+
+        private BaseFragment current() {
+            BaseFragment fragment = target.get();
+            Activity activity = window.get();
+            return fragment != null && !fragment.isFinished && activity != null
+                    && fragment.getParentActivity() == activity && !activity.isFinishing() && !activity.isDestroyed()
+                    ? fragment : null;
+        }
+
+        private UpdaterSheet currentSheet() {
+            UpdaterSheet sheet = source == null ? null : source.get();
+            BaseFragment fragment = current();
+            return sheet != null && fragment != null && sheet.isCheckOwner(fragment) ? sheet : null;
+        }
+
+        void found(Update update, Runnable callback) {
+            if (current() == null) return;
+            if (source != null) {
+                UpdaterSheet sheet = currentSheet();
+                if (sheet == null) return;
+                sheet.dismissForReplacement();
+            } else if (callback != null) {
+                callback.run();
+            } else {
+                show(update);
+                return;
+            }
+            AndroidUtilities.runOnUIThread(() -> show(update));
+        }
+
+        private void show(Update update) {
+            BaseFragment fragment = current();
+            if (fragment == null || fragment.isPaused()) return;
+            if (fragment.getVisibleDialog() != null
+                    && (source == null || fragment.getVisibleDialog() != source.get())) return;
+            UpdaterSheet.showAlert(fragment, true, update);
+        }
+
+        void report(boolean failed) {
+            UpdaterSheet sheet = currentSheet();
+            if (sheet != null) sheet.reportCheck(failed);
+        }
+    }
+
+    private static final class CheckRequest {
+        CheckUi ui;
+        OnUpdateNotFound notFound;
+        Runnable found;
+        OnCheckFailed failure;
+
+        void retarget(CheckUi ui, OnUpdateNotFound notFound, Runnable found, OnCheckFailed failure) {
+            this.ui = ui;
+            this.notFound = notFound;
+            this.found = found;
+            this.failure = failure;
+        }
+
+        void finish(Update update, boolean failed) {
+            AndroidUtilities.runOnUIThread(() -> {
+                synchronized (downloadBindingLock) {
+                    if (activeCheck != this) return;
+                    activeCheck = null;
+                }
+                if (failed) {
+                    if (failure != null) failure.run();
+                    else ui.report(true);
+                } else if (update != null) {
+                    ui.found(update, found);
+                } else if (notFound != null) {
+                    notFound.run();
+                } else {
+                    ui.report(false);
+                }
+            });
+        }
+    }
+
+    static void attachPendingCheck(BaseFragment fragment, UpdaterSheet sheet) {
+        if (!sheet.isCheckOwner(fragment)) return;
+        CheckUi ui = new CheckUi(fragment, sheet);
+        synchronized (downloadBindingLock) {
+            if (activeCheck != null && activeCheck.ui.source != null) {
+                activeCheck.retarget(ui, null, null, null);
+            }
+        }
+    }
+
+    private static void checkUpdates(CheckUi ui, boolean manual, OnUpdateNotFound onUpdateNotFound,
+                                     Runnable onUpdateFound, OnCheckFailed onCheckFailed) {
         long lastThrottle = UpdateConfig.getUpdateScheduleTimestamp();
         if (System.currentTimeMillis() - lastThrottle < updateCheckInterval && !manual) {
             return;
         }
-        boolean startCheck = false;
+        final CheckRequest check;
         boolean reopenActiveDownload = false;
         synchronized (downloadBindingLock) {
             boolean downloadOwned = downloading || downloadPaused || hasPersistedDownloadLocked();
-            if (!checkingForUpdates && !downloadOwned) {
-                checkingForUpdates = true;
-                startCheck = true;
+            if (downloadOwned) {
+                reopenActiveDownload = manual;
+                check = null;
+            } else if (activeCheck != null) {
+                if (manual) activeCheck.retarget(ui, onUpdateNotFound, onUpdateFound, onCheckFailed);
+                return;
             } else {
-                reopenActiveDownload = manual && downloadOwned;
+                check = new CheckRequest();
+                check.retarget(ui, onUpdateNotFound, onUpdateFound, onCheckFailed);
+                activeCheck = check;
+                checkingForUpdates = true;
             }
         }
         if (reopenActiveDownload) {
             Update activeUpdate = getOrRestoreLastUpdate();
-            if (activeUpdate != null && fragment != null && fragment.getContext() != null) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (onUpdateFound != null) {
-                        onUpdateFound.run();
-                        AndroidUtilities.runOnUIThread(() ->
-                                UpdaterSheet.showAlert(fragment, true, activeUpdate));
-                    } else {
-                        UpdaterSheet.showAlert(fragment, true, activeUpdate);
-                    }
-                });
-            }
+            if (activeUpdate != null) AndroidUtilities.runOnUIThread(() -> ui.found(activeUpdate, onUpdateFound));
             return;
         }
-        if (!startCheck) return;
-        otaQueue.postRunnable(() -> {
+        if (check == null) return;
+        if (!otaQueue.postRunnable(() -> {
             HttpURLConnection connection = null;
+            Update available = null;
+            boolean failed = true;
             try {
                 UpdateConfig.setLastUpdateCheckTime(System.currentTimeMillis());
                 connection = (HttpURLConnection) new URI(ENDPOINT).toURL().openConnection();
@@ -405,7 +508,6 @@ public class AppUpdater {
                 connection.setReadTimeout(15000);
 
                 if (connection.getResponseCode() != 200) {
-                    if (onCheckFailed != null) AndroidUtilities.runOnUIThread(onCheckFailed::run);
                     return;
                 }
 
@@ -463,27 +565,18 @@ public class AppUpdater {
                         update.size, update.uploadDate, update.getChangelogsJson(), update.sizeBytes, update.sha256);
                 boolean newer = update.isNew();
                 UpdateConfig.setUpdateAvailable(newer);
-                if (newer && fragment != null && fragment.getContext() != null) {
+                if (newer) {
                     checkDirs();
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (onUpdateFound != null) {
-                            onUpdateFound.run();
-                            AndroidUtilities.runOnUIThread(() ->
-                                    UpdaterSheet.showAlert(fragment, true, update));
-                        } else {
-                            UpdaterSheet.showAlert(fragment, true, update);
-                        }
-                    });
+                    available = update;
                     UpdateConfig.setUpdateIsDownloading(false);
                     if (version != null && !version.isEmpty()) UpdateConfig.setUpdateVersionName(version);
                     UpdateConfig.setUpdateSize(size);
                 } else {
-                    if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
                     cleanOtaDir();
                 }
+                failed = false;
             } catch (Exception e) {
                 FileLog.e(e);
-                if (onCheckFailed != null) AndroidUtilities.runOnUIThread(onCheckFailed::run);
             } finally {
                 try {
                     if (connection != null) connection.disconnect();
@@ -491,19 +584,23 @@ public class AppUpdater {
                     FileLog.e(e);
                 } finally {
                     synchronized (downloadBindingLock) {
-                    checkingForUpdates = false;
+                        if (activeCheck == check) checkingForUpdates = false;
                     }
+                    check.finish(available, failed);
                 }
             }
-        }, 200);
+        }, 200)) {
+            synchronized (downloadBindingLock) {
+                checkingForUpdates = false;
+            }
+            check.finish(null, true);
+        }
     }
 
     private static volatile boolean downloadCanceled = false;
     public static volatile Update lastUpdate;   // most recent update found, for the notification deep-link
     private static volatile boolean downloading = false;
     private static volatile boolean downloadPaused = false;   // paused from the notification; resume continues via Range
-    private static volatile long pausedBytes = 0;             // bytes already on disk when paused
-    private static volatile String downloadLink;              // current download URL, kept so resume can re-open it
     private static volatile int dlRealProgress = 0;   // % from the network thread
     private static int dlShownProgress = 0;           // % currently displayed (UI thread)
     private static volatile HttpURLConnection activeConnection;
@@ -549,10 +646,28 @@ public class AppUpdater {
 
     private static boolean hasPersistedDownloadLocked() {
         if (!UpdateConfig.getUpdateIsDownloading()) return false;
-        String link = UpdateConfig.getPausedDownloadLink();
-        String targetVersion = UpdateConfig.getPausedDownloadVersion();
-        return link != null && !link.isEmpty()
-                && targetVersion != null && !targetVersion.isEmpty();
+        Update target = getOrRestoreLastUpdate();
+        if (target != null && isSafeVersion(target.version) && isHttps(target.downloadURL)
+                && target.sizeBytes >= 0 && target.sizeBytes <= MAX_APK_BYTES
+                && (target.sizeBytes > 0 || target.sha256 != null)
+                && (target.sha256 == null || SHA256_PATTERN.matcher(target.sha256).matches())
+                && target.versionCode == UpdateConfig.getPausedDownloadVersionCode(target.versionCode)
+                && target.version.equals(UpdateConfig.getPausedDownloadVersion())
+                && target.downloadURL.equals(UpdateConfig.getPausedDownloadLink())
+                && target.sizeBytes == UpdateConfig.getPausedDownloadSize()
+                && (target.sha256 == null ? "" : target.sha256)
+                        .equalsIgnoreCase(UpdateConfig.getPausedDownloadSha256())) {
+            return true;
+        }
+        discardTransferLocked();
+        return false;
+    }
+
+    private static void discardTransferLocked() {
+        downloadPaused = false;
+        dlRealProgress = dlShownProgress = 0;
+        UpdateConfig.clearPausedDownload();
+        cancelUpdateNotification();
     }
 
     public static long bindDownloadUi(ButtonWithCounterView button, DownloadUiOwner owner) {
@@ -581,11 +696,11 @@ public class AppUpdater {
 
     public static DownloadUiState getDownloadUiState() {
         synchronized (downloadBindingLock) {
+            boolean paused = downloadPaused || !downloading && hasPersistedDownloadLocked();
             int progress = Math.max(dlShownProgress, dlRealProgress);
             if (progress <= 0) {
                 progress = Math.max(0, Math.round(UpdateConfig.getUpdateDownloadingProgress()));
             }
-            boolean paused = downloadPaused || !downloading && hasPersistedDownloadLocked();
             return new DownloadUiState(downloading, paused, isUpdateDownloaded(),
                     Math.max(0, Math.min(100, progress)));
         }
@@ -618,6 +733,7 @@ public class AppUpdater {
         if (context == null || update == null || !update.isNew()
                 || !isSafeVersion(update.version) || !isHttps(update.downloadURL)
                 || update.sizeBytes < 0 || update.sizeBytes > MAX_APK_BYTES
+                || update.sizeBytes == 0 && update.sha256 == null
                 || update.sha256 != null && !SHA256_PATTERN.matcher(update.sha256).matches()) return false;
         Context appContext = context.getApplicationContext();
         final int generation;
@@ -644,107 +760,171 @@ public class AppUpdater {
             updateDownloaded = false;
             downloadCanceled = false;
             downloadPaused = false;
-            pausedBytes = 0;
-            downloadLink = update.downloadURL;
             dlRealProgress = 0;
             dlShownProgress = 0;
-            UpdateConfig.setPausedDownloadLink(update.downloadURL);
-            UpdateConfig.setPausedDownloadVersion(version);
-            UpdateConfig.setPausedDownloadOffset(0);
-            UpdateConfig.setPausedDownloadSize(expectedSizeBytes);
-            UpdateConfig.setPausedDownloadSha256(expectedSha256);
-            UpdateConfig.setUpdateIsDownloading(true);
+            UpdateConfig.beginDownload(update);
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.appUpdateLoading);
         }
         AndroidUtilities.runOnUIThread(() -> {
             updateBoundButton(generation, 0, false);
             startProgressSmoother(generation);
         });
-        nmDownloadLoop(appContext, update, 0, generation, false);
-        return true;
+        return nmDownloadLoop(appContext, update, generation, false);
     }
 
-    private static void nmDownloadLoop(Context context, Update target, long startOffset,
-                                       int myGeneration, boolean resume) {
+    private static File transferFile(File dir) {
+        return new File(dir, "update.apk");
+    }
+
+    private static FileOutputStream openTransferOutput(File file, boolean append) throws IOException {
+        return new FileOutputStream(file, append);
+    }
+
+    private static FileOutputStream openCurrentOutput(File file, boolean append, int generation)
+            throws IOException {
+        synchronized (downloadBindingLock) {
+            if (generation != downloadGeneration || downloadCanceled || downloadPaused) return null;
+            return openTransferOutput(file, append);
+        }
+    }
+
+    private static final Pattern CONTENT_RANGE = Pattern.compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)",
+            Pattern.CASE_INSENSITIVE);
+
+    private static long rangeTotal(HttpURLConnection connection, long offset, long expected, long length)
+            throws IOException {
+        String range = connection.getHeaderField("Content-Range");
+        java.util.regex.Matcher m = CONTENT_RANGE.matcher(range == null ? "" : range.trim());
+        if (offset <= 0 || !m.matches() || Long.parseLong(m.group(1)) != offset) {
+            throw new IOException("Unexpected OTA range");
+        }
+        long end = Long.parseLong(m.group(2));
+        long total = Long.parseLong(m.group(3));
+        if (total > MAX_APK_BYTES || end < offset || end >= total
+                || expected > 0 && total != expected || length >= 0 && end - offset + 1 != length) {
+            throw new IOException("Invalid OTA range length");
+        }
+        return total;
+    }
+
+    private static void reportTransferFailure(int generation) {
+        AndroidUtilities.runOnUIThread(() -> {
+            if (generation != downloadGeneration || downloading || updateDownloaded) return;
+            stopProgressSmoother();
+            updateBoundButtonError(generation);
+            dispatchDownloadError(generation);
+        });
+    }
+
+    private static boolean nmDownloadLoop(Context context, Update target, int myGeneration, boolean resume) {
         final String link = target.downloadURL;
         final String version = target.version;
         final long expectedSizeBytes = target.sizeBytes;
         final String expectedSha256 = target.sha256;
-        otaQueue.postRunnable(() -> {
+        boolean queued = otaQueue.postRunnable(() -> {
             HttpURLConnection connection = null;
+            File outFile = null;
+            boolean failed = false;
+            boolean interrupted = false;
+            boolean readingResponse = false;
+            boolean wroteFile = false;
+            long expectedTotal = expectedSizeBytes;
             try {
                 if (myGeneration != downloadGeneration) return;
-                File baseDir = new File(context.getExternalFilesDir(null), "ota/" + version);
-                if (!baseDir.exists() && !baseDir.mkdirs() && !baseDir.exists()) {
-                    throw new IllegalStateException("Cannot create dir: " + baseDir.getAbsolutePath());
+                File external = context.getExternalFilesDir(null);
+                if (external == null) throw new IOException("OTA storage unavailable");
+                File baseDir = new File(external, "ota/" + version);
+                if (!baseDir.isDirectory() && !baseDir.mkdirs() && !baseDir.isDirectory()) {
+                    throw new IOException("Cannot create OTA directory");
                 }
-                File outFile = new File(baseDir, "update.apk");
-
+                outFile = transferFile(baseDir);
                 lastNotifProgress = -1;
-                long offset = resume && outFile.exists() ? outFile.length() : startOffset;
-                boolean completeFile = resume && offset > 0
-                        && (expectedSizeBytes > 0 ? offset == expectedSizeBytes
-                            : expectedSha256 != null && !expectedSha256.isEmpty())
-                        && validateApkFully(outFile, expectedSha256, expectedSizeBytes);
+                long offset = resume && outFile.isFile() ? outFile.length() : 0;
+                boolean completeFile = offset > 0 && offset <= MAX_APK_BYTES
+                        && (expectedSizeBytes > 0 ? offset == expectedSizeBytes : expectedSha256 != null)
+                        && validateApkFully(outFile, expectedSha256, expectedSizeBytes, target.versionCode);
                 if (myGeneration != downloadGeneration || downloadCanceled || downloadPaused) return;
-                long expectedTotal = completeFile ? offset : expectedSizeBytes;
                 long downloaded = offset;
-                if (!completeFile) {
-                if (offset > 0 && (!outFile.exists()
-                        || expectedSizeBytes > 0 && offset >= expectedSizeBytes)) {
-                    offset = 0;
-                }
-                connection = openApkConnection(link, offset);
-                if (myGeneration != downloadGeneration) return;
-                activeConnection = connection;   // cancel/pause disconnect() this to break a blocking in.read()
-                final boolean append = offset > 0 && connection.getResponseCode() == 206;
-                if (!append) offset = 0;   // fresh download (or server ignored Range) -> truncate and start over
-                long total = connection.getContentLengthLong();
-                if (append && total > 0) total += offset;   // a Range body's length is the REMAINDER, not the whole file
-                    expectedTotal = expectedSizeBytes > 0 ? expectedSizeBytes : total;
-                if (expectedTotal > MAX_APK_BYTES) {
-                    throw new IOException("invalid download length: " + expectedTotal);
-                }
-                showProgressNotification(context, expectedTotal > 0 ? (int) (offset * 100L / expectedTotal) : 0);
-
+                if (completeFile) {
+                    expectedTotal = offset;
+                } else {
+                    if (offset >= MAX_APK_BYTES || expectedSizeBytes > 0 && offset >= expectedSizeBytes) {
+                        offset = 0;
+                    }
+                    readingResponse = true;
+                    connection = openApkConnection(link, offset);
+                    synchronized (downloadBindingLock) {
+                        if (myGeneration != downloadGeneration || downloadCanceled || downloadPaused) return;
+                        activeConnection = connection;
+                    }
+                    int status = connection.getResponseCode();
+                    if (status < 0) throw new java.io.EOFException("Missing OTA response");
+                    readingResponse = false;
+                    boolean append = status == 206;
+                    long length = connection.getContentLengthLong();
+                    if (append) {
+                        expectedTotal = rangeTotal(connection, offset, expectedSizeBytes, length);
+                    } else {
+                        offset = 0;
+                        expectedTotal = expectedSizeBytes > 0 ? expectedSizeBytes : length;
+                    }
+                    if (expectedTotal > MAX_APK_BYTES || length > MAX_APK_BYTES) {
+                        throw new IOException("Invalid OTA length");
+                    }
                     downloaded = offset;
-                byte[] buf = new byte[1 << 14];
-                try (InputStream in = connection.getInputStream();
-                     FileOutputStream out = new FileOutputStream(outFile, append)) {
-                    int read;
-                    while ((read = in.read(buf)) != -1) {
-                        if (downloadCanceled) {
-                            outFile.delete();
-                            return;
+                    byte[] buf = new byte[1 << 14];
+                    readingResponse = true;
+                    InputStream response = connection.getInputStream();
+                    readingResponse = false;
+                    try (InputStream in = response;
+                         FileOutputStream out = openCurrentOutput(outFile, append, myGeneration)) {
+                        if (out == null) return;
+                        wroteFile = true;
+                        synchronized (downloadBindingLock) {
+                            if (myGeneration != downloadGeneration || downloadCanceled || downloadPaused) return;
+                            dlRealProgress = dlShownProgress = expectedTotal > 0 ? (int) (offset * 100L / expectedTotal) : 0;
+                            UpdateConfig.recordDownloadProgress(offset, dlRealProgress);
+                            showProgressNotification(context, dlRealProgress);
                         }
-                        if (downloadPaused) {
-                            out.flush();
-                            out.getFD().sync();   // make the partial durable so resume can append to it
-                            return;   // finally clears `downloading`; downloadPaused stays true until resume/cancel
-                        }
-                        out.write(buf, 0, read);
-                        downloaded += read;
-                        if ((expectedTotal > 0 && downloaded > expectedTotal) || downloaded > MAX_APK_BYTES) {
-                            throw new IOException("download exceeded expected length");
-                        }
-                        if (expectedTotal > 0) {
-                            dlRealProgress = (int) (downloaded * 100L / expectedTotal);
-                                UpdateConfig.setUpdateDownloadingProgress(dlRealProgress);
-                                UpdateConfig.setPausedDownloadOffset(downloaded);
-                            if (dlRealProgress != lastNotifProgress && (dlRealProgress % 5 == 0 || dlRealProgress >= 99)) {
-                                lastNotifProgress = dlRealProgress;
-                                showProgressNotification(context, dlRealProgress);
+                        IOException readFailure = null;
+                        while (myGeneration == downloadGeneration && !downloadCanceled && !downloadPaused) {
+                            int read;
+                            try {
+                                read = in.read(buf);
+                            } catch (IOException e) {
+                                readFailure = e;
+                                break;
+                            }
+                            if (read == -1 || myGeneration != downloadGeneration || downloadCanceled || downloadPaused) break;
+                            downloaded += read;
+                            if ((expectedTotal > 0 && downloaded > expectedTotal) || downloaded > MAX_APK_BYTES) {
+                                throw new IOException("download exceeded expected length");
+                            }
+                            out.write(buf, 0, read);
+                            int progress = expectedTotal > 0 ? (int) (downloaded * 100L / expectedTotal) : 0;
+                            if (progress != dlRealProgress) {
+                                synchronized (downloadBindingLock) {
+                                    if (myGeneration != downloadGeneration || downloadCanceled || downloadPaused) break;
+                                    dlRealProgress = progress;
+                                    UpdateConfig.recordDownloadProgress(downloaded, progress);
+                                    if (progress != lastNotifProgress && (progress % 5 == 0 || progress >= 99)) {
+                                        lastNotifProgress = progress;
+                                        showProgressNotification(context, progress);
+                                    }
+                                }
                             }
                         }
+                        out.flush();
+                        out.getFD().sync();
+                        if (readFailure != null) {
+                            interrupted = true;
+                            throw readFailure;
+                        }
                     }
-                    out.flush();
-                    out.getFD().sync();
                 }
-
-                }
-
                 if (myGeneration != downloadGeneration || downloadCanceled || downloadPaused) return;
                 if (expectedTotal > 0 && downloaded != expectedTotal) {
+                    interrupted = true;
                     throw new IOException("incomplete download " + downloaded + "/" + expectedTotal);
                 }
 
@@ -757,9 +937,6 @@ public class AppUpdater {
                                 + expectedSha256 + " got=" + got);
                     }
                     hashVerified = true;
-                    UpdateConfig.setApkSha256(expectedSha256);
-                } else {
-                    UpdateConfig.setApkSha256(null);
                 }
 
                 boolean sizeVerified = (expectedSizeBytes > 0 && outFile.length() == expectedSizeBytes)
@@ -774,15 +951,16 @@ public class AppUpdater {
                 }
 
                 String warmHash = expectedSha256;
-                if (!completeFile && !validateApkFully(outFile, warmHash, expectedSizeBytes)) {
+                if (!completeFile && !validateApkFully(outFile, warmHash, expectedSizeBytes, target.versionCode)) {
                     outFile.delete();
-                    throw new IOException("APK package/signature validation failed");
+                    throw new IOException("APK package/version/signature validation failed");
                 }
 
                 synchronized (downloadBindingLock) {
                     if (myGeneration != downloadGeneration || downloadCanceled || downloadPaused) {
                         return;
                     }
+                    UpdateConfig.setApkSha256(expectedSha256);
                     dlRealProgress = 100;
                     apkFile = outFile;
                     versionPath = baseDir;
@@ -802,44 +980,55 @@ public class AppUpdater {
                 });
             } catch (Exception e) {
                 FileLog.e(e);
-                if (downloadCanceled || downloadPaused || myGeneration != downloadGeneration) {
-                    return;
-                }
                 synchronized (downloadBindingLock) {
-                    if (myGeneration != downloadGeneration || downloadCanceled || downloadPaused) {
-                        return;
+                    if (myGeneration != downloadGeneration || downloadCanceled || downloadPaused || updateDownloaded) return;
+                    long bytes = outFile != null && outFile.isFile() ? outFile.length() : 0;
+                    boolean networkFailure = interrupted || (readingResponse && e instanceof IOException
+                            && !(e instanceof java.net.ProtocolException)
+                            && !(e instanceof javax.net.ssl.SSLHandshakeException)
+                            && !(e instanceof javax.net.ssl.SSLPeerUnverifiedException));
+                    if (networkFailure && (resume || wroteFile) && bytes > 0 && bytes < MAX_APK_BYTES
+                            && (expectedTotal <= 0 || bytes < expectedTotal)) {
+                        downloadPaused = true;
+                    } else {
+                        if (wroteFile && outFile != null) outFile.delete();
+                        discardTransferLocked();
                     }
-                    updateDownloaded = false;
-                    downloading = false;
-                    activeDownloadGeneration = -1;
-                    UpdateConfig.setUpdateIsDownloading(false);
-                    UpdateConfig.clearPausedDownload();
-                    cancelUpdateNotification();
                 }
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (myGeneration != downloadGeneration || downloading || downloadPaused) return;
-                    stopProgressSmoother();
-                    updateBoundButtonError(myGeneration);
-                    dispatchDownloadError(myGeneration);
-                });
+                failed = true;
             } finally {
                 synchronized (downloadBindingLock) {
                     if (myGeneration == downloadGeneration && downloadPaused && !downloadCanceled) {
-                        File partial = new File(context.getExternalFilesDir(null), "ota/" + version + "/update.apk");
-                        pausedBytes = partial.exists() ? partial.length() : 0;
-                        UpdateConfig.setPausedDownloadOffset(pausedBytes);
-                        showPausedNotification(context, expectedSizeBytes > 0
-                                ? (int) Math.min(100L, pausedBytes * 100L / expectedSizeBytes) : 0);
+                        long bytes = outFile != null && outFile.isFile() ? outFile.length() : 0;
+                        dlRealProgress = dlShownProgress = expectedTotal > 0
+                                ? (int) Math.min(100L, bytes * 100L / expectedTotal) : 0;
+                        UpdateConfig.recordDownloadProgress(bytes, dlRealProgress);
+                        showPausedNotification(context, dlRealProgress);
                     }
                     if (activeDownloadGeneration == myGeneration) {
                         downloading = false;
                         activeDownloadGeneration = -1;
                     }
+                    if (activeConnection == connection) activeConnection = null;
                 }
-                if (activeConnection == connection) activeConnection = null;
+                if (failed) reportTransferFailure(myGeneration);
                 if (connection != null) connection.disconnect();
             }
         }, 50);
+        if (!queued) {
+            synchronized (downloadBindingLock) {
+                if (activeDownloadGeneration == myGeneration) {
+                    downloading = false;
+                    activeDownloadGeneration = -1;
+                    if (myGeneration == downloadGeneration) {
+                        if (resume) downloadPaused = true;
+                        else discardTransferLocked();
+                    }
+                }
+            }
+            reportTransferFailure(myGeneration);
+        }
+        return queued;
     }
 
     private static HttpURLConnection openApkConnection(String link) throws Exception {
@@ -858,7 +1047,7 @@ public class AppUpdater {
 
     private static HttpURLConnection openApkConnection(String link, long rangeStart) throws Exception {
         String current = link;
-        if (!isHttps(current)) throw new IOException("refusing non-https download url: " + current);
+        if (!isHttps(current)) throw new java.net.ProtocolException("Invalid OTA URL");
         for (int i = 0; i < 5; i++) {
             HttpURLConnection c = (HttpURLConnection) new URI(current).toURL().openConnection();
             c.setRequestProperty("User-Agent", "NimarkoGram-OTA");
@@ -867,50 +1056,61 @@ public class AppUpdater {
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             c.setInstanceFollowRedirects(false);
-            c.connect();
-            int code = c.getResponseCode();
-            if (code >= 300 && code < 400) {
-                String loc = c.getHeaderField("Location");
-                c.disconnect();
-                if (loc == null) throw new IOException("redirect without Location");
-                current = new URI(current).resolve(loc).toString();
-                if (!isHttps(current)) throw new IOException("refusing non-https redirect target: " + current);
-                continue;
+            boolean opened = false;
+            try {
+                c.connect();
+                int code = c.getResponseCode();
+                if (code < 0) throw new java.io.EOFException("Missing OTA response");
+                if (code >= 300 && code < 400) {
+                    String loc = c.getHeaderField("Location");
+                    if (loc == null) throw new java.net.ProtocolException("Redirect without Location");
+                    current = new URI(current).resolve(loc).toString();
+                    if (!isHttps(current)) throw new java.net.ProtocolException("Invalid OTA redirect");
+                    continue;
+                }
+                if (code != 200 && code != 206) throw new java.net.ProtocolException("HTTP " + code);
+                opened = true;
+                return c;
+            } finally {
+                if (!opened) c.disconnect();
             }
-            if (code != 200 && code != 206) {   // 206 = Partial Content (server honoured Range)
-                c.disconnect();
-                throw new IOException("HTTP " + code);
-            }
-            return c;
         }
-        throw new IOException("too many redirects");
+        throw new java.net.ProtocolException("Too many redirects");
+    }
+
+    private static boolean canShowProgress(int generation) {
+        return generation == downloadGeneration && downloading && !downloadPaused && !downloadCanceled
+                && boundButton(generation) != null && boundOwner(generation) != null;
     }
 
     private static void startProgressSmoother(int generation) {
-        if (generation != downloadGeneration || boundButton(generation) == null) return;
+        if (!canShowProgress(generation)) return;
         stopProgressSmoother();
-        if (generation != downloadGeneration || boundButton(generation) == null) return;
-        progressRunnable = new Runnable() {
+        if (!canShowProgress(generation)) return;
+        Runnable next = new Runnable() {
             @Override
             public void run() {
-                if (downloadCanceled || generation != downloadGeneration
-                        || boundButton(generation) == null) return;
+                if (progressRunnable != this) return;
+                if (!canShowProgress(generation)) {
+                    if (progressRunnable == this) progressRunnable = null;
+                    return;
+                }
                 if (dlShownProgress < dlRealProgress) {
                     dlShownProgress += Math.max(1, (dlRealProgress - dlShownProgress) / 6);
                     if (dlShownProgress > dlRealProgress) dlShownProgress = dlRealProgress;
                     updateBoundButton(generation, dlShownProgress, false);
                 }
-                AndroidUtilities.runOnUIThread(this, 16);
+                if (progressRunnable == this) AndroidUtilities.runOnUIThread(this, 16);
             }
         };
-        AndroidUtilities.runOnUIThread(progressRunnable, 16);
+        progressRunnable = next;
+        AndroidUtilities.runOnUIThread(next, 16);
     }
 
     private static void stopProgressSmoother() {
-        if (progressRunnable != null) {
-            AndroidUtilities.cancelRunOnUIThread(progressRunnable);
-            progressRunnable = null;
-        }
+        Runnable previous = progressRunnable;
+        progressRunnable = null;
+        if (previous != null) AndroidUtilities.cancelRunOnUIThread(previous);
     }
 
     private static ButtonWithCounterView boundButton(int generation) {
@@ -1176,7 +1376,6 @@ public class AppUpdater {
             canceledGeneration = downloadGeneration;
             downloadCanceled = true;
             downloadPaused = false;
-            pausedBytes = 0;
             downloadGeneration++;
             c = activeConnection;
             cancelUpdateNotification();
@@ -1211,46 +1410,11 @@ public class AppUpdater {
     public static void resumeDownload(Context context) {
         if (context == null) return;
         final int resumedGeneration;
-        final long resumeFrom;
         final Update resumedUpdate;
         synchronized (downloadBindingLock) {
-            if (checkingForUpdates) return;
-            if (downloadLink == null || (version == null || version.isEmpty())) {
-                String savedLink = UpdateConfig.getPausedDownloadLink();
-                String savedVersion = UpdateConfig.getPausedDownloadVersion();
-                if (savedLink != null && !savedLink.isEmpty()) {
-                    if (downloadLink == null) downloadLink = savedLink;
-                    if ((version == null || version.isEmpty()) && savedVersion != null && !savedVersion.isEmpty()) {
-                        version = savedVersion;
-                    }
-                    downloadPaused = true;   // surviving notification implies a paused download to continue
-                }
-            }
-            if (expectedSizeBytes <= 0) {
-                long savedSize = UpdateConfig.getPausedDownloadSize();
-                if (savedSize > 0) expectedSizeBytes = savedSize;
-            }
-            if (expectedSha256 == null || expectedSha256.isEmpty()) {
-                String savedHash = UpdateConfig.getPausedDownloadSha256();
-                if (savedHash != null && !savedHash.isEmpty()) expectedSha256 = savedHash;
-            }
-            if (downloadLink == null || version == null || version.isEmpty() || !downloadPaused) return;
-
-            if (!isSafeVersion(version) || !isHttps(downloadLink) || expectedSizeBytes < 0
-                    || expectedSizeBytes > MAX_APK_BYTES || expectedSha256 != null
-                    && !expectedSha256.isEmpty() && !SHA256_PATTERN.matcher(expectedSha256).matches()) return;
-            resumedUpdate = new Update(version, UpdateConfig.getLastUpdateVersionCode(), changelog, size,
-                    downloadLink, uploadDate, "", expectedSizeBytes, expectedSha256);
-            long candidate = pausedBytes;
-            try {
-                File partial = new File(new File(context.getExternalFilesDir(null), "ota/" + version), "update.apk");
-                long onDisk = partial.exists() ? partial.length() : 0;
-                if (onDisk < candidate || candidate <= 0) candidate = onDisk;
-                pausedBytes = candidate;
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-
+            if (checkingForUpdates || downloading && !downloadPaused || !hasPersistedDownloadLocked()) return;
+            resumedUpdate = lastUpdate;
+            applyUpdateMetadata(resumedUpdate);
             downloadPaused = false;
             downloading = true;
             resumedGeneration = ++downloadGeneration;
@@ -1263,13 +1427,10 @@ public class AppUpdater {
                         ? new DownloadUiBinding(activeBinding.ownerToken, resumedGeneration, button, owner)
                         : null;
             }
-            resumeFrom = pausedBytes;
-            UpdateConfig.setUpdateIsDownloading(true);
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.appUpdateLoading);
         }
         AndroidUtilities.runOnUIThread(() -> startProgressSmoother(resumedGeneration));
-        nmDownloadLoop(context.getApplicationContext(), resumedUpdate, resumeFrom,
-                resumedGeneration, true);
+        nmDownloadLoop(context.getApplicationContext(), resumedUpdate, resumedGeneration, true);
     }
 
     public static class Update {

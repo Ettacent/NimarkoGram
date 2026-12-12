@@ -11,7 +11,6 @@ import android.app.Activity;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.fingerprint.FingerprintManager;
 import android.os.Build;
-import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -291,7 +290,6 @@ public class BiometricPrompt {
         return R.drawable.fingerprint;
     }
 
-    private static final String TAG = "BiometricPrompt";
 
     public static void fixFingerprint(Activity activity, ResultListener callback) {
 
@@ -304,7 +302,6 @@ public class BiometricPrompt {
         startPrompt(activity, new ResultListener() {
             @Override
             public void onSuccess(androidx.biometric.BiometricPrompt.AuthenticationResult result) {
-                Log.d(TAG, "PasscodeView onAuthenticationSucceeded");
                 if (FingerprintController.isKeyReady() && FingerprintController.checkDeviceFingerprintsChanged()) {
                     FingerprintController.deleteInvalidKey();
                 }
@@ -318,7 +315,6 @@ public class BiometricPrompt {
 
             @Override
             public void onError(int error, CharSequence msg) {
-                Log.d(TAG, "PasscodeView onAuthenticationError: " + error + " \"" + msg + "\"");
                 if (callback != null) callback.onError(error, msg);
             }
         });
@@ -361,23 +357,17 @@ public class BiometricPrompt {
 
     private static boolean hasFingerprintInternal() {
         try {
-            Log.d(TAG, "Starting fingerprint check...");
 
             FingerprintManagerCompat fingerprintManager = FingerprintManagerCompat.from(ApplicationLoader.applicationContext);
 
             boolean conditions = fingerprintManager.isHardwareDetected();
-            Log.d(TAG, "Fingerprint hardware detected: " + conditions);
 
             conditions &= fingerprintManager.hasEnrolledFingerprints();
-            Log.d(TAG, "Enrolled fingerprints: " + fingerprintManager.hasEnrolledFingerprints());
 
             conditions &= FingerprintController.isKeyReady();
-            Log.d(TAG, "Fingerprint key ready: " + FingerprintController.isKeyReady());
 
             conditions &= !FingerprintController.checkDeviceFingerprintsChanged();
-            Log.d(TAG, "Device fingerprints changed: " + !FingerprintController.checkDeviceFingerprintsChanged());
 
-            Log.d(TAG, "Final fingerprint check result: " + conditions);
             return conditions;
         } catch (Throwable e) {
             FileLog.e("Error checking fingerprint availability", e);

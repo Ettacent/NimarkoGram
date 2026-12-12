@@ -12,12 +12,15 @@ import org.telegram.SQLite.SQLiteDatabase;
 import org.telegram.SQLite.SQLitePreparedStatement;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
+import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_update;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.LaunchActivity;
+
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,12 +32,37 @@ public class SavedMessagesController {
     private final int currentAccount;
     public boolean unsupported;
 
+    private volatile DialogOwner dialogOwner;
+    private final class DialogOwner {
+        final long session = InAppNotifications.session(currentAccount);
+        final long user = UserConfig.getInstance(currentAccount).getClientUserId();
+        final int login = UserConfig.getInstance(currentAccount).loginTime;
+
+        boolean current() {
+            UserConfig config = UserConfig.getInstance(currentAccount);
+            return dialogOwner == this && session == InAppNotifications.session(currentAccount)
+                    && login == config.loginTime && user == config.getClientUserId();
+        }
+    }
+
+    private void ensureDialogOwner() {
+        if (!dialogOwner.current()) resetDialogs();
+    }
+
     public SavedMessagesController(int account) {
         this.currentAccount = account;
+        dialogOwner = new DialogOwner();
         unsupported = MessagesController.getMainSettings(currentAccount).getBoolean("savedMessagesUnsupported", true);
     }
 
-    public void cleanup() {
+    void resetDialogs() {
+        AndroidUtilities.cancelRunOnUIThread(saveCacheRunnable);
+        loadingCache = loadingCacheOnly = dialogsLoading = saving = false;
+        while (checkMessagesCallbacks.size() > 0) {
+            checkMessagesCallbacks.valueAt(checkMessagesCallbacks.size() - 1).cancel();
+        }
+        dialogOwner = new DialogOwner();
+        allDialogs.clear();
         cachedDialogs.clear();
         loadedDialogs.clear();
         dialogsLoaded = false;
@@ -42,8 +70,12 @@ public class SavedMessagesController {
         dialogsCountHidden = 0;
         dialogsEndReached = false;
         loadedCache = true;
-        deleteCache();
         unsupported = true;
+    }
+
+    public void cleanup() {
+        resetDialogs();
+        deleteCache();
         MessagesController.getMainSettings(currentAccount).edit().remove("savedMessagesUnsupported").apply();
     }
 
@@ -101,10 +133,12 @@ public class SavedMessagesController {
     }
 
     public boolean isLoading() {
+        ensureDialogOwner();
         return dialogsLoading;
     }
 
     public int getAllCount() {
+        ensureDialogOwner();
         if (dialogsEndReached) {
             return allDialogs.size();
         }
@@ -124,10 +158,12 @@ public class SavedMessagesController {
     }
 
     public int getLoadedCount() {
+        ensureDialogOwner();
         return loadedDialogs.size();
     }
 
     public int getPinnedCount() {
+        ensureDialogOwner();
         int count = 0;
         for (int i = 0; i < allDialogs.size(); ++i) {
             if (allDialogs.get(i).pinned) {
@@ -138,6 +174,7 @@ public class SavedMessagesController {
     }
 
     public SavedDialog findSavedDialog(long did) {
+        ensureDialogOwner();
         return findSavedDialog(allDialogs, did);
     }
 
@@ -152,6 +189,7 @@ public class SavedMessagesController {
     }
 
     public ArrayList<SavedDialog> searchDialogs(String q) {
+        ensureDialogOwner();
         ArrayList<SavedDialog> result = new ArrayList<>();
         if (TextUtils.isEmpty(q)) return result;
         String lq = AndroidUtilities.translitSafe(q.toLowerCase());
@@ -186,6 +224,7 @@ public class SavedMessagesController {
     }
 
     public int getMessagesCount(long dialogId) {
+        ensureDialogOwner();
         for (int i = 0; i < allDialogs.size(); ++i) {
             SavedDialog d = allDialogs.get(i);
             if (d.dialogId == dialogId)
@@ -195,6 +234,7 @@ public class SavedMessagesController {
     }
 
     public boolean containsDialog(long dialogId) {
+        ensureDialogOwner();
         for (int i = 0; i < allDialogs.size(); ++i) {
             SavedDialog d = allDialogs.get(i);
             if (d.dialogId == dialogId)
@@ -204,12 +244,16 @@ public class SavedMessagesController {
     }
 
     public void preloadDialogs(boolean cache) {
+        ensureDialogOwner();
         if (!dialogsLoaded) {
             loadDialogs(cache);
         }
     }
 
     public void loadDialogs(boolean onlyCache) {
+        ensureDialogOwner();
+        final DialogOwner owner = dialogOwner;
+        if (owner.user == 0) return;
         loadingCacheOnly = onlyCache;
         if (dialogsLoading || dialogsEndReached || loadingCache) {
             return;
@@ -246,105 +290,121 @@ public class SavedMessagesController {
             req.hash = MediaDataController.calcHash(req.hash, d.getDate());
         }
 
-        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-            final boolean wasUnsupported = unsupported;
-            if (res instanceof TLRPC.TL_messages_savedDialogs) {
-                dialogsLoaded = true;
-                TLRPC.TL_messages_savedDialogs r = (TLRPC.TL_messages_savedDialogs) res;
-                MessagesController.getInstance(currentAccount).putUsers(r.users, false);
-                MessagesController.getInstance(currentAccount).putChats(r.chats, false);
-                MessagesStorage.getInstance(currentAccount).putUsersAndChats(r.users, r.chats, true, true);
-                MessagesStorage.getInstance(currentAccount).putMessages(r.messages, false, true, false, 0, false, ChatActivity.MODE_SAVED, 0);
-                for (int i = 0; i < r.dialogs.size(); ++i) {
-                    SavedDialog d = SavedDialog.fromTL(currentAccount, r.dialogs.get(i), r.messages, true);
-                    for (int j = 0; j < cachedDialogs.size(); ++j) {
-                        if (cachedDialogs.get(j).dialogId == d.dialogId) {
-                            d.messagesCount = cachedDialogs.get(j).messagesCount;
-                            cachedDialogs.get(j).pinned = d.pinned;
-                            break;
-                        }
-                    }
-                    boolean found = false;
-                    for (int j = 0; j < loadedDialogs.size(); ++j) {
-                        if (loadedDialogs.get(j).dialogId == d.dialogId) {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found) {
-                        loadedDialogs.add(d);
-                        if (d.isHidden())
-                            dialogsCountHidden++;
-                    }
-                }
-                dialogsEndReached = true;
-                dialogsCount = r.dialogs.size();
-                updateAllDialogs(true);
-                saveCacheSchedule();
-                unsupported = false;
-            } else if (res instanceof TLRPC.TL_messages_savedDialogsSlice) {
-                dialogsLoaded = true;
-                TLRPC.TL_messages_savedDialogsSlice r = (TLRPC.TL_messages_savedDialogsSlice) res;
-                MessagesController.getInstance(currentAccount).putUsers(r.users, false);
-                MessagesController.getInstance(currentAccount).putChats(r.chats, false);
-                MessagesStorage.getInstance(currentAccount).putUsersAndChats(r.users, r.chats, true, true);
-                MessagesStorage.getInstance(currentAccount).putMessages(r.messages, false, true, false, 0, false, ChatActivity.MODE_SAVED, 0);
-                for (int i = 0; i < r.dialogs.size(); ++i) {
-                    SavedDialog d = SavedDialog.fromTL(currentAccount, r.dialogs.get(i), r.messages, true);
-                    for (int j = 0; j < cachedDialogs.size(); ++j) {
-                        if (cachedDialogs.get(j).dialogId == d.dialogId) {
-                            d.messagesCount = cachedDialogs.get(j).messagesCount;
-                            cachedDialogs.get(j).pinned = d.pinned;
-                            break;
-                        }
-                    }
-                    boolean found = false;
-                    for (int j = 0; j < loadedDialogs.size(); ++j) {
-                        if (loadedDialogs.get(j).dialogId == d.dialogId) {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found) {
-                        loadedDialogs.add(d);
-                        if (d.isHidden())
-                            dialogsCountHidden++;
+        ConnectionsManager.getInstance(currentAccount).sendRequest(req, new ConnectionsManager.RequestDelegateWithCancellation() {
+            @Override
+            public void run(TLObject response, TLRPC.TL_error error) {
+                AndroidUtilities.runOnUIThread(() -> applyDialogs(owner, expectedDialogs, response, error));
+            }
+
+            @Override
+            public void onCancelled() {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (owner.current()) dialogsLoading = false;
+                });
+            }
+        });
+    }
+
+    private void applyDialogs(DialogOwner owner, ArrayList<SavedDialog> expectedDialogs, TLObject res, TLRPC.TL_error err) {
+        if (!owner.current()) return;
+        final boolean wasUnsupported = unsupported;
+        if (res instanceof TLRPC.TL_messages_savedDialogs) {
+            dialogsLoaded = true;
+            TLRPC.TL_messages_savedDialogs r = (TLRPC.TL_messages_savedDialogs) res;
+            MessagesController.getInstance(currentAccount).putUsers(r.users, false);
+            MessagesController.getInstance(currentAccount).putChats(r.chats, false);
+            MessagesStorage.getInstance(currentAccount).putUsersAndChats(r.users, r.chats, true, true);
+            MessagesStorage.getInstance(currentAccount).putMessages(r.messages, false, true, false, 0, false, ChatActivity.MODE_SAVED, 0);
+            for (int i = 0; i < r.dialogs.size(); ++i) {
+                SavedDialog d = SavedDialog.fromTL(currentAccount, r.dialogs.get(i), r.messages, true);
+                for (int j = 0; j < cachedDialogs.size(); ++j) {
+                    if (cachedDialogs.get(j).dialogId == d.dialogId) {
+                        d.messagesCount = cachedDialogs.get(j).messagesCount;
+                        cachedDialogs.get(j).pinned = d.pinned;
+                        break;
                     }
                 }
-                dialogsCount = r.count;
-                dialogsEndReached = getPinnedCount() + loadedDialogs.size() >= dialogsCount || r.dialogs.size() == 0;
-                updateAllDialogs(true);
-                saveCacheSchedule();
-                unsupported = false;
-            } else if (res instanceof TLRPC.TL_messages_savedDialogsNotModified) {
-                dialogsLoaded = true;
-                loadedDialogs.addAll(expectedDialogs);
-                dialogsCount = ((TLRPC.TL_messages_savedDialogsNotModified) res).count;
-                dialogsCountHidden = 0;
-                for (int i = 0; i < expectedDialogs.size(); ++i) {
-                    if (expectedDialogs.get(i).isHidden()) {
+                boolean found = false;
+                for (int j = 0; j < loadedDialogs.size(); ++j) {
+                    if (loadedDialogs.get(j).dialogId == d.dialogId) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    loadedDialogs.add(d);
+                    if (d.isHidden())
                         dialogsCountHidden++;
+                }
+            }
+            dialogsEndReached = true;
+            dialogsCount = r.dialogs.size();
+            updateAllDialogs(true);
+            saveCacheSchedule();
+            unsupported = false;
+        } else if (res instanceof TLRPC.TL_messages_savedDialogsSlice) {
+            dialogsLoaded = true;
+            TLRPC.TL_messages_savedDialogsSlice r = (TLRPC.TL_messages_savedDialogsSlice) res;
+            MessagesController.getInstance(currentAccount).putUsers(r.users, false);
+            MessagesController.getInstance(currentAccount).putChats(r.chats, false);
+            MessagesStorage.getInstance(currentAccount).putUsersAndChats(r.users, r.chats, true, true);
+            MessagesStorage.getInstance(currentAccount).putMessages(r.messages, false, true, false, 0, false, ChatActivity.MODE_SAVED, 0);
+            for (int i = 0; i < r.dialogs.size(); ++i) {
+                SavedDialog d = SavedDialog.fromTL(currentAccount, r.dialogs.get(i), r.messages, true);
+                for (int j = 0; j < cachedDialogs.size(); ++j) {
+                    if (cachedDialogs.get(j).dialogId == d.dialogId) {
+                        d.messagesCount = cachedDialogs.get(j).messagesCount;
+                        cachedDialogs.get(j).pinned = d.pinned;
+                        break;
                     }
                 }
-
-                final boolean oldDialogsEndReached = dialogsEndReached;
-                dialogsEndReached = loadedDialogs.size() >= dialogsCount;
-                unsupported = false;
-                if (dialogsEndReached && !oldDialogsEndReached) {
-                    updateAllDialogs(true); // just for notify about dialogsEndReached = true
+                boolean found = false;
+                for (int j = 0; j < loadedDialogs.size(); ++j) {
+                    if (loadedDialogs.get(j).dialogId == d.dialogId) {
+                        found = true;
+                        break;
+                    }
                 }
-            } else if (err != null) {
-                dialogsLoaded = true;
-                if ("SAVED_DIALOGS_UNSUPPORTED".equals(err.text)) {
-                    unsupported = true;
+                if (!found) {
+                    loadedDialogs.add(d);
+                    if (d.isHidden())
+                        dialogsCountHidden++;
                 }
             }
-            if (unsupported != wasUnsupported) {
-                MessagesController.getMainSettings(currentAccount).edit().putBoolean("savedMessagesUnsupported", unsupported).apply();
+            dialogsCount = r.count;
+            dialogsEndReached = getPinnedCount() + loadedDialogs.size() >= dialogsCount || r.dialogs.size() == 0;
+            updateAllDialogs(true);
+            saveCacheSchedule();
+            unsupported = false;
+        } else if (res instanceof TLRPC.TL_messages_savedDialogsNotModified) {
+            dialogsLoaded = true;
+            loadedDialogs.addAll(expectedDialogs);
+            dialogsCount = ((TLRPC.TL_messages_savedDialogsNotModified) res).count;
+            dialogsCountHidden = 0;
+            for (int i = 0; i < expectedDialogs.size(); ++i) {
+                if (expectedDialogs.get(i).isHidden()) {
+                    dialogsCountHidden++;
+                }
             }
 
-            dialogsLoading = false;
-        }));
+            final boolean oldDialogsEndReached = dialogsEndReached;
+            dialogsEndReached = loadedDialogs.size() >= dialogsCount;
+            unsupported = false;
+            if (dialogsEndReached && !oldDialogsEndReached) {
+                updateAllDialogs(true); // just for notify about dialogsEndReached = true
+            }
+        } else if (err != null) {
+            dialogsLoaded = true;
+            if ("SAVED_DIALOGS_UNSUPPORTED".equals(err.text)) {
+                unsupported = true;
+            }
+        }
+        if (!owner.current()) return;
+        if (unsupported != wasUnsupported) {
+            MessagesController.getMainSettings(currentAccount).edit().putBoolean("savedMessagesUnsupported", unsupported).apply();
+        }
+
+        dialogsLoading = false;
     }
 
     public boolean updateSavedDialogs(ArrayList<TLRPC.Message> inputMessages) {
@@ -493,7 +553,10 @@ public class SavedMessagesController {
             changed = updatedDialogCount(dialogId, messagesRes.count) || changed;
         }
         if (changed) {
-            AndroidUtilities.runOnUIThread(this::update);
+            DialogOwner owner = dialogOwner;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (owner.current()) update();
+            });
         }
     }
 
@@ -792,7 +855,9 @@ public class SavedMessagesController {
         loadingCache = true;
         final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
         MessagesStorage messagesStorage = MessagesStorage.getInstance(currentAccount);
+        final DialogOwner owner = dialogOwner;
         messagesStorage.getStorageQueue().postRunnable(() -> {
+            if (!owner.current()) return;
             SQLiteDatabase db = messagesStorage.getDatabase();
             SQLiteCursor cursor = null;
             SQLiteCursor cursor2 = null;
@@ -867,6 +932,7 @@ public class SavedMessagesController {
                 }
             }
             AndroidUtilities.runOnUIThread(() -> {
+                if (!owner.current()) return;
                 loadingCache = false;
                 loadedCache = true;
 
@@ -878,7 +944,7 @@ public class SavedMessagesController {
                 cachedDialogs.addAll(dialogs);
                 updateAllDialogs(true);
 
-                if (whenDone != null && !loadingCacheOnly) {
+                if (owner.current() && whenDone != null && !loadingCacheOnly) {
                     whenDone.run();
                 }
             });
@@ -887,8 +953,9 @@ public class SavedMessagesController {
     private void updateDialogsLastMessage(ArrayList<SavedDialog> dialogs) {
         final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
         MessagesStorage messagesStorage = MessagesStorage.getInstance(currentAccount);
+        final DialogOwner owner = dialogOwner;
         messagesStorage.getStorageQueue().postRunnable(() -> {
-
+            if (!owner.current()) return;
             SQLiteDatabase db = messagesStorage.getDatabase();
             SQLiteCursor cursor = null;
 
@@ -945,6 +1012,7 @@ public class SavedMessagesController {
                 }
             }
             AndroidUtilities.runOnUIThread(() -> {
+                if (!owner.current()) return;
                 MessagesController.getInstance(currentAccount).putUsers(users, true);
                 MessagesController.getInstance(currentAccount).putChats(chats, true);
                 AnimatedEmojiDrawable.getDocumentFetcher(currentAccount).processDocuments(emojis);
@@ -979,19 +1047,22 @@ public class SavedMessagesController {
 
     private final Runnable saveCacheRunnable = this::saveCache;
     private void saveCacheSchedule() {
+        if (!dialogOwner.current()) return;
         AndroidUtilities.cancelRunOnUIThread(saveCacheRunnable);
         AndroidUtilities.runOnUIThread(saveCacheRunnable, 450);
     }
 
     private boolean saving;
     private void saveCache() {
-        if (saving) {
+        if (!dialogOwner.current() || dialogOwner.user == 0 || saving) {
             return;
         }
         saving = true;
         ArrayList<SavedDialog> dialogsToSave = new ArrayList(allDialogs);
         MessagesStorage messagesStorage = MessagesStorage.getInstance(currentAccount);
+        final DialogOwner owner = dialogOwner;
         messagesStorage.getStorageQueue().postRunnable(() -> {
+            if (!owner.current()) return;
             SQLiteDatabase db = messagesStorage.getDatabase();
             SQLitePreparedStatement state = null;
             try {
@@ -1031,6 +1102,7 @@ public class SavedMessagesController {
                 }
             }
             AndroidUtilities.runOnUIThread(() -> {
+                if (!owner.current()) return;
                 saving = false;
             });
         });
@@ -1041,7 +1113,9 @@ public class SavedMessagesController {
         }
         saving = true;
         MessagesStorage messagesStorage = MessagesStorage.getInstance(currentAccount);
+        final DialogOwner owner = dialogOwner;
         messagesStorage.getStorageQueue().postRunnable(() -> {
+            if (!owner.current()) return;
             SQLiteDatabase db = messagesStorage.getDatabase();
             try {
                 SQLitePreparedStatement state2 = db.executeFast("DELETE FROM saved_dialogs WHERE forumChatId = ?");
@@ -1053,6 +1127,7 @@ public class SavedMessagesController {
                 FileLog.e(e);
             }
             AndroidUtilities.runOnUIThread(() -> {
+                if (!owner.current()) return;
                 saving = false;
                 loadedCache = false;
             });
@@ -1157,33 +1232,52 @@ public class SavedMessagesController {
         }
     }
 
-    private final LongSparseArray<ArrayList<Utilities.Callback<Boolean>>> checkMessagesCallbacks = new LongSparseArray<>();
-    public void hasSavedMessages(long did, Utilities.Callback<Boolean> whenDone) {
-        final SavedDialog savedDialog = findSavedDialog(did);
-        if (savedDialog != null && savedDialog.messagesCount > 0 && savedDialog.messagesCountLoaded) {
-            if (whenDone != null) whenDone.run(true);
-            return;
+    private final LongSparseArray<SavedHistoryCheck> checkMessagesCallbacks = new LongSparseArray<>();
+
+    private final class SavedHistoryCheck implements ConnectionsManager.RequestDelegateWithCancellation {
+        final long did;
+        final DialogOwner owner = dialogOwner;
+        final ArrayList<Utilities.Callback<Boolean>> callbacks = new ArrayList<>();
+        boolean refreshCount;
+        int requestId;
+
+        SavedHistoryCheck(long did) {
+            this.did = did;
         }
 
-        ArrayList<Utilities.Callback<Boolean>> existingCallbacks = checkMessagesCallbacks.get(did);
-        if (existingCallbacks != null) {
-            if (whenDone != null) existingCallbacks.add(whenDone);
-            return;
+        boolean currentOwner() {
+            return owner.user != 0 && owner.current();
         }
-        existingCallbacks = new ArrayList<>();
-        if (whenDone != null) existingCallbacks.add(whenDone);
-        checkMessagesCallbacks.put(did, existingCallbacks);
 
-        TLRPC.TL_messages_getSavedHistory req = new TLRPC.TL_messages_getSavedHistory();
-        req.peer = MessagesController.getInstance(currentAccount).getInputPeer(did);
-        req.limit = 1;
-        req.hash = 0;
-        req.offset_id = Integer.MAX_VALUE;
-        req.offset_date = Integer.MAX_VALUE;
-        req.add_offset = -1;
-        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-            if (res instanceof TLRPC.messages_Messages) {
-                TLRPC.messages_Messages r = (TLRPC.messages_Messages) res;
+        void subscribe(Utilities.Callback<Boolean> callback) {
+            if (callback == null) refreshCount = true;
+            else callbacks.add(callback);
+        }
+
+        void cancel() {
+            if (checkMessagesCallbacks.get(did) != this) return;
+            checkMessagesCallbacks.remove(did);
+            callbacks.clear();
+            if (requestId > 0 && currentOwner()) {
+                ConnectionsManager.getInstance(currentAccount).cancelRequest(requestId, false);
+            }
+        }
+
+        @Override
+        public void onCancelled() {
+            AndroidUtilities.runOnUIThread(() -> complete(null));
+        }
+
+        @Override
+        public void run(TLObject response, TLRPC.TL_error error) {
+            AndroidUtilities.runOnUIThread(() -> complete(response));
+        }
+
+        private void complete(TLObject response) {
+            if (checkMessagesCallbacks.get(did) != this) return;
+            checkMessagesCallbacks.remove(did);
+            try {
+                if (!currentOwner() || !(response instanceof TLRPC.messages_Messages r)) return;
                 int count = r.messages.size();
                 if (r instanceof TLRPC.TL_messages_messagesSlice) {
                     count = ((TLRPC.TL_messages_messagesSlice) r).count;
@@ -1193,7 +1287,6 @@ public class SavedMessagesController {
                 MessagesController.getInstance(currentAccount).putChats(r.chats, false);
                 MessagesStorage.getInstance(currentAccount).putUsersAndChats(r.users, r.chats, true, true);
 
-                boolean hasMessages = count > 0;
                 if (count > 0) {
                     if (!updatedDialogCount(did, count, true)) {
                         if (!r.messages.isEmpty()) {
@@ -1208,14 +1301,49 @@ public class SavedMessagesController {
                     }
                 }
 
-                ArrayList<Utilities.Callback<Boolean>> callbacks = checkMessagesCallbacks.get(did);
-                checkMessagesCallbacks.remove(did);
-                if (callbacks != null) {
-                    for (int i = 0; i < callbacks.size(); ++i) {
-                        callbacks.get(i).run(hasMessages);
-                    }
+                for (Utilities.Callback<Boolean> callback : callbacks) {
+                    callback.run(count > 0);
                 }
+            } finally {
+                callbacks.clear();
             }
-        }));
+        }
+    }
+
+    public void removeSavedMessagesCallback(long did, Utilities.Callback<Boolean> callback) {
+        SavedHistoryCheck check = checkMessagesCallbacks.get(did);
+        if (check != null && check.callbacks.remove(callback) && check.callbacks.isEmpty() && !check.refreshCount) {
+            check.cancel();
+        }
+    }
+
+    public void hasSavedMessages(long did, Utilities.Callback<Boolean> whenDone) {
+        final SavedDialog savedDialog = findSavedDialog(did);
+        if (dialogOwner.user == 0) return;
+        if (savedDialog != null && savedDialog.messagesCount > 0 && savedDialog.messagesCountLoaded) {
+            if (whenDone != null) whenDone.run(true);
+            return;
+        }
+
+        SavedHistoryCheck previous = checkMessagesCallbacks.get(did);
+        if (previous != null) {
+            if (previous.currentOwner()) {
+                previous.subscribe(whenDone);
+                return;
+            }
+            previous.cancel();
+        }
+        SavedHistoryCheck check = new SavedHistoryCheck(did);
+        check.subscribe(whenDone);
+        checkMessagesCallbacks.put(did, check);
+
+        TLRPC.TL_messages_getSavedHistory req = new TLRPC.TL_messages_getSavedHistory();
+        req.peer = MessagesController.getInstance(currentAccount).getInputPeer(did);
+        req.limit = 1;
+        req.hash = 0;
+        req.offset_id = Integer.MAX_VALUE;
+        req.offset_date = Integer.MAX_VALUE;
+        req.add_offset = -1;
+        check.requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, check);
     }
 }

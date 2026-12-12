@@ -32,6 +32,7 @@ import android.view.View;
 import android.view.VelocityTracker;
 import android.view.ViewConfiguration;
 import android.view.ViewTreeObserver;
+import app.nimarkogram.messenger.feed.NativeFeedSources;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -204,12 +205,13 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private boolean canUseOfficialNews() {
-        return !destroyed && !modeParked && isCurrentNewsSession();
+        return !destroyed && !modeParked && currentAccount == UserConfig.selectedAccount && isCurrentNewsSession();
     }
 
     private boolean isCurrentNewsSession() {
         return hasOfficialNewsAccess() && newsNotificationOwner != 0
                 && newsNotificationOwner == getUserConfig().getClientUserId()
+                && newsNotificationLogin == getUserConfig().loginTime
                 && newsNotificationSession == InAppNotifications.session(currentAccount);
     }
 
@@ -221,6 +223,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private boolean addedHeadCheckPosted;
     private final Runnable checkAddedHead = this::applyAddedHeadAtTop;
     private long newsNotificationOwner;
+    private int newsNotificationLogin;
     private long newsNotificationSession = -1;
     private int newsNotificationReservation;
     private NotificationListGlassSource newsNotificationGlass;
@@ -380,6 +383,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         boolean loading, loaded, endReached, error, refreshPending, refreshPendingToTop, refreshing, retryRefresh, retryToTop;
         boolean appendAwaitingScroll;
         boolean cacheLoading, cacheLoaded, wantsOpenRefresh;
+        final HashMap<Long, Boolean> channelAccess = new HashMap<>();
+        ItemOptions postMenu;
+        MessageObject menuPost;
         FeedRead request, openRequest;
         boolean pulled;
         long lastRefreshTime;
@@ -408,6 +414,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     @Override public boolean onFragmentCreate() {
         if (!super.onFragmentCreate()) return false;
         newsNotificationOwner = getUserConfig().getClientUserId();
+        newsNotificationLogin = getUserConfig().loginTime;
         newsNotificationSession = InAppNotifications.session(currentAccount);
         if (!hasOfficialNewsAccess()) {
             for (FeedState state : feeds) state.loaded = state.endReached = true;
@@ -419,6 +426,10 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         getNotificationCenter().addWeakObserver(this, NotificationCenter.newsSettingsUpdated);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.newsFeedRead);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.dialogsNeedReload);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.feedChannelAccessChanged);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.channelRightsUpdated);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.chatInfoDidLoad);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.nimarkoChatProtectionChanged);
         loadArchiveForSources();
         shownTab = NewsSettings.isOpenAdded(currentAccount) ? 1 : 0;
         NewsSettings.load(currentAccount);
@@ -429,7 +440,17 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     @Override public void didReceivedNotification(int id, int account, Object... args) {
-        if (account != currentAccount || !hasOfficialNewsAccess()) return;
+        if (destroyed || !isCurrentNewsSession()) return;
+        if (id == NotificationCenter.nimarkoChatProtectionChanged) {
+            if (args.length > 0 && args[0] instanceof Integer changed && (changed < 0 || changed == currentAccount)) {
+                refreshChannelAccess();
+            }
+            return;
+        }
+        if (account != currentAccount) return;
+        if (id == NotificationCenter.feedChannelAccessChanged || id == NotificationCenter.channelRightsUpdated
+                || id == NotificationCenter.chatInfoDidLoad || id == NotificationCenter.dialogsNeedReload
+                || id == NotificationCenter.channelNewsUpdated) refreshChannelAccess();
         if (id == NotificationCenter.channelNewsUpdated) {
             if (modeParked) refreshAddedOnReturn = true;
             else {
@@ -444,6 +465,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             applyTranslationSetting();
             restoreTab();
         } else if (id == NotificationCenter.newsFeedRead) {
+            if (args.length < 2 || !(args[1] instanceof NewsSettings.Owner sender) || !sender.current(currentAccount)) return;
             TL_update.TL_updateReadFeed update = (TL_update.TL_updateReadFeed) args[0];
             if (update.filter_id != 0 || update.max_position == null) return;
             FeedState state = feeds[1];
@@ -467,6 +489,41 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         }
     }
 
+    private boolean mayShowPost(int page, MessageObject row) {
+        return currentAccount == UserConfig.selectedAccount && row != null && !row.deleted
+                && row.currentAccount == currentAccount && isCurrentNewsSession()
+                && NativeFeedSources.allowsNews(currentAccount, row.getDialogId(), page == ADDED);
+    }
+
+    private void refreshChannelAccess() {
+        for (FeedState state : feeds) {
+            FeedList list = state.list;
+            if (list == null) continue;
+            if (state.postMenu != null && !mayShowPost(list.page, state.menuPost)) {
+                state.postMenu.leaveScrimInPlace().dismiss();
+            }
+            if (state.channelAccess.isEmpty()) continue;
+            boolean changed = false;
+            for (var entry : state.channelAccess.entrySet()) {
+                if (entry.getValue() != NativeFeedSources.allowsNews(currentAccount, entry.getKey(), list.page == ADDED)) {
+                    changed = true;
+                    break;
+                }
+            }
+            if (!changed) continue;
+            cancelPrefetches(list, false);
+            if (list.isComputingLayout()) {
+                list.post(() -> {
+                    if (!destroyed && state.list == list && isCurrentNewsSession()) refreshChannelAccess();
+                });
+            } else {
+                if (list.getItemAnimator() != null) list.getItemAnimator().endAnimations();
+                list.adapter.update(false);
+                list.invalidate();
+            }
+        }
+    }
+
     private void refreshAddedChannels() {
         pendingAddedHead = null;
         addedLivePosts.clear();
@@ -477,7 +534,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         long dialogId = (Long) args[0];
         if ((Boolean) args[2] || (Integer) args[3] != 0 || dialogId >= 0) return;
         TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
-        if (!ChatObject.isChannelAndNotMegaGroup(chat) || ChatObject.isNotInChat(chat)) return;
+        if (!ChatObject.isChannelAndNotMegaGroup(chat) || ChatObject.isNotInChat(chat)
+                || !NativeFeedSources.allowsNews(currentAccount, dialogId, true)) return;
         FeedState state = feeds[1];
         if (!state.loaded && !state.loading) return;
         ArrayList<MessageObject> messages = (ArrayList<MessageObject>) args[1];
@@ -583,7 +641,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 prefetch(current);
                 if (current != shownTab && (current == 0 || current == 1)) {
                     shownTab = current;
-                    if (!restoringTab) {
+                    if (!restoringTab && canUseOfficialNews()) {
                         tabChosen = true;
                         NewsSettings.setSelectedTab(currentAccount, current == 1);
                     }
@@ -732,6 +790,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         saveInterestsButton.setStateListAnimator(null);
         saveInterestsPill.addView(saveInterestsButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
         saveInterestsPill.setOnClickListener(v -> {
+            if (!canUseOfficialNews()) return;
             int kind = floatingSaveKind();
             if (kind == SAVE_FOLDERS) answerFolders();
             else if (kind == SAVE_LANGUAGES) answerTranslate(true);
@@ -785,6 +844,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         FeedState state = feeds[page];
         FeedList list = new FeedList(context, page, (items, adapter) -> {
             state.countedReadPosition = null;
+            state.channelAccess.clear();
             if (awaitingAccess && page != SEARCH || page == SEARCH && TextUtils.isEmpty(searchQuery)) return;
             boolean feedShown = hasMessageItems(state) && !isFullPageLoading(page);
             FeedPromptCell.Prompt sources = page == 1 && feedShown ? sourcesPrompt() : null;
@@ -798,6 +858,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             for (Object object : state.items) {
                 if (object instanceof MessageObject) {
                     MessageObject message = (MessageObject) object;
+                    if (!state.channelAccess.computeIfAbsent(message.getDialogId(),
+                            dialog -> NativeFeedSources.allowsNews(currentAccount, dialog, page == ADDED))) continue;
                     if (hiddenChannels != null && hiddenChannels.contains(-message.getDialogId())) continue;
                     if (hint != null && shownPosts == pinchHintSlot) {
                         items.add(FeedPromptCell.Factory.of(hint));
@@ -859,6 +921,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             if (item == null) return;
             if (item.object instanceof MessageObject) {
                 MessageObject message = (MessageObject) item.object;
+                if (!mayShowPost(page, message)) return;
                 FeedItemCell cell = view instanceof FeedItemCell ? (FeedItemCell) view : null;
                 int galleryIndex = cell != null ? cell.getGalleryIndexAt(x, y) : -1;
                 if (galleryIndex >= 0) openGallery(page, cell, galleryIndex);
@@ -1197,6 +1260,10 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         FeedState state = feeds[SEARCH];
         if (searchRunnable != null) AndroidUtilities.cancelRunOnUIThread(searchRunnable);
         searchRunnable = null;
+        if (state.request != null) {
+            state.request.cancel();
+            clearFeedLoading(state);
+        }
         state.items.clear();
         state.messageKeys.clear();
         state.albums.clear();
@@ -1355,15 +1422,21 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         updateNewPostsPill(page, true);
     }
 
-    private final class FeedRead implements ConnectionsManager.RequestDelegateWithCancellation {
-        private final int generation = newsWorkGeneration;
-        private final Utilities.Callback<TLObject> result;
-        private final ConnectionsManager connections = getConnectionsManager();
+    private static final class FeedRead implements ConnectionsManager.RequestDelegateWithCancellation {
+        private final int generation, guid;
+        private final ConnectionsManager connections;
+        private NewsActivity owner;
+        private Utilities.Callback<TLObject> result;
+        private Runnable pendingApply;
         private int requestId;
         private boolean received, finished;
         private final Runnable timeout = this::onTimeout;
 
-        FeedRead(Utilities.Callback<TLObject> result) {
+        FeedRead(NewsActivity owner, Utilities.Callback<TLObject> result) {
+            this.owner = owner;
+            generation = owner.newsWorkGeneration;
+            guid = owner.classGuid;
+            connections = owner.getConnectionsManager();
             this.result = result;
         }
 
@@ -1371,7 +1444,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             AndroidUtilities.runOnUIThread(timeout, FEED_READ_TIMEOUT_MS);
             try {
                 requestId = connections.sendRequest(request, this);
-                connections.bindRequestToGuid(requestId, classGuid);
+                connections.bindRequestToGuid(requestId, guid);
             } catch (RuntimeException e) {
                 FileLog.e(e);
                 timeout.run();
@@ -1388,11 +1461,20 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             if (finished || received) return;
             received = true;
             AndroidUtilities.cancelRunOnUIThread(timeout);
-            applyFeedUpdate(() -> {
+            pendingApply = () -> {
                 if (finished) return;
-                finished = true;
-                if (generation == newsWorkGeneration) result.run(response);
-            });
+                final Utilities.Callback<TLObject> callback = generation == owner.newsWorkGeneration ? result : null;
+                finish();
+                if (callback != null) callback.run(response);
+            };
+            owner.applyFeedUpdate(pendingApply);
+        }
+
+        private void finish() {
+            finished = true;
+            pendingApply = null;
+            result = null;
+            owner = null;
         }
 
         @Override public void run(TLObject response, TLRPC.TL_error error) {
@@ -1405,7 +1487,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
         void cancel() {
             if (finished) return;
-            finished = true;
+            if (pendingApply != null) owner.pendingFeedUpdates.remove(pendingApply);
+            finish();
             AndroidUtilities.cancelRunOnUIThread(timeout);
             if (!received && requestId != 0) connections.cancelRequest(requestId, true);
         }
@@ -1502,7 +1585,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             req.offset_position = refresh ? null : state.offset;
             request = req;
         }
-        state.request = new FeedRead(response -> {
+        state.request = new FeedRead(this, response -> {
             boolean pending = state.refreshPending;
             boolean pendingToTop = state.refreshPendingToTop || refresh && moveToTop;
             clearFeedLoading(state);
@@ -1665,6 +1748,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     @Override public void onResume() {
         super.onResume();
+        if (isCurrentNewsSession()) refreshChannelAccess();
         onFeedNavigationSettled();
         prefetch(prefetchPage());
         if (parentLayout == null || !parentLayout.isInPreviewMode()) hidePreviewBlur();
@@ -1700,6 +1784,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         for (int i = first; i <= last; i++) {
             UItem item = state.list.adapter.getItem(i);
             if (item == null || !(item.object instanceof MessageObject)) continue;
+            if (!mayShowPost(ADDED, (MessageObject) item.object)) continue;
             TLRPC.Message message = newestAddedPart(state, (MessageObject) item.object);
             if (max == null || compareAddedDates(message, max) > 0) max = message;
         }
@@ -1717,8 +1802,12 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             if (!isCurrentNewsSession()) return;
             TL_feed.TL_feed_readFeed req = new TL_feed.TL_feed_readFeed();
             req.max_position = state.readPosition;
+            final int account = currentAccount;
+            final var sender = NewsSettings.Owner.capture(account);
             getConnectionsManager().sendRequest(req, (response, error) -> {
-                if (response instanceof TLRPC.Updates) getMessagesController().processUpdates((TLRPC.Updates) response, false);
+                if (sender.current(account) && response instanceof TLRPC.Updates updates) {
+                    MessagesController.getInstance(account).processUpdates(updates, false);
+                }
             });
         }, 500);
     }
@@ -1864,7 +1953,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private void loadCategories() {
         if (categoriesRequest != null || !canUseOfficialNews()) return;
         categoriesError = false;
-        categoriesRequest = new FeedRead(response -> {
+        categoriesRequest = new FeedRead(this, response -> {
             categoriesRequest = null;
             if (!canUseOfficialNews()) return;
             if (!(response instanceof TL_feed.TL_interestCategories)) {
@@ -2078,6 +2167,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void answerArchive(boolean include) {
+        if (!canUseOfficialNews()) return;
         if (sourcesFoldingCard != NewsSettings.CARD_NONE) return;
         freezeAddedSources();
         NewsSettings.setIncludesArchive(currentAccount, include);
@@ -2088,6 +2178,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void answerFolders() {
+        if (!canUseOfficialNews()) return;
         if (sourcesFoldingCard != NewsSettings.CARD_NONE) return;
         freezeAddedSources();
         HashSet<Integer> offered = new HashSet<>();
@@ -2102,8 +2193,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void saveSources() {
+        if (!canUseOfficialNews()) return;
         NewsSettings.saveSources(currentAccount, ok -> {
-            if (!ok || destroyed) return;
+            if (!ok || !canUseOfficialNews()) return;
             onNewsSettingsSaved();
             loadFeed(1, true);
         });
@@ -2202,6 +2294,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void answerTranslate(boolean translate) {
+        if (!canUseOfficialNews()) return;
         if (translateFolding) return;
         if (translate) NewsSettings.setSkippedLanguages(currentAccount, translateSkipPicked);
         NewsSettings.setTranslate(currentAccount, true, translate);
@@ -2210,7 +2303,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         updateInterestsButton(true);
         if (translate) {
             NewsSettings.saveForYou(currentAccount, ok -> {
-                if (ok && !destroyed) onNewsSettingsSaved();
+                if (ok && canUseOfficialNews()) onNewsSettingsSaved();
             });
         } else {
             onNewsSettingsSaved();
@@ -2239,12 +2332,12 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         final int count = state.list.adapter.getItemCount();
         for (int position = first; position <= last && position < count; position++) {
             UItem item = state.list.adapter.getItem(position);
-            if (item != null && item.object instanceof MessageObject) translator().check(((MessageObject) item.object).messageOwner);
+            if (item != null && item.object instanceof MessageObject row && mayShowPost(0, row)) translator().check(row.messageOwner);
         }
         for (int position = last + 1, ahead = 0; position < count && ahead < TRANSLATE_DETECT_AHEAD; position++) {
             UItem item = state.list.adapter.getItem(position);
             if (item == null || !(item.object instanceof MessageObject)) continue;
-            translator().detectAhead(((MessageObject) item.object).messageOwner);
+            if (mayShowPost(0, (MessageObject) item.object)) translator().detectAhead(((MessageObject) item.object).messageOwner);
             ahead++;
         }
     }
@@ -2288,6 +2381,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void finishPinchHint() {
+        if (!canUseOfficialNews()) return;
         if (NewsHints.isPinchHintDone(currentAccount)) return;
         NewsHints.setPinchHintDone(currentAccount);
         pinchHintFolding = true;
@@ -2312,6 +2406,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void dontTranslate(String lang) {
+        if (!canUseOfficialNews()) return;
         HashSet<String> skip = NewsSettings.getSkippedLanguages(currentAccount);
         if (skip == null) skip = new HashSet<>();
         if (skip.add(lang)) {
@@ -2395,44 +2490,59 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void saveCategories() {
-        if (!hasOfficialNewsAccess() || savingCategories || selectedCategories.isEmpty() || selectedCategories.equals(savedCategories)) return;
+        if (!canUseOfficialNews() || savingCategories || selectedCategories.isEmpty() || selectedCategories.equals(savedCategories)) return;
         savingCategories = true;
         updateInterestsButton(true);
         TL_feed.TL_feed_setInterestCategories req = new TL_feed.TL_feed_setInterestCategories();
         req.category_ids.addAll(selectedCategories);
-        int id = getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (destroyed || !hasOfficialNewsAccess()) return;
-            savingCategories = false;
-            if (response instanceof TLRPC.TL_boolTrue) {
-                savedCategories.clear();
-                savedCategories.addAll(req.category_ids);
-                NewsSettings.setSelectedInterests(currentAccount, req.category_ids);
-                categoriesSaved = true;
-                for (int i = feeds[0].items.size() - 1; i >= 0; i--) {
-                    if (feeds[0].items.get(i) instanceof TL_feed.TL_feedItemInterestCategories) feeds[0].items.remove(i);
-                }
-                update(feeds[0]);
-                Bulletin saved = BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.NewsInterestsSaved)).setPillStyle(true);
-                if (saved.getLayout() instanceof Bulletin.LottieLayout) {
-                    int tint = getThemedColor(Theme.key_undo_infoColor);
-                    float third = 1f / 3f;
-                    ((Bulletin.LottieLayout) saved.getLayout()).imageView.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[] {
-                        0, 0, 0, 0, Color.red(tint),
-                        0, 0, 0, 0, Color.green(tint),
-                        0, 0, 0, 0, Color.blue(tint),
-                        third, third, third, 0, 0,
-                    }));
-                }
-                saved.show();
-            } else {
-                BulletinFactory.of(this).createErrorBulletin(getString(R.string.NewsInterestsError)).show();
+        int id = getConnectionsManager().sendRequest(req, new ConnectionsManager.RequestDelegateWithCancellation() {
+            @Override public void run(TLObject response, TLRPC.TL_error error) {
+                AndroidUtilities.runOnUIThread(() -> finishSavingCategories(req, response));
             }
-            updateInterestsButton(true);
-        }));
+
+            @Override public void onCancelled() {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (destroyed || !isCurrentNewsSession()) return;
+                    savingCategories = false;
+                    updateInterestsButton(true);
+                });
+            }
+        });
         getConnectionsManager().bindRequestToGuid(id, classGuid);
     }
 
+    private void finishSavingCategories(TL_feed.TL_feed_setInterestCategories req, TLObject response) {
+        if (destroyed || !isCurrentNewsSession()) return;
+        savingCategories = false;
+        if (response instanceof TLRPC.TL_boolTrue) {
+            savedCategories.clear();
+            savedCategories.addAll(req.category_ids);
+            NewsSettings.setSelectedInterests(currentAccount, req.category_ids);
+            categoriesSaved = true;
+            for (int i = feeds[0].items.size() - 1; i >= 0; i--) {
+                if (feeds[0].items.get(i) instanceof TL_feed.TL_feedItemInterestCategories) feeds[0].items.remove(i);
+            }
+            update(feeds[0]);
+            Bulletin saved = BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.NewsInterestsSaved)).setPillStyle(true);
+            if (saved.getLayout() instanceof Bulletin.LottieLayout) {
+                int tint = getThemedColor(Theme.key_undo_infoColor);
+                float third = 1f / 3f;
+                ((Bulletin.LottieLayout) saved.getLayout()).imageView.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[] {
+                    0, 0, 0, 0, Color.red(tint),
+                    0, 0, 0, 0, Color.green(tint),
+                    0, 0, 0, 0, Color.blue(tint),
+                    third, third, third, 0, 0,
+                }));
+            }
+            saved.show();
+        } else {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.NewsInterestsError)).show();
+        }
+        updateInterestsButton(true);
+    }
+
     private void openMessage(int page, MessageObject message) {
+        if (!mayShowPost(page, message)) return;
         if (timed == null || !hasOfficialNewsAccess()) return;
         Bundle args = new Bundle();
         long dialogId = message.getDialogId();
@@ -2443,6 +2553,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             carryTranslation(page, message);
             ChatActivity chatActivity = new ChatActivity(args);
             chatActivity.setNewsPreviewMessage(message);
+            prepareNewsAlbum(chatActivity.getArguments(), message, feeds[page].albums.get(message));
             timed.end();
             prepareChat(page, message, chatActivity);
             presentFragment(chatActivity);
@@ -2457,9 +2568,33 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void prepareChat(int page, MessageObject message, ChatActivity chat) {
+        if (page == ADDED && chat.getArguments().containsKey("news_album_group")) chat.getArguments().putBoolean("news_album_added", true);
         FeedTelemetry.Event event = feedEvent(page, message, "open_post", null);
         if (event.attr != null) chat.feedVisit = FeedReports.newVisit(event.attr, new int[] {event.msgId}, message.messageOwner.grouped_id);
         chat.feedOpenPost = event;
+    }
+
+    static void prepareNewsAlbum(Bundle args, MessageObject post, ArrayList<MessageObject> album) {
+        if (post == null || post.messageOwner == null || post.deleted
+                || post.getDialogId() >= 0 || args.getLong("chat_id") != -post.getDialogId()) return;
+        final long groupId = post.messageOwner.grouped_id;
+        final int target = args.getInt("message_id");
+        if (groupId == 0 || target <= 0 || post.isDocument() || post.isMusic()) return;
+        final java.util.List<MessageObject> members = album == null || album.isEmpty() ? Collections.singletonList(post) : album;
+        final int[] ids = new int[members.size()];
+        int count = 0;
+        boolean found = false;
+        for (MessageObject item : members) {
+            if (item == null || item.messageOwner == null || item.deleted || item.getId() <= 0
+                    || item.currentAccount != post.currentAccount || item.getDialogId() != post.getDialogId()
+                    || item.messageOwner.grouped_id != groupId) continue;
+            ids[count++] = item.getId();
+            if (item.getId() == target) found = true;
+        }
+        if (!found) return;
+        args.putBoolean("from_news", true);
+        args.putLong("news_album_group", groupId);
+        args.putIntArray("news_album_ids", count == ids.length ? ids : Arrays.copyOf(ids, count));
     }
 
     private boolean sourceToolbarDrawnByHost;
@@ -2618,6 +2753,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         for (int i = last + 1; i < list.adapter.getItemCount() && posts < PREFETCH_POSTS; i++) {
             UItem item = list.adapter.getItem(i);
             if (item == null || !(item.object instanceof MessageObject message)) continue;
+            if (!mayShowPost(list.page, message)) continue;
             posts++;
             ArrayList<MessageObject> album = state.albums.get(message);
             boolean expanded = expandProgress(list.page, message) > 0f;
@@ -2698,6 +2834,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     @Override public void onFragmentDestroy() {
         cancelPendingFeedUpdates();
         for (FeedState state : feeds) {
+            if (state.postMenu != null) state.postMenu.dismiss();
             if (state.list == null) continue;
             state.list.stopWaitingForPrefetchDraw();
             state.list.removeFirstPageListener();
@@ -2716,7 +2853,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         accessNotice = null;
         newsModeHost = null;
         destroyed = true;
-        if (translator != null) translator.retain(Collections.emptySet());
+        if (translator != null) translator.close();
         cancelFeedReads();
         AndroidUtilities.cancelRunOnUIThread(telemetryTick);
         if (timed != null && hasOfficialNewsAccess()) {
@@ -2735,6 +2872,10 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         getNotificationCenter().removeObserver(this, NotificationCenter.newsSettingsUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.newsFeedRead);
         getNotificationCenter().removeObserver(this, NotificationCenter.dialogsNeedReload);
+        getNotificationCenter().removeObserver(this, NotificationCenter.feedChannelAccessChanged);
+        getNotificationCenter().removeObserver(this, NotificationCenter.channelRightsUpdated);
+        getNotificationCenter().removeObserver(this, NotificationCenter.chatInfoDidLoad);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.nimarkoChatProtectionChanged);
         Bulletin.removeDelegate(this);
         super.onFragmentDestroy();
         for (FeedState state : feeds) {
@@ -2764,6 +2905,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void showPostMenu(int page, FeedItemCell cell, MessageObject message, ArrayList<MessageObject> album) {
+        if (!mayShowPost(page, message)) return;
         if (isRowMorphing(page, message) || fragmentView == null) return;
         boolean recommended = page != 1;
         ArrayList<MessageObject> messages = album != null && !album.isEmpty() ? album : new ArrayList<>(Collections.singletonList(message));
@@ -2801,6 +2943,15 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         float scale = Math.min((width - dp(16)) / (float) width, (available - menuHeight - dp(16)) / (float) height);
         scale = Math.max(.3f, scale);
         float radius = dp(22) / scale;
+        FeedState menuState = feeds[page];
+        menuState.postMenu = options;
+        menuState.menuPost = message;
+        options.setOnDismiss(() -> {
+            if (menuState.postMenu == options) {
+                menuState.postMenu = null;
+                menuState.menuPost = null;
+            }
+        });
         options.setScrimViewBackground(new CardBackground(getThemedColor(Theme.key_windowBackgroundWhite), radius, scale))
             .setMenuGlassRadius(dp(22))
             .menuFollowsMovingScrim()
@@ -2880,6 +3031,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void sendFeedback(int page, MessageObject message, boolean interesting) {
+        if (!mayShowPost(page, message)) return;
         report(feedEvent(page, message, interesting ? FeedTelemetry.Event.LIKE : FeedTelemetry.Event.DISLIKE, null));
         if (interesting) {
             NewsIcons.showFeedback(this, true, getString(R.string.NewsInterestingDone));
@@ -2906,6 +3058,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void forward(int page, MessageObject message, ArrayList<MessageObject> messages) {
+        if (!mayShowPost(page, message)) return;
         TLRPC.Chat chat = getMessagesController().getChat(-message.getDialogId());
         String link = TextUtils.isEmpty(ChatObject.getPublicUsername(chat)) ? null : postLink(message);
         ShareAlert alert = new ShareAlert(getParentActivity(), messages, null, ChatObject.isChannelAndNotMegaGroup(chat), link, false, resourceProvider);
@@ -2919,6 +3072,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void openGallery(int page, FeedItemCell cell, int index) {
+        if (!mayShowPost(page, cell.getMessage())) return;
         ArrayList<MessageObject> media = new ArrayList<>(cell.getMedia());
         if (index >= media.size() || getParentActivity() == null) return;
         MessageObject item = media.get(index);
@@ -2930,7 +3084,13 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         boolean opened = PhotoViewer.getInstance().openPhoto(media, index, first.getDialogId(), 0, 0, new PhotoViewer.EmptyPhotoViewerProvider() {
             private ImageReceiver hidden;
             @Override
+            public boolean onShowInChat(MessageObject selected) {
+                return !mayShowPost(page, selected) || selected.getDialogId() != post.getDialogId();
+            }
+            @Override
             public void willShowInChat(ChatActivity chat) {
+                chat.getArguments().putBoolean("from_news_gallery", true);
+                prepareNewsAlbum(chat.getArguments(), post, media);
                 prepareChat(page, post, chat);
             }
             @Override
@@ -2940,8 +3100,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             }
             @Override
             public PhotoViewer.PlaceProviderObject getPlaceForPhoto(MessageObject messageObject, TLRPC.FileLocation fileLocation, int index, boolean needPreview, boolean closing) {
-                if (messageObject == null) return null;
+                if (messageObject == null || !mayShowPost(page, messageObject)) return null;
                 for (FeedState state : feeds) {
+                    if (state != feeds[page]) continue;
                     UniversalRecyclerView list = state.list;
                     if (list == null || !list.isAttachedToWindow()) continue;
                     for (int i = 0; i < list.getChildCount(); i++) {
@@ -2953,7 +3114,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                             MessageObject item = cellMedia.get(j);
                             if (item.getId() != messageObject.getId() || item.getDialogId() != messageObject.getDialogId()) continue;
                             BackupImageView image = feedCell.getGalleryImage(j);
-                            if (image == null || !image.isAttachedToWindow() || image.getAlpha() <= 0f) return null;
+                            if (image == null || !image.isAttachedToWindow() || !image.isShown() || image.getAlpha() <= 0f
+                                    || !image.getLocalVisibleRect(new android.graphics.Rect())) return null;
                             int[] coords = new int[2];
                             image.getLocationInWindow(coords);
                             PhotoViewer.PlaceProviderObject object = new PhotoViewer.PlaceProviderObject();
@@ -3097,6 +3259,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void showPostChatPreview(int page, MessageObject message, ArrayList<MessageObject> messages, boolean recommended) {
+        if (!mayShowPost(page, message)) return;
         if (getParentActivity() == null || AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) return;
         Bundle args = new Bundle();
         args.putLong("chat_id", -message.getDialogId());
@@ -3147,7 +3310,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private boolean setPostExpanded(int page, FeedItemCell cell, MessageObject expected, boolean expand) {
         FeedState state = feeds[page];
         MessageObject bound = cell.getMessage();
-        if (destroyed || modeParked || isPaused() || !hasOfficialNewsAccess()
+        if (destroyed || modeParked || isPaused() || !mayShowPost(page, expected)
                 || page != (searchResultsVisible ? SEARCH : pager == null ? -1 : pager.getCurrentPosition())
                 || state.list == null || cell.getParent() != state.list
                 || state.list.getChildAdapterPosition(cell) == RecyclerView.NO_POSITION
@@ -3429,6 +3592,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             if (!(child instanceof FeedItemCell) || ((FeedItemCell) child).getMessage() == null || child.getAlpha() < .5f) continue;
             FeedItemCell cell = (FeedItemCell) child;
             MessageObject post = cell.getMessage();
+            if (!mayShowPost(page, post)) continue;
             float top = list.getTranslationY() + child.getY();
             FeedTelemetry.Attribution rec = slate(state, post);
             FeedTelemetry.Entry entry = FeedTelemetry.inView(post.getDialogId(), postId(state, post), post.messageOwner.grouped_id, top, top + child.getHeight(),
@@ -3736,19 +3900,23 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         private final NewsLinks links = new NewsLinks(NewsActivity.this, resourceProvider, this::onLink);
 
         @Override public void openLink(LinkSpanDrawable.LinksTextView body, MessageObject message, ArrayList<MessageObject> album, ClickableSpan span) {
+            if (!mayShowPost(page, message)) return;
             links.onClick(body, message, album, span);
         }
 
         @Override public void copyMono(MessageObject message, org.telegram.ui.Components.URLSpanMono span) {
+            if (!mayShowPost(page, message)) return;
             links.copyMono(message, span);
         }
 
         @Override public void onLinkLongPress(LinkSpanDrawable.LinksTextView body, MessageObject message, ArrayList<MessageObject> album, ClickableSpan span) {
             if (isRowMorphing(page, message)) return;
+            if (!mayShowPost(page, message)) return;
             links.onLongClick(body, message, album, span);
         }
 
         @Override public boolean onLink(MessageObject message, ClickableSpan span) {
+            if (!mayShowPost(page, message)) return true;
             boolean mention = span instanceof URLSpanUserMention;
             TLRPC.User user = mention ? getMessagesController().getUser(Utilities.parseLong(((URLSpanUserMention) span).getURL())) : null;
             if (mention && user == null) return true;
@@ -3820,7 +3988,8 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         }
 
         @Override public boolean drawChild(Canvas canvas, View child, long drawingTime) {
-            if (!capturing && child instanceof FeedItemCell && ((FeedItemCell) child).isScrimHidden()) return false;
+            if (child instanceof FeedItemCell cell
+                    && ((!capturing && cell.isScrimHidden()) || !mayShowPost(page, cell.getMessage()))) return false;
             return super.drawChild(canvas, child, drawingTime);
         }
 
@@ -4422,8 +4591,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         int posts = 0;
         for (Object item : state.items) {
             if (!(item instanceof MessageObject)) continue;
-            if (++posts > FEED_CACHE_LIMIT) break;
             MessageObject main = (MessageObject) item;
+            if (!mayShowPost(state == feeds[ADDED] ? ADDED : 0, main)) continue;
+            if (++posts > FEED_CACHE_LIMIT) break;
             ArrayList<MessageObject> album = state.albums.get(main);
             if (album != null && !album.isEmpty()) {
                 for (MessageObject part : album) {
@@ -4490,7 +4660,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 if (!cache.chats.isEmpty()) getMessagesController().putChats(cache.chats, true);
                 if (state.items.isEmpty() && !cache.messages.isEmpty()) {
                     for (TLRPC.Message message : cache.messages) {
-                        addMessage(state, message);
+                        if (NativeFeedSources.allowsNews(currentAccount, MessageObject.getDialogId(message), page == ADDED)) {
+                            addMessage(state, message);
+                        }
                     }
                     state.offset = cache.offset;
                     state.readPosition = cache.readPosition;
@@ -4558,7 +4730,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             req.offset_position = null;
             request = req;
         }
-        state.openRequest = new FeedRead(response -> {
+        state.openRequest = new FeedRead(this, response -> {
             if (!canUseOfficialNews()) return;
             if (response instanceof TL_feed.FeedMessages) NewsSettings.apply(currentAccount, NewsSettings.settingsOf((TL_feed.FeedMessages) response));
             state.openRequest = null;

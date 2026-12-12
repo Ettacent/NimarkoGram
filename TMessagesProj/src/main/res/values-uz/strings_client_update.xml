@@ -82,4 +82,5 @@
     <string name="VoipInVideoCallBrandingWithName">NimarkoGram orqali videoqo‘ng‘iroq. Qabul qiluvchi: %s</string>
     <string name="VoipNeedCameraPermission">Videoqo‘ng‘iroq qila olishingiz uchun NimarkoGram ilovasiga kamerangizdan foydalanishga ruxsat bering.</string>
     <string name="PreviewForwardFile_other">%1$d ta faylni yo‘naltirish</string>
+    <string name="NM_WidgetUnavailable">Vidjet mavjud emas</string>
 </resources>
