@@ -1,3 +1,5 @@
+# Modifications Copyright (C) 2026 Ettacent
+
 from typing import Callable, Dict, List, Optional
 
 from android.content import Context
@@ -17,8 +19,6 @@ from plugin_ui import capture_ui_owner, post_owned_ui
 _UNSET = object()
 
 class _AlertDialogFacade:
-    """Compatibility surface which never exposes the host-owned Dialog."""
-
     __slots__ = ('__builder',)
 
     def __init__(self, builder: 'AlertDialogBuilder'):
@@ -136,7 +136,6 @@ class AlertDialogBuilder:
         self._progress = _UNSET
 
     def get_context(self) -> Context:
-        """Returns the Activity-backed context used by this builder."""
         return self._context
 
     def set_title(self, title: str) -> 'AlertDialogBuilder':
@@ -180,7 +179,6 @@ class AlertDialogBuilder:
         return self
 
     def make_button_red(self, button_type: int) -> 'AlertDialogBuilder':
-        """Marks a positive, negative or neutral button as destructive."""
         if button_type not in self._red_buttons:
             self._red_buttons.append(button_type)
         return self
@@ -286,14 +284,12 @@ class AlertDialogBuilder:
         return self
 
     def set_progress(self, progress: int) -> 'AlertDialogBuilder':
-        """Sets progress for ALERT_TYPE_LOADING once the dialog exists."""
         self._progress = progress
         if self._alert_dialog is not None:
             post_owned_ui(self._runtime_token, self._apply_progress_on_ui)
         return self
 
     def create(self) -> 'AlertDialogBuilder':
-        """Creates the dialog on main without showing it."""
         request_id = self._begin_ui_request()
         if not is_on_ui_thread():
             post_owned_ui(
@@ -304,7 +300,6 @@ class AlertDialogBuilder:
         return self._create_on_ui(request_id)
 
     def show(self) -> 'AlertDialogBuilder':
-        """Creates and shows the dialog on main if its exact owner is current."""
         request_id = self._begin_ui_request()
         if not is_on_ui_thread():
             post_owned_ui(
@@ -315,8 +310,6 @@ class AlertDialogBuilder:
         return self._show_on_ui(request_id)
 
     def dismiss(self):
-        """Requests host-owned, frame-safe dismissal from any thread."""
-        
         self._ui_request_id += 1
         self._dismissed_through_id = self._ui_request_id
         dialog = self._alert_dialog
@@ -329,7 +322,6 @@ class AlertDialogBuilder:
             PluginUiRegistry.dismissDialog(dialog)
 
     def cancel(self):
-        """Requests host-owned, frame-safe cancellation from any thread."""
         self._ui_request_id += 1
         self._dismissed_through_id = self._ui_request_id
         dialog = self._alert_dialog
@@ -341,13 +333,11 @@ class AlertDialogBuilder:
             PluginUiRegistry.cancelDialog(dialog)
 
     def get_dialog(self) -> Optional[_AlertDialogFacade]:
-        """Returns a safe compatibility facade once the dialog is created."""
         if self._alert_dialog is None:
             return None
         return self._dialog_facade
 
     def get_button(self, button_type: int) -> Optional[View]:
-        """Returns a button only when called on main for a current runtime."""
         if (
                 is_on_ui_thread()
                 and self._alert_dialog is not None
@@ -376,7 +366,6 @@ class AlertDialogBuilder:
         )
 
     def _on_dialog_shown(self, dialog):
-        """Host callback after the frame-safe window attachment completes."""
         if (
                 dialog != self._alert_dialog
                 or not PluginUiRegistry.isRuntimeCurrent(

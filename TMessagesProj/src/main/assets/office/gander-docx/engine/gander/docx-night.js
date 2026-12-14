@@ -88,6 +88,21 @@ function vwSplitSelectors(text) {
   return out.map(function (s) {return s.trim();}).filter(Boolean);
 }
 
+var vwPaperInks = new Map();
+function vwTextInk(name, value) {
+  if (name !== "color" || !value) return value;
+  if (value === "rgba(255, 255, 255, 1)") return "var(--office-foreground, #fff)";
+  if (/^var\(--docx-[\w-]+-color\)$/.test(value)) return "var(--vw-" + value.slice(6, -1) + ", " + value + ")";
+  if (!value.endsWith(", 1)")) return value;
+  var pair = vwPaperInks.get(value);
+  if (!pair) {
+    if (vwPaperInks.size >= 4096) return "var(--office-foreground, #fff)";
+    pair = { name: "--vw-paper-ink-" + vwPaperInks.size, rgb: value.match(/\d+/g).slice(0, 3).map(Number) };
+    vwPaperInks.set(value, pair);
+  }
+  return "var(" + pair.name + ", " + value + ")";
+}
+
 function vwNightRules(container) {
   var out = [];
   container.querySelectorAll("style").forEach(function (el) {
@@ -104,7 +119,9 @@ function vwNightRules(container) {
         var name = rule.style[k];
         var custom = /^--docx-.*-color$/.test(name);
         if (!custom && !VW_NIGHT_PROPS[name]) continue;
-        var night = vwNightColour(rule.style.getPropertyValue(name).trim());
+        var value = rule.style.getPropertyValue(name).trim();
+        var night = vwTextInk(name, /^var\(--docx-[\w-]+-color\)$/.test(value) && name === "color" ? value : vwNightColour(value));
+        if (custom && night) decls.push("--vw-" + name.slice(2) + ": " + vwTextInk("color", night));
         if (night) decls.push(name + ": " + night + (custom ? "" : " !important"));
       }
       if (!decls.length) continue;
@@ -124,7 +141,7 @@ function vwNightInline(container) {
       var value = el.style.getPropertyValue(name).trim();
       var night = /^var\(--docx-[\w-]+-color\)$/.test(value) ? value : vwNightColour(value);
       if (!night) continue;
-      el.style.setProperty("--vw-n-" + VW_NIGHT_PROPS[name], night);
+      el.style.setProperty("--vw-n-" + VW_NIGHT_PROPS[name], vwTextInk(name, night));
       marks.push(VW_NIGHT_PROPS[name]);
     }
     if (marks.indexOf("b") >= 0) vwContrastSurfaces.add(el);
@@ -150,31 +167,46 @@ function vwDisposePaperPictures() {}
 function vwPausePaperPictures() {}
 function vwResumePaperPictures() {}
 
-var vwContrastKey = null,vwContrastSheet = null,vwContrastIds = new WeakMap(),vwContrastNext = 0;
+var vwContrastKey = null;
 function vwRepairNightContrast() {
   var root = document.documentElement,container = document.getElementById("container");
   if (!vwNightReady || !root.classList.contains("vw-night") || !container) return;
   var key = [root.style.getPropertyValue("--office-foreground"), root.style.getPropertyValue("--office-night-paper")].join("|");
   if (key === vwContrastKey) return;
-  vwContrastKey = key;
-  var surfaces = Array.from(vwContrastSurfaces).filter(function (el) {
-    return el.isConnected && container.contains(el) && !el.matches("section.docx,.docx-wrapper,svg,[data-vw-art]");
-  });
-  if (!surfaces.length) {if (vwContrastSheet) vwContrastSheet.textContent = "";return;}
-  if (!vwContrastSheet) {
-    vwContrastSheet = document.createElement("style");
-    vwContrastSheet.id = "vw-night-contrast";
-    document.head.appendChild(vwContrastSheet);
+  if (vwContrastKey === null && vwContrastSurfaces.size) {
+    container.style.setProperty("--office-foreground", "#fff");
+    try {vwProtectFills(container, luminance);} finally {container.style.removeProperty("--office-foreground");}
+    vwContrastSurfaces.clear();
   }
-  vwContrastSheet.textContent = "";
-  var styles = new WeakMap(),backgrounds = new WeakMap(),contexts = new WeakMap(),seen = new Set(),rules = [];
+  vwContrastKey = key;
+  var ground = root.style.getPropertyValue("--office-night-paper").match(/[\da-f]{2}/gi);
+  var minimum = 4.5 * (luminance(ground ? ground.map(function (v) {return parseInt(v, 16);}) : [0, 0, 0]) + .05) - .05;
+  for (var pair of vwPaperInks.values()) {
+    var adjusted = pair.rgb;
+    for (var step = 1; step <= 20 && luminance(adjusted) < minimum; step++) {
+      adjusted = pair.rgb.map(function (v) {return Math.round(v + (255 - v) * step / 20);});
+    }
+    var next = "rgb(" + adjusted.join(",") + ")";
+    if (pair.current !== next) {root.style.setProperty(pair.name, next);pair.current = next;}
+  }
+  function luminance(color) {
+    var c = color.slice(0, 3).map(function (v) {v /= 255;return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4);});
+    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+  }
+}
+
+function vwProtectFills(container, luminance) {
+  var surfaces = new Set(Array.from(vwContrastSurfaces).filter(function (el) {
+    return el.isConnected && container.contains(el) && !el.matches("section.docx,.docx-wrapper,svg,[data-vw-art]");
+  }));
+  var styles = new WeakMap(),backgrounds = new WeakMap(),contexts = new WeakMap(),seen = new Set(),paint = [],matches = [];
   function style(el) {var s = styles.get(el);if (!s) {s = getComputedStyle(el);styles.set(el, s);}return s;}
   function rgb(value) {
     var match = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/.exec(value);
     return match ? [+match[1], +match[2], +match[3], match[4] === undefined ? 1 : +match[4]] : null;
   }
   function background(el, depth) {
-    if (!el || el === container || depth > 64) return null;
+    if (!el || el === container || depth > 64 || el.matches("section.docx,.docx-wrapper")) return null;
     if (backgrounds.has(el)) return backgrounds.get(el);
     var s = style(el),color = rgb(s.backgroundColor),result = null;
     if (+s.opacity === 1 && s.backgroundImage === "none" && s.filter === "none" && s.mixBlendMode === "normal") {
@@ -182,10 +214,6 @@ function vwRepairNightContrast() {
       if (color && color[3] === 0) result = background(el.parentElement, depth + 1);
     }
     backgrounds.set(el, result);return result;
-  }
-  function luminance(color) {
-    var c = color.slice(0, 3).map(function (v) {v /= 255;return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4);});
-    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
   }
   function opaqueContext(el, depth) {
     if (!el || depth > 64) return false;
@@ -204,10 +232,13 @@ function vwRepairNightContrast() {
     }
     return true;
   }
-  var node,visited = 0;
+  var node;
   for (var surface of surfaces) {
+    var ancestor = surface.parentElement;
+    while (ancestor && ancestor !== container && !surfaces.has(ancestor)) ancestor = ancestor.parentElement;
+    if (surfaces.has(ancestor)) continue;
     var walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT);
-    while ((node = walker.nextNode()) && ++visited <= 40000 && seen.size < 12000) {
+    while ((node = walker.nextNode())) {
       if (!/\S/.test(node.nodeValue)) continue;
       var el = node.parentElement;
       if (!el || seen.has(el)) continue;
@@ -217,15 +248,31 @@ function vwRepairNightContrast() {
       if (!ink || ink[3] !== 1 || !paper || !opaqueContext(el, 0)) continue;
       var a = luminance(ink),b = luminance(paper),ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
       var large = parseFloat(s.fontSize) >= 24 || parseFloat(s.fontSize) >= 18.667 && parseInt(s.fontWeight, 10) >= 700;
-      if (ratio >= (large ? 3 : 4.5)) continue;
-      var id = vwContrastIds.get(el);
-      if (id === undefined) {id = ++vwContrastNext;vwContrastIds.set(el, id);el.setAttribute("data-vw-contrast", String(id));}
-      var color = (b + .05) / .05 >= 1.05 / (b + .05) ? "#000" : "#fff";
-      rules.push('html.vw-night #container [data-vw-contrast="' + id + '"] { color: ' + color + ' !important; }');
+      var color = ratio >= (large ? 3 : 4.5) ? s.color : (b + .05) / .05 >= 1.05 / (b + .05) ? "#000" : "#fff";
+      if (ink[0] === paper[0] && ink[1] === paper[1] && ink[2] === paper[2]) matches.push([paint.length, s.color]);
+      paint.push([el, color]);
     }
-    if (visited >= 40000 || seen.size >= 12000) break;
   }
-  vwContrastSheet.textContent = "@media screen { " + rules.join("\n") + " }";
+  if (!paint.length) return;
+  if (matches.length) {
+    var root = document.documentElement;
+    styles = new WeakMap();backgrounds = new WeakMap();
+    root.classList.remove("vw-night");
+    try {
+      for (var match of matches) {
+        var entry = paint[match[0]],original = rgb(style(entry[0]).color),fill = background(entry[0], 0);
+        if (original && original[3] === 1 && fill && original[0] === fill[0] && original[1] === fill[1] && original[2] === fill[2]) entry[1] = match[1];
+      }
+    } finally {root.classList.add("vw-night");}
+  }
+  for (var item of paint) {
+    item[0].style.setProperty("--vw-solid-ink", item[1]);
+    item[0].setAttribute("data-vw-contrast", "");
+  }
+  var sheet = document.createElement("style");
+  sheet.id = "vw-night-contrast";
+  sheet.textContent = "@media screen { html.vw-night #container [data-vw-contrast] { color: var(--vw-solid-ink) !important; } }";
+  document.head.appendChild(sheet);
 }
 
 function vwPrepareNight() {

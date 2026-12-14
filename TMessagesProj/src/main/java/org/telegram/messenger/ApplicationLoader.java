@@ -116,13 +116,20 @@ public class ApplicationLoader extends Application {
         return org.telegram.utils.twidget.WidgetEngineService.isEngineProcess();
     }
 
+    private static void requestPreferenceLoad(Context storage, String name) {
+        try {
+            storage.getSharedPreferences(name, Context.MODE_PRIVATE);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     private static void warmStartupPreferences(Context storage) {
         try {
             new Thread(() -> {
-                try {
-                    storage.getSharedPreferences("userconfing", Context.MODE_PRIVATE);
-                } catch (RuntimeException ignored) {
-                }
+                requestPreferenceLoad(storage, "userconfing");
+                requestPreferenceLoad(storage, "mainconfig");
+                requestPreferenceLoad(storage, "systemConfig");
+                requestPreferenceLoad(storage, "Notifications");
             }, "ng-startup-prefs").start();
         } catch (RuntimeException ignored) {
         }
@@ -233,6 +240,17 @@ public class ApplicationLoader extends Application {
         return null;
     }
 
+    private static void warmMediaPreferences() {
+        Context storage = applicationContext;
+        if (storage == null) return;
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            long userId = UserConfig.getInstance(account).getClientUserId();
+            if (userId == 0) continue;
+            requestPreferenceLoad(storage, account == 0 ? "drafts" : "drafts" + account);
+            requestPreferenceLoad(storage, "ringtones_pref_" + userId);
+        }
+    }
+
     private static void prewarmChatPreferences() {
         Context context = applicationContext;
         if (context == null) return;
@@ -340,6 +358,11 @@ public class ApplicationLoader extends Application {
         try {
             app.nimarkogram.messenger.distribution.ClientRelays.suspendForVpn();
         } catch (Throwable ignored) {}
+
+        try {
+            Utilities.globalQueue.postRunnable(ApplicationLoader::warmMediaPreferences);
+        } catch (RuntimeException ignored) {
+        }
 
         ApplicationLoader app = (ApplicationLoader) ApplicationLoader.applicationContext;
         app.initPushServices();

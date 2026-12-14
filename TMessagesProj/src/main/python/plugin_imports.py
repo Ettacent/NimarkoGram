@@ -1,10 +1,4 @@
 # Modifications Copyright (C) 2026 Ettacent
-"""Host-owned plugin entry imports, not a sandbox for arbitrary Python code.
-
-Keep ordinary helper/package resolution intact. Entry files (top-level __id__
-metadata) may execute only through load_plugin, under the host's exact runtime.
-Top-level module names remain compatible, but collisions fail before mutation.
-"""
 
 import ast
 import importlib.abc
@@ -29,8 +23,6 @@ def _is_entry(origin):
     path = _canonical(origin)
     if os.path.dirname(path) not in _roots:
         return False
-    # Inspect metadata without executing the candidate or its dependencies.
-    # Files without plugin metadata remain ordinary importable helpers.
     with open(path, 'rb') as source:
         tree = ast.parse(source.read(), filename=path)
     for node in tree.body:
@@ -44,8 +36,6 @@ def _is_entry(origin):
 
 class _EntryGuard(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     def find_spec(self, fullname, path=None, target=None):
-        # Delegate only filesystem resolution here. Earlier SDK/Java finders and
-        # modules outside the plugin roots retain their normal precedence.
         spec = importlib.machinery.PathFinder.find_spec(fullname, path)
         if spec is not None and _is_entry(spec.origin):
             spec.loader = self
@@ -66,7 +56,6 @@ def install(root):
     root = _canonical(root)
     _roots.add(root)
     if _guard not in sys.meta_path:
-        # Immediately before PathFinder, not before Chaquopy's Java/SDK finders.
         index = next((i for i, finder in enumerate(sys.meta_path)
                       if finder is importlib.machinery.PathFinder), len(sys.meta_path))
         sys.meta_path.insert(index, _guard)
@@ -86,14 +75,11 @@ def _require_runtime(name, token):
 
 
 def load_plugin(name, path, token):
-    """Load exactly path; never relabel, reuse or evict an unrelated module."""
     _require_runtime(name, token)
     path = _canonical(path)
     if os.path.basename(path) != name + '.py':
         raise ImportError('Plugin entry filename does not match its id: ' + name)
     install(os.path.dirname(path))
-    # Use Python's per-name import lock: circular self-imports keep working and
-    # concurrent normal imports cannot observe a half-published entry module.
     with _ModuleLockManager(name):
         existing = sys.modules.get(name)
         owner = _owned.get(name)

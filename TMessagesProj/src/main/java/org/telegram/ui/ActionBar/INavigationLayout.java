@@ -262,9 +262,6 @@ public interface INavigationLayout {
     }
 
     default boolean presentFragment(BaseFragment fragment) {
-        // NimarkoGram (CG L255 / L278): biometric gate when opening a locked
-        // chat or the archive folder. shouldRequireBiometrics* are no-ops if
-        // the user hasn't turned the flag on, so the fast path is unaffected.
         if (fragment instanceof ChatActivity
                 && (app.nimarkogram.messenger.AppConfig.askBiometricsToOpenChat
                     || app.nimarkogram.messenger.AppConfig.askBiometricsToOpenSavedMessages
@@ -334,7 +331,6 @@ public interface INavigationLayout {
      */
     @Deprecated
     default boolean presentFragment(BaseFragment fragment, boolean removeLast, boolean forceWithoutAnimation, boolean check, boolean preview) {
-        // NimarkoGram (CG L321): biometric gate for ChatActivity on deprecated overload.
         if (!(fragment instanceof ChatActivity) || check) {
             return presentFragment(new NavigationParams(fragment).setRemoveLast(removeLast).setNoAnimation(forceWithoutAnimation).setCheckPresentFromDelegate(check).setPreview(preview));
         }
@@ -371,7 +367,6 @@ public interface INavigationLayout {
      */
     @Deprecated
     default boolean presentFragment(BaseFragment fragment, boolean removeLast, boolean forceWithoutAnimation, boolean check, boolean preview, ActionBarPopupWindow.ActionBarPopupWindowLayout menuView) {
-        // NimarkoGram (CG L368): biometric gate for ChatActivity on deprecated overload with menuView.
         if (!(fragment instanceof ChatActivity)) {
             return presentFragment(new NavigationParams(fragment).setRemoveLast(removeLast).setNoAnimation(forceWithoutAnimation).setCheckPresentFromDelegate(check).setPreview(preview).setMenuView(menuView));
         }

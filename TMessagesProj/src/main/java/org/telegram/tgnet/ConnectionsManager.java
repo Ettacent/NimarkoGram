@@ -115,7 +115,6 @@ public class ConnectionsManager extends BaseController {
     public final static int DownloadConnectionsCount = 8;
     public final static int UploadConnectionsCountPremium = 8;
 
-    /** Client-side error used when a network response cannot be deserialized safely. */
     public static final int ERROR_RESPONSE_DESERIALIZATION_FAILED = -1001;
     public static final String RESPONSE_DESERIALIZATION_FAILED = "RESPONSE_DESERIALIZATION_FAILED";
 
@@ -639,7 +638,6 @@ public class ConnectionsManager extends BaseController {
     }
 
     private void sendRequestInternal(TLObject objectIn, RequestDelegate onCompleteIn, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken) {
-        // NimarkoGram: pre-request plugin hook
         TLObject hookedObject = objectIn;
         String requestName = "";
         if (org.telegram.messenger.BuildConfig.NIMARKO_PLAY) {
@@ -661,7 +659,6 @@ public class ConnectionsManager extends BaseController {
                 FileLog.e("nimarko: pre-request hook threw", t);
             }
         }
-        // NimarkoGram: wrap onComplete with post-request hook (only when caller actually passed a callback)
         final RequestDelegate userOnComplete = onCompleteIn;
         final String finalRequestName = requestName;
         if (hookedObject != objectIn && ScopedPostRequests.isBound(objectIn)
@@ -731,11 +728,6 @@ public class ConnectionsManager extends BaseController {
                             int magic = buff.readInt32(true);
                             resp = object.deserializeResponse(buff, magic, true);
                         } catch (Exception e2) {
-                            // NimarkoGram (#340): a corrupt NETWORK response on a DOWNLOAD
-                            // connection (garbage magic in upload_File — seen 42× when file
-                            // streams come through the data-bypass relay) must fail the
-                            // request gracefully, NOT crash the app. Keep the debug-rethrow
-                            // only for regular API calls, where it catches real code bugs.
                             boolean downloadConn = (connectionType & ConnectionTypeDownload) != 0;
                             if (BuildVars.DEBUG_PRIVATE_VERSION && !downloadConn) {
                                 throw e2;

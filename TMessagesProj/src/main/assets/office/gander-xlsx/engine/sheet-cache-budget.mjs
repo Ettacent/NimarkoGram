@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Modifications Copyright (C) 2026 Ettacent. Gander (MIT); see GANDER_LICENSE.txt. */
 export const CACHE=Object.freeze({baseTables:3,visibleTables:32,totalTables:33,
     visibleCells:60000,totalCells:80000,visibleText:3*1024*1024,totalText:4*1024*1024,

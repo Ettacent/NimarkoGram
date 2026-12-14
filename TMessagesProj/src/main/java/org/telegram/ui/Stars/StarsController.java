@@ -1358,7 +1358,6 @@ public class StarsController {
                     return;
                 }
                 final boolean[] purchased = new boolean[] { false };
-                // optimistically fire whenDone(true) so the caller can dismiss its
                 if (whenDone != null && app.nimarkogram.messenger.AppConfig.allowSafeStars) {
                     whenDone.run(true);
                 }
@@ -4201,9 +4200,6 @@ public class StarsController {
             }
 
             final TL_stars.SavedStarGift g = gifts.remove(fromPosition);
-            // After removal, add(size) is the valid insertion point for the
-            // old last position. Clamping to size - 1 made it impossible to
-            // move a gift to the end of the list.
             gifts.add(toPosition, g);
         }
 

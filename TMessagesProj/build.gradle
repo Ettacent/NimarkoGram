@@ -4,8 +4,6 @@ import org.gradle.nativeplatform.platform.internal.DefaultNativePlatform
 
 apply plugin: 'com.android.library'
 
-// kotlin-kapt removed: Room *_Impl.java files were pre-generated during decompile,
-// so we don't need RoomProcessor at compile time.
 apply plugin: 'com.chaquo.python'
 apply plugin: 'org.telegram.build-plugin'
 apply plugin: 'idea'
@@ -153,52 +151,28 @@ dependencies {
 
 
     implementation 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0'
-    // 16KB-page Android 15/16 devices, crashing the plugin engine; our jni/<abi>/libpine.so is built with
-    // -Wl,-z,max-page-size=16384. (2) A Java-side guard in Pine.handleCall that turns Pine 0.3.0's arm64
-    // receiver/arg mis-read (Method.invoke "Expected receiver of type X, but got byte[]" during a draw hook)
-    // from a hard UI-thread crash into a skipped call with a default result. The patched classes ship in
-    // libs/pine-core-16kb.jar; the matching 16KB .so is in jni/ (packagingOptions.pickFirst below). Same public
-    // ABI, so the ColorOS trampoline guards in PineAdapter/XposedBridge are unaffected.
     implementation files('libs/pine-core-16kb.jar')
-    // LSPosed HiddenApiBypass — Pine.disableHiddenApiPolicy does NOT cover
-    // Chaquopy's JNI-based constructor enumeration on Android 13+: the
-    // protected @hide Intent(Parcel) ctor still gets resolved by the
-    // reflection cache and triggers NoSuchMethodError during overload-pick.
-    // setHiddenApiExemptions("L") permits all @hide APIs regardless of the
-    // calling domain, restoring constructor enumeration for plugins.
-    // 6.1 is the current stable implementation. Unlike the old 4.3 build it
-    // includes the latest ART/Unsafe compatibility fixes used on Android 15/16.
     implementation 'org.lsposed.hiddenapibypass:hiddenapibypass:6.1'
 
     implementation 'org.mvel:mvel2:2.5.2.Final'
-    // Coil for NowPlaying album-art async loading.
     implementation 'io.coil-kt:coil:2.5.0'
     implementation 'com.google.code.gson:gson:2.10.1'
 
 
-    // is on (default off). Mirrors CG's JsonBottomSheet behaviour.
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.17.2'
-    // Note: 2.7.0+ for SQLiteConnection / EntityInsertAdapter API surface used by ported _Impl files.
     implementation 'androidx.room:room-runtime:2.7.0'
     implementation 'androidx.sqlite:sqlite:2.5.0'
 
     implementation 'com.squareup.retrofit2:retrofit:2.9.0'
     implementation 'com.squareup.retrofit2:converter-gson:2.9.0'
-    // OkHttp logging interceptor (ported network code references it).
     implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
     implementation 'com.linkedin.dexmaker:dexmaker:2.28.3'
     implementation 'org.smali:dexlib2:2.5.2@jar'
-    // kotlinx coroutines (many ported kotlin classes use them).
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
-    // kotlinx serialization (some api/dto files use it).
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0'
 
     implementation 'androidx.work:work-runtime-ktx:2.9.0'
 
-    // ---- NimarkoGram CameraX backend ----
-    // Keep every CameraX artifact on the same stable release. Concurrent
-    // controllers are bound while inactive and activated only after the full
-    // pair is registered, which is required for eager OEM camera services.
     def camerax_version = '1.6.1'
     implementation "androidx.camera:camera-camera2:$camerax_version"
     implementation "androidx.camera:camera-core:$camerax_version"
@@ -222,7 +196,6 @@ android {
 
     sourceSets.main.jniLibs.srcDirs = ['./jni/']
 
-    // Our 16KB-aligned jni/<abi>/libpine.so wins over the 4KB one bundled in the Pine 0.3.0 AAR.
     packaging {
         jniLibs.pickFirsts.add('lib/**/libpine.so')
     }
@@ -275,12 +248,7 @@ android {
         }
         minSdk 24
 
-        // NimarkoGram: hybrid — build BOTH arm64-v8a (modern) AND armeabi-v7a (old devices) so a
-        // single APK runs everywhere. CMake compiles the full native set for each ABI; prebuilt
-        // static libs (ffmpeg/boringssl/tde2e) ship both. (Was arm64-only.)
         ndk {
-            // Fast dev iteration: pass -PngArm64Only to build arm64-v8a alone (skips the armeabi-v7a
-            // native pass, ~halving CMake time). Release stays hybrid for old-device coverage.
             if (project.hasProperty('ngArm64Only')) {
                 abiFilters 'arm64-v8a'
             } else {
@@ -388,13 +356,8 @@ android {
     namespace = 'org.telegram.messenger'
 }
 
-// Chaquopy reads settings at apply-time, so this block may sit before or
-// after the android closure.
 chaquopy {
     defaultConfig {
-        // Python 3.11 is the newest runtime in this project which supports
-        // both release ABIs (arm64-v8a and armeabi-v7a). Python 3.13 would
-        // silently make a combined ARM64 + ARMv7 release impossible.
         version = "3.11"
         def nimarkoBuildPython = System.getenv("NIMARKO_BUILD_PYTHON")
         if (!nimarkoBuildPython) {
@@ -406,9 +369,6 @@ chaquopy {
         }
         buildPython(nimarkoBuildPython ?: "python3.11")
         pip {
-            // Higher build-number ARM64 wheels compiled with
-            // -Wl,-z,max-page-size=16384. For ARMv7, pip ignores these
-            // incompatible wheels and keeps using Chaquopy's official ones.
             options "--find-links", "${project.projectDir}/python-wheels/arm64-v8a"
             options "--constraint", project.file("python-constraints.txt").absolutePath
             install "requests==2.31.0"
@@ -420,17 +380,12 @@ chaquopy {
             install "humanize"
             install "typing_extensions"
             install "Pillow"
-            // Native packages with Chaquopy prebuilt Android wheels. These cannot
-            // be installed by the on-device resolver (Chaquopy can't load .so at
-            // runtime), so they MUST be bundled here to be importable.
             install "lxml"
             install "numpy==1.26.2"
             install "cryptography==42.0.8"
             install "pycryptodome"
             install "regex==2023.10.3"
             install "PyYAML"
-            // Pure-python helpers bundled for convenience so plugins can import
-            // them without declaring (and without a network round-trip on install).
             install "beautifulsoup4"
             install "soupsieve"
             install "markupsafe"
@@ -450,14 +405,6 @@ def getProps(String propName) {
         return "";
     }
 }
-// NimarkoGram: google-services plugin intentionally NOT applied on the
-// library module. Its namespace is `org.telegram.messenger` (changing that
-// would re-package every R.java import across the codebase) which has no
-// matching client in our Firebase project nimarkogram-3a6f7. The plugin is
-// applied on `:TMessagesProj_AppStandalone` instead — that module's
-// applicationId override `app.nimarkogram.messenger` matches our JSON and
-// generates the runtime FirebaseApp config the final APK actually uses.
-// apply plugin: 'com.google.gms.google-services'
 
 
 def visibilityRequestedTasks = gradle.startParameter.taskNames.toList()

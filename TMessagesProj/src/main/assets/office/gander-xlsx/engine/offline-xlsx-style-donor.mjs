@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Adapted from huseyiniriss/offline_document_viewer@8904c7bb93ebdc5265476febdd2344bb46a97326
  * assets/engines/xlsx/xlsx-render.js, MIT, Copyright (c) 2026 Hüseyin İriş.
  * Full grant: OFFLINE_DOCUMENT_VIEWER_LICENSE.txt. Original source SHA256 d23ccc4713f2bb8bc909200dcf487a72ffb1c4417c7e188de58f38c0c34ac6d3.

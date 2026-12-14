@@ -985,7 +985,7 @@ public class CallLogActivity extends BaseFragment implements NotificationCenter.
 		} else if (item.object instanceof CallLogRow) {
 			CallLogRow row = (CallLogRow) item.object;
 			if (simpleActionBar.isActionModeShowed()) {
-				addOrRemoveSelectedDialog(row.calls, (CallCell) view);
+				item.setChecked(addOrRemoveSelectedDialog(row.calls, (CallCell) view));
 			} else if (row.call_id != 0 && !row.calls.isEmpty()) {
 				final boolean video = row.video;
 				final HashSet<Long> participants = new HashSet<>();
@@ -1038,7 +1038,7 @@ public class CallLogActivity extends BaseFragment implements NotificationCenter.
 
 	private boolean onLongClick(UItem item, View view, int position, float x, float y) {
 		if (item.object instanceof CallLogRow) {
-			addOrRemoveSelectedDialog(((CallLogRow) item.object).calls, (CallCell) view);
+			item.setChecked(addOrRemoveSelectedDialog(((CallLogRow) item.object).calls, (CallCell) view));
 			return true;
 		}
 		return false;

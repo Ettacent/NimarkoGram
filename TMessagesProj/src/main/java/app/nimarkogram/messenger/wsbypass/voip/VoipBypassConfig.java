@@ -94,20 +94,19 @@ public final class VoipBypassConfig {
 
     public static boolean isVoipRelayRequiredFresh() {
         synchronized (RELAY_STATE_LOCK) {
-            return WsBypassConfig.enabled
-                    && isVoipBypassEnabledLocked()
-                    && !vpnSuspendsRelayLocked(true);
+            return dataBypassRequiredLocked(true) && isVoipBypassEnabledLocked();
         }
     }
 
     private static boolean isVoipBypassEnabledLocked() {
         SharedPreferences p = WsBypassConfig.prefs();
         if (!p.getBoolean(KEY_VOIP_BYPASS_CONFIGURED, false)) {
+            boolean enabled = p.getBoolean(KEY_VOIP_BYPASS_ENABLED, true);
             p.edit()
                     .putBoolean(KEY_VOIP_BYPASS_CONFIGURED, true)
-                    .putBoolean(KEY_VOIP_BYPASS_ENABLED, true)
+                    .putBoolean(KEY_VOIP_BYPASS_ENABLED, enabled)
                     .apply();
-            return true;
+            return enabled;
         }
         return p.getBoolean(KEY_VOIP_BYPASS_ENABLED, true);
     }
@@ -153,10 +152,15 @@ public final class VoipBypassConfig {
         }
     }
 
+    static boolean canAllocate(RelayState expected) {
+        synchronized (RELAY_STATE_LOCK) {
+            return expected.required && expected.generation == relayStateGeneration
+                    && dataBypassRequiredLocked(true) && isVoipBypassEnabledLocked();
+        }
+    }
+
     private static boolean relayRequiredLocked() {
-        return WsBypassConfig.enabled
-                && isVoipBypassEnabledLocked()
-                && !vpnSuspendsRelayLocked(false);
+        return dataBypassRequiredLocked(false) && isVoipBypassEnabledLocked();
     }
 
     private static boolean dataBypassRequiredLocked(boolean freshVpnState) {

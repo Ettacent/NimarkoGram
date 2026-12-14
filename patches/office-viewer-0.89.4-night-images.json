@@ -19,7 +19,7 @@
     },
     {
       "path": "assets/render-worker-BUa1gyCE.js",
-      "sha256": "39e809a3c7e049382bcc5e7177212db44a53621a661d2d9a5c7608e81a367d9b",
+      "sha256": "cdd374af4ae19100d78af5d3392f984a53279f9d3728f0bd64853b6aa2dd0528",
       "replacements": [
         {
           "before": "onDiagnostic:r.onDiagnostic,widt",
@@ -152,7 +152,7 @@
     },
     {
       "path": "document-pull-client-CHpz0Q1p.js",
-      "sha256": "c4590633054f4513caa12b9a2514a6f9d0819918ee6803e79da38fd2b5c26a5b",
+      "sha256": "8b96d06f7f0bc6cbb968a59fa585591e09d30c92c6e1b64efd7987cf9c323dd7",
       "replacements": [
         {
           "before": "onDiagnostic: r.onDiagnostic,\n\t\t",

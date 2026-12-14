@@ -601,7 +601,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- NimarkoGram: handles the OTA download notification's "Cancel" action button. -->
         <receiver android:name="app.nimarkogram.messenger.updater.UpdaterReceiver" android:enabled="true" android:exported="false" />
 
         <receiver android:name=".RefererReceiver" android:exported="true" android:permission="android.permission.INSTALL_PACKAGES">
@@ -638,7 +637,6 @@
 
         <receiver android:name=".ShortcutResultReceiver" android:exported="false"/>
 
-        <!-- NG sleep timer receiver (CG-port wave 28) -->
         <receiver
             android:name="app.nimarkogram.messenger.utils.SleepHelper"
             android:enabled="true"

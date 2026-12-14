@@ -1,3 +1,5 @@
+# Modifications Copyright (C) 2026 Ettacent
+
 from typing import Any
 from android.os import Looper
 from org.telegram.messenger import AndroidUtilities
@@ -11,7 +13,6 @@ from plugin_runtime import (
 R = make_runnable
 
 def OnClickListener(fn: callable):
-    """Return a Java listener which is cleared with its exact plugin runtime."""
     token = capture_callback_owner(fn)
     if token is None:
         raise RuntimeError('OnClickListener requires a plugin runtime')
@@ -19,7 +20,6 @@ def OnClickListener(fn: callable):
         PluginViewListener.TYPE_CLICK, fn, token)
 
 def OnLongClickListener(fn: callable):
-    """Return a stale-safe Java long-click listener."""
     token = capture_callback_owner(fn)
     if token is None:
         raise RuntimeError('OnLongClickListener requires a plugin runtime')

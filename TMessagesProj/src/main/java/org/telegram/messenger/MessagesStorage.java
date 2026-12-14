@@ -442,11 +442,8 @@ public class MessagesStorage extends BaseController {
                     }
                 }
                 try {
-                    // Safe-idempotent: ALTER fails silently if column already exists,
-                    // we just swallow the exception (existing rows get NULL emoticon).
                     database.executeFast("ALTER TABLE dialog_filter ADD COLUMN emoticon TEXT").stepThis().dispose();
                 } catch (Exception e) {
-                    // column already exists or other benign migration error
                 }
                 if (version < LAST_DB_VERSION) {
                     try {
@@ -4412,8 +4409,6 @@ public class MessagesStorage extends BaseController {
             entitiesVector.serializeToStream(entitiesBuffer);
             state.bindByteBuffer(7, entitiesBuffer);
             state.bindInteger(8, filter.title_noanimate ? 1 : 0);
-            // icon is only kept in MessagesController's in-memory cache and is
-            // wiped on next checkLoadedRemoteFilters merge / app restart.
             if (filter.emoticon != null) {
                 state.bindString(9, filter.emoticon);
             } else {
@@ -4564,9 +4559,6 @@ public class MessagesStorage extends BaseController {
                             changed = true;
                             filter.title_noanimate= newFilter.title_noanimate;
                         }
-                        // filter. Without this the icon is overwritten with null when
-                        // Telegram broadcasts the filter list back to us after our own
-                        // update — root cause of the "icon reverts on re-entry" bug.
                         if (!TextUtils.equals(filter.emoticon, newFilter.emoticon)) {
                             changed = true;
                             filter.emoticon = newFilter.emoticon;
@@ -9307,12 +9299,6 @@ public class MessagesStorage extends BaseController {
         return ref.get();
     }
 
-    /**
-     * Legacy plugin API: resolve a message by id only when that id is
-     * unambiguous in the local database. Channel message ids are scoped per
-     * channel, so returning an arbitrary duplicate could attribute a deletion
-     * to the wrong dialog; ambiguous matches deliberately return {@code null}.
-     */
     @Deprecated
     public TLRPC.Message getMessage(long msgId) {
         CountDownLatch countDownLatch = new CountDownLatch(1);
@@ -9350,8 +9336,6 @@ public class MessagesStorage extends BaseController {
                 countDownLatch.countDown();
             }
         };
-        // Deletion hooks run inside storageQueue. Posting back to the same
-        // queue and awaiting would deadlock the database thread permanently.
         if (Thread.currentThread() == storageQueue) {
             lookup.run();
         } else {

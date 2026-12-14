@@ -1206,12 +1206,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         }
                     }
 
-                    boolean toDark;
-                    if (toDark = dayThemeName.equals(themeInfo.getKey())) {
-                        themeInfo = Theme.getTheme(nightThemeName);
-                    } else {
-                        themeInfo = Theme.getTheme(dayThemeName);
-                    }
+                    final boolean toDark = !themeInfo.isDark();
+                    themeInfo = Theme.getTheme(toDark ? nightThemeName : dayThemeName);
 
                     int[] pos = new int[2];
                     menuItem.getIconView().getLocationInWindow(pos);

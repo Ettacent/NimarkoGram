@@ -3553,8 +3553,6 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
 
 
 
-    /* Blur */
-
     @Override
     public void onThemeColorsChanged() {
         try {

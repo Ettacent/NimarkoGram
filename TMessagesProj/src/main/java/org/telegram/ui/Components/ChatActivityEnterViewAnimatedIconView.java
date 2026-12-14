@@ -45,6 +45,17 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
     private float lastDensity;
     private Resources lastResources;
     private Configuration lastConfiguration;
+    private boolean usesStaticGlyph;
+    private boolean dictationPressed;
+    private final AnimatedFloat dictationPress = new AnimatedFloat(0f, this, 0, 145, CubicBezierInterpolator.EASE_OUT_QUINT);
+
+    void setDictationPressed(boolean pressed) {
+        if (dictationPressed != pressed) {
+            dictationPressed = pressed;
+            invalidate();
+        }
+    }
+
     private boolean formatMode;
     private Drawable formatDrawable;
     private final AnimatedFloat formatProgress = new AnimatedFloat(this, 0, 320, CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -85,7 +96,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
     public void setState(State state, boolean animate) {
         Resources resources = getContext().getResources();
         int iconId = getStaticIcon(state);
-        boolean usePack = resources instanceof IconResources
+        boolean usePack = state == State.DICTATION || resources instanceof IconResources
                 && ((IconResources) resources).hasReplacement(iconId);
         int selection = resources instanceof IconResources
                 ? ((IconResources) resources).getAppliedSelection() : AppConfig.ICON_REPLACE_NONE;
@@ -96,7 +107,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         boolean packAnimationsEnabled = SharedConfig.animationsEnabled();
         packAnimationsEnabled &= isAttachedToWindow()
                 && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
-        if (animate && state == currentState && usePack == (packDrawable != null)
+        if (animate && state == currentState && usePack == usesStaticGlyph
                 && selection == lastPackSelection && generation == lastPackGeneration && densityDpi == lastDensityDpi
                 && sameResources && (packAnimator == null || packAnimationsEnabled)) {
             return;
@@ -112,20 +123,31 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
             lastConfiguration = new Configuration(resources.getConfiguration());
         }
         State fromState = currentState;
+        final boolean dictationTransition = animate && packAnimationsEnabled && samePack
+                && fromState != null && fromState != state
+                && (state == State.DICTATION || fromState == State.DICTATION);
+        usesStaticGlyph = usePack;
+        if (state != State.DICTATION) {
+            dictationPressed = false;
+            dictationPress.set(0f, true);
+        }
         currentState = state;
         updateContentDescription(state);
         cancelPendingAnimation();
         if (!sameResources) {
             stateMap.clear();
         }
-        if (usePack) {
+        if (usePack || dictationTransition) {
             FixedSizeIconDrawable previous = samePack ? packDrawable : null;
             stopAnimation();
             clearAnimationDrawable();
             setScaleType(ScaleType.CENTER_INSIDE);
             int iconSize = (int) Math.ceil(Math.min(sizeDp, 24) * resources.getDisplayMetrics().density);
             TransitState transitState = getState(fromState, state);
-            if (animate && packAnimationsEnabled && previous != null && transitState != null) {
+            if (dictationTransition && previous == null) {
+                previous = new FixedSizeIconDrawable(loadComposerIcon(getContext(), getStaticIcon(fromState), resourcesProvider), iconSize);
+            }
+            if (dictationTransition || (animate && packAnimationsEnabled && previous != null && transitState != null)) {
                 if (packTransition == null) {
                     packTransition = new PackTransitionDrawable(fromState, previous);
                 }
@@ -139,7 +161,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
                 setImageDrawable(transition);
                 packAnimator = ValueAnimator.ofFloat(transition.progress, end);
                 packAnimator.setInterpolator(new LinearInterpolator());
-                packAnimator.setDuration(Math.max(1, Math.round(transitState.duration * Math.abs(end - transition.progress))));
+                packAnimator.setDuration(Math.max(1, Math.round((dictationTransition ? 190L : transitState.duration) * Math.abs(end - transition.progress))));
                 packAnimator.addUpdateListener(animation -> {
                     transition.setProgress((float) animation.getAnimatedValue());
                 });
@@ -151,6 +173,10 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
                         }
                         packAnimator = null;
                         packTransition = null;
+                        if (!usePack) {
+                            setState(state, false);
+                            return;
+                        }
                         packDrawable.setAlpha(255);
                         setImageDrawable(packDrawable);
                     }
@@ -206,6 +232,9 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
     private void updateContentDescription(State state) {
 
         switch (state) {
+            case DICTATION:
+                setContentDescription(LocaleController.getString(R.string.NM_HoldDictationHint));
+                break;
             case VOICE:
                 setContentDescription(LocaleController.getString(R.string.AccDescrVoiceMessage));
                 break;
@@ -217,6 +246,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
 
     private static int getStaticIcon(State state) {
         switch (state) {
+            case DICTATION: return R.drawable.input_dictation;
             case VOICE: return R.drawable.input_mic;
             case VIDEO: return R.drawable.input_video;
             case SMILE: return R.drawable.input_smile;
@@ -261,9 +291,9 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         IconResources icons = resources instanceof IconResources ? (IconResources) resources : null;
         int selection = icons == null ? AppConfig.ICON_REPLACE_NONE : icons.getAppliedSelection();
         long generation = icons == null ? -1L : icons.getReplacementGeneration();
-        boolean usePack = icons != null && icons.hasReplacement(getStaticIcon(currentState));
+        boolean usePack = currentState == State.DICTATION || icons != null && icons.hasReplacement(getStaticIcon(currentState));
         if (selection != lastPackSelection || generation != lastPackGeneration
-                || usePack != (packDrawable != null) || !hasSameIconResources(resources)) {
+                || usePack != usesStaticGlyph || !hasSameIconResources(resources)) {
             setState(currentState, false);
         }
     }
@@ -276,6 +306,8 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
 
     @Override
     protected void onDetachedFromWindow() {
+        dictationPressed = false;
+        dictationPress.set(0f, true);
         State desired = getCurrentState();
         cancelPendingAnimation();
         if (desired != null && packDrawable != null) {
@@ -316,8 +348,14 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
                 canvas.save();
             }
             final float s = 0.4f + 0.6f * (1f - p);
-            canvas.scale(s, s, cx, cy);
-        super.onDraw(canvas);
+            float pressScale = 1f;
+            if (currentState == State.DICTATION) {
+                boolean enabled = SharedConfig.animationsEnabled()
+                        && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
+                pressScale -= .14f * dictationPress.set(enabled && dictationPressed, !enabled);
+            }
+            canvas.scale(s * pressScale, s * pressScale, cx, cy);
+            super.onDraw(canvas);
             canvas.restore();
         }
         if (p > 0) {
@@ -460,7 +498,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
 
         private void setProgress(float value) {
             progress = value;
-            boolean voice = origin == State.VOICE || origin == State.VIDEO;
+            boolean voice = origin == State.VOICE || origin == State.VIDEO || origin == State.DICTATION || destination == State.DICTATION;
             float t = ease(value * (voice ? 1f : 12f / 10f));
             for (int i = 0; i < icons.length; i++) {
                 boolean incoming = i == destination.ordinal();
@@ -691,6 +729,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         STICKER,
         KEYBOARD,
         SMILE,
-        GIF
+        GIF,
+        DICTATION
     }
 }

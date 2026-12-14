@@ -1,6 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/* Modifications Copyright (C) 2026 Ettacent. */
 'use strict';
 function artGraphicEvidence(d,w,h){
  const n=w*h,no={bounded:false};if(!Number.isInteger(w)||!Number.isInteger(h)||w<8||h<8||w>2048||h>2048||n>350000||d.length!==n*4)return no;

@@ -354,7 +354,6 @@ public class InviteContactsActivity extends BaseFragment implements Notification
 
     @Override
     public View createView(Context context) {
-        // hasOwnBackground = true;
 
         setHasOwnBackground(true);
         searching = false;
@@ -481,9 +480,6 @@ public class InviteContactsActivity extends BaseFragment implements Notification
             }
             updateHint();
                 cell.setChecked(selectedSpan == null, true);
-//            if (searchField.editText.length() > 0) {
-//                searchField.editText.setText(null);
-//            }
         });
         listView.setOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -807,8 +803,6 @@ public class InviteContactsActivity extends BaseFragment implements Notification
         return themeDescriptions;
     }
 
-    /* * */
-
     private int statusBarHeight;
     private int navigationBarHeight;
     private int imeInsetAnimatedHeight;
@@ -843,7 +837,7 @@ public class InviteContactsActivity extends BaseFragment implements Notification
             checkUi_listViewPadding();
 
             final int newPaddingTop = listView.getPaddingTop();
-            if (newPaddingTop != oldPaddingTop/* && !headerShadowView.isShadowVisible()*/) {
+            if (newPaddingTop != oldPaddingTop ) {
                listView.scrollBy(0, oldPaddingTop - newPaddingTop);
             }
         }
@@ -887,8 +881,6 @@ public class InviteContactsActivity extends BaseFragment implements Notification
     }
 
 
-
-    /* Blur */
 
     @Override
     public void onThemeColorsChanged() {

@@ -1,14 +1,5 @@
 # Modifications Copyright (C) 2026 Ettacent
 
-"""Runtime ownership helpers for NimarkoGram plugins.
-
-Every imported plugin module receives an immutable Java PluginRuntimeToken.
-The helpers in this module propagate that token into queued work and reject
-callbacks from an unloaded/replaced Python instance.  This is intentionally
-kept in one SDK module so old plugins gain the protection without source
-changes.
-"""
-
 import functools
 import sys
 import threading
@@ -158,7 +149,6 @@ def _token_from_object(value):
 
 
 def capture_callback_owner(callback=None):
-    """Return the immutable runtime token which owns *callback* or this call."""
     if callback is not None:
         candidate = callback
         seen = set()
@@ -252,18 +242,6 @@ def is_settings_mutation_allowed(token):
 
 
 def _await_worker_runtime(token):
-    """Wait until a newly loaded plugin runtime is published or revoked.
-
-    Plugins commonly start database/executor workers from ``on_plugin_load``.
-    Those workers can reach their bootstrap before the lifecycle method
-    returns and Java atomically changes PREPARING to ACTIVE. Treating that
-    short PREPARING window as a rejection makes startup scheduler-dependent:
-    the plugin appears enabled, but its worker and deferred hooks never run.
-
-    Direct UI/listener callbacks remain fail-closed in
-    ``is_callback_allowed``. Only newly created worker threads may wait here,
-    and cancellation/replacement changes their decision to DROP immediately.
-    """
     if token is None:
         return False
     try:
@@ -292,20 +270,11 @@ def _await_worker_runtime(token):
 
 
 def run_owned_callback(token, callback, *args, default=None, **kwargs):
-    """Invoke a direct listener/network callback inside its exact runtime."""
     return _run_owned_callback(
         token, callback, args, kwargs, default)
 
 
 def _propagated_throwable(failure):
-    """Return the exact Java Throwable which will leave this callback.
-
-    Chaquopy creates a PyException only when a native Python exception crosses
-    the Java boundary. The watchdog needs the identity of that same Throwable
-    before the boundary is crossed, so materialize it here and then re-raise
-    that object. Java-originated exceptions are already Throwables and must
-    retain their identity.
-    """
     try:
         from java.lang import Throwable
         if isinstance(failure, Throwable):
@@ -325,7 +294,6 @@ def _propagated_throwable(failure):
 
 
 def _run_owned_callback(token, callback, args, kwargs, default):
-    """Internal form which doesn't reserve callback keyword argument names."""
     if callback is None or token is None:
         return default
     try:
@@ -373,14 +341,6 @@ def _run_owned_callback(token, callback, args, kwargs, default):
 
 
 def guard_proxy_callback(callback, owner=_UNSET, default=None):
-    """Bind a proxy method to the exact runtime which created its class.
-
-    ``owner`` is deliberately captured in the wrapper rather than read from
-    the proxy instance at invocation time. An old Java proxy may outlive an
-    OFF→ON cycle, and must never borrow the replacement instance's capability.
-    Ownerless SDK proxies are wrapped as disabled callbacks. Host code which
-    isn't implementing plugin callbacks continues to use its native Java path.
-    """
     if owner is _UNSET:
         owner = capture_callback_owner(callback)
     if getattr(callback, "_nimarko_proxy_runtime_guarded", False):
@@ -397,15 +357,6 @@ def guard_proxy_callback(callback, owner=_UNSET, default=None):
 
 
 def run_owned_worker(token, callback, *args, default=None, **kwargs):
-    """Run long-lived plugin work without holding Java callback quiescence.
-
-    Holding ``enterPluginRuntime`` for an entire executor task deadlocks OFF:
-    ``on_plugin_unload`` cannot run until active callbacks leave, while many
-    workers intentionally wait for ``on_plugin_unload`` to set their stop
-    event. The immutable token is propagated on the worker thread so every SDK
-    publication remains guarded, but only short Java-facing callbacks enter
-    the runtime counter.
-    """
     if callback is None or token is None:
         return default
     if not _await_worker_runtime(token):
@@ -440,7 +391,6 @@ def run_owned_worker(token, callback, *args, default=None, **kwargs):
 
 
 def make_runnable(callback, owner=_UNSET):
-    """Create the Java one-shot Runnable while preserving plugin ownership."""
     if owner is _UNSET:
         owner = capture_callback_owner(callback)
     if owner is None:
@@ -451,13 +401,6 @@ def make_runnable(callback, owner=_UNSET):
 
 
 def make_interface_proxy(target, interfaces, owner=_UNSET):
-    """Create a Java-owned proxy for one or more callback interfaces.
-
-    Android must never retain a Chaquopy ``dynamic_proxy`` after its Python
-    module can be unloaded. The Java invocation handler created here remains a
-    valid Java object for its full lifetime and drops its Python target as soon
-    as the exact plugin generation is revoked.
-    """
     if owner is _UNSET:
         owner = capture_callback_owner(target)
     if owner is None:
@@ -488,7 +431,6 @@ def make_interface_proxy(target, interfaces, owner=_UNSET):
 
 
 def _install_thread_propagation():
-    """Propagate runtime identity through Thread/Timer and executor tasks."""
     global _THREAD_PATCHED, _TIMER_PATCHED, _EXECUTOR_PATCHED
     global _LOW_LEVEL_THREAD_PATCHED
 

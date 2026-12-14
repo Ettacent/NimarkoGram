@@ -39,8 +39,6 @@ class _Snapshot(NamedTuple):
 
 
 class SettingsWriteCompletion:
-    """A durable-generation barrier returned without waiting for disk I/O."""
-
     def __init__(self, state, generation):
         self._state = state
         self.generation = generation
@@ -253,12 +251,6 @@ def _known_plugin_ids(plugins_dir_path):
 
 
 def _setting_schemas(plugins_dir_path, known_ids):
-    """Extract literal setting keys without importing plugin code.
-
-    The legacy delimiter is lossy, so source-declared Switch/Selector/Input/
-    EditText keys are the explicit evidence used to resolve foo vs foo_bar.
-    Dynamic keys are intentionally treated as ambiguous and quarantined.
-    """
     schemas = {plugin_id: set() for plugin_id in known_ids}
     setting_types = {'Switch', 'Selector', 'Input', 'EditText'}
     for plugin_id in known_ids:
@@ -345,7 +337,6 @@ def _quarantine_legacy_value(source, value, reason, **metadata):
 
 def _accept_migrated_value(plugin_id, setting_key, value, source,
                            source_kind, conflict_reason):
-    """Accept a migrated value or preserve a differing destination conflict."""
     destination = f'{plugin_id}/{setting_key}'
     bucket = _settings_cache.get(plugin_id)
     if bucket is None:
@@ -449,14 +440,12 @@ def _read_settings_file(path, validate_buckets):
 
 
 def _snapshot_locked():
-    """Return the current copy-on-write cache root as an immutable snapshot."""
     if not _settings_file_path:
         raise RuntimeError('Plugin settings path is not initialized')
     return _Snapshot(_generation, _settings_file_path, _settings_cache)
 
 
 def _write_snapshot(snapshot):
-    """Crash-safe replace. This function is called only by the writer thread."""
     settings_dir = os.path.dirname(snapshot.path) or '.'
     temp_path = None
     try:
@@ -544,11 +533,6 @@ def _schedule_write_locked():
 
 
 def _save_settings_to_file(strict=False):
-    """Compatibility shim: schedule a write and return its completion.
-
-    The old helper performed disk I/O inline. Keeping the private name avoids
-    breaking host tests and monkeypatches, while all work is now asynchronous.
-    """
     with _lock:
         if not _settings_file_path or _writer_state is None:
             if strict:
@@ -558,7 +542,6 @@ def _save_settings_to_file(strict=False):
 
 
 def flush_settings_async():
-    """Return a non-blocking durable barrier for the current generation."""
     with _lock:
         if not _settings_file_path or _writer_state is None:
             raise RuntimeError('Plugin settings path is not initialized')
@@ -566,12 +549,10 @@ def flush_settings_async():
 
 
 def flush_settings(timeout=_WRITER_WAIT_SECONDS):
-    """Wait a bounded amount of time for the current generation to be durable."""
     return flush_settings_async().result(timeout)
 
 
 def _load_settings_from_file(validate_buckets=False):
-    """Compatibility entry point with host-transaction safety."""
     return _reload_settings(validate_buckets)
 
 
@@ -599,12 +580,10 @@ def _reload_settings(validate_buckets=True):
 
 
 def reload_settings():
-    """Atomically adopt a host-side backup replacement."""
     return _reload_settings(validate_buckets=True)
 
 
 def begin_host_transaction(timeout=_WRITER_WAIT_SECONDS):
-    """Acquire an atomic host file transaction after a bounded durable flush."""
     depth = getattr(_transaction_local, 'depth', 0)
     if depth:
         _lock.acquire()
@@ -661,7 +640,6 @@ def end_host_transaction():
 
 
 def _shutdown_writer(timeout=_WRITER_WAIT_SECONDS, raise_on_error=True):
-    """Stop the current writer without waiting longer than timeout."""
     global _writer_state
 
     deadline = _deadline(timeout)
@@ -710,7 +688,6 @@ def _shutdown_writer(timeout=_WRITER_WAIT_SECONDS, raise_on_error=True):
 
 
 def _stop_writer_without_flush(timeout):
-    """Abort queued work after an init failure; active filesystem calls finish."""
     global _writer_state
 
     with _lock:
@@ -734,7 +711,6 @@ def _stop_writer_without_flush(timeout):
 
 
 def shutdown(timeout=_WRITER_WAIT_SECONDS):
-    """Flush and stop the writer; init() may safely start a new generation."""
     with _lifecycle_lock:
         return _shutdown_writer(timeout=timeout, raise_on_error=True)
 
@@ -753,12 +729,6 @@ def get_setting(plugin_id: str, key: str, default: Any) -> Any:
             _settings_cache.get(plugin_id, {}).get(key, default))
 
 def _runtime_mutation_allowed(plugin_id: str) -> bool:
-    """Reject writes made by a revoked/replaced plugin generation.
-
-    Host-side maintenance has no runtime owner and remains allowed. Plugin
-    callbacks and inherited workers carry an immutable token, which must still
-    be live and must belong to the bucket they are trying to mutate.
-    """
     try:
         import plugin_runtime
         token = plugin_runtime.capture_callback_owner()

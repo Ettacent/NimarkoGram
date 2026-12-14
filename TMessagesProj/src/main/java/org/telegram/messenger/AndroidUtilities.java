@@ -3295,7 +3295,7 @@ public class AndroidUtilities {
     }
 
     public static boolean isTablet() {
-        return isTabletInternal() /*&& !SharedConfig.forceDisableTabletMode*/;
+        return isTabletInternal() ;
     }
 
     public static boolean isFold() {
@@ -4491,8 +4491,11 @@ public class AndroidUtilities {
             String ext = idx < 0 ? null : fileName.substring(idx + 1);
             if (ext == null && mimeType != null) {
                 String mime = mimeType.split(";", 2)[0].trim();
-                ext = "application/pdf".equalsIgnoreCase(mime) ? "pdf"
-                        : app.nimarkogram.messenger.documents.DocumentTypes.officeFormat(null, mime);
+                if ("application/pdf".equalsIgnoreCase(mime)) ext = "pdf";
+                else if ("application/msword".equalsIgnoreCase(mime)) ext = "doc";
+                else if ("application/vnd.ms-excel".equalsIgnoreCase(mime)) ext = "xls";
+                else if ("application/vnd.ms-powerpoint".equalsIgnoreCase(mime)) ext = "ppt";
+                else ext = app.nimarkogram.messenger.documents.DocumentTypes.officeFormat(null, mime);
             }
             if (idx >= 0 || !TextUtils.isEmpty(ext)) {
                 if (restrict && MessageObject.isV(ext)) {
@@ -4986,12 +4989,14 @@ public class AndroidUtilities {
         final ButtonWithCounterView buttonView = new ButtonWithCounterView(activity, null).setRound();
         buttonView.setText(getString(R.string.ConnectingConnectProxy));
         buttonView.setOnClickListener(v -> {
+            final SharedConfig.ProxyInfo info = new SharedConfig.ProxyInfo(settings);
+            app.nimarkogram.messenger.distribution.ClientRelays.beforeProxySelection(info);
             SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
             editor.putBoolean("proxy_enabled", true);
+            if (settings.getType() != ProxySettings.Type.SOCKS5) editor.putBoolean("proxy_enabled_calls", false);
             settings.toSharedPreferences(editor);
             editor.commit();
 
-            final SharedConfig.ProxyInfo info = new SharedConfig.ProxyInfo(settings);
             SharedConfig.currentProxy = SharedConfig.addProxy(info);
 
             ConnectionsManager.setProxySettings(true, settings);
@@ -6737,7 +6742,7 @@ public class AndroidUtilities {
             int hapticType;
             switch (app.nimarkogram.messenger.AppConfig.vibrateInChats) {
                 case app.nimarkogram.messenger.AppConfig.VIBRATE_DISABLE:
-                    return; // user opted-out at this granularity
+                    return;
                 case app.nimarkogram.messenger.AppConfig.VIBRATE_CLICK:
                     hapticType = HapticFeedbackConstants.VIRTUAL_KEY;
                     break;

@@ -98,6 +98,7 @@ import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.ProfileUpdates;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.NotificationsController;
@@ -1110,15 +1111,15 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                         })
                         .add(R.drawable.msg_tone_add, getString(R.string.StoryAudioAddToProfile), () -> {
                             final int account = currentAccount;
-                            final long selfId = UserConfig.getInstance(account).getClientUserId();
+                            final ProfileUpdates.Change change = MessagesController.getInstance(account).profileUpdates().begin();
                             final TLRPC.TL_account_saveMusic req = new TLRPC.TL_account_saveMusic();
                             req.id = new TLRPC.TL_inputDocument();
                             req.id.id = music.id;
                             req.id.access_hash = music.access_hash;
                             req.id.file_reference = music.file_reference != null ? music.file_reference : new byte[0];
                             ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                                if (!hasCurrentAccount()) return;
-                                final boolean canShowBulletin = attachedToWindow && hasCurrentOwner() && currentAccount == account;
+                                if (!change.isCurrent()) return;
+                                final boolean canShowBulletin = attachedToWindow && hasCurrentAccount() && hasCurrentOwner() && currentAccount == account;
                                 if (err != null || !(res instanceof TLRPC.TL_boolTrue)) {
                                     if (canShowBulletin) {
                                         if (err != null) {
@@ -1130,11 +1131,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                                     }
                                     return;
                                 }
-                                MessagesController.getInstance(account).getSavedMusicIds().update(music.id, true);
-                                final MessagesController.SavedMusicList list = MediaController.getInstance().currentSavedMusicList;
-                                if (list != null && list.currentAccount == account && list.dialogId == selfId) {
-                                    list.add(music);
-                                }
+                                if (!change.confirmSong(music, true, null)) return;
                                 if (canShowBulletin) {
                                     BulletinFactory.of(storyContainer, resourcesProvider)
                                         .createSimpleBulletin(R.raw.ic_save_to_music, getString(R.string.StoryAudioAddToProfileToast))
@@ -1421,10 +1418,6 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                         if (chat != null) {
                             TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chat.id);
                             if (chatFull == null) {
-                                // bindInternal starts this read asynchronously,
-                                // so this is normally cached before the user can
-                                // open the menu. Keep a synchronous fallback here
-                                // to avoid silently dropping the statistics item.
                                 chatFull = MessagesStorage.getInstance(currentAccount).loadChatInfo(chat.id, true, new CountDownLatch(1), false, false);
                             }
                             if (chatFull != null && chatFull.can_view_stats) {
@@ -8017,23 +8010,12 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             final EditTextCaption editField = chatActivityEnterView.getEditField();
             final float compactFieldTranslation;
             if (editField.getLineCount() > 1 || chatActivityEnterView.getTopViewEnterProgress() > 0f) {
-                // Preserve Telegram's collapsed handling for multiline/top-view
-                // composers: that offset deliberately keeps their relevant
-                // edge inside the compact clip rather than centring the whole
-                // expanded EditText.
                 compactFieldTranslation = chatActivityEnterView.getMeasuredHeight()
                         - dp(50) - dp(2);
             } else {
                 compactFieldTranslation = sharedResources.rect2.centerY()
                         - getUntranslatedCenterY(editField);
             }
-            // The compact story composer is 38dp high, while the EditText is
-            // measured by ChatActivityEnterView using the active font and its
-            // real line metrics. A fixed -2dp correction only happened to
-            // align Roboto on a subset of devices and left localized hints
-            // such as "Reply privately" visibly off-centre. Anchor the field
-            // to the actual capsule and interpolate back to Telegram's normal
-            // keyboard-open position instead.
             editField.setTranslationY(lerp(compactFieldTranslation, 0f, progressToKeyboard));
             chatActivityEnterView.setStoryControlsPosition(
                     sharedResources.rect2.centerY() - chatActivityEnterView.getY(), progressToKeyboard);
@@ -8100,12 +8082,6 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         return super.drawChild(canvas, child, drawingTime);
     }
 
-    /**
-     * Returns the vertical centre of a descendant in this view's coordinates,
-     * deliberately excluding the descendant's own translation. This makes the
-     * story composer alignment idempotent across draw frames while preserving
-     * translations applied to its parent containers.
-     */
     private float getUntranslatedCenterY(View descendant) {
         float centerY = descendant.getTop() + descendant.getMeasuredHeight() / 2f;
         ViewParent parent = descendant.getParent();

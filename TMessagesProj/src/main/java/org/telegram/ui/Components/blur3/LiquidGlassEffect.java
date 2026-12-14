@@ -117,7 +117,7 @@ public class LiquidGlassEffect {
         int downsample
     ) {
         updateShader();
-        downsample = Math.max(1, downsample);
+        if (downsample < 1 || downsample > 16) downsample = 1;
         final boolean reflectionEnabled = app.nimarkogram.messenger.AppConfig.glareOnElements;
         final float resolutionX = node.getWidth(), resolutionY = node.getHeight();
         float radiusScale = 1f;

@@ -290,11 +290,6 @@ public class EmojiAnimationsOverlay implements NotificationCenter.NotificationCe
         draw(canvas, null, null);
     }
 
-    /**
-     * Draw every effect except the message currently owned by an external
-     * presentation surface. Other chats rows keep animating normally while
-     * the selected photo/sticker is guaranteed to have a single pixel owner.
-     */
     public void draw(Canvas canvas, MessageObject suppressedMessage,
             MessageObject.GroupedMessages suppressedGroup) {
         if (isChatCoveredByBrowser()) {
@@ -426,11 +421,6 @@ public class EmojiAnimationsOverlay implements NotificationCenter.NotificationCe
                 } else {
                     isDone = (drawingObject.wasPlayed && drawingObject.imageReceiver.getLottieAnimation() != null && drawingObject.imageReceiver.getLottieAnimation().getCurrentFrame() >= drawingObject.imageReceiver.getLottieAnimation().getFramesCount() - 2);
                 }
-                // NG (chat/input freeze): an effect whose lottie doc failed to load or was evicted from cache
-                // (getLottieAnimation()==null) never satisfies isDone, so draw()'s unconditional contentLayout
-                // .invalidate() below would repaint the WHOLE chat + input every frame forever (only cleared by
-                // re-entering the chat). Bound it: drop such an object after a short grace, plus a hard cap for
-                // any other stuck state. Legit effects carry a non-null lottie and drain via isDone in ~1-3 s.
                 long nmNow = UiAnimationClock.now();
                 if (drawingObject.startTime < 0) drawingObject.startTime = nmNow;
                 long nmElapsed = nmNow - drawingObject.startTime;
@@ -512,7 +502,6 @@ public class EmojiAnimationsOverlay implements NotificationCenter.NotificationCe
     }
 
     public boolean onTapItem(ChatMessageCell view, ChatActivity chatActivity, boolean userTapped) {
-        // NimarkoGram: respect "Disable premium-sticker animation".
         if (isChatCoveredByBrowser()) return false;
         if (app.nimarkogram.messenger.AppConfig.disablePremStickAnim) {
             return false;

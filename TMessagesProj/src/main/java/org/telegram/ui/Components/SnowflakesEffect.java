@@ -62,10 +62,10 @@ public class SnowflakesEffect {
         float scale;
         int type;
 
-        public void draw(Canvas canvas) {
+        public void draw(Canvas canvas, float opacity) {
             switch (type) {
                 case 0: {
-                    particlePaint.setAlpha(alphaToInt(alpha));
+                    particlePaint.setAlpha(alphaToInt(alpha * opacity));
                     canvas.drawPoint(x, y, particlePaint);
                     break;
                 }
@@ -74,7 +74,7 @@ public class SnowflakesEffect {
                     if (particleBitmap == null) {
                         particleBitmap = createParticlesBitmap(false);
                     }
-                    bitmapPaint.setAlpha(alphaToInt(alpha));
+                    bitmapPaint.setAlpha(alphaToInt(alpha * opacity));
                     canvas.save();
                     canvas.scale(scale, scale, x, y);
                     canvas.drawBitmap(particleBitmap, x, y, bitmapPaint);
@@ -175,7 +175,11 @@ public class SnowflakesEffect {
     }
 
     public void onDraw(View parent, Canvas canvas) {
-        if (parent == null || canvas == null || !parent.isShown() || parent.getWindowVisibility() != View.VISIBLE
+        onDraw(parent, canvas, 1f);
+    }
+
+    void onDraw(View parent, Canvas canvas, float opacity) {
+        if (opacity <= 0f || parent == null || canvas == null || !parent.isShown() || parent.getWindowVisibility() != View.VISIBLE
                 || parent.getMeasuredWidth() <= 0 || parent.getMeasuredHeight() <= 0
                 || !bypassLiteMode && !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)) {
             lastAnimationTime = -1;
@@ -194,7 +198,7 @@ public class SnowflakesEffect {
                 final float h = particle.type == 0 ? (texSize / 2f) : (texSize / 2f * particle.scale);
                 final float tx = particle.type == 0 ? texSize : 0;
 
-                batchParticlesBuffer.setParticleColor(a, ColorUtils.setAlphaComponent(color, alphaToInt(particle.alpha)));
+                batchParticlesBuffer.setParticleColor(a, ColorUtils.setAlphaComponent(color, alphaToInt(particle.alpha * opacity)));
                 batchParticlesBuffer.setParticleVertexCords(a, x - h, y - h, x + h, y + h);
                 batchParticlesBuffer.setParticleTextureCords(a, tx, 0, tx + texSize, texSize);
             }
@@ -203,7 +207,7 @@ public class SnowflakesEffect {
             final int count = particles.size();
             for (int a = 0; a < count; a++) {
                 Particle particle = particles.get(a);
-                particle.draw(canvas);
+                particle.draw(canvas, opacity);
             }
         }
 

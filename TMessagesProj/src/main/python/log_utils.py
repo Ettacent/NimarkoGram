@@ -1,7 +1,5 @@
 # Modifications Copyright (C) 2026 Ettacent
 
-"""Structured logging for Python plugins."""
-
 from collections.abc import Mapping
 from enum import IntEnum
 from functools import partialmethod

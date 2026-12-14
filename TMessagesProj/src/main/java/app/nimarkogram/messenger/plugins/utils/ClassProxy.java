@@ -25,20 +25,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.telegram.messenger.FileLog;
 
-/**
- * Java port of {@code com.exteragram.messenger.plugins.utils.ClassProxy}.
- *
- * <p>The original extera class uses dexmaker to synthesise runtime classes
- * that bridge between Java callers and Python plugin objects, and MVEL2 to
- * evaluate hooked expressions. We do not ship MVEL — that path is gated by
- * {@link #setMvelEvaluator(MvelEvaluator)} so callers can wire in their own
- * expression evaluator if they need MVEL semantics.
- *
- * <p>The dexmaker-based class generation in {@link #generateProxyClass} is
- * preserved verbatim where possible; without the original Kotlin source we
- * keep the public surface (the {@code FieldMethodSpec}, {@code DexMakerHook}
- * types, and the static cache) and provide a working {@link #invoke} method.
- */
 public class ClassProxy {
 
     private static volatile ClassLoader sharedGeneratedClassLoader;
@@ -47,7 +33,6 @@ public class ClassProxy {
     private static final Object generatedClassLoaderLock = new Object();
     private static final int MAX_METHOD_CACHE_SIZE = 128;
 
-    /** Optional plug-in for MVEL expression evaluation. */
     public interface MvelEvaluator {
         Object evaluate(String expression, Map<String, Object> context);
     }
@@ -58,7 +43,6 @@ public class ClassProxy {
         void apply(DexMaker dexMaker, TypeId<?> typeId, TypeId<?> typeId2, List<TypeId<?>> list);
     }
 
-    /** Mirror of extera's FieldMethodSpec — describes a generated getter/setter. */
     public static final class FieldMethodSpec {
         private final String name;
         private final int modifiers;
@@ -107,10 +91,6 @@ public class ClassProxy {
         return this;
     }
 
-    /**
-     * Invoke a method on a target instance, applying any registered MVEL
-     * before/after hooks. Without an evaluator the hook bodies are skipped.
-     */
     public Object invoke(Object target, String methodName, Object... args) throws ReflectiveOperationException {
         HookSpec hs = hooks.get(methodName);
         Map<String, Object> ctx = new LinkedHashMap<>();
@@ -216,12 +196,6 @@ public class ClassProxy {
         return false;
     }
 
-    /**
-     * Generates a synthetic subclass of {@code parent} that forwards every
-     * non-final method to an injected python peer. Returns the generated
-     * Class, loaded into the shared generated class loader so subsequent
-     * generations re-use the same loader (DexMaker requires this).
-     */
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static Class<?> generateProxyClass(Class<?> parent, String suffix, DexMakerHook hook) {
         try {
@@ -230,11 +204,8 @@ public class ClassProxy {
             TypeId parentType = TypeId.get(parent);
             List<TypeId<?>> interfaces = new ArrayList<>();
             dm.declare(generated, "Generated.java", Modifier.PUBLIC, parentType);
-            // Inject a String peer-id field so the python engine can look up
-            // the wrapped object by name.
             FieldId peerField = generated.getField(TypeId.STRING, PYTHON_PEER_FIELD_NAME);
             dm.declare(peerField, Modifier.PUBLIC, null);
-            // Synthesize a no-arg constructor that invokes the parent's no-arg ctor.
             MethodId ctor = generated.getConstructor();
             Code code = dm.declare(ctor, Modifier.PUBLIC);
             Local self = code.getThis(generated);
@@ -265,7 +236,6 @@ public class ClassProxy {
 
     public static String getPythonPeerFieldName() { return PYTHON_PEER_FIELD_NAME; }
 
-    /** Cached compiled MVEL expression; returns null if no evaluator is set. */
     public static Serializable getCompiledExpression(String expression) {
         if (expression == null) return null;
         return mvelExpressionCache.get(expression);
@@ -273,8 +243,6 @@ public class ClassProxy {
 
     public static void putCompiledExpression(String expression, Serializable compiled) {
         if (expression != null && compiled != null) {
-            // NG (OOM): bound this cache — a plugin building dynamic expression strings would
-            // otherwise grow it (compiled MVEL ASTs) without limit. Cap like MenuItemRecord.
             if (mvelExpressionCache.size() > 256) {
                 mvelExpressionCache.clear();
             }

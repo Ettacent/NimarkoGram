@@ -1686,7 +1686,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
             if (checkingForLongPress && windowView != null) {
                 checkingForLongPress = false;
                 if (pressedLink != null) {
-                    // NimarkoGram: gate haptic on disableVibration.
                     if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
                         try {
                             windowView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
@@ -1705,13 +1704,11 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
                         textSelectionHelper.trySelect(pressedLinkOwnerView);
                     }
                     if (textSelectionHelper.isInSelectionMode() && !app.nimarkogram.messenger.AppConfig.disableVibration) {
-                        // NimarkoGram: gate haptic on disableVibration.
                         try {
                             windowView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                         } catch (Exception ignored) {}
                     }
                 } else if (pressedLinkOwnerLayout != null && pressedLinkOwnerView != null) {
-                    // NimarkoGram: gate haptic on disableVibration.
                     if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
                         try {
                             windowView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
@@ -4335,10 +4332,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        // Notifications can be queued while ChatActivity is animating and
-        // delivered after this viewer starts closing. They can also arrive
-        // while PageLayout constructors are still running. In either case
-        // there is no attached article cell which needs an update.
         final PageLayout[] currentPages = pages;
         if (!notificationsRegistered || account != notificationsAccount || currentPages == null) {
             return;
@@ -4471,8 +4464,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
 
     public void setParentActivity(Activity activity, BaseFragment fragment) {
         final boolean parentChanged = parentActivity != activity || parentFragment != fragment;
-        // Do not receive player/emoji callbacks while the two PageLayout
-        // instances below are being rebuilt.
         unregisterNotificationObservers();
         if (activityVisibilityController != null) {
             activityVisibilityController.destroy();
@@ -5455,10 +5446,6 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         });
         backgroundPaint.setColor(getThemedColor(Theme.key_iv_background));
         updatePaintColors(this);
-        // Register only after both PageLayout objects and their list views are
-        // fully constructed. PageLayout's constructor can synchronously touch
-        // media state, so subscribing before this point exposes a half-filled
-        // pages[] array to delayed NotificationCenter callbacks.
         registerNotificationObservers();
     }
 

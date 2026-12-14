@@ -492,6 +492,8 @@ public class DialogsItemAnimator extends SimpleItemAnimator {
             mPendingChanges.add(new ChangeInfo(oldHolder, newHolder, fromX, fromY, toX, toY));
             return true;
         }
+        dispatchChangeFinished(oldHolder, true);
+        dispatchChangeFinished(newHolder, false);
         return false;
     }
 
@@ -781,6 +783,7 @@ public class DialogsItemAnimator extends SimpleItemAnimator {
     @Override
     public boolean canReuseUpdatedViewHolder(ViewHolder viewHolder, List<Object> payloads) {
         return viewHolder.itemView instanceof DialogsEmptyCell
+                || viewHolder.itemView instanceof org.telegram.ui.Cells.HeaderCell
                 || viewHolder.itemView instanceof DialogCell && DialogsAdapter.isResumeUpdatePayload(payloads);
     }
 

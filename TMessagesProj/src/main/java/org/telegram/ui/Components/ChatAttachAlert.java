@@ -1417,28 +1417,14 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                 && (photosEnabled || videosEnabled);
     }
 
-    // NG (bug: floating camera FAB sat too high in the avatar/story picker). The FAB's fixed bottom margin
-    // reserves room for the bottom buttons panel. Pickers that hide that panel (avatarPicker /
-    // storyMediaPicker) left the FAB floating high over the grid. Instead of a hardcoded drop, anchor the
-    // FAB to the panel's real geometry: keep a fixed gap above the panel's visible top edge when it's there,
-    // and fall back to a standard FAB inset when it isn't. So if the panel's height/translation ever changes,
-    // the FAB follows. containerView already pads its bottom by the nav bar, so REST_MARGIN still clears it.
-    private static final int NM_FAB_REST_MARGIN_DP = 16;  // FAB inset from sheet bottom with no panel below
-    private static final int NM_FAB_PANEL_GAP_DP = 13;    // breathing room between FAB and the panel top
-    // The FAB's target Y (relative to its laid-out margin), anchored to the bottom panel's real geometry.
+    private static final int NM_FAB_REST_MARGIN_DP = 16;
+    private static final int NM_FAB_PANEL_GAP_DP = 13;
     private float computeNimarkoFloatingCameraTranslationY() {
-        // The FAB's laid-out bottom margin is its anchor; translationY shifts it relative to that.
         int laidOutMargin = dp(83);
         if (nimarkoFloatingButton != null && nimarkoFloatingButton.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             laidOutMargin = ((FrameLayout.LayoutParams) nimarkoFloatingButton.getLayoutParams()).bottomMargin;
         }
 
-        // Only the avatar / story pickers genuinely have NO bottom panel (typeButtonsAvailable is false there by
-        // design), so the FAB floats too high — drop it to a standard inset. In the NORMAL picker the bottom area
-        // hosts the type-tabs AND the send button (writeButtonContainer), so keep the FAB a gap above the panel's
-        // full height so it clears BOTH. Anchor to the panel's measured HEIGHT, not its live translationY: on
-        // selection the panel slides down to reveal the send button, and tracking that translation made the FAB
-        // follow it down and land on the send button ("camera over the send button when selecting a file") .
         float targetMargin;
         if (avatarPicker != 0 || storyMediaPicker) {
             targetMargin = dp(NM_FAB_REST_MARGIN_DP);
@@ -1447,7 +1433,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                     ? buttonsRecyclerViewWrapper.getMeasuredHeight() : dp(70);
             targetMargin = panelHeight + dp(NM_FAB_PANEL_GAP_DP);
         }
-        // positive translationY moves the button down (closer to the sheet bottom)
         return laidOutMargin - targetMargin;
     }
 
@@ -1548,9 +1533,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
             currentId = id;
         }
 
-        // without a matching TabAnimation entry (e.g. the cameraButton row added
-        // when NimarkoConfig.disableAttachCamera is on — the camera icon is a
-        // simple drawable, not an animated tab glyph).
         public void setTextAndIcon(int id, CharSequence text, @androidx.annotation.DrawableRes int drawableRes) {
             glassTabView.setText(text);
             setContentDescription(text);
@@ -2614,9 +2596,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
 
             @Override
             protected boolean canHighlightChildAt(View child, float x, float y) {
-                // Attach tabs draw their own rounded glass selection. The
-                // RecyclerListView selector is rectangular and must not be
-                // painted behind an enabled tab while it is pressed.
                 return false;
             }
         };
@@ -2689,12 +2668,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                         showLayout(gramLayout);
                     }
                 } else if (num == 1390) {
-                    // num==1390 branch). cameraType != CAMERA_SYSTEM opens the
-                    // in-app camera layout (Telegram/CameraX/Camera2 paths);
-                    // CAMERA_SYSTEM dispatches to onLongClickCameraButton()
-                    // which fires the system Intent.ACTION_IMAGE_CAPTURE via
-                    // delegate.didPressedButton(0, …) — same path as the
-                    // existing nimarkoFloatingButton long-press at L2570.
                     if (!photosEnabled && !videosEnabled && checkCanRemoveRestrictionsByBoosts()) {
                         return;
                     }
@@ -2857,7 +2830,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                 onLongClickBotButton(button.attachMenuBot, button.currentUser);
                 return true;
             } else if (position == buttonsAdapter.cameraButton) {
-                // forces the system camera intent regardless of cameraType.
                 if (!photosEnabled && !videosEnabled) {
                     showLayout(restrictedLayout = new ChatAttachRestrictedLayout(1, this, getContext(), resourcesProvider));
                 }
@@ -4011,7 +3983,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
 
             messageSendPreview.show();
 
-            // NimarkoGram: gate haptic on disableVibration.
             if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
                 try {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
@@ -4640,9 +4611,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                 nimarkoFloatingButton.setTranslationY(computeNimarkoFloatingCameraTranslationY());
                 nimarkoFloatingButton.setVisibility(View.VISIBLE);
             }
-            // NG: animate translationY together with scale/alpha. Previously updateNimarkoFloatingCameraOffset()
-            // snapped translationY instantly while the FAB was mid scale-animation on a layout/folder switch,
-            // so it visibly jumped. Folding it into this same chain makes the whole transition smooth.
             nimarkoFloatingButton.animate()
                     .alpha(toPhoto ? 1f : 0f)
                     .scaleX(toPhoto ? 1f : 0.2f)
@@ -8126,7 +8094,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
 
         private Context mContext;
         private int galleryButton;
-        // the attach buttons row when NimarkoConfig.disableAttachCamera is on
         private int cameraButton;
 
         private int attachBotsStartRow;
@@ -8249,11 +8216,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
                         attachButton.setTag(1);
                         err = !checkPhotoAndCameraPermission(mContext);
                     } else if (position == cameraButton) {
-                        // button id. Click is routed conditionally — non-SYSTEM
-                        // cameraType opens the in-app camera layout, SYSTEM
-                        // cameraType opens the system camera intent through
-                        // onLongClickCameraButton(). Long-press always opens
-                        // the system camera regardless of cameraType.
                         attachButton.setTextAndIcon(1390, getString(R.string.VoipCamera), R.drawable.msg_camera_solar);
                         attachButton.setTag(1390);
                         err = !checkPhotoAndCameraPermission(mContext);
@@ -9134,12 +9096,6 @@ public class ChatAttachAlert extends AttachSheetDialog implements NotificationCe
     }
 
     private void openCameraLayout() {
-        // NG (bug: the floating camera FAB and the attach-menu 1390 branch opened
-        // the in-app fullscreen camera without ever requesting CAMERA — on a device
-        // where the permission was never granted the user got a black camera surface
-        // and no system dialog). Mirror ChatAttachAlertPhotoLayout.openCameraWithPermissionCheck:
-        // gate on CAMERA, request it (code 18, handled by BasePermissionsActivity which
-        // shows the camera-permission error alert on denial) and bail until it is granted.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             final Activity activity = baseFragment != null ? baseFragment.getParentActivity() : null;
             if (activity != null && activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {

@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.preferences;
 
@@ -72,11 +73,11 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
     private static final int PAGE_CONTENT = 4;
     private static final int PAGE_BACKUP = 5;
 
-    private static final int openSystemRow = 1_001;
-    private static final int openNotificationsRow = 1_002;
-    private static final int openConnectionRow = 1_003;
-    private static final int openContentRow = 1_004;
-    private static final int openBackupRow = 1_005;
+    static final int openSystemRow = 1_001;
+    static final int openNotificationsRow = 1_002;
+    static final int openConnectionRow = 1_003;
+    static final int openContentRow = 1_004;
+    static final int openBackupRow = 1_005;
 
     private final int page;
 
@@ -121,6 +122,11 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
     public static GeneralPreferencesActivity forSetting(int itemId) {
         int targetPage = switch (itemId) {
+            case openSystemRow -> PAGE_SYSTEM;
+            case openNotificationsRow -> PAGE_NOTIFICATIONS;
+            case openConnectionRow -> PAGE_CONNECTION;
+            case openContentRow -> PAGE_CONTENT;
+            case openBackupRow -> PAGE_BACKUP;
             case springAnimationRow, predictiveBackRow,
                     useSystemEmojiRow, tabledModeRow -> PAGE_SYSTEM;
             case silenceNonContactsRow, residentNotificationRow, notificationReactionsRow,
@@ -167,7 +173,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             case PAGE_CONNECTION -> getString(R.string.NM_SettingsSectionConnection);
             case PAGE_CONTENT -> getString(R.string.NM_SettingsSectionGiftsEmoji);
             case PAGE_BACKUP -> getString(R.string.NM_SettingsSectionDataBackup);
-            default -> getString(R.string.AP_Header_General);
+            default -> getString(R.string.NM_Cat_General);
         };
     }
 
@@ -246,13 +252,14 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
     }
 
     private void fillNotifications(ArrayList<UItem> items) {
-        items.add(UItem.asHeader(getString(R.string.InAppNotifications)));
+        items.add(UItem.asHeader(getString(R.string.NM_NoticesGroup)));
         items.add(SettingsHelper.asSwitchCG(inAppNotificationsRow,
                 getString(R.string.NM_InAppNotifications), getString(R.string.NM_InAppNotificationsDesc))
                 .setChecked(AppConfig.inAppNotifications));
         if (AppConfig.inAppNotifications) {
-            items.add(asSettingsValue(inAppNotificationsPreviewRow, IconBackgroundColors.BLUE,
-                    R.drawable.msg_played, getString(R.string.NM_InAppNotificationsPreview), ""));
+            items.add(asSettingsLink(inAppNotificationsPreviewRow, IconBackgroundColors.BLUE,
+                    R.drawable.msg_played, getString(R.string.NM_InAppNotificationsPreview),
+                    getString(R.string.NM_SettingsPreviewAlert)));
         }
         items.add(UItem.asShadow(-101, null));
         items.add(UItem.asHeader(-102, getString(R.string.Notifications)));
@@ -279,7 +286,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             items.add(UItem.asCustom(notificationReactionEmojiRow, notificationReactionCell));
         }
         items.add(UItem.asShadow(-103, null));
-        items.add(UItem.asHeader(-104, getString(R.string.NotificationsStories)));
+        items.add(UItem.asHeader(-104, getString(R.string.NM_StoriesGroup)));
         items.add(SettingsHelper.asSwitchCG(hideStoriesRow,
                         getString(R.string.NM_HideStories),
                         getString(R.string.NM_HideStories_Desc))
@@ -347,30 +354,27 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
             PopupHelper.show(configStringKeys, getString(R.string.EP_NavigationAnimation), configValues.indexOf(AppConfig.springAnimation), getContext(), i -> {
                 AppConfig.setSpringAnimation(configValues.get(i));
-                SettingsHelper.updateButtonValue(view, getSpringValue());
-
-                listView.adapter.update(true);
+                updateItemsAfterToggle();
 
                 showRestartBulletin();
             });
         } else if (item.id == predictiveBackRow) {
             AppConfig.togglePredictiveBack();
-            SettingsHelper.updateCheckState(view, AppConfig.predictiveBack);
+            SettingsHelper.updateCheckState(item, view, AppConfig.predictiveBack);
             showRestartBulletin();
         } else if (item.id == inAppNotificationsRow) {
             AppConfig.toggleInAppNotifications();
-            item.checked = AppConfig.inAppNotifications;
-            SettingsHelper.updateCheckState(view, AppConfig.inAppNotifications);
+            SettingsHelper.updateCheckState(item, view, AppConfig.inAppNotifications);
             InAppNotifications.dismiss();
             updateItemsAfterToggle();
         } else if (item.id == inAppNotificationsPreviewRow) {
             InAppNotifications.preview();
         } else if (item.id == silenceNonContactsRow) {
             AppConfig.toggleSilenceNonContacts();
-            SettingsHelper.updateCheckState(view, AppConfig.silenceNonContacts);
+            SettingsHelper.updateCheckState(item, view, AppConfig.silenceNonContacts);
         } else if (item.id == residentNotificationRow) {
             AppConfig.toggleResidentNotification();
-            SettingsHelper.updateCheckState(view, AppConfig.residentNotification);
+            SettingsHelper.updateCheckState(item, view, AppConfig.residentNotification);
 
             ApplicationLoader.applicationContext.stopService(new Intent(ApplicationLoader.applicationContext, NotificationsService.class));
             ApplicationLoader.startPushService();
@@ -378,28 +382,27 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             showRestartBulletin();
         } else if (item.id == notificationReactionsRow) {
             AppConfig.toggleNotificationReactions();
-            item.checked = AppConfig.notificationReactions;
-            SettingsHelper.updateCheckState(view, AppConfig.notificationReactions);
+            SettingsHelper.updateCheckState(item, view, AppConfig.notificationReactions);
 
             updateItemsAfterToggle();
         } else if (item.id == notificationReactionEmojiRow) {
             showNotificationReactionDialog(view);
         } else if (item.id == hideStoriesRow) {
             AppConfig.toggleHideStories();
-            SettingsHelper.updateCheckState(view, AppConfig.hideStories);
+            SettingsHelper.updateCheckState(item, view, AppConfig.hideStories);
 
             showRestartBulletin();
         } else if (item.id == archiveStoriesRow) {
             showStoriesArchiveConfigurator();
         } else if (item.id == useSystemEmojiRow) {
             AppConfig.toggleSystemEmoji();
-            SettingsHelper.updateCheckState(view, AppConfig.systemEmoji);
+            SettingsHelper.updateCheckState(item, view, AppConfig.systemEmoji);
 
 
             showRestartBulletin();
         } else if (item.id == tabledModeRow) {
             showTabletModeSelector(() -> {
-                SettingsHelper.updateButtonValue(view, getTabletModeValue());
+                updateItemsAfterToggle();
 
                 AndroidUtilities.resetTabletFlag();
                 if (getParentActivity() instanceof LaunchActivity launchActivity) {
@@ -421,21 +424,21 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
             PopupHelper.show(configStringKeys, getString(R.string.EP_DownloadSpeedBoost), configValues.indexOf(AppConfig.downloadSpeedBoost), getContext(), i -> {
                 AppConfig.setDownloadSpeedBoost(configValues.get(i));
-                SettingsHelper.updateButtonValue(view, getDownloadSpeedBoostText());
+                updateItemsAfterToggle();
             });
         } else if (item.id == uploadSpeedBoostRow) {
             AppConfig.toggleUploadSpeedBoost();
-            SettingsHelper.updateCheckState(view, AppConfig.uploadSpeedBoost);
+            SettingsHelper.updateCheckState(item, view, AppConfig.uploadSpeedBoost);
 
             showRestartBulletin();
         } else if (item.id == slowNetworkMode) {
             AppConfig.toggleSlowNetworkMode();
-            SettingsHelper.updateCheckState(view, AppConfig.slowNetworkMode);
+            SettingsHelper.updateCheckState(item, view, AppConfig.slowNetworkMode);
 
             showRestartBulletin();
         } else if (item.id == localPremiumEmojisRow) {
             AppConfig.toggleLocalPremiumEmojis();
-            SettingsHelper.updateCheckState(view, AppConfig.localPremiumEmojis);
+            SettingsHelper.updateCheckState(item, view, AppConfig.localPremiumEmojis);
         } else if (item.id == exportConfigRow) {
             exportConfig();
         } else if (item.id == importConfigRow) {
@@ -445,7 +448,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
     @Override
     public boolean onLongClick(UItem item, View view, int position, float x, float y) {
-        return false;
+        return SettingsLinks.share(this, item, view);
     }
 
     private String getSpringValue()  {
@@ -532,11 +535,21 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         if (selectReactionDialog != null) {
             return;
         }
+        final int account = currentAccount;
+        final long ownerUid = getUserConfig().getClientUserId();
+        final int generation = uiGeneration;
+        if (!uiAlive || ownerUid <= 0) return;
         final SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow[] popup = new SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow[1];
         SelectAnimatedEmojiDialog popupLayout = new SelectAnimatedEmojiDialog(this, getContext(), false, 0, SelectAnimatedEmojiDialog.TYPE_SET_DEFAULT_REACTION, null) {
+            private boolean isCurrentPicker() {
+                return uiAlive && generation == uiGeneration && currentAccount == account
+                        && UserConfig.selectedAccount == account && selectReactionDialog == popup[0]
+                        && popup[0] != null && getUserConfig().getClientUserId() == ownerUid;
+            }
+
             @Override
             protected void onEmojiSelected(View emojiView, Long documentId, TLRPC.Document document, TL_stars.TL_starGiftUnique gift, Integer until) {
-                if (documentId == null) {
+                if (documentId == null || !isCurrentPicker()) {
                     return;
                 }
                 if (!UserConfig.getInstance(currentAccount).isPremium()) {
@@ -548,8 +561,8 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
                     schedulePremiumReactionBulletin();
                     return;
                 }
-                AppConfig.setNotificationReaction(currentAccount, "animated_" + documentId);
-                AppConfig.setNotificationReactionEmoji(currentAccount, document != null ? MessageObject.getEmoji(document) : null);
+                if (!AppConfig.NotificationReactions.set(account, ownerUid, "animated_" + documentId,
+                        document != null ? MessageObject.getEmoji(document) : null)) return;
                 if (notificationReactionCell != null) notificationReactionCell.update(true);
                 if (popup[0] != null) {
                     selectReactionDialog = null;
@@ -559,8 +572,8 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
             @Override
             protected void onReactionClick(ImageViewEmoji emoji, ReactionsLayoutInBubble.VisibleReaction reaction) {
-                AppConfig.setNotificationReaction(currentAccount, reaction.emojicon);
-                AppConfig.setNotificationReactionEmoji(currentAccount, reaction.emojicon);
+                if (!isCurrentPicker() || reaction == null || !AppConfig.NotificationReactions.set(
+                        account, ownerUid, reaction.emojicon, reaction.emojicon)) return;
                 if (notificationReactionCell != null) notificationReactionCell.update(true);
                 if (popup[0] != null) {
                     selectReactionDialog = null;
@@ -587,7 +600,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             @Override
             public void dismiss() {
                 super.dismiss();
-                selectReactionDialog = null;
+                if (selectReactionDialog == this) selectReactionDialog = null;
             }
         };
         popup[0].showAsDropDown(anchor, 0, -anchor.getMeasuredHeight() / 2, Gravity.TOP | Gravity.RIGHT);

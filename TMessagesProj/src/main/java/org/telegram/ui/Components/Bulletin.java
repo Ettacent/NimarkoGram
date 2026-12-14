@@ -1250,7 +1250,7 @@ public class Bulletin {
         private void setInOutOffset(float offset) {
             inOutOffset = offset;
             updatePosition();
-            if (bulletin != null && bulletin.allowBlurAnimation) {
+            if (top || bulletin != null && bulletin.allowBlurAnimation) {
                 invalidate();
             }
         }
@@ -1298,7 +1298,8 @@ public class Bulletin {
             background.setBounds(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredBackgroundHeight() - getPaddingBottom());
             if (isTransitionRunning() && delegate != null) {
                 final float top = delegate.getTopOffset(bulletin.tag) - getY();
-                final float bottom = ((View) getParent()).getMeasuredHeight() - getBottomOffset() - getY();
+                final float bottom = this.top ? getMeasuredHeight()
+                        : ((View) getParent()).getMeasuredHeight() - getBottomOffset() - getY();
                 final boolean clip = !fromBlurRender && delegate.clipWithGradient(bulletin.tag);
                 canvas.save();
                 if (!fromBlurRender) {

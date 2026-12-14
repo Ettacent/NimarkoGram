@@ -7,7 +7,6 @@
     <string name="NM_EnhancedGlassBlur_Desc">Higher-quality effects. Uses more processing power.</string>
     <string name="NM_MessageContainsCustomReactions_one">%1$d custom reaction in this message</string>
     <string name="NM_MessageContainsCustomReactions_other">%1$d custom reactions in this message</string>
-    <!-- NimarkoGram settings UI (sorted alphabetically by key) -->
     <string name="NimarkoAbout">About NimarkoGram</string>
     <string name="NimarkoAboutAuthor">by @NimarkoProject</string>
     <string name="NimarkoAccentAsNotif">Accent as notification color</string>
@@ -226,7 +225,6 @@
     <string name="NimarkoVoiceEnhancements">Voice enhancements</string>
     <string name="NimarkoWalMode">SQLite WAL mode</string>
 
-    <!-- Message Filters (ported from NimarkoGram) -->
     <string name="NM_MF_Title">Message filtering</string>
     <string name="NM_MF_Subtitle">Hide unwanted messages by keyword</string>
     <string name="NM_MF_Miscellaneous">Filtered messages</string>
@@ -247,7 +245,6 @@
     <string name="NM_MF_Collapse_Desc">When enabled, messages will automatically be collapsed. You can expand them by tapping on the message.</string>
     <string name="NM_MF_Transparent">Message Transparency</string>
     <string name="NM_MF_Transparent_Desc">Dim filtered messages.</string>
-    <!-- Advanced (NG-extension): regex + per-chat overrides + rule chaining. -->
     <string name="NM_MF_Advanced">Advanced</string>
     <string name="NM_MF_UseRegex">Regex patterns</string>
     <string name="NM_MF_UseRegex_Desc">Use case-insensitive Java regular expressions.</string>
@@ -311,7 +308,6 @@
     <string name="NM_Extra_LastSeenPattern_Evening">usually online in the evening</string>
     <string name="NM_Extra_LastSeenPattern_Night">usually online at night</string>
 
-    <!-- NimarkoGram pillstack: crypto/forex pill -->
     <string name="CryptoPillTargetCurrency">Target currency</string>
     <string name="NM_ProxyVpnPromo">Fast VPN, no blocks</string>
     <string name="NM_ProxyVpnBotInfo">Connect to the VPN through the Telegram bot.</string>
@@ -409,7 +405,7 @@
     <string name="NM_SettingsSummaryMessageFilters">Hide or collapse matching messages</string>
     <string name="NM_SettingsSummaryGeneralInterface">Animations, emoji and fonts</string>
     <string name="NM_SettingsSummaryNotificationsStories">Alerts, reactions and stories</string>
-    <string name="NM_SettingsSummaryConnection">Downloads, uploads and weak networks</string>
+    <string name="NM_SettingsSummaryConnection">Downloads and uploads</string>
     <string name="NM_SettingsSummaryContent">Local premium emoji</string>
     <string name="NM_SettingsSummaryDataBackup">Export or restore settings</string>
     <string name="NM_SettingsSummaryAppearanceLayout">Folders, tabs and profile style</string>
@@ -417,9 +413,9 @@
     <string name="NM_SettingsSummaryHeader">Title, search and status</string>
     <string name="NM_SettingsSummaryChatAppearance">Bubbles, avatars and stickers</string>
     <string name="NM_SettingsSummaryEffects">Glare and media glow</string>
-    <string name="NM_SettingsSummaryAvatarsStickers">Corners, sticker size and timestamps</string>
-    <string name="NM_SettingsSummaryChatList">Sorting, archive and Saved Messages</string>
-    <string name="NM_SettingsSummaryChatView">Header, wallpaper and message layout</string>
+    <string name="NM_SettingsSummaryAvatarsStickers">Corners, sticker size and time</string>
+    <string name="NM_SettingsSummaryChatList">Sorting and archive</string>
+    <string name="NM_SettingsSummaryChatView">Header, wallpaper and bubbles</string>
     <string name="NM_SettingsSummaryInputText">Emoji, editing and text rendering</string>
     <string name="NM_SettingsSummaryGesturesActions">Taps, swipes and quick actions</string>
     <string name="NM_SettingsSummaryMediaPlayback">Voice and video messages, photos, videos and GIFs</string>
@@ -555,4 +551,34 @@
     <string name="NM_PluginInstallErrorNamed">Could not install the plugin “%1$s”.</string>
     <string name="NM_PluginEnableAfterInstallErrorNamed">The plugin “%1$s” was installed, but could not be enabled.</string>
     <string name="NM_ChannelWallpaperTitle">Channel wallpaper</string>
+    <string name="NM_ChatsMedia">Chats and media</string>
+    <string name="NM_OverviewGeneral">Notifications and backups</string>
+    <string name="NM_OverviewAppearance">Interface, banners and animations</string>
+    <string name="NM_OverviewChats">Gestures, camera and downloads</string>
+    <string name="NM_OverviewPrivacy">Visibility and chat protection</string>
+    <string name="NM_OverviewBypass">Messages, media and calls</string>
+    <string name="NM_OverviewPlugins">Install and manage plugins</string>
+    <string name="NM_OverviewCards">Weather, rates, storage and proxies</string>
+    <string name="NM_OverviewAbout">Version and source code</string>
+    <string name="NM_Personalization">Personalization</string>
+    <string name="NM_Maintenance">Maintenance</string>
+    <string name="NM_Playback">Playback</string>
+    <string name="NM_MediaSummary">Audio, video and GIFs</string>
+    <string name="NM_CameraSummary">Photos, videos and video messages</string>
+    <string name="NM_ProjectChannel">Official channel</string>
+    <string name="NM_About">About</string>
+    <string name="NM_MediaGroup">Media</string>
+    <string name="NM_DictationInsteadOfVoice">Text dictation</string>
+    <string name="NM_DictationInsteadOfVoiceDesc">Show the dictation button when voice messages are restricted.</string>
+    <string name="NM_HoldDictationHint">Hold to dictate text</string>
+    <string name="NM_NoticesGroup">In-app notifications</string>
+    <string name="NM_StoriesGroup">Stories</string>
+    <string name="NM_MessagesGroup">Messages</string>
+    <string name="NM_SettingsSummaryRoundVideo">Camera and video quality</string>
+    <string name="NM_LockedAddTitle">Add chats</string>
+    <string name="NM_LockedAddSummary">Choose chats to protect</string>
+    <string name="NM_PrivacyPolicyTitle">Privacy policy</string>
+    <string name="NM_PrivacyPolicySummary">How NimarkoGram handles your data</string>
+    <string name="NM_SettingsPreviewAlert">Try an in-app alert</string>
+    <string name="NM_SettingsProxySummary">Servers and connection</string>
 </resources>

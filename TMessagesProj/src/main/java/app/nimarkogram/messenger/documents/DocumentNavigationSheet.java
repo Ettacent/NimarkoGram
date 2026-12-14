@@ -32,6 +32,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
@@ -254,6 +255,10 @@ final class DocumentNavigationSheet {
                 row.selected = index == selected;
                 row.updateColors();
             }
+            @Override public void onViewAttachedToWindow(RecyclerView.ViewHolder holder) {
+                super.onViewAttachedToWindow(holder);
+                ((SheetRow) holder.itemView).updateColors();
+            }
         };
         list.setAdapter(adapter);
         frame.addView(list, LayoutHelper.createFrame(-1, 380));
@@ -269,13 +274,14 @@ final class DocumentNavigationSheet {
 
     void updateColors() {
         int background = color(Theme.key_dialogBackground);
-        int foreground = color(Theme.key_dialogTextBlack);
         int surface = ColorUtils.setAlphaComponent(background, 255);
+        int foreground = DocumentColors.text(color(Theme.key_dialogTextBlack), surface);
         if (dialog != null) { dialog.setBackgroundColor(background); dialog.setTitleColor(foreground); }
+        if (search != null) ThemeBind.updateTree(search, false);
         if (editor != null) {
+            int fill = color(Theme.key_dialogSearchBackground);
+            int visibleFill = ColorUtils.compositeColors(fill, surface);
             if (sheets == null) {
-                int fill = color(Theme.key_dialogSearchBackground);
-                int visibleFill = ColorUtils.compositeColors(fill, surface);
                 int onSurface = ColorUtils.setAlphaComponent(foreground, 255);
                 double minimumSeparation = ColorUtils.calculateLuminance(visibleFill)
                         < ColorUtils.calculateLuminance(surface) ? 1.3 : 1.15;
@@ -286,18 +292,25 @@ final class DocumentNavigationSheet {
                     if (ColorUtils.calculateContrast(foreground, visibleFill) < 4.5) fill = visibleFill = surface;
                 }
                 pageBackground.setColor(fill);
-                pageBackground.setStroke(AndroidUtilities.dp(1), contrastColor(
-                        color(Theme.key_dialogInputField), visibleFill, surface, 3));
+                int stroke = DocumentColors.icon(color(Theme.key_dialogInputField), visibleFill);
+                pageBackground.setStroke(AndroidUtilities.dp(1),
+                        ColorUtils.calculateContrast(stroke, surface) >= 3 ? stroke : foreground);
             }
-            editor.setTextColor(foreground);
-            editor.setHintTextColor(color(Theme.key_dialogTextHint));
-            editor.setCursorColor(foreground);
-            editor.setHandlesColor(color(Theme.key_chat_TextSelectionCursor));
+            int inputText = sheets == null ? foreground
+                    : DocumentColors.text(color(Theme.key_dialogSearchText), visibleFill);
+            editor.setTextColor(inputText);
+            editor.setHintTextColor(DocumentColors.text(color(sheets == null ? Theme.key_dialogTextHint
+                    : Theme.key_dialogSearchHint), visibleFill));
+            editor.setCursorColor(inputText);
+            editor.setHandlesColor(DocumentColors.icon(color(Theme.key_chat_TextSelectionCursor), visibleFill));
             editor.setHighlightColor(color(Theme.key_chat_inTextSelectionHighlight));
         }
-        if (counter != null) counter.setTextColor(contrastColor(color(Theme.key_dialogTextGray2), surface, surface, 4.5));
-        if (empty != null) empty.setTextColor(color(Theme.key_dialogTextGray2));
-        if (seek != null) seek.setColors(color(Theme.key_switchTrack), color(Theme.key_dialogTextBlue));
+        if (counter != null) counter.setTextColor(DocumentColors.text(color(Theme.key_dialogTextGray2), surface));
+        if (empty != null) empty.setTextColor(DocumentColors.text(color(Theme.key_dialogTextGray2), surface));
+        if (seek != null) {
+            seek.setColors(color(Theme.key_switchTrack), DocumentColors.icon(color(Theme.key_dialogTextBlue), surface));
+            seek.invalidate();
+        }
         if (confirm != null) confirm.updateColors();
         for (ImageView view : new ImageView[]{previous, next}) if (view != null) {
             view.setColorFilter(new PorterDuffColorFilter(foreground, PorterDuff.Mode.SRC_IN));
@@ -309,16 +322,6 @@ final class DocumentNavigationSheet {
     }
 
     private int color(int key) { return Theme.getColor(key, colors); }
-
-    private int contrastColor(int candidate, int background, int surrounding, double minimum) {
-        int foreground = ColorUtils.setAlphaComponent(color(Theme.key_dialogTextBlack), 255);
-        for (int step = 0; step <= 20; step++) {
-            int blended = ColorUtils.blendARGB(candidate, foreground, step / 20f);
-            if (ColorUtils.calculateContrast(blended, background) >= minimum
-                    && ColorUtils.calculateContrast(blended, surrounding) >= minimum) return blended;
-        }
-        return foreground;
-    }
 
     private final class SheetRow extends FrameLayout {
         final TextView text;
@@ -344,8 +347,10 @@ final class DocumentNavigationSheet {
                     (int) Math.ceil(text.getPaint().getFontSpacing()) + AndroidUtilities.dp(24)), MeasureSpec.EXACTLY));
         }
         void updateColors() {
-            text.setTextColor(color(Theme.key_dialogTextBlack));
-            radio.setColor(color(Theme.key_dialogRadioBackground), color(Theme.key_dialogRadioBackgroundChecked));
+            int surface = ColorUtils.setAlphaComponent(color(Theme.key_dialogBackground), 255);
+            text.setTextColor(DocumentColors.text(color(Theme.key_dialogTextBlack), surface));
+            radio.setColor(DocumentColors.icon(color(Theme.key_dialogRadioBackground), surface),
+                    DocumentColors.icon(color(Theme.key_dialogRadioBackgroundChecked), surface));
         }
         @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);

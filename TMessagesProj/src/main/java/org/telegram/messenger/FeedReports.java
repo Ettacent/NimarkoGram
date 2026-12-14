@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger;
 
 import android.app.Activity;
@@ -207,7 +209,7 @@ public final class FeedReports {
         });
     }
 
-    private static final DispatchQueue queue = new DispatchQueue("feedEvents");
+    private static final DispatchQueue queue = new DispatchQueue2("feedEvents");
     // Per user and backend, not per account slot: a user's queued events never go out under the next one in the slot.
     private static final HashMap<String, FeedTelemetry.Outbox> outboxes = new HashMap<>();
 

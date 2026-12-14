@@ -2,6 +2,7 @@
 package app.nimarkogram.messenger.distribution;
 
 import org.telegram.messenger.SharedConfig;
+import org.telegram.utils.proxy.ProxySettings;
 import org.telegram.ui.ActionBar.BaseFragment;
 import java.io.File;
 import org.telegram.messenger.AndroidUtilities;
@@ -32,8 +33,9 @@ public final class ClientRelays {
     public static void onAccountSwitch(int account) { RelayRegion.invalidate(); prefetch(account, 500, 1000); }
     public static void onLogin(int account) { prefetch(account, 3500, 5000); }
     private static void prefetch(int account, int dataDelay, int callDelay) {
+        if (!enabled()) return;
         AndroidUtilities.runOnUIThread(() -> WsRelayAuth.prefetchAsync(account), dataDelay);
-        AndroidUtilities.runOnUIThread(() -> VoipRelayAuth.prefetchAsync(account), callDelay);
+        if (VoipBypassConfig.isVoipBypassEnabled()) AndroidUtilities.runOnUIThread(() -> VoipRelayAuth.prefetchAsync(account), callDelay);
     }
     public static void prefetchCall(int account) {
         if (enabled() && VoipBypassConfig.isVoipBypassEnabled()) VoipRelayAuth.prefetchAsync(account);
@@ -52,6 +54,15 @@ public final class ClientRelays {
         WsBypassCore core = WsBypassCore.getInstance(); return core.isRunning() && core.isAcceptThreadAlive();
     }
     public static void disable() { WsBypassController.getInstance().setEnabled(false); }
+    public static void beforeProxySelection(SharedConfig.ProxyInfo proxy) {
+        if (proxy != null && !owns(proxy)) WsBypassController.getInstance().beforeExternalProxySelection(proxy.getSettings());
+    }
+    public static void deleteSavedProxy(SharedConfig.ProxyInfo proxy) {
+        if (proxy != null && !owns(proxy)) ProxyApplier.deleteSavedProxy(proxy);
+    }
+    public static void editSavedProxy(SharedConfig.ProxyInfo proxy, ProxySettings settings) {
+        if (proxy != null && !owns(proxy)) ProxyApplier.editSavedProxy(proxy, settings);
+    }
     public static boolean owns(SharedConfig.ProxyInfo proxy) {
         return proxy != null && proxy.getSettings() != null && WsBypassCore.LOCAL_PROXY_HOST.equals(proxy.getSettings().getAddress())
                 && proxy.getSettings().getPort() == WsBypassConfig.localPort;

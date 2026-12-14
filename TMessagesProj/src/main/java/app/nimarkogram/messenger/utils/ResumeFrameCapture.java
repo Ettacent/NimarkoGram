@@ -78,6 +78,13 @@ final class ResumeFrameCapture {
         root.postInvalidateOnAnimation();
     }
 
+    void allowCopyTime(long millis) {
+        if (!committed()) return;
+        deadline = SystemClock.uptimeMillis() + millis;
+        handler.removeCallbacks(timeout);
+        handler.postAtTime(timeout, deadline);
+    }
+
     boolean awaitingFrame() {
         return phase == 1 || phase == 2;
     }

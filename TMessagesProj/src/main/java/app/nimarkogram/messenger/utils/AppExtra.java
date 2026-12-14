@@ -276,7 +276,6 @@ public final class AppExtra {
             if (myDc > 0 && myDc != Integer.MAX_VALUE) {
                 return myDc;
             }
-            // Self DC still unresolved via the live connection: do NOT return here — fall through to the
 
         }
 

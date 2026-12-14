@@ -474,9 +474,6 @@ public class ThemeDescription {
         }
         if (listClasses != null) {
             if (viewToInvalidate instanceof RecyclerListView) {
-                // Attached children still animate below. Detached holders only need
-                // the final colour; clearing and walking the pool for every theme
-                // key on every animation frame is pure frame-time overhead.
                 if (!Theme.isAnimatingColor()) {
                     updateCachedRecyclerViews(color);
                 }

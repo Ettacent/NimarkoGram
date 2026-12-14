@@ -114,12 +114,6 @@ class XposedHook(ABC):
     pass
 
 class BaseHook(XposedHook):
-    """exteraGram SDK public base for Xposed-style hook callbacks. Some plugins
-    subclass ``BaseHook`` directly (or introspect for it) instead of using
-    ``MethodHook``/``MethodReplacement``. It provides the common no-op
-    before/after entry points; the engine's __get_java_callback_instance()
-    duck-types on the presence of these methods, so a BaseHook subclass that
-    overrides either one is wired up exactly like a MethodHook."""
     def __init__(self, plugin=None, *, before=None, after=None,
                  before_filters=None, after_filters=None):
         self.plugin = plugin
@@ -151,12 +145,6 @@ class MethodHook(BaseHook):
         return
 
 def _make_method_hook(before: Optional[Callable]=None, after: Optional[Callable]=None) -> MethodHook:
-    """exteraGram SDK parity: its hook helpers accept plain ``before=``/``after=``
-    callbacks instead of requiring a pre-built MethodHook/MethodReplacement
-    instance. This synthesizes a MethodHook subclass that forwards the hook
-    param to whichever callback(s) were supplied. Only the provided callbacks
-    are defined on the instance, so the engine's duck-typing wires up just the
-    before/after entry points that actually do something."""
     methods = {}
     if before is not None:
         def before_hooked_method(self, param, _before=before):
@@ -327,7 +315,6 @@ def _phase_filters(hook, phase, explicit):
 
 
 def _runtime_owned(default=None):
-    """Run an SDK operation under the exact plugin-instance capability."""
     def decorate(fn):
         def wrapped(self, *args, **kwargs):
             token = (
@@ -462,12 +449,6 @@ class BasePlugin:
     @_runtime_owned()
     def add_intent_hook(self, filters=None, callback=None, priority: int=0, name: Optional[str]=None,
                         *, info=None, type=None):
-        """
-        Register a handler for incoming Android intents matching ``filters``.
-        ``callback(ctx)`` receives an ``intents.IntentContext``; return True (or
-        call ``ctx.consume()``) to stop the app's default handling. Returns an
-        ``IntentsManager.HandlerHandle`` (call ``.unhandle()`` to remove), or None.
-        """
         if not self.id or self.error_message:
             return None
         import intents
@@ -491,11 +472,6 @@ class BasePlugin:
     @_runtime_owned()
     def add_file_hook(self, extensions=None, on_click: Optional[Callable]=None, name: Optional[str]=None,
                       icon: Any=None, place: Any=None, secret: Optional[str]=None, *, file_info=None):
-        """
-        Register a handler for chat files with the given extension(s). When such
-        a file is opened, ``on_click`` runs. Returns a ``FilesController.FileHandlerHandle``
-        (call ``.unregister()`` to remove), or None.
-        """
         if not self.id or self.error_message:
             return None
         import file_utils
@@ -558,11 +534,6 @@ class BasePlugin:
     @final
     @_runtime_owned()
     def reload_settings(self):
-        """NimarkoGram: convenience method some plugins (e.g. NimarkoBanner)
-        call as ``self.reload_settings()``. The original API only had it as a
-        keyword arg on set_setting/import_settings; we expose a top-level
-        method so plugins that expect the explicit call don't crash with
-        AttributeError."""
         if not self.id or self.error_message:
             return None
         try:
@@ -798,12 +769,6 @@ class BasePlugin:
     @staticmethod
     @final
     def _findPluginClass(module: Any) -> Optional[Any]:
-        """exteraGram SDK parity. In exteraGram this helper scans a freshly
-        imported plugin module's namespace and returns the first concrete
-        ``BasePlugin`` subclass it finds (the plugin's main class). Our engine
-        (PythonPluginsEngine.findPluginClass) does this on the Java side, so
-        this Python copy exists only for API parity / plugins that introspect
-        a module themselves. Returns the subclass or None; never raises."""
         try:
             if module is None:
                 return None
@@ -827,18 +792,6 @@ class BasePlugin:
     @final
     @_runtime_owned()
     def _cleanup(self):
-        """Best-effort teardown for this concrete plugin runtime only.
-
-        The Java lifecycle owns the single on_plugin_unload invocation. This
-        compatibility helper only requests token-specific host cleanup, so a
-        worker from a revoked instance can neither remove a replacement's
-        registrations nor unload user code a second time.
-
-        Lifecycle flags deliberately remain untouched here. In particular,
-        ``initialized`` is the engine's durable indication that
-        ``on_plugin_unload`` is still owed. Clearing it from plugin code could
-        make the Java retirement path skip that callback entirely.
-        """
         token = getattr(self, '_runtime_token', None)
         if not self.id or token is None:
             return None

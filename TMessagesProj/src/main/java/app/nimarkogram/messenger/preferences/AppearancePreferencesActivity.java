@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.preferences;
 
@@ -42,10 +43,10 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
     private static final int PAGE_CHAT = 3;
     private static final int PAGE_AVATARS = 4;
 
-    private static final int openNavigationRow = 1_001;
-    private static final int openInterfaceRow = 1_002;
-    private static final int openChatRow = 1_003;
-    private static final int openAvatarsRow = 1_004;
+    static final int openNavigationRow = 1_001;
+    static final int openInterfaceRow = 1_002;
+    static final int openChatRow = 1_003;
+    static final int openAvatarsRow = 1_004;
 
     private final int page;
 
@@ -98,6 +99,10 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
 
     public static AppearancePreferencesActivity forSetting(int itemId) {
         int targetPage = switch (itemId) {
+            case openNavigationRow -> PAGE_NAVIGATION;
+            case openInterfaceRow -> PAGE_INTERFACE;
+            case openChatRow -> PAGE_CHAT;
+            case openAvatarsRow -> PAGE_AVATARS;
             case centerTitleRow, hideSearchBar, hideStatusRow, customTitleRow,
                     foldersRow, bottomTabsRow -> PAGE_NAVIGATION;
             case snowflakesRow, iconPackRow, oneUISwitchesRow, disableDividersRow,
@@ -120,7 +125,7 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
             case PAGE_INTERFACE -> getString(R.string.NM_SettingsSectionInterfaceEffects);
             case PAGE_CHAT -> getString(R.string.NM_SettingsSectionChatAppearance);
             case PAGE_AVATARS -> getString(R.string.NM_SettingsSectionAvatarsStickers);
-            default -> getString(R.string.AP_Header_Appearance);
+            default -> getString(R.string.NM_Cat_Appearance);
         };
     }
 
@@ -190,6 +195,10 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
         }
     }
 
+    public static final int BANNERS_LINK = 1103;
+    public static final int ANIMATION_LINK = 1104;
+    public static final int CARDS_LINK = 1105;
+
     private void fillOverview(ArrayList<UItem> items) {
         items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionLayout)));
         items.add(asSettingsLink(openNavigationRow, IconBackgroundColors.BLUE,
@@ -198,15 +207,23 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
         items.add(asSettingsLink(openInterfaceRow, IconBackgroundColors.PURPLE,
                 R.drawable.msg_colors, getString(R.string.NM_SettingsSectionInterfaceEffects),
                 getString(R.string.NM_SettingsSummaryInterfaceEffects)));
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asHeader(getString(R.string.MessagesSettings)));
         items.add(asSettingsLink(openChatRow, IconBackgroundColors.BLUE_DEEP,
                 R.drawable.msg_msgbubble3, getString(R.string.NM_SettingsSectionChatAppearance),
                 getString(R.string.NM_SettingsSummaryChatView)));
         items.add(asSettingsLink(openAvatarsRow, IconBackgroundColors.ORANGE,
-                R.drawable.msg_contacts_name, getString(R.string.NM_SettingsSectionAvatarsStickers),
+                R.drawable.input_smile, getString(R.string.NM_SettingsSectionAvatarsStickers),
                 getString(R.string.NM_SettingsSummaryAvatarsStickers)));
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.NM_Personalization)));
+        items.add(MainPreferencesActivity.category(this, BANNERS_LINK, IconBackgroundColors.ORANGE,
+                R.drawable.msg_photos_solar, R.string.NM_BAN_Title, R.string.NM_SettingsSummaryBanners, "nimarko_banners"));
+        items.add(MainPreferencesActivity.category(this, ANIMATION_LINK, IconBackgroundColors.PURPLE,
+                R.drawable.msg_edit_solar, R.string.NM_TA_Title, R.string.NM_SettingsSummaryTextAnimation, "nimarko_textanim"));
+        if (app.nimarkogram.messenger.distribution.ClientPlugins.supported()) {
+            items.add(MainPreferencesActivity.category(this, CARDS_LINK, IconBackgroundColors.CYAN,
+                    R.drawable.wallet_apps, R.string.NM_CARDS_Title, R.string.NM_OverviewCards, "nimarko_infocards"));
+        }
         items.add(UItem.asShadow(null));
     }
 
@@ -332,6 +349,16 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
 
     @Override
     public void onClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == BANNERS_LINK) {
+            presentFragment(new BannerPreferencesActivity());
+            return;
+        } else if (item.id == ANIMATION_LINK) {
+            presentFragment(new TextAnimPreferencesActivity());
+            return;
+        } else if (item.id == CARDS_LINK) {
+            presentFragment(new app.nimarkogram.messenger.infocards.preferences.InfoCardsPreferencesActivity());
+            return;
+        }
         if (item.id == openNavigationRow) {
             presentFragment(new AppearancePreferencesActivity(PAGE_NAVIGATION));
             return;
@@ -353,7 +380,7 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
                 getSimpleActionBar().prepareCenterTitleAnimation();
             }
             AppConfig.toggleCenterTitle();
-            updateCheckState(view, AppConfig.centerTitle);
+            SettingsHelper.updateCheckState(item, view, AppConfig.centerTitle);
             if (getActionBar() != null) {
                 getActionBar().requestLayout();
             }
@@ -367,16 +394,16 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
             return;
         } else  if (item.id == hideSearchBar) {
             AppConfig.toggleHideSearchBar();
-            updateCheckState(view, AppConfig.hideSearchBar);
+            SettingsHelper.updateCheckState(item, view, AppConfig.hideSearchBar);
 
             getNotificationCenter().postNotificationName(NotificationCenter.cgUpdateSearchFiledVisibility);
         } else if (item.id == snowflakesRow) {
             AppConfig.toggleDrawSnowInActionBar();
-            updateCheckState(view, AppConfig.drawSnowInActionBar);
+            SettingsHelper.updateCheckState(item, view, AppConfig.drawSnowInActionBar);
 
             showRestartBulletin();
         } else if (item.id == iconPackRow) {
-            presentFragment(new IconPackSelectorActivity());   // dedicated screen with live previews
+            presentFragment(new IconPackSelectorActivity());
         } else if (item.id == oneUISwitchesRow) {
             ArrayList<CharSequence> opts = new ArrayList<>();
             opts.add(getString(R.string.Default));
@@ -385,7 +412,7 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
             PopupHelper.show(opts, getString(R.string.NM_SwitchStyle),
                     AppConfig.switchStyle, getContext(), i -> {
                         AppConfig.setSwitchStyle(i);
-                        SettingsHelper.updateButtonValue(view, getSwitchStyleValueText());
+                        updateItemsAfterToggle();
 
                         if (listView != null) {
                             for (int k = 0; k < listView.getChildCount(); k++) {
@@ -399,8 +426,7 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
                     });
         } else if (item.id == disableDividersRow) {
             AppConfig.toggleDisableDividers();
-            item.checked = AppConfig.disableDividers;
-            updateCheckState(view, AppConfig.disableDividers);
+            SettingsHelper.updateCheckState(item, view, AppConfig.disableDividers);
 
             Theme.applyCommonTheme();
             updateItemsAfterToggle();
@@ -408,59 +434,58 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == glareOnElementsRow) {
             AppConfig.toggleGlareOnElements();
-            updateCheckState(view, AppConfig.glareOnElements);
+            SettingsHelper.updateCheckState(item, view, AppConfig.glareOnElements);
 
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == mediaGlowRow) {
             AppConfig.toggleMediaGlow();
-            item.checked = AppConfig.mediaGlow;
-            updateCheckState(view, AppConfig.mediaGlow);
-            updateItemsAfterToggle();   // show/hide strength/blur/transition rows
+            SettingsHelper.updateCheckState(item, view, AppConfig.mediaGlow);
+            updateItemsAfterToggle();
         } else if (item.id == forumAvatarsRow) {
             AppConfig.toggleForumAvatarsLikeChats();
-            updateCheckState(view, AppConfig.forumAvatarsLikeChats);
+            SettingsHelper.updateCheckState(item, view, AppConfig.forumAvatarsLikeChats);
 
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == forceBlurRow) {
             AppConfig.toggleForceBlur();
-            updateCheckState(view, AppConfig.forceBlur);
+            SettingsHelper.updateCheckState(item, view, AppConfig.forceBlur);
             showRestartBulletin();
         } else if (item.id == enhancedGlassBlurRow) {
             AppConfig.toggleEnhancedGlassBlur();
-            updateCheckState(view, AppConfig.enhancedGlassBlur);
+            SettingsHelper.updateCheckState(item, view, AppConfig.enhancedGlassBlur);
             Theme.applyCommonTheme();
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == motionBlurRow) {
             AppConfig.toggleMotionBlur();
-            updateCheckState(view, AppConfig.motionBlur);
+            SettingsHelper.updateCheckState(item, view, AppConfig.motionBlur);
         } else if (item.id == hideStatusRow) {
             AppConfig.toggleHideActionBarStatus();
-            updateCheckState(view, AppConfig.hideActionBarStatus);
+            SettingsHelper.updateCheckState(item, view, AppConfig.hideActionBarStatus);
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == iosStyleComposerRow) {
             AppConfig.toggleIosStyleComposer();
-            updateCheckState(view, AppConfig.iosStyleComposer);
+            SettingsHelper.updateCheckState(item, view, AppConfig.iosStyleComposer);
 
             if (getParentLayout() != null) {
                 getParentLayout().rebuildAllFragmentViews(false, false);
             }
         } else if (item.id == hideBubbleTailRow) {
             AppConfig.toggleHideBubbleTail();
-            updateCheckState(view, AppConfig.hideBubbleTail);
+            SettingsHelper.updateCheckState(item, view, AppConfig.hideBubbleTail);
 
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.nmUpdateBubbleShape);
         } else if (item.id == onlineIndicatorRow) {
             AppConfig.toggleOnlineIndicatorInGroups();
-            updateCheckState(view, AppConfig.onlineIndicatorInGroups);
+            SettingsHelper.updateCheckState(item, view, AppConfig.onlineIndicatorInGroups);
 
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.nmUpdateOnlineIndicator);
         } else if (item.id == hideStickerTimeRow) {
             AppConfig.toggleHideStickerTime();
-            updateCheckState(view, AppConfig.hideStickerTime);
+            SettingsHelper.updateCheckState(item, view, AppConfig.hideStickerTime);
 
             if (stickerSizeCell != null) stickerSizeCell.refreshPreview();
         } else if (item.id == customTitleRow) {
-            showCustomTitleDialog(view);
+            showCustomTitleDialog();
         } else if (item.id == foldersRow) {
             presentFragment(new FoldersPreferencesActivity());
         } else if (item.id == bottomTabsRow) {
@@ -471,31 +496,30 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
             AlertDialogSwitchers.showMessageSize(this);
         } else if (item.id == centerChatTitleRow) {
             AppConfig.toggleCenterChatTitle();
-            updateCheckState(view, AppConfig.centerChatTitle);
+            SettingsHelper.updateCheckState(item, view, AppConfig.centerChatTitle);
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == unreadBadgeRow) {
             AppConfig.toggleUnreadBadgeOnBackButton();
-            updateCheckState(view, AppConfig.unreadBadgeOnBackButton);
+            SettingsHelper.updateCheckState(item, view, AppConfig.unreadBadgeOnBackButton);
         } else if (item.id == customWallpapersRow) {
             AppConfig.toggleCustomWallpapers();
-            updateCheckState(view, AppConfig.customWallpapers);
+            SettingsHelper.updateCheckState(item, view, AppConfig.customWallpapers);
         } else if (item.id == chatSnowflakesRow) {
             AppConfig.toggleDrawSnowInChat();
-            updateCheckState(view, AppConfig.drawSnowInChat);
+            SettingsHelper.updateCheckState(item, view, AppConfig.drawSnowInChat);
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == hideMuteButtonRow) {
             AppConfig.toggleHideMuteUnmuteButton();
-            updateCheckState(view, AppConfig.hideMuteUnmuteButton);
+            SettingsHelper.updateCheckState(item, view, AppConfig.hideMuteUnmuteButton);
         } else if (item.id == weekdayNearDateRow) {
             AppConfig.toggleWeekdayNearDate();
-            updateCheckState(view, AppConfig.weekdayNearDate);
+            SettingsHelper.updateCheckState(item, view, AppConfig.weekdayNearDate);
         }
     }
 
     @Override
     public boolean onLongClick(UItem item, View view, int position, float x, float y) {
-
-        return false;
+        return SettingsLinks.share(this, item, view);
     }
 
     private String getIconPackValueText()  {
@@ -520,7 +544,7 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
                 ? AppConfig.customTitleText : getString(R.string.Default);
     }
 
-    private void showCustomTitleDialog(View view) {
+    private void showCustomTitleDialog() {
         Context ctx = getContext();
         if (ctx == null) return;
         EditText input = new EditText(ctx);
@@ -538,7 +562,7 @@ public class AppearancePreferencesActivity extends UniversalPreferencesActivity 
         b.setPositiveButton(getString(R.string.OK), (d, w) -> {
             String t = input.getText().toString().trim();
             AppConfig.setCustomTitle(!t.isEmpty(), t);
-            SettingsHelper.updateButtonValue(view, getCustomTitleValueText());
+            updateItemsAfterToggle();
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         });
         b.setNegativeButton(getString(R.string.Cancel), null);

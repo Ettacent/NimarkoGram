@@ -441,10 +441,6 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         fixNavigationBarKey(Theme.key_dialogBackground);
 
         AndroidUtilities.removeFromParent(recyclerListView, () -> {
-            // Direct window children are detached after the current frame on
-            // recent Android versions. Re-parent only after that detach has
-            // completed; otherwise ViewGroup.addView throws because the list
-            // still belongs to its previous sheet.
             if (recyclerListView.getParent() == null) {
                 container.addView(recyclerListView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
             }

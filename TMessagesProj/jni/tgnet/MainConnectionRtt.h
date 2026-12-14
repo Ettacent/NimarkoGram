@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <limits>
 
-// Sent/received/reset are network-thread-only. The UI reads the published sample atomically.
 class MainConnectionRtt {
 public:
     enum Result { Ignored, WarmedUp, Measured };
@@ -55,8 +54,6 @@ public:
 
 private:
     Result publish(int64_t elapsed, int64_t now) {
-        // The local SOCKS connection can open before remote WS/TLS setup finishes.
-        // Only the next round trip is guaranteed to use an established end-to-end tunnel.
         if (!warmed) {
             warmed = true;
             return WarmedUp;

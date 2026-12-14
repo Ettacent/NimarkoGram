@@ -16,10 +16,6 @@ public class ThemeColors {
     public static final int TELEGRAM_COLOR = 0xFF229AF0;        // -14509328
     public static final int TELEGRAM_COLOR_TEXT = 0xFF298ACF;   // -14054705
     public static final int DEFAULT_BLACK_TEXT = 0xFF1A1D21;   // -15065823
-    // NimarkoGram brand color — matches the dominant red of ic_launcher
-    // (≈70% of icon pixels). Used in IntroActivity so the first-page logo
-    // composition (paper-plane silhouette over a circle) is tinted NG red
-    // instead of Telegram blue.
     public static final int NIMARKOGRAM_COLOR = 0xFFB22A2E;
 
     private static SparseArray<String> colorKeysMap;
@@ -119,7 +115,6 @@ public class ThemeColors {
         defaultColors[key_windowBackgroundWhiteBlueHeader] = TELEGRAM_COLOR_TEXT;
         defaultColors[key_windowBackgroundWhiteInputField] = 0xffdbdbdb;
         defaultColors[key_windowBackgroundWhiteInputFieldActivated] = TELEGRAM_COLOR;
-        // ThemeColors default (upstream Telegram uses 0xffa6adb3).
         defaultColors[key_switchTrack] = 0xffb0b5ba;
         defaultColors[key_switchTrackChecked] = TELEGRAM_COLOR;
         defaultColors[key_switchTrackBlue] = 0xff78828A;

@@ -379,6 +379,7 @@ public class UserConfig extends BaseController {
                 checkPremiumSelf(null, currentUser);
                 clientUserId = currentUser.id;
             }
+            app.nimarkogram.messenger.AppConfig.NotificationReactions.migrateLegacy(currentAccount, clientUserId, preferences);
             configLoaded = true;
         }
     }

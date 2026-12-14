@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 // [VOICE-LIVE] Live transcript of a locked voice recording.
 //
 //   recording starts  → BUFFERING: the recorder's PCM is tapped (VoiceLiveTap), 48 → 16 kHz, kept in a DictationAudio
@@ -45,6 +47,9 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         /** A voice (not video) recording is running and not paused, the chat is in the foreground. */
         boolean isRecordingVoice();
         boolean isRecordLocked();
+        default void onDictationLevel(float level) {}
+        default void onDictationStopped() {}
+        default void onDictationSend() {}
         int getAccentColor();
         /** [CARET-SEND] the send circle's own fill (lighter than the accent in Day) */
         default int getCaretColor() { return getAccentColor(); }
@@ -210,8 +215,78 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
 
     // ---------------------------------------------------------------- state
 
+    private boolean dictating;
+    private boolean dictationFailed;
+    private Runnable finalDictation;
+    private final Runnable finishTimeout = this::completeDictation;
+
+    public boolean isDictating() {
+        return dictating;
+    }
+
+    public void startDictation() {
+        if (dictating) return;
+        if (state != IDLE) dispose("new dictation");
+        dictating = true;
+        dictationFailed = false;
+        resetTranscript(true);
+        state = LIVE;
+        fieldLanguage = null;
+        startRecognizer();
+        org.telegram.ui.Dictation.DictationAsr.addListener(downloadsChanged);
+        sync();
+    }
+
+    public void setDictationPaused(boolean paused) {
+        if (!dictating || finalDictation != null) return;
+        if (paused && state == LIVE) enterPaused();
+        else if (!paused && state == PAUSED) resumeField();
+    }
+
+    public void finishDictation(Runnable ready) {
+        if (!dictating || finalDictation != null) return;
+        finalDictation = ready;
+        if (fieldOverlay != null) fieldOverlay.hide();
+        if (state == LIVE) enterPaused();
+        if (finalDictation == null) return;
+        if (finishing == null) completeDictation();
+        else AndroidUtilities.runOnUIThread(finishTimeout, 1500);
+    }
+
+    private void completeDictation() {
+        Runnable ready = finalDictation;
+        finalDictation = null;
+        AndroidUtilities.cancelRunOnUIThread(finishTimeout);
+        if (dictating && ready != null) ready.run();
+    }
+
+    public boolean isDictationFinal() {
+        return dictating && !dictationFailed && finishing == null && recognizer == null;
+    }
+
+    public String takeDictation() {
+        if (!dictating) return "";
+        endEditing(true);
+        final String result = text.trim();
+        dispose("dictation complete");
+        return result;
+    }
+
     /** Re-evaluates what should run now (cheap; call it on every recording state change). */
     public void sync() {
+        if (dictating) {
+            if (state == LIVE && finalDictation == null && host.isRecordLocked()
+                    && (fieldOverlay == null || !fieldOverlay.isShown2())) {
+                showField();
+                if (fieldOverlay != null) {
+                    fieldOverlay.setDetected(detected);
+                    fieldOverlay.setLanguage(fieldLanguage);
+                    applySingleLanguage();
+                    updatePlaceholder();
+                }
+            }
+            return;
+        }
         if (state == REVIEW) return; // [VOICE-LIVE-REVIEW] the paused draft keeps the layer
         if (state == IDLE && VoiceLive.isFieldMode() && !host.isRecordingVoice() && host.hasVoiceDraft()) {
             final Snap snap = SAVED.get(snapKey());
@@ -241,6 +316,18 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         if (state == BUFFERING && host.isRecordLocked()) goLive();
     }
 
+    private void resetTranscript(boolean asField) {
+        text = "";
+        recognizerDone = false;
+        field = asField;
+        words.clear();
+        sess.clear();
+        segBaseMs = 0;
+        trimL = 0;
+        trimR = 1;
+        trimming = false;
+    }
+
     private void prepare() {
         if (!selfTested) {
             selfTested = true;
@@ -253,15 +340,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         tapRate = 0;
         tapSource = 0;
         tapWarnedRate = false;
-        text = "";
-        recognizerDone = false;
-        field = VoiceLive.isFieldMode();
-        words.clear();
-        sess.clear();
-        segBaseMs = 0;
-        trimL = 0;
-        trimR = 1;
-        trimming = false;
+        resetTranscript(VoiceLive.isFieldMode());
         preparedAt = SystemClock.elapsedRealtime();
         state = BUFFERING;
         VoiceLiveTap.setSink(this);
@@ -314,11 +393,20 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         if (overlay != null) overlay.setDetected(detected);
         if (fieldOverlay != null) fieldOverlay.setDetected(detected);
         final SessionListener l = new SessionListener();
-        final DictationRecognizer r = new DictationRecognizer(context, host.getCurrentAccount(), host.getDialogId(), false, l);
+        final boolean simulated = dictating && org.telegram.ui.Dictation.Dictation.isSimulated();
+        final DictationRecognizer r = new DictationRecognizer(context, host.getCurrentAccount(), host.getDialogId(), simulated, l);
         l.r = r;
         recognizer = r;
-        r.useExternalAudio(audio);
-        r.start();
+        if (dictating) {
+            r.setForceDownload(true);
+            r.prepareCapture();
+            AndroidUtilities.runOnUIThread(() -> {
+                if (dictating && recognizer == r && state == LIVE) r.start();
+            }, 120);
+        } else {
+            r.useExternalAudio(audio);
+            r.start();
+        }
     }
 
     // ---------------------------------------------------------------- [VOICE-FIELD] words on the recording's timeline
@@ -362,22 +450,26 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
             return;
         }
         if (from == finishing) {
+            if (dictating && error != null) dictationFailed = true;
             finishing = null;
             if (full != null && !full.isEmpty()) updateSession(from, full);
             commitSession();
             FileLog.d("VoiceLive: field: final words in (" + words.size() + " words)");
             pushWords();
+            if (dictating) completeDictation();
             return;
         }
         if (from != recognizer) return;
+        if (dictating && error != null) dictationFailed = true;
         FileLog.d("VoiceLive: field: recogniser ended by itself error=" + error);
         if (full != null && !full.isEmpty()) updateSession(from, full);
         recognizer = null;
-        VoiceLiveTap.clearSink(this);
+        if (!dictating) VoiceLiveTap.clearSink(this);
         audio = null;
         resampler = null;
         commitSession();
         pushWords();
+        if (dictating) host.onDictationStopped();
     }
 
     /** the running session's text → its words, each new one timed by how far the recogniser has read */
@@ -564,7 +656,10 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
                     if (fieldOverlay == null || text.trim().isEmpty()) return;
                     host.showFieldStylesMenu(fieldOverlay, style -> fieldStyle(style));
                 }
-                @Override public void onSendText() { fieldSend(); }
+                @Override public void onSendText() {
+                    if (dictating) host.onDictationSend();
+                    else fieldSend();
+                }
                 @Override public void onSendLongPress() { fieldSendPreview(); }
                 @Override public android.graphics.drawable.Drawable getEffectEmoji() { return host.getEffectEmoji(); }
                 @Override public void onEnhance() { fieldEnhance(); }
@@ -596,12 +691,13 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         AndroidUtilities.cancelRunOnUIThread(tapCheck);
         final long segMs = audio != null ? audio.size() / BYTES_PER_MS : 0;
         totalMs = segBaseMs + segMs;
-        VoiceLiveTap.clearSink(this);
+        if (!dictating) VoiceLiveTap.clearSink(this);
         if (recognizer != null) {
             finishing = recognizer;
             recognizer = null;
             if (audio != null) audio.stop(); // the feed runs dry: the recogniser finalises what it has
             finishing.stop();
+            if (state != PAUSED) return;
         } else {
             commitSession();
         }
@@ -613,9 +709,11 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         FileLog.d("VoiceLive: field: paused at " + totalMs + " ms, " + (words.size() + sess.size()) + " words");
         if (fieldOverlay != null) {
             fieldOverlay.setListening(false);
-            fieldOverlay.setPaused(true);
+            if (dictating) fieldOverlay.setLevel(0f);
+            fieldOverlay.setPaused(!dictating);
         }
         pushWords();
+        if (dictating) return;
         AndroidUtilities.cancelRunOnUIThread(trimPoll);
         AndroidUtilities.runOnUIThread(trimPoll, 50);
     }
@@ -689,9 +787,11 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
             tailStart = editView.length();
             lastTail = "";
         }
-        audio = DictationAudio.external();
-        resampler = new VoiceLiveResampler();
-        VoiceLiveTap.setSink(this);
+        if (!dictating) {
+            audio = DictationAudio.external();
+            resampler = new VoiceLiveResampler();
+            VoiceLiveTap.setSink(this);
+        }
         state = LIVE;
         startRecognizer();
         if (fieldOverlay != null) {
@@ -703,6 +803,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         org.telegram.ui.Dictation.DictationAsr.addListener(downloadsChanged);
         updatePlaceholder();
         pushWords();
+        if (dictating) return;
         AndroidUtilities.cancelRunOnUIThread(watchdog);
         AndroidUtilities.runOnUIThread(watchdog, 250);
     }
@@ -993,6 +1094,11 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
 
     /** ⚙: the voice pauses into its preview (the field with it), the speech settings open */
     private void fieldSpeechSettings() {
+        if (dictating) {
+            if (finalDictation != null) return;
+            host.openSpeechSettings();
+            return;
+        }
         if (state == PAUSED) { // already the paused preview: the settings right away
             sync();
             host.openSpeechSettings();
@@ -1156,8 +1262,10 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
 
     private void dispose(String reason, boolean hideOverlay) {
         if (state == IDLE && overlay == null && fieldOverlay == null) return;
-        final boolean keep = field && state == PAUSED && host.hasVoiceDraft() && ("chat paused".equals(reason) || "destroy".equals(reason));
-        if (field && state != IDLE && !keep) SAVED.remove(snapKey()); // the voice is gone / sent / a new one: forget
+        AndroidUtilities.cancelRunOnUIThread(finishTimeout);
+        finalDictation = null;
+        final boolean keep = !dictating && field && state == PAUSED && host.hasVoiceDraft() && ("chat paused".equals(reason) || "destroy".equals(reason));
+        if (!dictating && field && state != IDLE && !keep) SAVED.remove(snapKey()); // the voice is gone / sent / a new one: forget
         if (state != IDLE) {
             FileLog.d("VoiceLive: dispose (" + reason + ") state=" + (state == LIVE ? "live" : state == REVIEW ? "review" : state == PAUSED ? "paused" : "buffering") + " chars=" + text.length()
                 + " chunks=" + tapChunks);
@@ -1185,11 +1293,12 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         AndroidUtilities.cancelRunOnUIThread(watchdog);
         AndroidUtilities.cancelRunOnUIThread(tapCheck);
         stopAudio();
+        dictating = false;
         if (hideOverlay && overlay != null) overlay.hide();
     }
 
     private void stopAudio() {
-        VoiceLiveTap.clearSink(this);
+        if (!dictating) VoiceLiveTap.clearSink(this);
         if (recognizer != null) {
             recognizer.cancel(); // stops the external audio too
             recognizer = null;
@@ -1247,6 +1356,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
     @Override
     public void onLevel(float level) {
         if (state != LIVE) return;
+        if (dictating) host.onDictationLevel(level);
         if (field) {
             if (fieldOverlay != null) fieldOverlay.setLevel(level);
         } else if (overlay != null) overlay.setLevel(level);
@@ -1268,9 +1378,9 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
     public void onLanguage(String lang) {
         final String name = lang == null ? null : org.telegram.ui.Dictation.DictationController.shownName(lang);
         if (overlay != null && state == LIVE) overlay.setLanguage(name);
-        if (fieldOverlay != null && field && state == LIVE) { // [VOICE-FIELD-LANG]
+        if (field && state == LIVE) {
             fieldLanguage = name;
-            fieldOverlay.setLanguage(name);
+            if (fieldOverlay != null) fieldOverlay.setLanguage(name);
         }
     }
 
@@ -1400,7 +1510,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         recognizerDone = true;
         FileLog.d("VoiceLive: recogniser ended error=" + error + " chars=" + text.length() + " (the voice recording goes on)");
         recognizer = null; // finished by itself: it has already released the external audio
-        VoiceLiveTap.clearSink(this);
+        if (!dictating) VoiceLiveTap.clearSink(this);
         audio = null;
         resampler = null;
         if (TextUtils.isEmpty(text.trim())) {

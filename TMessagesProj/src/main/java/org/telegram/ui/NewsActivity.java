@@ -2691,7 +2691,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 if (set && !thumb) AndroidUtilities.runOnUIThread(this);
             });
             AndroidUtilities.runOnUIThread(this, PREFETCH_TIMEOUT_MS);
-            receiver.setImage(preview.location, "72_72", null, "jpg", part, 1);
+            receiver.setImage(preview.location, FeedItemCell.COMPACT_PREVIEW_FILTER, null, "jpg", part, 1);
         }
 
         @Override public void run() {

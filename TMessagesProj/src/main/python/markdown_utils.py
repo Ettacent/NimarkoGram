@@ -1,4 +1,5 @@
 # Modifications Copyright (C) 2026 Ettacent
+
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -29,11 +30,6 @@ class TLEntityType(Enum):
 
 @dataclass
 class RawEntity:
-    """
-    An object representing the TLRPC message entity. Contains offset, length, and
-    other optional parameters. Must be converted to a TLRPC object using
-    ``RawEntity.to_tlrpc_object()`` before sending.
-    """
     type: TLEntityType
     offset: int
     length: int
@@ -58,9 +54,6 @@ class RawEntity:
 
 @dataclass
 class ParsedMessage(Mapping):
-    """
-    An object containing the final message text and a list of RawEntity objects.
-    """
     text: str
     entities: Tuple[RawEntity, ...]
 
@@ -79,10 +72,6 @@ class ParsedMessage(Mapping):
 
 
 def count_chars_until(string: str, stop_chars: str, start_index: int = 0) -> int:
-    """
-    Returns the number of characters in 'string' (starting at 'start_index')
-    until any character from 'stop_chars' is encountered.
-    """
     for index, char in enumerate(string[start_index:], start=start_index):
         if char in stop_chars:
             return index - start_index
@@ -99,11 +88,6 @@ def get_utf16_code_unit_offset(text: str, python_char_index: int) -> int:
     return utf16_offset
 
 def to_utf16_len(text: str) -> int:
-    """
-    Returns the number of UTF-16 code units required to encode 'text'.
-    Characters outside the Basic Multilingual Plane (code point > 0xFFFF)
-    count as two code units.
-    """
     length_utf16 = 0
     for char in text:
         utf16_step = 2 if ord(char) > 65535 else 1
@@ -111,9 +95,6 @@ def to_utf16_len(text: str) -> int:
     return length_utf16
 
 def parse_markdown(markdown: str) -> ParsedMessage:
-    """
-    :raises SyntaxError: when encountered incorrect markdown syntax
-    """
     markdown = markdown.replace('\r\n', '\n').strip()
     message = ''
     message_len = 0

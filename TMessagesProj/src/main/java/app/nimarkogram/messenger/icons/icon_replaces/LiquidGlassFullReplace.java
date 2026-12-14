@@ -2450,6 +2450,7 @@ public final class LiquidGlassFullReplace extends BaseIconReplace {
         ConsumerSemanticIconReplacements.apply(this, true);
         ReviewedIconReplacements.apply(this, true);
         FinalIconReplacements.apply(this, true);
+        replaces.put(R.drawable.input_dictation, R.drawable.ng_input_dictation_liquid);
         RecordDeleteIconReplacements.apply(this, R.drawable.ng_record_delete_body_liquid, R.drawable.ng_record_delete_lid_liquid);
         IconReplaceUtils.put(replaces, R.drawable.ng_file_download, R.drawable.ng_file_download_liquid);
         IconReplaceUtils.put(replaces, R.drawable.ng_header_download, R.drawable.ng_header_download_liquid);

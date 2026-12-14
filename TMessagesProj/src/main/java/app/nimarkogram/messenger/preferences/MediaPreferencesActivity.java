@@ -1,13 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/**
- * NimarkoMedia native settings screen. Mirrors the Python plugin's
- * create_settings: auto-download switch, YouTube default-format selector, ask
- * YouTube format every time. Plus a test-download tile and the supported
- * platforms info card.
- *
- * Reached from MainPreferencesActivity → "Разное" / "Misc" → NimarkoMedia.
- */
 package app.nimarkogram.messenger.preferences;
 
 import android.view.View;
@@ -126,7 +118,6 @@ public class MediaPreferencesActivity extends BasePreferencesActivity {
         }
     }
 
-    /** Refreshes the recycler so switches/radios show the new state. */
     private void reloadMainInfo() {
         updateItemsAfterToggle();
     }

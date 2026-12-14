@@ -369,12 +369,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private final static float ZOOM_SCALE = 0.1f;
     private final static int MARK_DEFERRED_IMAGE_LOADING = 1;
 
-    // Media Glow needs readable frames (TextureView.getBitmap); a SurfaceView returns null and the
-    // glow falls back to a white poster, so force TextureView when it's enabled. The surface decision
-    // is evaluated LIVE at surface-creation time (see ensurePlayerCreated / video surface setup) rather
-    // than cached here — PhotoViewer is a process-lived singleton, so a cached field would stick to the
-    // value captured at first construction and not react to a later Media Glow toggle until app restart.
-
     private int classGuid;
     private PhotoViewerProvider placeProvider;
     private boolean isVisible;
@@ -472,10 +466,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             titleLayout.setClipToPadding(false);
             container.addView(titleLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
-            // NG: PhotoViewer must never center its title — user reported the
-            // centered title looks awkward in the fullscreen media viewer where
-            // the back button + share/menu icons already balance the right side
-            // visually. centerChatTitle (chat header) still applies separately.
             final boolean centerTitle = false;
             titleTextView = new SimpleTextView[2];
             for (int i = 0; i < 2; ++i) {
@@ -486,9 +476,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 titleTextView[i].setTypeface(AndroidUtilities.bold());
                 titleTextView[i].setDrawablePadding(dp(4));
                 titleTextView[i].setScrollNonFitText(true);
-                // NimarkoGram: the photo-viewer author name must sit exactly like official Telegram. The
-                // centerChatTitle (chat-header) offset leaked in here and nudged the name DOWN dp(2) (with the
-                // date nudged UP dp(1) below), cramping the name against the time. Pin to 0 = official spacing.
                 titleLayout.addView(titleTextView[i], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, centerTitle ? Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL : Gravity.LEFT | Gravity.CENTER_VERTICAL, centerTitle ? 96 : 0, 0, centerTitle ? 96 : 0, 0));
             }
 
@@ -1191,7 +1178,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private boolean playerWasPlaying;
     private boolean playerAutoStarted;
     private boolean playerLooping;
-    // PhotoViewer#pausedOnPause field.
     private boolean autoPausedOnPause;
     private float seekToProgressPending;
     private String shouldSavePositionForCurrentVideo;
@@ -1467,9 +1453,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 String evicted = order.remove(0);
                 editor.remove(Uri.decode(evicted));
             }
-            // First run after upgrading may have no order metadata. Bound the
-            // legacy bag too; exact recency was never persisted, so retaining
-            // the current entry plus any 127 existing entries is safest.
             if (TextUtils.isEmpty(stored) && preferences.getAll().size() > MAX_SAVED_VIDEO_POSITIONS) {
                 int keep = MAX_SAVED_VIDEO_POSITIONS - 1;
                 for (String key : preferences.getAll().keySet()) {
@@ -3113,14 +3096,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
         geometry.invert = receiver.getInvert();
 
-        // Animated media has its own frame handoff and must retain the exact
-        // drawRegion captured by ImageReceiver. For static photos recalculate
-        // the size and vertical bounds from the current receiver geometry, but
-        // keep the horizontal anchor of the last frame which was actually
-        // drawn. During a RecyclerView relayout imageX may briefly contain an
-        // intermediate value while drawRegion still has the stable thumbnail
-        // center. Replacing the whole rect in that frame makes the close
-        // transition jump sideways before the source thumbnail is redrawn.
         boolean animatedFile = receiver.getAnimation() != null;
         boolean animated = animatedFile || receiver.getLottieAnimation() != null;
         RectF resolvedRegion = new RectF();
@@ -5251,10 +5226,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         windowView.setBackground(backgroundDrawable);
         windowView.setFocusable(false);
 
-        // Media Glow must be a real underlay. The close transition image is a
-        // sibling of containerView; drawing the glow inside containerView put a
-        // translucent full-screen layer above that image and made the returning
-        // thumbnail flash as the container faded out.
         mediaGlowView = new View(activity) {
             private final RectF transitionHole = new RectF();
 
@@ -5272,12 +5243,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     glowScale += (animateToScale - scale) * animationValue;
                     glowTranslationY += (animateToY - translationY) * animationValue;
                 } else if (animationStartTime != 0) {
-                    // The glow underlay is drawn before containerView. When a
-                    // cancelled dismiss animation ends, its listener clears
-                    // imageMoveAnimation first and containerView commits these
-                    // target values later in the same frame. Use the endpoint
-                    // here as well, otherwise the underlay can retain the last
-                    // dragged dismiss alpha after the media returns to rest.
                     glowScale = animateToScale;
                     glowTranslationY = animateToY;
                 }
@@ -7932,9 +7897,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 }
             }
 
-            // the system long-press haptic is fired by View.performLongClick() before this callback
-            // returns. Suppress the system haptic when disableVibration is on by toggling
-            // hapticFeedbackEnabled on the button. ItemOptions itself does not emit additional haptics.
             view.setHapticFeedbackEnabled(!AppConfig.disableVibration);
             final boolean showSendAsFile = !canEdit && !captionEdit.hasTimer() && (placeProvider == null || placeProvider.canSendAsFile()) && !hasVideoEditsLostAsDocument();
             final boolean showSchedule = !canEdit && canScheduleMessage && !hasTtl;
@@ -9045,7 +9007,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         videoSubtitleView.setCues(cueGroup != null ? cueGroup.cues : Collections.emptyList());
     }
 
-    /** Lightweight cue renderer that keeps ExoPlayer positioning and bitmap cues intact. */
     private static final class VideoSubtitleView extends View {
         private List<Cue> cues = Collections.emptyList();
         private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -10194,10 +10155,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     private void createVideoControlsInterface() {
         videoPlayerControlFrameLayout = new VideoPlayerControlFrameLayout(containerView.getContext());
-        // PhotoViewer is reused between media opens. Start the video controls
-        // physically hidden as well as logically hidden, otherwise the first
-        // photo opened through a path that does not release a player can show
-        // the freshly-created seek bar for a frame (or until the next video).
         videoPlayerControlFrameLayout.setVisibility(View.GONE);
         videoPlayerControlFrameLayout.setAlpha(0f);
         containerView.addView(videoPlayerControlFrameLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.BOTTOM | Gravity.LEFT));
@@ -11586,10 +11543,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         usedSurfaceView = false;
 
         if (imagesArrLocals.isEmpty()) {
-            // NimarkoGram: evaluate the surface decision LIVE here instead of using the cached
-            // ALLOW_USE_SURFACE field. PhotoViewer is a process-lived singleton, so a field set once
-            // at construction kept a SurfaceView in use after Media Glow was toggled ON later, leaving
-            // surface-creation time keeps the original intent (SurfaceView only when SDK >= 30 and glow off).
             final boolean useSurfaceView = Build.VERSION.SDK_INT >= 30 && !app.nimarkogram.messenger.AppConfig.mediaGlow;
             if (useSurfaceView && injectingVideoPlayerSurface == null) {
                 videoSurfaceView = new SurfaceView(parentActivity);
@@ -11674,12 +11627,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         usedSurfaceView = false;
         updateVideoSubtitles(null);
         if (subtitleItem != null) subtitleItem.setVisibility(View.GONE);
-        // NG guard: clear the video draw-state flags too. The drawTextureView gate (~:20128) keys off
-        // videoSizeSet (+ a still-VISIBLE aspectRatioFrameLayout); left stale after a video, they let the
-        // SurfaceView path (used when Media Glow is OFF on API 30+) composite its frameless GREY fill over the
-        // NEXT item if it is an IMAGE, for a frame before the bitmap decodes ("grey video over a photo/screenshot
-        // in the editor"). preparePlayer always re-inits these before a real video draw, so this is purely
-        // defensive and cannot regress playback.
         videoSizeSet = false;
         textureUploaded = false;
         videoCrossfadeStarted = false;
@@ -11772,9 +11719,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     private void setVideoPlayerControlVisible(boolean visible, boolean animated) {
         if (videoPlayerControlVisible == visible) {
-            // Keep the logical flag and the actual View state in sync. Preview,
-            // quick-close and same-image paths may bypass releasePlayer(), so a
-            // stale visible seek bar must still be hidden on the next photo.
             if (!visible && videoPlayerControlFrameLayout != null
                     && (videoPlayerControlFrameLayout.getVisibility() != View.GONE
                     || videoPlayerControlFrameLayout.getAlpha() != 0f)) {
@@ -11861,8 +11805,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             return;
         }
         app.nimarkogram.messenger.utils.BiometricAccessGuard.runOrAskBeforeDestructive(activity, currentAccount, () -> {
-            // A biometric result may arrive after viewer/activity teardown.
-            // Never turn that lifecycle race into an unauthenticated delete.
             if (parentActivity != activity || activity.isFinishing()
                     || (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) {
                 return;
@@ -12804,8 +12746,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             MediaController.PhotoEntry entry, long time) {
         final CoverOperation operation = beginCoverOperation(entry, time);
 
-        // SurfaceView/TextureView state is UI-owned. PixelCopy may finish
-        // asynchronously, but no View is touched after this UI-thread block.
         if (usedSurfaceView && videoSurfaceView != null) {
             int width = videoSurfaceView.getWidth();
             int height = videoSurfaceView.getHeight();
@@ -14056,8 +13996,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (photoPaintView == null) {
             int w;
             int h;
-            // Paint mode for a PHOTO (e.g. openCurrentPhotoInPaintModeForSelect) can have a plain TextureView
-            // in videoTextureView, not a VideoEditTextureView — guard the cast (was a hard ClassCastException).
             if (videoTextureView instanceof VideoEditTextureView) {
                 VideoEditTextureView textureView = (VideoEditTextureView) videoTextureView;
                 w = textureView.getVideoWidth();
@@ -15181,9 +15119,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         containerView.setTag(1);
         playerAutoStarted = false;
         isCurrentVideo = false;
-        // A PhotoViewer instance survives across opens. Clear any seek bar
-        // leaked by a previous video/Live Photo before the new media type is
-        // resolved; real videos will show it again from preparePlayer().
         setVideoPlayerControlVisible(false, false);
         shownControlsByEnd = false;
         imagesArr.clear();
@@ -16150,7 +16085,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         actionBarContainer.setSubtitle("", animated);
                     }
                 }
-                /** NimarkoGram finish */
             }
 
             if (dialogPhotos != null) {
@@ -17441,11 +17375,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 videoFrameBitmap = null;
             }
         }
-        // NimarkoGram: Media Glow — recapture the glow when the viewer page changes. MUST run AFTER
-        // the center/left/right ImageReceiver swap above: on a swipe `centerImage` is reassigned to
-        // the adjacent receiver, so calling this at the top of setImageIndex would bind the capture
-        // to the OUTGOING photo's receiver (e.g. the dark neighbor), painting its glow under the new
-        // photo. Reading `centerImage` here guarantees the freshly-committed photo is captured.
         if (app.nimarkogram.messenger.AppConfig.mediaGlow) {
             app.nimarkogram.messenger.mediaglow.MediaGlowController.getInstance().onMediaChanged(
                     this, centerImage, getMediaGlowVideoTexture());
@@ -19480,10 +19409,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                             return;
                         }
                         disableShowCheck = false;
-                        // This callback is posted from BackgroundDrawable.draw().
-                        // It can therefore arrive after a close has already
-                        // started. Never let an open-session callback hide the
-                        // source thumbnail during the return handoff.
                         if (sourceHideGeneration == openGeneration
                                 && isVisibleOrAnimating
                                 && currentPlaceObject != null
@@ -19711,10 +19636,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     public void closePhoto(boolean animated, boolean fromEditMode) {
         final int closeRequestGeneration = openGeneration;
         final int closeRequestBinding = parentBindingGeneration;
-        // NimarkoGram: Media Glow close ride-out is started LATER, only once this is a REAL close
-        // (after the master guard below). Calling onClose() at the top fired it on every spurious
-        // closePhoto() — edit-mode/quality early returns and checkAnimation() — fading the glow out
-        // and freeing its bitmap while the photo stayed on screen.
         if (stickerMakerView != null) {
             stickerMakerView.isThanosInProgress = false;
             if (cutOutBtn.isCancelState()) {
@@ -19801,13 +19722,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
         if (actionBar != null) actionBar.closeMenuOverlay(false);
         clearOpeningPreDraw();
-        // No open-session source-hide callback is allowed to survive into the
-        // close transition. A callback which was already posted is rejected by
-        // the generation guard installed when it was created.
         backgroundDrawable.drawRunnable = null;
-        // Invalidate async player/bitmap/cover work at the committed-close
-        // boundary, not at animation end. Otherwise stale callbacks can publish
-        // into the closing viewer during the transition.
         ++openGeneration;
         retireCoverOperation();
         ++segmentationGeneration;
@@ -19816,10 +19731,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         final int closeParentGeneration = closeBinding.parentGeneration;
         final int closeAccount = currentAccount;
         claimCurrentAnimatingImageViews(closeGeneration);
-        // NimarkoGram: this is now a committed close. Freeze Media Glow BEFORE
-        // changing system-UI flags: some OEMs dispatch the resulting inset/layout
-        // update immediately, which otherwise records one normal (unfrozen) frame
-        // between Back and the close animation.
         app.nimarkogram.messenger.mediaglow.MediaGlowController.getInstance().onClose(this);
         if (mediaGlowView != null) {
             mediaGlowView.invalidate();
@@ -20422,10 +20333,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (containerView != null) {
             containerView.setLayerType(View.LAYER_TYPE_NONE, null);
         }
-        // Direct destruction bypasses closePhoto()/onPhotoClosed(). Terminate
-        // Media Glow capture state and restore the source receiver explicitly,
-        // otherwise a deleted PiP/current item can leak a stale glow into the
-        // next viewer and leave its thumbnail hidden.
         app.nimarkogram.messenger.mediaglow.MediaGlowController.getInstance().release(this);
         if (currentPlaceObject != null && currentPlaceObject.imageReceiver != null) {
             currentPlaceObject.imageReceiver.setVisible(true, true);
@@ -20463,7 +20370,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             Instance = null;
         }
         onHideView();
-        // destroy so it doesn't leak switchingToIndex / avatarsArr / avatarsDialogId across
         if (photoViewerHelper != null) {
             photoViewerHelper.release();
             photoViewerHelper = null;
@@ -20800,7 +20706,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (photoPaintView != null) {
             photoPaintView.onResume();
         }
-        // the activity comes back to the foreground.
         if (autoPausedOnPause) {
             autoPausedOnPause = false;
             if (app.nimarkogram.messenger.AppConfig.autoPauseVideo
@@ -20824,12 +20729,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (videoPlayer != null && playerLooping) {
             videoPlayer.setLooping(allowLoopingOnPause());
         }
-        // foreground. Track the pause so onResume can flip it back to playing.
         if (app.nimarkogram.messenger.AppConfig.autoPauseVideo
                 && (isPlayingVideoOrWeb() || photoViewerWebView != null)
                 && !AndroidUtilities.isInPictureInPictureMode(parentActivity)) {
-            // Only known/controllable players are auto-resumed. Generic embeds
-            // are paused best-effort and remain user-controlled on return.
             autoPausedOnPause = isPlayingVideoOrWeb();
             try { pauseVideoOrWeb(); } catch (Throwable ignored) {}
         }
@@ -21177,10 +21079,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         return true;
                     }
                 }
-                // NG: on a playing video the finger is on the screen constantly (tap-pause, reaching for the
-                // seekbar/speed control), so the stock dp(30) + dy/2>dx swipe-to-dismiss threshold fired on tiny
-                // vertical wobbles and the whole video slid down. For video/live-photo require a bigger and
-                // clearly-vertical drag; photos keep the original sensitivity.
                 boolean nmVideoDrag = isCurrentVideo || centerImageIsVideo || centerImageIsLivePhoto;
                 if (placeProvider.canScrollAway() && currentEditMode == EDIT_MODE_NONE && sendPhotoType != SELECT_TYPE_AVATAR && sendPhotoType != SELECT_TYPE_STICKER && canDragDown && !draggingDown && scale == 1 && dy >= dp(nmVideoDrag ? 64 : 30) && (nmVideoDrag ? dy > dx * 3 : dy / 2 > dx)) {
                     draggingDown = true;
@@ -21926,14 +21824,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             translateX = maxX;
         }
         boolean drawTextureView = videoSizeSet && aspectRatioFrameLayout != null && aspectRatioFrameLayout.getVisibility() == View.VISIBLE;
-        // NG (stale-video ghost): only paint the video texture when the CURRENT item is actually a video / live
-        // photo. A rare async race (deferred releasePlayer on editor close, or the closePhoto mid-animation path)
-        // can leave videoSizeSet + a still-VISIBLE aspectRatioFrameLayout from the PREVIOUS video, painting its
-        // last frame over a freshly-shown PHOTO. centerImageIsVideo / centerImageIsLivePhoto are set in
-        // setImageIndex for EVERY path (viewer AND editor) from the current item's isVideo/isLivePhoto, and
-        // videoSizeSet is only ever set by preparePlayer (which runs solely for video/live-photo items) — so when
-        // both flags are false the texture is provably stale. Unlike the earlier isCurrentVideo gate (true only in
-        // the picker/editor → froze viewer videos), this never suppresses real playback.
         if (!isCurrentVideo && !centerImageIsVideo && !centerImageIsLivePhoto) {
             drawTextureView = false;
         }
@@ -23828,7 +23718,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
     private void updateCompressionsCount(int h, int w) {
         int maxSize = Math.max(h, w);
-        // sendVideosAtMaxQuality is on.
         if (app.nimarkogram.messenger.AppConfig.sendVideosAtMaxQuality) {
             if (maxSize > 3840) {
                 compressionsCount = 7;
@@ -24408,14 +24297,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
         boolean drawnCenterImage = false;
         boolean drawTextureView = videoSizeSet && aspectRatioFrameLayout != null && aspectRatioFrameLayout.getVisibility() == View.VISIBLE;
-        // NG (stale-video ghost): only paint the video texture when the CURRENT item is actually a video / live
-        // photo. A rare async race (deferred releasePlayer on editor close, or the closePhoto mid-animation path)
-        // can leave videoSizeSet + a still-VISIBLE aspectRatioFrameLayout from the PREVIOUS video, painting its
-        // last frame over a freshly-shown PHOTO. centerImageIsVideo / centerImageIsLivePhoto are set in
-        // setImageIndex for EVERY path (viewer AND editor) from the current item's isVideo/isLivePhoto, and
-        // videoSizeSet is only ever set by preparePlayer (which runs solely for video/live-photo items) — so when
-        // both flags are false the texture is provably stale. Unlike the earlier isCurrentVideo gate (true only in
-        // the picker/editor → froze viewer videos), this never suppresses real playback.
         if (!isCurrentVideo && !centerImageIsVideo && !centerImageIsLivePhoto) {
             drawTextureView = false;
         }

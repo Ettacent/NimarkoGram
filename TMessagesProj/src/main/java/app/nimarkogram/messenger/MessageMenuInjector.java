@@ -107,7 +107,7 @@ public final class MessageMenuInjector {
         if (attachPath != null && !attachPath.isEmpty()) {
             try {
                 if (new File(attachPath).exists()) return true;
-            } catch (Exception ignore) { /* fall through to FileLoader */ }
+            } catch (Exception ignore) {  }
         }
 
         try {

@@ -1333,9 +1333,6 @@ public class ChatRightsEditActivity extends BaseFragment implements Notification
             myAdminRights = currentChat.admin_rights;
         }
         if (currentUser == null || currentChat == null) {
-            // Rights mutations and ownership transfer require a real InputUser.
-            // Missing account-local cache entries (or a non-user participant)
-            // must not leave an interactive screen backed by a null target.
             return false;
         }
         if (myAdminRights == null) {

@@ -1137,7 +1137,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
                 ? app.nimarkogram.messenger.AppConfig.getAvatarCornersForChat(ringDp, true)
                 : app.nimarkogram.messenger.AppConfig.getAvatarCorners(ringDp, false);
         if (r >= oval.width() / 2f) {
-            return -1; // behaves like a circle anyway
+            return -1;
         }
         return r;
     }

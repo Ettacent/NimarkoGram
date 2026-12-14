@@ -26,7 +26,6 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CubicBezierInterpolator;
-import org.telegram.ui.Components.Premium.GLIcon.DiamondSurfaceView;
 import org.telegram.ui.Components.Premium.GLIcon.GLIconRenderer;
 import org.telegram.ui.Components.Premium.GLIcon.GLIconTextureView;
 import org.telegram.ui.Components.Premium.GLIcon.Icon3D;
@@ -38,7 +37,6 @@ public class WalletDiamondView extends FrameLayout {
     private final int animationSizeDp;
     private final float textureBufferScale;
     private View iconView;
-    private DiamondSurfaceView glView;
     private GLIconTextureView textureView;
     private GLIconRenderer renderer;
     private RLottieImageView lottieView;
@@ -89,27 +87,27 @@ public class WalletDiamondView extends FrameLayout {
     }
 
     public static WalletDiamondView createInline(Context context, int sizeDp) {
-        return new WalletDiamondView(context, sizeDp, true, 1f);
+        return new WalletDiamondView(context, sizeDp);
     }
 
-    public WalletDiamondView(Context context, int sizeDp, boolean useTextureView) {
-        this(context, sizeDp, useTextureView, 3.5f);
-    }
-
-    private WalletDiamondView(Context context, int sizeDp, boolean useTextureView, float textureBufferScale) {
+    public WalletDiamondView(Context context, int sizeDp, boolean reserveDragScale) {
         super(context);
         preferredSize = AndroidUtilities.dp(sizeDp);
         animationSizeDp = sizeDp;
-        this.textureBufferScale = textureBufferScale;
+        textureBufferScale = reserveDragScale ? 3.5f : 1f;
         PowerManager powerManager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
         if ((powerManager != null && powerManager.isPowerSaveMode())
                 || SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_LOW
                 || !supportsGles3(context)) {
             createLottieView();
-        } else if (useTextureView) {
+        } else {
             textureView = new GLIconTextureView(context, GLIconRenderer.DIALOG_STYLE, Icon3D.TYPE_DIAMOND) {
                 @Override
                 public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+                    if (textureBufferScale == 1f) {
+                        super.onSurfaceTextureAvailable(surface, width, height);
+                        return;
+                    }
                     int side = Math.round(Math.min(width, height) * textureBufferScale);
                     surface.setDefaultBufferSize(side, side);
                     super.onSurfaceTextureAvailable(surface, side, side);
@@ -117,6 +115,10 @@ public class WalletDiamondView extends FrameLayout {
 
                 @Override
                 public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+                    if (textureBufferScale == 1f) {
+                        super.onSurfaceTextureSizeChanged(surface, width, height);
+                        return;
+                    }
                     int side = Math.round(Math.min(width, height) * textureBufferScale);
                     surface.setDefaultBufferSize(side, side);
                     setDimensions(side, side);
@@ -125,6 +127,7 @@ public class WalletDiamondView extends FrameLayout {
                 @Override
                 public void onSurfaceTextureUpdated(SurfaceTexture surface) {
                     super.onSurfaceTextureUpdated(surface);
+                    if (textureBufferScale == 1f) return;
                     int side = Math.round(Math.min(getWidth(), getHeight()) * textureBufferScale);
                     if (side > 0) surface.setDefaultBufferSize(side, side);
                 }
@@ -142,20 +145,6 @@ public class WalletDiamondView extends FrameLayout {
             renderer = textureView.mRenderer;
             renderer.diamondResolutionScale = 1f / textureBufferScale;
             iconView = textureView;
-        } else {
-            glView = new DiamondSurfaceView(context) {
-                @Override
-                protected void onRenderError() {
-                    if (glView == this) showLottieFallback();
-                }
-
-                @Override
-                public boolean onTouchEvent(MotionEvent event) {
-                    return !inputDrivenRotation && super.onTouchEvent(event);
-                }
-            };
-            renderer = glView.mRenderer;
-            iconView = glView;
         }
         if (renderer != null) {
             renderer.colorKey1 = Theme.key_starsGradient1;
@@ -167,22 +156,18 @@ public class WalletDiamondView extends FrameLayout {
     }
 
     private void setIdleAnimationEnabled(boolean enabled) {
-        if (glView != null) glView.setIdleAnimationEnabled(enabled);
         if (textureView != null) textureView.setIdleAnimationEnabled(enabled);
     }
 
     private void setRendererPaused(boolean paused) {
-        if (glView != null) glView.setPaused(paused);
         if (textureView != null) textureView.setPaused(paused);
     }
 
     private void whenRendererReady(Runnable callback) {
-        if (glView != null) glView.whenReady(callback);
         if (textureView != null) textureView.whenReady(callback);
     }
 
     private void setRenderScale(float scale) {
-        if (glView != null) glView.setRenderScale(scale);
         if (textureView != null) renderer.diamondResolutionScale = scale / textureBufferScale;
     }
 
@@ -209,10 +194,8 @@ public class WalletDiamondView extends FrameLayout {
         whenRendererReady(null);
         setIdleAnimationEnabled(false);
         setRendererPaused(true);
-        if (glView != null) glView.stopThread();
         if (textureView != null) textureView.stopThread();
         removeView(iconView);
-        glView = null;
         textureView = null;
         renderer = null;
         createLottieView();
@@ -359,7 +342,6 @@ public class WalletDiamondView extends FrameLayout {
     }
 
     public void setStarParticlesView(StarParticlesView particlesView) {
-        if (glView != null) glView.setStarParticlesView(particlesView);
         if (textureView != null) textureView.setStarParticlesView(particlesView);
     }
 
@@ -370,7 +352,6 @@ public class WalletDiamondView extends FrameLayout {
         removeCallbacks(startIdleRotation);
         setClickable(false);
         if (renderer != null) {
-            if (glView != null) glView.reserveRenderScale(3.5f);
             setIdleAnimationEnabled(false);
             restingAngleX = renderer.angleX;
             restingAngleY = renderer.angleY;

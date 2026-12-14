@@ -994,8 +994,8 @@
     },
     {
       "path": "engine/gander/mozilla-find.mjs",
-      "bytes": 10903,
-      "sha256": "cf1fa5bd58c151b77cd86eb85d9c2437cdb0dedb1bbfb8cce6be2fd028333801"
+      "bytes": 10854,
+      "sha256": "e5f244430aeb56c44fa525b6ce85d1b5bd0e2600d5db2eaacf6d65039408fe7d"
     },
     {
       "path": "engine/gander/mozilla/pdf_find_utils.mjs",
@@ -1004,23 +1004,23 @@
     },
     {
       "path": "engine/gander/pdf.mjs",
-      "bytes": 85291,
-      "sha256": "7a3466018abdf8553a7380558bd8f20039b29734a7627aee2e66295a584a59ae"
+      "bytes": 87810,
+      "sha256": "9e1b6a840224c99e22adfe69e554df6ba751d28bef40aa8c75aada11966318bb"
     },
     {
       "path": "engine/gander/search-text.mjs",
-      "bytes": 2432,
-      "sha256": "3f6bdafb9167172e8c2b2ee14d4d93933362ff95b2b5719ab9fba51a4fddcfcd"
+      "bytes": 2383,
+      "sha256": "bc3b3b3e3ef90d417bda5c2b79025822641c3c5afe428e9c6254a83af75866db"
     },
     {
       "path": "engine/gander/night-core.mjs",
-      "bytes": 20322,
-      "sha256": "92baa8eb45cb263c140c8e81dc0324354ae5d7373d2e39b60070571d173f1e69"
+      "bytes": 20273,
+      "sha256": "2b90527d6f91d9ecc0ae99dbde9d20ce6718fef328254144dc1e45f56b510632"
     },
     {
       "path": "engine/gander/night-client.mjs",
-      "bytes": 8865,
-      "sha256": "5b6cf11de53c4c140cbe2ba0bd9fb7def155d4ab759892b3297ebeb5fb87179d"
+      "bytes": 8817,
+      "sha256": "3ddf751e08205434a32289df5f8b427820907a9dcd66dafe3b7e061a9a50d7bb"
     },
     {
       "path": "engine/gander/night-worker.mjs",
@@ -1029,13 +1029,13 @@
     },
     {
       "path": "engine/gander/night-protocol.mjs",
-      "bytes": 2575,
-      "sha256": "f881f83c4a1e30924db7ca2530ee383de33e89ba1e0dd6a897ff9eb3924db311"
+      "bytes": 2526,
+      "sha256": "46c8e1738d1ff79a260483b858ab111dfff328adbed1cf46840747aca6d35910"
     },
     {
       "path": "engine/gander/night-clip.mjs",
-      "bytes": 2733,
-      "sha256": "c5789526be751724dc25c197ac866e5cf1c2b2b4ec118e6f34780b6066d26279"
+      "bytes": 2685,
+      "sha256": "775d9f2d6e61e58b1576edfbf889067e73b811d99a056e5c3058b4a4d5d4f646"
     },
     {
       "path": "engine/gander/raster-canvas.mjs",

@@ -481,6 +481,11 @@ public final class VoipRelayAuth {
         return disk;
     }
 
+    static boolean canUse(int account, Credential credential) {
+        return credential != null && credential.uid == uidOf(account)
+                && isUsable(credential, readyNowSeconds(account));
+    }
+
     private static boolean isUsable(Credential c, long now) {
         return now > 0 && c != null && c.hmac != null && c.hmac.length == 32 && c.expiry - ACCEPT_SKEW_S > now;
     }

@@ -1639,6 +1639,12 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
         return true;
     }
 
+    public final float getBottomStretchDistance() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || getOverScrollMode() == OVER_SCROLL_NEVER
+                || isGlowDisabled() || mBottomGlow == null || mBottomGlow.isFinished()) return 0f;
+        return mBottomGlow.getDistance();
+    }
+
     protected void finishVerticalEdgeEffects() {
         finishTopEdgeEffect();
         if (mBottomGlow != null && !mBottomGlow.isFinished()) {

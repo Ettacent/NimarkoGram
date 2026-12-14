@@ -1,11 +1,4 @@
-"""
-extera_utils.metadata_parser — read a plugin's declared __metadata__.
-
-Delegates to NimarkoGram's ``utils.metadata_parser.get_metadata(path)`` which
-parses the ``__version__`` / ``__name__`` / ``__author__`` / ... module-level
-constants out of a .py plugin file. The plugin path is resolved through the
-real PluginsController.
-"""
+# Modifications Copyright (C) 2026 Ettacent
 
 from utils import metadata_parser as _mp
 from extera_utils.get_caller import get_plugin_id
@@ -24,10 +17,6 @@ def _resolve_path(plugin):
         return None
 
 def get_metadata(plugin=None):
-    """
-    Return a dict of metadata for the given plugin id / path, or for the
-    calling plugin if ``plugin`` is omitted. Returns ``{}`` on failure.
-    """
     path = _resolve_path(plugin)
     if not path:
         return {}

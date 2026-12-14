@@ -4,6 +4,7 @@ package app.nimarkogram.messenger.feed;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Bundle;
 import android.util.TypedValue;
@@ -32,6 +33,7 @@ import org.telegram.ui.ChatActivityContainer;
 import org.telegram.ui.MainTabsActivity;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.ItemOptions;
 
 import app.nimarkogram.messenger.utils.ui.ModernOptionsSheet;
@@ -50,12 +52,15 @@ public final class ChannelFeedActivity extends FeedFragment implements MainTabsA
     private ActionBarMenuItem edit;
     private long tabMenuKeyTicket = -1;
     private MainTabsActivity mainTabsHost;
+    private final Rect tabViewport = new Rect();
     private boolean nativeHeaderCovered;
     private int mainTabsBottomInset;
     private boolean newerScheduled, newerPending;
     private final Runnable newer = () -> {
         newerScheduled = false;
         if (!newerPending || !resumed || !fullyVisible || !isOwner() || !initialized || isChannelSearchOpen()) return;
+        if (mainTabsHost != null && (mainTabsHost.isPageTransitionRunning()
+                || mainTabsHost.isNewsSourceTransitionRunningForNotifications())) return;
         TimelineController controller = TimelineController.peekInstance(currentAccount);
         if (controller != null && controller.isLoading()) return;
         newerPending = false;
@@ -159,6 +164,11 @@ public final class ChannelFeedActivity extends FeedFragment implements MainTabsA
         activeController.setUiActive(true);
         root.addView(chat, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         return root;
+    }
+
+    public boolean isOutsideTabViewport() {
+        return mainTabsHost != null && mainTabsHost.isPageTransitionRunning()
+                && fragmentView != null && !fragmentView.getLocalVisibleRect(tabViewport);
     }
 
     public boolean prepareCachedReader() {
@@ -341,6 +351,11 @@ public final class ChannelFeedActivity extends FeedFragment implements MainTabsA
         final ChatActivity child = chat.chatActivity;
         mainTabsHost.onFeedTabOverlayChanged(this, isChannelSearchOpen() || child.getActionBar().isActionModeShowed());
         mainTabsHost.onFeedBottomPanelProgress(this, child.getFeedBottomPanelProgress());
+    }
+
+    public void setNewsTransitionSnow(boolean active, float visibleFraction) {
+        SizeNotifierFrameLayout content = chat == null ? null : chat.chatActivity.getContentView();
+        if (content != null) content.setSnowTransition(active, visibleFraction);
     }
 
     @Override public View getNewsSourceToolbar() {
@@ -624,6 +639,10 @@ public final class ChannelFeedActivity extends FeedFragment implements MainTabsA
 
     public void onFeedHistoryPageDelivered(ChatActivity source) {
         if (newerPending && initialized && chat != null && source == chat.chatActivity) scheduleNewerFeedRefresh();
+    }
+
+    public void onFeedNavigationSettled() {
+        if (newerPending && isSelectedMainTab()) scheduleNewerFeedRefresh();
     }
 
     private void scheduleNewerFeedRefresh() {

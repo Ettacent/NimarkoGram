@@ -419,7 +419,6 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
             } else {
                 lastWasDivider = false;
             }
-            // fall through into the original switch below
             renderSettingItem(item, items);
         }
     }

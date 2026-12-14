@@ -178,6 +178,12 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
         });
     }
 
+    @Nullable
+    public static synchronized GramWallet peekInstance(int account) {
+        GramWallet wallet = Instance[account];
+        return wallet != null && wallet.isCurrentSession() ? wallet : null;
+    }
+
     public static synchronized GramWallet getInstance(int num) {
         GramWallet localInstance = Instance[num];
         if (localInstance != null && !localInstance.isCurrentSession()) {
@@ -303,6 +309,22 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
         if (!(state instanceof TL_wallet.TL_walletState)) return 0;
         final TL_wallet.TL_walletState state = (TL_wallet.TL_walletState) this.state;
         return state.balance;
+    }
+
+    public static long profileBalance(int account, long owner, TL_wallet.card card) {
+        if (owner <= 0 || TextUtils.isEmpty(card.address)) return card.balance;
+        final GramWallet wallet = peekInstance(account);
+        if (wallet == null || owner != wallet.sessionUserId) return card.balance;
+        final String address = wallet.getAddress();
+        if (TextUtils.isEmpty(address) || !(card.address.equals(address) || addressEquals(card.address, address))) {
+            return card.balance;
+        }
+        return wallet.getBalance();
+    }
+
+    public void refreshProfileBalance() {
+        if (!isCurrentSession() || requestingStateId >= 0) return;
+        if (android.os.SystemClock.elapsedRealtime() - lastStateRequestAt >= 2000L) requestState();
     }
 
     public boolean isBackupEnabled() {
@@ -575,22 +597,26 @@ public class GramWallet implements GramWalletStreaming.IGramWalletStreamingSubsc
     }
 
     private int requestingStateId = -1;
+    private long lastStateRequestAt;
 
     private void requestState() {
         if (!isCurrentSession()) return;
         log("requesting state");
+        lastStateRequestAt = android.os.SystemClock.elapsedRealtime();
+        final TL_wallet.WalletState requestedFor = this.state;
         requestingStateId = getConnectionsManager().sendRequestTyped(new TL_wallet.getState(), AndroidUtilities::runOnUIThread, (state, err) -> {
             if (!isCurrentSession()) return;
             requestingStateId = -1;
+            if (this.state != requestedFor) return;
             if (state == null) {
-                err("requesting gasless info: " + (err != null ? err.text : "NULL_ERROR"));
+                err("requesting state: " + (err != null ? err.text : "NULL_ERROR"));
                 return;
             }
             final long now = System.currentTimeMillis();
             if (state instanceof TL_wallet.TL_walletState && this.state instanceof TL_wallet.TL_walletState && balanceFromStreaming) {
                 final TL_wallet.TL_walletState oldState = (TL_wallet.TL_walletState) this.state;
                 final TL_wallet.TL_walletState newState = (TL_wallet.TL_walletState) state;
-                if (now - streamingBalanceReceivedTime < 30 * 1000) {
+                if (now - streamingBalanceReceivedTime < 30 * 1000 && addressEquals(oldState.address, newState.address)) {
                     newState.balance = oldState.balance;
                 } else {
                     serverBalanceReceivedTime = now;

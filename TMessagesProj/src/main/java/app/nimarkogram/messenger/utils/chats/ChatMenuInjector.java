@@ -1,6 +1,7 @@
 
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.utils.chats;
 
@@ -147,11 +148,13 @@ public final class ChatMenuInjector {
 
         public ActionBarMenuItem.Item attach(ActionBarMenuItem header, ChatActivity chat, int icon, String title) {
             if (actions.isEmpty()) return null;
-            ItemOptions page = createHeaderSubmenu(header, chat);
-            for (Action action : actions) {
-                addHeaderAction(page, header, chat, action.id(), action.icon(), action.title());
-            }
-            return item = attachHeaderSubmenu(page, header, icon, title);
+            return item = header.lazilyAddSwipeBackItem(icon, null, title, () -> {
+                ItemOptions page = createHeaderSubmenu(header, chat);
+                for (Action action : actions) {
+                    addHeaderAction(page, header, chat, action.id(), action.icon(), action.title());
+                }
+                return headerSubmenuContent(page, header);
+            });
         }
 
         public boolean addToSidebar(ItemOptions parent, ActionBarMenuSubItem source, ChatActivity chat) {
@@ -189,14 +192,16 @@ public final class ChatMenuInjector {
         });
     }
     public static ActionBarMenuItem.Item attachHeaderSubmenu(ItemOptions options, ActionBarMenuItem headerItem, int icon, String title) {
-        if (options.getLinearLayout().getChildCount() > 2) {
-            ScrollView content = new ScrollView(headerItem.getContext());
-            content.setVerticalScrollBarEnabled(false);
-            content.addView(options.getLinearLayout(), new ScrollView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return headerItem.lazilyAddSwipeBackItem(icon, null, title, content);
-        }
-        return null;
+        if (options.getLinearLayout().getChildCount() <= 2) return null;
+        return headerItem.lazilyAddSwipeBackItem(icon, null, title, headerSubmenuContent(options, headerItem));
+    }
+
+    private static ScrollView headerSubmenuContent(ItemOptions options, ActionBarMenuItem headerItem) {
+        ScrollView content = new ScrollView(headerItem.getContext());
+        content.setVerticalScrollBarEnabled(false);
+        content.addView(options.getLinearLayout(), new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return content;
     }
     public static void injectAdminShortcuts(ActionBarMenuItem headerItem, ChatActivity chatActivity, TLRPC.Chat currentChat) {
         attachAdminShortcuts(headerItem, chatActivity, currentChat);

@@ -199,7 +199,7 @@ public class RLottieDrawable extends BitmapDrawable implements Animatable, Bitma
     }
 
     private final class CacheGenerationTask implements Runnable {
-        final AtomicInteger state = new AtomicInteger(); // queued, running, cancelled
+        final AtomicInteger state = new AtomicInteger();
 
         @Override
         public void run() {

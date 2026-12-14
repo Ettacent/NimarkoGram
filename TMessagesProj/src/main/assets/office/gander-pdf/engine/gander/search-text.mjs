@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Modifications Copyright (C) 2026 Ettacent.
  * Adapts Mozilla PDF.js v6.3.289 helpers; Mozilla 2012/2018/2021 Apache notices and
  * full license travel with mozilla-find.mjs / MOZILLA_SEARCH_NOTICE.txt.

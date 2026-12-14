@@ -34,8 +34,8 @@ public class CryptoCard extends BaseInfoCard {
     };
 
     private static final class CurrencyInfo {
-        final String symbol; // custom symbol, or null to fall back to the JDK symbol
-        final boolean suffix; // sk9's "d" flag: true -> suffix+space, false -> prefix+no-space
+        final String symbol;
+        final boolean suffix;
         CurrencyInfo(String symbol, boolean suffix) {
             this.symbol = symbol;
             this.suffix = suffix;
@@ -63,7 +63,7 @@ public class CryptoCard extends BaseInfoCard {
     }
 
     private final int pillId;
-    private final String coinKey; // "ton" / "btc", or null for the USD/forex pill
+    private final String coinKey;
     private final int iconRes;
 
     private boolean errorState;
@@ -87,7 +87,7 @@ public class CryptoCard extends BaseInfoCard {
 
     @Override
     public long getRefreshInterval() {
-        return 90000; // 1.5 minutes (above InfoCardRates' ~60s network floor, so each tick actually refetches)
+        return 90000;
     }
 
     private String renderedCurrency;
@@ -146,13 +146,13 @@ public class CryptoCard extends BaseInfoCard {
             return;
         }
         errorState = false;
-        removeCallbacks(retryRunnable); // data landed — stop the cold-start retry loop
-        retryAttempt = 0;              // next time an error happens, retry fast again
+        removeCallbacks(retryRunnable);
+        retryAttempt = 0;
         setIcon(iconRes);
         String ccy = resolveCardCurrency(getCardId(), InfoCardsConfig.getTargetCurrency(getCardId()));
         double value;
         if (coinKey == null) {
-            value = InfoCardRates.fiatRate(ccy);       // 1 USD in ccy
+            value = InfoCardRates.fiatRate(ccy);
         } else {
             value = InfoCardRates.coinInFiat(coinKey, ccy);
         }
@@ -210,8 +210,8 @@ public class CryptoCard extends BaseInfoCard {
         String amount = nf.format(scaled);
 
         CurrencyInfo info = CURRENCIES.get(iso);
-        String symbol = info != null ? info.symbol : null; // custom symbol (may be null)
-        boolean custom = symbol != null;                   // sk9's "z": we had a custom symbol
+        String symbol = info != null ? info.symbol : null;
+        boolean custom = symbol != null;
         if (!custom) {
             try {
                 symbol = Currency.getInstance(iso).getSymbol(Locale.US);
@@ -233,7 +233,7 @@ public class CryptoCard extends BaseInfoCard {
 
     @Override
     protected boolean isBranded() {
-        return true; // TON/BTC/USD render the colourful brand gradient (exteraGram's vw2); the rest are flat.
+        return true;
     }
 
     @Override
@@ -286,7 +286,7 @@ public class CryptoCard extends BaseInfoCard {
         if (!InfoCardRates.hasCached()) return null;
         final String coin;
         if (cardId == InfoCardType.TON.id) coin = "ton";
-        else coin = null; // USD pill = fiat forex rate (1 USD in ccy)
+        else coin = null;
         String ccy = resolveCardCurrency(cardId, InfoCardsConfig.getTargetCurrency(cardId));
         double value = coin != null ? InfoCardRates.coinInFiat(coin, ccy) : InfoCardRates.fiatRate(ccy);
         if (Double.isNaN(value) || value <= 0) return null;

@@ -2,6 +2,9 @@
 
 package app.nimarkogram.messenger.preferences.utils;
 
+import app.nimarkogram.messenger.preferences.AppearancePreferencesActivity;
+import app.nimarkogram.messenger.preferences.ChatsPreferencesActivity;
+import app.nimarkogram.messenger.preferences.AboutPreferencesActivity;
 import java.util.Iterator;
 
 import android.text.TextUtils;
@@ -127,22 +130,28 @@ public class SettingsRegistry {
             }
             addBuiltIn("nimarko_general", MainPreferencesActivity.ID_GENERAL, R.string.NM_Cat_General);
             addBuiltIn("nimarko_appearance", MainPreferencesActivity.ID_APPEARANCE, R.string.NM_Cat_Appearance);
-            addBuiltIn("nimarko_chats", MainPreferencesActivity.ID_CHATS, R.string.NM_Cat_Chats);
-            addBuiltIn("nimarko_camera", MainPreferencesActivity.ID_CAMERA, R.string.NM_Cat_Camera);
+            addBuiltIn("nimarko_chats", MainPreferencesActivity.ID_CHATS, R.string.NM_ChatsMedia);
+            addBuiltIn("nimarko_camera", ChatsPreferencesActivity.class, ChatsPreferencesActivity.CAMERA_LINK, R.string.NM_Cat_Camera);
             addBuiltIn("nimarko_privacy", MainPreferencesActivity.ID_PRIVACY, R.string.NM_Cat_Privacy);
             if (ClientPlugins.supported()) {
                 addBuiltIn("nimarko_plugins", MainPreferencesActivity.ID_PLUGINS, R.string.Plugins);
             }
-            addBuiltIn("nimarko_media", MainPreferencesActivity.ID_NIMARKO_MEDIA, R.string.NM_DownloadMedia);
-            addBuiltIn("nimarko_banners", MainPreferencesActivity.ID_BANNERS, R.string.NM_BAN_Title);
+            addBuiltIn("nimarko_media", ChatsPreferencesActivity.class, ChatsPreferencesActivity.DOWNLOAD_LINK, R.string.NM_DownloadMedia);
+            addBuiltIn("nimarko_banners", AppearancePreferencesActivity.class, AppearancePreferencesActivity.BANNERS_LINK, R.string.NM_BAN_Title);
             if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY) addBuiltIn("nimarko_wsbypass", MainPreferencesActivity.ID_WSBYPASS, R.string.NM_WSB_Title);
-            addBuiltIn("nimarko_textanim", MainPreferencesActivity.ID_TEXTANIM, R.string.NM_TA_Title);
-            addBuiltIn("nimarko_infocards", MainPreferencesActivity.ID_PILLSTACK, R.string.NM_CARDS_Title);
-            addBuiltIn("nimarko_debug", MainPreferencesActivity.ID_DEBUG, R.string.NM_HUB_Debug);
-            addBuiltIn("nimarko_restart", MainPreferencesActivity.ID_RESTART, R.string.NM_HUB_Restart);
-            if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY) {
-                addBuiltIn("nimarko_updates", MainPreferencesActivity.ID_UPDATES, R.string.UP_CheckForUpdates);
+            addBuiltIn("nimarko_textanim", AppearancePreferencesActivity.class, AppearancePreferencesActivity.ANIMATION_LINK, R.string.NM_TA_Title);
+            if (ClientPlugins.supported()) {
+                addBuiltIn("nimarko_infocards", AppearancePreferencesActivity.class, AppearancePreferencesActivity.CARDS_LINK, R.string.NM_CARDS_Title);
+            } else {
+                addBuiltIn("nimarko_infocards", MainPreferencesActivity.ID_PILLSTACK, R.string.NM_CARDS_Title);
             }
+            addBuiltIn("nimarko_debug", AboutPreferencesActivity.class, MainPreferencesActivity.ID_DEBUG, R.string.NM_SettingsAdvanced);
+            addBuiltIn("nimarko_restart", AboutPreferencesActivity.class, MainPreferencesActivity.ID_RESTART, R.string.NM_HUB_Restart);
+            if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY) {
+                addBuiltIn("nimarko_updates", AboutPreferencesActivity.class, MainPreferencesActivity.ID_UPDATES, R.string.UP_CheckForUpdates);
+            }
+            addBuiltIn("nimarko_about", MainPreferencesActivity.ID_ABOUT, R.string.NM_About);
+            addBuiltIn("nimarko_source_code", AboutPreferencesActivity.class, MainPreferencesActivity.ID_SOURCE_CODE, R.string.NM_HUB_SourceCode);
             entriesCreated = true;
         }
     }
@@ -272,12 +281,16 @@ public class SettingsRegistry {
     }
 
     private void addBuiltIn(String alias, int itemId, int titleRes) {
+        addBuiltIn(alias, MainPreferencesActivity.class, itemId, titleRes);
+    }
+
+    private void addBuiltIn(String alias, Class<? extends BaseFragment> owner, int itemId, int titleRes) {
         RegistryState current = registryState;
         LinkedHashMap<String, Entry> aliases = new LinkedHashMap<>(current.aliases);
         HashMap<Integer, Entry> prepared = new HashMap<>(current.prepared);
         Entry previous = aliases.get(alias);
         Entry entry = new Entry(previous == null ? nextGuid() : previous.guid, alias,
-                MainPreferencesActivity.class, LocaleController.getString(titleRes),
+                owner, LocaleController.getString(titleRes),
                 LocaleController.getString(R.string.NimarkoGramSettings));
         entry.itemId = itemId;
         entry.explicitAlias = true;

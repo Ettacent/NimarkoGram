@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Modifications Copyright (C) 2026 Ettacent. Gander (MIT); see the accompanying Gander license. */
 window.OfficePdfCapabilities = function (message) {
   var match = /(?:Chrome|Chromium)\/(\d+)/.exec(navigator.userAgent);

@@ -226,7 +226,12 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
             checkImageView.setScaleType(ImageView.ScaleType.CENTER);
             checkImageView.setContentDescription(getString(R.string.Edit));
             addView(checkImageView, LayoutHelper.createFrame(48, 48, (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.TOP, 8, 8, 8, 0));
-            checkImageView.setOnClickListener(v -> presentFragment(new ProxySettingsActivity(currentInfo)));
+            checkImageView.setOnClickListener(v -> {
+                if (currentInfo == null) return;
+                presentFragment(isOwnWsBypass(currentInfo)
+                        ? app.nimarkogram.messenger.distribution.ClientRelays.settings(false)
+                        : new ProxySettingsActivity(currentInfo));
+            });
 
             checkBox = new CheckBox2(context, 21);
             checkBox.setColor(Theme.key_checkbox, Theme.key_radioBackground, Theme.key_checkboxCheck);
@@ -259,6 +264,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                         : proxyInfo.getSettings().getAddress() + ":" + proxyInfo.getSettings().getPort();
             }
             textView.setText(label);
+            checkImageView.setContentDescription(isOwnWsBypass(proxyInfo) ? label : getString(R.string.Edit));
             currentInfo = proxyInfo;
             updateStatus();
         }
@@ -641,32 +647,32 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     updateRows(true);
                     return;
                 }
-                if (SharedConfig.currentProxy == null) {
-                    if (!proxyList.isEmpty()) {
-                        SharedConfig.currentProxy = proxyList.get(0);
-
-                        if (!useProxySettings) {
-                            SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
-                            SharedConfig.currentProxy.getSettings().toSharedPreferences(editor);
-                            editor.commit();
-                        }
-                    } else {
+                SharedConfig.ProxyInfo selected = SharedConfig.currentProxy;
+                if (selected == null) {
+                    if (proxyList.isEmpty()) {
                         presentFragment(new ProxySettingsActivity());
                         return;
                     }
+                    selected = proxyList.get(0);
                 }
-                useProxySettings = !useProxySettings;
-
-                TextCheckCell textCheckCell = (TextCheckCell) view;
-                textCheckCell.setChecked(useProxySettings);
-
+                boolean enable = !useProxySettings;
+                if (enable) {
+                    app.nimarkogram.messenger.distribution.ClientRelays.beforeProxySelection(selected);
+                    SharedConfig.currentProxy = selected;
+                }
                 SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
-                editor.putBoolean("proxy_enabled", useProxySettings);
-                editor.commit();
+                if (enable) {
+                    selected.getSettings().toSharedPreferences(editor);
+                    if (selected.getSettings().getType() != ProxySettings.Type.SOCKS5) {
+                        editor.putBoolean("proxy_enabled_calls", false);
+                    }
+                }
+                editor.putBoolean("proxy_enabled", enable).apply();
                 reconcileProxyState();
+                ((TextCheckCell) view).setChecked(useProxySettings);
                 updateRows(true);
 
-                ConnectionsManager.setProxySettings(useProxySettings, SharedConfig.currentProxy.getSettings());
+                ConnectionsManager.setProxySettings(useProxySettings, selected.getSettings());
                 NotificationCenter.getGlobalInstance().removeObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
                 NotificationCenter.getGlobalInstance().addWeakObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
@@ -703,9 +709,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 }
                 SharedConfig.ProxyInfo info = proxyAt(position);
                 if (info == null || !(view instanceof TextDetailProxyCell) || ((TextDetailProxyCell) view).currentInfo != info) return;
-                if (!isOwnWsBypass(info) && app.nimarkogram.messenger.distribution.ClientRelays.enabled()) {
-                    app.nimarkogram.messenger.distribution.ClientRelays.disable();
-                }
+                app.nimarkogram.messenger.distribution.ClientRelays.beforeProxySelection(info);
                 useProxySettings = true;
                 SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
                 info.getSettings().toSharedPreferences(editor);
@@ -744,7 +748,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                         if (isOwnWsBypass(info)) {
                             continue;
                         }
-                        SharedConfig.deleteProxy(info);
+                        app.nimarkogram.messenger.distribution.ClientRelays.deleteSavedProxy(info);
                     }
                     reconcileProxyState();
                     NotificationCenter.getGlobalInstance().removeObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
@@ -800,7 +804,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                                 if (isOwnWsBypass(info)) {
                                     continue;
                                 }
-                                SharedConfig.deleteProxy(info);
+                                app.nimarkogram.messenger.distribution.ClientRelays.deleteSavedProxy(info);
                             }
                             reconcileProxyState();
                             NotificationCenter.getGlobalInstance().removeObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
@@ -1028,17 +1032,11 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, proxyInfo);
                 continue;
             }
-            proxyInfo.checking = true;
-            ConnectionsManager.getInstance(currentAccount).checkProxy(proxyInfo.getSettings(), time -> AndroidUtilities.runOnUIThread(() -> {
-                proxyInfo.availableCheckTime = SystemClock.elapsedRealtime();
-                proxyInfo.checking = false;
-                if (time == -1) {
-                    proxyInfo.available = false;
-                    proxyInfo.ping = 0;
-                } else {
-                    proxyInfo.ping = time;
-                    proxyInfo.available = true;
-                }
+            ProxySettings checkedSettings = proxyInfo.getSettings();
+            Object check = proxyInfo.beginCheck(checkedSettings);
+            if (check == null) continue;
+            ConnectionsManager.getInstance(currentAccount).checkProxy(checkedSettings, time -> AndroidUtilities.runOnUIThread(() -> {
+                if (!proxyInfo.finishCheck(check, time)) return;
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, proxyInfo);
             }));
         }

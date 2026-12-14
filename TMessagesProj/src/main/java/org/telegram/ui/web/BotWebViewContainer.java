@@ -559,7 +559,6 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             webView.onPause();
         }
 
-        // We can't use javascript interface because of minSDK 16, it can be exploited because of reflection access
         if (bot) {
             if (proxy instanceof BotWebViewProxy) {
                 botWebViewProxy = (BotWebViewProxy) proxy;

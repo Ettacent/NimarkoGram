@@ -271,7 +271,7 @@ public class BitmapsCache {
                         countDownLatch[index].await();
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
-                        return; // finally drains workers before releasing buffers
+                        return;
                     }
                 }
 
@@ -333,7 +333,7 @@ public class BitmapsCache {
             }
             if (closed.get() || cancelled.get() || frameOffsets.isEmpty()) {
                 randomAccessFile.close();
-                return; // Never publish a partial/empty cache as ready.
+                return;
             }
             int arrayOffset = (int) randomAccessFile.length();
 

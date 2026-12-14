@@ -18,7 +18,14 @@ public final class MessagePreviewCrossfade {
     public interface Alignment {
         boolean isCentered();
         default float getHorizontalFactor() { return isCentered() ? .5f : 0f; }
+        default float getHorizontalOffset(int frameWidth, int contentWidth) {
+            return (frameWidth - contentWidth) * getHorizontalFactor();
+        }
     }
+    public static final int FADE_THROUGH_DURATION_MS = 200;
+    private static final float FADE_THROUGH_SWITCH = 75f / FADE_THROUGH_DURATION_MS;
+    private static final int FADE_THROUGH_MIN_ALPHA = 64;
+
     private final View owner;
     private final Paint outgoingPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint incomingPaint = new Paint();
@@ -65,7 +72,7 @@ public final class MessagePreviewCrossfade {
             } else {
                 snapshot = Bitmap.createBitmap(contentWidth(), contentHeight(), Bitmap.Config.ARGB_8888);
                 Canvas canvas = new Canvas(snapshot);
-                canvas.translate((snapshot.getWidth() - owner.getWidth()) * horizontalFactor(), 0);
+                canvas.translate(horizontalOffset(snapshot.getWidth(), owner.getWidth()), 0);
                 final float savedProgress = progress;
                 progress = capturedProgress;
                 try {
@@ -115,14 +122,28 @@ public final class MessagePreviewCrossfade {
     private int contentWidth() { return Math.max(owner.getWidth(), outgoing == null ? 0 : outgoing.getWidth()); }
     private int contentHeight() { return Math.max(owner.getHeight(), outgoing == null ? 0 : outgoing.getHeight()); }
 
-    private float horizontalFactor() { return alignment == null ? 0f : alignment.getHorizontalFactor(); }
+    private float horizontalOffset(int frameWidth, int contentWidth) {
+        return alignment == null ? 0f : alignment.getHorizontalOffset(frameWidth, contentWidth);
+    }
+
+    public static float fadeThroughProgress(float p) {
+        float alpha = fadeThroughAlpha(p) / 255f;
+        return .5f * (p < FADE_THROUGH_SWITCH ? 1f - alpha : 1f + alpha);
+    }
+
+    private static int fadeThroughAlpha(float p) {
+        final boolean leaving = p < FADE_THROUGH_SWITCH;
+        final float t = leaving ? p / FADE_THROUGH_SWITCH : (1f - p) / (1f - FADE_THROUGH_SWITCH);
+        return 255 - Math.round((255 - FADE_THROUGH_MIN_ALPHA) * t * t * t);
+    }
+
     public void draw(Canvas canvas, Content content) {
         if (outgoing == null || progress >= 1f) {
             content.draw(canvas);
             return;
         }
         int alpha = Math.round(255 * progress);
-        float outgoingX = (owner.getWidth() - outgoing.getWidth()) * horizontalFactor();
+        float outgoingX = horizontalOffset(owner.getWidth(), outgoing.getWidth());
         float left = Math.min(0f, outgoingX);
         float right = Math.max(owner.getWidth(), outgoingX + outgoing.getWidth());
         int layer = canvas.saveLayer(left, 0, right, contentHeight(), null);

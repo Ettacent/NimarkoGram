@@ -32,6 +32,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
         this.insetsAnimator = new FactorAnimator(0, new FactorAnimator.Target() {
             @Override
             public void onFactorChanged(int id, float factor, float fraction, FactorAnimator callee) {
+                if (released) return;
                 insetsMaxRect.applyAnimation(factor);
                 insetsImeRect.applyAnimation(factor);
                 keyboardVisibility.applyAnimation(factor);
@@ -40,6 +41,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
 
             @Override
             public void onFactorChangeFinished(int id, float finalFactor, FactorAnimator callee) {
+                if (released) return;
                 boolean changed = false;
                 if (getAnimatedImeBottomInset() == 0 && inAppKeyboardState == IN_APP_IME_STATE_HIDE_AFTER_ANIMATION_END || inAppKeyboardState == IN_APP_IME_STATE_HIDE_AFTER_KEYBOARD_OPEN) {
                     inAppKeyboardState = IN_APP_IME_STATE_HIDDEN;
@@ -59,9 +61,32 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
         }, AdjustPanLayoutHelper.keyboardInterpolator, AdjustPanLayoutHelper.keyboardDuration);
     }
 
+    private boolean released;
+
+    public final void release() {
+        if (released) return;
+        released = true;
+        if (animatedInsetsProvider != null) animatedInsetsProvider.unsubscribeFromWindowInsetsAnimation(this);
+        if (pendingFinalInsets != null && animatedInsetsProviderTarget != null) {
+            animatedInsetsProviderTarget.removeCallbacks(pendingFinalInsets);
+        }
+        pendingFinalInsets = null;
+        animatedInsetsProvider = null;
+        animatedInsetsProviderTarget = null;
+        AndroidUtilities.cancelRunOnUIThread(closeInAppKeyboard);
+        keyboardState.setKeyboardVisibility(false, true, false);
+        insetsAnimator.cancel();
+        if (locked) {
+            locked = false;
+            locker.unlock();
+        }
+        lastInsets = null;
+    }
+
     private boolean locked;
 
     private void checkAnimationsLocker() {
+        if (released) return;
         final boolean animating = insetsAnimator.isAnimating();
         if (!locked && animating) {
             locked = true;
@@ -74,6 +99,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
     }
 
     private void onKeyboardStateChanged(KeyboardState.State state) {
+        if (released) return;
         if (state == KeyboardState.State.STATE_FULLY_VISIBLE && (inAppKeyboardState == IN_APP_IME_STATE_HIDE_AFTER_ANIMATION_END || inAppKeyboardState == IN_APP_IME_STATE_HIDE_AFTER_KEYBOARD_OPEN)) {
             inAppKeyboardState = IN_APP_IME_STATE_HIDDEN;
         }
@@ -112,6 +138,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
         return insets;
     }
     private void setInsets(@Nullable WindowInsetsCompat insets, boolean animated) {
+        if (released) return;
         insets = filterInsets(insets);
         this.lastInsets = insets;
 
@@ -239,6 +266,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
 
     @Override
     public void requestInAppKeyboardHeight(int inAppKeyboardHeight) {
+        if (released) return;
         if (this.inAppKeyboardHeight != inAppKeyboardHeight || inAppKeyboardState != IN_APP_IME_STATE_VISIBLE) {
             AndroidUtilities.cancelRunOnUIThread(closeInAppKeyboard);
 
@@ -263,6 +291,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
 
     @Override
     public void resetInAppKeyboardHeight(boolean waitKeyboardOpen) {
+        if (released) return;
         if (inAppKeyboardHeight == 0) {
             return;
         }
@@ -287,6 +316,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
     private @Nullable Runnable pendingFinalInsets;
 
     public void setupAnimatedInsetsProvider(WindowAnimatedInsetsProvider provider, View target) {
+        if (released) return;
         if (animatedInsetsProvider == provider && animatedInsetsProviderTarget == target) {
             return;
         }
@@ -310,6 +340,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
 
     @Override
     public void onAnimatedInsetsChanged(View view, WindowInsetsCompat insets) {
+        if (released || view != animatedInsetsProviderTarget) return;
         insets = filterInsets(insets);
         animatedImeInset = insets != null ? insets.getInsets(WindowInsetsCompat.Type.ime()).bottom : 0;
         onUpdateListener.run();

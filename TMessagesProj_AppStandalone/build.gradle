@@ -6,8 +6,6 @@ if (nimarkoFirebaseEnabled) {
     apply plugin: 'com.google.firebase.crashlytics'
 }
 
-// Opt-in size-audit build. Keep the production path unchanged until the
-// resulting resource/R8 reports have been reviewed for plugin compatibility.
 def nimarkoCompactStandalone = project.hasProperty('ngCompactStandalone')
 
 def nimarkoGoogleMapsApiKey = rootProject.ext.nimarkoBuildValue('GOOGLE_MAPS_API_KEY').trim()
@@ -39,9 +37,6 @@ dependencies {
 android {
     compileSdk 36
     buildToolsVersion '36.0.0'
-    // Keep the application and native library modules on the same installed
-    // toolchain. A mismatched/missing NDK made AGP package unstripped JNI
-    // libraries and silently inflated standalone APKs.
     ndkVersion = "27.2.12479018"
 
     defaultConfig.applicationId = APP_PACKAGE
@@ -118,9 +113,6 @@ android {
             jniDebuggable false
             signingConfig nimarkoReleaseSigningConfigured ? signingConfigs.release : null
 
-            // The normal standalone artifact remains plugins-friendly. Passing
-            // -PngCompactStandalone enables an isolated, measurable experiment
-            // with app-level R8 and resource shrinking; it is never implicit.
             minifyEnabled nimarkoCompactStandalone
             shrinkResources = nimarkoCompactStandalone
             multiDexEnabled = true
@@ -129,12 +121,6 @@ android {
         }
     }
 
-    // NimarkoGram: rebrand the published applicationId for this variant only.
-    // Upstream TG namespace ('org.telegram.messenger') stays intact for compatibility
-    // (TG core references it everywhere — renaming the whole package is out of scope).
-    // Final ids (no ".web" suffix anymore — see buildTypes comments):
-    //   debug      -> app.nimarkogram.messenger
-    //   standalone -> app.nimarkogram.messenger
     defaultConfig.applicationId = 'app.nimarkogram.messenger'
 
     sourceSets.debug {
@@ -149,7 +135,6 @@ android {
     productFlavors {
         afat {
             ndk {
-                // Hybrid ARM-only APK covering 64-bit and 32-bit ARM devices.
                 abiFilters "arm64-v8a", "armeabi-v7a"
             }
             sourceSets.standalone {

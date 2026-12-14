@@ -261,7 +261,7 @@ public abstract class MD3ListAdapter extends RecyclerListView.SelectionAdapter {
         });
 
         int selectorColor = Theme.getColor(Theme.key_listSelector, config.resourcesProvider);
-        Drawable md3Selector = Theme.createRadSelectorDrawable(selectorColor, /*cornerRadius*/ 0, 0);
+        Drawable md3Selector = Theme.createRadSelectorDrawable(selectorColor,  0, 0);
 
         holder.itemView.setForeground(md3Selector);
         md3Selector.setCallback(holder.itemView);
@@ -357,7 +357,7 @@ public abstract class MD3ListAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void forceLearnRole(int viewType, int role) {
-        roles.put(viewType, ROLE_CONTENT); // ROLE_DIVIDER
+        roles.put(viewType, ROLE_CONTENT);
         switch (role) {
             case ROLE_DIVIDER -> dividerViewTypes.put(viewType, true);
             case ROLE_HEADER -> headerViewTypes.put(viewType, true);
@@ -383,7 +383,7 @@ public abstract class MD3ListAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     protected static boolean isHeaderView(@NonNull View view) {
-        return view instanceof HeaderCell /*c1 && ObjectUtils.notEqual(ListAdapter.HEADER_WITHOUT_STYLING_TAG, c1.getTag())*/;
+        return view instanceof HeaderCell ;
     }
 
     protected boolean isHeaderView(int viewType) {
@@ -432,10 +432,10 @@ public abstract class MD3ListAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public static class Md3Config {
-        public int sidePaddingDp = 12; // 16
-        public int firstTopPaddingDp = 12; // Use when actionBar background == listView's background
-        public int innerGapDp = 0; // 2
-        public int cornerRadiusDp = 16; // 14
+        public int sidePaddingDp = 12;
+        public int firstTopPaddingDp = 12;
+        public int innerGapDp = 0;
+        public int cornerRadiusDp = 16;
 
         public boolean useRipple = false;
         public boolean headerBackgroundEnabled = true;

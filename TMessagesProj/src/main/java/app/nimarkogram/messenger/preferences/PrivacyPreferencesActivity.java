@@ -124,7 +124,8 @@ public class PrivacyPreferencesActivity extends BasePreferencesActivity {
         items.add(UItem.asHeader(-6, LocaleController.getString(R.string.NM_SettingsSectionAccount)));
         if (BuildConfig.NIMARKO_PLAY) {
             items.add(asSettingsLink(ID_PRIVACY_POLICY, IconBackgroundColors.BLUE, R.drawable.msg2_policy,
-                    LocaleController.getString(R.string.PrivacyPolicy)));
+                    LocaleController.getString(R.string.NM_PrivacyPolicyTitle),
+                    LocaleController.getString(R.string.NM_PrivacyPolicySummary)));
         }
         items.add(asSettingsLink(ID_DELETE_ACCOUNT, IconBackgroundColors.RED,
                 R.drawable.msg_user_remove,

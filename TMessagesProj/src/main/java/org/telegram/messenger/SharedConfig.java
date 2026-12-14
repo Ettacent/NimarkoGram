@@ -381,6 +381,7 @@ public class SharedConfig {
         @Deprecated public String password;
         @Deprecated public String secret;
         private ProxySettings syncedSettings;
+        private Object checkToken;
         public long ping;
         public boolean checking;
         public boolean available;
@@ -399,6 +400,7 @@ public class SharedConfig {
 
         public synchronized void setSettings(@NonNull ProxySettings value) {
             settings = Objects.requireNonNull(value);
+            if (syncedSettings != null && !syncedSettings.equals(value)) resetCheck();
             syncedSettings = value;
             address = value.getAddress();
             port = value.getPort();
@@ -421,6 +423,36 @@ public class SharedConfig {
                         .setUser(username).setPassword(password).setSecret(secret).build());
             }
             return settings;
+        }
+
+        private synchronized void resetCheck() {
+            checkToken = null;
+            checking = false;
+            available = false;
+            availableCheckTime = 0;
+            ping = 0;
+        }
+
+        public synchronized Object beginCheck(ProxySettings expected) {
+            if (!getSettings().equals(expected) || checking || !expected.isValid()) return null;
+            checking = true;
+            checkToken = new Object();
+            return checkToken;
+        }
+
+        public synchronized boolean matchesCheck(Object token) {
+            if (token == null) return false;
+            getSettings();
+            return checkToken == token;
+        }
+
+        public synchronized boolean finishCheck(Object token, long time) {
+            if (!matchesCheck(token) || !checking) return false;
+            checking = false;
+            availableCheckTime = SystemClock.elapsedRealtime();
+            available = time >= 0;
+            ping = available ? time : 0;
+            return true;
         }
 
         public String getLink() {
@@ -1622,7 +1654,7 @@ public class SharedConfig {
                     ConnectionsManager.setProxySettings(false, null);
                 }
             }
-            proxyList.remove(proxyInfo);
+            if (proxyList.remove(proxyInfo) && proxyInfo != null) proxyInfo.resetCheck();
             saveProxyListLocked(++proxyListRevision);
         }
     }

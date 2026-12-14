@@ -635,6 +635,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public interface ChatMessageCellDelegate {
+        default boolean isOpeningNewsMedia(MessageObject message, MessageObject.GroupedMessages group) {
+            return false;
+        }
+
         default float getPhotoViewerClipTop() {
             return 0f;
         }
@@ -6642,7 +6646,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         final float p = onlineIndicatorProgress.set(online ? 1f : 0f);
         if (p <= 0f) {
-            return; // nothing to draw and nothing in flight
+            return;
         }
         if (onlineIndicatorPaint == null) {
             onlineIndicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -7333,7 +7337,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             photoImage.setCrossfadeWithOldImage(false);
             photoImage.setCrossfadeDuration(messageObject.isRoundVideo() ? 220 : ImageReceiver.DEFAULT_CROSSFADE_DURATION);
             photoImage.setCrossfadeByScale(0);
-            photoImage.setCrossfadeOnReady(messageObject.isRoundVideo()
+            boolean newsMedia = (messageObject.type == MessageObject.TYPE_VIDEO || messageObject.type == MessageObject.TYPE_PHOTO)
+                    && delegate != null && delegate.isOpeningNewsMedia(messageObject, currentMessagesGroup)
+                    && !messageObject.needDrawBluredPreview() && !messageObject.isHiddenSensitive()
+                    && !messageObject.hasMediaSpoilers() && !messageObject.isLivePhoto();
+            photoImage.setCrossfadeOnReadyWithPreview(newsMedia);
+            photoImage.setCrossfadeOnReady(newsMedia || messageObject.isRoundVideo()
                     || messageObject.isAnyKindOfSticker() && !messageObject.isDice()
                     || messageObject.isGif() && messageObject.isOutOwner()
                     && (messageObject.isSending() || messageObject.wasJustSent));
@@ -10496,6 +10505,16 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         }
                     }
 
+                    if (newsMedia && currentPhotoObject != null && !messageObject.shouldEncryptPhotoOrVideo()
+                            && !messageObject.hasVideoCover() && (messageObject.thumbQuality == null
+                            || messageObject.thumbQuality.document == photoParentObject)) {
+                        TLRPC.PhotoSize cached = FeedItemCell.cachedCompactPreview(messageObject, photoParentObject);
+                        if (cached != null) {
+                            currentPhotoObjectThumb = cached;
+                            currentPhotoFilterThumb = FeedItemCell.COMPACT_PREVIEW_FILTER;
+                        }
+                    }
+
                     boolean noSize = false;
                     if (messageObject.type == MessageObject.TYPE_VIDEO || messageObject.type == MessageObject.TYPE_GIF || messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
                         noSize = true;
@@ -10543,12 +10562,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             photoImage.setImage(ImageLocation.getForPath(currentMessageObject.videoEditedInfo.originalPath), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, 0);
                             photoImage.setMediaStartEndTime(currentMessageObject.videoEditedInfo.startTime / 1000, currentMessageObject.videoEditedInfo.endTime / 1000);
                         } else if (messageObject.cachedQuality != null) {
-                            if (!messageIdChanged && !dataChanged) {
+                            if (!newsMedia && !messageIdChanged && !dataChanged) {
                                 photoImage.setCrossfadeWithOldImage(true);
                             }
                             photoImage.setImage(ImageLocation.getForVideoPath(messageObject.cachedQuality.uri.getPath()), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, messageObject.getDocument().size, null, messageObject, 0);
                         } else if (document != null) {
-                            if (!messageIdChanged && !dataChanged) {
+                            if (!newsMedia && !messageIdChanged && !dataChanged) {
                                 photoImage.setCrossfadeWithOldImage(true);
                             }
                             photoImage.setImage(ImageLocation.getForDocument(document), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, messageObject.getDocument().size, null, messageObject, 0);
@@ -10659,7 +10678,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             photoImage.setImage(ImageLocation.getForPath(messageObject.videoEditedInfo.originalPath), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
                             photoImage.setMediaStartEndTime(currentMessageObject.videoEditedInfo.startTime / 1000, currentMessageObject.videoEditedInfo.endTime / 1000);
                         } else {
-                            if (!messageIdChanged && !currentMessageObject.needDrawBluredPreview()) {
+                            if (!newsMedia && !messageIdChanged && !currentMessageObject.needDrawBluredPreview()) {
                                 photoImage.setCrossfadeWithOldImage(true);
                                 photoImage.setCrossfadeDuration(250);
                             }

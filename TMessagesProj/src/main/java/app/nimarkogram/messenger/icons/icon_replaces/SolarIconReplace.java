@@ -1,5 +1,7 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
+
 package app.nimarkogram.messenger.icons.icon_replaces;
 
 import static app.nimarkogram.messenger.icons.IconReplaceUtils.put;
@@ -421,6 +423,7 @@ public class SolarIconReplace extends BaseIconReplace {
         put(replaces, R.drawable.settings_features, R.drawable.filter_light_solar);
         put(replaces, R.drawable.camera, R.drawable.camera_solar);
         CoreIconReplacements.apply(this);
+        replaces.put(R.drawable.input_dictation, R.drawable.ng_input_dictation_solar);
         RecordDeleteIconReplacements.apply(this, R.drawable.ng_record_delete_body_solar, R.drawable.ng_record_delete_lid_solar);
         put(replaces, R.drawable.ng_file_download, R.drawable.ng_file_download_solar);
         put(replaces, R.drawable.ng_header_download, R.drawable.ng_header_download_solar);

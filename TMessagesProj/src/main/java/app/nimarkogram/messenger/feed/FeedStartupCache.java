@@ -5,6 +5,7 @@ import app.nimarkogram.messenger.notifications.InAppNotifications;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
@@ -12,9 +13,11 @@ import org.telegram.tgnet.TLRPC;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -27,21 +30,28 @@ final class FeedStartupCache implements NotificationCenter.NotificationCenterDel
     };
 
     record Ready(ChannelHistoryLoader.ChannelEnumeration channels, ChannelHistoryLoader.OlderPage page,
-                 ArrayList<MessageObject> rows) {}
+                 ArrayList<MessageObject> rows, Map<Long, NativeFeedSources.AccessStamp> access) {}
 
     private static final class Entry {
         final String id;
         final Set<Long> dialogs;
+        final Set<Long> anchorDialogs;
+        final Map<Long, NativeFeedSources.AccessStamp> access = new HashMap<>();
         final TimelineController.SavedScrollPosition anchor;
         Ready ready;
         Consumer<Ready> waiter;
         Runnable onReady;
         volatile boolean discarded;
 
-        Entry(UserConfig user, FeedGroups.Group group) {
+        Entry(UserConfig user, FeedGroups.Group group, NativeFeedSources.Snapshot selected) {
             id = group.id;
             dialogs = dialogIds(group);
-            anchor = FeedViewportCheckpoint.read(user, id, dialogs);
+            anchorDialogs = selected != null && dialogs.containsAll(selected.dialogs()) ? selected.dialogs() : dialogs;
+            anchor = FeedViewportCheckpoint.read(user, id, anchorDialogs);
+        }
+
+        boolean usesFilteredCheckpoint() {
+            return anchorDialogs.size() < dialogs.size();
         }
     }
 
@@ -76,15 +86,29 @@ final class FeedStartupCache implements NotificationCenter.NotificationCenterDel
         started = true;
         int index = groups.groups.indexOf(selected);
         int count = groups.groups.size();
-        enqueue(user, selected);
-        if (count > 1) enqueue(user, groups.groups.get((index + 1) % count));
-        if (count > 2) enqueue(user, groups.groups.get((index + count - 1) % count));
+        enqueue(user, selected, resolvedSelection(selected));
+        if (count > 1) enqueue(user, groups.groups.get((index + 1) % count), null);
+        if (count > 2) enqueue(user, groups.groups.get((index + count - 1) % count), null);
         observe(true);
         readNext();
     }
 
-    private void enqueue(UserConfig user, FeedGroups.Group group) {
-        Entry entry = new Entry(user, group);
+    private NativeFeedSources.Snapshot resolvedSelection(FeedGroups.Group selected) {
+        NativeFeedSources.Snapshot current = NativeFeedSources.snapshot(account);
+        if (!selected.id.equals(current.id()) || current.dialogs().isEmpty()) return null;
+        for (long peer : selected.peers) {
+            if (current.dialogs().contains(-peer)) continue;
+            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(peer);
+            if ((chat == null || chat.min) && !NativeFeedSources.knownUnavailable(account, peer)) return null;
+        }
+        return current;
+    }
+
+    private void enqueue(UserConfig user, FeedGroups.Group group, NativeFeedSources.Snapshot selected) {
+        Entry entry = new Entry(user, group, selected);
+        for (long dialog : entry.dialogs) {
+            entry.access.put(dialog, NativeFeedSources.accessStamp(account, dialog));
+        }
         entries.put(entry.id, entry);
         queued.addLast(entry);
     }
@@ -96,7 +120,11 @@ final class FeedStartupCache implements NotificationCenter.NotificationCenterDel
     }
 
     private boolean live(Entry entry) {
-        return ownsAccount() && entries.get(entry.id) == entry;
+        if (!ownsAccount() || entries.get(entry.id) != entry) return false;
+        for (NativeFeedSources.AccessStamp stamp : entry.access.values()) {
+            if (!stamp.equals(NativeFeedSources.accessStamp(account, stamp.dialog()))) return false;
+        }
+        return true;
     }
 
     boolean takeOrWait(String id, TimelineController.SavedScrollPosition anchor, Consumer<Ready> use) {
@@ -104,6 +132,8 @@ final class FeedStartupCache implements NotificationCenter.NotificationCenterDel
         if (entry == null || !live(entry) || !samePosition(entry.anchor, anchor)) return false;
         FeedGroups.Group current = FeedStore.load(UserConfig.getInstance(account)).find(id);
         if (current == null || !entry.dialogs.equals(dialogIds(current))) return false;
+        if (entry.usesFilteredCheckpoint() && !entry.anchorDialogs.equals(
+                TimelineSourceConfig.getInstance(account).snapshot().getCategoryChannels())) return false;
 
         entry.waiter = use;
         if (entry.ready != null) {
@@ -135,7 +165,8 @@ final class FeedStartupCache implements NotificationCenter.NotificationCenterDel
         if (current == null) return null;
         Entry entry = entries.get(current.id);
         return entry != null && live(entry) && entry.dialogs.equals(dialogIds(current))
-                && samePosition(entry.anchor, FeedViewportCheckpoint.read(user, current.id, entry.dialogs)) ? entry : null;
+                && (!entry.usesFilteredCheckpoint() || entry.anchorDialogs.equals(NativeFeedSources.dialogs(account)))
+                && samePosition(entry.anchor, FeedViewportCheckpoint.read(user, current.id, entry.anchorDialogs)) ? entry : null;
     }
 
     private void readNext() {
@@ -162,9 +193,9 @@ final class FeedStartupCache implements NotificationCenter.NotificationCenterDel
         if (!live(entry) || page == null) {
             deliver(entry, null);
         } else {
-            controller.prepareStartupRows(channels, page, () -> live(entry),
+            controller.prepareStartupRows(channels, page, entry.access, () -> live(entry),
                     () -> deliver(entry, null),
-                    rows -> deliver(entry, rows.isEmpty() ? null : new Ready(channels, page, rows)));
+                    rows -> deliver(entry, rows.isEmpty() ? null : new Ready(channels, page, rows, entry.access)));
         }
         AndroidUtilities.runOnUIThread(this::readNext);
     }

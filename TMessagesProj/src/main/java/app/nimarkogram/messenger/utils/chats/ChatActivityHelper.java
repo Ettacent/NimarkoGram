@@ -1,6 +1,3 @@
-
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * This file is part of NimarkoGram for Android.
  * Licensed under GNU GPL v2 or later. See LICENSE.

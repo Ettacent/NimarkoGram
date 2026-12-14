@@ -93,6 +93,9 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
 
     private int currentAccount = UserConfig.selectedAccount;
     private GramWallet wallet;
+    private TL_wallet.card ownProfileCard;
+    private long profileOwner;
+
 
     public WalletCardComponent(Context context) {
         this(context, false, R.drawable.wallet_card_qr, QR_BUTTON_RIGHT_PADDING);
@@ -565,6 +568,9 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         }
         if (wallet != null) {
             NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.walletUpdate);
+            if (ownProfileCard != null && wallet.isCurrentSession()) {
+                setProfileAmount(wallet, GramWallet.profileBalance(currentAccount, profileOwner, ownProfileCard));
+            }
         }
     }
 
@@ -605,8 +611,12 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.walletUpdate && account == currentAccount && args.length > 0) {
-            if (args[0] == wallet) {
-                update(wallet);
+            if (args[0] == wallet && wallet != null && wallet.isCurrentSession()) {
+                if (ownProfileCard != null) {
+                    setProfileAmount(wallet, GramWallet.profileBalance(account, profileOwner, ownProfileCard));
+                } else {
+                    update(wallet);
+                }
             }
         }
     }
@@ -661,17 +671,22 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         if (!TextUtils.isEmpty(profileCard.address)) {
             setCardNumber(formatAddress(profileCard.address.toUpperCase(Locale.ROOT)));
         }
-        setCardBalance(account, profileCard.balance);
-        final CharSequence currency = GramWallet.getInstance(account).formatCurrency(profileCard.balance);
-        if (!TextUtils.isEmpty(currency)) {
-            usdBalanceView.setText(currency, false);
-        }
-    }
-    private void setWalletBalance(GramWallet wallet, long nanotons) {
-        setCardBalance(wallet.currentAccount, nanotons);
+        final GramWallet current = GramWallet.getInstance(account);
+        profileOwner = user != null ? user.id : 0;
+        ownProfileCard = profileOwner > 0 && profileOwner == UserConfig.getInstance(account).getClientUserId()
+                ? profileCard : null;
+        listen(account, ownProfileCard != null ? current : null);
+        setProfileAmount(current, GramWallet.profileBalance(account, profileOwner, profileCard));
     }
 
-    private void setCardBalance(int account, long nanotons) {
+    private void setProfileAmount(GramWallet current, long amount) {
+        setCardBalance(current.currentAccount, amount, current.formatCurrency(amount));
+    }
+    private void setWalletBalance(GramWallet wallet, long nanotons) {
+        setCardBalance(wallet.currentAccount, nanotons, null);
+    }
+
+    private void setCardBalance(int account, long nanotons, CharSequence currency) {
         final SpannableStringBuilder text = new SpannableStringBuilder();
         final SpannableString icon = new SpannableString("GRAM");
         icon.setSpan(createBalanceDiamondSpan(), 0, icon.length(),
@@ -688,6 +703,10 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         }, labelStart, text.length(),
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         balanceView.setText(text);
+        if (!TextUtils.isEmpty(currency)) {
+            usdBalanceView.setText(currency);
+            return;
+        }
 
         final double grams = (double) nanotons / 1_000_000_000.0;
         final long usdCents = Math.round(grams

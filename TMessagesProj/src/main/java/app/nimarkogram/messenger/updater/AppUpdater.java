@@ -63,8 +63,8 @@ public class AppUpdater {
     public static String downloadURL = null;
     public static String version, changelog, size, uploadDate;
     public static int versionCode;
-    public static long expectedSizeBytes = 0;   // full APK size from the server, in bytes
-    public static String expectedSha256 = null; // hex SHA-256 from the server, may be null on old APIs
+    public static long expectedSizeBytes = 0;
+    public static String expectedSha256 = null;
     private static final long MAX_APK_BYTES = 512L * 1024L * 1024L;
     private static final Pattern SHA256_PATTERN =
             Pattern.compile("^[0-9a-fA-F]{64}$");
@@ -235,7 +235,7 @@ public class AppUpdater {
     public static File otaPath, versionPath, apkFile;
 
     public static long id = 1L;
-    private static final long updateCheckInterval = 3600000L; // 1 hour
+    private static final long updateCheckInterval = 3600000L;
     private static volatile boolean updateDownloaded = false;
     private static volatile boolean checkingForUpdates = false;
     private static CheckRequest activeCheck;
@@ -559,7 +559,7 @@ public class AppUpdater {
                         candidateUrl, candidateDate, translations == null ? "" : translations.toString(), sizeBytes, candidateHash);
                 synchronized (downloadBindingLock) {
                     applyUpdateMetadata(update);
-                lastUpdate = update;   // kept so the download notification can re-open the update sheet in-app
+                lastUpdate = update;
                 }
                 UpdateConfig.setLastUpdate(update.version, update.versionCode, update.downloadURL, update.changelog,
                         update.size, update.uploadDate, update.getChangelogsJson(), update.sizeBytes, update.sha256);
@@ -598,11 +598,11 @@ public class AppUpdater {
     }
 
     private static volatile boolean downloadCanceled = false;
-    public static volatile Update lastUpdate;   // most recent update found, for the notification deep-link
+    public static volatile Update lastUpdate;
     private static volatile boolean downloading = false;
-    private static volatile boolean downloadPaused = false;   // paused from the notification; resume continues via Range
-    private static volatile int dlRealProgress = 0;   // % from the network thread
-    private static int dlShownProgress = 0;           // % currently displayed (UI thread)
+    private static volatile boolean downloadPaused = false;
+    private static volatile int dlRealProgress = 0;
+    private static int dlShownProgress = 0;
     private static volatile HttpURLConnection activeConnection;
     private static volatile int downloadGeneration = 0;
     private static volatile int activeDownloadGeneration = -1;
@@ -940,7 +940,7 @@ public class AppUpdater {
                 }
 
                 boolean sizeVerified = (expectedSizeBytes > 0 && outFile.length() == expectedSizeBytes)
-                        || (expectedTotal > 0 && downloaded == expectedTotal);   // completeness already enforced downloaded==expectedTotal above
+                        || (expectedTotal > 0 && downloaded == expectedTotal);
                 if (!hashVerified && !sizeVerified) {
                     outFile.delete();
                     throw new IOException("unverifiable download: no sha256 and size unknown/mismatch");
@@ -970,7 +970,7 @@ public class AppUpdater {
                     UpdateConfig.setUpdateIsDownloading(false);
                     UpdateConfig.clearPausedDownload();
                 }
-                showReadyNotification(context, outFile);   // offer install even if the sheet was closed
+                showReadyNotification(context, outFile);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (myGeneration != downloadGeneration || !updateDownloaded) return;
                     stopProgressSmoother();
@@ -1052,7 +1052,7 @@ public class AppUpdater {
             HttpURLConnection c = (HttpURLConnection) new URI(current).toURL().openConnection();
             c.setRequestProperty("User-Agent", "NimarkoGram-OTA");
             c.setRequestProperty("Accept-Encoding", "identity");
-            if (rangeStart > 0) c.setRequestProperty("Range", "bytes=" + rangeStart + "-");   // resume a paused download
+            if (rangeStart > 0) c.setRequestProperty("Range", "bytes=" + rangeStart + "-");
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             c.setInstanceFollowRedirects(false);
@@ -1152,7 +1152,7 @@ public class AppUpdater {
     }
 
 
-    private static final int UPDATE_NOTIF_ID = 0x4E47;          // "NG"
+    private static final int UPDATE_NOTIF_ID = 0x4E47;
     private static final String UPDATE_CHANNEL = "nimarko_updates";
     private static int lastNotifProgress = -1;
 
@@ -1398,7 +1398,7 @@ public class AppUpdater {
         final HttpURLConnection c;
         synchronized (downloadBindingLock) {
             if (!downloading || downloadPaused) return;
-            downloadPaused = true; // the streaming loop notices, flushes the partial, shows the paused notification
+            downloadPaused = true;
             c = activeConnection;
         }
         if (c != null) {

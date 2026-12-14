@@ -62,12 +62,14 @@
 
   function colors(message) {
     pageMotionSettings(message);
+    if (Number.isInteger(message.foreground) && !Number.isInteger(message.readingInk)) message = { ...message, readingInk: message.foreground };
     if (paper) void paper.colors(message);else commitColors(message);
   }
   function commitColors(message) {
     if (Number.isFinite(message.background)) root.style.setProperty('--vw-ground', cssColor(message.background));
+    const text = Number.isInteger(message.readingInk) ? message.readingInk : message.foreground;
+    if (Number.isFinite(text)) root.style.setProperty('--office-foreground', cssColor(text));
     if (Number.isFinite(message.foreground)) {
-      root.style.setProperty('--office-foreground', cssColor(message.foreground));
       root.style.setProperty('--vw-ink', cssColor(message.foreground));
     }
     if (Number.isFinite(message.readingPaper)) {
@@ -128,16 +130,28 @@
     const vv = window.visualViewport;
     return { x: vv?.pageLeft ?? scrollX, y: vv?.pageTop ?? scrollY };
   }
-  function cancelPageNavigation() {
+  let pendingReturnPage = null;
+  function cancelPageNavigation(keep = false) {
+    pendingReturnPage = null;
     const request = pageRequest;
-    pageRequest = null;
+    if (!keep || request?.moving) pageRequest = null;
     cancelAnimationFrame(pageFrame);pageFrame = 0;
     request?.cleanup?.();
   }
+  function pausePageNavigation() {
+    const next = pageRequest?.moving ? pageRequest.index : pendingReturnPage;
+    cancelPageNavigation(true);
+    pendingReturnPage = next;
+  }
+  function resumePageNavigation() {
+    if (pendingReturnPage === null || !active || !ready || paused || document.hidden) return;
+    const next = pendingReturnPage;
+    pendingReturnPage = null;
+    gotoPage(next);
+  }
   function requestedPage() {
-    if (!pageRequest) return null;
-    const p = pagePoint();
-    if (!pageRequest.moving && (Math.abs(p.x - pageRequest.x) > 1 || Math.abs(p.y - pageRequest.y) > 1)) cancelPageNavigation();
+    if (pendingReturnPage !== null) return pendingReturnPage;
+    if (pageRequest && !pageRequest.moving && !OfficePagePosition.unchanged(pageRequest, topInset, bottomInset)) pageRequest = null;
     return pageRequest?.index ?? null;
   }
   function navigatePage(at, smooth, sheet, instant, centerShort = false, rectScale = 1) {
@@ -158,7 +172,7 @@
     };
     request.cleanup = () => {clearTimeout(timer);observer?.disconnect();observer = null;restore();};
     const settled = () => {
-      request.cleanup();Object.assign(request, pagePoint(), { moving: false, velocity: 0 });pageFrame = 0;scheduleFrame();
+      request.cleanup();pageRequest = OfficePagePosition.selection(at, topInset, bottomInset, sheet, rectScale);pageFrame = 0;scheduleFrame();
     };
     if (!smooth || !motionEnabled || pageMotion.matches) {instant();settled();return;}
     const px = (style, name) => parseFloat(style.getPropertyValue(name)) || 0;
@@ -257,24 +271,40 @@
   }
   pageMotion.addEventListener?.('change', pageMotionChanged);
   for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
-    addEventListener(type, () => {cancelPageNavigation();scheduleFrame();}, { capture: true, passive: true });
+    addEventListener(type, () => {cancelPageNavigation(true);scheduleFrame();}, { capture: true, passive: true });
   }
 
   function pages() {return Array.from(vwSheets());}
-  function currentPage() {
+  function currentPage(sheetList) {
 
     {
       const requested = requestedPage();
       if (requested !== null) return requested;
-      const sheets = pages(),vv = window.visualViewport;
+      const sheets = sheetList || vwSheets(),vv = window.visualViewport;
       return vv && sheets.length ? vwPageOnScreen(sheets, vv) - 1 : 0;
     }
 
   }
-  function reportPosition() {
+  function reportPosition(sheetList) {
     if (!ready || !active) return;
-    index = currentPage();
+    index = currentPage(sheetList);
     post({ type: 'position', count, index, label: index + 1 + ' / ' + count });
+  }
+
+  function isViewportReady() {
+    return !!(ready && active && !paused && !document.hidden && paper?.isReady());
+  }
+
+  function restoreReadingPosition(position, allowClampedScale) {
+    if (!isViewportReady() || !allowClampedScale && Math.abs(OfficeViewer.getNativeScale() - position.scale) > .01) return false;
+    const restored = OfficePagePosition.restore(vwSheets()[position.index], position, topInset, vwPages.rectScale || 1);
+    if (restored !== true) return restored;
+    if (requestedPage() !== position.index || pageRequest?.moving) {
+      cancelPageNavigation();
+      pageRequest = OfficePagePosition.selection(position.index, topInset, bottomInset, vwSheets()[position.index], vwPages.rectScale || 1);
+      scheduleFrame();
+    }
+    return true;
   }
 
   function scheduleFrame() {
@@ -286,10 +316,12 @@
       const vv = window.visualViewport;
       const relativeScale = clamp((vv?.scale || baseViewportScale) / baseViewportScale, .1, 10);
       if (Math.abs(relativeScale - scale) > .001) {scale = relativeScale;post({ type: 'scale', scale });}
-      reportPosition();
+      const sheetList = vwSheets();
+      reportPosition(sheetList);
       frameDirty = false;
       awaitingAck = ++frameId;
       post({ type: 'frame', generation, frameId, coordinateRevision: 0,
+        readingPosition: pendingReturnPage !== null || pageRequest?.moving ? null : OfficePagePosition.capture(sheetList[index], index, scale, topInset, vwPages.rectScale || 1),
         x: vv?.pageLeft || scrollX, y: vv?.pageTop || scrollY, width: vv?.width || innerWidth, scale });
     });
   }
@@ -498,7 +530,7 @@
       case 'insets':insets(message);break;
       case 'query':
         if (!Number.isInteger(message.revision) || message.revision < queryRevision) break;
-        cancelPageNavigation();
+        cancelPageNavigation(!message.query);
         pendingFindSteps = 0;
         restoreMatch = message.restoreMatch;
         queryRevision = message.revision;
@@ -528,13 +560,14 @@
           post({ type: 'scale', scale });scheduleFrame();
         }
         break;
+      case 'readingPosition':scheduleFrame();break;
       case 'frameAck':
         if (message.generation === generation && message.frameId === awaitingAck) {
           awaitingAck = 0;if (frameDirty) scheduleFrame();
         }
         break;
       case 'pause':
-        cancelPageNavigation();
+        pausePageNavigation();
         paused = true;
         paper?.pause();cancelAnimationFrame(readyTask);readyTask = 0;
         vwFind.setPaused(true);
@@ -543,7 +576,7 @@
       case 'resume':
         pageMotionSettings(message);
         paused = false;
-        void paper?.resume().then(() => {if (finished && !ready) armInitialReady?.();else {sendQuery();scheduleFrame();}});
+        void paper?.resume().then(() => {if (finished && !ready) armInitialReady?.();else {sendQuery();resumePageNavigation();scheduleFrame();}});
         break;
     }
   }
@@ -551,17 +584,17 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       paper?.pause();cancelAnimationFrame(readyTask);readyTask = 0;
-      cancelPageNavigation();
+      pausePageNavigation();
       vwFind.setPaused(true);
       awaitingAck = 0;frameDirty = true;
       cancelAnimationFrame(frameTask);frameTask = 0;
       return;
     }
     void paper?.resume().then(() => {if (!document.hidden && active && finished && !ready && !paused) armInitialReady?.();else
-      {sendQuery();scheduleFrame();}});
+      {sendQuery();resumePageNavigation();scheduleFrame();}});
   });
   protection(false);
   root.classList.add('office-preserve-images');
-  window.OfficeViewer = Object.freeze({ command, stopScrolling: () => {cancelPageNavigation();scheduleFrame();}, getNativeScale: () => active && ready && !paused && !document.hidden ? (window.visualViewport?.scale || 0) / baseViewportScale : 0, getNativeZoomState: () => [active && ready && !paused && !document.hidden ? (window.visualViewport?.scale || 0) / baseViewportScale : 0, window.visualViewport?.scale || 0, window.devicePixelRatio || 1] });
+  window.OfficeViewer = Object.freeze({ command, isViewportReady, restoreReadingPosition, stopScrolling: forPause => {if (forPause) pausePageNavigation();else cancelPageNavigation(true);scheduleFrame();}, getNativeScale: () => active && ready && !paused && !document.hidden ? (window.visualViewport?.scale || 0) / baseViewportScale : 0, getNativeZoomState: () => [active && ready && !paused && !document.hidden ? (window.visualViewport?.scale || 0) / baseViewportScale : 0, window.visualViewport?.scale || 0, window.devicePixelRatio || 1] });
   post({ type: 'bridgeReady' });
 })();

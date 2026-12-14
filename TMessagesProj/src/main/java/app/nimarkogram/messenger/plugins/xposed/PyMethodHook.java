@@ -123,7 +123,7 @@ public class PyMethodHook extends XC_MethodHook {
         return this.afterHookedFilters;
     }
 
-    @Override // de.robv.android.xposed.XC_MethodHook
+    @Override
     protected void beforeHookedMethod(XC_MethodHook.MethodHookParam methodHookParam) throws Throwable {
         if (this.hasBeforeHook) {
             PluginsController controller = PluginHookGuard.controller();
@@ -174,7 +174,7 @@ public class PyMethodHook extends XC_MethodHook {
         }
     }
 
-    @Override // de.robv.android.xposed.XC_MethodHook
+    @Override
     protected void afterHookedMethod(XC_MethodHook.MethodHookParam methodHookParam) throws Throwable {
         if (this.hasAfterHook) {
             PluginsController controller = PluginHookGuard.controller();

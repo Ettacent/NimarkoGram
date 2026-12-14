@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  *  Copyright (c) 2015 The WebRTC project authors. All Rights Reserved.
  *
@@ -84,70 +86,81 @@ class WebRtcAudioTrack {
    * This thread uses a Process.THREAD_PRIORITY_URGENT_AUDIO priority.
    */
   private class AudioTrackThread extends Thread {
+    private final Object playoutLock = new Object();
+    private final AudioTrack track = WebRtcAudioTrack.this.audioTrack;
+    private final ByteBuffer buffer = byteBuffer;
+    private final byte[] silence = emptyBytes;
+    private final long handle = nativeAudioTrack;
+    private final boolean lowLatency = useLowLatency;
+    private final LowLatencyAudioBufferManager bufferManager = new LowLatencyAudioBufferManager();
     private volatile boolean keepAlive = true;
-    private final LowLatencyAudioBufferManager bufferManager;
+    private boolean started;
+    private boolean exited;
+    private boolean releaseOnExit;
 
     public AudioTrackThread(String name) {
       super(name);
-      bufferManager = new LowLatencyAudioBufferManager();
     }
 
     @Override
     public void run() {
-      Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-      Logging.d(TAG, "AudioTrackThread" + WebRtcAudioUtils.getThreadInfo());
-      assertTrue(audioTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING);
-
-      // Audio playout has started and the client is informed about it.
-      doAudioTrackStateCallback(AUDIO_TRACK_START);
-
-      // Fixed size in bytes of each 10ms block of audio data that we ask for
-      // using callbacks to the native WebRTC client.
-      final int sizeInBytes = byteBuffer.capacity();
-
-      while (keepAlive) {
-        // Get 10ms of PCM data from the native WebRTC client. Audio data is
-        // written into the common ByteBuffer using the address that was
-        // cached at construction.
-        WebRtcAudioTrackJni.get().getPlayoutData(nativeAudioTrack, sizeInBytes);
-        // Write data until all data has been written to the audio sink.
-        // Upon return, the buffer position will have been advanced to reflect
-        // the amount of data that was successfully written to the AudioTrack.
-        assertTrue(sizeInBytes <= byteBuffer.remaining());
-        if (speakerMute) {
-          byteBuffer.clear();
-          byteBuffer.put(emptyBytes);
-          byteBuffer.position(0);
+      try {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        if (!keepAlive || track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) return;
+        synchronized (playoutLock) {
+          if (!keepAlive) return;
+          started = true;
         }
-        int bytesWritten = audioTrack.write(byteBuffer, sizeInBytes, AudioTrack.WRITE_BLOCKING);
-        if (bytesWritten != sizeInBytes) {
-          Logging.e(TAG, "AudioTrack.write played invalid number of bytes: " + bytesWritten);
-          // If a write() returns a negative value, an error has occurred.
-          // Stop playing and report an error in this case.
-          if (bytesWritten < 0) {
-            keepAlive = false;
-            reportWebRtcAudioTrackError("AudioTrack.write failed: " + bytesWritten);
+        doAudioTrackStateCallback(AUDIO_TRACK_START);
+        final int size = buffer.capacity();
+        while (keepAlive) {
+          synchronized (playoutLock) {
+            if (!keepAlive) break;
+            WebRtcAudioTrackJni.get().getPlayoutData(handle, size);
           }
+          if (!keepAlive) break;
+          buffer.clear();
+          if (speakerMute) {
+            buffer.put(silence);
+            buffer.flip();
+          }
+          int written = track.write(buffer, size, AudioTrack.WRITE_BLOCKING);
+          if (!keepAlive) break;
+          if (written != size) {
+            Logging.e(TAG, "AudioTrack.write played invalid number of bytes: " + written);
+            if (written < 0) {
+              keepAlive = false;
+              reportWebRtcAudioTrackError("AudioTrack.write failed: " + written);
+              break;
+            }
+          }
+          if (lowLatency) bufferManager.maybeAdjustBufferSize(track);
         }
-        if (useLowLatency) {
-          bufferManager.maybeAdjustBufferSize(audioTrack);
+      } finally {
+        boolean release;
+        synchronized (playoutLock) {
+          exited = true;
+          release = releaseOnExit;
         }
-        // The byte buffer must be rewinded since byteBuffer.position() is
-        // increased at each call to AudioTrack.write(). If we don't do this,
-        // next call to AudioTrack.write() will fail.
-        byteBuffer.rewind();
-
-        // TODO(henrika): it is possible to create a delay estimate here by
-        // counting number of written frames and subtracting the result from
-        // audioTrack.getPlaybackHeadPosition().
+        if (release) track.release();
       }
     }
 
-    // Stops the inner thread loop which results in calling AudioTrack.stop().
-    // Does not block the calling thread.
-    public void stopThread() {
-      Logging.d(TAG, "stopThread");
+    boolean stopThread() {
       keepAlive = false;
+      synchronized (playoutLock) {
+        return started;
+      }
+    }
+
+    void releaseWhenStopped() {
+      synchronized (playoutLock) {
+        if (!exited) {
+          releaseOnExit = true;
+          return;
+        }
+      }
+      track.release();
     }
   }
 
@@ -189,6 +202,10 @@ class WebRtcAudioTrack {
     Logging.d(TAG,
         "initPlayout(sampleRate=" + sampleRate + ", channels=" + channels
             + ", bufferSizeFactor=" + bufferSizeFactor + ")");
+    if (audioTrack != null || audioThread != null) {
+      reportWebRtcAudioTrackInitError("Conflict with existing AudioTrack.");
+      return -1;
+    }
     final int bytesPerFrame = channels * (BITS_PER_SAMPLE / 8);
     try {
       byteBuffer =
@@ -229,12 +246,6 @@ class WebRtcAudioTrack {
       useLowLatency = false;
     }
 
-    // Ensure that prevision audio session was stopped correctly before trying
-    // to create a new AudioTrack.
-    if (audioTrack != null) {
-      reportWebRtcAudioTrackInitError("Conflict with existing AudioTrack.");
-      return -1;
-    }
     try {
       // Create an AudioTrack object and initialize its associated audio buffer.
       // The size of this buffer determines how long an AudioTrack can play
@@ -284,12 +295,8 @@ class WebRtcAudioTrack {
   @CalledByNative
   private boolean startPlayout() {
     threadChecker.checkIsOnValidThread();
-    if (volumeLogger != null) {
-      volumeLogger.start();
-    }
     Logging.d(TAG, "startPlayout");
-    assertTrue(audioTrack != null);
-    assertTrue(audioThread == null);
+    if (audioTrack == null || audioThread != null) return false;
 
     // Starts playing an audio track.
     try {
@@ -310,6 +317,7 @@ class WebRtcAudioTrack {
     // Create and start new high-priority thread which calls AudioTrack.write()
     // and where we also call the native nativeGetPlayoutData() callback to
     // request decoded audio from WebRTC.
+    if (volumeLogger != null) volumeLogger.start();
     audioThread = new AudioTrackThread("AudioTrackJavaThread");
     audioThread.start();
     return true;
@@ -322,29 +330,36 @@ class WebRtcAudioTrack {
       volumeLogger.stop();
     }
     Logging.d(TAG, "stopPlayout");
-    assertTrue(audioThread != null);
+    final AudioTrackThread session = audioThread;
+    if (session == null) {
+      releaseAudioResources();
+      return true;
+    }
     logUnderrunCount();
-    audioThread.stopThread();
-
-    Logging.d(TAG, "Stopping the AudioTrackThread...");
-    audioThread.interrupt();
-    if (!ThreadUtils.joinUninterruptibly(audioThread, AUDIO_TRACK_THREAD_JOIN_TIMEOUT_MS)) {
-      Logging.e(TAG, "Join of AudioTrackThread timed out.");
-      WebRtcAudioUtils.logAudioState(TAG, context, audioManager);
+    boolean started = session.stopThread();
+    try {
+      session.track.pause();
+    } catch (IllegalStateException e) {
+      Logging.e(TAG, "AudioTrack.pause failed: " + e.getMessage());
     }
-    Logging.d(TAG, "AudioTrackThread has now been stopped.");
+    session.interrupt();
+    boolean joined = ThreadUtils.joinUninterruptibly(session, AUDIO_TRACK_THREAD_JOIN_TIMEOUT_MS);
     audioThread = null;
-    if (audioTrack != null) {
-      Logging.d(TAG, "Calling AudioTrack.stop...");
-      try {
-        audioTrack.stop();
-        Logging.d(TAG, "AudioTrack.stop is done.");
-        doAudioTrackStateCallback(AUDIO_TRACK_STOP);
-      } catch (IllegalStateException e) {
-        Logging.e(TAG, "AudioTrack.stop failed: " + e.getMessage());
+    audioTrack = null;
+    try {
+      if (joined) {
+        try {
+          session.track.stop();
+        } catch (IllegalStateException e) {
+          Logging.e(TAG, "AudioTrack.stop failed: " + e.getMessage());
+        }
+      } else {
+        Logging.e(TAG, "Join of AudioTrackThread timed out.");
       }
+      if (started) doAudioTrackStateCallback(AUDIO_TRACK_STOP);
+    } finally {
+      session.releaseWhenStopped();
     }
-    releaseAudioResources();
     return true;
   }
 

@@ -311,12 +311,8 @@ public final class WsBypassCore {
 
                 this.running = true;
                 final long generation = getBridgeGeneration();
-                Thread accept = new Thread(new Runnable() {
-                    @Override
-                    public void run() {
-                        acceptLoop(generation);
-                    }
-                }, "wsbypass-accept");
+                final ServerSocket server = srv;
+                Thread accept = new Thread(() -> acceptLoop(generation, server, pool), "wsbypass-accept");
                 accept.setDaemon(true);
                 this.acceptThread = accept;
                 accept.start();
@@ -374,18 +370,13 @@ public final class WsBypassCore {
 
         Thread at = acceptThread;
         acceptThread = null;
-        if (at != null) {
-            try { at.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-        }
+        if (at != null && at != Thread.currentThread()) at.interrupt();
     }
 
-    private void acceptLoop(long generation) {
+    private void acceptLoop(long generation, ServerSocket srv, ExecutorService pool) {
         int consecutiveAcceptErrors = 0;
         try {
             while (running && isBridgeGenerationCurrent(generation)) {
-                ServerSocket srv = listener;
-                if (srv == null) break;
-
                 try {
                     Socket conn;
                     try {
@@ -421,12 +412,6 @@ public final class WsBypassCore {
                         continue;
                     }
                     final Socket fc = conn;
-                    ExecutorService pool = handlerPool;
-                    if (pool == null) {
-                        untrack(fc);
-                        closeQuietly(fc);
-                        break;
-                    }
                     if (!handshakeSlots.tryAcquire()) {
                         untrack(fc);
                         closeQuietly(fc);
@@ -451,10 +436,11 @@ public final class WsBypassCore {
                 }
             }
         } finally {
-
-            if (Thread.currentThread() == acceptThread) {
-                running = false;
-                FileLog.d("WsBypassCore.acceptLoop exited; running cleared");
+            synchronized (lifecycleLock) {
+                if (Thread.currentThread() == acceptThread) {
+                    running = false;
+                    acceptThread = null;
+                }
             }
         }
     }

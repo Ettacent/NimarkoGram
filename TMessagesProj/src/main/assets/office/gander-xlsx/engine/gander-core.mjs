@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Gander XLSX reader adaptation, MIT, Copyright (c) 2026 Arjun Maniyani.
  * Source: mokshablr/gander@4e60c1ea460d871012576e7e330e585efd7514ec
  * app/src/main/assets/viewer/xlsx.js. See GANDER_LICENSE.txt and provenance.json.

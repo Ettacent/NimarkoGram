@@ -100,13 +100,6 @@ public class EditTextBoldCursor extends EditTextEffects {
 
     private final Choreographer60FpsContent.FrameCallback invalidateCallback = d -> invalidate();
 
-    /**
-     * Android posts the spell-check suggestions popup after the tap timeout. If the text changes
-     * before that runnable executes, some framework/OEM Editor versions keep the old span bounds
-     * and crash while applying SuggestionRangeSpan to the new, shorter Editable. A new edit makes
-     * that pending popup stale anyway, so cancel only the delayed show and leave keyboard and
-     * spell-check suggestions enabled for subsequent taps.
-     */
     @SuppressLint("PrivateApi")
     private void cancelStaleSuggestionsPopup() {
         try {
@@ -133,8 +126,6 @@ public class EditTextBoldCursor extends EditTextEffects {
                 mShowSuggestionRunnableField.set(currentEditor, null);
             }
         } catch (Throwable ignore) {
-            // Hidden Editor internals vary by Android/OEM. Failing to find the optional guard must
-            // never affect typing on devices whose framework does not expose this field.
         }
     }
 

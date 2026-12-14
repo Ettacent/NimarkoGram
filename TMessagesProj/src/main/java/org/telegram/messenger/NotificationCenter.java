@@ -402,7 +402,7 @@ public class NotificationCenter {
     public static final int cgTabsUpdated = totalEvents++;
     public static final int pluginsUpdated = totalEvents++;
     public static final int pluginMenuItemsUpdated = totalEvents++;
-    public static final int customTitleUpdated = totalEvents++;   // NimarkoGram: custom main-title changed in settings -> refresh live DialogsActivity
+    public static final int customTitleUpdated = totalEvents++;
     public static final int pluginSettingsRegistered = totalEvents++;
     public static final int pluginSettingsUnregistered = totalEvents++;
     public static final int pluginIsNotResponding = totalEvents++;
@@ -431,6 +431,7 @@ public class NotificationCenter {
     public static final int profileDesignChanged = totalEvents++;
     public static final int feedChannelAccessChanged = totalEvents++;
     public static final int playbackCallStateChanged = totalEvents++;
+    public static final int didApplyDayNightTheme = totalEvents++;
 
     public static boolean alreadyLogged;
 
@@ -480,6 +481,7 @@ public class NotificationCenter {
         }
 
         private final boolean animationBlocked;
+        private boolean superseded;
         private int id;
         private Object[] args;
     }
@@ -710,7 +712,7 @@ public class NotificationCenter {
                 try {
                     while (next < delayedPostsTmp.size() && !isAnimationInProgress()) {
                         DelayedPost post = delayedPostsTmp.get(next++);
-                        postNotificationNameInternal(post.id, true, post.args);
+                        if (!post.superseded) postNotificationNameInternal(post.id, true, post.args);
                     }
                 } finally {
                     if (next < delayedPostsTmp.size()) {
@@ -800,7 +802,17 @@ public class NotificationCenter {
                 readInterfaceUpdate = readMask != 0;
             }
         }
-        boolean allowDuringAnimation = readInterfaceUpdate || id == startAllHeavyOperations || id == stopAllHeavyOperations || id == didReplacedPhotoInMemCache || id == closeChats || id == invalidateMotionBackground || id == needCheckSystemBarColors || id == messageReceivedByServer2;
+        boolean manualThemeSwitch = id == needSetDayNightTheme && args.length >= 4
+                && Boolean.FALSE.equals(args[1]) && args[2] instanceof int[];
+        if (manualThemeSwitch) {
+            for (int i = delayedPosts.size() - 1; i >= 0; --i) {
+                if (delayedPosts.get(i).id == needSetDayNightTheme) delayedPosts.remove(i);
+            }
+            for (DelayedPost pending : delayedPostsTmp) {
+                if (pending.id == needSetDayNightTheme) pending.superseded = true;
+            }
+        }
+        boolean allowDuringAnimation = manualThemeSwitch || readInterfaceUpdate || id == startAllHeavyOperations || id == stopAllHeavyOperations || id == didReplacedPhotoInMemCache || id == closeChats || id == invalidateMotionBackground || id == needCheckSystemBarColors || id == messageReceivedByServer2;
         ArrayList<Integer> expiredIndices = null;
         if (!allowDuringAnimation && allowedNotifications.size() > 0) {
             int size = allowedNotifications.size();

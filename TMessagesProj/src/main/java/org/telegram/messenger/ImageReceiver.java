@@ -819,12 +819,18 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         return false;
     }
 
-    private boolean hasReadyStoryBitmap() {
-        if (!(currentImageDrawable instanceof BitmapDrawable)
-                || currentImageDrawable instanceof AnimatedFileDrawable || currentImageDrawable instanceof RLottieDrawable) {
+    private boolean usesPostPreview(Object parent) {
+        return crossfadeOnReady && crossfadeOnReadyWithPreview && parent instanceof MessageObject message
+                && message.getId() > 0 && message.getDialogId() != 0
+                && (message.type == MessageObject.TYPE_VIDEO || message.type == MessageObject.TYPE_PHOTO);
+    }
+
+    private static boolean isReadyBitmap(Drawable drawable) {
+        if (!(drawable instanceof BitmapDrawable)
+                || drawable instanceof AnimatedFileDrawable || drawable instanceof RLottieDrawable) {
             return false;
         }
-        Bitmap bitmap = ((BitmapDrawable) currentImageDrawable).getBitmap();
+        Bitmap bitmap = ((BitmapDrawable) drawable).getBitmap();
         return bitmap != null && !bitmap.isRecycled();
     }
 
@@ -933,14 +939,14 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             }
             return;
         }
-        final boolean retainImagePresentation = canCrossfadeOnReady() && isOutgoingGifReadyFade()
+        final boolean retainGifPreview = canCrossfadeOnReady() && isOutgoingGifReadyFade()
                 && mediaLocation != null && sameLoadingParent(currentParentObject, parentObject)
                 && currentImageDrawable != null && isDrawableReadyForDraw(currentImageDrawable)
                 && presentedImagePreview == currentImageDrawable
                 && presentedImagePreviewGeneration == loadingPresentationGeneration
                 && currentAlpha > 0f && !crossfadeFromImage
                 && (currentMediaDrawable == null || !isDrawableReadyForDraw(currentMediaDrawable));
-        if (retainImagePresentation) {
+        if (retainGifPreview) {
             imageLocation = currentImageLocation;
             imageFilter = currentImageFilter;
             thumbLocation = currentThumbLocation;
@@ -993,27 +999,44 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         if (thumbKey != null && thumbFilter != null) {
             thumbKey += "@" + thumbFilter;
         }
-        if (retainImagePresentation) {
+        if (retainGifPreview) {
             imageKey = currentImageKey;
             thumbKey = currentThumbKey;
         }
 
-        final boolean retainThumbPresentation = !crossfadeWithOldImage
-                && currentImageKey == null && currentMediaKey == null
-                && thumbKey != null && thumbKey.equals(currentThumbKey)
-                && sameLoadingParent(currentParentObject, parentObject);
-        final boolean sameThumbOnlyRequest = retainThumbPresentation && imageKey == null && mediaKey == null;
         boolean sameParent = sameLoadingParent(currentParentObject, parentObject);
+        final boolean samePost = sameParent && usesPostPreview(parentObject) && usesPostPreview(currentParentObject)
+                && !canceledLoading && !reloadAfterCacheKeyReplacement && !forceNotMedia && !forcePreview
+                && currentCacheType == cacheType && !crossfadeWithOldImage;
+        final boolean samePostImage = samePost && imageKey != null && imageKey.equals(currentImageKey)
+                && currentImageLocation != null && imageLocation != null && imageLocation.dc_id == currentImageLocation.dc_id
+                && (imageLocation.documentId != 0 && imageLocation.documentId == currentImageLocation.documentId
+                || imageLocation.photoId != 0 && imageLocation.photoId == currentImageLocation.photoId);
+        final boolean keepPoster = samePostImage && (currentMediaKey == null || currentMediaKey.equals(mediaKey))
+                && isReadyBitmap(currentImageDrawable);
+        final boolean keepPostThumb = samePostImage && currentImageDrawable == null
+                && isReadyBitmap(currentThumbDrawable);
+        final boolean retainThumbPresentation = keepPostThumb || !crossfadeWithOldImage && sameParent
+                && currentImageKey == null && currentMediaKey == null
+                && thumbKey != null && thumbKey.equals(currentThumbKey);
+        final boolean sameThumbOnlyRequest = retainThumbPresentation && imageKey == null && mediaKey == null;
+        if (keepPoster || keepPostThumb || samePostImage && thumb == null && isReadyBitmap(staticThumbDrawable)) {
+            thumb = staticThumbDrawable;
+            thumbKey = currentThumbKey;
+            thumbLocation = currentThumbLocation;
+            thumbFilter = currentThumbFilter;
+        }
+        final boolean retainImagePresentation = retainGifPreview || keepPoster && currentMediaKey == null && mediaKey != null;
         boolean sameThumbKey = Objects.equals(currentThumbKey, thumbKey);
-        final boolean retainReadyGifPresentation = !canceledLoading && sameParent && !forcePreview && !forceNotMedia
-                && isOutgoingGifReadyFade() && currentMediaKey != null && currentMediaKey.equals(mediaKey)
-                && currentMediaDrawable instanceof AnimatedFileDrawable
+        final boolean retainReadyMediaPresentation = !canceledLoading && sameParent && !forcePreview && !forceNotMedia
+                && currentMediaKey != null && currentMediaKey.equals(mediaKey) && currentMediaDrawable != null
+                && (samePost || isOutgoingGifReadyFade() && currentMediaDrawable instanceof AnimatedFileDrawable)
                 && isDrawableReadyForDraw(currentMediaDrawable)
                 && !isFailedLoadRetryExhausted(mediaKey, TYPE_MEDIA);
         final boolean sameImageKeys = mediaKey == null && currentMediaKey == null
                 && currentImageKey != null && currentImageKey.equals(imageKey) && sameThumbKey;
         final boolean sameReadyStoryImage = sameImageKeys && sameStoryImageOwner(currentParentObject, parentObject)
-                && hasReadyStoryBitmap();
+                && isReadyBitmap(currentImageDrawable);
         final boolean storyBitmapOwnerRetired = sameReadyStoryImage && storyImageBitmapOwner != null
                 && !storyImageBitmapOwner.isCurrent();
         final boolean retainReadyStoryImage = sameReadyStoryImage && !storyBitmapOwnerRetired
@@ -1068,9 +1091,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         boolean sameImageRequest = sameImageKeys && (sameParent && !storyBitmapOwnerRetired || retainReadyStoryImage);
         boolean sameMediaRequest = currentMediaKey != null && currentMediaKey.equals(mediaKey)
                 && (sameParent || refreshSticker) && (Objects.equals(currentImageKey, imageKey) && sameThumbKey
-                || retainReadyGifPresentation);
+                || retainReadyMediaPresentation);
         if (sameImageRequest || sameMediaRequest || sameThumbOnlyRequest) {
-            if (!retainReadyGifPresentation && !Objects.equals(staticThumbDrawable, thumb)) {
+            if (!retainReadyMediaPresentation && !Objects.equals(staticThumbDrawable, thumb)) {
                 setStaticDrawable(thumb);
                 staticThumbShader = null;
                 updateDrawableRadius(staticThumbDrawable);
@@ -1454,8 +1477,12 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 && ((MessageObject) currentParentObject).isOutOwner();
     }
 
-    private boolean hasOutgoingGifPreview() {
-        return isOutgoingGifReadyFade() && currentMediaDrawable != null
+    private boolean usesLayeredPreview() {
+        return isOutgoingGifReadyFade() || currentMediaLocation != null && usesPostPreview(currentParentObject);
+    }
+
+    private boolean hasLayeredPreview() {
+        return usesLayeredPreview() && currentMediaDrawable != null
                 && (currentImageDrawable != null && isDrawableReadyForDraw(currentImageDrawable)
                 || currentImageDrawable == null && currentThumbDrawable != null && isDrawableReadyForDraw(currentThumbDrawable));
     }
@@ -1481,7 +1508,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         }
         if (crossfadeOnReadyDrawable != null) {
             if (hasRoundVideoPreview()) return;
-            if (hasOutgoingGifPreview()) return;
+            if (hasLayeredPreview()) return;
             if (hasReadyFadePreview()) return;
             currentAlpha = 0;
             if (type != TYPE_IMAGE || !isDrawableReadyForDraw(drawable)) {
@@ -1515,17 +1542,20 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                     && currentImageDrawable != null && presentedImagePreview == currentImageDrawable
                     && presentedImagePreviewGeneration == loadingPresentationGeneration;
             roundPreviewFromThumb = crossfadeOnReadyDrawable == currentMediaDrawable
-                    && currentImageDrawable == null && (hasRoundVideoPreview() || hasOutgoingGifPreview());
+                    && currentImageDrawable == null && (hasRoundVideoPreview() || hasLayeredPreview());
             if (crossfadeFromImage || roundPreviewFromThumb) {
                 roundPreviewPreviousAlpha = previousAlpha;
                 roundPreviewWithThumb = crossfadeWithThumb;
                 previousAlpha = isRoundVideo || crossfadeOnReadyWithPreview || isOutgoingGifReadyFade() ? currentAlpha : 1f;
                 crossfadeWithThumb = true;
-            } else if (crossfadeOnReadyWithPreview && currentMediaLocation == null
-                    && crossfadeOnReadyDrawable == currentImageDrawable && currentThumbDrawable != null
+            } else if (crossfadeOnReadyWithPreview && currentThumbDrawable != null
                     && isDrawableReadyForDraw(currentThumbDrawable)) {
-                previousAlpha = currentAlpha;
-                crossfadeWithThumb = true;
+                if (currentMediaLocation == null && crossfadeOnReadyDrawable == currentImageDrawable) {
+                    previousAlpha = currentAlpha;
+                    crossfadeWithThumb = true;
+                } else if (crossfadeOnReadyDrawable == currentMediaDrawable && usesPostPreview(currentParentObject)) {
+                    crossfadeWithThumb = true;
+                }
             }
             crossfadeOnReadyDrawable = null;
             currentAlpha = 0f;
@@ -1580,7 +1610,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         final boolean drawsFallbackBitmap = crossfadeImage != null && !crossfadingWithThumb
                 || currentThumbDrawable != null || staticThumbDrawable instanceof BitmapDrawable;
         final boolean skipAlpha = animationNotReady && !drawsImagePreview
-                && !hasRoundVideoPreview() && !hasOutgoingGifPreview() && !hasReadyFadePreview()
+                && !hasRoundVideoPreview() && !hasLayeredPreview() && !hasReadyFadePreview()
                 && (crossfadeWithThumb || !drawsFallbackBitmap);
         checkAlphaAnimation(startedReadyFade || startedImageHandoff || skipAlpha);
         return animationNotReady;
@@ -2727,7 +2757,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
 
     private void checkAlphaAnimation(boolean skip) {
         if (manualAlphaAnimator || crossfadeOnReadyDrawable != null) {
-            if (manualAlphaAnimator || !hasRoundVideoPreview() && !hasOutgoingGifPreview() && !hasReadyFadePreview()) return;
+            if (manualAlphaAnimator || !hasRoundVideoPreview() && !hasLayeredPreview() && !hasReadyFadePreview()) return;
         }
         if (currentAlpha != 1) {
             if (!skip) {
@@ -2847,7 +2877,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             int[] roundRadius;
             boolean animationNotReady;
             boolean crossfadeFromImage;
-            boolean outgoingGifReadyFade;
+            boolean layeredPreviewFade;
             boolean readyPreviewFade;
             boolean hasMediaRequest;
             PreviewAppearance appearance;
@@ -2878,7 +2908,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadeShader = backgroundThreadDrawHolder.crossfadeShader;
                 animationNotReady = backgroundThreadDrawHolder.animationNotReady;
                 crossfadeFromImage = backgroundThreadDrawHolder.crossfadeFromImage;
-                outgoingGifReadyFade = backgroundThreadDrawHolder.outgoingGifReadyFade;
+                layeredPreviewFade = backgroundThreadDrawHolder.layeredPreviewFade;
                 readyPreviewFade = backgroundThreadDrawHolder.readyPreviewFade;
                 hasMediaRequest = backgroundThreadDrawHolder.hasMediaRequest;
                 appearance = backgroundThreadDrawHolder.previewAppearance;
@@ -2901,9 +2931,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 crossfadingWithThumb = this.crossfadingWithThumb;
                 crossfadeImage = this.crossfadeImage;
                 staticThumbDrawable = this.staticThumbDrawable;
-                currentAlpha = crossfadeOnReadyDrawable != null && !hasRoundVideoPreview() && !hasOutgoingGifPreview() && !hasReadyFadePreview() ? 1f : this.currentAlpha;
+                currentAlpha = crossfadeOnReadyDrawable != null && !hasRoundVideoPreview() && !hasLayeredPreview() && !hasReadyFadePreview() ? 1f : this.currentAlpha;
                 crossfadeFromImage = this.crossfadeFromImage;
-                outgoingGifReadyFade = isOutgoingGifReadyFade();
+                layeredPreviewFade = usesLayeredPreview();
                 readyPreviewFade = crossfadeOnReady && crossfadeOnReadyWithPreview;
                 hasMediaRequest = currentMediaLocation != null;
                 appearance = previewAppearance;
@@ -2961,7 +2991,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 invert = imageInvert;
             } else if (currentThumbDrawable != null) {
                 drawable = currentThumbDrawable;
-                if ((crossfadeOnReady && isRoundVideo || outgoingGifReadyFade && currentMediaDrawable != null
+                if ((crossfadeOnReady && isRoundVideo || layeredPreviewFade && currentMediaDrawable != null
                         || readyPreviewFade && !hasMediaRequest) && isDrawableReadyForDraw(currentThumbDrawable)) {
                     animationNotReady = false;
                 }
@@ -3020,7 +3050,12 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                     boolean roundPreviewHandoff = crossfadeOnReady && isRoundVideo && (crossfadeFromImage || roundPreviewFromThumb)
                             && !manualAlphaAnimator && !crossfadeWithOldImage && !crossfadingWithThumb
                             && drawable == currentMediaDrawable && currentAlpha < 1f;
-                    if (!roundPreviewHandoff && !isolatedCrossfade && previousAlpha != 1f
+                    if (!isolatedCrossfade && !roundPreviewHandoff && layeredPreviewFade && readyPreviewFade
+                            && crossfadeFromImage && roundPreviewWithThumb && previousAlpha < 1f
+                            && currentThumbDrawable != null && drawable == currentMediaDrawable) {
+                        drawDrawable(canvas, currentThumbDrawable, (int) (overrideAlpha * 255), thumbShader,
+                                thumbOrientation, thumbInvert, backgroundThreadDrawHolder);
+                    } else if (!roundPreviewHandoff && !isolatedCrossfade && previousAlpha != 1f
                             && (currentAlpha < 1f || manualAlphaAnimator || crossfadeWithOldImage || crossfadingWithThumb)
                             && (drawable == currentImageDrawable || drawable == currentMediaDrawable) && staticThumbDrawable != null) {
                         if (useRoundForThumb && staticThumbShader == null) {
@@ -3141,7 +3176,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                 int previewSave = canvas.saveLayerAlpha(left, top, right, bottom, 255 - (int) (currentAlpha * 255));
                                 try {
                                     boolean imagePreview = thumbDrawable == currentImageDrawable || thumbDrawable == crossfadeImage;
-                                    if (outgoingGifReadyFade && crossfadeFromImage && imagePreview
+                                    if (layeredPreviewFade && crossfadeFromImage && imagePreview
                                             && roundPreviewWithThumb && previousAlpha < 1f) {
                                         Drawable underlay = currentThumbDrawable != null ? currentThumbDrawable : staticThumbDrawable;
                                         BitmapShader underlayShader = currentThumbDrawable != null ? thumbShader : staticThumbShader;
@@ -4267,10 +4302,10 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             currentMediaDrawable = drawable;
             updateDrawableRadius(drawable);
 
-            final boolean outgoingGifOwnsReadyFade = canCrossfadeOnReady() && isOutgoingGifReadyFade()
+            final boolean mediaOwnsReadyFade = canCrossfadeOnReady() && usesLayeredPreview()
                     && (!memCache || !isDrawableReadyForDraw(drawable)
                     || loadingPlaceholderGeneration == loadingPresentationGeneration);
-            if (currentImageDrawable == null && !outgoingGifOwnsReadyFade
+            if (currentImageDrawable == null && !mediaOwnsReadyFade
                     && !(canCrossfadeOnReady() && hasRoundVideoPreview())) {
                 boolean allowCrossfade = true;
                 if (!memCache && !forcePreview || forceCrossfade) {
@@ -4290,7 +4325,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 }
             }
         } else if (type == TYPE_THUMB) {
-            if (currentThumbDrawable != null) {
+            if (currentThumbDrawable != null || !forcePreview && usesPostPreview(currentParentObject) && isReadyBitmap(currentImageDrawable)) {
                 return false;
             }
             if (!forcePreview) {
@@ -4719,7 +4754,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         holder.crossfadeWithOldImage = crossfadeWithOldImage;
         holder.retainedReadyFade = crossfadeOnReadyWithOldImage && crossfadeOnReady;
         holder.crossfadeWithThumb = crossfadeWithThumb;
-        holder.currentAlpha = crossfadeOnReadyDrawable != null && !hasRoundVideoPreview() && !hasOutgoingGifPreview() && !hasReadyFadePreview() ? 1f : currentAlpha;
+        holder.currentAlpha = crossfadeOnReadyDrawable != null && !hasRoundVideoPreview() && !hasLayeredPreview() && !hasReadyFadePreview() ? 1f : currentAlpha;
         holder.previousAlpha = previousAlpha;
         holder.roundPreviewPreviousAlpha = roundPreviewPreviousAlpha;
         holder.roundPreviewWithThumb = roundPreviewWithThumb;
@@ -4729,7 +4764,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         holder.imagePreviewReady = animationNotReady && currentMediaDrawable != null
                 && currentImageDrawable != null && isDrawableReadyForDraw(currentImageDrawable);
         holder.crossfadeFromImage = crossfadeFromImage;
-        holder.outgoingGifReadyFade = isOutgoingGifReadyFade();
+        holder.layeredPreviewFade = usesLayeredPreview();
         holder.readyPreviewFade = crossfadeOnReady && crossfadeOnReadyWithPreview;
         holder.imageX = imageX;
         holder.imageY = imageY;
@@ -4792,7 +4827,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         private boolean retainedReadyFade;
         private boolean crossfadingWithThumb;
         private boolean crossfadeFromImage;
-        private boolean outgoingGifReadyFade;
+        private boolean layeredPreviewFade;
         private boolean readyPreviewFade;
         private Drawable crossfadeImage;
         public RectF drawRegion = new RectF();

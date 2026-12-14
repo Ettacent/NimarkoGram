@@ -31,6 +31,7 @@ import org.telegram.messenger.BotWebViewVibrationEffect;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.ProfileUpdates;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -105,10 +106,9 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         getNotificationCenter().removeObserver(this, NotificationCenter.privacyRulesUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.updateInterfaces);
         getNotificationCenter().removeObserver(this, NotificationCenter.updatedChatbot);
+        editorClosed = true;
+        if (!explicitSave && valueSet && hasChanges()) processDone(false);
         super.onFragmentDestroy();
-        if (!wasSaved) {
-            processDone(false);
-        }
     }
 
     private void openBioSettings() {
@@ -521,8 +521,9 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         } else if (item.id == BUTTON_CHANNEL) {
             presentFragment(new ChooseChannelFragment(
                 channels,
-                (channel == null ? 0 : channel.id), chat -> {
-                    if (channel == chat) return;
+                selectedChannelId, chat -> {
+                    if (editorClosed || editSession == null || !editSession.isCurrent()) return;
+                    selectedChannelId = chat == null ? 0 : chat.id;
                     channel = chat;
                     if (chat != null) {
                         BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.EditProfileChannelSet)).show();
@@ -604,6 +605,11 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private String currentBio;
     private TL_account.TL_birthday currentBirthday;
     private long currentChannel;
+    private long selectedChannelId;
+    private ProfileUpdates.Change editSession;
+    private boolean explicitSave, editorClosed;
+    private int pendingSaves;
+
 
     private TL_account.TL_birthday birthday;
     private TLRPC.Chat channel;
@@ -643,6 +649,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             currentChannel = 0;
             channel = null;
         }
+        selectedChannelId = currentChannel;
+        editSession = getMessagesController().profileUpdates().begin();
         hadHours = userFull.business_work_hours != null;
         hadLocation = userFull.business_location != null;
         checkDone(true);
@@ -659,7 +667,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             !TextUtils.equals(currentLastName == null ? "" : currentLastName, lastNameEdit.getText().toString()) ||
             !TextUtils.equals(currentBio == null ? "" : currentBio, bioEdit.getText().toString()) ||
             !birthdaysEqual(currentBirthday, birthday) ||
-            currentChannel != (channel != null ? channel.id : 0)
+            currentChannel != selectedChannelId
         );
     }
 
@@ -673,132 +681,89 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         doneButton.setActive(hasChanges, animated);
     }
 
-    private boolean wasSaved = false;
     private int shiftDp = -4;
-    private void processDone(boolean error) {
-        if (doneButton.isLoading()) return;
 
-        if (error && TextUtils.isEmpty(firstNameEdit.getText())) {
+    private void processDone(boolean explicit) {
+        if (!valueSet || pendingSaves > 0 || editSession == null || !editSession.isCurrent()) return;
+        if (explicit && TextUtils.isEmpty(firstNameEdit.getText())) {
             BotWebViewVibrationEffect.APP_ERROR.vibrate();
             AndroidUtilities.shakeViewSpring(firstNameEdit, shiftDp = -shiftDp);
             return;
         }
 
-        doneButton.setLoading(true, true);
-        TLRPC.User user = getUserConfig().getCurrentUser();
-        TLRPC.UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
-        if (user == null || userFull == null) return;
+        final ArrayList<TLObject> requests = new ArrayList<>();
+        final TL_account.updateProfile profile = new TL_account.updateProfile();
+        profile.first_name = firstNameEdit.getText().toString();
+        profile.last_name = lastNameEdit.getText().toString();
+        profile.about = bioEdit.getText().toString();
+        if (!TextUtils.isEmpty(profile.first_name) && !TextUtils.equals(currentFirstName, profile.first_name)) profile.flags |= 1;
+        if (!TextUtils.equals(currentLastName == null ? "" : currentLastName, profile.last_name)) profile.flags |= 2;
+        if (!TextUtils.equals(currentBio == null ? "" : currentBio, profile.about)) profile.flags |= 4;
+        if (profile.flags != 0) requests.add(profile);
 
-        ArrayList<TLObject> requests = new ArrayList<TLObject>();
-
-        if (
-            !TextUtils.isEmpty(firstNameEdit.getText()) &&
-            (
-                !TextUtils.equals(currentFirstName, firstNameEdit.getText().toString()) ||
-                !TextUtils.equals(currentLastName, lastNameEdit.getText().toString()) ||
-                !TextUtils.equals(currentBio, bioEdit.getText().toString())
-            )
-        ) {
-            TL_account.updateProfile req1 = new TL_account.updateProfile();
-
-            req1.flags |= 1;
-            req1.first_name = user.first_name = firstNameEdit.getText().toString();
-
-            req1.flags |= 2;
-            req1.last_name = user.last_name = lastNameEdit.getText().toString();
-
-            req1.flags |= 4;
-            req1.about = userFull.about = bioEdit.getText().toString();
-            userFull.flags = TextUtils.isEmpty(userFull.about) ? (userFull.flags & ~2) : (userFull.flags | 2);
-
-            requests.add(req1);
-        }
-
-        TL_account.TL_birthday oldBirthday = userFull != null ? userFull.birthday : null;
         if (!birthdaysEqual(currentBirthday, birthday)) {
             TL_account.updateBirthday req = new TL_account.updateBirthday();
-            if (birthday != null) {
-                userFull.flags2 |= 32;
-                userFull.birthday = birthday;
-                req.flags |= 1;
-                req.birthday = birthday;
-            } else {
-                userFull.flags2 &=~ 32;
-                userFull.birthday = null;
-            }
+            req.birthday = birthday;
+            if (birthday != null) req.flags |= 1;
             requests.add(req);
-            getMessagesController().invalidateContentSettings();
-
-            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.premiumPromoUpdated);
         }
-
-        if (currentChannel != (channel != null ? channel.id : 0)) {
+        if (currentChannel != selectedChannelId) {
             TL_account.updatePersonalChannel req = new TL_account.updatePersonalChannel();
             req.channel = MessagesController.getInputChannel(channel);
-            if (channel != null) {
-                userFull.flags |= 64;
-                if (userFull.personal_channel_id != channel.id) {
-                    userFull.personal_channel_message = 0;
-                }
-                userFull.personal_channel_id = channel.id;
-            } else {
-                userFull.flags &=~ 64;
-                userFull.personal_channel_message = 0;
-                userFull.personal_channel_id = 0;
+            if (req.channel.channel_id != selectedChannelId) {
+                if (explicit) BulletinFactory.of(this).createErrorBulletin(getString(R.string.UnknownError)).show();
+                return;
             }
             requests.add(req);
         }
 
         if (requests.isEmpty()) {
-            finishFragment();
+            if (explicit) finishFragment();
             return;
         }
 
-        final int[] requestsReceived = new int[] { 0 };
-        for (int i = 0; i < requests.size(); ++i) {
-            final TLObject req = requests.get(i);
+        explicitSave |= explicit;
+        pendingSaves = requests.size();
+        if (explicit) doneButton.setLoading(true, true);
+        for (TLObject req : requests) {
+            final ProfileUpdates.Change change = getMessagesController().profileUpdates().begin();
             getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (err != null) {
-                    doneButton.setLoading(false, true);
-                    if (req instanceof TL_account.updateBirthday && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
+                if (!change.isCurrent()) return;
+                boolean accepted = err == null && change.apply(req, res);
+                if (accepted) {
+                    if (req == profile) {
+                        if ((profile.flags & 1) != 0) currentFirstName = profile.first_name;
+                        if ((profile.flags & 2) != 0) currentLastName = profile.last_name;
+                        if ((profile.flags & 4) != 0) currentBio = profile.about;
+                    } else if (req instanceof TL_account.updateBirthday) {
+                        currentBirthday = ((TL_account.updateBirthday) req).birthday;
+                    } else if (req instanceof TL_account.updatePersonalChannel) {
+                        currentChannel = ((TL_account.updatePersonalChannel) req).channel.channel_id;
+                    }
+                }
+                pendingSaves--;
+                if (editorClosed || isFinished || currentAccount != UserConfig.selectedAccount) return;
+                if (!accepted) {
+                    if (req instanceof TL_account.updateBirthday && err != null && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
                         if (getContext() != null) {
-                            showDialog(
-                                new AlertDialog.Builder(getContext(), resourceProvider)
+                            showDialog(new AlertDialog.Builder(getContext(), resourceProvider)
                                     .setTitle(getString(R.string.PrivacyBirthdayTooOftenTitle))
                                     .setMessage(getString(R.string.PrivacyBirthdayTooOftenMessage))
-                                    .setPositiveButton(getString(R.string.OK), null)
-                                    .create()
-                            );
+                                    .setPositiveButton(getString(R.string.OK), null).create());
                         }
-                    } else {
+                    } else if (err != null) {
                         BulletinFactory.showError(err);
+                    } else {
+                        BulletinFactory.of(this).createErrorBulletin(getString(R.string.UnknownError)).show();
                     }
-                    if (req instanceof TL_account.updateBirthday) {
-                        if (oldBirthday != null) {
-                            userFull.flags |= 32;
-                        } else {
-                            userFull.flags &=~ 32;
-                        }
-                        userFull.birthday = oldBirthday;
-                        getMessagesStorage().updateUserInfo(userFull, false);
-                    }
-                } else if (res instanceof TLRPC.TL_boolFalse) {
+                }
+                if (pendingSaves == 0) {
                     doneButton.setLoading(false, true);
-                    BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
-                } else {
-                    wasSaved = true;
-                    requestsReceived[0]++;
-                    if (requestsReceived[0] == requests.size()) {
-                        finishFragment();
-                    }
+                    if (hasChanges()) checkDone(true);
+                    else finishFragment();
                 }
             }), ConnectionsManager.RequestFlagDoNotWaitFloodWait);
         }
-        getMessagesStorage().updateUserInfo(userFull, false);
-        getUserConfig().saveConfig(true);
-
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.mainUserInfoChanged);
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
     }
 
     public static class AdminedChannelsFetcher {

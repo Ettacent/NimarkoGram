@@ -1,7 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent; GPL v2 or later. */
 
-/* Modifications Copyright (C) 2026 Ettacent */
-
 package app.nimarkogram.messenger.icons.icon_replaces;
 
 import org.telegram.messenger.R;

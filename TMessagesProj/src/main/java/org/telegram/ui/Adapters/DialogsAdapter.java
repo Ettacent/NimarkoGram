@@ -435,6 +435,12 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                         isForumCell == itemInternal.isForumCell &&
                         pinned == itemInternal.pinned;
             }
+            if (viewType == VIEW_TYPE_HEADER_3) {
+                return Objects.equals(title, itemInternal.title);
+            }
+            if (viewType == VIEW_TYPE_DIALOG_COMMUNITY) {
+                return dialogId == itemInternal.dialogId;
+            }
             if (viewType == VIEW_TYPE_HEADER_2) {
                 return dialog != null && itemInternal.dialog != null && dialog.id == itemInternal.dialog.id && dialog.isFolder == itemInternal.dialog.isFolder;
             }
@@ -651,14 +657,14 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             }
         };
         if (itemInternals.size() < 50 || !ALLOW_UPDATE_IN_BACKGROUND) {
-            DiffUtil.DiffResult result = DiffUtil.calculateDiff(callback);
+            DiffUtil.DiffResult result = calculateListDiff(callback, refreshContents);
             applyListUpdate(generation, newItems, result, saveScrollPosition, afterUpdate);
         } else {
             pendingDiffRunnable = () -> {
                 if (generation != listUpdateGeneration) {
                     return;
                 }
-                DiffUtil.DiffResult result = DiffUtil.calculateDiff(callback);
+                DiffUtil.DiffResult result = calculateListDiff(callback, refreshContents);
                 if (generation != listUpdateGeneration) {
                     return;
                 }
@@ -667,7 +673,19 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             Utilities.searchQueue.postRunnable(pendingDiffRunnable);
         }
     }
-    private void applyListUpdate(int generation, ArrayList<ItemInternal> newItems, DiffUtil.DiffResult result, Runnable saveScrollPosition, Runnable afterUpdate) {
+
+    @androidx.annotation.Nullable
+    private static DiffUtil.DiffResult calculateListDiff(DiffUtil.Callback callback, boolean refreshContents) {
+        final int count = callback.getOldListSize();
+        if (refreshContents && count == callback.getNewListSize()) {
+            int position = 0;
+            while (position < count && callback.areItemsTheSame(position, position)) position++;
+            if (position == count) return null;
+        }
+        return DiffUtil.calculateDiff(callback);
+    }
+
+    private void applyListUpdate(int generation, ArrayList<ItemInternal> newItems, @androidx.annotation.Nullable DiffUtil.DiffResult result, Runnable saveScrollPosition, Runnable afterUpdate) {
         if (generation != listUpdateGeneration || !isCalculatingDiff) {
             return;
         }
@@ -689,7 +707,11 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
         }
         boolean firstItems = itemInternals.isEmpty() && !newItems.isEmpty();
         itemInternals = newItems;
-        result.dispatchUpdatesTo(this);
+        if (result != null) {
+            result.dispatchUpdatesTo(this);
+        } else if (!newItems.isEmpty()) {
+            notifyItemRangeChanged(0, newItems.size(), RESUME_CONTENT_PAYLOAD);
+        }
         if (generation != listUpdateGeneration) {
             return;
         }

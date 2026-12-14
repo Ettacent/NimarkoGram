@@ -9,7 +9,9 @@ import android.animation.AnimatorListenerAdapter;
 import android.graphics.Typeface;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
+import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -73,6 +75,8 @@ public final class TextDocumentView extends FrameLayout {
     private final BlocksAdapter adapter;
     private final FrameLayout selectionOverlay;
     private final TextDocumentSelection selection;
+    private final Path matchPath = new Path();
+    private final RectF matchBounds = new RectF();
     private final Set<TextView> boundViews = Collections.newSetFromMap(new WeakHashMap<>());
     private ThreadPoolExecutor worker;
     private Future<?> loading;
@@ -910,6 +914,7 @@ public final class TextDocumentView extends FrameLayout {
             paint.bgColor = (highlightColor & 0x00ffffff)
                     | ((int) ((highlightColor >>> 24) * level() / 3f) << 24);
             float underline = underline();
+            if ((highlightColor >>> 24) < 40) underline = Math.max(underline, Math.min(1f, level()) * .55f);
             if (underline > 0) {
                 paint.underlineColor = (paint.getColor() & 0x00ffffff)
                         | (Math.max(1, Math.round((paint.getColor() >>> 24) * underline)) << 24);
@@ -980,8 +985,9 @@ public final class TextDocumentView extends FrameLayout {
                 view.document = result;
                 view.adapter.notifyDataSetChanged();
                 view.layout.scrollToPositionWithOffset(0, 0);
+                long search = view.searchGeneration;
                 if (view.listener != null) view.listener.onReady(result.blocks.size());
-                if (!view.closed && view.ownerGeneration == generation) view.scheduleSearch();
+                if (!view.closed && view.ownerGeneration == generation && view.searchGeneration == search) view.scheduleSearch();
             });
         } catch (BoundedTextLoader.LoadException e) {
             if (Thread.currentThread().isInterrupted()) return;
@@ -1117,12 +1123,26 @@ public final class TextDocumentView extends FrameLayout {
                     - text.getScrollY() - nativeTop() - verticalOffset) * zoomScale;
             int end = Math.min(hits.get(currentHit).end - document.blocks.get(low).start,
                     textLayout.getLineEnd(line));
-            float x1 = text.getPaddingLeft() - text.getScrollX() + textLayout.getPrimaryHorizontal(start);
-            float x2 = text.getPaddingLeft() - text.getScrollX() + textLayout.getPrimaryHorizontal(Math.max(start, end));
-            float left = Math.min(x1, x2) * zoomScale;
-            float right = Math.max(x1, x2) * zoomScale;
-            if (left + horizontalOffset < 0 || right - left >= viewport.getWidth()) horizontalOffset = -left;
-            else if (right + horizontalOffset > viewport.getWidth()) horizontalOffset = viewport.getWidth() - right;
+            if (zoomScale > 1f && end > start) {
+                textLayout.getSelectionPath(start, end, matchPath);
+                matchPath.computeBounds(matchBounds, true);
+                float origin = text.getLeft() + text.getTotalPaddingLeft() - text.getScrollX();
+                float left = (origin + matchBounds.left) * zoomScale;
+                float right = (origin + matchBounds.right) * zoomScale;
+                int width = viewport.getWidth();
+                if (matchBounds.isEmpty()) {
+                    left = right = (origin + textLayout.getPrimaryHorizontal(start)) * zoomScale;
+                }
+                if (right - left > width) {
+                    int next = Character.offsetByCodePoints(text.getText(), start, 1);
+                    textLayout.getSelectionPath(start, next, matchPath);
+                    matchPath.computeBounds(matchBounds, true);
+                    horizontalOffset = textLayout.isRtlCharAt(start)
+                            ? width - (origin + matchBounds.right) * zoomScale
+                            : -(origin + matchBounds.left) * zoomScale;
+                } else if (left + horizontalOffset < 0) horizontalOffset = -left;
+                else if (right + horizontalOffset > width) horizontalOffset = width - right;
+            }
             applyViewportTransform();
             float delta = top < topInset ? top - topInset : Math.max(0, bottom - (viewport.getHeight() - bottomInset));
             if (Math.abs(delta) > 2f * safeHeight()) scrollNative(delta / zoomScale);
@@ -1314,7 +1334,11 @@ public final class TextDocumentView extends FrameLayout {
         view.invalidate();
     }
 
-    private void cancelTextSelection() {
+    boolean hasTextSelection() {
+        return selection != null && selection.selectionStart() >= 0;
+    }
+
+    void cancelTextSelection() {
         if (selection == null) return;
         selection.cancel();
         for (TextView view : new ArrayList<>(boundViews)) {

@@ -169,61 +169,10 @@ public class LinkEditActivity extends BaseFragment {
         scrollView.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
         SizeNotifierFrameLayout contentView = new SizeNotifierFrameLayout(context) {
 
-//            int oldKeyboardHeight;
-//
-//            @Override
-//            protected AdjustPanLayoutHelper createAdjustPanLayoutHelper() {
-//                AdjustPanLayoutHelper panLayoutHelper = new AdjustPanLayoutHelper(this) {
-//                    @Override
-//                    protected void onTransitionStart(boolean keyboardVisible, int contentHeight) {
-//                        super.onTransitionStart(keyboardVisible, contentHeight);
-//                        scrollView.getLayoutParams().height = contentHeight;
-//                    }
-//                    @Override
-//                    protected void onTransitionEnd() {
-//                        super.onTransitionEnd();
-//                        scrollView.getLayoutParams().height = LinearLayout.LayoutParams.MATCH_PARENT;
-//                        scrollView.requestLayout();
-//                    }
-//                    @Override
-//                    protected void onPanTranslationUpdate(float y, float progress, boolean keyboardVisible) {
-//                        super.onPanTranslationUpdate(y, progress, keyboardVisible);
-//                        setTranslationY(0);
-//                        buttonLayout.setTranslationY(y);
-//                    }
-//                    @Override
-//                    protected boolean heightAnimationEnabled() {
-//                        return !finished;
-//                    }
-//                };
-//                panLayoutHelper.setCheckHierarchyHeight(true);
-//                return panLayoutHelper;
-//            }
-//
-//            @Override
-//            protected void onAttachedToWindow() {
-//                super.onAttachedToWindow();
-//                adjustPanLayoutHelper.onAttach();
-//            }
-//
-//            @Override
-//            protected void onDetachedFromWindow() {
-//                super.onDetachedFromWindow();
-//                adjustPanLayoutHelper.onDetach();
-//            }
-
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
                 measureKeyboardHeight();
-//                boolean isNeedScrollToEnd = usesEditText.isCursorVisible() || nameEditText.isCursorVisible();
-//                if (oldKeyboardHeight != keyboardHeight && keyboardHeight > dp(20) && isNeedScrollToEnd) {
-//                    scrollToEnd = true;
-//                    invalidate();
-//                } else if (scrollView.getScrollY() == 0 && !isNeedScrollToEnd) {
-//                    scrollToStart = true;
-//                    invalidate();
-//                }
 
                 if (keyboardHeight != 0 && keyboardHeight < dp(20)) {
                     usesEditText.clearFocus();
@@ -231,7 +180,6 @@ public class LinkEditActivity extends BaseFragment {
                 }
                 buttonLayout.setVisibility(keyboardHeight > dp(20) ? GONE : VISIBLE);
 
-//                oldKeyboardHeight = keyboardHeight;
             }
 
             @Override

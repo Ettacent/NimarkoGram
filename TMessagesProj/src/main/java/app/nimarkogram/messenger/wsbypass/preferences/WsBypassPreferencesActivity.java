@@ -16,7 +16,6 @@ import org.telegram.messenger.R;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
-import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ProxyListActivity;
 
 import app.nimarkogram.messenger.preferences.BasePreferencesActivity;
@@ -141,15 +140,10 @@ public class WsBypassPreferencesActivity extends BasePreferencesActivity
                 LocaleController.getString(R.string.NM_WSB_StatusTitle), statusDetails));
         items.add(asSettingsLink(ID_WL, IconBackgroundColors.PURPLE, R.drawable.msg_permissions,
                 LocaleController.getString(R.string.NM_WL_Title), LocaleController.getString(R.string.NM_WL_MaintenanceTitle)));
-        if (enabled) {
-            boolean terminal = WsBypassController.STATE_RUNNING.equals(state)
-                    || WsBypassController.STATE_FAILED.equals(state)
-                    || WsBypassController.STATE_VPN.equals(state);
-            if (!terminal) scheduleStatusPoll();
-        }
+        if (WsBypassController.STATE_STARTING.equals(state)) scheduleStatusPoll();
         items.add(asSettingsLink(ID_OPEN_PROXY, IconBackgroundColors.PURPLE,
-                R.drawable.msg_link_2,
-                LocaleController.getString(R.string.NM_WSB_OpenProxySettings)));
+                R.drawable.msg_link_2, LocaleController.getString(R.string.NM_WSB_OpenProxySettings),
+                LocaleController.getString(R.string.NM_SettingsProxySummary)));
         items.add(UItem.asShadow(LocaleController.getString(R.string.NM_WSB_About)));
 
         items.add(UItem.asHeader(LocaleController.getString(R.string.NM_WSB_MiscHeader)));
@@ -170,13 +164,9 @@ public class WsBypassPreferencesActivity extends BasePreferencesActivity
                 presentFragment(new WlPreferencesActivity());
                 break;
             case ID_ENABLED:
-                WsBypassConfig.setEnabled(!WsBypassConfig.enabled);
+                ctrl.setEnabled(!WsBypassConfig.enabled);
+                item.setChecked(WsBypassConfig.enabled);
                 updateCheckState(view, WsBypassConfig.enabled);
-                if (WsBypassConfig.enabled) {
-                    ctrl.ensureStarted();
-                } else {
-                    ctrl.stop();
-                }
                 reload();
                 break;
             case ID_OPEN_PROXY:
@@ -184,6 +174,7 @@ public class WsBypassPreferencesActivity extends BasePreferencesActivity
                 break;
             case ID_SUSPEND_VPN:
                 WsBypassConfig.setSuspendOnVpn(!WsBypassConfig.suspendOnVpn);
+                item.setChecked(WsBypassConfig.suspendOnVpn);
                 updateCheckState(view, WsBypassConfig.suspendOnVpn);
                 ctrl.reevaluateForVpnToggle();
                 reload();
@@ -197,8 +188,9 @@ public class WsBypassPreferencesActivity extends BasePreferencesActivity
             case ID_VOIP_BYPASS:
                 boolean newVal = !VoipBypassConfig.isVoipBypassEnabled();
                 VoipBypassConfig.setVoipBypassEnabled(newVal);
+                item.setChecked(newVal);
                 updateCheckState(view, newVal);
-                if (newVal) {
+                if (newVal && WsBypassConfig.enabled) {
                     VoipRelayAuth.prefetchAsync(
                             UserConfig.selectedAccount);
                 }

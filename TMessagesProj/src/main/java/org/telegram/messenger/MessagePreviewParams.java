@@ -202,10 +202,6 @@ public class MessagePreviewParams {
         this.isSecret = secret;
         this.noforwards = secret || noforwards;
         this.monoforum = monoforum;
-        // Per-operation forward choices are applied by ChatActivity when the
-        // concrete picker result is opened. Only the persistent preference is
-        // safe to seed here: process-global transient flags let two overlapping
-        // forward pickers overwrite each other.
         this.hideForwardSendersName = app.nimarkogram.messenger.AppConfig.forwardWithoutAuthor;
         this.hideCaption = false;
     }
@@ -508,7 +504,6 @@ public class MessagePreviewParams {
             }
             if (header != null) {
                 message.fwd_from = header;
-                // msgForwardDate is on, matching the send-time behaviour.
                 if (app.nimarkogram.messenger.AppConfig.msgForwardDate && !messageObject.isForwarded()) {
                     message.fwd_from.date = messageObject.messageOwner.date;
                 }

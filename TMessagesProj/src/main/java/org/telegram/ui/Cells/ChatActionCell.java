@@ -589,7 +589,6 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
         starParticlesDrawable.init();
     }
 
-    /** Makes this cell a side-effect-free visual clone. */
     public void setDelegate(ChatActionCellDelegate delegate) {
         this.delegate = delegate;
     }

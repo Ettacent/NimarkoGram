@@ -130,8 +130,9 @@ public class CreateGroupCallSheet extends BottomSheetWithRecyclerListView {
                 } else {
                     selectedParticipants.add(did);
                 }
+                item.setChecked(selectedParticipants.contains(did));
                 if (view instanceof SelectorUserCell) {
-                    ((SelectorUserCell) view).setChecked(selectedParticipants.contains(did), true);
+                    ((SelectorUserCell) view).setChecked(item.checked, true);
                 }
             }
         });

@@ -1092,7 +1092,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     private int getTitleLayoutLeft(View view, int width, int textLeft) {
-        final int measuredWidth = view.getMeasuredWidth();
+        return getTitleLayoutLeft(view, width, textLeft, view.getMeasuredWidth());
+    }
+
+    private int getTitleLayoutLeft(View view, int width, int textLeft, int measuredWidth) {
         final float progress = centerTitleAnimator.getFloatValue();
         final int rightBound = getCenterTitleRightBound(width);
         final int start = textLeft + uncenteredTitleOffsetX +
@@ -2285,7 +2288,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 {
                     int mw = titleTextView[i].getMeasuredWidth();
                     int titleTop = additionalTop + textTop - titleTextView[i].getPaddingTop();
-                    int titleBottom = additionalTop + textTop + titleTextView[i].getTextHeight() - titleTextView[i].getPaddingTop() + titleTextView[i].getPaddingBottom();
+                    int titleBottom = titleTop + (allowOverlayTitle
+                            ? titleTextView[i].getMeasuredHeight()
+                            : titleTextView[i].getTextHeight() + titleTextView[i].getPaddingBottom());
                     int leftX = getTitleLayoutLeft(titleTextView[i], barWidth, textLeft);
                     titleTextView[i].layout(leftX, titleTop, leftX + mw, titleBottom);
                 }
@@ -2430,9 +2435,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     public boolean isCentered() { return fadeCentered; }
 
                     @Override
-                    public float getHorizontalFactor() {
-                        final float progress = centerTitleAnimator.getFloatValue();
-                        return LocaleController.isRTL ? 1f - progress / 2f : progress / 2f;
+                    public float getHorizontalOffset(int frameWidth, int contentWidth) {
+                        return getTitleOffsetX(frameWidth, contentWidth);
                     }
                 });
 
@@ -2440,11 +2444,16 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             super(context);
         }
 
+        private int getTitleOffsetX(int frameWidth, int contentWidth) {
+            if (frameWidth == contentWidth) return 0;
+            final int width = ActionBar.this.getMeasuredWidth();
+            final int start = getTitleStartInset();
+            return getTitleLayoutLeft(this, width, start, contentWidth)
+                    - getTitleLayoutLeft(this, width, start, frameWidth);
+        }
+
         private int getIncomingOffsetX() {
-            if (incomingWidth < 0) return 0;
-            final float progress = centerTitleAnimator.getFloatValue();
-            final float alignment = LocaleController.isRTL ? 1f - progress / 2f : progress / 2f;
-            return Math.round((getWidth() - incomingWidth) * alignment);
+            return incomingWidth < 0 ? 0 : getTitleOffsetX(getWidth(), incomingWidth);
         }
 
         private void drawTitle(Canvas canvas) {
@@ -2468,6 +2477,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             } finally {
                 localEvent.recycle();
             }
+        }
+
+        @Override
+        public int getTextStartX() {
+            return super.getTextStartX() + getIncomingOffsetX();
         }
 
         @Override
@@ -3661,7 +3675,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final int defaultMenuWidth = Math.max(0, menu != null ? (int) menu.getItemsWidth() - dp(1) - dp(1) : 0);
         final int actionMenuWidth = Math.max(0, actionMode != null ? actionMode.getItemsWidth() - dp(1) - dp(1) : 0);
         final int searchMenuWidth = dp(46);
-        final int width =   (actionModeVisible ? actionMenuWidth : defaultMenuWidth);
+        final int width =  (actionModeVisible ? actionMenuWidth : defaultMenuWidth);
         if (searchClosedMenuWidth >= 0f && !isSearchFieldVisible
                 && (searchFactor < 1f || menu == null || !menu.hasBrowseOnlyItems())) {
             if (isAnimationsAllowed) {

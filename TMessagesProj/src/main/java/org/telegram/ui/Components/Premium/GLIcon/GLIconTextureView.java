@@ -359,32 +359,32 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
         }
         @Override
         public void run() {
-            synchronized (renderLock) {
-                if (cancelled) return;
-                mSurface = surface;
-                rendererChanged = true;
-
             try {
-                    render();
-                } catch (Exception e) {
-                    if (!cancelled) {
-                        FileLog.e(e);
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if (thread != this) return;
-                            isRunning = false;
-                            ready = false;
-                            readyListener = null;
-                            onRenderError();
-                        });
+                synchronized (renderLock) {
+                    if (cancelled) return;
+                    mSurface = surface;
+                    rendererChanged = true;
+                    try {
+                        render();
+                    } finally {
+                        releaseGL();
                     }
-                } finally {
-                    releaseGL();
                 }
+            } catch (Exception e) {
+                if (cancelled) return;
+                FileLog.e(e);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (thread != this || cancelled) return;
+                    isRunning = false;
+                    ready = false;
+                    readyListener = null;
+                    onRenderError();
+                });
             }
         }
 
         private void render() throws Exception {
-                initGL();
+            initGL();
             checkGlError();
             long lastFrameTime = System.nanoTime();
             while (!cancelled) {
@@ -430,30 +430,52 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
             if (initializedRenderer != null && initializedRenderer.model != null) {
                 initializedRenderer.model.destroy();
             }
-            } catch (Exception e) {
-                FileLog.e(e);
+        } catch (Exception e) {
+            FileLog.e(e);
         } finally {
             if (initializedRenderer != null) initializedRenderer.model = null;
             initializedRenderer = null;
         }
-                    try {
-            if (mEgl != null && mEglDisplay != null && mEglDisplay != EGL10.EGL_NO_DISPLAY) {
-                mEgl.eglMakeCurrent(mEglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+
+        if (mEglDisplay != null) {
+            try {
+                if (mEglContext != null && mEglContext != EGL10.EGL_NO_CONTEXT) {
+                    mEgl.eglMakeCurrent(mEglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+                }
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
+            try {
                 if (mEglSurface != null && mEglSurface != EGL10.EGL_NO_SURFACE) {
                     mEgl.eglDestroySurface(mEglDisplay, mEglSurface);
                 }
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
+            try {
                 if (mEglContext != null && mEglContext != EGL10.EGL_NO_CONTEXT) {
                     mEgl.eglDestroyContext(mEglDisplay, mEglContext);
-                        }
-                    }
-                } catch (Exception e) {
-                    FileLog.e(e);
-        } finally {
-            mEglSurface = null;
-            mEglContext = null;
-            mEglDisplay = null;
-            mGl = null;
-            mSurface = null;
+                }
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
+            try {
+                mEgl.eglTerminate(mEglDisplay);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
+        }
+        mEglSurface = null;
+        mEglContext = null;
+        mEglDisplay = null;
+        eglConfig = null;
+        mGl = null;
+        mSurface = null;
+        mEgl = null;
+        try {
+            android.opengl.EGL14.eglReleaseThread();
+        } catch (RuntimeException e) {
+            FileLog.e(e);
         }
 
     }
@@ -537,16 +559,17 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
     private void initGL() {
 
         mEgl = (EGL10) EGLContext.getEGL();
-        mEglDisplay = mEgl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
-        if (mEglDisplay == EGL10.EGL_NO_DISPLAY) {
+        final EGLDisplay display = mEgl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
+        if (display == null || display == EGL10.EGL_NO_DISPLAY) {
             throw new RuntimeException("eglGetDisplay failed "
                     + GLUtils.getEGLErrorString(mEgl.eglGetError()));
         }
         int[] version = new int[2];
-        if (!mEgl.eglInitialize(mEglDisplay, version)) {
+        if (!mEgl.eglInitialize(display, version)) {
             throw new RuntimeException("eglInitialize failed "
                     + GLUtils.getEGLErrorString(mEgl.eglGetError()));
         }
+        mEglDisplay = display;
         int[] configsCount = new int[1];
         EGLConfig[] configs = new EGLConfig[1];
         int[] configSpec;
@@ -612,18 +635,9 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
             throw new IllegalStateException("eglCreateContext failed: " + mEgl.eglGetError());
         }
         checkEglError();
-        mEglSurface = mEgl.eglCreateWindowSurface(
-                mEglDisplay, eglConfig, mSurface, null);
-        checkEglError();
+        mEglSurface = mEgl.eglCreateWindowSurface(mEglDisplay, eglConfig, mSurface, null);
         if (mEglSurface == null || mEglSurface == EGL10.EGL_NO_SURFACE) {
-            int error = mEgl.eglGetError();
-            if (error == EGL10.EGL_BAD_NATIVE_WINDOW) {
-                FileLog.e("eglCreateWindowSurface returned EGL10.EGL_BAD_NATIVE_WINDOW");
-                return;
-            }
-            throw new RuntimeException(
-                    "eglCreateWindowSurface failed "
-                            + GLUtils.getEGLErrorString(error));
+            throw new IllegalStateException("eglCreateWindowSurface failed: " + mEgl.eglGetError());
         }
         if (!mEgl.eglMakeCurrent(mEglDisplay, mEglSurface,
                 mEglSurface, mEglContext)) {

@@ -26,7 +26,7 @@ dependencies {
 }
 
 def expectedDigest = '6967e89844e3e1748ea59b82a53db5ee47b2980e22d8f013fe82379b592850e6'
-def enginePatches = ['search', 'paint', 'validity', 'polish', 'motion', 'continuity', 'interaction-pages', 'interaction-sheets', 'search-preserve', 'responsive-sheets', 'night-images', 'formula-search', 'pptx-formula-search', 'paper-images', 'paper-dark-artwork', 'restore-match'].collect {
+def enginePatches = ['search', 'paint', 'validity', 'polish', 'motion', 'continuity', 'interaction-pages', 'interaction-sheets', 'search-preserve', 'responsive-sheets', 'night-images', 'formula-search', 'pptx-formula-search', 'paper-images', 'paper-dark-artwork', 'restore-match', 'reading-contrast'].collect {
     rootProject.file("patches/office-viewer-0.89.4-${it}.json")
 }
 def prepareOfficeAssets = tasks.register('prepareOfficeViewerAssets', Sync) {
@@ -90,6 +90,7 @@ def prepareOfficeAssets = tasks.register('prepareOfficeViewerAssets', Sync) {
                 'Painted PPTX OMML text and atomic formula search geometry: patches/office-viewer-0.89.4-pptx-formula-search.json.\n' +
                 'Bounded static paper-image processing with opaque backing and original artwork preservation: patches/office-viewer-0.89.4-paper-images.json.\n' +
                 'Dark backing and contrast-aware ink for admitted artwork, preserving original photographs and enclosed whites: patches/office-viewer-0.89.4-paper-dark-artwork.json.\n' +
+                'For text on solid fills see patches/office-viewer-0.89.4-reading-contrast.json.\n' +
                 'Exact reproducible patches: patches/office-viewer-0.89.4-search.json, patches/office-viewer-0.89.4-paint.json and patches/office-viewer-0.89.4-validity.json in the NimarkoGram source.\n', 'UTF-8')
     }
 }

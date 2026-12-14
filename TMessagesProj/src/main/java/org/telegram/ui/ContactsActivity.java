@@ -309,7 +309,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
                 listViewAdapter.notifyDataSetChanged();
                 listView.setFastScrollVisible(true);
                 listView.setVerticalScrollBarEnabled(false);
-                // emptyView.setText(LocaleController.getString(R.string.NoContacts));
                 checkUi_floatingButtonVisible();
             }
 
@@ -741,21 +740,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
 
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
-//                if (scrollingManually && newState != RecyclerView.SCROLL_STATE_DRAGGING) {
-//                    final int firstVisibleItem = layoutManager.findFirstVisibleItemPosition();
-//                    final View topChild = recyclerView.getChildAt(0);
-//                    final int firstViewTop = topChild != null ? topChild.getTop() : 0;
-//
-//                    final boolean searchForcedVisible = animatorSearchHasQuery.getValue() || (firstVisibleItem == 0 && firstViewTop >= (listView.getPaddingTop() - dp(DialogsActivity.SEARCH_FIELD_HEIGHT)));
-//                    final boolean searchVisible = searchForcedVisible || (animatorSearchFieldHeight.getFactor() > dp(DialogsActivity.SEARCH_FIELD_HEIGHT * (lastScrollToDown ? 1 : 4) / 5f));
-//
-//                    final float heightTo = dp(searchVisible ? DialogsActivity.SEARCH_FIELD_HEIGHT : 0);
-//                    if (animatorSearchFieldHeight.getToFactor() != heightTo) {
-//                        animatorSearchFieldHeight.animateTo(heightTo);
-//                        canScrollByAnimation = true;
-//                    }
-//                    animatorSearchFieldVisible.setValue(searchVisible, true);
-//                }
 
                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
                     if (searching && searchWas) {
@@ -765,7 +749,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
                 } else {
                     scrollingManually = false;
                 }
-//                lastListScrollState = newState;
             }
 
 
@@ -780,18 +763,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
                     }
                     scrollUpdated = true;
                 }
-
-//                if (scrollingManually) {
-//                    final boolean searchForcedVisible = animatorSearchHasQuery.getValue() || (firstVisibleItem == 0 && firstViewTop >= (listView.getPaddingTop() /*- dp(DialogsActivity.SEARCH_FIELD_HEIGHT)*/));
-//                    float searchH = animatorSearchFieldHeight.getFactor();
-//                    if (!searchForcedVisible && dy != 0) {
-//                        searchH = MathUtils.clamp(searchH - dy, 0, dp(DialogsActivity.SEARCH_FIELD_HEIGHT));
-//                        animatorSearchFieldHeight.forceFactor(searchH);
-//                    }
-//
-//                    final boolean searchVisible = searchForcedVisible || (animatorSearchFieldHeight.getFactor() > 0);
-//                    animatorSearchFieldVisible.setValue(searchVisible, true);
-//                }
 
             }
         });
@@ -1339,10 +1310,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             return false;
         }
         return true;
-//        if (id == ANIMATOR_ID_SEARCH_FIELD_HEIGHT) {
-//            canScrollByAnimation = false;
-//            scrollByAcc = 0;
-//        }
     }
 
     /* * */
@@ -1436,8 +1403,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
 
 
 
-    /* Blur */
-
     @Override
     protected RecyclerListView getListViewForSimpleGlass() {
         return listView;
@@ -1467,7 +1432,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             scrollHelper.setScrollDirection(RecyclerAnimationScrollHelper.SCROLL_DIRECTION_UP);
             scrollHelper.scrollToPosition(0, 0, false, true);
         }
-//        animatorSearchFieldHeight.animateTo(dp(DialogsActivity.SEARCH_FIELD_HEIGHT));
     }
 
     @Override

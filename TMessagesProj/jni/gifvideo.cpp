@@ -1112,7 +1112,6 @@ static inline bool writeFrameToBitmap(JNIEnv *env, VideoInfo *info, AVFrame *fra
         return false;
     }
     if (timed) return !env->ExceptionCheck();
-    // Timestamp/opacity describe a completed bitmap, never an attempted write.
     dataArr = env->GetIntArrayElements(data, 0);
     if (dataArr == nullptr) {
         return false;
@@ -1213,8 +1212,6 @@ extern "C" JNIEXPORT jint JNICALL Java_org_telegram_ui_Components_AnimatedFileNa
             return 0;
         }
         st = info->reader->getNextFrame();
-        // Backward seek resolves to a keyframe before the trim boundary. Do
-        // not publish excluded pre-trim frames at the beginning of each loop.
         while (st == VideoFrameReader::Status::Ok && start_time > 0 &&
                info->reader->frameTimeSeconds() < start_time) {
             st = info->reader->getNextFrame();

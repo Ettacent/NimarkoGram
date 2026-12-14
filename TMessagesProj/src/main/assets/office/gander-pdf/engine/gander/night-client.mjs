@@ -1,6 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/* Modifications Copyright (C) 2026 Ettacent */
 import { CONTRACT, normalize, sameIds, failure } from './night-protocol.mjs';
 import { CORE_SHA256 } from './night-core.mjs';
 import { renderClipCanary, compareClipCanaries } from './night-clip.mjs';

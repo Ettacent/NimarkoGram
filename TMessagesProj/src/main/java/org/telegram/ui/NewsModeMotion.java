@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 
+import app.nimarkogram.messenger.feed.ChannelFeedActivity;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -94,6 +95,7 @@ final class NewsModeMotion implements ViewTreeObserver.OnPreDrawListener, View.O
         float signedWidth = direction() * width();
         float feedOffset = -position * signedWidth, newsOffset = (1f - position) * signedWidth;
         feedView.setTranslationX(feedX + feedOffset);
+        if (personal instanceof ChannelFeedActivity feed) feed.setNewsTransitionSnow(true, 1f - position);
         newsView.setTranslationX(newsX + newsOffset);
         positionToolbars(feedOffset, newsOffset);
         owner.updateSourceTabProgress(position);
@@ -354,6 +356,7 @@ final class NewsModeMotion implements ViewTreeObserver.OnPreDrawListener, View.O
         frame.removeOnAttachStateChangeListener(this);
         if (frame.getViewTreeObserver().isAlive()) frame.getViewTreeObserver().removeOnPreDrawListener(this);
         BaseFragment keep = owner.retainableNewsSource();
+        if (personal instanceof ChannelFeedActivity feed) feed.setNewsTransitionSnow(false, 0f);
         owner.onNewsModeMotionFinished(this);
         if (keep != personal && feedView.getParent() == frame) frame.removeView(feedView);
         if (keep != news && newsView.getParent() == frame) frame.removeView(newsView);

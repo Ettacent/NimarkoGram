@@ -38,16 +38,11 @@ half4 main(in float2 fragCoord) {
         sdfRect(p + float2(0.0, 0.5), radius) - sdfRect(p - float2(0.0, 0.5), radius));
     float2 normal = gradient / max(length(gradient), 0.001);
     float t = clamp(-sd / max(depth, 0.001), 0.0, 1.0);
-    // Bounded lens with zero slope at both ends. The previous grazing-angle
-    // refraction jumped tens of pixels at the silhouette. Full precision is
-    // important here: half coordinates quantize while a panel is moving.
     float lens = 16.0 * t * t * (1.0 - t) * (1.0 - t);
     float strength = clamp((refract_index - 1.0) * 2.0, 0.0, 1.5)
         * clamp(refract_intensity, 0.0, 1.0);
     uv -= normal * depth * 0.85 * lens * strength;
 
-    // Directional inner reflection, reusing the SDF gradient without another
-    // backdrop sample. Its width scales with the existing glass thickness.
     float edge = 1.0 - smoothstep(0.0, max(1.0, thickness * 0.16), -sd);
     float light = clamp(0.5 - 0.35 * normal.x - 0.35 * normal.y, 0.0, 1.0);
     float shoulder = 1.0 - smoothstep(0.0, max(1.0, thickness * 0.65), -sd);
@@ -60,7 +55,6 @@ half4 main(in float2 fragCoord) {
   uv = clamp(uv, center - sampleExtent, center + sampleExtent);
 
   half4 color = srcOver(half4(foreground_color_premultiplied), img.eval(uv));
-  // Preserve coverage, including transparent corners and transition fades.
   color.rgb = mix(color.rgb, half3(color.a), rim);
   return color;
 }

@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Gander XLSX reader adaptation, MIT, Copyright (c) 2026 Arjun Maniyani.
  * mokshablr/gander@4e60c1ea460d871012576e7e330e585efd7514ec, viewer/xlsx.js.
  * Local modifications Copyright (C) 2026 Ettacent. See GANDER_LICENSE.txt.
@@ -94,7 +92,7 @@ export class XlsxViewer {
   }
 
 
-  async load(bytes) {
+  async load(bytes, initial = 0, position = null) {
     this.worker = new Worker(new URL('./gander-worker.js', import.meta.url));
     this.worker.onmessage = ({ data }) => {
       const item = this.requests.get(data.id);if (!item) return;this.requests.delete(data.id);clearTimeout(item.timer);
@@ -121,7 +119,10 @@ export class XlsxViewer {
       if (s.width > 8000000 || s.pieces.reduce((height, p) => height + p.height, 0) > 8000000) reject(3, 'native-layout-extent');
       if (!admitViewport(s, maxViewportHeight(this.doc.defaultView))) reject(3, 'native-visible-dom-budget');
     }
-    await this.goToSheet(this.model.sheets.find((s) => !s.hidden).index);
+    const visible = this.model.sheets.filter((s) => !s.hidden);
+    const first = visible[Math.max(0, Math.min(initial, visible.length - 1))];
+    if (position && first === visible[initial]) this.scale = position.scale;
+    await this.goToSheet(first.index);
   }
   workerFailed(error = Object.assign(new Error('gander-worker-failed'), { officeCode: 3 })) {
     if (this.destroyed || this.workerError) return;
@@ -192,11 +193,64 @@ export class XlsxViewer {
       }
     }
   }
-  async goToSheet(index) {
+  cancelPendingSheet() {
+    this.pendingSheet?.remove();
+    this.pendingSheet = null;
+  }
+  async switchSheet(index, scale, isCurrent, ref) {
+    const source = this.model.sheets[index];
+    const sheet = { ...source, pieces: source.pieces.map((p) => ({ ...p, block: null, table: null, pending: null })) };
+    const host = this.host.cloneNode(false),spacer = this.spacer.cloneNode(false),sheetDiv = this.sheetDiv.cloneNode(false);
+    host.style.visibility = 'hidden';host.inert = true;
+    const current = () => this.pendingSheet === host && !this.destroyed && !this.workerError && !this.paused && !this.zoomPreview && isCurrent();
+    sheetDiv.removeAttribute('data-gander-commit');
+    const stage = Object.assign(Object.create(this), {
+      host, viewport: host, spacer, sheetDiv, sheetIndex: index, scale, cacheTableLimit: CACHE.baseTables,
+      model: { sheets: { [index]: sheet } }, options: { getVisibleInsets: this.options.getVisibleInsets },
+      scheduleVisible() {}, refreshHighlights() {},
+      pieceRequest: (...args) => this.pieceRequest(...args)
+    });
+    this.pendingSheet = host;
+    try {
+      for (const p of sheet.pieces) {
+        p.block = element(this.doc, 'div', 'gander-piece');p.block.style.height = p.height + 'px';sheetDiv.appendChild(p.block);
+      }
+      spacer.appendChild(sheetDiv);host.appendChild(spacer);this.root.appendChild(host);
+      while (current()) {
+        stage.updateExtent();
+        if (ref && (!await stage.scrollToCell(ref, { isCurrent: current }) || !current())) return false;
+        const plan = stage.viewportPlan();
+        const missing = [...plan.visible].find((k) => !sheet.pieces[k].table);
+        if (missing === undefined) break;
+        if (!await stage.place(missing, stage.showGeneration, current)) return false;
+      }
+      if (!current() || !stage.hasVisibleCoverage() || ref && this.options.prepareReveal?.() === false) return false;
+      const left = host.scrollLeft,top = host.scrollTop;
+      cancelAnimationFrame(this.frame);this.frame = 0;
+      for (const p of this.model.sheets[this.sheetIndex].pieces) {p.table = null;p.block = null;p.pending = null;}
+      this.model.sheets[index] = sheet;
+      ++this.showGeneration;++this.sheetGeneration;this.sheetIndex = index;this.scale = stage.scale;
+      this.cacheTableLimit = stage.cacheTableLimit;
+      this.sheetDiv.replaceChildren(...sheetDiv.childNodes);
+      this.updateExtent();this.host.scrollTo({ left, top, behavior: 'instant' });
+      this.committed = true;this.sheetDiv.setAttribute('data-gander-commit', String(this.showGeneration));
+      this.refreshHighlights();this.options.onViewportWrite?.();this.options.onSheetChange?.(index, this.sheetCount);
+      this.scheduleVisible();return true;
+    } catch (error) {
+      if (current()) throw error;
+      return false;
+    } finally {
+      host.remove();
+      if (this.pendingSheet === host) this.pendingSheet = null;
+    }
+  }
+  async goToSheet(index, isCurrent = () => true, ref = null) {
     if (this.destroyed) return;
     const sheet = this.model?.sheets[index];if (!sheet || sheet.hidden) reject(1, 'hidden-or-missing-sheet');
+    this.cancelPendingSheet();
     if (index === this.sheetIndex) return this.showPending;
     const scale = Math.max(this.getMinimumScale(index), Math.min(this.scale, this.getMaximumScale(index)));
+    if (this.sheetIndex >= 0) return this.switchSheet(index, scale, isCurrent, ref);
     const generation = ++this.showGeneration;++this.sheetGeneration;this.sheetIndex = index;this.committed = false;
     this.scale = scale;
     this.cacheTableLimit = CACHE.baseTables;
@@ -323,6 +377,7 @@ export class XlsxViewer {
       let t;
       {t = safeTable(this.doc, result.html, sheet, piece, sheet.widths, result.styles);}
 
+      const top = pinned && this.host.scrollTop;
       let actual;
       {
         for (const victim of victims) this.evict(victim);
@@ -331,7 +386,9 @@ export class XlsxViewer {
         if (actual > 0) piece.height = actual;
       }
       this.calibrateRows(sheet, t, Math.max(1, actual));
-      this.applyHighlights(t);this.updateExtent();return t;
+      this.applyHighlights(t);this.updateExtent();
+      if (pinned && top !== this.host.scrollTop) this.options.onViewportWrite?.();
+      return t;
     })();piece.pending = work;
     try {return await work;} finally {if (piece.pending === work) piece.pending = null;}
   }
@@ -406,12 +463,14 @@ export class XlsxViewer {
   findPrev(options) {return this.moveFind(-1, options);}
   async moveFind(delta, { isCurrent = () => true } = {}) {
     if (!this.matches.length || !isCurrent()) return null;
-    const generation = this.searchGeneration,index = (this.matchIndex + (delta > 0 ? 1 : this.matchIndex < 0 ? 0 : -1) + this.matches.length) % this.matches.length;
+    const generation = this.searchGeneration,count = this.matches.length;
+    const start = this.matchIndex < 0 && delta < 0 ? 0 : this.matchIndex;
+    const index = ((start + delta) % count + count) % count;
     const match = this.matches[index];
-    const work = match.location.sheet !== this.sheetIndex ? this.goToSheet(match.location.sheet) : null;
-    if (work) await work;
+    const work = match.location.sheet !== this.sheetIndex ? this.goToSheet(match.location.sheet, isCurrent, match.location.ref) : null;
+    if (work && !await work) return null;
     if (this.destroyed || generation !== this.searchGeneration || !isCurrent()) return null;
-    const shown = await this.scrollToCell(match.location.ref, { isCurrent });
+    const shown = work !== null || await this.scrollToCell(match.location.ref, { isCurrent });
     if (!shown || this.destroyed || generation !== this.searchGeneration || !isCurrent()) return null;
     this.matchIndex = index;this.refreshHighlights();return { ...match, matchIndex: index };
   }
@@ -442,7 +501,7 @@ export class XlsxViewer {
     return vertical && horizontal;
   }
   destroy() {
-    if (this.destroyed) return;this.destroyed = true;++this.showGeneration;++this.searchGeneration;
+    if (this.destroyed) return;this.cancelPendingSheet();this.destroyed = true;++this.showGeneration;++this.searchGeneration;
     this.waitingForPiece = false;this.fillAgain = false;
     cancelAnimationFrame(this.frame);this.resize.disconnect();this.doc.defaultView.removeEventListener('scroll', this.onScroll);
     this.doc.defaultView.visualViewport?.removeEventListener('scroll', this.onScroll);

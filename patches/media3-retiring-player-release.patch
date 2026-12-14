@@ -338,10 +338,8 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/Retirin
 new file mode 100644
 --- /dev/null
 +++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/RetiringPlayerRelease.java
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,97 @@
 +/* Copyright (C) 2026 Ettacent */
-+
-+/* Modifications Copyright (C) 2026 Ettacent */
 +
 +package androidx.media3.exoplayer;
 +

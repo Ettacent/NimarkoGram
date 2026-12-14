@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  *  Copyright (c) 2015 The WebRTC project authors. All Rights Reserved.
  *
@@ -90,7 +92,8 @@ class WebRtcAudioRecord {
 
   private @Nullable ByteBuffer byteBuffer;
 
-  private @Nullable AudioRecord audioRecord;
+  private final Object configLock = new Object();
+  private volatile @Nullable AudioRecord audioRecord;
   private @Nullable AudioRecordThread audioThread;
   private @Nullable AudioDeviceInfo preferredDevice;
 
@@ -116,7 +119,16 @@ class WebRtcAudioRecord {
    * This thread uses a Process.THREAD_PRIORITY_URGENT_AUDIO priority.
    */
   private class AudioRecordThread extends Thread {
+    private final Object captureLock = new Object();
+    private final AudioRecord recorder = audioRecord;
+    private final ByteBuffer buffer = byteBuffer;
+    private final long handle = nativeAudioRecord;
+    private final byte[] silence = emptyBytes;
     private volatile boolean keepAlive = true;
+    private boolean started;
+    private boolean stopped;
+    private boolean exited;
+    private boolean releaseOnExit;
 
     public AudioRecordThread(String name) {
       super(name);
@@ -124,73 +136,90 @@ class WebRtcAudioRecord {
 
     @Override
     public void run() {
-      Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-      Logging.d(TAG, "AudioRecordThread" + WebRtcAudioUtils.getThreadInfo());
-      assertTrue(audioRecord.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING);
-
-      // Audio recording has started and the client is informed about it.
-      doAudioRecordStateCallback(AUDIO_RECORD_START);
-
-      AudioTimestamp audioTimestamp = null;
-      if (Build.VERSION.SDK_INT >= 24) {
-        audioTimestamp = new AudioTimestamp();
-      }
-      while (keepAlive) {
-        int bytesRead = audioRecord.read(byteBuffer, byteBuffer.capacity());
-        if (bytesRead == byteBuffer.capacity()) {
-          if (microphoneMute) {
-            byteBuffer.clear();
-            byteBuffer.put(emptyBytes);
-          }
-          // It's possible we've been shut down during the read, and stopRecording() tried and
-          // failed to join this thread. To be a bit safer, try to avoid calling any native methods
-          // in case they've been unregistered after stopRecording() returned.
-          if (keepAlive) {
-            long captureTimeNs = 0;
-            if (Build.VERSION.SDK_INT >= 24) {
-              if (audioRecord.getTimestamp(audioTimestamp, AudioTimestamp.TIMEBASE_MONOTONIC)
-                  == AudioRecord.SUCCESS) {
-                captureTimeNs = audioTimestamp.nanoTime;
-              }
-            }
-            WebRtcAudioRecordJni.get()
-                .dataIsRecorded(
-                    nativeAudioRecord, WebRtcAudioRecord.this, bytesRead, captureTimeNs);
-          }
-          if (audioSamplesReadyCallback != null) {
-            // Copy the entire byte buffer array. The start of the byteBuffer is not necessarily
-            // at index 0.
-            byte[] data = Arrays.copyOfRange(byteBuffer.array(), byteBuffer.arrayOffset(),
-                byteBuffer.capacity() + byteBuffer.arrayOffset());
-            audioSamplesReadyCallback.onWebRtcAudioRecordSamplesReady(
-                new JavaAudioDeviceModule.AudioSamples(audioRecord.getAudioFormat(),
-                    audioRecord.getChannelCount(), audioRecord.getSampleRate(), data));
-          }
-        } else {
-          String errorMessage = "AudioRecord.read failed: " + bytesRead;
-          Logging.e(TAG, errorMessage);
-          if (bytesRead == AudioRecord.ERROR_INVALID_OPERATION) {
-            keepAlive = false;
-            reportWebRtcAudioRecordError(errorMessage);
-          }
-        }
-      }
-
       try {
-        if (audioRecord != null) {
-          audioRecord.stop();
-          doAudioRecordStateCallback(AUDIO_RECORD_STOP);
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        if (!keepAlive || recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) return;
+        synchronized (captureLock) {
+          if (!keepAlive) return;
+          started = true;
         }
-      } catch (IllegalStateException e) {
-        Logging.e(TAG, "AudioRecord.stop failed: " + e.getMessage());
+        doAudioRecordStateCallback(AUDIO_RECORD_START);
+        AudioTimestamp timestamp = Build.VERSION.SDK_INT >= 24 ? new AudioTimestamp() : null;
+        while (keepAlive) {
+          buffer.clear();
+          int bytesRead = recorder.read(buffer, buffer.capacity());
+          if (!keepAlive) break;
+          if (bytesRead != buffer.capacity()) {
+            if (bytesRead == AudioRecord.ERROR_INVALID_OPERATION || bytesRead == AudioRecord.ERROR_DEAD_OBJECT) {
+              reportWebRtcAudioRecordError("AudioRecord.read failed: " + bytesRead);
+              break;
+            }
+            continue;
+          }
+          if (microphoneMute) {
+            buffer.clear();
+            buffer.put(silence);
+            buffer.flip();
+          }
+          long captureTimeNs = 0;
+          if (Build.VERSION.SDK_INT >= 24
+              && recorder.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+            captureTimeNs = timestamp.nanoTime;
+          }
+          synchronized (captureLock) {
+            if (!keepAlive) break;
+            WebRtcAudioRecordJni.get().dataIsRecorded(handle, WebRtcAudioRecord.this, bytesRead, captureTimeNs);
+          }
+          if (keepAlive && audioSamplesReadyCallback != null) {
+            byte[] data = Arrays.copyOfRange(buffer.array(), buffer.arrayOffset(),
+                buffer.capacity() + buffer.arrayOffset());
+            JavaAudioDeviceModule.AudioSamples samples = new JavaAudioDeviceModule.AudioSamples(
+                recorder.getAudioFormat(), recorder.getChannelCount(), recorder.getSampleRate(), data);
+            synchronized (captureLock) {
+              if (!keepAlive) break;
+              audioSamplesReadyCallback.onWebRtcAudioRecordSamplesReady(samples);
+            }
+          }
+        }
+      } finally {
+        try {
+          stopThread();
+        } finally {
+          boolean release;
+          synchronized (captureLock) {
+            exited = true;
+            release = releaseOnExit;
+          }
+          if (release) recorder.release();
+        }
       }
     }
 
-    // Stops the inner thread loop and also calls AudioRecord.stop().
-    // Does not block the calling thread.
-    public void stopThread() {
-      Logging.d(TAG, "stopThread");
+    void stopThread() {
       keepAlive = false;
+      boolean notify;
+      synchronized (captureLock) {
+        if (stopped) return;
+        stopped = true;
+        notify = started;
+      }
+
+      try {
+        recorder.stop();
+      } catch (IllegalStateException e) {
+        Logging.e(TAG, "AudioRecord.stop failed: " + e.getMessage());
+      }
+      if (notify) doAudioRecordStateCallback(AUDIO_RECORD_STOP);
+    }
+
+    void releaseWhenStopped() {
+      synchronized (captureLock) {
+        if (!exited) {
+          releaseOnExit = true;
+          return;
+        }
+      }
+      recorder.release();
     }
   }
 
@@ -397,8 +426,7 @@ class WebRtcAudioRecord {
   private boolean startRecording() {
     threadChecker.checkIsOnValidThread();
     Logging.d(TAG, "startRecording");
-    assertTrue(audioRecord != null);
-    assertTrue(audioThread == null);
+    if (audioRecord == null || audioThread != null) return false;
     try {
       audioRecord.startRecording();
     } catch (IllegalStateException e) {
@@ -430,14 +458,21 @@ class WebRtcAudioRecord {
       }
       future = null;
     }
-    audioThread.stopThread();
-    if (!ThreadUtils.joinUninterruptibly(audioThread, AUDIO_RECORD_THREAD_JOIN_TIMEOUT_MS)) {
+    final AudioRecordThread session = audioThread;
+    session.stopThread();
+    if (!ThreadUtils.joinUninterruptibly(session, AUDIO_RECORD_THREAD_JOIN_TIMEOUT_MS)) {
       Logging.e(TAG, "Join of AudioRecordJavaThread timed out");
-      WebRtcAudioUtils.logAudioState(TAG, context, audioManager);
     }
     audioThread = null;
-    effects.release();
-    releaseAudioResources();
+    synchronized (configLock) {
+      audioRecord = null;
+      audioSourceMatchesRecordingSessionRef.set(null);
+    }
+    try {
+      effects.release();
+    } finally {
+      session.releaseWhenStopped();
+    }
     return true;
   }
 
@@ -503,15 +538,22 @@ class WebRtcAudioRecord {
     final int numActiveRecordingSessions = configs.size();
     Logging.d(TAG, "Number of active recording sessions: " + numActiveRecordingSessions);
     if (numActiveRecordingSessions > 0) {
-      logActiveRecordingConfigs(audioRecord.getAudioSessionId(), configs);
+      final int id, source;
+      final AudioFormat format;
+      final AudioDeviceInfo device;
+      synchronized (configLock) {
+        if (this.audioRecord != audioRecord) return numActiveRecordingSessions;
+        id = audioRecord.getAudioSessionId();
+        source = verifyAudioConfig ? audioRecord.getAudioSource() : 0;
+        format = verifyAudioConfig ? audioRecord.getFormat() : null;
+        device = verifyAudioConfig ? audioRecord.getRoutedDevice() : null;
+      }
+      logActiveRecordingConfigs(id, configs);
       if (verifyAudioConfig) {
-        // Run an extra check to verify that the existing audio source doing the recording (tied
-        // to the AudioRecord instance) is matching what the audio recording configuration lists
-        // as its client parameters. If these do not match, recording might work but under invalid
-        // conditions.
-        audioSourceMatchesRecordingSessionRef.set(
-            verifyAudioConfig(audioRecord.getAudioSource(), audioRecord.getAudioSessionId(),
-                audioRecord.getFormat(), audioRecord.getRoutedDevice(), configs));
+        boolean matches = verifyAudioConfig(source, id, format, device, configs);
+        synchronized (configLock) {
+          if (this.audioRecord == audioRecord) audioSourceMatchesRecordingSessionRef.set(matches);
+        }
       }
     }
     return numActiveRecordingSessions;

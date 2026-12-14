@@ -76,6 +76,97 @@
     });
   };
 
+  var nightMatrix;
+  function rgb(c) {return [parseInt(c.slice(1, 3), 16) / 255, parseInt(c.slice(3, 5), 16) / 255, parseInt(c.slice(5, 7), 16) / 255];}
+  function contrast(a, b) {
+    function linear(x) {return x <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4);}
+    function light(c) {return .05 + .2126 * linear(c[0]) + .7152 * linear(c[1]) + .0722 * linear(c[2]);}
+    var x = light(a),y = light(b);
+    return Math.max(x, y) / Math.min(x, y);
+  }
+  function textTint(style, background, matrix, raster) {
+    function mapped(c) {
+      return [0, 5, 10].map(function (i) {
+        var v = matrix[i] * c[0] + matrix[i + 1] * c[1] + matrix[i + 2] * c[2] + matrix[i + 4];
+        return Math.round(255 * clamp(v, 0, 1)) / 255;
+      });
+    }
+    var ink = rgb(style),paper = mapped(background);
+    if (contrast(ink, background) < 4.5 || contrast(mapped(ink), paper) >= 4.5) return style;
+    var end = contrast(mapped([1, 1, 1]), paper) > contrast(mapped([0, 0, 0]), paper) ? 1 : 0;
+    for (var n = 1; n <= 32; n++) {
+      var mix = ink.map(function (v) {return Math.round(255 * (v + (end - v) * n / 32));});
+      var candidate = mix.map(function (v) {return v / 255;});
+      if (contrast(mapped(candidate), paper) >= 4.5 && (!raster || contrast(candidate, background) >= 4.5)) return 'rgb(' + mix.join(',') + ')';
+    }
+    return style;
+  }
+  window.officePdfTextContrast = function (ctx) {
+    var matrix = nightMatrix,remaining = 48,band,raster = false;
+    if (!matrix) return;
+    var original = {fillText: ctx.fillText},tints = new Map();
+    function watch(name) {
+      var paint = ctx[name];
+      if (!paint) return;
+      original[name] = paint;
+      ctx[name] = function () {
+        band = null;
+        if (name === 'drawImage' && !raster) {raster = true;tints.clear();}
+        return paint.apply(this, arguments);
+      };
+    }
+    watch('drawImage');
+    function tint(style, text, x, y) {
+      if (style === '#000000' || style === '#ffffff' || typeof style !== 'string' || style[0] !== '#' ||
+          style.slice(1, 3) === style.slice(3, 5) && style.slice(1, 3) === style.slice(5, 7) ||
+          ctx.globalAlpha !== 1 || ctx.globalCompositeOperation !== 'source-over') {
+        band = null;
+        return style;
+      }
+      if (!remaining && !band) return style;
+      var t = ctx.getTransform(),box = ctx.measureText(text);
+      var height = box.fontBoundingBoxAscent - box.fontBoundingBoxDescent;
+      var cx = x + box.width / 2,cy = y - (height > 0 ? height : box.actualBoundingBoxAscent) / 2;
+      var sx = Math.floor(t.a * cx + t.c * cy + t.e),sy = Math.floor(t.b * cx + t.d * cy + t.f);
+      if (sx < 1 || sx >= ctx.canvas.width - 1 || sy < 1 || sy >= ctx.canvas.height - 1) return style;
+      if (!band || x <= band.x || y !== band.y || t.e !== band.t.e || t.f !== band.t.f ||
+          t.a !== band.t.a || t.b !== band.t.b || t.c !== band.t.c || t.d !== band.t.d ||
+          sx <= band.left || sx >= band.left + band.width - 1 || sy <= band.top || sy >= band.top + band.height - 1) {
+        band = null;
+        if (!remaining) return style;
+        if (remaining === 48) ['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'strokeText', 'putImageData', 'reset'].forEach(watch);
+        remaining--;
+        var horizontal = Math.abs(t.b) < 1e-6,vertical = !horizontal && Math.abs(t.a) < 1e-6;
+        var width = horizontal ? 1024 : vertical ? 3 : 64,heightPx = horizontal ? 3 : vertical ? 1024 : 64;
+        var left = Math.max(0, sx - (t.a < 0 ? width - 2 : 1)),top = Math.max(0, sy - (t.b < 0 ? heightPx - 2 : 1));
+        width = Math.min(width, ctx.canvas.width - left);
+        heightPx = Math.min(heightPx, ctx.canvas.height - top);
+        var data = ctx.getImageData(left, top, width, heightPx).data;
+        band = {y: y, t: t, left: left, top: top, width: width, height: heightPx, bytes: data, pixels: new Uint32Array(data.buffer)};
+      }
+      band.x = x;
+      var i = (sy - band.top) * band.width + sx - band.left,pixel = band.pixels[i],offset = i * 4;
+      if (band.bytes[offset + 3] !== 255) return style;
+      for (var j = i - band.width; j <= i + band.width; j += band.width) {
+        if (band.pixels[j - 1] !== pixel || band.pixels[j] !== pixel || band.pixels[j + 1] !== pixel) return style;
+      }
+      var key = style + '/' + pixel;
+      if (tints.has(key)) return tints.get(key);
+      if (tints.size >= 128) return style;
+      var background = [band.bytes[offset] / 255, band.bytes[offset + 1] / 255, band.bytes[offset + 2] / 255];
+      var adjusted = textTint(style, background, matrix, raster);
+      tints.set(key, adjusted);
+      return adjusted;
+    }
+    ctx.fillText = function (text, x, y) {
+      var style = ctx.fillStyle,adjusted = style;
+      try {adjusted = tint(style, text, x, y);} catch (_) {remaining = 0;band = null;}
+      if (adjusted === style) return original.fillText.apply(ctx, arguments);
+      ctx.fillStyle = adjusted;
+      try {return original.fillText.apply(ctx, arguments);} finally {ctx.fillStyle = style;}
+    };
+    return function () {Object.assign(ctx, original);band = null;tints.clear();};
+  };
   function colors(m) {
     pageMotionSettings(m);
     if (Number.isFinite(m.background)) root.style.setProperty('--vw-ground', cssColor(m.background));
@@ -91,11 +182,11 @@
     root.classList.toggle('vw-night', vwNight);
     var style = getComputedStyle(root);
     var p = style.getPropertyValue('--office-paper').trim() || '#161616';
-    var i = style.getPropertyValue('--office-ink').trim() || '#eeeeee';
+    var i = Number.isFinite(m.readingInk) ? cssColor(m.readingInk) : style.getPropertyValue('--office-ink').trim() || '#eeeeee';
+    if (vwNight && contrast(rgb(p), rgb(i)) < 4.5) i = contrast(rgb(p), [1, 1, 1]) >= 4.5 ? '#ffffff' : '#000000';
     var key = p + '/' + i;
     var changed = key !== paletteKey;
     paletteKey = key;
-    function rgb(c) {return [parseInt(c.slice(1, 3), 16) / 255, parseInt(c.slice(3, 5), 16) / 255, parseInt(c.slice(5, 7), 16) / 255];}
     var paper = rgb(p),ink = rgb(i);
     var matrix = [[.574, -1.430, -.144], [-.426, -.430, -.144], [-.426, -1.430, .856]];
     var values = [];
@@ -105,6 +196,7 @@
       values.push(0, ink[row]);
     }
     values.push(0, 0, 0, 1, 0);
+    nightMatrix = values;
     document.getElementById('office-night-matrix').setAttribute('values', values.join(' '));
     if (window.OfficePdf) {
       if (!motionEnabled) OfficePdf.finishPresentation();
@@ -122,6 +214,21 @@
     if (window.officePdfLayoutChanged) window.officePdfLayoutChanged();
     scheduleFrame();
   }
+  function isViewportReady() {
+    return !!(ready && visible());
+  }
+
+  function restoreReadingPosition(position, allowClampedScale) {
+    if (!isViewportReady() || !allowClampedScale && Math.abs(OfficeViewer.getNativeScale() - position.scale) > .01) return false;
+    const restored = OfficePagePosition.restore(document.getElementById("pages").children[position.index], position, topInset);
+    if (restored !== true) return restored;
+    if (requestedPage() !== position.index || pageRequest?.moving) {
+      cancelPageNavigation();
+      pageRequest = OfficePagePosition.selection(position.index, topInset, bottomInset);
+      scheduleFrame();
+    }
+    return true;
+  }
   function scheduleFrame() {
     discardMovedResumePage();
     frameDirty = true;
@@ -136,6 +243,7 @@
       post({ type: 'position', count: count, index: index, label: index + 1 + ' / ' + count });
       frameDirty = false;awaitingAck = ++frameId;
       post({ type: 'frame', generation: generation, frameId: frameId, coordinateRevision: 0,
+        readingPosition: pendingReturnPage !== null || pageRequest?.moving ? null : OfficePagePosition.capture(document.getElementById("pages").children[index], index, scale, topInset),
         x: vv ? vv.pageLeft : scrollX, y: vv ? vv.pageTop : scrollY,
         width: vv ? vv.width : innerWidth, scale: scale });
     });
@@ -157,11 +265,12 @@
   }
   function discardMovedResumePage() {
     const r = pageRequest, vv = window.visualViewport;
-    if (r?.resumeWidth !== undefined && (!vv || vv.pageLeft !== r.x || vv.pageTop !== r.y ||
-        vv.width !== r.resumeWidth || vv.height !== r.viewportHeight || vv.scale !== r.viewportScale ||
-        topInset !== r.topInset || bottomInset !== r.bottomInset)) pageRequest = null;
+    if (r?.resumeWidth !== undefined && (!vv || Math.abs(vv.pageLeft - r.x) > 1 ||
+        Math.abs(vv.pageTop - r.y) > 1 || vv.scale !== r.viewportScale)) pageRequest = null;
   }
+  let pendingReturnPage = null;
   function cancelPageNavigation(forPause = false) {
+    pendingReturnPage = null;
     const vv = window.visualViewport;
     if (forPause && vv && pageRequest && !pageRequest.moving && requestedPage() !== null) {
       pageRequest = { index: pageRequest.index, ...pagePoint(), resumeWidth: vv.width, topInset, bottomInset,
@@ -171,7 +280,19 @@
     cancelAnimationFrame(pageTask);pageTask = 0;
     window.OfficePdf?.cancelNavigation?.();
   }
+  function pausePageNavigation() {
+    const next = pageRequest?.moving ? pageRequest.index : pendingReturnPage;
+    cancelPageNavigation(true);
+    pendingReturnPage = next;
+  }
+  function resumePageNavigation() {
+    if (pendingReturnPage === null || !active || !ready || paused || document.hidden) return;
+    const next = pendingReturnPage;
+    pendingReturnPage = null;
+    gotoPage(next);
+  }
   function requestedPage() {
+    if (pendingReturnPage !== null) return pendingReturnPage;
     discardMovedResumePage();
     if (!pageRequest) return null;
     if (!pageRequest.moving && !OfficePdf.retainPageRequest(pageRequest)) pageRequest = null;
@@ -218,7 +339,7 @@
   }
   pageMotion.addEventListener?.('change', pageMotionChanged);
   for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
-    addEventListener(type, () => {cancelPageNavigation();scheduleFrame();}, { capture: true, passive: true });
+    addEventListener(type, () => {cancelPageNavigation(true);scheduleFrame();}, { capture: true, passive: true });
   }
 
   function currentPage() {
@@ -307,7 +428,17 @@
       });
     });
   };
-  var restoreMatch = -1, reportedMatch = -1;
+  var restoreMatch = -1, reportedMatch = -1, lastSearch = null, lastSearchAt = 0;
+  function sendSearch(hits, at, pending, truncated) {
+    var now = performance.now();
+    if (lastSearch && lastSearch.revision === queryRevision && lastSearch.index === at &&
+        lastSearch.pending === pending && lastSearch.truncated === truncated &&
+        (lastSearch.count === hits || pending && now - lastSearchAt < 100)) return;
+    lastSearchAt = now;
+    lastSearch = { type: 'search', revision: queryRevision, count: hits, index: at, pending: pending, truncated: truncated };
+    post(lastSearch);
+    scheduleFrame();
+  }
   window.officePdfSearch = function (hits, at, pending, truncated) {
     if (!visible() || !ready || appliedRevision !== queryRevision) return;
     reportedMatch = at;
@@ -327,8 +458,7 @@
         at = -1;
       }
     }
-    post({ type: 'search', revision: queryRevision, count: hits, index: at, pending: pending, truncated: truncated });
-    scheduleFrame();
+    sendSearch(hits, at, pending, truncated);
   };
   function sendQuery() {
     if (!visible() || !ready || !window.OfficePdf) return;
@@ -424,7 +554,7 @@
     } catch (_) {if (active) fail(1, ['documentReadFailure']);}
   }
   function suspend() {
-    cancelPageNavigation(true);
+    pausePageNavigation();
     clearLoadTimeout();cancelAnimationFrame(frameTask);frameTask = 0;awaitingAck = 0;frameDirty = true;
     if (window.OfficePdf) OfficePdf.setPaused(true);
   }
@@ -432,7 +562,7 @@
     if (!visible()) return;
     if (window.OfficePdf) OfficePdf.setPaused(false);
     if (finished && !ready) vwStatusDone();
-    armLoadTimeout();sendQuery();scheduleFrame();
+    armLoadTimeout();sendQuery();resumePageNavigation();scheduleFrame();
   }
   function command(m) {
     if (!m || typeof m.type !== 'string') return;
@@ -440,12 +570,12 @@
     if (m.type === 'close' || m.type === 'cancel') {cancel(true);return;}
     if (!active) return;
     switch (m.type) {
-      case 'colors':cancelReveal();colors(m);scheduleFrame();break;
+      case 'colors':colors(m);scheduleFrame();break;
       case 'insets':insets(m);break;
       case 'protection':protection(m.allowCopy);break;
       case 'query':
         if (!Number.isInteger(m.revision) || m.revision < queryRevision) break;
-        cancelPageNavigation();
+        cancelPageNavigation(!m.query);
         queryRevision = m.revision;pendingSteps = 0;
         findReveal = false;
         query = String(m.query || '');
@@ -454,8 +584,8 @@
         query = query.slice(0, end).replace(/\s+/g, ' ').trim();
         restoreMatch = query && Number.isInteger(m.restoreMatch) && m.restoreMatch >= 0 ? m.restoreMatch : -1;
         queryReveal = !!query && restoreMatch < 0;
-        if (!query) cancelReveal();
-        if (!ready || !visible()) post({ type: 'search', revision: queryRevision, count: 0, index: -1, pending: true, truncated: false });
+        if (!query || restoreMatch >= 0) cancelReveal();
+        if (!ready || !visible()) sendSearch(0, -1, true, false);
         sendQuery();break;
       case 'find':
         if (m.revision !== queryRevision) break;
@@ -477,6 +607,7 @@
           post({ type: 'scale', scale: scale });scheduleFrame();
         }
         break;
+      case 'readingPosition':scheduleFrame();break;
       case 'frameAck':
         if (m.generation === generation && m.frameId === awaitingAck) {awaitingAck = 0;if (frameDirty) scheduleFrame();}
         break;
@@ -494,6 +625,6 @@
   addEventListener('pagehide', function () {cancel(true);});
   document.addEventListener('visibilitychange', function () {if (document.hidden) suspend();else resume();});
   protection(false);
-  window.OfficeViewer = Object.freeze({ command: command, stopScrolling: function (forPause) {cancelPageNavigation(forPause);cancelReveal();scheduleFrame();}, getNativeScale: function () {return visible() && ready && window.visualViewport ? visualViewport.scale / baseScale : 0;}, getNativeZoomState: function () {return [visible() && ready && window.visualViewport ? visualViewport.scale / baseScale : 0, window.visualViewport ? visualViewport.scale : 0, window.devicePixelRatio || 1];} });
+  window.OfficeViewer = Object.freeze({ command: command, restoreReadingPosition, stopScrolling: function (forPause) {if (forPause) pausePageNavigation();else cancelPageNavigation();cancelReveal();scheduleFrame();}, getNativeScale: function () {return visible() && ready && window.visualViewport ? visualViewport.scale / baseScale : 0;}, getNativeZoomState: function () {return [visible() && ready && window.visualViewport ? visualViewport.scale / baseScale : 0, window.visualViewport ? visualViewport.scale : 0, window.devicePixelRatio || 1];} });
   post({ type: 'bridgeReady' });
 })();

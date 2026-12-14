@@ -26,10 +26,7 @@ import android.app.Dialog;
 import android.app.PictureInPictureParams;
 import android.app.PictureInPictureUiState;
 import android.content.Context;
-import android.util.Log;
-import android.content.BroadcastReceiver;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
@@ -99,6 +96,7 @@ import androidx.core.view.ViewCompat;
 import app.nimarkogram.messenger.infocards.InfoCardStripView;
 import app.nimarkogram.messenger.infocards.custom.CustomCardEditorActivity;
 import app.nimarkogram.messenger.infocards.custom.InfoCardSystemBack;
+import app.nimarkogram.messenger.documents.DocumentViewerActivity;
 import app.nimarkogram.messenger.utils.AppResumeFade;
 
 import com.google.android.gms.common.api.Status;
@@ -275,7 +273,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import java.util.HashSet;
 
 public class LaunchActivity extends BasePermissionsActivity implements INavigationLayout.INavigationLayoutDelegate, NotificationCenter.NotificationCenterDelegate, DialogsActivity.DialogsActivityDelegate {
     public final static String EXTRA_FORCE_NOT_INTERNAL_APPS = "force_not_internal_apps";
@@ -332,7 +329,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private ArrayList<String> documentsOriginalPathsArray;
     private ArrayList<TLRPC.User> contactsToSend;
     private Uri contactsToSendUri;
+    private static final long NETWORK_WAIT_TITLE_DELAY_MS = 300;
     private int currentConnectionState;
+    private Runnable pendingNetworkWaitTitle;
     private final ArrayList<BaseFragment> mainFragmentsStack = new ArrayList<>();
     private final ArrayList<BaseFragment> layerFragmentsStack = new ArrayList<>();
     private final ArrayList<BaseFragment> rightFragmentsStack = new ArrayList<>();
@@ -429,8 +428,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     };
 
     private FlagSecureReason flagSecureReason;
-    private BroadcastReceiver debugThemeReceiver;
-    private boolean debugInstantThemeSwitch;
     private WindowAnimatedInsetsProvider rootAnimatedInsetsListener;
 
     public static LaunchActivity instance;
@@ -462,9 +459,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         ApplicationLoader.postInitApplication();
         AndroidUtilities.checkDisplaySize(this, getResources().getConfiguration());
         currentAccount = UserConfig.selectedAccount;
-        if (BuildVars.DEBUG_VERSION || BuildVars.DEBUG_PRIVATE_VERSION) {
-            registerDebugThemeReceiver();
-        }
         if (!UserConfig.getInstance(currentAccount).isClientActivated()) {
             Intent intent = getIntent();
             boolean isProxy = false;
@@ -502,14 +496,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         super.onCreate(savedInstanceState);
         app.nimarkogram.messenger.utils.ui.SystemTextPaint.configure(
                 getResources().getConfiguration(), app.nimarkogram.messenger.AppConfig.systemFonts);
-        // NimarkoGram: the launch animation is an AnimatedVectorDrawable (splash_plane_avd) wired as the
-        // system windowSplashScreenAnimatedIcon — the OS auto-plays it on the splash (like official
-        // Telegram), so no custom exit-listener / overlay is needed here (which previously caused the swap).
-        // NimarkoGram: pin the window to sRGB (default colour mode). Some ROMs (e.g. the reported
-        // PHY110 / "Android 36") auto-promote the window to wide colour gamut when a wide-gamut surface
-        // such as the Stories camera attaches; their TextView.onDraw then calls Paint.setColor(long) with a
-        // sign-extended int colour and crashes in ColorSpace.get ("Invalid ID: 30"). Forcing the default
-        // (sRGB) colour mode keeps the int-colour path — Telegram's UI never needs wide gamut.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             try {
                 getWindow().setColorMode(android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT);
@@ -593,7 +579,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }, () -> {
                     BaseFragment fragment = getLastFragment();
                     return fragment instanceof ChatActivity ? ((ChatActivity) fragment).getChatActivityEnterView() : null;
-                }, this::isAppResumeFrameReady);
+                }, this::isAppResumeFrameReady, () -> getLastFragment() instanceof DocumentViewerActivity);
         rootAnimatedInsetsListener = new WindowAnimatedInsetsProvider(frameLayout);
         PipCoordinator.getInstance().onActivityCreate(this, createActivityVisibilityController(false));
 
@@ -669,8 +655,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         checkCurrentAccount();
         updateCurrentConnectionState(currentAccount);
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.closeOtherAppActivities, this);
-
-        currentConnectionState = ConnectionsManager.getInstance(currentAccount).getConnectionState();
 
         if (globalObserversGroup != null) {
             globalObserversGroup.removeAllObservers();
@@ -837,7 +821,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // NimarkoGram: subscribe to overlay changes so Monet themes refresh when the
             app.nimarkogram.messenger.utils.ui.MonetHelper.registerReceiver(this);
             getWindow().getDecorView().addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
                         @Override
@@ -866,8 +849,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         BackupAgent.requestBackup();
 
         RestrictedLanguagesSelectActivity.checkRestrictedLanguages(false);
-        // NimarkoGram: optionally disable Android 14 predictive-back gesture by registering
-        // a plain back-invoked callback (no animation) instead of the OnBackAnimationCallback.
         if (Build.VERSION.SDK_INT >= 34 && app.nimarkogram.messenger.AppConfig.predictiveBack) {
             if (onBackAnimationCallback == null) {
                 onBackAnimationCallback =  new OnBackAnimationCallback() {
@@ -1475,8 +1456,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         checkCurrentAccount();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.activeAccountChanged, account);
-        // NimarkoGram: refetch the new account's banner status now (selectedAccount already committed above),
-        // otherwise B's own server banner stays hidden until the 5-min status loop tick.
         try { app.nimarkogram.messenger.banners.BannerController.getInstance().onAccountSwitched(); } catch (Throwable ignored) {}
         if (AndroidUtilities.isTablet()) {
             layersActionBarLayout.removeAllFragments();
@@ -1494,12 +1473,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         } else {
             actionBarLayout.removeFragmentFromStack(0);
         }
-        // Bitmap-backed icon packs may still be warming their folder glyphs.
-        // Never wait for that cache on the main thread: on packs with many
-        // replacements this used to turn an account switch into a visible
-        // micro-freeze. The wrapper is thread-safe and any first-frame miss can
-        // be resolved normally while the finite set continues warming in the
-        // global queue.
         Resources switchResources = getResources();
         if (switchResources instanceof app.nimarkogram.messenger.icons.IconResources) {
             ((app.nimarkogram.messenger.icons.IconResources) switchResources)
@@ -1580,6 +1553,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
+        }
+
+        if (currentAccount != UserConfig.selectedAccount) {
+            cancelNetworkWaitTitle();
+            currentConnectionState = 0;
+            if (actionBarLayout != null) {
+                actionBarLayout.setTitleOverlayText(null, 0, null);
+            }
         }
 
         currentAccount = UserConfig.selectedAccount;
@@ -2103,8 +2084,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (!rejectedAccount && GiftRecipientSheet.handleIntent(intent, progress)) {
             return true;
         }
-        // NimarkoGram: tapping the OTA download notification opens the app on the update sheet (progress /
-        // install / cancel) so the user never has to force-kill to retry. Doesn't consume the intent.
         if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY && !rejectedAccount && intent.getBooleanExtra("nm_open_update", false)) {
             intent.removeExtra("nm_open_update");
             AndroidUtilities.runOnUIThread(() -> {
@@ -3265,8 +3244,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                             url.startsWith("tg:restart") || url.startsWith("tg://restart") || url.startsWith("tg:reboot") || url.startsWith("tg://reboot") ||
                                             url.startsWith("tg://nimarko_")
                                     ) {
-                                        // intentionally dropped — NG has no remote backend or premium flavour, so those slugs would
-                                        // dead-end. Settings nav + restart are kept and "cg_" was renamed to "nimarko_".
                                         url = url.replace("tg://", "//t.me/").replace("tg:", "//t.me/");
                                         data = Uri.parse(url);
                                         app.nimarkogram.messenger.utils.DeeplinkHelper.processDeepLink(data, getSafeLastFragment(), fragment -> {
@@ -3685,7 +3662,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     }
                     if (mainFragmentsStack.isEmpty() || MessagesController.getInstance(intentAccount[0]).checkCanOpenChat(args, mainFragmentsStack.get(mainFragmentsStack.size() - 1))) {
                         ChatActivity fragment = new ChatActivity(args);
-                        // NG-SECURITY: gate push deeplink → locked user chat behind biometric prompt.
                         BaseFragment bf = mainFragmentsStack.isEmpty() ? null : mainFragmentsStack.get(mainFragmentsStack.size() - 1);
                         if (bf != null && bf.getParentActivity() != null
                                 && app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper
@@ -3719,7 +3695,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 if (mainFragmentsStack.isEmpty() || MessagesController.getInstance(intentAccount[0]).checkCanOpenChat(args, mainFragmentsStack.get(mainFragmentsStack.size() - 1))) {
                     ChatActivity fragment = new ChatActivity(args);
 
-                    // NG-SECURITY: gate push deeplink → locked group/channel chat behind biometric prompt.
                     BaseFragment bf = mainFragmentsStack.isEmpty() ? null : mainFragmentsStack.get(mainFragmentsStack.size() - 1);
                     if (bf != null && bf.getParentActivity() != null
                             && app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isChatLocked(intentAccount[0], -Math.abs(push_chat_id))
@@ -3747,7 +3722,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 Bundle args = new Bundle();
                 args.putInt("enc_id", push_enc_id);
                 ChatActivity fragment = new ChatActivity(args);
-                // NG-SECURITY: gate push deeplink → encrypted-chat behind biometric prompt.
                 BaseFragment bf = mainFragmentsStack.isEmpty() ? null : mainFragmentsStack.get(mainFragmentsStack.size() - 1);
                 if (bf != null && bf.getParentActivity() != null
                         && app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isEncryptedChat(push_enc_id, intentAccount[0])
@@ -7244,6 +7218,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         final Dialog dialog;
         final boolean dialogShowing;
         final boolean sheet;
+        final int documentGeneration;
 
         IntentPaneSnapshot(ActionBarLayout pane) {
             this.pane = pane;
@@ -7252,6 +7227,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             dialog = active == null ? null : active.visibleDialog;
             dialogShowing = dialog != null && dialog.isShowing();
             sheet = active != null && active.hasShownSheet();
+            documentGeneration = active instanceof DocumentViewerActivity
+                    ? ((DocumentViewerActivity) active).getResumeSnapshotGeneration() : 0;
+        }
+
+        boolean matchesResume(ActionBarLayout value) {
+            return matches(value) && (!(active instanceof DocumentViewerActivity) || documentGeneration >= 0
+                    && documentGeneration == ((DocumentViewerActivity) active).getResumeSnapshotGeneration());
         }
 
         boolean matches(ActionBarLayout value) {
@@ -7839,6 +7821,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void onFinish() {
+        cancelNetworkWaitTitle();
         nmIconRefreshResumed = false;
         nmPendingIconRebuildGeneration = 0;
         stopIconRefreshWatch();
@@ -8088,16 +8071,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         accountSwitchTransition.cancel();
         super.onPause();
         app.nimarkogram.messenger.notifications.InAppNotifications.onPause(this);
-        // NimarkoGram plugin engine event hook.
         try {
             app.nimarkogram.messenger.distribution.ClientPlugins.event("app_pause");
         } catch (Throwable ignored) {}
-        // NimarkoGram: extend "Auto pause video" to MediaController-driven
-        // playback — voice messages + round videos. Telegram keeps these
-        // playing under MusicPlayerService when the app is backgrounded,
-        // which surprises users who toggled "Auto pause video" expecting
-        // everything video-ish to stop. Music intentionally excluded so
-        // the upstream foreground-service music UX stays intact.
         try {
             if (app.nimarkogram.messenger.AppConfig.autoPauseVideo) {
                 MediaController mc = MediaController.getInstance();
@@ -8113,10 +8089,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         PipCoordinator.getInstance().onActivityPause(this);
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.stopAllHeavyOperations, 4096);
         ApplicationLoader.mainInterfacePaused = true;
-        // NimarkoGram: pause the banner video/blur worker when the app backgrounds — onAppPause had NO caller,
-        // so a video banner kept ExoPlayer decoding + the blur worker grabbing bitmaps while backgrounded.
-        // ALWAYS invoke (null/no-op safe) regardless of the feature toggle, so a banner that was live when
-        // the user switched the feature OFF still gets paused on background instead of leaking.
         try { app.nimarkogram.messenger.banners.BannerRenderer.getInstance().onAppPause(); } catch (Throwable ignore) {}
         int account = currentAccount;
         Utilities.stageQueue.postRunnable(() -> {
@@ -8186,12 +8158,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     protected void onStop() {
         super.onStop();
         GramWalletStorageAuth.onActivityStopped(this);
-        // NimarkoGram SECURITY (H1): clear all biometric "recently verified" tokens when the app is
-        // genuinely no longer visible (onStop, NOT onPause — onPause fires on transient excursions like the
-        // photo picker / share sheet and would wrongly wipe the configurable locked-chats TTL grace). So
-        // locked chats / archive / delete re-prompt after real backgrounding while in-session grace survives.
         try { app.nimarkogram.messenger.security.AppBiometricPrompt.onAppBackgrounded(); } catch (Throwable ignore) {}
-        // NimarkoGram plugin engine event hook.
         try {
             app.nimarkogram.messenger.distribution.ClientPlugins.event("app_stop");
         } catch (Throwable ignored) {}
@@ -8243,74 +8210,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     private final int instanceId = System.identityHashCode(this);
 
-    private void registerDebugThemeReceiver() {
-        debugThemeReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                final String mode = intent.getStringExtra("mode") != null ? intent.getStringExtra("mode") : "toggle";
-                final String style = intent.getStringExtra("style") != null ? intent.getStringExtra("style") : "reveal";
-                AndroidUtilities.runOnUIThread(() -> debugSetTheme(mode, style));
-            }
-        };
-        final IntentFilter filter = new IntentFilter("org.telegram.messenger.DEBUG_THEME");
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(debugThemeReceiver, filter, Context.RECEIVER_EXPORTED);
-        } else {
-            registerReceiver(debugThemeReceiver, filter);
-        }
-    }
-
     public void notifyThemeColorsChanged() {
         for (INavigationLayout layout : new INavigationLayout[] { actionBarLayout, layersActionBarLayout, rightActionBarLayout }) {
             if (layout instanceof ActionBarLayout) {
                 ((ActionBarLayout) layout).notifyFragmentsThemeColorsChanged();
             }
-        }
-    }
-
-    private void debugSetTheme(String mode, String style) {
-        if ("rebuild".equals(mode)) {
-            try {
-                rebuildAllFragments(true);
-                if (AndroidUtilities.isTablet() && rightActionBarLayout != null) {
-                    rightActionBarLayout.rebuildAllFragmentViews(true, true);
-                }
-                Log.i("tmessages", "DEBUG_THEME rebuilt fragment views");
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-            return;
-        }
-        if ("keys".equals(mode)) {
-            final HashSet<Integer> keys = ThemeBind.collectColorKeys();
-            final StringBuilder sb = new StringBuilder();
-            for (int key : keys) {
-                if (sb.length() > 0) sb.append(',');
-                sb.append(ThemeColors.getStringName(key));
-            }
-            Log.i("tmessages", "DEBUG_THEME keys on screen (" + keys.size() + "): " + sb);
-            return;
-        }
-        final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
-        String dayThemeName = preferences.getString("lastDayTheme", "Blue");
-        if (Theme.getTheme(dayThemeName) == null || Theme.getTheme(dayThemeName).isDark()) {
-            dayThemeName = "Blue";
-        }
-        String nightThemeName = preferences.getString("lastDarkTheme", "Dark Blue");
-        if (Theme.getTheme(nightThemeName) == null || !Theme.getTheme(nightThemeName).isDark()) {
-            nightThemeName = "Dark Blue";
-        }
-        final boolean toDark = "night".equals(mode) || !"day".equals(mode) && !Theme.getActiveTheme().isDark();
-        final Theme.ThemeInfo themeInfo = Theme.getTheme(toDark ? nightThemeName : dayThemeName);
-        Log.i("tmessages", "DEBUG_THEME " + (toDark ? "night" : "day") + " (" + themeInfo.getKey() + "), style " + style);
-        if ("instant".equals(style)) {
-            debugInstantThemeSwitch = true;
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, null, -1);
-        } else if ("fade".equals(style)) {
-            Theme.switchThemeWithReveal(themeInfo, false, -1, null);
-        } else {
-            final int[] pos = new int[] { drawerLayoutContainer.getMeasuredWidth() / 2, drawerLayoutContainer.getMeasuredHeight() / 2 };
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, pos, -1, toDark, null);
         }
     }
 
@@ -8325,21 +8229,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (appResumeFade != null) appResumeFade.cancel();
         accountSwitchTransition.cancel();
         app.nimarkogram.messenger.notifications.InAppNotifications.onDestroy(this);
-        // Invalidate any posted icon-pack cache/rebuild callback before fragment
-        // teardown starts; an old activity must never rebuild a replacement stack.
         nmIconReloadGeneration.incrementAndGet();
         navigationRequestGeneration.incrementAndGet();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // Match the registration in onCreate above.
             app.nimarkogram.messenger.utils.ui.MonetHelper.unregisterReceiver(this);
         }
         PipCoordinator.getInstance().onActivityDestroy(this);
         isActive = false;
         activeInstanceCount--;
-        if (debugThemeReceiver != null) {
-            unregisterReceiver(debugThemeReceiver);
-            debugThemeReceiver = null;
-        }
 
         if (activeInstanceCount == 0) {
             onDestroyStaticResources();
@@ -8459,13 +8356,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (appResumeFade != null) appResumeFade.onResume();
         app.nimarkogram.messenger.notifications.InAppNotifications.onResume(this);
         if (flagSecureReason != null) flagSecureReason.invalidate();
-        // NimarkoGram plugin engine event hook.
         try {
             app.nimarkogram.messenger.distribution.ClientPlugins.event("app_resume");
         } catch (Throwable ignored) {}
         WidgetMedia.onAppPaused(false);
         isResumed = true;
-        // NimarkoGram: OTA auto-check once per launch (gated on "Check on launch").
         try {
             app.nimarkogram.messenger.distribution.ClientUpdates.onResume();
         } catch (Throwable ignored) {}
@@ -8484,12 +8379,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         MediaController.getInstance().setFeedbackView(feedbackView = actionBarLayout.getView(), true);
         ApplicationLoader.mainInterfacePaused = false;
         app.nimarkogram.messenger.badges.BadgesController.getInstance().refresh();
-        // Keep pause/resume delivery symmetrical. The banner setting can still be loading while
-        // LaunchActivity resumes; gating this callback used to leave the singleton permanently
-        // paused even after the feature became enabled.
         try { app.nimarkogram.messenger.banners.BannerRenderer.getInstance().onAppResume(); } catch (Throwable ignore) {}
-        // NimarkoGram: clear ws-bypass fail/blacklist backoff and restart a dead listener after a
-        // network change (Wi-Fi<->cellular/doze/VPN). This is the only caller of onAppResume().
         try { app.nimarkogram.messenger.distribution.ClientRelays.onResume(); } catch (Throwable ignore) {}
         MessagesController.getInstance(currentAccount).sortDialogsAfterResume();
         showLanguageAlert(false);
@@ -8591,20 +8481,23 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 && isAppResumeFadePaneSafe(layersActionBarLayout);
     }
 
-    private boolean isAppResumeFrameReady() {
+    private boolean isAppResumeFrameReady(AppResumeFade.FramePhase phase) {
         if (frameLayout == null || frameLayout.isLayoutRequested()
                 || rootAnimatedInsetsListener != null && rootAnimatedInsetsListener.hasActiveAnimations()) return false;
-        return isResumePaneFrameReady(actionBarLayout) && isResumePaneFrameReady(rightActionBarLayout)
-                && isResumePaneFrameReady(layersActionBarLayout);
+        return isResumePaneFrameReady(actionBarLayout, phase) && isResumePaneFrameReady(rightActionBarLayout, phase)
+                && isResumePaneFrameReady(layersActionBarLayout, phase);
     }
 
-    private boolean isResumePaneFrameReady(ActionBarLayout pane) {
+    private boolean isResumePaneFrameReady(ActionBarLayout pane, AppResumeFade.FramePhase phase) {
         if (pane == null || !pane.isShown()) return true;
         BaseFragment fragment = pane.getLastFragmentIncludeMainTabs();
         if (fragment instanceof DialogsActivity
                 && !((DialogsActivity) fragment).isReadyForResumeSnapshot()) return false;
-        if (fragment instanceof app.nimarkogram.messenger.documents.DocumentViewerActivity
-                && !((app.nimarkogram.messenger.documents.DocumentViewerActivity) fragment).isReadyForResumeSnapshot()) return false;
+        if (fragment instanceof DocumentViewerActivity) {
+            DocumentViewerActivity reader = (DocumentViewerActivity) fragment;
+            return phase == AppResumeFade.FramePhase.RESUME ? reader.isReadyForResumeSnapshot()
+                    : reader.isReadyForPauseSnapshot(phase == AppResumeFade.FramePhase.RETURNING_COPY);
+        }
         if (fragment instanceof ChatActivity) {
             ChatActivity chat = (ChatActivity) fragment;
             ChatActivityEnterView input = chat.getChatActivityEnterView();
@@ -8640,8 +8533,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         for (int i = 0; i < users.length; i++) users[i] = UserConfig.getInstance(i).getClientUserId();
         return () -> {
             if (currentAccount != account || UserConfig.selectedAccount != selected
-                    || !main.matches(actionBarLayout) || !right.matches(rightActionBarLayout)
-                    || !layers.matches(layersActionBarLayout)) return false;
+                    || !main.matchesResume(actionBarLayout) || !right.matchesResume(rightActionBarLayout)
+                    || !layers.matchesResume(layersActionBarLayout)) return false;
             for (int i = 0; i < users.length; i++) {
                 if (users[i] != UserConfig.getInstance(i).getClientUserId()) return false;
             }
@@ -8803,13 +8696,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 onFinish();
                 finish();
             }
-        } else if (id == NotificationCenter.didUpdateConnectionState) {
+        } else if (id == NotificationCenter.didUpdateConnectionState && account == currentAccount) {
             int state = ConnectionsManager.getInstance(account).getConnectionState();
             if (currentConnectionState != state) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("switch to state " + state);
                 }
-                currentConnectionState = state;
                 updateCurrentConnectionState(account);
             }
         } else if (id == NotificationCenter.mainUserInfoChanged) {
@@ -8984,7 +8876,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             }
             checkSystemBarColors(args.length > 2 && (boolean) args[2], true, checkNavigationBarColor && !isNavigationBarColorFrozen && !actionBarLayout.isTransitionAnimationInProgress());
         } else if (id == NotificationCenter.needSetDayNightTheme) {
-            debugInstantThemeSwitch = false;
             boolean instant = true;
             if (args[2] != null && themeSwitchImageView.getVisibility() != View.VISIBLE) {
                 try {
@@ -9846,14 +9737,34 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 
+    private void cancelNetworkWaitTitle() {
+        if (pendingNetworkWaitTitle != null) {
+            AndroidUtilities.cancelRunOnUIThread(pendingNetworkWaitTitle);
+            pendingNetworkWaitTitle = null;
+        }
+    }
+
     private void updateCurrentConnectionState(int account) {
-        if (actionBarLayout == null) {
+        if (finished || actionBarLayout == null || account != currentAccount) {
             return;
+        }
+        final boolean wasWaiting = currentConnectionState == ConnectionsManager.ConnectionStateWaitingForNetwork;
+        currentConnectionState = ConnectionsManager.getInstance(account).getConnectionState();
+        if (currentConnectionState == ConnectionsManager.ConnectionStateWaitingForNetwork) {
+            if (!wasWaiting) {
+                pendingNetworkWaitTitle = () -> {
+                    pendingNetworkWaitTitle = null;
+                    updateCurrentConnectionState(account);
+                };
+                AndroidUtilities.runOnUIThread(pendingNetworkWaitTitle, NETWORK_WAIT_TITLE_DELAY_MS);
+            }
+            if (pendingNetworkWaitTitle != null) return;
+        } else {
+            cancelNetworkWaitTitle();
         }
         String title = null;
         int titleId = 0;
         Runnable action = null;
-        currentConnectionState = ConnectionsManager.getInstance(currentAccount).getConnectionState();
         if (currentConnectionState == ConnectionsManager.ConnectionStateWaitingForNetwork) {
             title = "WaitingForNetwork";
             titleId = R.string.WaitingForNetwork;
@@ -10141,8 +10052,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     && !mainFragmentsStack.isEmpty()
                     && (!PhotoViewer.hasInstance() || !PhotoViewer.getInstance().isVisible())
                     && event.getRepeatCount() == 0) {
-                // pressing a volume key while the focused chat has a visible
-                // inline video should start playing it instead of just changing
                 BaseFragment fragment = mainFragmentsStack.get(mainFragmentsStack.size() - 1);
                 if (maybePlayVideoInVisibleChat(fragment)) return true;
                 if (AndroidUtilities.isTablet() && !rightFragmentsStack.isEmpty()) {
@@ -10855,15 +10764,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
 
-    // ------------------------------------------------------------------
-    //
-    // Activity#getResources() is the single chokepoint through which every
-    // Telegram subsystem (Theme, ActionBar, custom drawables, vector fillers)
-    // automatic Solar-icon swapping with zero per-call-site edits.
-    // ------------------------------------------------------------------
-    // C12: volatile + double-checked locking. getResources() is called from background threads (drawable
-    // loads, inflaters), and a non-volatile check-then-act let two threads each construct a wrapper and
-    // publish half-initialised state. Publish exactly one instance under nmIconResourcesLock.
     private volatile app.nimarkogram.messenger.icons.IconResources nmIconResources = null;
     private volatile AssetManager nmIconAssetManager = null;
     private final Object nmIconResourcesLock = new Object();
@@ -10895,7 +10795,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return local;
     }
 
-    /** Called by {@code AppearancePreferencesActivity} after the user flips icon packs. */
     public void reloadResources() {
         final app.nimarkogram.messenger.icons.IconResources resources = nmIconResources;
         if (resources == null) {
@@ -10910,10 +10809,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 return;
             }
             try {
-                org.telegram.messenger.ApplicationLoader.reloadAppIconResources();   // re-skin the app-level wrapper too
-                // createCommonResources() short-circuits on its one-shot guard (if dividerPaint == null),
-                // so a plain re-call is a no-op and the static avatarDrawables keep the OLD pack's glyphs.
-                // Reset the guard first (UI thread, synchronous) so its body actually reloads them.
+                org.telegram.messenger.ApplicationLoader.reloadAppIconResources();
                 org.telegram.ui.ActionBar.Theme.dividerPaint = null;
                 org.telegram.ui.ActionBar.Theme.createCommonResources(this);
                 org.telegram.ui.ActionBar.Theme.reloadAllResources(this);

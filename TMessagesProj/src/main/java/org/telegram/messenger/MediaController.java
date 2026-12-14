@@ -536,7 +536,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         public long effectId;
         @Nullable
         public Boolean highQuality;
-        /** Request-scoped override used by PhotoViewer's custom-sticker send path. */
         public boolean forceAsSticker;
         public boolean isHighQuality() {
             if (highQuality == null) {
@@ -1272,11 +1271,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private boolean manualRecording;
     private Timer progressTimer = null;
     private final Object progressTimerSync = new Object();
-    /**
-     * The playback timer runs off the UI thread. Keep at most one progress
-     * update in the main queue: otherwise a busy chat can accumulate 60
-     * runnables per second until it catches up.
-     */
     private final AtomicBoolean progressUpdatePending = new AtomicBoolean();
     private volatile int progressTimerGeneration;
     private boolean downloadingCurrentMessage;
@@ -5140,25 +5134,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 || videoPlayer != player || playingMessageObject != messageObject) return;
         if (!isPaused && !playbackIntentPaused && granted) player.play();
 
-        /*try {
-            if (playingMessageObject.audioProgress != 0) {
-                long duration = videoPlayer.getDuration();
-                if (duration == C.TIME_UNSET) {
-                    duration = (long) playingMessageObject.getDuration() * 1000;
-                }
-                int seekTo = (int) (duration * playingMessageObject.audioProgress);
-                if (playingMessageObject.audioProgressMs != 0) {
-                    seekTo = playingMessageObject.audioProgressMs;
-                    playingMessageObject.audioProgressMs = 0;
-                }
-                videoPlayer.seekTo(seekTo, playingMessageObject.isRoundVideo());
-            }
-        } catch (Exception e2) {
-            playingMessageObject.audioProgress = 0;
-            playingMessageObject.audioProgressSec = 0;
-            NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingProgressDidChanged, playingMessageObject.getId(), 0);
-            FileLog.e(e2);
-        }*/
     }
 
     public void playEmojiSound(AccountInstance accountInstance, String emoji, MessagesController.EmojiSound sound, boolean loadOnly) {

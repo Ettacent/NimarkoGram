@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Modifications Copyright (C) 2026 Ettacent. Gander (MIT); see the accompanying Gander license. */
 (() => {
   'use strict';
@@ -63,6 +61,18 @@
       return [inner.left, inner.right].every((x) => [inner.top, inner.bottom].every((y) =>
       ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1));
     };
+    function opaqueGradient(fill) {
+      if (fill.opacity !== 1) return false;
+      const ref = /url\(["']?[^#]*#(linGrd_[\w.-]+)["']?\)/i.exec(fill.value);
+      if (!ref) return false;
+      const gradient = document.getElementById(ref[1]);
+      if (gradient?.localName !== 'linearGradient') return false;
+      const stops = gradient.querySelectorAll('stop');
+      return stops.length > 0 && [...stops].every((stop) => {
+        const s = getComputedStyle(stop);
+        return Number(s.stopOpacity) === 1 && rgba(s.stopColor)?.[3] === 1;
+      });
+    }
     const backdrop = (element, box) => surfaces.some((s) => s.preserved && s.backdrop && behind(s, element) && (
     s.ellipse ? insideEllipse(s.ellipse, box) : contains(s.box, box)));
     for (const element of slide.querySelectorAll('svg.drawing,img,image')) {
@@ -82,19 +92,22 @@
       if (!preserved) paperShapes.add(element);
       const opaque = fills.every((f) => {const c = rgba(f.value);return c && c[3] > .95 && f.opacity > .95;});
       const authoredFill = fills.some((f) => /url\(/i.test(f.value));
-      let ellipse = null;
-      if (opaque && fills.length === 1 && /^(ellipse|circle)$/i.test(fills[0].element.tagName)) {
+      const oval = fills.length === 1 && /^(ellipse|circle)$/i.test(fills[0].element.tagName);
+      const gradient = (rectangle || oval) && authoredFill && opaqueGradient(fills[0]);
+      let ellipse = null,gradientBox = null;
+      if (gradient || opaque && oval) {
         const fill = fills[0].element,matrix = fill.getScreenCTM?.();
-        let solid = rgba(fills[0].value)?.[3] === 1 && fills[0].opacity === 1 &&
+        let solid = (gradient || rgba(fills[0].value)?.[3] === 1) && fills[0].opacity === 1 &&
         !!matrix && Math.abs(matrix.b) < 1e-6 && Math.abs(matrix.c) < 1e-6;
         for (let at = fill; solid && at && at !== slide; at = at.parentElement) {
           const s = getComputedStyle(at);
           if (Number(s.opacity || 1) < 1 || s.clipPath && s.clipPath !== 'none' ||
           s.maskImage && s.maskImage !== 'none' || s.filter && s.filter !== 'none') solid = false;
         }
-        if (solid) ellipse = fill.getBoundingClientRect();
+        if (solid && rectangle) gradientBox = fill.getBoundingClientRect();
+        else if (solid) ellipse = fill.getBoundingClientRect();
       }
-      surfaces.push({ element, box, preserved, ellipse, backdrop: opaque && (rectangle || !!ellipse), ownLabel: opaque || authoredFill });
+      surfaces.push({ element, box: gradientBox || box, preserved, ellipse, backdrop: !!gradientBox || !!ellipse || opaque && rectangle, ownLabel: opaque || authoredFill });
     }
     for (const element of [slide, ...slide.querySelectorAll('*')]) {
       const s = getComputedStyle(element),c = rgba(s.backgroundColor);
@@ -144,6 +157,7 @@
   function prepareVisible(container) {
     if (records) return;
     records = [];
+    const groups = new Map(),filters = new Map(),assignments = [];
     let id = 0;
     for (const slide of container.querySelectorAll('.slide')) {
       const background = slide.querySelector('[class^="slide-background-"]');
@@ -157,14 +171,21 @@
       slide.classList.add('office-night-ink');
       for (const element of [slide, ...slide.querySelectorAll('*')]) {
         if (/^(STYLE|DEFS)$/i.test(element.tagName)) continue;
-        const style = getComputedStyle(element),values = [],identity = String(++id);
-        element.dataset.officeNightId = identity;
+        const style = getComputedStyle(element),values = [];
         if (/^(IMG|IMAGE)$/i.test(element.tagName)) {
-          imageRules.push('html.office-night.office-invert-images #result [data-office-night-id="' + identity + '"]{filter:' + (style.filter === 'none' ? '' : style.filter + ' ') + 'invert(1) hue-rotate(180deg) !important}');
+          let group = filters.get(style.filter);
+          if (!group) {
+            group = 'office-night-image-' + filters.size;
+            filters.set(style.filter, group);
+            imageRules.push('html.office-night.office-invert-images #result .' + group + '{filter:' + (style.filter === 'none' ? '' : style.filter + ' ') + 'invert(1) hue-rotate(180deg) !important}');
+          }
+          assignments.push([element, group]);
           continue;
         }
         if (/url\(/i.test(style.backgroundImage)) {
-          const selector = 'html.office-night.office-invert-images #result [data-office-night-id="' + identity + '"]';
+          const group = 'office-night-backdrop-' + ++id;
+          assignments.push([element, group]);
+          const selector = 'html.office-night.office-invert-images #result .' + group;
           imageRules.push(selector + '{background-image:none !important;isolation:isolate;' + (style.position === 'static' ? 'position:relative;' : '') + '}');
           imageRules.push(selector + '::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background-image:' + style.backgroundImage + ';background-size:' + style.backgroundSize + ';background-position:' + style.backgroundPosition + ';background-repeat:' + style.backgroundRepeat + ';background-origin:' + style.backgroundOrigin + ';background-clip:' + style.backgroundClip + ';filter:invert(1) hue-rotate(180deg)}');
         }
@@ -178,25 +199,34 @@
         const svg = element.closest('svg.drawing');
         const paperShape = !!svg && design.paperShapes.has(svg);
         const preserved = !!svg && !paperShape || design.preserved(element);
-        records.push({ id: identity, values, photoBackground, authoredDark, svg: !!svg, paperShape, preserved });
+        if (authoredDark) continue;
+        const signature = JSON.stringify([values, photoBackground, !!svg, paperShape, preserved]);
+        let group = groups.get(signature);
+        if (!group) {
+          group = 'office-night-paint-' + groups.size;
+          groups.set(signature, group);
+          records.push({ id: group, values, photoBackground, svg: !!svg, paperShape, preserved });
+        }
+        assignments.push([element, group]);
       }
     }
+    for (const [element, group] of assignments) element.classList.add(group);
     sheet = document.createElement('style');sheet.id = 'office-pptx-night';document.head.append(sheet);
     apply();
   }
   function apply() {
 
     {
-      if (sheet && records) {
+      if (dark && sheet && records && key !== paper + ink) {
         sheet.textContent = records.map((record) => {
-          if (record.authoredDark) return '';
           const declarations = record.values.map(([name, value]) => {
             const night = name === 'background-image' ? value : transform(name, value, record);
             return night ? name + ':' + night + ' !important' : '';
           }).filter(Boolean).join(';');
           const scope = record.photoBackground ? 'html.office-night.office-invert-images' : 'html.office-night';
-          return declarations ? scope + ' #result [data-office-night-id="' + record.id + '"]{' + declarations + '}' : '';
+          return declarations ? scope + ' #result .' + record.id + '{' + declarations + '}' : '';
         }).join('\n') + '\n' + imageRules.join('\n');
+        key = paper + ink;
       }
       root.classList.toggle('office-night', dark && !!records);
       root.classList.toggle('office-invert-images', dark && !preserveImages && !!records);
@@ -207,9 +237,9 @@
     if (typeof value.readingDark === 'boolean') dark = value.readingDark;
     preserveImages = value.preserveImages !== false;
     if (Number.isInteger(value.readingPaper)) paper = '#' + (value.readingPaper >>> 0).toString(16).padStart(8, '0').slice(-6);
-    if (Number.isInteger(value.foreground)) ink = '#' + (value.foreground >>> 0).toString(16).padStart(8, '0').slice(-6);
-    const next = JSON.stringify([dark, preserveImages, paper, ink]);
-    if (next !== key) {key = next;apply();}
+    const text = Number.isInteger(value.readingInk) ? value.readingInk : value.foreground;
+    if (Number.isInteger(text)) ink = '#' + (text >>> 0).toString(16).padStart(8, '0').slice(-6);
+    apply();
   }
   function dispose() {sheet?.remove();sheet = null;records = null;imageRules = [];key = '';root.classList.remove('office-night', 'office-invert-images');}
   window.OfficePptxNight = Object.freeze({ prepare, colors, dispose });

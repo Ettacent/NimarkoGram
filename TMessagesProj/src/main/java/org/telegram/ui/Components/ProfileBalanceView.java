@@ -33,6 +33,7 @@ public class ProfileBalanceView extends ProfileMusicView {
     private final AnimatedTextView.AnimatedTextDrawable amount;
     private boolean balanceInitialized;
     private float amountWidth;
+    private float targetAmountWidth;
     private final Paint chevronPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path chevron = new Path();
     private final CompactChevronRenderer chevronRenderer = new CompactChevronRenderer();
@@ -55,7 +56,14 @@ public class ProfileBalanceView extends ProfileMusicView {
         amount.ignoreRTL = true;
         amount.setOverrideFullWidth(dp(4096));
         amount.setFadeOverflow(true);
-        amount.setAnimationProperties(0.35f, 0, 320, CubicBezierInterpolator.EASE_OUT_QUINT);
+        amount.setAnimationProperties(0.35f, 0, 240, CubicBezierInterpolator.EASE_OUT_QUINT);
+        amount.setOnWidthUpdatedListener(() -> {
+            float target = amount.getAnimateToWidth();
+            if (target != targetAmountWidth) {
+                targetAmountWidth = target;
+                invalidateContentWidth();
+            }
+        });
         chevronPaint.setStyle(Paint.Style.STROKE);
         chevronPaint.setStrokeCap(Paint.Cap.ROUND);
         chevronPaint.setStrokeJoin(Paint.Join.ROUND);
@@ -74,6 +82,11 @@ public class ProfileBalanceView extends ProfileMusicView {
         balanceInitialized = true;
         setContentDescription(getString(R.string.StarsBalance) + ": " + formatted);
         invalidateContentWidth();
+    }
+
+    @Override
+    protected boolean isContentChanging() {
+        return amount != null && amount.isAnimating();
     }
 
     @Override

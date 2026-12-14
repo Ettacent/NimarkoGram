@@ -176,8 +176,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     private boolean isHidden;
 
     private AnimatorSet cameraInitAnimation;
-    // NG: widened from CameraViewInternal to BaseCameraView so the field can hold
-    // either the stock {@link CameraView} (via {@link CameraViewInternal}) or the
     protected app.nimarkogram.messenger.camera.BaseCameraView cameraView;
     private final CameraViewItemDecoration cameraViewItemDecoration;
     private TextView recordTime;
@@ -203,7 +201,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     public android.widget.FrameLayout cameraIcon;
     private static final boolean HIDE_CAMERA_TILE = false;
     private final boolean disableAttachCamera = app.nimarkogram.messenger.AppConfig.disableAttachCamera;
-    // Outer-class camera glyph (shared with the cameraIcon overlay below).
     private Drawable nimarkoCameraGlyph;
     private Drawable getNimarkoCameraGlyph() {
         if (nimarkoCameraGlyph == null) {
@@ -213,7 +210,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     }
     private ShutterButton shutterButton;
     private ZoomControlView zoomControlView;
-    // button while the user holds-to-record. Slide-up gesture commits the
     private LockAnimationView lockAnimationView;
     private AnimatorSet zoomControlAnimation;
     private Runnable zoomControlHideRunnable;
@@ -262,14 +258,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     private int itemsPerRow = 3;
 
     private boolean deviceHasGoodCamera;
-    /** Per-layout fallback after CameraX capability/bind failure; keeps the user's saved preference intact. */
     private boolean cameraXFallbackToStock;
-    // checkCamera() can re-bind the lifecycle after a permission round-trip.
     private boolean needRebindCamera = false;
-    // JPEGs to match the user's hold orientation. Stock CameraView already
-    // gets rotation via CameraSession.updateRotation() — only the CameraX
-    // backend needs this manual wiring. Enabled when the camera view is
-    // created in showCamera(), disabled in hideCamera()/onPause().
     private OrientationEventListener cameraOrientationListener;
     private boolean galleryAdaptersUpdatePosted;
     private final Runnable galleryAdaptersUpdateRunnable = new Runnable() {
@@ -1061,12 +1051,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         layoutManager.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override
             public int getSpanSize(int position) {
-                // NG: the adapter's needCamera is forced to false (no in-grid
-                // camera/permission cell at position 0), so the upstream
-                // `noCameraPermissions && position == 0` full-width branch and
-                // the matching position-- shift no longer apply — keeping them
-                // made position 0 a regular photo claim a full grid row, leaving
-                // the next two slots blank when camera permission was denied.
                 if (position == adapter.itemsCount - 1 || noGalleryPermissions && position == 0) {
                     return layoutManager.getSpanCount();
                 }
@@ -1454,7 +1438,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 return;
             }
             openPhotoViewer(null, false, false);
-            // doesn't exist on the CameraX backend; skip for that path.
             if (!isCameraXBackend()) {
                 CameraController.getInstance().stopPreview(cameraView.getCameraSessionObject());
             }
@@ -1471,7 +1454,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             showZoomControls(true, true);
         });
 
-        // user long-presses the shutter button to start a video recording.
         lockAnimationView = new LockAnimationView(context);
         lockAnimationView.setVisibility(GONE);
         lockAnimationView.setAlpha(0.0f);
@@ -1510,10 +1492,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                     BulletinFactory.of(cameraView, resourcesProvider).createErrorBulletin(LocaleController.getString(R.string.GlobalAttachVideoRestricted)).show();
                     return false;
                 }
-                // NG: CameraX video-capture теперь реализован (VideoCapture<Recorder>
-                // `return false` для CameraX — из-за него удержание кнопки на «Нажмите
-                // для фото, удерживайте для видео» вообще не запускало запись. Убрано,
-                // чтобы длинное нажатие дошло до recordVideo и писало видео.
                 if (Build.VERSION.SDK_INT >= 23) {
                     if (getContext().checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                         requestingPermissions = true;
@@ -1540,7 +1518,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                     AndroidUtilities.runOnUIThread(videoRecordRunnable, 1000);
                 };
                 AndroidUtilities.lockOrientation(baseFragment.getParentActivity());
-                // backends emit identical PhotoEntry objects.
                 final File recordingFile = outputFile;
                 final boolean recordingFrontFacing = cameraView.isFrontface();
                 org.telegram.messenger.camera.CameraController.VideoTakeCallback onVideoSaved = (thumbPath, duration) -> {
@@ -1588,8 +1565,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                         openPhotoViewer(photoEntry, false, false);
                     }
                 };
-                // as recording starts; the slide-up gesture handler below
-                // animates the lock progress and snaps to locked.
                 lockAnimationView.setVisibility(View.VISIBLE);
                 lockAnimationView.animate().alpha(1f).setDuration(200).start();
                 lockAnimationView.setCurrentMove(0);
@@ -1615,9 +1590,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                         lockAnimationView.setLocked(false);
                     });
                 } else {
-                    // outputFile via VideoCapture<Recorder> and surfaces a thumb
-                    // + duration through onStop on finalize. Start the recording
-                    // timer the same way the stock path does (1s tick).
                     AndroidUtilities.runOnUIThread(videoRecordRunnable, 1000);
                     cameraView.recordVideo(outputFile, parentAlert.avatarPicker != 0, (thumbPath, duration) -> onVideoSaved.onFinishVideoRecording(thumbPath, duration));
                     if (outputFile != recordingFile) {
@@ -1650,7 +1622,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
             @Override
             public void shutterReleased() {
-                // doesn't have one. Gate the null-check on the active backend.
                 final boolean isCameraX = isCameraXBackend();
                 if (pendingPhotoFile != null || cameraView == null) return;
                 if (isCameraX && cameraView instanceof app.nimarkogram.messenger.camera.CameraXView
@@ -1741,9 +1712,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                     showZoomControls(true, true);
                     float ratio = -val2 / dp(200);
                     zoomControlView.setZoom(ratio, true);
-                    // hint while the user slides up during an active video
-                    // recording. setCurrentMove animates the lock progress,
-                    // setLocked snaps to the locked state once the gesture
                     if (shutterButton.getState() == ShutterButton.State.RECORDING) {
                         if (ratio >= 1.0f) {
                             lockAnimationView.setLocked(true);
@@ -1797,8 +1765,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 if (flashAnimationInProgress || cameraView == null || !cameraView.isInited() || !cameraOpened) {
                     return;
                 }
-                // CameraSession (peek+set semantics), CameraX path advances
-                // its own internal cycle via setNextFlashMode().
                 final String current;
                 final String next;
                 if (!isCameraXBackend()) {
@@ -1906,20 +1872,12 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     private void openCameraByClick() {
         cancelPendingPhotoViewerOpen();
         if (SharedConfig.inappCamera) {
-            // NG: with HIDE_CAMERA_TILE, the camera tile is removed from the
-            // adapter so the gridView's checkCamera() / showCamera() flow may
-            // not have run by the time the user taps the floating cameraIcon.
-            // Force-init cameraView first so openCamera() doesn't early-return
-            // on `cameraView == null` (silent fail — user sees nothing).
             if (cameraView == null) {
                 showCamera();
             }
             if (cameraView != null) {
                 openCamera(true);
             } else if (parentAlert.delegate != null) {
-                // showCamera() refused (no permission / cameraOpened flag /
-                // parentAlert paused). Last-resort: hand off to the delegate's
-                // system-camera intent so the user gets SOMETHING when tapping.
                 parentAlert.delegate.didPressedButton(0, false, true, 0, 0, 0, parentAlert.isCaptionAbove(), false, 0);
             }
         } else {
@@ -2900,10 +2858,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 } else if (app.nimarkogram.messenger.camera.CameraXUtils.isCurrentCameraCameraX()
                         && !cameraXFallbackToStock
                         && app.nimarkogram.messenger.camera.CameraXView.hasGoodCamera(getContext())) {
-                    // type selector, defer the "good camera" check to
-                    // stock {@link CameraController#initCamera} probe targets
-                    // the legacy Camera1/Camera2 path and would mis-report on
-                    // CameraX-only configurations.
                     deviceHasGoodCamera = app.nimarkogram.messenger.camera.CameraXView.hasGoodCamera(getContext());
                 } else {
                     if (app.nimarkogram.messenger.camera.CameraXUtils.isCurrentCameraCameraX()) cameraXFallbackToStock = true;
@@ -2915,7 +2869,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             } else if (app.nimarkogram.messenger.camera.CameraXUtils.isCurrentCameraCameraX()
                     && !cameraXFallbackToStock
                     && app.nimarkogram.messenger.camera.CameraXView.hasGoodCamera(getContext())) {
-                // runtime-permission gate to traverse).
                 deviceHasGoodCamera = app.nimarkogram.messenger.camera.CameraXView.hasGoodCamera(getContext());
             } else {
                 if (app.nimarkogram.messenger.camera.CameraXUtils.isCurrentCameraCameraX()) cameraXFallbackToStock = true;
@@ -2931,11 +2884,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         if (!parentAlert.destroyed && parentAlert.isShowing() && deviceHasGoodCamera && parentAlert.getBackDrawable().getAlpha() != 0 && !cameraOpened) {
             showCamera();
         }
-        // host activity goes through a config-change while the attach alert is
-        // open. {@link #onPause()} flips {@code needRebindCamera = true} so the
-        // next {@link #checkCamera(boolean)} re-binds the use-cases via the
-        // backend's {@link BaseCameraView#rebind()} hook. Stock CameraView
-        // re-runs {@link androidx.camera.lifecycle.ProcessCameraProvider#bindToLifecycle}.
         if (isCameraXBackend()
                 && cameraOpened && needRebindCamera && cameraView != null) {
             cameraView.rebind();
@@ -3224,14 +3172,8 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             return;
         }
         if (cameraView == null) {
-            final boolean lazy = true; // Yippe: hard-disable instant camera preview tile
+            final boolean lazy = true;
             final boolean frontface = isCameraFrontfaceBeforeEnteringEditMode != null ? isCameraFrontfaceBeforeEnteringEditMode : parentAlert.openWithFrontFaceCamera;
-            // CAMERA_X in NimarkoCameraTypeSelector + the device passes the
-            // CameraX support gate. Otherwise stick with the stock backend so
-            // existing record-video / take-picture paths (which depend on
-            // {@link CameraController} + {@link CameraSessionWrapper}) keep
-            // working. CAMERA_SYSTEM is already early-returned in checkCamera()
-            // before we get here.
             final boolean useCameraX = app.nimarkogram.messenger.camera.CameraXUtils.isCurrentCameraCameraX()
                     && !cameraXFallbackToStock
                     && app.nimarkogram.messenger.camera.CameraXView.hasGoodCamera(getContext());
@@ -3243,8 +3185,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                         new app.nimarkogram.messenger.camera.CameraXView(getContext(), frontface);
                 cameraView = cameraXView;
                 cameraXView.setCameraFailureCallback(() -> fallbackToStockCamera(cameraXView));
-                // so saved JPEGs are right-side-up regardless of activity orientation.
-                // Re-enabled each showCamera() because hideCamera() disables it.
                 if (cameraOrientationListener == null) {
                     cameraOrientationListener = new OrientationEventListener(getContext()) {
                         @Override
@@ -3345,10 +3285,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                     if (parentAlert.destroyed || cameraView != createdCameraView) {
                         return;
                     }
-                    // peek-without-mutate logic; CameraX path uses a fixed
-                    // 3-mode cycle (auto/on/off) so we know "next" is always
-                    // distinct from "current" — show the flash toggle iff the
-                    // device reports a flash unit.
                     final String current = createdCameraView.getCurrentFlashMode();
                     final String next;
                     if (createdCameraView.getCameraSession() != null) {
@@ -3442,7 +3378,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             return;
         }
         if (cameraOpened) closeCamera(false);
-        // view is bound; showCamera() flips it back on if needed.
         if (cameraOrientationListener != null) {
             cameraOrientationListener.disable();
         }
@@ -3469,8 +3404,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             return;
         }
         try {
-            // doesn't — fall back to BaseCameraView.getBitmap() (PreviewView's
-            // own pixel snapshot) which is functionally equivalent.
             TextureView textureView = cameraView.getTextureView();
             Bitmap bitmap = textureView != null ? textureView.getBitmap() : cameraView.getBitmap();
             if (bitmap != null) {
@@ -4734,8 +4667,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 shutterButton.setState(ShutterButton.State.DEFAULT, true);
             }
             requestingPermissions = false;
-            // the permission dialog returns and {@link #checkCamera(boolean)}
-            // runs again. Stock backend ignores the flag (rebind() is a no-op).
             needRebindCamera = true;
         }
     }
@@ -5008,7 +4939,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             if (cameraView != null && !isCameraXBackend()) {
                 CameraController.getInstance().stopPreview(cameraView.getCameraSessionObject());
             }
-            // stopPreview call needed.
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -5365,9 +5295,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
 
         public PhotoAttachAdapter(Context context, boolean camera) {
             mContext = context;
-            // NimarkoGram: same as outer constructor — force-disable the
-            // inline camera tile here too, otherwise the adapter still
-            // renders cell index 0 as a camera viewfinder when camera==true.
             needCamera = false;
         }
 

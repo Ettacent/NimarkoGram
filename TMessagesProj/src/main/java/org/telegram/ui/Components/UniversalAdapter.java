@@ -775,8 +775,6 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                         cell.setTextAndValueAndIcon(item.text, item.textValue, sameText, item.iconResId, divider);
                     }
                 }
-                // NimarkoGram: re-style the leading icon as a rounded gradient badge when requested. The text
-                // was already set above; setColorfulIcon only touches the imageView (badge + white glyph).
                 if (item.colorfulIcon && item.iconResId != 0) {
                     cell.setColorfulIcon(item.iconColorTop, item.iconColorBottom, item.iconResId);
                 }
@@ -1127,8 +1125,6 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
             case VIEW_TYPE_SWITCH:
             case VIEW_TYPE_EXPANDABLE_SWITCH:
                 TextCheckCell2 switchCell = (TextCheckCell2) holder.itemView;
-                // intValue controls the icon drawn inside the switch. It must
-                // not also turn every ordinary OFF switch red/pink.
                 switchCell.getCheckBox().setColors(item.red ? Theme.key_fill_RedNormal : Theme.key_switchTrack,
                     Theme.key_switchTrackChecked, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
                 switchCell.getCheckBox().setDrawIconType(item.intValue);

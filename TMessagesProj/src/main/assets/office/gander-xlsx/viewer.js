@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 import { XlsxViewer } from './engine/gander-xlsx.mjs';
+import { setNightPalette } from './engine/night-colors.mjs';
 import { sheetZoom } from './engine/sheet-zoom.mjs';
 const root = document.documentElement,container = document.getElementById('viewer'),status = document.getElementById('status');
 let statusLabels = {};
@@ -12,11 +13,11 @@ const insetMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 let sheetMap = [],index = 0,navigation = 0,queryRevision = 0,query = '',queryClipped = false,searchEpoch = 0;
 let pendingSearch = false,searchRunning = false,matchCount = 0,matchIndex = -1,truncated = false,findSteps = 0,findIntent = null;
 let searchRevealIntent = null;
-let navigationRunning = false,wantedSheet = null,opening = false,motion = 0;
+let navigationRunning = false,wantedSheet = null,opening = false,motion = 0,wantedMotion = 0;
 let viewportPoint = null;const activePointers = new Set();
 let verticalTimer = 0,verticalFrame = 0,verticalRun = null,verticalViewport = null,verticalStopped = false,verticalZoomUntil = 0;
 let verticalNativeBusy = false,verticalNativeRevision = -1;
-let zoom = null;
+let zoom = null,sheetMotion = null;
 const palette = { background: 0xffe8e8e8, foreground: 0xff222222, accent: 0xff2481cc, readingPaper: 0xff242424, readingDark: false };
 const cssColor = (value) => '#' + (Number(value) >>> 0).toString(16).padStart(8, '0').slice(-6);
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
@@ -36,9 +37,12 @@ function colors(message) {
     root.dataset.readingDark = String(palette.readingDark);root.style.colorScheme = palette.readingDark ? 'dark' : 'light';
     root.style.setProperty('--office-desk', cssColor(palette.background));
     root.style.setProperty('--office-ui-ink', cssColor(palette.foreground));
-    root.style.setProperty('--office-paper', palette.readingDark ? cssColor(palette.readingPaper) : '#ffffff');
-    root.style.setProperty('--office-ink', palette.readingDark ? cssColor(palette.foreground) : '#222222');
-    root.style.setProperty('--office-border', palette.readingDark ? cssColor(palette.foreground) + '55' : '#cfd8dc');
+    const ink = cssColor(Number.isInteger(message.readingInk) ? message.readingInk : palette.foreground);
+    const paper = cssColor(palette.readingPaper);
+    root.style.setProperty('--office-paper', palette.readingDark ? paper : '#ffffff');
+    root.style.setProperty('--office-ink', palette.readingDark ? ink : '#222222');
+    root.style.setProperty('--office-border', palette.readingDark ? ink + '55' : '#cfd8dc');
+    if (palette.readingDark) setNightPalette(root, paper, ink);
     root.style.setProperty('--office-accent', cssColor(palette.accent));root.style.setProperty('--office-accent-ink', accentInk(palette.accent));
     root.style.setProperty('--office-find', cssColor(palette.accent) + '66');scheduleFrame();
 
@@ -169,7 +173,20 @@ function queueVertical() {
 function nativeZoomState() {
   return [live() && ready ? (window.visualViewport?.scale || 0) / baseScale : 0, window.visualViewport?.scale || 0, window.devicePixelRatio || 1];
 }
-function stopScrolling() {verticalStopped = true;verticalZoomUntil = 0;motion++;cancelInsets();}
+function finishSheetMotion() {
+  sheetMotion?.cancel();sheetMotion = null;
+}
+function stopScrolling(forPause) {
+  finishSheetMotion();
+  const keepSearch = forPause && (pendingSearch || searchRunning || findSteps) &&
+    (searchRevealIntent && !searchRevealIntent.consumed && searchRevealIntent.navigation === navigation && searchRevealIntent.motion === motion ||
+     findSteps && findIntent && findIntent.navigation === navigation && findIntent.motion === motion);
+  if (!keepSearch) {
+    if (forPause && wantedSheet !== null && wantedMotion === motion) wantedMotion++;
+    motion++;
+  }
+  verticalStopped = true;verticalZoomUntil = 0;cancelInsets();
+}
 function insetViewportChanged() {
 
   {
@@ -182,6 +199,7 @@ function insetViewportChanged() {
   }
 }
 function insetMotionChanged() {
+  if (!verticalSmooth()) finishSheetMotion();
   if (!verticalSmooth() && (verticalRun || verticalFrame || verticalTimer)) {cancelVertical();queueVertical();}
   if (!insetRun || motionEnabled && !insetMotion?.matches) return;
   const run = insetRun,current = insetIdle() && sameInsetPoint(run.point, insetPoint());cancelInsets();
@@ -195,7 +213,18 @@ function motionSettings(message) {
 }
 function prepareReveal() {
   if (!live() || activePointers.size || touchCount) return false;
+  finishSheetMotion();
   cancelInsets();applyInsets(true);rememberViewportWrite();return true;
+}
+function isViewportReady() {
+  if (!ready || !live() || navigationRunning || wantedSheet !== null || !reader || reader.pendingSheet || reader.zoomPreview || !reader.host.clientHeight || !reader.host.clientWidth) return false;
+  try {return reader.hasVisibleCoverage();} catch (_) {return false;}
+}
+function readingPosition() {
+  const host = reader.host;
+  return { index, scale: reader.getScale(),
+    x: clamp(host.scrollLeft / Math.max(1, host.scrollWidth - host.clientWidth), 0, 1),
+    y: clamp(host.scrollTop / Math.max(1, host.scrollHeight - host.clientHeight), 0, 1) };
 }
 function reportPosition() {if (ready) send({ type: 'position', count: sheetMap.length, index, label: reader.sheetNames[sheetMap[index]] });}
 function scheduleFrame() {
@@ -203,7 +232,7 @@ function scheduleFrame() {
   frame = requestAnimationFrame(() => {frame = 0;if (!live() || !ready) return;
     const vv = window.visualViewport,next = reader?.getScale() || 1;
     if (Math.abs(next - scale) > .001) {scale = next;send({ type: 'scale', scale });}
-    dirty = false;awaiting = ++frameId;send({ type: 'frame', generation, frameId, coordinateRevision: navigation,
+    dirty = false;awaiting = ++frameId;send({ type: 'frame', generation, frameId, coordinateRevision: navigation, readingPosition: readingPosition(),
       x: reader?.host.scrollLeft || 0, y: reader?.host.scrollTop || 0, width: reader?.host.clientWidth || innerWidth, scale });
   });
 }
@@ -238,7 +267,7 @@ function dispose(hide = true) {
   if (!active) return;active = false;ready = false;++searchEpoch;++navigation;
   cancelInsets();activePointers.clear();touchCount = 0;
   abort?.abort();cancelAnimationFrame(frame);cancelAnimationFrame(readyFrame);frame = 0;readyFrame = 0;awaiting = 0;
-  zoom?.destroy();zoom = null;
+  finishSheetMotion();zoom?.destroy();zoom = null;
   reader?.destroy();reader = null;
   if (hide) status.hidden = true;
 }
@@ -255,12 +284,29 @@ async function navigate(target) {
   if (!ready || !live() || !Number.isFinite(target)) return;
   zoom?.stop();
   cancelInsets();
-  ++navigation;wantedSheet = clamp(Math.trunc(target), 0, sheetMap.length - 1);await drainNavigation();
+  finishSheetMotion();reader.cancelPendingSheet();
+  ++navigation;wantedMotion = motion;wantedSheet = clamp(Math.trunc(target), 0, sheetMap.length - 1);await drainNavigation();
 }
 async function drainNavigation() {
   if (!ready || !live() || navigationRunning || wantedSheet === null) return;
   navigationRunning = true;
-  try {while (live() && wantedSheet !== null) {const next = wantedSheet;wantedSheet = null;await reader.goToSheet(sheetMap[next]);if (!active) return;index = sheetMap.indexOf(reader.sheetIndex);reportPosition();scheduleFrame();}}
+  try {
+    while (live() && wantedSheet !== null) {
+      if (wantedMotion !== motion) {wantedSheet = null;break;}
+      const revision = navigation,previous = index;
+      await reader.goToSheet(sheetMap[wantedSheet], () => live() && revision === navigation && wantedMotion === motion);
+      if (!active) return;
+      if (live() && revision === navigation) {
+        wantedSheet = null;
+        if (previous !== index && verticalSmooth() && reader.host.animate) {
+          const offset = Math.sign(index - previous) * Math.min(10, reader.host.clientWidth * .02);
+          sheetMotion = reader.host.animate([{ transform: 'translateX(' + offset + 'px)' }, { transform: 'none' }],
+          { duration: 160, easing: 'cubic-bezier(.2,0,0,1)' });
+          sheetMotion.onfinish = (event) => {if (sheetMotion === event.target) sheetMotion = null;};
+        }
+      }
+    }
+  }
   catch (error) {fail(error);} finally {navigationRunning = false;queueInsets();}
 }
 let restoreMatch = -1;
@@ -272,13 +318,14 @@ function setQuery(message) {
   queryRevision = message.revision;const value = typeof message.query === 'string' ? message.query : '';let end = Math.min(4096, value.length);
   if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1]) && /[\uDC00-\uDFFF]/.test(value[end])) end--;
   query = value.slice(0, end).replace(/\s+/g, ' ').trim();queryClipped = end < value.length;++searchEpoch;reader?.clearFind();
+  if (query && wantedSheet !== null) {++navigation;wantedSheet = null;reader?.cancelPendingSheet();}
   matchCount = 0;matchIndex = -1;truncated = queryClipped;findSteps = 0;findIntent = null;searchRevealIntent = { navigation, motion };pendingSearch = true;
   if (ready) {searchState(!!query);void drainSearch();}
 }
-async function reveal(delta, epoch) {
+async function reveal(delta, epoch, intent = null) {
   sampleViewportIntent();
-  const nav = navigation,at = motion,current = () => {sampleViewportIntent();return live() && epoch === searchEpoch && nav === navigation && at === motion;};
-  const match = await (delta > 0 ? reader.findNext({ isCurrent: current }) : reader.findPrev({ isCurrent: current }));
+  const nav = navigation,at = motion,current = () => {sampleViewportIntent();return live() && epoch === searchEpoch && nav === navigation && at === motion && (!intent || findIntent === intent);};
+  const match = await reader.moveFind(delta, { isCurrent: current });
   if (!current() || !match) {if (active && epoch === searchEpoch) searchState();return;}matchIndex = match.matchIndex;index = sheetMap.indexOf(reader.sheetIndex);reportPosition();searchState();scheduleFrame();
 }
 async function drainSearch() {
@@ -298,20 +345,34 @@ async function drainSearch() {
           restoreMatch = -1;
           searchRevealIntent.consumed = true;
           searchState();
-        } else if (!searchRevealIntent.consumed && nav === navigation && at === motion && matchCount) {searchRevealIntent.consumed = true;await reveal(1, epoch);} else searchState();
+        } else if (!searchRevealIntent.consumed && nav === navigation && at === motion && matchCount) {
+          await reveal(1, epoch);
+          if (epoch === searchEpoch && matchIndex >= 0) searchRevealIntent.consumed = true;
+        } else searchState();
       } else {
         sampleViewportIntent();
         if (!findIntent || findIntent.navigation !== navigation || findIntent.motion !== motion) {findSteps = 0;continue;}
-        const delta = findSteps > 0 ? 1 : -1;findSteps -= delta;if (matchCount) {if (searchRevealIntent) searchRevealIntent.consumed = true;await reveal(delta, epoch);}
+        const delta = findSteps,intent = findIntent;
+        if (matchCount) {
+          if (searchRevealIntent) searchRevealIntent.consumed = true;
+          await reveal(delta, epoch, intent);
+        }
+        if (epoch === searchEpoch && findIntent === intent) findSteps = 0;
       }
-    }} catch (error) {if (active) fail(error);} finally {searchRunning = false;if (live() && pendingSearch) void drainSearch();queueInsets();}
+    }} catch (error) {if (active) fail(error);} finally {searchRunning = false;if (live() && (pendingSearch || findSteps)) void drainSearch();queueInsets();}
 }
-let readyFrame = 0;
+let readyFrame = 0,restorePosition = null;
 function announce(initial) {
   if (!active || !opening || !live()) return;readyFrame = requestAnimationFrame(() => {readyFrame = requestAnimationFrame(() => {
       readyFrame = 0;if (!active || !opening || !live()) return;
+      if (restorePosition) {
+        const host = reader.host;
+        host.scrollTo({ left: restorePosition.x * Math.max(0, host.scrollWidth - host.clientWidth),
+          top: restorePosition.y * Math.max(0, host.scrollHeight - host.clientHeight), behavior: 'instant' });
+        rememberViewportWrite();
+      }
       try {if (!reader.hasVisibleCoverage()) {reader.scheduleVisible();announce(initial);return;}} catch (error) {fail(error);return;}
-      opening = false;ready = true;baseScale = window.visualViewport?.scale || 1;scale = reader.getScale();
+      restorePosition = null;opening = false;ready = true;baseScale = window.visualViewport?.scale || 1;scale = reader.getScale();
       index = clamp(initial, 0, sheetMap.length - 1);status.hidden = true;send({ type: 'ready', count: sheetMap.length, index, names: sheetMap.map((i) => reader.sheetNames[i]) });
       send({ type: 'scale', scale });reportPosition();scheduleFrame();pendingSearch = true;void drainSearch();queueInsets();
     });});
@@ -327,15 +388,23 @@ async function open(message) {
     protection(message.allowCopy);colors(message);insets(message);abort = new AbortController();
     reader = new XlsxViewer(container, { onError: fail, getVisibleInsets: visibleInsets, prepareReveal, onViewportWrite: rememberViewportWrite, onViewportChange: insetViewportChanged, onGeometryChange: () => {zoom?.cancel();if (ready) {scheduleFrame();queueVertical();}}, onSheetChange: (sheet) => {zoom?.cancel();cancelInsets();applyInsets(true);rememberViewportWrite();if (ready) {index = sheetMap.indexOf(sheet);reportPosition();scheduleFrame();}} });
     reader.setInsets(layoutTop, layoutBottom);
-    zoom = sheetZoom(reader, { live: () => live() && ready, motionEnabled: () => motionEnabled, onError: fail, onIntent: () => {motion++;cancelInsets();}, onWrite: rememberViewportWrite, onPreview: scheduleFrame, onCommit: () => {navigation++;scheduleFrame();queueInsets();} });
-    reader.setPaused(paused || document.hidden);const data = await bytes(abort.signal);if (!active) return;await reader.load(data);if (!active) return;
-    sheetMap = reader.model.sheets.filter((s) => !s.hidden).map((s) => s.index);const initial = clamp(Number.isInteger(message.index) ? message.index : 0, 0, sheetMap.length - 1);
-    if (reader.sheetIndex !== sheetMap[initial]) await reader.goToSheet(sheetMap[initial]);if (!active) return;
+    zoom = sheetZoom(reader, { live: () => live() && ready, motionEnabled: () => motionEnabled, onError: fail, onIntent: () => {finishSheetMotion();motion++;cancelInsets();}, onWrite: rememberViewportWrite, onPreview: scheduleFrame, onCommit: () => {navigation++;scheduleFrame();queueInsets();} });
+    const requested = Number.isInteger(message.index) ? message.index : 0,p = message.readingPosition;
+    if (p && p.index === requested && requested >= 0 && Number.isFinite(p.scale) && p.scale >= .1 && p.scale <= 10
+        && [p.x,p.y].every((v) => Number.isFinite(v) && v >= 0 && v <= 1)) restorePosition = p;
+    reader.setPaused(paused || document.hidden);const data = await bytes(abort.signal);if (!active) return;await reader.load(data, requested, restorePosition);if (!active) return;
+    sheetMap = reader.model.sheets.filter((s) => !s.hidden).map((s) => s.index);const initial = clamp(requested, 0, sheetMap.length - 1);
+    if (reader.sheetIndex !== sheetMap[initial]) throw { officeCode: 1 };
+    if (initial !== requested) restorePosition = null;
     index = initial;insets({});opening = true;announce(initial);
   } catch (error) {if (active) fail(error);}
 }
-function suspendSearch() {if (searchRunning) {++searchEpoch;pendingSearch = true;findSteps = 0;findIntent = null;}}
-function pause() {zoom?.cancel();paused = true;suspendSearch();cancelInsets();activePointers.clear();touchCount = 0;reader?.setPaused(true);cancelAnimationFrame(frame);frame = 0;awaiting = 0;dirty = true;}
+function suspendSearch() {
+  if (!searchRunning) return;
+  ++searchEpoch;
+  if (!matchCount || !searchRevealIntent?.consumed) pendingSearch = true;
+}
+function pause() {finishSheetMotion();zoom?.cancel();paused = true;suspendSearch();cancelInsets();activePointers.clear();touchCount = 0;reader?.setPaused(true);cancelAnimationFrame(frame);frame = 0;awaiting = 0;dirty = true;}
 function resume() {paused = false;reader?.setPaused(document.hidden);insets({});if (opening && !ready) announce(index);else {void drainNavigation();void drainSearch();scheduleFrame();queueInsets();}}
 function command(message) {
   if (!message || typeof message !== 'object') return;const type = message.type || message.command;
@@ -373,7 +442,7 @@ function command(message) {
     case 'frameAck':if (message.generation === generation && message.frameId === awaiting) {awaiting = 0;if (dirty) scheduleFrame();}break;
   }
 }
-for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) addEventListener(type, () => {if (type === 'keydown') zoom?.stop();verticalStopped = true;motion++;cancelInsets();}, { passive: true });
+for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) addEventListener(type, () => {finishSheetMotion();if (type === 'keydown') zoom?.stop();verticalStopped = true;motion++;cancelInsets();}, { passive: true });
 for (const type of ['wheel', 'keydown']) addEventListener(type, queueInsets, { passive: true });
 addEventListener('pointerdown', (event) => {activePointers.add(event.pointerId);cancelInsets();}, { passive: true });
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (event) => {activePointers.delete(event.pointerId);queueInsets();}, { passive: true });
@@ -390,6 +459,6 @@ window.visualViewport?.addEventListener('resize', insetViewportChanged, { passiv
 window.visualViewport?.addEventListener('scroll', insetViewportChanged, { passive: true });
 addEventListener('scroll', insetViewportChanged, { passive: true });
 addEventListener('resize', insetViewportChanged, { passive: true });addEventListener('pagehide', () => dispose());
-document.addEventListener('visibilitychange', () => {if (document.hidden) {zoom?.cancel();suspendSearch();cancelInsets();activePointers.clear();touchCount = 0;reader?.setPaused(true);cancelAnimationFrame(frame);frame = 0;awaiting = 0;} else
+document.addEventListener('visibilitychange', () => {if (document.hidden) {finishSheetMotion();zoom?.cancel();suspendSearch();cancelInsets();activePointers.clear();touchCount = 0;reader?.setPaused(true);cancelAnimationFrame(frame);frame = 0;awaiting = 0;} else
   if (active && !paused) {reader?.setPaused(false);insets({});if (opening && !ready) announce(index);else {void drainNavigation();void drainSearch();scheduleFrame();queueInsets();}}});
-protection(false);window.OfficeViewer = Object.freeze({ command, stopScrolling: () => {zoom?.stop();if (reader) {const s = reader.getScrollState();reader.host.scrollTo({ left: s.x, top: s.y, behavior: 'instant' });}stopScrolling();}, getLogicalScale: () => reader?.getScale() || 0, getNativeScale: () => live() && ready ? window.visualViewport?.scale || 0 : 0, getNativeZoomState: () => [live() && ready ? window.visualViewport?.scale || 0 : 0, window.visualViewport?.scale || 0, devicePixelRatio] });send({ type: 'bridgeReady', gestureMode: 'xlsx-local-v1' });
+protection(false);window.OfficeViewer = Object.freeze({ command, isViewportReady, stopScrolling: (forPause) => {zoom?.stop();if (reader) {const s = reader.getScrollState();reader.host.scrollTo({ left: s.x, top: s.y, behavior: 'instant' });}stopScrolling(forPause);}, getLogicalScale: () => reader?.getScale() || 0, getNativeScale: () => live() && ready ? window.visualViewport?.scale || 0 : 0, getNativeZoomState: () => [live() && ready ? window.visualViewport?.scale || 0 : 0, window.visualViewport?.scale || 0, devicePixelRatio] });send({ type: 'bridgeReady', gestureMode: 'xlsx-local-v1' });

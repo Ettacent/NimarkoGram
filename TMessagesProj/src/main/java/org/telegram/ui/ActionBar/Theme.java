@@ -1080,9 +1080,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         public int previewWallpaperOffset;
         private int previewInColor;
         private int previewOutColor;
-        // NimarkoGram: Monet preview palette keys. Set only for the built-in Monet themes so the
-        // preview getters recompute their colours live from the current dynamic palette instead of
-        // handing back a cache that goes stale after the system wallpaper/accent changes. null otherwise.
         private String monetPreviewBgKey;
         private String monetPreviewInKey;
         private String monetPreviewOutKey;
@@ -1333,9 +1330,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
             return previewBackgroundColor;
         }
 
-        // NimarkoGram: recompute a Monet preview colour from the live dynamic palette so a system
-        // wallpaper/accent change is reflected immediately in the theme chooser. Returns 0 (use the
-        // cached value) for non-Monet themes or when the palette lookup is unavailable.
         private int getMonetPreviewColor(String key) {
             if (key == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
                 return 0;
@@ -3329,12 +3323,11 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
     private static int[] defaultColors;
     private static SparseIntArray fallbackKeys = new SparseIntArray();
     private static HashSet<Integer> themeAccentExclusionKeys = new HashSet<>();
-    // This cache is used by getAssetFile during this class' own static initializer.
-    // Keep it above the static block: Java initializes static fields in source order.
     private static final HashSet<String> verifiedAssetFiles = new HashSet<>();
     private static long installedApkTimestamp = Long.MIN_VALUE;
     private static final AtomicInteger backgroundThemeApplyGeneration = new AtomicInteger();
     private static int pendingBackgroundThemeApplyGeneration;
+    private static Runnable previewRollback;
     private static int monetPaletteRefreshGeneration;
     private static boolean monetPaletteRefreshPending;
     private static boolean monetPaletteRefreshInFlight;
@@ -3865,11 +3858,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         themes.add(themeInfo);
         themesDict.put("Night", themeInfo);
 
-        // NimarkoGram: Monet (Android 12+) — Nimarko implementation.
-        // Uses monet_light.attheme / monet_dark.attheme bundled in assets/. The .attheme files contain
-        // dynamic Monet tokens (a1_500, n2_900, monetGreen, ...) which getThemeFileValues resolves via
-        // MonetHelper.getColor() at parse time. The name fast-path in isDark() handles the dark/light
-        // classification so no File(pathToFile) NPE on a null pathToFile.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             themeInfo = new ThemeInfo();
             themeInfo.name = "Monet Light";
@@ -4144,8 +4132,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
                         info.overrideWallpaper = accent.overrideWallpaper;
                     }
                 } else if (info.isMonet()) {
-                    // Monet themes have no accent metadata but can still carry an
-                    // overrideWallpaper saved by the user. Restore it on cold start.
                     info.loadWallpapers(themeConfig);
                 }
             }
@@ -4389,8 +4375,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
     }
 
     public static Drawable getCurrentHolidayDrawable() {
-        // NimarkoGram: short-circuit the 60s cache when the user-flag is on so the
-        // snowflake-effect drawable is loaded immediately after the toggle is flipped.
         boolean nimarkoForce = AppConfig.drawSnowInActionBar;
         if (nimarkoForce && dialogs_holidayDrawable == null) {
             dialogs_holidayDrawable = ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.newyear);
@@ -5567,10 +5551,15 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
 
     public static void applyThemeInBackground(ThemeInfo themeInfo, boolean nightTheme, Runnable onDone, Runnable onCancelled, Runnable onBeforeApply) {
         int generation = backgroundThemeApplyGeneration.incrementAndGet();
+        previewRollback = null;
         pendingBackgroundThemeApplyGeneration = generation;
         boolean[] terminal = {false};
         Runnable completed = () -> finishBackgroundThemeApply(generation, terminal, onDone);
-        Runnable cancelled = () -> finishBackgroundThemeApply(generation, terminal, onCancelled);
+        Runnable cancelled = () -> {
+            Runnable rollback = pendingBackgroundThemeApplyGeneration == generation ? previewRollback : null;
+            finishBackgroundThemeApply(generation, terminal, onCancelled);
+            if (rollback != null) rollback.run();
+        };
         runBackgroundThemeApply(generation, cancelled, () -> applyThemeInBackground(themeInfo, true, true,
                 nightTheme, completed, cancelled, onBeforeApply, generation));
     }
@@ -5580,6 +5569,7 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         terminal[0] = true;
         if (pendingBackgroundThemeApplyGeneration == generation) {
             pendingBackgroundThemeApplyGeneration = 0;
+            previewRollback = null;
         }
         try {
             if (callback != null) callback.run();
@@ -5698,9 +5688,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         if (themeInfo == null || !themeInfo.isMonet()) {
             return true;
         }
-        // Monet themes are generated from a large built-in palette. If any of the
-        // core surface/text keys is absent, parsing was interrupted and publishing
-        // the partial map would mix dark icons with Telegram's light defaults.
         return isOpaqueThemeColor(colors, key_windowBackgroundWhite)
                 && isOpaqueThemeColor(colors, key_windowBackgroundGray)
                 && isOpaqueThemeColor(colors, key_actionBarDefault)
@@ -5734,6 +5721,7 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
             return;
         }
         int generation = backgroundThemeApplyGeneration.incrementAndGet();
+        previewRollback = null;
         pendingBackgroundThemeApplyGeneration = 0;
         ThemeEditorView editorView = ThemeEditorView.getInstance();
         if (editorView != null) {
@@ -5973,11 +5961,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
                     }
                 };
                 if (themeInfo.assetName != null) {
-                    // NG: propagate the monetAmoled flag so the async theme-switch path also
-                    // remaps n1_900 -> n1_1000 for "Monet AMOLED". The sync path (line ~6410)
-                    // and createWallpaperForAccent (line ~1207) already do this; without it,
-                    // switching to Monet AMOLED via applyThemeInBackground produced a regular
-                    // Monet Dark background instead of pure black.
                     final boolean monetAmoled = "Monet AMOLED".equals(themeInfo.name);
                     getThemeFileValuesInBackground(null, themeInfo.assetName, null, monetAmoled, colors -> {
                         AndroidUtilities.runOnUIThread(() -> runBackgroundThemeApply(generation, onCancelled, () -> {
@@ -6453,8 +6436,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
             }
             editor.putInt("accent_current_" + theme.assetName, theme.currentAccentId);
             if (indexOnly) {
-                // Accent selection is persisted from the tap path. A synchronous
-                // fsync here can stall the theme animation for an entire frame.
                 editor.apply();
             } else {
                 editor.commit();
@@ -7805,8 +7786,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         getThemeFileValuesInBackground(file, assetName, wallpaperLink, false, onDone);
     }
 
-    // NG: Monet AMOLED overload so applyThemeInBackground can request the n1_900 -> n1_1000
-    // shade remap when parsing monet_dark.attheme for "Monet AMOLED".
     public static void getThemeFileValuesInBackground(File file, String assetName, String[] wallpaperLink, boolean monetAmoled, Utilities.Callback<SparseIntArray> onDone) {
         Utilities.themeQueue.postRunnable(() -> {
             onDone.run(getThemeFileValues(file, assetName, wallpaperLink, monetAmoled));
@@ -7855,12 +7834,10 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
                                     try {
                                         value = Color.parseColor(param);
                                     } catch (IllegalArgumentException ignore) {
-                                        // Do not turn malformed colours into unrelated integers.
                                     }
                                 } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
                                         && app.nimarkogram.messenger.utils.ui.MonetHelper.isMonetColorToken(param)) {
                                     int resolved = app.nimarkogram.messenger.utils.ui.MonetHelper.getColor(param, monetAmoled);
-                                    // Zero is valid only for a token with an explicit zero alpha.
                                     if (resolved != 0 || param.endsWith("_0")) {
                                         value = resolved;
                                     }
@@ -7868,7 +7845,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
                                     try {
                                         value = Integer.parseInt(param);
                                     } catch (NumberFormatException ignore) {
-                                        // Ignore out-of-range numeric values.
                                     }
                                 }
                                 int keyFromString = ThemeColors.stringKeyToInt(key);
@@ -7892,8 +7868,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
             stringMap.put(key_wallpaperFileOffset, wallpaperFileOffset);
         } catch (Throwable e) {
             FileLog.e(e);
-            // A partially parsed theme is more dangerous than a failed theme: callers
-            // would mix it with defaults and persist an internally inconsistent UI.
             stringMap.clear();
         } finally {
             try {
@@ -9325,6 +9299,22 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
     public static void setAnimatingColor(boolean animating) {
         animatingColors = animating ? new SparseIntArray() : null;
         if (!animating) scheduleMonetPaletteRefresh();
+    }
+
+    public static void restorePreviewOnFailure(ThemeInfo original) {
+        final int request = pendingBackgroundThemeApplyGeneration;
+        final ThemeInfo preview = currentTheme;
+        if (request == 0 || original == null || original == preview) return;
+        previewRollback = () -> {
+            if (backgroundThemeApplyGeneration.get() == request && currentTheme == preview) {
+                NotificationCenter.getGlobalInstance().postNotificationNameInternal(
+                        NotificationCenter.needSetDayNightTheme, true, original, false, null, -1);
+            }
+        };
+    }
+
+    public static boolean isBackgroundThemeApplyPending() {
+        return pendingBackgroundThemeApplyGeneration != 0;
     }
 
     public static boolean isAnimatingColor() {

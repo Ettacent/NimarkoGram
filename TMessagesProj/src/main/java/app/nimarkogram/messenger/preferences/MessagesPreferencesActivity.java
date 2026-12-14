@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.preferences;
 
@@ -108,44 +109,44 @@ public class MessagesPreferencesActivity extends UniversalPreferencesActivity {
             showDirectShareConfigurator(this);
         } else if (item.id == showForwardDateRow) {
             AppConfig.toggleMsgForwardDate();
-            updateCheckState(view, AppConfig.msgForwardDate);
+            SettingsHelper.updateCheckState(item, view, AppConfig.msgForwardDate);
         } else if (item.id == pencilIconForEditedRow) {
             AppConfig.toggleShowPencilIcon();
-            updateCheckState(view, AppConfig.showPencilIcon);
+            SettingsHelper.updateCheckState(item, view, AppConfig.showPencilIcon);
         } else if (item.id == messageFilterRow) {
             presentFragment(new MessageFiltersPreferencesActivity());
         } else if (item.id == leftBottomBtnRow) {
-            showLeftBottomButtonSelector(() -> SettingsHelper.updateButtonValue(view, getLeftBottomButtonValue()));
+            showLeftBottomButtonSelector(this::updateItemsAfterToggle);
         } else if (item.id == doubleTapRow) {
-            showDoubleTapSelector(() -> SettingsHelper.updateButtonValue(view, getDoubleTapActionValue()));
+            showDoubleTapSelector(this::updateItemsAfterToggle);
         } else if (item.id == slideActionRow) {
-            showSlideActionSelector(() -> SettingsHelper.updateButtonValue(view, getSlideActionValue()));
+            showSlideActionSelector(this::updateItemsAfterToggle);
         } else if (item.id == deleteForAllRow) {
             AppConfig.toggleDeleteForAll();
-            updateCheckState(view, AppConfig.deleteForAll);
+            SettingsHelper.updateCheckState(item, view, AppConfig.deleteForAll);
         } else if (item.id == reactionsOverlayRow) {
             AppConfig.toggleDisableReactionsOverlay();
-            updateCheckState(view, AppConfig.disableReactionsOverlay);
+            SettingsHelper.updateCheckState(item, view, AppConfig.disableReactionsOverlay);
 
             showRestartBulletin();
         } else if (item.id == reactionAnimationRow) {
             AppConfig.toggleDisableReactionAnim();
-            updateCheckState(view, AppConfig.disableReactionAnim);
+            SettingsHelper.updateCheckState(item, view, AppConfig.disableReactionAnim);
 
             showRestartBulletin();
         } else if (item.id == tapsOnPremiumStickersRow) {
             AppConfig.toggleDisablePremStickAnim();
-            updateCheckState(view, AppConfig.disablePremStickAnim);
+            SettingsHelper.updateCheckState(item, view, AppConfig.disablePremStickAnim);
 
             showRestartBulletin();
         } else if (item.id == premiumStickersAutoplayRow) {
             AppConfig.toggleDisablePremStickAutoPlay();
-            updateCheckState(view, AppConfig.disablePremStickAutoPlay);
+            SettingsHelper.updateCheckState(item, view, AppConfig.disablePremStickAutoPlay);
 
             showRestartBulletin();
         } else if (item.id == gifSpoilersRow) {
             AppConfig.toggleGifSpoilers();
-            updateCheckState(view, AppConfig.gifSpoilers);
+            SettingsHelper.updateCheckState(item, view, AppConfig.gifSpoilers);
         }
     }
 

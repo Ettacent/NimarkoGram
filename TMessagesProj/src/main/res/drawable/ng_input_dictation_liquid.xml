@@ -1,0 +1,20 @@
+<!-- Modifications Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillType="evenOdd" android:strokeWidth="0.45" android:strokeColor="#A6FFFFFF"
+        android:pathData="M12,2.15C17.9,2.15 22.35,5.66 22.35,10.82C22.35,15.84 17.9,19.29 12,19.29C11.1,19.29 10.1,19.16 9.18,18.97C7.62,20.23 5.84,20.96 3.89,21.24C3.28,21.32 2.97,20.73 3.31,20.22C4.05,19.14 4.44,18.07 4.62,16.98C2.68,15.34 1.65,13.37 1.65,10.82C1.65,5.66 6.1,2.15 12,2.15Z
+            M5.55,9.95a1.12,1.12 0,0 1,2.24 0v1.75a1.12,1.12 0,0 1,-2.24 0Z
+            M9.1,7.03a1.12,1.12 0,0 1,2.24 0v7.48a1.12,1.12 0,0 1,-2.24 0Z
+            M12.66,8.5a1.12,1.12 0,0 1,2.24 0v4.55a1.12,1.12 0,0 1,-2.24 0Z
+            M16.21,9.95a1.12,1.12 0,0 1,2.24 0v1.75a1.12,1.12 0,0 1,-2.24 0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="4" android:startY="2" android:endX="19" android:endY="21">
+                <item android:offset="0" android:color="#F8FFFFFF"/>
+                <item android:offset="0.52" android:color="#AAFFFFFF"/>
+                <item android:offset="1" android:color="#82FFFFFF"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

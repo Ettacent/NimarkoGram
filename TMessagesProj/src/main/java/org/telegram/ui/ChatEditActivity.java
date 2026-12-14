@@ -1342,7 +1342,6 @@ public class ChatEditActivity extends BaseFragment implements ImageUpdater.Image
                 infoContainer.addView(welcomeMessagesCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             }
 
-            // NimarkoGram: Permissions / Administrators / Members admin rows are filtered
             if (!isChannel && !currentChat.gigagroup) {
                 if (app.nimarkogram.messenger.AppConfig.adminsPermissions) {
                     infoContainer.addView(blockCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));

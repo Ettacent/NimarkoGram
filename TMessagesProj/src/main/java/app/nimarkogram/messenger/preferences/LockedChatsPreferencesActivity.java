@@ -79,7 +79,8 @@ public class LockedChatsPreferencesActivity extends BasePreferencesActivity impl
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(asSettingsLink(ID_ADD, IconBackgroundColors.BLUE,
-                R.drawable.msg_contact_add, LocaleController.getString(R.string.FilterAddChats)));
+                R.drawable.msg_contact_add, LocaleController.getString(R.string.NM_LockedAddTitle),
+                LocaleController.getString(R.string.NM_LockedAddSummary)));
 
         rowDialogIds.clear();
         List<String> all = LockedChats.getAll(currentAccount);

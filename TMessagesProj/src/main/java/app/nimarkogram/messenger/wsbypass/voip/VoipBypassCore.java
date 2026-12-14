@@ -3,8 +3,6 @@
 package app.nimarkogram.messenger.wsbypass.voip;
 
 import android.os.SystemClock;
-import app.nimarkogram.messenger.wsbypass.VpnDetector;
-import app.nimarkogram.messenger.wsbypass.WsBypassConfig;
 import app.nimarkogram.messenger.wsbypass.WlAccess;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -19,6 +17,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.function.BooleanSupplier;
 import java.util.concurrent.TimeUnit;
 
 import java.util.concurrent.ArrayBlockingQueue;
@@ -102,14 +101,11 @@ public final class VoipBypassCore {
 
     public RelayEndpoint allocateRelay(String reflectorIp, int reflectorPort, int account, int budgetMs) {
         if (budgetMs <= 0) return null;
-        if (!VoipRelayAuth.isAuthAllowed()) return null;
+        final VoipBypassConfig.RelayState policy = VoipBypassConfig.captureRelayState();
+        if (!VoipBypassConfig.canAllocate(policy)) return null;
         String protocolTarget = VoipBypassConfig.relayProtocolTarget(reflectorIp);
         if (protocolTarget == null) return null;
 
-        if (WsBypassConfig.suspendOnVpn
-                && VpnDetector.isVpnActiveFresh()) {
-            return null;
-        }
         if (WlAccess.enabled()) {
             Future<RelayEndpoint> pending = executor.submit(() ->
                     WlAccess.allocateCall(protocolTarget, reflectorPort, budgetMs));
@@ -131,6 +127,8 @@ public final class VoipBypassCore {
             return null;
         }
 
+        final BooleanSupplier current = () -> VoipBypassConfig.canAllocate(policy)
+                && VoipRelayAuth.canUse(account, cred);
         final int controlPort = VoipBypassConfig.RELAY_CONTROL_PORT;
         final byte[] request = VoipRelayProof.request(protocolTarget, reflectorPort, cred.expiry, cred.uid,
                 cred.hmac, VoipRelayAuth.nowSeconds(account) * 1000L);
@@ -144,16 +142,18 @@ public final class VoipBypassCore {
         final AtomicBoolean authRejected =
                 new AtomicBoolean(false);
         for (int i = 0; i < relayHosts.length; i++) {
+            if (!current.getAsBoolean()) return null;
             int remaining = (int) (deadline - SystemClock.elapsedRealtime());
             if (remaining <= 0) break;
             int attemptBudget = i + 1 < relayHosts.length
                     ? Math.min(PRIMARY_ATTEMPT_MAX_MS, remaining) : remaining;
             RelayEndpoint endpoint = allocateOnHost(relayHosts[i], controlPort, request, cred, protocolTarget,
-                    reflectorPort, account, attemptBudget, authRejected);
+                    reflectorPort, account, attemptBudget, authRejected, current);
+            if (!current.getAsBoolean()) return null;
             if (endpoint != null) return endpoint;
             if (authRejected.get()) break;
         }
-        VoipRelayAuth.refreshAfterAllocationFailure(account);
+        if (current.getAsBoolean()) VoipRelayAuth.refreshAfterAllocationFailure(account);
         return null;
     }
 
@@ -161,15 +161,15 @@ public final class VoipBypassCore {
                                          final VoipRelayAuth.Credential credential,
                                          final String reflectorIp, final int reflectorPort, final int account,
                                          final int budgetMs,
-                                         final AtomicBoolean authRejected) {
-
+                                         final AtomicBoolean authRejected, final BooleanSupplier current) {
         final AtomicReference<DatagramSocket> sockRef = new AtomicReference<>();
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final long deadline = SystemClock.elapsedRealtime() + budgetMs;
         Callable<RelayEndpoint> task = () -> {
             DatagramSocket sock = null;
             try {
-                InetAddress addr = resolveRelay(relayHost, deadline);
+                if (cancelled.get() || !current.getAsBoolean()) return null;
+                InetAddress addr = resolveRelay(relayHost, deadline, current);
                 if (addr == null || cancelled.get() || Thread.currentThread().isInterrupted()) return null;
                 int remaining = (int) (deadline - SystemClock.elapsedRealtime());
                 if (remaining <= 0) return null;
@@ -179,11 +179,14 @@ public final class VoipBypassCore {
                 sock.connect(addr, controlPort);
                 sock.setSoTimeout(Math.max(1, Math.min(ALLOC_TIMEOUT_MS, remaining)));
                 DatagramPacket pkt = new DatagramPacket(request, request.length);
+                if (cancelled.get() || Thread.currentThread().isInterrupted() || !current.getAsBoolean()
+                        || SystemClock.elapsedRealtime() >= deadline) return null;
                 sock.send(pkt);
 
                 byte[] buf = new byte[64];
                 DatagramPacket resp = new DatagramPacket(buf, buf.length);
                 sock.receive(resp);
+                if (cancelled.get() || !current.getAsBoolean()) return null;
 
                 if (!addr.equals(resp.getAddress()) || resp.getPort() != controlPort) {
                     Log.e(TAG, "allocateRelay: response source mismatch");
@@ -234,7 +237,7 @@ public final class VoipBypassCore {
         }
     }
 
-    private static InetAddress resolveRelay(String host, long deadlineMs) throws Exception {
+    private static InetAddress resolveRelay(String host, long deadlineMs, BooleanSupplier current) throws Exception {
         long now = SystemClock.elapsedRealtime();
         ResolvedRelay cached = dnsCache.get(host);
         if (cached != null && now - cached.resolvedAtMs < DNS_TTL_MS) return cached.address;
@@ -242,14 +245,17 @@ public final class VoipBypassCore {
         if (remaining <= 0) return null;
         final Future<InetAddress[]> future;
         try {
-            future = dnsExecutor.submit(() -> InetAddress.getAllByName(host));
+            future = dnsExecutor.submit(() -> {
+                if (Thread.currentThread().isInterrupted() || !current.getAsBoolean()
+                        || SystemClock.elapsedRealtime() >= deadlineMs) return null;
+                return InetAddress.getAllByName(host);
+            });
         } catch (RejectedExecutionException saturated) {
             return null;
         }
         try {
             InetAddress[] addresses = future.get(remaining, TimeUnit.MILLISECONDS);
-            if (addresses == null || addresses.length == 0) return null;
-
+            if (addresses == null || addresses.length == 0 || !current.getAsBoolean()) return null;
             InetAddress selected = addresses[0];
             for (InetAddress address : addresses) {
                 if (address instanceof Inet4Address) { selected = address; break; }

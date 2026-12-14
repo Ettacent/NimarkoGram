@@ -2006,6 +2006,8 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
     public int getButtonBulletinOffset(View root) {
         if (root == null || buttonContainer == null || buttonContainer.getVisibility() != View.VISIBLE || buttonContainer.getAlpha() <= 0) return 0;
+        if (!root.isAttachedToWindow() || !buttonContainer.isAttachedToWindow()
+                || root.getWindowToken() != buttonContainer.getWindowToken()) return 0;
         final int[] rootLocation = new int[2], buttonLocation = new int[2];
         root.getLocationInWindow(rootLocation);
         buttonContainer.getLocationInWindow(buttonLocation);

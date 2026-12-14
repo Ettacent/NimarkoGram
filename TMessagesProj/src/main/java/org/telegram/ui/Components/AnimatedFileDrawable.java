@@ -821,7 +821,7 @@ public final class AnimatedFileDrawable extends BitmapDrawable implements Animat
 
     @UiThread
     private void releaseResources() {
-        if (cacheGenRunnable != null) return; // worker still owns cache/native buffers
+        if (cacheGenRunnable != null) return;
         synchronized (frameLock) {
             releaseResourcesLocked();
         }

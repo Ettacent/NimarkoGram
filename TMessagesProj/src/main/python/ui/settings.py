@@ -1,4 +1,5 @@
 # Modifications Copyright (C) 2026 Ettacent
+
 from dataclasses import dataclass, field
 from typing import List, Callable, Any, Optional
 from android.view import View
@@ -76,13 +77,6 @@ class EditText:
 
 @dataclass
 class _CustomRow:
-    """
-    A settings row that renders a plugin-supplied Android View.
-
-    ``create_view(context)`` must return an ``android.view.View`` and is called
-    when the row is bound. ``bind_view(view)`` (optional) runs afterwards to
-    (re)populate it. ``on_click`` / ``on_long_click`` fire on row interaction.
-    """
     create_view: Callable[[Any], View] = field(default=None, compare=False, repr=False)
     bind_view: Callable[[View], None] = field(default=None, compare=False, repr=False)
     
@@ -112,8 +106,6 @@ class _CustomRow:
 
 
 class Custom(_CustomRow):
-    """Custom row with native item/view/factory or legacy create/bind callbacks."""
-
     def __init__(self, *args, **kwargs):
         if args and self._native_positional(args):
             self._init_native(*args, **kwargs)
@@ -187,8 +179,6 @@ def _legacy_callback(fn, first, args, kwargs):
 
 
 class SimpleSettingFactory:
-    """Reusable native row. Accepts full adapter callbacks or the legacy named factory."""
-
     def __init__(self, *args, **kwargs):
         self._legacy = not (
             (args and callable(args[0])) or "create_view" in kwargs or "bind_view" in kwargs

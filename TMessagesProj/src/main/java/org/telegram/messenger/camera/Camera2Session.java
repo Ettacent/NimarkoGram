@@ -51,10 +51,10 @@ import java.util.List;
 @TargetApi(Build.VERSION_CODES.LOLLIPOP)
 public class Camera2Session {
 
-    private volatile boolean isError;   // NimarkoGram: read from the camera/handler thread (checkOpen), written on the UI thread
+    private volatile boolean isError;
     private boolean isSuccess;
-    private volatile boolean isClosed;   // NimarkoGram: written by destroy() on the UI thread, read on the camera/handler thread
-    private volatile boolean deviceErrored;   // NimarkoGram: set synchronously on the camera handler thread when the CameraDevice errors
+    private volatile boolean isClosed;
+    private volatile boolean deviceErrored;
     private volatile int lastErrorCode = -1;
 
     private org.telegram.messenger.Utilities.Callback<Integer> errorCallback;
@@ -69,7 +69,7 @@ public class Camera2Session {
         if (destroyed || isClosed) {
             return;
         }
-        AndroidUtilities.runOnUIThread(() -> {   // callback mutates UI-thread state; safe from any caller thread
+        AndroidUtilities.runOnUIThread(() -> {
             if (destroyed || isClosed) {
                 return;
             }
@@ -294,7 +294,7 @@ public class Camera2Session {
                 openPending = false;
                 closingCameraDevice = camera;
                 Camera2Session.this.cameraDevice = null;
-                deviceErrored = true;   // NimarkoGram: handler-thread visible so checkOpen() never touches it
+                deviceErrored = true;
                 lastErrorCode = error;
                 FileLog.e("Camera2Session camera #" + cameraId + " received " + error + " error");
                 if (!destroyed) {
@@ -399,7 +399,7 @@ public class Camera2Session {
         try {
             ArrayList<Surface> surfaces = new ArrayList<>();
             surfaces.add(surface);
-            if (imageReader != null) {   // NimarkoGram: round video has no JPEG still stream -> configure preview only (faster)
+            if (imageReader != null) {
                 surfaces.add(imageReader.getSurface());
             }
             final CameraDevice expectedDevice = cameraDevice;
@@ -529,8 +529,8 @@ public class Camera2Session {
             int displayOrientation;
             if (isFront) {
                 displayOrientation = (sensorOrientation + degrees) % 360;
-                displayOrientation = (360 - displayOrientation) % 360; // compensate the mirror
-            } else { // back-facing
+                displayOrientation = (360 - displayOrientation) % 360;
+            } else {
                 displayOrientation = (sensorOrientation - degrees + 360) % 360;
             }
             return displayOrientation;
@@ -567,8 +567,8 @@ public class Camera2Session {
             int jpegOrientation;
             if (isFront) {
                 jpegOrientation = (sensorOrientation + degrees) % 360;
-                jpegOrientation = (360 - jpegOrientation) % 360; // compensate the mirror
-            } else { // back-facing
+                jpegOrientation = (360 - jpegOrientation) % 360;
+            } else {
                 jpegOrientation = (sensorOrientation - degrees + 360) % 360;
             }
             return jpegOrientation;
@@ -852,7 +852,7 @@ public class Camera2Session {
             CameraCharacteristics cc = cameraCharacteristics;
             if (cc == null) cc = cameraManager.getCameraCharacteristics(cameraId);
             Integer maxLevel = cc.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL);
-            if (maxLevel == null || maxLevel <= 1) return; // device doesn't support variable strength
+            if (maxLevel == null || maxLevel <= 1) return;
             int strength = Math.round((flashIntensityPercent / 100f) * maxLevel);
             if (strength < 1) strength = 1;
             if (strength > maxLevel) strength = maxLevel;
@@ -1058,9 +1058,9 @@ public class Camera2Session {
         if (requested == null) return null;
         try {
             CameraCharacteristics cc = cameraCharacteristics;
-            if (cc == null) return null; // unknown lens -> play safe, let HAL choose
+            if (cc == null) return null;
             Range<Integer>[] ranges = cc.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
-            if (ranges == null || ranges.length == 0) return null; // unknown -> play safe
+            if (ranges == null || ranges.length == 0) return null;
 
             return app.nimarkogram.messenger.camera.CameraXUtils.selectSupportedFpsRange(
                     requested, java.util.Arrays.asList(ranges));
@@ -1317,7 +1317,7 @@ public class Camera2Session {
     }
 
     public boolean takePicture(final File file, Utilities.Callback<Integer> whenDone) {
-        if (imageReader == null) return false;   // NimarkoGram: round-video sessions have no JPEG still stream
+        if (imageReader == null) return false;
         if (cameraDevice == null || captureSession == null) return false;
         try {
             CaptureRequest.Builder captureRequestBuilder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
@@ -1329,7 +1329,7 @@ public class Camera2Session {
                 @Override
                 public void onImageAvailable(ImageReader reader) {
                     Image image = reader.acquireLatestImage();
-                    if (image == null) return;   // NimarkoGram: acquireLatestImage can return null (maxImages=1) -> avoid NPE
+                    if (image == null) return;
                     ByteBuffer buffer = image.getPlanes()[0].getBuffer();
                     byte[] bytes = new byte[buffer.remaining()];
                     buffer.get(bytes);

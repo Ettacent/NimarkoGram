@@ -291,7 +291,7 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                 }
             }
         }
-        motion.setPatternBitmap(intensity, bitmap, true); // true = doNotScale, not animate
+        motion.setPatternBitmap(intensity, bitmap, true);
         motion.setPatternColorFilter(color);
         waitingForPattern = false;
         invalidate();
@@ -361,7 +361,7 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
         }
         void cancel() {
             finished = true;
-            stopObserving(); // Do not cancel a shared FileLoader transfer.
+            stopObserving();
         }
         void start() {
             if (started || finished || !attached) return;

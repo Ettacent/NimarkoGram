@@ -222,20 +222,12 @@ public class ProxyCard extends BaseInfoCard implements NotificationCenter.Notifi
                 && age >= 0 && age < retryInterval)) {
             return;
         }
-        proxy.checking = true;
+        Object check = proxy.beginCheck(checkedSettings);
+        if (check == null) return;
         ConnectionsManager.getInstance(acc).checkProxy(
                 checkedSettings,
                 time -> AndroidUtilities.runOnUIThread(() -> {
-                    proxy.checking = false;
-                    if (!checkedSettings.equals(proxy.getSettings())) return;
-                    proxy.availableCheckTime = SystemClock.elapsedRealtime();
-                    if (time == -1) {
-                        proxy.available = false;
-                        proxy.ping = 0;
-                    } else {
-                        proxy.ping = time;
-                        proxy.available = true;
-                    }
+                    if (!proxy.finishCheck(check, time)) return;
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, proxy);
                 }));
     }

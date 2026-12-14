@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Gander XLSX adaptation, MIT, Copyright (c) 2026 Arjun Maniyani.
  * Local modifications Copyright (C) 2026 Ettacent. See GANDER_LICENSE.txt.
  */
@@ -11,6 +9,33 @@ const stylesModule=import('./xlsx-style-layer.mjs');
 const cacheBudget=import('./sheet-cache-budget.mjs');
 let styling;
 const yieldTask=()=>new Promise(resolve=>setTimeout(resolve,0));
+function readWorkbook(buffer,parts) {
+    const bytes=new Uint8Array(buffer);
+    const options={type:'array',dense:true,cellDates:false,cellHTML:false,cellStyles:true,cellNF:true,sheetStubs:true,bookVBA:false,sheetRows:0};
+    if(!parts.size)return XLSX.read(bytes,options);
+    const zip=XLSX.CFB.read(bytes,{type:'array'});
+    const decoder=new TextDecoder('utf-8',{fatal:true}),encoder=new TextEncoder();
+    for(let i=1;i<zip.FullPaths.length;i++){
+        const path=zip.FullPaths[i].slice(zip.FullPaths[0].length);
+        if(!parts.delete(path))continue;
+        const entry=zip.FileIndex[i];
+        let xml;
+        try {xml=decoder.decode(entry.content);} catch (_) {api.reject(1,'xml-encoding');}
+        const normalized=xml.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|&#(x[\da-f]+|\d+);/gi,(raw,literal,code)=>{
+            if(literal!==undefined)return literal.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+            if(!code)return raw;
+            const cp=Number(code[0]==='x'||code[0]==='X'?'0'+code:code);
+            return cp>0xffff&&cp<=0x10ffff?String.fromCodePoint(cp):raw;
+        });
+        if(normalized!==xml){
+            entry.content=encoder.encode(normalized);
+            entry.size=entry.content.length;
+        }
+    }
+    if(parts.size)api.reject(3,'sheet-path');
+    return XLSX.parse_zip(zip,options);
+}
+
 function visibleCell(ws,r,c) { return !ws['!rows']?.[r]?.hidden&&!ws['!cols']?.[c]?.hidden; }
 function covered(ws,r,c) {
     let rows=mergeRows.get(ws);
@@ -57,14 +82,13 @@ self.onmessage=async ({data})=>{
         if(data.type==='parse') {
             if(!(data.bytes instanceof ArrayBuffer)) api.reject(1,'worker-message');
             const archive=api.inspectArchive(data.bytes);
-            if(archive.unsupported.length) api.reject(3,'unsupported-workbook-features');
             if(!self.XLSX) importScripts('./gander-vendor/xlsx.full.min.js');
             if(!self.XLSX?.read||!self.XLSX?.utils?.sheet_to_html) api.reject(3,'sheetjs-unavailable');
             if(!self.JSZip) importScripts('./gander-vendor/jszip3.min.js');
             const layer=await stylesModule;
-            styling=await layer.readStyles(data.bytes,JSZip);
-            workbook=XLSX.read(new Uint8Array(data.bytes),{type:'array',dense:true,cellDates:false,
-                cellHTML:false,cellStyles:true,cellNF:true,sheetStubs:true,bookVBA:false,sheetRows:0});
+            const numericParts=new Set();
+            styling=await layer.readStyles(data.bytes,JSZip,numericParts,archive.unsupported.length>0);
+            workbook=readWorkbook(data.bytes,numericParts);
             model=api.admitWorkbook(workbook);
             layer.admitStyles(styling,workbook,model);
             const {CACHE,pieceCells}=await cacheBudget;
@@ -99,12 +123,16 @@ self.onmessage=async ({data})=>{
             const normalizedQuery=data.query.replace(/\s+/g,' ').trim();
             if(!normalizedQuery){self.postMessage({id,type:'find',matches:[]});return;}
             const foldedQuery=api.foldText(normalizedQuery,!!data.caseSensitive).text;
-            let work=0;
+            let work=0,deadline=performance.now()+6;
             outer: for(const sheet of model.sheets) {
                 if(sheet.hidden||!sheet.range) continue;
                 const ws=workbook.Sheets[sheet.name];
                 for(let r=sheet.range.s.r;r<=sheet.range.e.r;r++) for(let c=sheet.range.s.c;c<=sheet.range.e.c;c++) {
-                    if(++work%64===0) { await yieldTask(); if(generation!==searchGeneration) { self.postMessage({id,type:'cancelled'}); return; } }
+                    if(++work%64===0&&(work>=8192||performance.now()>=deadline)){
+                        await yieldTask();
+                        if(generation!==searchGeneration){self.postMessage({id,type:'cancelled'});return;}
+                        work=0;deadline=performance.now()+6;
+                    }
                     if(!visibleCell(ws,r,c)||covered(ws,r,c)) continue;
                     for(const hit of cellMatches(displayText(ws,r,c),foldedQuery,!!data.caseSensitive,1001-matches.length)) {
                         matches.push({location:{sheet:sheet.index,ref:api.encodeCell(r,c)},...hit});

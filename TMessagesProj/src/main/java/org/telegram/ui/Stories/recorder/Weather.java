@@ -479,7 +479,7 @@ public class Weather {
         private void finish(Location location) {
             if (!isActive()) return;
             Utilities.Callback<Location> whenGot = callback;
-            run(); // Retire both providers and the timeout before delivering the single result.
+            run();
             whenGot.run(location);
         }
         @Override

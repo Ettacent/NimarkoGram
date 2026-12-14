@@ -562,7 +562,7 @@ public class AnimatedEmojiDrawable extends Drawable {
         documentRequestPending = true;
         getDocumentFetcher(currentAccount).fetchDocumentInternal(documentId, document -> {
             documentRequestPending = false;
-            if (document == null) return; // A later host attachment can retry; never loop from draw().
+            if (document == null) return;
             this.document = document;
             this.initDocument(false);
         });
@@ -1466,7 +1466,7 @@ public class AnimatedEmojiDrawable extends Drawable {
                 return depth < 8 && isDrawableReady(((SwapAnimatedEmojiDrawable) drawable).drawable, depth + 1);
             }
             if (!(drawable instanceof AnimatedEmojiDrawable)) {
-                return true; // Includes null: clearing a status needs no load.
+                return true;
             }
             ImageReceiver receiver = ((AnimatedEmojiDrawable) drawable).getImageReceiver();
             return receiver != null && receiver.hasReadyImage();

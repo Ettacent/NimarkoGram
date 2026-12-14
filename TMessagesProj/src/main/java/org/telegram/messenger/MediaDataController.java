@@ -1357,7 +1357,6 @@ public class MediaDataController extends BaseController {
         });
     }
 
-    /** Index-addressed variant used by the plugin engine to render pack icons (Nimarko parity). */
     public void setPlaceholderImageByIndex(final BackupImageView backupImageView, String setName, final int index, final String filter) {
         TLRPC.TL_inputStickerSetShortName inputStickerSet = new TLRPC.TL_inputStickerSetShortName();
         inputStickerSet.short_name = setName;
@@ -2329,17 +2328,8 @@ public class MediaDataController extends BaseController {
                     if (gif) {
                         recentGifs = documents;
                     } else if (type == TYPE_FAVE) {
-                        // Favorites are authoritative server state. Merging old
-                        // local entries here resurrected stickers the user had
-                        // removed on another device (or in another session).
                         recentStickers[type] = documents;
                     } else {
-                        // NG: server-side stickers_recent_limit (≈30) often
-                        // cap (10–50). Plain overwrite would clamp the user's
-                        // local history to ~30. Merge instead: server's
-                        // freshest-first list goes first; any locally-tracked
-                        // entries that aren't in the server response get
-                        // appended at the tail, total bounded by amplifier+1.
                         int cap = app.nimarkogram.messenger.AppConfig.recentStickersAmplifier + 1;
                         ArrayList<TLRPC.Document> merged = new ArrayList<>(documents);
                         if (merged.size() < cap && recentStickers[type] != null) {
@@ -7508,7 +7498,6 @@ public class MediaDataController extends BaseController {
 
     public static void addTextStyleRuns(MessageObject msg, Spannable text) {
         ArrayList<TLRPC.MessageEntity> ents = MessagesFilterHelper.INSTANCE.addSpoilerEntities(msg);
-        // NM_PWD: overlay full-body spoiler for locked / encrypted dialogs.
         ents = app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.checkLockedChatsEntities(msg, ents);
         addTextStyleRuns(ents, msg.messageText, text, -1);
     }
@@ -7519,7 +7508,6 @@ public class MediaDataController extends BaseController {
 
     public static void addTextStyleRuns(MessageObject msg, Spannable text, int allowedFlags) {
         ArrayList<TLRPC.MessageEntity> ents = MessagesFilterHelper.INSTANCE.addSpoilerEntities(msg);
-        // NM_PWD: overlay full-body spoiler for locked / encrypted dialogs.
         ents = app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.checkLockedChatsEntities(msg, ents);
         addTextStyleRuns(ents, msg.messageText, text, allowedFlags);
     }
@@ -8948,9 +8936,6 @@ public class MediaDataController extends BaseController {
                 FileLog.e(e);
             }
         }
-        // Keep draft + reply changes in one transaction and move the disk write
-        // off the main thread. SharedPreferences still updates its in-memory map
-        // before apply() returns, so immediate readers preserve commit semantics.
         editor.apply();
         if (fromServer && (threadId == 0 || getMessagesController().isForum(dialogId))) {
             if (draft != null && draft.reply_to != null && draft.reply_to.reply_to_msg_id != 0 && (replyToMessage == null || replyToMessage.reply_to instanceof TLRPC.TL_messageReplyHeader && replyToMessage.replyMessage == null)) {

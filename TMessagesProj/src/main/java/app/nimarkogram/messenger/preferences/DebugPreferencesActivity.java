@@ -1,6 +1,8 @@
 
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
+
 package app.nimarkogram.messenger.preferences;
 
 import android.os.Build;
@@ -96,7 +98,6 @@ public class DebugPreferencesActivity extends BasePreferencesActivity {
                         int source = sel >= 0 && sel < values.length
                                 ? values[sel] : AppConfig.AUDIO_SOURCE_DEFAULT;
                         AppConfig.setAudioSource(source);
-                        SettingsHelper.updateButtonValue(view, audioSourceLabel(source));
                         if (listView != null && listView.adapter != null) listView.adapter.update(true);
                     });
         } else if (id == ID_JACKSON_JSON) {

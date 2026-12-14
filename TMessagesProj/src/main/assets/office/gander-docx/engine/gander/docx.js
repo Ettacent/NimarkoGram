@@ -1,17 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/* Modifications Copyright (C) 2026 Ettacent. */
-
-
-
-
-
-
-
-
-
-
-
 var vwMakeElement = document.createElement;
 document.createElement = function (name, options) {
   var el = vwMakeElement.call(document, name, options);

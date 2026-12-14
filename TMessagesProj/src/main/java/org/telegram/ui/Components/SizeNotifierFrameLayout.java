@@ -65,6 +65,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private boolean skipBackgroundDrawing;
     SnowflakesEffect snowflakesEffect;
     private boolean snowPaused;
+    private float transitionSnowAlpha = -1f;
     public View backgroundView;
     private GiftContainer giftContainer;
     private GiftView giftView;
@@ -646,8 +647,17 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
     }
 
+    public void setSnowTransition(boolean active, float visibleFraction) {
+        float alpha = active ? Math.min(1f, Math.max(0f, visibleFraction)) : -1f;
+        if (transitionSnowAlpha == alpha) return;
+        transitionSnowAlpha = alpha;
+        if (backgroundView != null && (snowflakesEffect != null || app.nimarkogram.messenger.AppConfig.drawSnowInChat
+                || Theme.canStartHolidayAnimation())) backgroundView.invalidate();
+    }
+
     private void checkSnowflake(Canvas canvas) {
-        if (snowPaused || backgroundView == null) return;
+        float alpha = transitionSnowAlpha >= 0f ? transitionSnowAlpha : (snowPaused ? 0f : 1f);
+        if (alpha <= 0f || backgroundView == null) return;
         boolean userForced = app.nimarkogram.messenger.AppConfig.drawSnowInChat;
         boolean wantSnow = userForced
                 || (Theme.canStartHolidayAnimation() && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND));
@@ -658,7 +668,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
         if (snowflakesEffect != null) {
             snowflakesEffect.bypassLiteMode = userForced;
-            snowflakesEffect.onDraw(backgroundView, canvas);
+            snowflakesEffect.onDraw(backgroundView, canvas, alpha);
         }
     }
 
@@ -726,6 +736,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attached = false;
+        transitionSnowAlpha = -1f;
         if (backgroundDrawable instanceof MotionBackgroundDrawable) {
             ((MotionBackgroundDrawable) backgroundDrawable).setOnStaticChangedListener(null);
         }

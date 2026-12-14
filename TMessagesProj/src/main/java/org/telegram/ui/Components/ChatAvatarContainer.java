@@ -404,7 +404,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     private boolean occupyStatusBar = true;
     private int leftPadding = dp(8);
     private int rightAvatarPadding = 0;
-    private int nmCenteredAvatarCx;   // NimarkoGram: centered-title avatar center-x (aligned to the headerItem at layout time)
+    private int nmCenteredAvatarCx;
     StatusDrawable currentTypingDrawable;
 
     private int lastWidth = -1;
@@ -1075,7 +1075,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             }
         }
         avatarImageView.setContentDescription(getString(R.string.AccDescrProfilePicture));
-        avatarImageView.setRoundRadius(AndroidUtilities.dp(21));   // Chat header keeps Telegram's own shape.
+        avatarImageView.setRoundRadius(AndroidUtilities.dp(21));
         addView(avatarImageView);
 
         centerChatTitle = resolveCenterChatTitle();
@@ -2084,7 +2084,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         }
         if (timeItem != null) {
             if (centerChatTitle) {
-                timeItem.layout(nmCenteredAvatarCx + dp(8), dp(5) + viewTop, nmCenteredAvatarCx + dp(42), viewTop + dp(15 + 34));   // NimarkoGram: TTL badge follows the (dynamically centered) avatar's lower-right corner
+                timeItem.layout(nmCenteredAvatarCx + dp(8), dp(5) + viewTop, nmCenteredAvatarCx + dp(42), viewTop + dp(15 + 34));
             } else {
                 final int timerTop = subtitleTop - dp(10);
                 timeItem.layout(

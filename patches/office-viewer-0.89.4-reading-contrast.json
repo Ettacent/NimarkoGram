@@ -1,0 +1,191 @@
+{
+  "version": "0.89.4",
+  "files": [
+    {
+      "path": "document-pull-client-CHpz0Q1p.js",
+      "sha256": "36b47235da69142f755d7f07fbc214cd396605b43fe51745c40928a0216f2798",
+      "replacements": [
+        {
+          "before": "import { officeReadingNormalize, officeReadingContext, officeReadingRaw, officeReadingOriginal,",
+          "after": "import { officeReadableInk } from \"./text-contrast.mjs\";\nimport { officeReadingNormalize, officeReadingContext, officeReadingRaw, officeReadingOriginal,",
+          "count": 1
+        },
+        {
+          "before": "n.fillStyle = Ix(e, t), n.font = Lt(e.fontRoute",
+          "after": "n.fillStyle = officeReadableInk(Ix(e, t), e.highlightFragments ? e.highlightFragments.length === 1 && e.highlightFragments[0].color : e.highlight ?? e.background, officeReadingPaletteOf(n)), n.font = Lt(e.fontRoute",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "slide-pull-client-43mS9T70.js",
+      "sha256": "2ec05d61bfd43a228c03c98cd30d0faaac21bee9f2f857cedd2ccb170d334dcd",
+      "replacements": [
+        {
+          "before": "import { officeReadingNormalize, officeReadingContext, officeReadingRaw, officeReadingOriginal,",
+          "after": "import { officeReadableInk } from \"./text-contrast.mjs\";\nimport { officeReadingNormalize, officeReadingContext, officeReadingRaw, officeReadingOriginal,",
+          "count": 1
+        },
+        {
+          "before": "S = ra(e, l, J, x, o);",
+          "after": "S = officeReadableInk(ra(e, l, J, x, o), l.highlight, officeReadingPaletteOf(e));",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "renderer-DFDF48zw.js",
+      "sha256": "4dff963eda03c397600f612c31860380a685f904ac78273e31bbaa45098559e4",
+      "replacements": [
+        {
+          "before": "import { officeReadingNormalize, officeReadingContext, officeReadingRaw, officeReadingOriginal,",
+          "after": "import { officeCellPaper, officeReadableInk } from \"./text-contrast.mjs\";\nimport { officeReadingNormalize, officeReadingContext, officeReadingRaw, officeReadingOriginal,",
+          "count": 1
+        },
+        {
+          "before": "e.fillStyle = B ? b(B) : \"#000000\";",
+          "after": "const officePaper = officeReadingPaletteOf(e) && officeCellPaper(P, F?.fill, N, b); e.fillStyle = officeReadableInk(B ? b(B) : \"#000000\", officePaper, officeReadingPaletteOf(e));",
+          "count": 1
+        },
+        {
+          "before": "W = Ha(e, U.fill ?? B, R, c, P, I)",
+          "after": "officeCellFill = U.fill ?? B, W = Ha(e, officeCellFill, R, c, P, I)",
+          "count": 1
+        },
+        {
+          "before": "e.fillStyle = d ? b(d) : \"#000000\";",
+          "after": "const officePaper = officeReadingPaletteOf(e) && officeCellPaper(officeCellFill, G?.fill, U, b); e.fillStyle = officeReadableInk(d ? b(d) : \"#000000\", officePaper, officeReadingPaletteOf(e));",
+          "count": 1
+        },
+        {
+          "before": "fontColor: a.fontColor,",
+          "after": "officePaper:a.officePaper, fontColor: a.fontColor,",
+          "count": 1
+        },
+        {
+          "before": "fontColor: o.fontColor,",
+          "after": "officePaper:o.officePaper, fontColor: o.fontColor,",
+          "count": 1
+        },
+        {
+          "before": "fontColor: N.fontColor,\n\t\t\treadingOrder: M.readingOrder\n\t\t}, _);\n\t\telse i",
+          "after": "officePaper:officePaper, fontColor: N.fontColor,\n\t\t\treadingOrder: M.readingOrder\n\t\t}, _);\n\t\telse i",
+          "count": 1
+        },
+        {
+          "before": "fontColor: N.fontColor,\n\t\t\treadingOrder: M.readingOrder\n\t\t}, _);\n\t\telse {",
+          "after": "officePaper:officePaper, fontColor: N.fontColor,\n\t\t\treadingOrder: M.readingOrder\n\t\t}, _);\n\t\telse {",
+          "count": 1
+        },
+        {
+          "before": "fontColor: U.fontColor,\n\t\t\t\t\treadingOrder: H.readingOrder\n\t\t\t\t}, _);\n\t\t\t\telse if (H",
+          "after": "officePaper:officePaper, fontColor: U.fontColor,\n\t\t\t\t\treadingOrder: H.readingOrder\n\t\t\t\t}, _);\n\t\t\t\telse if (H",
+          "count": 1
+        },
+        {
+          "before": "fontColor: U.fontColor,\n\t\t\t\t\treadingOrder: H.readingOrder\n\t\t\t\t}, _);\n\t\t\t\telse {\n\t\t\t",
+          "after": "officePaper:officePaper, fontColor: U.fontColor,\n\t\t\t\t\treadingOrder: H.readingOrder\n\t\t\t\t}, _);\n\t\t\t\telse {\n\t\t\t",
+          "count": 1
+        },
+        {
+          "before": "let h = s.fontColor ?? p.font.color;\n\t\te.fillStyle = h ? b(h) : \"#000000\";",
+          "after": "let h = s.fontColor ?? p.font.color;\n\t\te.fillStyle = officeReadableInk(h ? b(h) : \"#000000\", s.officePaper, officeReadingPaletteOf(e));",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "assets/render-worker-BUa1gyCE.js",
+      "sha256": "3d7a9a3012bca6d66b451af3d36b4f7e59b9ef93559e6fa5ac834b803446899a",
+      "replacements": [
+        {
+          "before": "const officeReadingContextInfo = new WeakMap();",
+          "after": "import { officeReadableInk } from \"../text-contrast.mjs\";\nconst officeReadingContextInfo = new WeakMap();",
+          "count": 1
+        },
+        {
+          "before": "n.fillStyle=bQ(e,t),n.font=Qe(e.fontRoute",
+          "after": "n.fillStyle=officeReadableInk(bQ(e,t), e.highlightFragments?e.highlightFragments.length===1&&e.highlightFragments[0].color:e.highlight??e.background, officeReadingPaletteOf(n)),n.font=Qe(e.fontRoute",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "assets/render-worker-CyUrUidp.js",
+      "sha256": "1547e6696ada9df9069adcc73fc037aed0be57765c22b7e5a140693b1cdb0923",
+      "replacements": [
+        {
+          "before": "const officeReadingContextInfo = new WeakMap();",
+          "after": "import { officeReadableInk } from \"../text-contrast.mjs\";\nconst officeReadingContextInfo = new WeakMap();",
+          "count": 1
+        },
+        {
+          "before": "S=UK(e,l,ie,x,o);",
+          "after": "S=officeReadableInk(UK(e,l,ie,x,o), l.highlight, officeReadingPaletteOf(e));",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "path": "assets/render-worker-Bye3wDV9.js",
+      "sha256": "c2ab56b9166020aecb731a48da7cb8b1b826bd0bf1e20965c60b0e71ddf891e3",
+      "replacements": [
+        {
+          "before": "const officeReadingContextInfo = new WeakMap();",
+          "after": "import { officeCellPaper, officeReadableInk } from \"../text-contrast.mjs\";\nconst officeReadingContextInfo = new WeakMap();",
+          "count": 1
+        },
+        {
+          "before": "e.fillStyle=V?_u(V):`#000000`;",
+          "after": "const officePaper=officeReadingPaletteOf(e)&&officeCellPaper(N,F?.fill,M,_u);e.fillStyle=officeReadableInk(V?_u(V):`#000000`,officePaper,officeReadingPaletteOf(e));",
+          "count": 1
+        },
+        {
+          "before": "W=TG(e,U.fill??B,R,c,M,I)",
+          "after": "officeCellFill=U.fill??B,W=TG(e,officeCellFill,R,c,M,I)",
+          "count": 1
+        },
+        {
+          "before": "e.fillStyle=d?_u(d):`#000000`;",
+          "after": "const officePaper=officeReadingPaletteOf(e)&&officeCellPaper(officeCellFill,G?.fill,U,_u);e.fillStyle=officeReadableInk(d?_u(d):`#000000`,officePaper,officeReadingPaletteOf(e));",
+          "count": 1
+        },
+        {
+          "before": "fontColor:a.fontColor,",
+          "after": "officePaper:a.officePaper, fontColor:a.fontColor,",
+          "count": 1
+        },
+        {
+          "before": "fontColor:o.fontColor,",
+          "after": "officePaper:o.officePaper, fontColor:o.fontColor,",
+          "count": 1
+        },
+        {
+          "before": "fontColor:M.fontColor,readingOrder:j.readingOrder},g);else if(",
+          "after": "officePaper:officePaper, fontColor:M.fontColor,readingOrder:j.readingOrder},g);else if(",
+          "count": 1
+        },
+        {
+          "before": "fontColor:M.fontColor,readingOrder:j.readingOrder},g);else{let",
+          "after": "officePaper:officePaper, fontColor:M.fontColor,readingOrder:j.readingOrder},g);else{let",
+          "count": 1
+        },
+        {
+          "before": "fontColor:U.fontColor,readingOrder:H.readingOrder},g);else if(",
+          "after": "officePaper:officePaper, fontColor:U.fontColor,readingOrder:H.readingOrder},g);else if(",
+          "count": 1
+        },
+        {
+          "before": "fontColor:U.fontColor,readingOrder:H.readingOrder},g);else{let",
+          "after": "officePaper:officePaper, fontColor:U.fontColor,readingOrder:H.readingOrder},g);else{let",
+          "count": 1
+        },
+        {
+          "before": "let h=s.fontColor??p.font.color;e.fillStyle=h?_u(h):`#000000`;",
+          "after": "let h=s.fontColor??p.font.color;e.fillStyle = officeReadableInk(h?_u(h):`#000000`, s.officePaper, officeReadingPaletteOf(e));",
+          "count": 1
+        }
+      ]
+    }
+  ]
+}

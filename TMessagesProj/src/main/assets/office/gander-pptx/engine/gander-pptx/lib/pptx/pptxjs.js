@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* PPTXjs 1.21.1, Author: meshesha, https://github.com/meshesha.
  * License: MIT. https://pptx.js.org/
  * Modifications Copyright (C) 2026 Ettacent. */

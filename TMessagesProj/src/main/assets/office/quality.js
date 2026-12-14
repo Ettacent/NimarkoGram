@@ -43,9 +43,7 @@
    * limitations under the License.
    */
 
-  /* Adapted from PDFPageDetailView, Mozilla PDF.js 24a63a4d488d4fe26c2a5ca32216ac9698d0de59.
-   * Modifications Copyright (C) 2026 Ettacent.
-   */
+  /* Adapted from PDFPageDetailView, Mozilla PDF.js 24a63a4d488d4fe26c2a5ca32216ac9698d0de59. */
   function officeDetailAreaChanged(detailArea, visibleArea, viewport) {
     if (!detailArea) {
       return true;

@@ -715,10 +715,6 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             try {
                 super.dispatchDraw(canvas);
             } catch (IllegalArgumentException e) {
-                // A dialog draws in its OWN window, so it never passes through LaunchActivity's dispatchDraw
-                // guard — mirror it here so the known ColorSpace draw crash (wide-gamut ROM or a plugin that
-                // fed a corrupted ColorLong into a TextView's Paint) only skips this frame instead of killing
-                // the app. This is exactly the reported AlertDialog "Invalid ID" trace. Rethrow anything else.
                 if (!AndroidUtilities.isColorSpaceDrawCrash(e)) {
                     throw e;
                 }
@@ -1559,7 +1555,6 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         WindowManager.LayoutParams params = new WindowManager.LayoutParams();
         params.copyFrom(window.getAttributes());
         if (needStarsBalance) {
-//            params.width = WindowManager.LayoutParams.MATCH_PARENT;
             params.width = WindowManager.LayoutParams.MATCH_PARENT;
             params.height = WindowManager.LayoutParams.MATCH_PARENT;
             params.flags |= WindowManager.LayoutParams.FLAG_FULLSCREEN;

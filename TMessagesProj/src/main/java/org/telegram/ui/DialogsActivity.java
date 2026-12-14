@@ -354,11 +354,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean filterTabsUpdatePending;
     private boolean pendingFilterTabsAnimated;
     private Integer pendingFolderNavigationId;
-    /**
-     * A newly selected account hydrates filters and dialogs independently.
-     * Keep its folder strip off-screen until both cache loads have completed,
-     * otherwise folder icons/counters visibly pop in and resize the capsules.
-     */
     private boolean filterTabsBootstrapPending = true;
     private boolean dialogsLifecycleDestroyed;
     private int dialogsResumeGeneration;
@@ -927,11 +922,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private TLRPC.ChatFull communityFull;
     private ChatAvatarContainer communityHeaderContainer;
 
-    /**
-     * Nested dialog lists have their own navigation chrome.  Treating them as
-     * the home list makes NimarkoGram's home-only search/header customisations
-     * change their top inset while a transition is running.
-     */
     public boolean isNestedDialogList() {
         return communityId != 0 || folderId != 0;
     }
@@ -942,9 +932,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean isActionBarCrossfadeEnabled() {
-        // Archive and Community already own a complete ActionBar. Drawing the
-        // parent list's bar as a second crossfade layer leaves "NimarkoGram"
-        // above the nested title after resume/reconnect or an interrupted back.
         return !isNestedDialogList() && super.isActionBarCrossfadeEnabled();
     }
 
@@ -1011,9 +998,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private Long statusDrawableGiftId;
     private Drawable logoDrawable;
     private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable statusDrawable;
-    // NimarkoGram: remembered default action-bar title (logo + AppName ssb) so the
-    // folderNameInHeader feature can swap to a folder name and animate back when
-    // returning to the All-Chats tab. Set when the default title is first installed.
     private CharSequence actionBarDefaultTitle;
     private AnimatedStatusView animatedStatusView;
     public RightSlidingDialogContainer rightSlidingDialogContainer;
@@ -1580,12 +1564,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 } else if (child instanceof ViewPage) {
                     childTop = 0;
                 } else if (child == topPanelLayout || child == topBubblesFadeView || child == filterTabsView) {
-                    // NimarkoGram: when foldersAtBottom is on, filterTabsView is added
-                    // with Gravity.BOTTOM (see createView L5252). The BOTTOM branch of
-                    // the verticalGravity switch already anchors childTop to the bottom
-                    // edge; adding actionBar+searchField offset on top of that pushes
-                    // the strip OFF SCREEN (was the v27 "tabs still at top / invisible"
-                    // bug). Only apply the top-anchored offset for TOP-gravity tabs.
                     if (!(child == filterTabsView && foldersAtBottom())) {
                         childTop += actionBar.getMeasuredHeight();
                         childTop += getSearchFieldReservedHeight();
@@ -2661,11 +2639,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 if (parentPage.dialogsType == DIALOGS_TYPE_DEFAULT && hasHiddenArchive()) {
                     ignoreLayout = true;
                     LinearLayoutManager layoutManager = (LinearLayoutManager) getLayoutManager();
-                    // NG (empty archive band peeking at the top when folders/tabs are present): scrollYOffset does
-                    // NOT account for the top-padding GROWTH this measure pass (lastListPadding = the pre-change
-                    // padding from onLayout, t = the new padding that now includes the filter-tabs height). Without
-                    // compensating, position 1 lands too low and the hidden archive (position 0) is left peeking as
-                    // an empty, text-less, clickable band. Tuck it fully by subtracting the padding delta.
                     int archiveOffset = (int) scrollYOffset;
                     int headerGrowth = t - lastListPadding;
                     if (lastListPadding > 0 && headerGrowth > 0) {
@@ -2807,7 +2780,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                                             canReadCount = dialog.unread_count > 0 || dialog.unread_mark ? 1 : 0;
                                             performSelectedDialogsAction(selectedDialogs, read, true, false);
                                         } else if (SharedConfig.getChatSwipeAction(currentAccount) == SwipeGestureSettingsView.SWIPE_GESTURE_MUTE) {
-                                            // channel with a linked discussion group, open that group instead of muting.
                                             boolean ngDiscussHandled = false;
                                             if (app.nimarkogram.messenger.AppConfig.discussInsteadOfMute
                                                     || app.nimarkogram.messenger.FeatureHooks.isDiscussInsteadOfMute()) {
@@ -3019,7 +2991,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     int offset = (int) (anchorView.getTop() - anchorListView.getPaddingTop());
                     if (backward) {
                         offset += getSearchFieldReservedHeight();
-                        // offset += canShowFilterTabsView ? dp(50) : 0;
                         offset -= (int) scrollYOffset;
                     }
                     if (p >= 0) {
@@ -3096,8 +3067,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     swipeFolderBack = false;
                     swipingFolder = (canSwipeBack && !DialogObject.isFolderDialogId(dialogCell.getDialogId())) || (SharedConfig.archiveHidden && DialogObject.isFolderDialogId(dialogCell.getDialogId()));
                     if (folderId == 1) {
-                        // unarchive a dialog when unarchiveOnSwipe is on. Without the flag the cell
-                        // stays non-slidable, matching upstream Telegram behaviour.
                         if (app.nimarkogram.messenger.AppConfig.unarchiveOnSwipe
                                 && !DialogObject.isFolderDialogId(dialogCell.getDialogId())) {
                             dialogCell.setSliding(true);
@@ -3531,7 +3500,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         searchAnimatorGeneration++;
         super.onFragmentCreate();
 
-        // sub-toggle is set, prime the blocked-peers list so first-render filtering works.
         if (app.nimarkogram.messenger.AppConfig.enableMsgFilters
                 && app.nimarkogram.messenger.AppConfig.msgFiltersHideFromBlocked) {
             getMessagesController().getBlockedPeers(false);
@@ -3574,8 +3542,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             allowBots = arguments.getBoolean("allowBots", true);
             closeFragment = arguments.getBoolean("closeFragment", true);
             allowGlobalSearch = arguments.getBoolean("allowGlobalSearch", true);
-            // NimarkoGram: only honour the hasMainTabs argument when the user keeps the
-            // main bottom tabs visible. With showMainTabs off the host doesn't host any
             if (AppConfig.showMainTabs) {
                 hasMainTabs = arguments.getBoolean("hasMainTabs", false);
             } else {
@@ -3605,8 +3571,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             currentConnectionState = getConnectionsManager().getConnectionState();
 
             observersGroup.addGlobal(NotificationCenter.emojiLoaded);
-            observersGroup.addGlobal(NotificationCenter.customTitleUpdated);   // NimarkoGram: live custom-title refresh
-            observersGroup.addGlobal(NotificationCenter.pluginMenuItemsUpdated); // C5: rebuild the open overflow popup when plugins register/unregister
+            observersGroup.addGlobal(NotificationCenter.customTitleUpdated);
+            observersGroup.addGlobal(NotificationCenter.pluginMenuItemsUpdated);
             if (!onlySelect) {
                 observersGroup.addGlobal(NotificationCenter.closeSearchByActiveAction);
                 observersGroup.addGlobal(NotificationCenter.proxySettingsChanged);
@@ -3697,13 +3663,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         BirthdayController.getInstance(currentAccount).check();
-        // NimarkoGram: reserve the MainTabs strip height (72dp nav / 64dp FAB) ONLY when the real
-        // main-tabs bar is actually shown. hasMainTabs is already forced false when showMainTabs is
-        // off, so it is the single correct gate. The bottom folder strip (foldersAtBottom) is a
-        // SEPARATE 50dp Gravity.BOTTOM view — it reserves its own 50dp below (list padding + the FAB
-        // add right after), NOT the 72dp MainTabs height. (Previously the !showMainTabs branch
-        // over-reserved 72dp/64dp for that 50dp strip → the folder strip floated above the nav bar
-        // with an empty gap and the FAB sat 14dp too high.)
         updateMainTabsOffsets();
 
         return true;
@@ -3785,9 +3744,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         statusDrawable.setColor(getThemedColor(Theme.key_profile_verifiedBackground));
         if (statusWasEmpty != statusDrawable.isEmpty()) {
-            // The wrapper object is unchanged, but its visible width is not.
-            // Re-measure the wrap-content title so text plus status remains a
-            // single correctly centred visual group.
             actionBar.requestLayout();
         }
         if (animatedStatusView != null) {
@@ -3875,8 +3831,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             searchAnimatorNotificationsLocked = true;
             notificationsLocker.lock();
         }
-        // Transfer the single outstanding lock to the newest animation. If an
-        // old cancel callback is delivered late, it cannot unlock this owner.
         searchAnimatorNotificationsOwner = generation;
     }
 
@@ -4118,9 +4072,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             updateProxyButton(false, false);
         }
 
-        // Info cards belong only to the home chat-list search.  Supplying them
-        // to a nested community search changed its right inset/measure and made
-        // the supposedly simple search cloud asymmetric.
         final boolean searchWithInfoCards = initialDialogsType == DIALOGS_TYPE_DEFAULT
                 && folderId == 0 && communityId == 0;
         fragmentSearchField = new FragmentSearchField(context, resourceProvider, searchWithInfoCards) {
@@ -4347,14 +4298,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 updateUnreadBackBadge();
             }
             if (folderId != 0) {
-                // so the Archive folder title renders in Gilroy ExtraBold like the main
-                // chat-list title set at L3564.
                 actionBar.setTitle(getString(R.string.ArchivedChats), null, true);
             } else if (communityId != 0) {
-                // Communities are chat surfaces, so use the exact same title/avatar
-                // container as ChatActivity. This makes the Chats setting
-                // "Center chat title" apply here as well and lets ActionBar size a
-                // compact glass island around the real visual group.
                 actionBar.setAllowOverlayTitle(false);
                 communityHeaderContainer = new ChatAvatarContainer(context, this, false, resourceProvider);
                 communityHeaderContainer.setGlassMode();
@@ -4369,8 +4314,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
                 communityHeaderContainer.setOnClickListener(v -> {
                     ProfileActivity profile = ProfileActivity.of(-communityId);
-                    // The list header has no ChatActivity source rect. A direct
-                    // profile transition avoids the stale copied-title layer.
                     profile.setPlayProfileAnimation(0);
                     presentFragment(profile);
                 });
@@ -4383,21 +4326,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             } else {
                 statusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(null, dp(26));
                 statusDrawable.center = true;
-                // NimarkoGram: upstream draws an ImageSpan over R.drawable.telegram_logo_2
-                // which is a vector path that spells out the word "Telegram". For NG we
-                // want the actual app name to render as plain text, so we skip the
-                // ImageSpan and let the SpannableStringBuilder show the localised
-                // R.string.AppName ("NimarkoGram") directly.
-                // NG: custom main-screen title overrides the app name when set.
                 SpannableStringBuilder ssb = new SpannableStringBuilder(
                         app.nimarkogram.messenger.AppConfig.resolveMainTitle(getString(R.string.AppName)));
                 actionBarDefaultTitle = ssb;
-                // NG: explicit gilroy=true so the initial chat-list title renders in Gilroy
-                // ExtraBold (weight 800), same as the per-folder titles set via the swipe/
-                // tab-click handlers below (L1549/L3705/L7016). Without this the 2-arg
-                // overload routes through gilroy=false → regular weight 500, which the
-                // connecting overlay then briefly fixes (its gilroy=true path) before
-                // clearing — perceived as a "bold flicker" on connect/disconnect.
                 actionBar.setTitle(ssb, statusDrawable, true);
                 updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
             }
@@ -4630,7 +4561,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 @Override
                 public int getTabCounter(int tabId) {
-                    // NimarkoGram: tabsNoUnread global suppresses ALL folder badges.
                     if (initialDialogsType == DIALOGS_TYPE_FORWARD || app.nimarkogram.messenger.AppConfig.tabsNoUnread) {
                         return 0;
                     }
@@ -4644,7 +4574,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         }
                         raw = getMessagesController().getDialogFilters().get(tabId).unreadCount;
                     }
-                    // Per-folder badge mode: NUMBER -> raw, DOT/HIDDEN -> 0 (caller renders
                     return app.nimarkogram.messenger.utils.folders.FoldersHelper.filterTabCounter(tabId, raw);
                 }
 
@@ -4830,8 +4759,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             avatarDrawable.setTextSize(dp(12));
 
             BackupImageView imageView = new BackupImageView(context);
-            // NimarkoGram: the top-right account-switcher avatar stays a full circle (like official Telegram),
-            // it deliberately does NOT follow the avatarCorners setting — per user request.
             imageView.setRoundRadius(dp(18));
             switchItem.addView(imageView, LayoutHelper.createFrame(36, 36, Gravity.CENTER));
             switchItem.setOnClickListener(this::openAccountSelector);
@@ -4999,10 +4926,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         ContentView contentView = new ContentView(context);
         fragmentView = contentView;
         if (communityId != 0 || onlySelect) {
-            // Selection fragments are pushed over the existing chat list. Give
-            // them an opaque first frame so the source list (most visibly its
-            // archive row) cannot bleed through while the new list is being
-            // measured and its folder tabs are bootstrapped.
             contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
             iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
         }
@@ -5081,12 +5004,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 @Override
                 public void onRemoveStarting(RecyclerView.ViewHolder item) {
                     super.onRemoveStarting(item);
-                    // A normal dialog REMOVE at the top must never reveal the
-                    // hidden archive. That transition belongs exclusively to
-                    // a completed pull gesture. Treating every REMOVE as an
-                    // archive reveal leaves HIDDEN/SHOWED and pullProgress out
-                    // of sync, producing the transparent "expanded" row seen
-                    // after forwarding.
                     final boolean removingShownArchive = supportsArchivePull()
                             && viewPage.archivePullViewState == ARCHIVE_ITEM_STATE_SHOWED
                             && item.itemView instanceof DialogCell
@@ -6393,9 +6310,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         dialogStoriesCell.setActionBar(actionBar);
         dialogStoriesCell.setMenuItemsOffset(isArchive() ? dp(68) : dpf2(16.66f));
         dialogStoriesCell.allowGlobalUpdates = false;
-        // NimarkoGram: mirror the resolved custom main title into the stories brand slot so the collapsed
-        // stories header shows the custom title (not raw AppName) on scroll-with-stories. Main list only
-        // (folderId 0); actionBarDefaultTitle is already resolveMainTitle at this point.
         if (folderId == 0 && actionBarDefaultTitle != null) {
             dialogStoriesCell.setBrandTitle(actionBarDefaultTitle);
         }
@@ -6432,7 +6346,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             homeInfoCards.setGlassBackgroundFactory(iBlur3FactoryLiquidGlass);
             viewPositionWatcher.subscribe(homeInfoCards, contentView,
                     (view, position) -> blur3_InvalidateBlur());
-            homeInfoCards.setOpaqueCards(true); // floats over the chat list -> flat cards must be opaque
+            homeInfoCards.setOpaqueCards(true);
             homeInfoCards.setHostVisibility(0f, 1f, 1f, View.GONE);
 
             final int cardLayer = filterTabsView != null && filterTabsView.getParent() == contentView
@@ -6466,9 +6380,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 @Override
                 public void setAlpha(float alpha) {
                     super.setAlpha(alpha);
-                    // A preview blur must only own input while the preview is actually visible.
-                    // Nested MainTabs transitions do not always deliver an exact final progress
-                    // value to this child fragment, so View.VISIBLE alone is not a safe input gate.
                     setClickable(alpha > 0.01f
                             && parentLayout != null
                             && parentLayout.isInPreviewMode());
@@ -6479,8 +6390,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 @Override
                 public boolean onTouchEvent(MotionEvent event) {
-                    // If a closing preview left this zero-alpha overlay attached, release the
-                    // same DOWN to the dialogs list instead of requiring a MainTabs tap first.
                     if (parentLayout == null || !parentLayout.isInPreviewMode()) {
                         teardownChatPreviewUi();
                         return false;
@@ -6527,11 +6436,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (communityId == 0) {
             actionBar.setDrawBlurBackground(contentView::drawBlurRect);
         } else {
-            // DialogsActivity content starts below the ActionBar, unlike the
-            // chat wallpaper. A transparent bar therefore exposes the window's
-            // black decor behind the glass islands in dark/light custom themes.
-            // Keep a solid page-colour underlay and let setupGlass draw only the
-            // three floating islands above it.
             actionBar.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
             actionBar.setActionModeColor(getThemedColor(Theme.key_actionBarActionModeDefault));
         }
@@ -6756,14 +6660,22 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);
         blur3_InvalidateBlur();
-        // Building chat paints, drawables and emoji resources can take a noticeable
-        // slice of the UI thread on a cold start.  They only need to be ready before
-        // the first chat is opened, so let the dialogs screen publish its first frame
-        // before warming them up.  Two animation posts guarantee that this does not
-        // get folded back into the initial traversal on devices with a busy main loop.
-        final View chatResourceWarmupHost = fragmentView;
-        chatResourceWarmupHost.postOnAnimation(() -> chatResourceWarmupHost.postOnAnimation(
-                () -> Theme.createChatResources(context, false)));
+        if (Theme.chat_msgInDrawable == null) {
+            if (context.getResources() instanceof app.nimarkogram.messenger.icons.IconResources icons) {
+                icons.prewarmChatIconsAsync();
+            }
+            final View host = fragmentView;
+            host.postOnAnimation(() -> android.os.Looper.myQueue().addIdleHandler(() -> {
+                if (host == fragmentView && host.isAttachedToWindow() && !isPaused && !isFinished
+                        && Theme.chat_msgInDrawable == null && !ApplicationLoader.mainInterfacePaused
+                        && getParentLayout() != null && getParentLayout().canRebuildFragmentViewsNow()
+                        && !(getParentLayout().getLastFragment() instanceof ViewPagerActivity pager
+                            && pager.isPageTransitionRunning())) {
+                    Theme.createChatResources(host.getContext(), false);
+                }
+                return false;
+            }));
+        }
         return fragmentView;
     }
 
@@ -7757,7 +7669,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             topBubblesFadeView.setPosition(s, Math.max(0f, Math.min(dp(40), topPanelsHeight + filtersTabHeight - s)));
             topBubblesFadeView.setAlpha(Math.max(filtersTabVisibility, topPanelsVisibility));
         }
-        positionHomeInfoCards(); // panels just moved — keep the capsule below the now-playing bar
+        positionHomeInfoCards();
     }
 
     private void updateFiltersView(boolean showMediaFilters, ArrayList<Object> users, ArrayList<FiltersView.DateData> dates, boolean archive, boolean animated) {
@@ -7988,9 +7900,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             localSelectedDialogFilters[otherIndex] = null;
         }
         if (filter != null) {
-            // Build this selector's forward-only list without touching the
-            // process-wide selectedDialogFilter slots used by the main chats
-            // screen underneath it.
             getMessagesController().updateFilterDialogs(filter);
         }
     }
@@ -8123,10 +8032,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 if (initialDialogsType == DIALOGS_TYPE_FORWARD
                         && !initialDialogFilterApplied
                         && initialDialogFilterId != 0) {
-                    // ChatActivity carries the server-side filter id, while
-                    // FilterTabsView uses the filter's current array index as
-                    // its transient tab id. Resolve it on the fresh list so a
-                    // folder reorder cannot select a different category.
                     for (int i = 0; i < filters.size(); i++) {
                         MessagesController.DialogFilter filter = filters.get(i);
                         if (filter != null && filter.id == initialDialogFilterId && !filter.isDefault()) {
@@ -8134,10 +8039,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             break;
                         }
                     }
-                    // A non-authoritative cache may be incomplete on a cold
-                    // account. Keep the request pending until the source is
-                    // found or dialogFiltersLoaded confirms that the final
-                    // list really does not contain it.
                     initialDialogFilterApplied = requestedForwardTabId >= 0
                             || getMessagesController().dialogFiltersLoaded;
                 }
@@ -8152,7 +8053,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 filterTabsView.removeTabs();
                 for (int a = 0, N = filters.size(); a < N; a++) {
                     if (filters.get(a).isDefault()) {
-                        // NimarkoGram: tabsHideAllChats removes the "All Chats" folder tab.
                         if (!app.nimarkogram.messenger.AppConfig.tabsHideAllChats) {
                             filterTabsView.addTab(a, 0, LocaleController.getString(R.string.FilterAllChats), null, false, true, filters.get(a).locked, filters.get(a).emoticon);
                         }
@@ -8187,20 +8087,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 if (requestedForwardTabId >= 0
                         && filterTabsView.hasTab(requestedForwardTabId)
                         && !filterTabsView.isLocked(requestedForwardTabId)) {
-                    // Apply before the bootstrap reveal, avoiding a visible
-                    // "All chats" frame followed by a folder jump.
                     filterTabsView.selectTabWithId(requestedForwardTabId, 1f);
                     viewPages[0].selectedType = requestedForwardTabId;
                     updateCurrentTab = true;
                 }
                 if (!filterTabsBootstrapPending) {
-                    // Reveal only after the adapter data and final tab widths
-                    // have been committed.
                     updateFilterTabsVisibility(animated);
                 } else {
-                    // Local storage normally completes within the same frame.
-                    // Never leave the strip hidden indefinitely if an empty
-                    // cache falls through to an unavailable network.
                     AndroidUtilities.cancelRunOnUIThread(filterTabsBootstrapTimeout);
                     AndroidUtilities.runOnUIThread(filterTabsBootstrapTimeout, 250);
                 }
@@ -8402,9 +8295,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         blur3_InvalidateBlur();
         normalizeCommunityHeaderGlassState();
         updateUnreadBackBadge();
-        // The archive can itself be the top protected surface while the host
-        // Activity stays resumed. Re-evaluate FLAG_SECURE on fragment changes,
-        // not only in LaunchActivity.onResume().
         LaunchActivity.invalidateNimarkoSecureFlag();
         listViewTick();
         if (dialogStoriesCell != null) {
@@ -8439,9 +8329,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (searchViewPager != null) {
             searchViewPager.onResume();
         }
-        // NimarkoGram: returning from the info-cards settings screen (where the master toggle may have just
-        // been enabled) must re-evaluate the capsule's visibility gate even if the infoCardsLayoutChanged
-        // post was delayed by a transition animation lock. checkUi self-guards when there is no search field.
         checkUi_searchFieldVisibility();
         final boolean tosAccepted;
         if (!afterSignup) {
@@ -8601,8 +8488,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             AndroidUtilities.requestAdjustResize(getParentActivity(), classGuid);
         }
         if (searchIsShowed) {
-            // Refresh the visible search rows without mask=0, which would schedule
-            // a second full model rebuild for the dialogs page we just refreshed.
             updateVisibleRows(MessagesController.UPDATE_MASK_ALL, false);
         }
         updateProxyButton(false, true);
@@ -8801,9 +8686,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onBecomeFullyVisible() {
         super.onBecomeFullyVisible();
-        // The parent MainTabs fragment is the authoritative lifecycle owner when a chat preview
-        // closes. Clear the child overlay here even if its fractional transition never reached
-        // exactly 1f and therefore skipped this child's onTransitionAnimationEnd callback.
         if ((parentLayout == null || !parentLayout.isInPreviewMode())
                 && blurredView != null && blurredView.getVisibility() == View.VISIBLE) {
             teardownChatPreviewUi();
@@ -9301,17 +9183,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         if (communityHeaderContainer != null) {
-            // Keep the centre-island owner registered after navigation reattach.
             actionBar.setChatAvatarContainer(communityHeaderContainer);
         }
         if (searchAnimator != null && searchAnimator.isRunning()) {
-            // Keep a legitimate in-flight transition, but sanitize its value.
             setSearchAnimationProgress(searchAnimationProgress, false);
             return;
         }
-        // Animator cancellation (backgrounding, navigation, live theme change)
-        // used to leave the three ActionBar islands at a fractional/zero alpha
-        // even though the search UI had already settled to its boolean state.
         animatorSearchVisible.setValue(searchIsShowed, false);
         checkUi_communityAvatarImageVisibility();
         setSearchAnimationProgress(searchIsShowed ? 1f : 0f, false);
@@ -9605,12 +9482,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     searchObject = null;
                 }
             }
-            // Telegram 12.9's two-column forum container duplicates the whole dialogs
-            // list during its transition. On phones that copy cannot stay aligned with
-            // NimarkoGram's configurable search/header/tabs and hidden archive row,
-            // producing a sideways/downward jump and a ghost archive. Keep the useful
-            // split view on compatible tablet layouts; phones use the regular fragment
-            // stack, whose lifecycle and back navigation are deterministic.
             boolean canOpenInRightSlidingView = AndroidUtilities.isTablet()
                     && !LocaleController.isRTL
                     && !searching
@@ -10379,13 +10250,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (previewPresented) {
                 parentLayout.setHighlightActionButtons(true);
             } else {
-                // prepareBlurBitmap() runs before presentation.  A rejected presentation must
-                // synchronously roll it back; no transition callback exists on this branch.
                 teardownChatPreviewUi();
             }
             return previewPresented;
         } else if (getMessagesController().checkCanOpenChat(args, DialogsActivity.this)) {
-            // target dialog is in LockedChats or is an encrypted chat with the matching toggle.
             final Bundle _ngPreviewArgs = args;
             final long _ngPreviewUserId = _ngPreviewArgs.getLong("user_id");
             final long _ngPreviewChatId = _ngPreviewArgs.getLong("chat_id");
@@ -10431,9 +10299,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         },
                         null
                 );
-                // The biometric dialog itself consumed this long press. The preview is presented
-                // asynchronously only after authentication, so keep the gesture handled while the
-                // RecyclerListView independently terminates its touch latch on UP/CANCEL.
                 return true;
             } else {
                 _ngDoPresentPreview.run();
@@ -10453,8 +10318,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         FoldersHelper.updateFoldersOffset(this, onlySelect);
 
         if (floatingButtonStories != null) {
-            // stories-camera floating button must stay hidden even if the geometric
-            // isVisible gate would normally show it (e.g. on the main chat list).
             boolean storiesFabVisible = isVisible && !app.nimarkogram.messenger.AppConfig.hideStories;
             floatingButtonStories.setButtonVisible(storiesFabVisible, animated);
         }
@@ -10492,8 +10355,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     public boolean storiesEnabled = !app.nimarkogram.messenger.AppConfig.hideStories;
     private void updateStoriesPosting() {
-        // NimarkoGram: hideStories forces the stories row off regardless of
-        // server-side capability.
         final boolean storiesEnabled = !app.nimarkogram.messenger.AppConfig.hideStories
                 && getMessagesController().storiesEnabled();
         if (this.storiesEnabled != storiesEnabled) {
@@ -11325,7 +11186,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             hideActionMode(false);
                         });
                         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-                        // line ~9371 (getChatsPasswordHelper().askPasscodeBeforeDelete()).
                         if (getParentActivity() != null
                                 && app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.askPasscodeBeforeDelete()) {
                             app.nimarkogram.messenger.security.AppBiometricPrompt.prompt(
@@ -12514,12 +12374,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         if (id == NotificationCenter.infoCardsLayoutChanged) {
-            // NimarkoGram: the info-cards master toggle (or active set) just changed. Re-evaluate the host
-            // visibility gate so the home capsule flips GONE->VISIBLE (and the search-field strip's host
-            // re-measures) without a client restart. Each strip rebuilds its OWN pills via its
-            // onAttachedToWindow / didReceivedNotification(infoCardsLayoutChanged); this owns only the host.
-            // Safe while detached: checkUi self-guards (fragmentSearchField==null) and only sets visibility
-            // flags, which persist until the view re-attaches and rebuilds the pills.
             if (fragmentView != null) {
                 final View host = fragmentView;
 
@@ -12794,16 +12648,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             updateUnreadOnlyBanner(true);
         } else if (id == NotificationCenter.customTitleUpdated) {
-            // NimarkoGram: custom main-title changed in settings — recompute the cached default title and
-            // re-apply it live (layout-independent, unlike the old rebuildAllFragmentViews path which skipped
-            // DialogsActivity on tablet/split-layout). Respect folderNameInHeader on non-default tabs.
             if (!onlySelect && folderId == 0 && communityId == 0 && actionBar != null) {
                 actionBarDefaultTitle = new SpannableStringBuilder(
                         app.nimarkogram.messenger.AppConfig.resolveMainTitle(getString(R.string.AppName)));
                 updateFolderTitle(false, false);
-                // NimarkoGram: also push the new title into the stories brand slot so the collapsed stories
-                // header (revealed on scroll-with-stories) stays in sync. The brand slot mirrors the no-folder
-                // main title; folder names live only in the ActionBar title, not the brand.
                 if (dialogStoriesCell != null) {
                     dialogStoriesCell.setBrandTitle(actionBarDefaultTitle);
                 }
@@ -12940,7 +12788,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else if (id == NotificationCenter.activeAuctionsUpdated) {
             updateDialogsHint();
         } else if (id == NotificationCenter.cgUpdateSearchFiledVisibility) {
-            // NG: react to hideSearchBar toggle — force layout refresh so the
             invalidateScrollY = true;
             if (viewPages != null) {
                 for (ViewPage page : viewPages) {
@@ -14252,14 +14099,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
             }
 
-//            if (scrimPopupWindowItems != null) {
-//                for (int a = 0; a < scrimPopupWindowItems.length; a++) {
-//                    if (scrimPopupWindowItems[a] != null) {
-//                        scrimPopupWindowItems[a].setColors(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon));
-//                        scrimPopupWindowItems[a].setSelectorColor(getThemedColor(Theme.key_dialogButtonSelector));
-//                    }
-//                }
-//            }
             if (dialogsHintCell != null) {
                 dialogsHintCell.setBackground(Theme.getSelectorDrawable(false));
             }
@@ -14305,9 +14144,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             blur3_InvalidateBlur();
             if (communityId != 0 && fragmentView != null) {
                 fragmentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
-                // The community header is made of discrete glass islands; an
-                // opaque full-width ActionBar background reconnects them into
-                // the old rectangular toolbar after a live theme switch.
                 actionBar.setBackground(null);
                 actionBar.setActionModeColor(getThemedColor(Theme.key_actionBarActionModeDefault));
                 if (communityHeaderContainer != null) {
@@ -14723,8 +14559,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (SharedConfig.getDevicePerformanceClass() <= SharedConfig.PERFORMANCE_CLASS_LOW && !BuildVars.DEBUG_PRIVATE_VERSION) {
             return;
         }
-        // NimarkoGram: springAnimation == SPRING_CLASSIC skips the spring animator and
-        // animates the slide-back via the classic translation progress instead.
         if (isSlideBackTransition && slideBackTransitionAnimator == null
                 && app.nimarkogram.messenger.AppConfig.springAnimation == app.nimarkogram.messenger.AppConfig.SPRING_CLASSIC) {
             setSlideTransitionProgress(progress);
@@ -14855,9 +14689,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         return true;
     }
 
-    // NimarkoGram: helpers consumed by {@link MainTabsActivity#canScrollInternal} when
-    // {@code DialogsActivity.getFilterTabsView()/getRightSlidingProgress()/searching}
-    // exposure without leaking the private fields.
     public boolean isFirstFilterTab() {
         return filterTabsView == null || filterTabsView.isFirstTab();
     }
@@ -14917,9 +14748,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (!animated) {
             cancelStoriesCellVisibilityAnimation();
         }
-        // NimarkoGram: hideStories forces the stories row off. Don't early-return —
-        // we must still run the flip-to-hidden path so a previously-visible cell
-        // collapses when the toggle is flipped on at runtime.
         final boolean hideStories = app.nimarkogram.messenger.AppConfig.hideStories;
         boolean onlySelfStories = !hideStories && !isArchive() && getStoriesController().hasOnlySelfStories();
         boolean newVisibility;
@@ -15910,12 +15738,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
 
-            boolean toDark;
-            if (toDark = dayThemeName.equals(themeInfo.getKey())) {
-                themeInfo = Theme.getTheme(nightThemeName);
-            } else {
-                themeInfo = Theme.getTheme(dayThemeName);
-            }
+            final boolean toDark = !themeInfo.isDark();
+            themeInfo = Theme.getTheme(toDark ? nightThemeName : dayThemeName);
             switchTheme(themeInfo, toDark);
             Theme.turnOffAutoNight(BulletinFactory.of(this), () -> {
                 presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_NIGHT));
@@ -15973,8 +15797,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
         }
-        // outside the showCallsTab gate) and routes to MainPreferencesActivity —
-        // the NG settings hub — instead of the stock Telegram SettingsActivity.
         io.add(R.drawable.msg_settings_solar, getString(R.string.Settings), () -> {
             presentFragment(new app.nimarkogram.messenger.preferences.MainPreferencesActivity());
         });
@@ -15991,12 +15813,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
             final String proxyAddress = preferences.getString("proxy_ip", "");
             final boolean proxyEnabled = preferences.getBoolean("proxy_enabled", false);
-            // NG: hide the proxy entry once the user is actually connected
-            // through it — keeping it around just adds clutter to the
-            // overflow once the proxy has done its job. Still shown while
-            // the connection is being established (so the user can abort
-            // or pick a different proxy), and for users in blocked
-            // countries who haven't enabled one yet.
             final boolean connected = currentConnectionState == ConnectionsManager.ConnectionStateConnected
                     || currentConnectionState == ConnectionsManager.ConnectionStateUpdating;
             final boolean proxyVisible = proxyEnabled && !TextUtils.isEmpty(proxyAddress) && !connected
@@ -16008,10 +15824,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         }
 
-        // NimarkoGram: inject plugin-registered menu items (DRAWER_MENU + MAIN_MENU + CHAT_ACTION_MENU)
-        // into the chat-list overflow popup. DialogsActivity uses ItemOptions
-        // not ActionBarMenuItem.toggleSubMenu, so the dynamic Pine hook in
-        // ApplicationLoader doesn't catch it — explicit inject here.
         try {
             final java.util.Map<String, Object> nimarkoCtx = new java.util.HashMap<>();
             nimarkoCtx.put("fragment", "DialogsActivity");
@@ -16033,20 +15845,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 pluginOptions.addGap();
                 pluginOptions.setOnDismiss(io::dismiss);
                 java.util.Set<String> seen = new java.util.HashSet<>();
-                // Controller already pre-filtered via checkCondition; skip duplicate eval.
                 for (final app.nimarkogram.messenger.distribution.ClientPlugins.MenuItem rec : nimarkoItems) {
                     if (rec == null || android.text.TextUtils.isEmpty(rec.text)) continue;
-                    // C4: dedupe by stable plugin identity (pluginId:itemId), not the
-                    // visible label — two plugins may share a caption (mirror ChatActivity).
                     final String key = rec.pluginId + ":" + rec.itemId;
                     if (!seen.add(key)) continue;
-                    // C12: consistent neutral fallback drawable across all item sites.
                     int iconRes = rec.iconResId != 0 ? rec.iconResId : R.drawable.msg_plugins;
                     pluginOptions.add(iconRes, rec.text.toString(), () -> {
                         try {
-                            // C3: re-check the owning plugin is still active right
-                            // before crossing into Python — the menu was built when
-                            // the popup opened and the plugin may have been disabled.
                             if (!app.nimarkogram.messenger.distribution.ClientPlugins.isPluginActive(rec.pluginId)) {
                                 return;
                             }
@@ -16350,15 +16155,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         final float factor0 = isSupportSearch() ? 1 : 0;
         final float factor1 = (1f - actionModeVisible) * (1f - animatorDoneButtonVisible.getFloatValue());
-        final float factor2 = hideHomeSearchField
-                ? searchFieldVisible
-                : Math.max(searchFieldVisible, alphaByScrollOffset * (1f - getRightSlidingProgress()));
-
-        final float alpha = factor0 * factor1 * factor2;
+        final float restingField = hideHomeSearchField ? 0f : alphaByScrollOffset * (1f - getRightSlidingProgress());
+        final float alpha = factor0 * factor1 * Math.max(searchFieldVisible, restingField);
 
         fragmentSearchField.setAlpha(alpha);
         fragmentSearchField.setVisibility(alpha > 0 ? View.VISIBLE : View.GONE);
-        animatorSearchButtonVisible.setValue(alpha <= 0.01f, true);
+        animatorSearchButtonVisible.setValue(factor0 * factor1 * restingField <= 0.01f, true);
 
         positionHomeInfoCards();
     }
@@ -16538,13 +16340,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private void checkUi_itemSearchVisibility() {
         final float factor0 = isSupportSearch() ? 1 : 0;
-        final float factor1 = animatorSearchButtonVisible.getFloatValue();
+        final float factor1 = animatorSearchButtonVisible.getFloatValue() * (1f - animatorSearchVisible.getFloatValue());
         final float factor2 = 1f - getRightSlidingProgress();
         final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
         float factor = 0f;
 
-        // NimarkoGram: hide the action-bar magnifier when search lives in the bottom
-        // tabs row (showSearchInTabs && showMainTabs) — duplicate entry points otherwise.
         if (shouldShowSearchIcon()) {
             factor = factor0 * factor1 * factor2 * factor3;
         }
@@ -16595,10 +16395,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private final RectF iBlur3PositionHomeInfoCards = new RectF();
     private final RectF iBlur3PositionMainTabs = new RectF();
 
-    // went stale when the user toggled the flag from FoldersPreferencesActivity —
-    // rebuildAllFragmentViews clears views but does NOT re-run field initializers,
-    // so any code path that read this captured value (blur3_InvalidateBlur,
-    // onFragmentCreate offsets) used the wrong value until app restart.
     private boolean foldersAtBottom() { return AppConfig.foldersAtBottom; }
 
     private int getBottomFolderMargin() {
@@ -16753,9 +16549,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return navigationBarHeight + dp(12 + 48 + 12);
         } else {
             int padding = navigationBarHeight + additionNavigationBarHeight;
-            // NimarkoGram: foldersAtBottom anchors filterTabsView to the bottom edge,
-            // sitting above MainTabs / nav bar. Reserve its 36 + 7 + 7 dp so the last
-            // chat row isn't hidden under the strip.
             padding += Math.round(getBottomFolderOffset());
             return padding;
         }
@@ -16787,7 +16580,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void switchTheme(Theme.ThemeInfo themeInfo, boolean toDark) {
-        if (optionsItem == null) return;
+        if (optionsItem == null || themeInfo == null) {
+            switchingTheme = false;
+            return;
+        }
         int[] pos = new int[2];
         optionsItem.getLocationInWindow(pos);
         pos[0] += optionsItem.getIconView().getMeasuredWidth() / 2;

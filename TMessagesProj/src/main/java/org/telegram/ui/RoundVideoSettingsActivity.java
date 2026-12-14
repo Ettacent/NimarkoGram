@@ -176,8 +176,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
     private void onClassicRecorderClick(UItem item, View view) {
         if (item.id == cameraUseDualCameraRow) {
             AppConfig.toggleUseDualCamera();
-            item.checked = AppConfig.useDualCamera;
-            updateCheckState(view, AppConfig.useDualCamera);
+            SettingsHelper.updateCheckState(item, view, AppConfig.useDualCamera);
 
             if (CameraXUtils.isCurrentCameraNotCameraX()) updateItemsAfterToggle();
         } else if (item.id == rearCamRow) {
@@ -187,20 +186,20 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
             opts.add(getString(R.string.NM_CAM_AskCamera));
             PopupHelper.show(opts, getString(R.string.NM_CAM_StartingCamera), AppConfig.videoMessagesCamera, getContext(), i -> {
                 AppConfig.setVideoMessagesCamera(i);
-                SettingsHelper.updateButtonValue(view, getRoundCameraText());
+                updateItemsAfterToggle();
             });
         } else if (item.id == roundZoomScaleRow) {
             AppConfig.toggleRoundZoomScale();
-            updateCheckState(view, AppConfig.roundZoomScale);
+            SettingsHelper.updateCheckState(item, view, AppConfig.roundZoomScale);
         } else if (item.id == smoothCameraModuleTransitionsRow) {
             AppConfig.toggleSmoothCameraModuleTransitions();
-            updateCheckState(view, AppConfig.smoothCameraModuleTransitions);
+            SettingsHelper.updateCheckState(item, view, AppConfig.smoothCameraModuleTransitions);
         } else if (item.id == roundVideoTapFocusRow) {
             AppConfig.toggleRoundVideoTapFocus();
-            updateCheckState(view, AppConfig.roundVideoTapFocus);
+            SettingsHelper.updateCheckState(item, view, AppConfig.roundVideoTapFocus);
         } else if (item.id == startFromUltraWideRow) {
             AppConfig.toggleStartFromUltraWideCam();
-            updateCheckState(view, AppConfig.startFromUltraWideCam);
+            SettingsHelper.updateCheckState(item, view, AppConfig.startFromUltraWideCam);
         } else if (item.id == roundVideoSizeRow) {
 
             ArrayList<CharSequence> labels = new ArrayList<>();
@@ -216,7 +215,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
             if (cur < 0) cur = values.indexOf(AppConfig.ROUND_HD);
             PopupHelper.show(labels, getString(R.string.RoundVideoOutputResolution), cur, getContext(), i -> {
                 AppConfig.setVideoMessagesResolution(values.get(i));
-                SettingsHelper.updateButtonValue(view, getRoundVideoSizeText());
+                updateItemsAfterToggle();
             });
         } else if (item.id == roundVideoBitrateRow) {
             ArrayList<CharSequence> labels = new ArrayList<>();
@@ -230,7 +229,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
             if (cur < 0) cur = values.indexOf(1500);
             PopupHelper.show(labels, getString(R.string.RoundVideoBitrate), cur, getContext(), i -> {
                 AppConfig.setVideoMessagesBitrateKbps(values.get(i));
-                SettingsHelper.updateButtonValue(view, getRoundVideoBitrateText());
+                updateItemsAfterToggle();
             });
         }
     }

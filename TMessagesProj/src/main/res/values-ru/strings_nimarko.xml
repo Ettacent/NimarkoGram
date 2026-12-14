@@ -8,7 +8,6 @@
     <string name="NoScheduledMessages">Пока нет отложенных сообщений</string>
     <string name="NM_EnhancedGlassBlur">Улучшенное стекло и размытие</string>
     <string name="NM_EnhancedGlassBlur_Desc">Более качественные эффекты. Повышает нагрузку.</string>
-    <!-- NimarkoGram настройки (отсортировано по ключу) -->
     <string name="NimarkoAbout">О NimarkoGram</string>
     <string name="NimarkoAboutAuthor">от @NimarkoProject</string>
     <string name="NimarkoAccentAsNotif">Акцент как цвет уведомлений</string>
@@ -229,7 +228,6 @@
     <string name="NimarkoVoiceEnhancements">Улучшение голоса</string>
     <string name="NimarkoWalMode">Режим SQLite WAL</string>
 
-    <!-- Message Filters (портировано из NimarkoGram) -->
     <string name="NM_MF_Title">Фильтрация сообщений</string>
     <string name="NM_MF_Subtitle">Скрывать нежелательные сообщения по ключевым словам</string>
     <string name="NM_MF_Miscellaneous">Отображение фильтра</string>
@@ -250,7 +248,6 @@
     <string name="NM_MF_Collapse_Desc">Сообщения будут сворачиваться автоматически. Развернуть сообщение можно, нажав на него.</string>
     <string name="NM_MF_Transparent">Прозрачность сообщения</string>
     <string name="NM_MF_Transparent_Desc">Приглушать отфильтрованные сообщения.</string>
-    <!-- Расширения NG: regex + per-chat overrides + цепочка правил. -->
     <string name="NM_MF_Advanced">Дополнительно</string>
     <string name="NM_MF_UseRegex">Regex-шаблоны</string>
     <string name="NM_MF_UseRegex_Desc">Использовать регекс Java без учёта регистра.</string>
@@ -323,7 +320,7 @@
     <string name="NM_SettingsSummaryAdvanced">Совместимость и диагностика</string>
     <string name="NM_SettingsSummaryUpdates">Версия и список изменений</string>
     <string name="NM_SettingsSummarySource">Репозиторий GitHub</string>
-    <string name="NM_SettingsSummaryRestart">Применить изменения с перезапуском</string>
+    <string name="NM_SettingsSummaryRestart">Применить изменения</string>
     <string name="NM_SettingsAdvanced">Расширенные</string>
     <string name="NM_SettingsSearchHint">Поиск по настройкам</string>
     <string name="NM_SettingsSearchNoResults">Ничего не найдено</string>
@@ -388,7 +385,7 @@
     <string name="NM_SettingsSummaryNotificationsStories">Оповещения, реакции и истории</string>
     <string name="NM_SettingsSummaryConnection">Загрузка, отправка и слабая сеть</string>
     <string name="NM_SettingsSummaryContent">Локальные премиум-эмодзи</string>
-    <string name="NM_SettingsSummaryDataBackup">Экспорт и восстановление настроек</string>
+    <string name="NM_SettingsSummaryDataBackup">Экспорт и восстановление</string>
     <string name="NM_SettingsSummaryAppearanceLayout">Папки, вкладки и оформление профилей</string>
     <string name="NM_SettingsSummaryAppearanceInterface">Иконки, переключатели, линии и блюр</string>
     <string name="NM_SettingsSummaryHeader">Заголовок, поиск и статус</string>
@@ -397,15 +394,15 @@
     <string name="NM_SettingsSummaryAvatarsStickers">Углы, размер стикеров и время</string>
     <string name="NM_SettingsSummaryChatList">Сортировка, архив и Избранное</string>
     <string name="NM_SettingsSummaryChatView">Шапка, фон и вид сообщений</string>
-    <string name="NM_SettingsSummaryInputText">Эмодзи, редактирование и разметка</string>
-    <string name="NM_SettingsSummaryGesturesActions">Нажатия, свайпы и быстрые действия</string>
+    <string name="NM_SettingsSummaryInputText">Эмодзи, правка и разметка</string>
+    <string name="NM_SettingsSummaryGesturesActions">Нажатия и свайпы</string>
     <string name="NM_SettingsSummaryMediaPlayback">Голосовые, видеокружки, фото, видео и GIF</string>
     <string name="NM_SettingsSummaryReactionsEffects">Реакции и эффекты стикеров</string>
     <string name="NM_SettingsSummaryChatNotifications">Звук и вибрация</string>
-    <string name="NM_SettingsSummaryChatTools">Поделиться, меню сообщения и фильтры</string>
+    <string name="NM_SettingsSummaryChatTools">Меню сообщений и фильтры</string>
     <string name="NM_SettingsSummaryDataContent">Загрузка, подарки и резервная копия</string>
-    <string name="NM_SettingsSummaryNavigationHeader">Папки, вкладки, заголовок и статус</string>
-    <string name="NM_SettingsSummaryInterfaceEffects">Иконки, переключатели, блюр и эффекты</string>
+    <string name="NM_SettingsSummaryNavigationHeader">Папки, вкладки и статус</string>
+    <string name="NM_SettingsSummaryInterfaceEffects">Иконки и размытие</string>
     <string name="NM_SettingsSummaryChatsDisplay">Сортировка, шапка и вид сообщений</string>
     <string name="NM_SettingsSummaryInputActions">Текст, нажатия, свайпы и действия</string>
     <string name="NM_SettingsSummaryMediaEffects">Фото, видео, реакции и эффекты</string>
@@ -631,4 +628,34 @@
     <string name="RoundVideoComposition">Оформление</string>
     <string name="RoundVideoCompositionEnabled">Эффекты видеокружков</string>
     <string name="RoundVideoCompositionInfo">Если отключить эффекты, видео останется квадратным, без размытия и затемнения за пределами круга и без наложений Telegram.</string>
+    <string name="NM_ChatsMedia">Чаты и медиа</string>
+    <string name="NM_OverviewGeneral">Уведомления и резервные копии</string>
+    <string name="NM_OverviewAppearance">Интерфейс, баннеры и анимация</string>
+    <string name="NM_OverviewChats">Жесты, камера и загрузчик медиа</string>
+    <string name="NM_OverviewPrivacy">Видимость и защита чатов</string>
+    <string name="NM_OverviewBypass">Сообщения, медиа и звонки</string>
+    <string name="NM_OverviewPlugins">Установка и управление</string>
+    <string name="NM_OverviewCards">Погода, курсы, память и прокси</string>
+    <string name="NM_OverviewAbout">Версия и исходный код</string>
+    <string name="NM_Personalization">Персонализация</string>
+    <string name="NM_Maintenance">Обслуживание</string>
+    <string name="NM_Playback">Воспроизведение</string>
+    <string name="NM_MediaSummary">Аудио, видео и GIF</string>
+    <string name="NM_CameraSummary">Фото, видео и кружки</string>
+    <string name="NM_ProjectChannel">Официальный канал</string>
+    <string name="NM_About">О приложении</string>
+    <string name="NM_MediaGroup">Медиа</string>
+    <string name="NM_DictationInsteadOfVoice">Диктовка текста</string>
+    <string name="NM_DictationInsteadOfVoiceDesc">Показывать кнопку диктовки, когда голосовые сообщения запрещены.</string>
+    <string name="NM_HoldDictationHint">Удерживайте, чтобы надиктовать текст</string>
+    <string name="NM_NoticesGroup">В приложении</string>
+    <string name="NM_StoriesGroup">Истории</string>
+    <string name="NM_MessagesGroup">Сообщения</string>
+    <string name="NM_SettingsSummaryRoundVideo">Камера и качество видео</string>
+    <string name="NM_LockedAddTitle">Добавить чаты</string>
+    <string name="NM_LockedAddSummary">Выберите чаты для защиты</string>
+    <string name="NM_PrivacyPolicyTitle">Политика конфиденциальности</string>
+    <string name="NM_PrivacyPolicySummary">Как NimarkoGram обрабатывает ваши данные</string>
+    <string name="NM_SettingsPreviewAlert">Как выглядит уведомление</string>
+    <string name="NM_SettingsProxySummary">Серверы и подключение</string>
 </resources>

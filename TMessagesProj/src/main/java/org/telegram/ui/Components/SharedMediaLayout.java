@@ -3858,7 +3858,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     }
 
     protected boolean includeStories() {
-        // NimarkoGram: master toggle hides the profile Stories tab (self profile
         if (app.nimarkogram.messenger.AppConfig.hideStories) {
             return isSelf();
         }
@@ -7456,7 +7455,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         ArrayList<Long> ids = new ArrayList<>();
         if (hasInfo) {
             if (participants.isEmpty()) {
-                ids.add(0L); // The adapter's empty-state row, never a participant.
+                ids.add(0L);
             } else {
                 for (int i = 0; i < participants.size(); i++) {
                     ids.add(participants.get(i).user_id);

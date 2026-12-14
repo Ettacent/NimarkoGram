@@ -731,7 +731,7 @@ public class LinkActionView extends LinearLayout {
         usersChatId = chatId;
         usersLink = invite.link;
         usersUsage = invite.usage;
-        usersInvite = invite; // latest model, even when the request is deduplicated
+        usersInvite = invite;
         if (invite.importers != null) {
             if (loadingImporters) cancelImportersRequest();
             loadedImporters = invite.importers;

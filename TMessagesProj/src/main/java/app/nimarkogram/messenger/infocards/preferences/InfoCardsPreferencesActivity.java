@@ -275,7 +275,8 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
             openSavedCard(id - ID_CARD_BASE);
         } else if (id == ID_ENABLED) {
             InfoCardsConfig.setEnabled(!InfoCardsConfig.isEnabled());
-            updateCheckState(view, InfoCardsConfig.isEnabled());
+            item.setChecked(InfoCardsConfig.isEnabled());
+            updateCheckState(view, item.checked);
             reload();
         } else if (id == ID_SIDE) {
             ArrayList<String> labels = new ArrayList<>();
@@ -289,10 +290,12 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
         } else if (id == ID_INFINITE_SCROLL) {
             boolean v = !InfoCardsConfig.isInfiniteScrolling();
             InfoCardsConfig.setInfiniteScrolling(v);
+            item.setChecked(v);
             updateCheckState(view, v);
         } else if (id == ID_AUTO_SCROLL) {
             boolean v = !InfoCardsConfig.isAutoScroll();
             InfoCardsConfig.setAutoScroll(v);
+            item.setChecked(v);
             updateCheckState(view, v);
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.infoCardsSettingsChanged);
         }

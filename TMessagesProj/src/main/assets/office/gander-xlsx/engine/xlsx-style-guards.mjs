@@ -13,24 +13,41 @@ export const DEFAULT_INDEXED_COLORS=Object.freeze([
 ]);
 const bad=reason=>reject(3,reason);
 export function numeric(value,min,max){if(value===null)return; if(!/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)||!Number.isFinite(+value)||+value<min||+value>max)bad('invalid-style-number');}
-function entities(s){return s.replace(/&([^;]*);/g,(_,v)=>{const known={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"};if(v in known)return known[v];let n;if(/^#\d+$/.test(v))n=+v.slice(1);else if(/^#x[\da-f]+$/i.test(v))n=parseInt(v.slice(2),16);else bad('xml-entity');if(!Number.isInteger(n)||n<32&&![9,10,13].includes(n)||n>0x10ffff||n>=0xd800&&n<=0xdfff)bad('xml-codepoint');return String.fromCodePoint(n);});}
+const entitiesByName=Object.freeze({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"});
+function entities(s){
+ if(!s.includes('&'))return s;
+ if(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#[xX][\da-fA-F]+);)/.test(s))reject(1,'xml-entity');
+ return s.replace(/&([^;]*);/g,(_,v)=>{
+  if(Object.hasOwn(entitiesByName,v))return entitiesByName[v];
+  const n=Number(v[1]==='x'||v[1]==='X'?'0'+v.slice(1):v.slice(1));
+  if(!Number.isInteger(n)||n<32&&![9,10,13].includes(n)||n>0x10ffff||n>=0xd800&&n<=0xdfff||n===0xfffe||n===0xffff)reject(1,'xml-codepoint');
+  return String.fromCodePoint(n);
+ });
+}
 export function scanXml(text,visit,visitText){
  if(typeof text!=='string'||text.length>24*1024*1024)reject(2,'xml-size');
+ if(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(text))reject(1,'xml-codepoint');
  const stack=[];let p=0,nodes=0,root=0;
- while(p<text.length){const i=text.indexOf('<',p);const tail=text.slice(p,i<0?text.length:i);if(tail.includes('&')&&/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i.test(tail))bad('xml-entity');if(!stack.length&&tail.trim())bad('xml-root-text');if(/[^\t\n\r ]/.test(tail))visitText?.();if(i<0){p=text.length;break;}
-  if(text.startsWith('<!--',i)){const end=text.indexOf('-->',i+4);if(end<0||text.slice(i+4,end).includes('--'))bad('xml-comment');p=end+3;continue;}
-  if(text.startsWith('<?',i)){const end=text.indexOf('?>',i+2);if(end<0)bad('xml-declaration');p=end+2;continue;}
+ while(p<text.length){const i=text.indexOf('<',p);const tail=text.slice(p,i<0?text.length:i);if(tail.includes('&'))entities(tail);if(tail.includes(']]>'))reject(1,'xml-text');if(!stack.length&&tail.trim())reject(1,'xml-root-text');if(/[^\t\n\r ]/.test(tail))visitText?.();if(i<0){p=text.length;break;}
+  if(text.startsWith('<!--',i)){const end=text.indexOf('-->',i+4);if(end<0||text.slice(i+4,end).includes('--'))reject(1,'xml-comment');p=end+3;continue;}
+  if(text.startsWith('<?',i)){const end=text.indexOf('?>',i+2);if(end<0)reject(1,'xml-declaration');p=end+2;continue;}
+  if(text.startsWith('<![CDATA[',i)){
+   const end=text.indexOf(']]>',i+9);
+   if(!stack.length||end<0)reject(1,'xml-cdata');
+   if(end>i+9)visitText?.();
+   p=end+3;continue;
+  }
   if(text.startsWith('<!',i))bad('xml-declaration-unsupported');
-  let end=i+1,quote=null;for(;end<text.length;end++){const ch=text[end];if(quote){if(ch===quote)quote=null;}else if(ch==='"'||ch==="'")quote=ch;else if(ch==='>')break;else if(ch==='<')bad('xml-tag');}
-  if(end===text.length)bad('xml-unclosed');
-  const raw=text.slice(i+1,end),close=raw[0]==='/',self=/\/$/.test(raw),m=/^\/?([A-Za-z_][\w.:-]*)/.exec(raw);if(!m)bad('xml-name');const qname=m[1],name=qname.split(':').pop();
-  if(close){if(raw!==('/'+qname)||stack.pop()!==qname)bad('xml-nesting');visit({name,close:true,depth:stack.length});}
-  else {if(++nodes>1500000||stack.length>=64)reject(2,'xml-complexity');if(!stack.length&&++root!==1)bad('xml-multiple-roots');
+  let end=i+1,quote=null;for(;end<text.length;end++){const ch=text[end];if(quote){if(ch===quote)quote=null;}else if(ch==='"'||ch==="'")quote=ch;else if(ch==='>')break;else if(ch==='<')reject(1,'xml-tag');}
+  if(end===text.length)reject(1,'xml-unclosed');
+  const raw=text.slice(i+1,end),close=raw[0]==='/',self=/\/$/.test(raw),m=/^\/?([A-Za-z_][\w.:-]*)/.exec(raw);if(!m){if(/^\/?[^\x00-\x7f]/.test(raw))bad('xml-name');reject(1,'xml-name');}const qname=m[1],name=qname.split(':').pop();
+  if(close){if(raw.trimEnd()!==('/'+qname)||stack.pop()!==qname)reject(1,'xml-nesting');visit({name,close:true,depth:stack.length});}
+  else {if(++nodes>1500000||stack.length>=64)reject(2,'xml-complexity');if(!stack.length&&++root!==1)reject(1,'xml-multiple-roots');
    const attrs=Object.create(null),rest=raw.slice(m[0].length,self?-1:undefined);let k=0,count=0;
-   while(k<rest.length){if(!rest.slice(k).trim())break;const a=/\s+([A-Za-z_][\w.:-]*)\s*=\s*("[^"<]*"|'[^'<]*')/y;a.lastIndex=k;const am=a.exec(rest);if(!am||++count>64||Object.hasOwn(attrs,am[1])||am[2].length>4096)bad('xml-attribute');attrs[am[1]]=entities(am[2].slice(1,-1));k=a.lastIndex;}
+   while(k<rest.length){if(!rest.slice(k).trim())break;const a=/\s+([A-Za-z_][\w.:-]*)\s*=\s*("[^"<]*"|'[^'<]*')/y;a.lastIndex=k;const am=a.exec(rest);if(!am){if(/[^\x00-\x7f]/.test(rest.slice(k)))bad('xml-attribute');reject(1,'xml-attribute');}if(Object.hasOwn(attrs,am[1]))reject(1,'xml-attribute');if(++count>64||am[2].length>4096)bad('xml-attribute');attrs[am[1]]=entities(am[2].slice(1,-1));k=a.lastIndex;}
    const node={name,qname,attrs,close:false,depth:stack.length,getAttribute:key=>Object.hasOwn(attrs,key)?attrs[key]:null};visit(node);if(!self)stack.push(qname);else visit({name,close:true,depth:stack.length});
   }p=end+1;
- }if(stack.length||root!==1)bad('xml-incomplete');
+ }if(stack.length||root!==1)reject(1,'xml-incomplete');
 }
 export function parseTree(text){if(text.length>2*1024*1024)reject(2,'style-xml-size');let root;const stack=[];let count=0;scanXml(text,node=>{if(node.close){stack.pop();return;}if(++count>50000)reject(2,'style-node-limit');node.localName=node.name;node.children=[];if(stack.length)stack.at(-1).children.push(node);else root=node;stack.push(node);},()=>{if(stack.length)stack.at(-1).hasText=true;});return {documentElement:root,getElementsByTagNameNS:(_,name)=>{const out=[];function walk(n){if(n.localName===name)out.push(n);for(const c of n.children)walk(c);}walk(root);return out;}};}
 export function enabled(node){return !!node&&!['0','false','none'].includes(node.getAttribute('val'));}

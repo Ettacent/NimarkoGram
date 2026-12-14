@@ -1,7 +1,5 @@
 /* Copyright (C) 2026 Ettacent */
 
-/* Modifications Copyright (C) 2026 Ettacent */
-
 package app.nimarkogram.messenger.icons;
 
 import android.content.Context;

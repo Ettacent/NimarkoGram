@@ -463,7 +463,7 @@ public class IconPackSelectorActivity extends BaseFragment implements Notificati
         nmApplyPending = false;
         if (generation == nmApplyGeneration && selection == AppConfig.iconReplacement
                 && getParentActivity() instanceof LaunchActivity) {
-            ((LaunchActivity) getParentActivity()).reloadResources();   // off-thread pack load + re-skin
+            ((LaunchActivity) getParentActivity()).reloadResources();
         }
     };
 

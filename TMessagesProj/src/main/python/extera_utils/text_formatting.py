@@ -1,15 +1,4 @@
 # Modifications Copyright (C) 2026 Ettacent
-"""
-extera_utils.text_formatting — markdown / HTML helpers for plugins.
-
-Re-exports NimarkoGram's markdown engine and adds an ``HTML`` parser, so a
-plugin can turn formatted text into a ``ParsedMessage`` (text + RawEntity list)
-ready to send. Each ``RawEntity`` exposes ``to_tlrpc_object()``.
-
-    from extera_utils.text_formatting import Markdown, HTML
-    parsed = Markdown.parse("**bold** and `code`")
-    entities = [e.to_tlrpc_object() for e in parsed.entities]
-"""
 
 from html.parser import HTMLParser
 from html import escape
@@ -33,8 +22,6 @@ def _utf16_len(text: str) -> int:
     return n
 
 class Markdown:
-    """Thin namespace over NimarkoGram's markdown engine."""
-
     @staticmethod
     def parse(text: str, strict: bool = False) -> ParsedMessage:
         text = text or ''
@@ -141,8 +128,6 @@ class _HTMLToEntities(HTMLParser):
         self.text_offset += _utf16_len(data)
 
 class HTML:
-    """Parse a subset of Telegram-flavoured HTML into a ParsedMessage."""
-
     @staticmethod
     def parse(text: str) -> ParsedMessage:
         parser = _HTMLToEntities()

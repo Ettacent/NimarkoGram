@@ -25,7 +25,7 @@
     },
     {
       "path": "xlsx-lvftmF1U.js",
-      "sha256": "ef3711f1b93bd1745c607564e499c40353973248ce124e70ad253080feed607c",
+      "sha256": "0a18a91b04afb9fc75ed8ad7c4d30cdb3381d9a26d0a3d089488f5e85b72cd2a",
       "replacements": [
         {
           "before": "\tasync findNext(options = {}) {",

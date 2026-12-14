@@ -1394,7 +1394,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             if (!config.isIncluded(channel.dialogId)) return false;
         }
         ArrayList<MessageObject> rows = ready.rows();
-        if (!preparedRowsAreCurrent(rows, Collections.emptyMap(), null)) return false;
+        if (!preparedRowsAreCurrent(rows, ready.access(), null)) return false;
         rows.removeIf(row -> !PostAdmission.visible(row));
         if (rows.isEmpty()) return false;
         applyEnumeration(ready.channels());
@@ -1787,6 +1787,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
     }
 
     void prepareStartupRows(ChannelHistoryLoader.ChannelEnumeration channels, ChannelHistoryLoader.OlderPage page,
+                            Map<Long, NativeFeedSources.AccessStamp> access,
                             BooleanSupplier validPage, Runnable discard, Consumer<ArrayList<MessageObject>> publish) {
         MessagesController controller = MessagesController.getInstance(currentAccount);
         Set<Long> scope = new HashSet<>();
@@ -1805,13 +1806,13 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             if (known == null || known.min) controller.putChat(chat, true);
             scope.add(-chat.id);
         }
-        preparePageRows(null, scope, page.messages, page.users, page.chats, validPage, discard, publish);
+        preparePageRows(null, scope, access, page.messages, page.users, page.chats, validPage, discard, publish);
     }
 
     private void preparePageRows(PageRevision revision, ArrayList<TLRPC.Message> messages,
                                  ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats,
                                  BooleanSupplier validPage, Runnable retry, Consumer<ArrayList<MessageObject>> publish) {
-        preparePageRows(revision, null, messages, users, chats, validPage, retry, publish);
+        preparePageRows(revision, null, new HashMap<>(), messages, users, chats, validPage, retry, publish);
     }
 
     private void preparePagingRows(TimelineStore timeline, PageRevision revision, ArrayList<TLRPC.Message> messages,
@@ -1838,7 +1839,8 @@ public class TimelineController implements NotificationCenter.NotificationCenter
         return row != null && row.getRealId() == message.id;
     }
 
-    private void preparePageRows(PageRevision revision, Set<Long> startupScope, ArrayList<TLRPC.Message> messages,
+    private void preparePageRows(PageRevision revision, Set<Long> startupScope, Map<Long, NativeFeedSources.AccessStamp> access,
+                                 ArrayList<TLRPC.Message> messages,
                                  ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats,
                                  BooleanSupplier validPage, Runnable retry, Consumer<ArrayList<MessageObject>> publish) {
         if (!canPreparePage(revision)) return;
@@ -1846,7 +1848,6 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             retry.run();
             return;
         }
-        HashMap<Long, NativeFeedSources.AccessStamp> access = new HashMap<>();
         ArrayList<TLRPC.Message> admitted = new ArrayList<>(messages.size());
         for (TLRPC.Message message : messages) {
             long did = message.dialog_id;

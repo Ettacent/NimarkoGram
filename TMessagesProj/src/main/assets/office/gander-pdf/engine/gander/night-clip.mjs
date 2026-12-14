@@ -1,6 +1,5 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
-/* Modifications Copyright (C) 2026 Ettacent */
 import {clipOutside} from './night-protocol.mjs';
 export const CLIP_SIDE = 64;
 export const CLIP_CASES = 3;

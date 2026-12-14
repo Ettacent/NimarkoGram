@@ -82,6 +82,7 @@ import org.telegram.ui.Components.UniversalRecyclerView;
 import java.util.ArrayList;
 
 public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
+    public static final String COMPACT_PREVIEW_FILTER = "72_72";
     private static final int PREVIEW_LINE = 19;
     public static final int HEIGHT = 42 + PREVIEW_LINE * 3;
     public static final int SWIPE_THRESHOLD = 88;
@@ -144,8 +145,6 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
     private int bodyFullHeight, bodyCutHeight, galleryHeight;
     private int appliedFontSize;
     private int[] itemX = new int[0], itemW = new int[0];
-    private String[] galleryFilters = new String[0];
-    private boolean thumbnailsUpgraded;
 
     private float swipeOffset;
     private boolean swipeExpands;
@@ -413,8 +412,18 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         return w + "_" + (int) (w * 1.34f);
     }
 
+    static TLRPC.PhotoSize cachedCompactPreview(MessageObject message, TLObject owner) {
+        if (owner == null || owner != message.photoThumbsObject || message.photoThumbs == null) return null;
+        Preview compact = preview(message, false);
+        if (compact == null || compact.location == null || compact.location.location == null
+                || !message.photoThumbs.contains(compact.size)) return null;
+        String key = compact.location.getKey(message, null, false);
+        return key != null && ImageLoader.getInstance().isInMemCache(key + "@" + COMPACT_PREVIEW_FILTER, false)
+                ? compact.size : null;
+    }
+
     private static boolean setThumbnail(BackupImageView view, MessageObject message) {
-        return setPicture(view, message, dp(72), true, "72_72", false);
+        return setPicture(view, message, dp(72), true, COMPACT_PREVIEW_FILTER, false);
     }
 
     private static boolean setPicture(BackupImageView view, MessageObject message, int side, boolean byMinSide, String filter) {
@@ -443,7 +452,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             sharpSmall = side > dp(72) && small != null && small.w >= 90;
         }
         if (location == null && placeholder == null && smallLocation == null) return false;
-        view.setImage(location, filter, smallLocation, overThumbnail ? "72_72" : sharpSmall ? filter : filter + "_b", placeholder, null, 0, 1, message);
+        view.setImage(location, filter, smallLocation, overThumbnail ? COMPACT_PREVIEW_FILTER : sharpSmall ? filter : filter + "_b", placeholder, null, 0, 1, message);
         return true;
     }
 
@@ -662,6 +671,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             album = new ArrayList<>(1);
             album.add(message);
         }
+        boolean refreshGallery = sameGallery(album);
         this.album = album;
         media.clear();
         for (MessageObject item : album) if (hasPicture(item)) media.add(item);
@@ -670,13 +680,17 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         bindText();
         bindTranslateLabels();
         mediaCount = 0;
-        for (int i = 0; i < durations.length; i++) {
-            ((DurationLabel) durations[i]).reset();
-            landedTimes[i] = false;
+        if (!refreshGallery) {
+            for (int i = 0; i < durations.length; i++) {
+                ((DurationLabel) durations[i]).reset();
+                landedTimes[i] = false;
+            }
         }
+        String expandedFilter = progress > 0f && !media.isEmpty() ? galleryFilter() : null;
         for (int i = 0; i < album.size() && mediaCount < thumbnails.length; i++) {
             GalleryImage thumbnail = thumbnails[mediaCount];
-            if (setThumbnail(thumbnail, album.get(i))) {
+            if (expandedFilter == null ? setThumbnail(thumbnail, album.get(i))
+                    : setPicture(thumbnail, album.get(i), AndroidUtilities.getPhotoSize(), false, expandedFilter, true)) {
                 durations[mediaCount].setText(videoDuration(album.get(i)));
                 thumbnail.setVideo(album.get(i).isVideo() && !canAutoplay(album.get(i)));
                 mediaCount++;
@@ -693,9 +707,9 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             TextView duration = durations[i];
             duration.setVisibility(i < mediaCount && !TextUtils.isEmpty(duration.getText()) ? VISIBLE : GONE);
         }
-        resetGallery();
+        if (!refreshGallery) resetGallery();
         setContentDescription(name + ", " + date.getText() + ", " + preview.getText());
-        if (progress > 0f) loadGallery();
+        if (expandedFilter != null) bindGallery(expandedFilter, refreshGallery);
         requestLayout();
     }
 
@@ -1135,6 +1149,35 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         }
     }
 
+    private boolean sameGallery(ArrayList<MessageObject> items) {
+        if (!galleryLoaded || progress <= 0f || media.isEmpty()) return false;
+        int i = 0;
+        for (MessageObject item : items) {
+            if (!hasPicture(item)) continue;
+            if (i >= media.size()) return false;
+            MessageObject previous = media.get(i);
+            if (item.getId() <= 0 || item.isHiddenSensitive() || item.hasMediaSpoilers()
+                    || item.currentAccount != previous.currentAccount
+                    || item.getId() != previous.getId() || item.getDialogId() != previous.getDialogId()) return false;
+            ImageReceiver receiver = galleryImages.get(i++).getImageReceiver();
+            boolean autoplay = canAutoplay(item);
+            if (autoplay != (receiver.getMediaLocation() != null)) return false;
+            ImageLocation location = autoplay ? receiver.getMediaLocation() : receiver.getImageLocation();
+            if (location == null) return false;
+            TLRPC.Photo photo = autoplay ? null : postPhoto(item);
+            if (photo != null) {
+                if (photo.id == 0 || location.photoId != photo.id || location.dc_id != photo.dc_id) return false;
+            } else {
+                TLRPC.Document document = item.getDocument();
+                if (document == null || document.id == 0) return false;
+                if (autoplay) {
+                    if (location.document == null || location.document.id != document.id || location.document.dc_id != document.dc_id) return false;
+                } else if (location.documentId != document.id || location.dc_id != document.dc_id) return false;
+            }
+        }
+        return i == media.size();
+    }
+
     private void resetGallery() {
         if (galleryLoaded) {
             for (BackupImageView image : galleryImages) image.setImageDrawable(null);
@@ -1142,11 +1185,10 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         }
         gallery.setVisibility(INVISIBLE);
         galleryLoaded = false;
-        thumbnailsUpgraded = false;
         gallery.scrollTo(0, 0);
     }
 
-    private void bindGallery() {
+    private void bindGallery(String filter, boolean refresh) {
         while (galleryImages.size() < media.size()) {
             BackupImageView image = new GalleryImage(getContext(), galleryImages.size());
             image.setRoundRadius(dp(10));
@@ -1166,12 +1208,27 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             boolean visible = i < media.size();
             image.setVisibility(visible ? VISIBLE : GONE);
             String text = visible ? videoDuration(media.get(i)) : null;
-            ((GalleryImage) image).resetHandoff();
-            ((DurationLabel) duration).reset();
+            if (!refresh) {
+                ((GalleryImage) image).resetHandoff();
+                ((DurationLabel) duration).reset();
+            }
             duration.setText(text);
             duration.setVisibility(TextUtils.isEmpty(text) ? GONE : VISIBLE);
             ((GalleryImage) image).setVideo(visible && media.get(i).isVideo() && !canAutoplay(media.get(i)));
         }
+        for (int i = 0; i < media.size(); i++) {
+            MessageObject item = media.get(i);
+            GalleryImage image = (GalleryImage) galleryImages.get(i);
+            if (canAutoplay(item)) {
+                setVideo(image, item, filter, progress >= 1f);
+            } else if (!setPicture(image, item, AndroidUtilities.getPhotoSize(), false, filter)) {
+                image.setImageDrawable(null);
+            }
+            if (refresh && image.handedOff && !isLanded(i)) image.resetHandoff();
+        }
+        galleryLoaded = true;
+        videosPlaying = progress >= 1f;
+        tickVideos();
         strip.requestLayout();
     }
 
@@ -1385,24 +1442,11 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
 
     private void loadGallery() {
         if (galleryLoaded || media.isEmpty()) return;
-        bindGallery();
-        galleryLoaded = true;
-        if (galleryFilters.length != media.size()) galleryFilters = new String[media.size()];
-        for (int i = 0; i < media.size(); i++) {
-            galleryFilters[i] = galleryFilter();
-            MessageObject item = media.get(i);
-            if (canAutoplay(item)) {
-                setVideo(galleryImages.get(i), item, galleryFilters[i], progress >= 1f);
-            } else {
-                setPicture(galleryImages.get(i), item, AndroidUtilities.getPhotoSize(), false, galleryFilters[i]);
-            }
-        }
+        String filter = galleryFilter();
+        bindGallery(filter, false);
         for (int i = 0; i < mediaCount && i < media.size(); i++) {
-            setPicture(thumbnails[i], media.get(i), AndroidUtilities.getPhotoSize(), false, galleryFilters[i], true);
+            setPicture(thumbnails[i], media.get(i), AndroidUtilities.getPhotoSize(), false, filter, true);
         }
-        thumbnailsUpgraded = true;
-        videosPlaying = progress >= 1f;
-        tickVideos();
     }
 
     private boolean videosPlaying;

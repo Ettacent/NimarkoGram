@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.icons;
 
@@ -571,6 +572,40 @@ public class IconResources extends Resources {
         }
     }
 
+    private long chatWarmupGeneration = -1;
+
+    public void prewarmChatIconsAsync() {
+        final ReplacementState state = replacementState;
+        if (state.replacement instanceof NoIconReplace || chatWarmupGeneration == state.generation) return;
+        chatWarmupGeneration = state.generation;
+        WeakReference<IconResources> reference = new WeakReference<>(this);
+        try {
+            ICON_PREPARATION_QUEUE.execute(() -> {
+                IconResources icons = reference.get();
+                if (icons == null) return;
+                for (int id : new int[] {
+                        org.telegram.messenger.R.drawable.chat_calls_incoming,
+                        org.telegram.messenger.R.drawable.chat_calls_outgoing,
+                        org.telegram.messenger.R.drawable.chat_calls_video,
+                        org.telegram.messenger.R.drawable.chat_calls_voice,
+                        org.telegram.messenger.R.drawable.msg_check_s,
+                        org.telegram.messenger.R.drawable.msg_halfcheck_s,
+                        org.telegram.messenger.R.drawable.msg_pin_mini,
+                        org.telegram.messenger.R.drawable.msg_reply_small,
+                        org.telegram.messenger.R.drawable.msg_views
+                }) {
+                    if (icons.replacementState != state || !icons.matchesConfiguration(state)) return;
+                    try {
+                        if (state.replacement.wrap(id) != id) icons.getDrawable(id);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            chatWarmupGeneration = -1;
+        }
+    }
+
     public void prewarmFolderIconsAsync() {
         final ReplacementState state = replacementState;
         synchronized (backArrowLock) {
@@ -814,7 +849,7 @@ public class IconResources extends Resources {
                         w = stock.getIntrinsicWidth();
                         h = stock.getIntrinsicHeight();
                     }
-                } catch (Throwable ignore) {   }
+                } catch (Throwable ignore) {  }
             }
         }
 

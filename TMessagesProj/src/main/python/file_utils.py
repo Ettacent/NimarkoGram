@@ -1,4 +1,5 @@
 # Modifications Copyright (C) 2026 Ettacent
+
 import os
 import traceback
 from typing import List, Optional
@@ -164,10 +165,6 @@ class SecretInvalid(Exception):
     pass
 
 class staticproperty:
-    """Descriptor for a read-only static property (exteraGram-compat).
-    Allows ``FilesController.Place`` style class-level computed attributes
-    without binding ``self``/``cls``."""
-
     def __init__(self, fget):
         self.fget = fget
 
@@ -177,8 +174,6 @@ class staticproperty:
 import enum as _enum
 
 class Place(_enum.Enum):
-    """Where a registered file hook's open action is surfaced.
-    Mirrors exteraGram's ``file_utils.FilesController.Place``."""
     DEFAULT = 'default'
     DOCUMENT = 'document'
     SHARED_FILES = 'shared_files'
@@ -315,7 +310,6 @@ class _FilesController:
                     self._by_ext.pop(e, None)
 
     def remove_by_plugin(self, plugin_id, runtime_token=None):
-        """Remove one generation, or only legacy tokenless records for None."""
         with self._lock:
             for hid in [
                     k for k, v in self._by_id.items()
@@ -333,9 +327,6 @@ class _FilesController:
             return self._by_id.get(hid) if hid else None
 
     def dispatch_open(self, file_info) -> bool:
-        """Invoke the on_click for the handler matching file_info's extension.
-        Returns True if a handler consumed the open. Callable from the file-open
-        path (Java or Python). ``file_info`` may be a FileInfo or a path string."""
         if isinstance(file_info, str):
             fi = FileInfo(path=file_info, name=os.path.basename(file_info),
                           extension=_normalize_ext(os.path.splitext(file_info)[1]))
@@ -359,8 +350,6 @@ class _FilesController:
             return False
 
 class FilesController:
-    """Public facade mirroring exteraGram's ``file_utils.FilesController``."""
-
     FileHandlerHandle = _FileHandlerHandle
     ExtensionAlreadyRegistered = ExtensionAlreadyRegistered
     ExtensionNotRegistered = ExtensionNotRegistered
@@ -390,16 +379,12 @@ class FilesController:
 _FILES_INSTANCE = _FilesController()
 
 def _remove_file_hooks_for_plugin(plugin_id, runtime_token=None):
-    """Called from Java PluginsController.cleanupPlugin on disable/unload."""
     try:
         _FILES_INSTANCE.remove_by_plugin(plugin_id, runtime_token)
     except Exception:
         pass
 
 def _dispatch_open_from_java(path, name=None, mime=None, file=None, message=None, activity=None, owner=None):
-    """Called from Java AndroidUtilities.openForView when a chat file is opened.
-    Returns True if a registered file hook consumed the open. Fast no-op when no
-    file hooks are registered."""
     try:
         if not _FILES_INSTANCE._by_ext:
             return False

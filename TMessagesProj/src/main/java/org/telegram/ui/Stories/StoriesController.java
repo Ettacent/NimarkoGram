@@ -251,7 +251,6 @@ public class StoriesController {
     }
 
     public boolean hasStories(long dialogId) {
-        // NimarkoGram: master toggle.
         if (app.nimarkogram.messenger.AppConfig.hideStories) return false;
         if (dialogId == 0) {
             return false;
@@ -286,7 +285,6 @@ public class StoriesController {
     }
 
     public boolean hasStories() {
-        // NimarkoGram: master toggle.
         if (app.nimarkogram.messenger.AppConfig.hideStories) return false;
         return (dialogListStories != null && dialogListStories.size() > 0) || hasSelfStories();
     }
@@ -500,7 +498,6 @@ public class StoriesController {
                     if (user == null) {
                         continue;
                     }
-                    // NimarkoGram: auto-archive new user stories when the flag is on.
                     if (app.nimarkogram.messenger.AppConfig.archiveStoriesFromUsers && !user.stories_hidden) {
                         toggleHidden(dialogId, true, true, true);
                     }
@@ -515,7 +512,6 @@ public class StoriesController {
                     if (chat == null) {
                         continue;
                     }
-                    // NimarkoGram: auto-archive new channel stories when the flag is on.
                     if (app.nimarkogram.messenger.AppConfig.archiveStoriesFromChannels && !chat.stories_hidden) {
                         toggleHidden(dialogId, true, true, true);
                     }
@@ -1127,7 +1123,6 @@ public class StoriesController {
     }
 
     public boolean hasSelfStories() {
-        // NimarkoGram: master toggle.
         if (app.nimarkogram.messenger.AppConfig.hideStories) return false;
         long clientUserId = UserConfig.getInstance(currentAccount).clientUserId;
         TL_stories.PeerStories storyItem = allStoriesMap.get(clientUserId);

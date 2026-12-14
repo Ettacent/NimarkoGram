@@ -2519,7 +2519,10 @@ public class ViewPagerFixed extends FrameLayout {
                                 resourcesProvider), .15f));
                         final float cy = height / 2f, h = dp(26);
                         AndroidUtilities.rectTmp.set(indicatorX - dp(12), cy - h / 2f, indicatorX + indicatorWidth + dp(12), cy + h / 2f);
+                        int clip = canvas.save();
+                        canvas.clipRect(0, 0, getWidth(), getHeight());
                         canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.rectTmp.height() / 2f, AndroidUtilities.rectTmp.height() / 2f, selectorPaint);
+                        canvas.restoreToCount(clip);
                     } else {
                         lastDrawnIndicatorX = indicatorX;
                         lastDrawnIndicatorW = indicatorWidth;

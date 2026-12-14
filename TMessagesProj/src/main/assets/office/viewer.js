@@ -351,9 +351,11 @@
     try {session?.detail?.pause();} catch (_) {}
     motionSuspended = true;
     stopGlassFrames(session);
-    session?.viewer?.cancelOfficeReading?.('paused');
-    session?.readingAbort?.abort();
-    finishReading(session, false, 'paused');
+    if (session?.readingTransition) finishReading(session, false, 'paused');
+    else if (session?.readingWork) {
+      session.readingDeferred = session.readingWork.value;
+      cancelReadingWork(session, 'paused');
+    }
     stopMotion();
     if (session) {
       session.desiredIndex = null;
@@ -521,14 +523,34 @@
     readingClip(s);
   }
 
-  function resumeReading(s) {
-    if (!s || !live(s) || !s.readingDeferred || s.readingRetry || nativePaused || motionSuspended || document.hidden) return;
-    s.readingRetry = true;
-    void applyReading(s.readingDeferred).catch((error) => {if (live(s)) fail(s, error);}).
-    finally(() => {s.readingRetry = false;});
+  function cancelReadingWork(s, status) {
+    const work = s?.readingWork;
+    if (!work) return;
+    s.readingWork = null;
+    work.controller.abort();
+    s.viewer?.cancelOfficeReading?.(status);
   }
 
-  function applyReading(value) {
+  function isViewportReady() {
+    const s = session;
+    return !!(s?.announced && live(s) && !nativePaused && !motionSuspended && !document.hidden &&
+      !s.readingTransition && !s.readingWork && !s.readingDeferred && s.readingCommittedKey === readingIdentity(readingPalette));
+  }
+
+  function resumeReading(s) {
+    if (!s || !live(s) || !s.readingDeferred || s.readingWork || s.readingTransition ||
+        nativePaused || motionSuspended || document.hidden) return;
+    void applyReading(s.readingDeferred, true).catch((error) => {if (live(s)) fail(s, error);});
+  }
+
+  function showReading(s) {
+    if (s.readingCover) {
+      s.readingCover.style.opacity = '0';
+      s.readingCover.hidden = true;
+    }
+  }
+
+  function applyReading(value, retry = false) {
     globalThis.OfficePaperConsumer?.setPalette(value);
 
     {
@@ -544,9 +566,9 @@
     if (!s?.viewer) return Promise.resolve({ status: 'unmounted' });
     if (s.readingDeferred) s.readingDeferred = value;
     if (s.readingWork?.key === key && !s.readingWork.controller.signal.aborted) return s.readingWork.promise;
-    s.readingAbort?.abort();
-    const controller = s.readingAbort = new AbortController();
-    const work = s.readingWork = { key, controller };
+    cancelReadingWork(s, 'superseded');
+    const controller = new AbortController();
+    const work = s.readingWork = { key, value, controller };
     work.promise = (async () => {
       if (typeof s.viewer.setOfficeReadingPalette !== 'function') throw { officeCode: 3 };
       const result = await s.viewer.setOfficeReadingPalette(value, { signal: controller.signal,
@@ -555,17 +577,22 @@
       if (result.status === 'failed') throw result.error;
       if (result.status !== 'committed') {
         s.readingDeferred = value;
-        holdReading(s, value);
+        if (retry && s.announced && result.status === 'timeout') showReading(s);
+        else holdReading(s, value);
         return result;
       }
       s.readingCommittedKey = readingIdentity(value);
       s.readingDeferred = null;
-      if (!s.readingTransition && s.readingCover) {
-        s.readingCover.style.opacity = '0';s.readingCover.hidden = true;
-      }
+      if (!s.readingTransition) showReading(s);
       announceReadingReady(s);
       return result;
-    })().finally(() => {if (s.readingWork === work) s.readingWork = null;});
+    })().catch((error) => {
+      if (!live(s) || s.readingWork !== work) return { status: 'cancelled' };
+      throw error;
+    }).finally(() => {if (s.readingWork === work) s.readingWork = null;}).then((result) => {
+      if (!retry && result.status === 'timeout' && s.readingDeferred === value) resumeReading(s);
+      return result;
+    });
     return work.promise;
   }
 
@@ -616,16 +643,18 @@
     transaction.observer.disconnect();
     transaction.resize.disconnect();
     scrollHost(s)?.removeEventListener('scroll', transaction.schedule);
-    const committed = commit && s.readingCommittedKey === readingIdentity(transaction.pending);
+    const committed = commit && !s.readingWork && !s.readingDeferred &&
+      s.readingCommittedKey === readingIdentity(transaction.pending) &&
+      s.readingCommittedKey === readingIdentity(readingPalette);
     if (committed) {
-      s.readingCover.style.opacity = '0';s.readingCover.hidden = true;
+      showReading(s);
     } else {
-      s.viewer?.cancelOfficeReading?.(status);
-      s.readingAbort?.abort();
+      cancelReadingWork(s, status);
       s.readingDeferred = transaction.pending;
       holdReading(s, transaction.pending);
     }
     transaction.resolve({ status: committed ? 'committed' : status });
+    if (!committed && (status === 'timeout' || commit)) resumeReading(s);
   }
 
   function animateReading(s, transaction, property, destination, duration) {
@@ -686,7 +715,11 @@
       if (readingIdentity(value) === readingIdentity(readingPalette)) {
         s.readingCover.style.backgroundColor = value.paper;
       }
-      if (reversed) {++transaction.revision;transaction.interrupt?.();}
+      if (reversed) {
+        ++transaction.revision;
+        transaction.interrupt?.();
+        cancelReadingWork(s, 'superseded');
+      }
       return transaction.promise;
     }
     if (readingIdentity(value) === readingIdentity(readingPalette) || s.cover && !s.cover.hidden && Number(getComputedStyle(s.cover).opacity) >= .999) {
@@ -722,7 +755,11 @@
     scrollHost(s)?.addEventListener('scroll', work.schedule, { passive: true });
     readingClip(s);
     work.deadline = setTimeout(() => {if (s.readingTransition === work) finishReading(s, false, 'timeout');}, 700);
-    void runReading(s, work).catch((error) => {if (s.readingTransition === work) finishReading(s, false, 'failed');if (live(s)) fail(s, error);});
+    void runReading(s, work).catch((error) => {
+      if (!live(s) || s.readingTransition !== work) return;
+      finishReading(s, false, 'failed');
+      fail(s, error);
+    });
     return work.promise;
   }
 
@@ -757,8 +794,7 @@
   }
 
   function dispose() {
-    session?.viewer?.cancelOfficeReading?.('destroyed');
-    session?.readingAbort?.abort();
+    cancelReadingWork(session, 'destroyed');
     finishReading(session, false);
     pause();
     for (const animation of qualityReveals.values()) animation.cancel();
@@ -1757,7 +1793,7 @@
       queueGlassFrame(session);
     }
   });
-  window.OfficeViewer = Object.freeze({ command, stopScrolling: () => stopMotion() });
+  window.OfficeViewer = Object.freeze({ command, isViewportReady, stopScrolling: () => stopMotion() });
   globalThis.OfficePaperHost?.attach(window.OfficeViewer);
   send({ type: 'bridgeReady' });
 })();

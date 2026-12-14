@@ -223,7 +223,8 @@ public class DataAutoDownloadActivity extends BaseFragment {
                 }
                 editor.commit();
 
-                cell.setChecked(!checked);
+                cell.setChecked(typePreset.enabled);
+                if (typePreset.enabled) fillPresets();
                 DownloadController.getInstance(currentAccount).checkAutodownloadSettings();
                 wereAnyChanges = true;
             } else if (position == photosRow || position == videosRow || position == filesRow || position == storiesRow) {
@@ -508,8 +509,7 @@ public class DataAutoDownloadActivity extends BaseFragment {
                             }
                         }
                         if (sizeCell[0] != null) {
-                            int size = (int) sizeCell[0].getSize();
-                            typePreset.sizes[index] = (int) sizeCell[0].getSize();
+                            typePreset.sizes[index] = sizeCell[0].getSize();
                         }
                         if (checkCell[0] != null) {
                             if (position == videosRow) {
@@ -531,11 +531,13 @@ public class DataAutoDownloadActivity extends BaseFragment {
                         editor.commit();
                         builder.getDismissRunnable().run();
 
-                        RecyclerView.ViewHolder holder = listView.findContainingViewHolder(view);
-                        if (holder != null) {
+                        RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(position);
+                        if (holder != null && holder.itemView == view) {
                             animateChecked = true;
                             listAdapter.onBindViewHolder(holder, position);
                             animateChecked = false;
+                        } else {
+                            listAdapter.notifyItemChanged(position);
                         }
                         DownloadController.getInstance(currentAccount).checkAutodownloadSettings();
                         wereAnyChanges = true;
@@ -845,6 +847,7 @@ public class DataAutoDownloadActivity extends BaseFragment {
                     view = slideChooseView;
                     slideChooseView.setCallback(index -> {
                         DownloadController.Preset preset = presets.get(index);
+                        selectedPreset = index;
                         if (preset == lowPreset) {
                             currentPresetNum = 0;
                         } else if (preset == mediumPreset) {
@@ -865,11 +868,8 @@ public class DataAutoDownloadActivity extends BaseFragment {
                         editor.putInt(key2, currentPresetNum);
                         editor.commit();
                         DownloadController.getInstance(currentAccount).checkAutodownloadSettings();
-                        for (int a = 0; a < 4; a++) {
-                            RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(photosRow + a);
-                            if (holder != null) {
-                                listAdapter.onBindViewHolder(holder, photosRow + a);
-                            }
+                        if (photosRow >= 0 && storiesRow >= photosRow) {
+                            listAdapter.notifyItemRangeChanged(photosRow, storiesRow - photosRow + 1);
                         }
                         wereAnyChanges = true;
                     });

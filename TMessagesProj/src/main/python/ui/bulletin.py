@@ -1,3 +1,5 @@
+# Modifications Copyright (C) 2026 Ettacent
+
 from typing import Callable, Optional, Tuple
 
 from android_utils import R as Runnable
@@ -13,8 +15,6 @@ from plugin_ui import (
 )
 
 class BulletinHelper:
-    """Main-thread, runtime-owned wrappers around BulletinFactory."""
-
     DURATION_SHORT = 1500
     DURATION_LONG = 2750
     DURATION_PROLONG = 5000
@@ -85,7 +85,6 @@ class BulletinHelper:
             cls,
             message: str,
             fragment: Optional[BaseFragment] = None):
-        """Shows a short bulletin or a selectable dialog for technical text."""
         msg = str(message) if message is not None else ""
         low = msg.lower()
         technical = (
@@ -113,7 +112,6 @@ class BulletinHelper:
             cls,
             message: str,
             fragment: Optional[BaseFragment] = None):
-        """Shows long error text without ever using ApplicationContext as a window."""
         runtime_token = capture_ui_owner()
 
         def _task():

@@ -186,8 +186,6 @@ public class RichTableCellGrid extends ViewGroup {
         rowHeights = new int[rowCount];
 
         final int minColWidth = dp(model.block.compact ? COMPACT_MIN_COL_DP : MIN_COL_DP);
-        // Match RichMessageLayout's table behavior: size columns from their content, but cap
-        // each one so very long text wraps after the table has grown to a useful width.
         final int cellHorizontalPaddingDp = model.block.compact ? 5 : CELL_HORIZONTAL_PADDING_DP;
         final int cellPadding = dp(cellHorizontalPaddingDp * 2);
         final int maxColWidth = Math.max(minColWidth, colCount > 1 ? Math.round(parentWidth * 0.8f) : parentWidth);

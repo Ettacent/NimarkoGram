@@ -668,10 +668,6 @@ public class VideoPlayerHolderBase {
 
     }
 
-    /**
-     * Lets holders reject a decoder callback which was queued for an older
-     * binding before it reaches the UI thread.
-     */
     protected long getRenderedFrameToken() {
         return 0L;
     }

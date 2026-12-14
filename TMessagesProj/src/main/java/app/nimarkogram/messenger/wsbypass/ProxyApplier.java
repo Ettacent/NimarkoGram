@@ -162,6 +162,42 @@ public final class ProxyApplier {
         }
     }
 
+    static synchronized boolean releaseForSelection(ProxySettings settings) {
+        boolean calls = (snapshot != null || loadPersistedSnapshot()) && snapshot.callsEnabled
+                && settings.getType() == ProxySettings.Type.SOCKS5 && settings.equals(snapshot.settings);
+        discardSnapshot();
+        return calls;
+    }
+
+    private static synchronized void discardSnapshot() {
+        SharedPreferences settings = MessagesController.getGlobalMainSettings();
+        if (snapshot == null && !vpnSuspended && !settings.getBoolean(SNAP_PRESENT, false)
+                && !settings.getBoolean(SNAP_VPN_SUSPENDED, false)) return;
+        snapshot = null;
+        vpnSuspended = false;
+        SharedPreferences.Editor editor = settings.edit();
+        writeSnapshot(editor, null);
+        editor.remove(SNAP_VPN_SUSPENDED).apply();
+    }
+
+    public static synchronized void deleteSavedProxy(SharedConfig.ProxyInfo info) {
+        if ((snapshot != null || loadPersistedSnapshot()) && snapshot.settings.equals(info.getSettings())) {
+            discardSnapshot();
+        }
+        SharedConfig.deleteProxy(info);
+    }
+
+    public static synchronized void editSavedProxy(SharedConfig.ProxyInfo info, ProxySettings settings) {
+        ProxySettings previous = info.getSettings();
+        if (previous.equals(settings)) return;
+        if ((snapshot != null || loadPersistedSnapshot()) && snapshot.settings.equals(previous)) {
+            snapshot = new ProxySnapshot(snapshot.enabled, settings,
+                    snapshot.callsEnabled && settings.getType() == ProxySettings.Type.SOCKS5);
+            persistSnapshot(snapshot);
+        }
+        info.setSettings(settings);
+    }
+
     private static boolean isSystemVpnActive() {
         try {
             return VpnDetector.isVpnActiveFresh();
@@ -215,10 +251,7 @@ public final class ProxyApplier {
             try { SharedConfig.saveConfig(); } catch (Throwable ignored) {}
             boolean restored = accountsApplied
                     && isApplyVerified(snap.enabled, snap.settings);
-            if (restored) {
-                snapshot = null;
-                persistSnapshot(null);
-            }
+            if (restored) discardSnapshot();
             return restored;
         } catch (Throwable t) {
             FileLog.e("ProxyApplier.restoreSnapshot", t);
@@ -248,8 +281,9 @@ public final class ProxyApplier {
                 setVpnSuspended(true);
                 SharedConfig.currentProxy = null;
 
-                settings.edit()
-                        .putBoolean("proxy_enabled", false)
+                SharedPreferences.Editor editor = settings.edit();
+                ProxySettings.EMPTY.toSharedPreferences(editor);
+                editor.putBoolean("proxy_enabled", false)
                         .putBoolean("proxy_enabled_calls", false)
                         .putBoolean("proxy_calls_enabled", false)
                         .putBoolean("calls_use_proxy", false)
@@ -270,7 +304,7 @@ public final class ProxyApplier {
         }
         if (!vpnSuspended) return;
         try {
-            if (restoreSnapshot()) setVpnSuspended(false);
+            restoreSnapshot();
             AndroidUtilities.runOnUIThread(NOTIFY_RUNNABLE, NOTIFY_DELAY_MS);
         } catch (Throwable ignored) {
         }

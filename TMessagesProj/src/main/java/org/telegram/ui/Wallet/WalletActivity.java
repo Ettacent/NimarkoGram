@@ -2908,14 +2908,14 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                     final FrameLayout frame = (FrameLayout) view;
                     frame.removeAllViews();
                     frame.addView(createTransactionSheetContent(context, currentAccount, transactions.get(position),
-                            null, null, null, null, resourceProvider, sheet, true, navigationCurrent),
+                            null, null, null, null, resourceProvider, sheet, navigationCurrent),
                             LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
                 }
             });
             content = pager;
         } else {
             content = createTransactionSheetContent(context, currentAccount, initialTransaction,
-                    onSend, onDismiss, commentRecipientPublicKey, openWallet, resourceProvider, sheet, false, navigationCurrent);
+                    onSend, onDismiss, commentRecipientPublicKey, openWallet, resourceProvider, sheet, navigationCurrent);
         }
         sheet[0] = new NewBottomSheet(context, content, resourceProvider) {
             @Override
@@ -2997,7 +2997,6 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             Runnable openWallet,
             Theme.ResourcesProvider resourceProvider,
             NewBottomSheet[] sheet,
-            boolean inPager,
             java.util.function.BooleanSupplier navigationCurrent
     ) {
         final boolean preview = onSend != null;
@@ -3042,7 +3041,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 14, initialTransaction.key_change ? -20 : -40, 14, 24
         ));
 
-        final WalletDiamondView diamond = new WalletDiamondView(context, 120, inPager);
+        final WalletDiamondView diamond = WalletDiamondView.createInline(context, 120);
         diamond.setTag(WalletDiamondView.class);
         amountLayout.addView(diamond, LayoutHelper.createLinear(120, 120, Gravity.CENTER_HORIZONTAL, 0, 0, 0, -8));
 

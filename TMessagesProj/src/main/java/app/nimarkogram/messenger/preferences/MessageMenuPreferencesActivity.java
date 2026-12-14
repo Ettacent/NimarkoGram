@@ -1,6 +1,3 @@
-
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /**
  * This is the source code of Nimarko for Android.
  * It is licensed under GNU GPL v. 2 or later.
@@ -8,6 +5,8 @@
  *
  * Copyright Ettacent, 2022-2026.
  */
+
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.preferences;
 
@@ -43,9 +42,11 @@ public class MessageMenuPreferencesActivity extends UniversalPreferencesActivity
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionActions)));
         items.add(asSettingsLink(SETTING_ITEMS, IconBackgroundColors.BLUE,
-                R.drawable.msg_settings, getString(R.string.NM_MessageMenuItems)));
+                R.drawable.msg_settings, getString(R.string.NM_MessageMenuItems),
+                getString(R.string.NM_SettingsDesc_MenuItems)));
         items.add(asSettingsLink(SETTING_ORDER, IconBackgroundColors.PURPLE,
-                R.drawable.msg_reorder, getString(R.string.NM_Menu_Reorder)));
+                R.drawable.msg_reorder, getString(R.string.NM_Menu_Reorder),
+                getString(R.string.NM_SettingsDesc_MenuOrder)));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionAppearanceFeedback)));
@@ -77,21 +78,21 @@ public class MessageMenuPreferencesActivity extends UniversalPreferencesActivity
             case SETTING_ORDER -> presentFragment(new MessageMenuOrderPreferencesActivity());
             case SETTING_HAPTIC -> {
                 AppConfig.toggleMessageMenuHaptic();
-                updateCheckState(view, AppConfig.messageMenuHaptic);
+                SettingsHelper.updateCheckState(item, view, AppConfig.messageMenuHaptic);
             }
             case SETTING_MODERN_MENU -> {
                 AppConfig.toggleTelegramPlusMessageMenu();
-                updateCheckState(view, AppConfig.telegramPlusMessageMenu);
+                SettingsHelper.updateCheckState(item, view, AppConfig.telegramPlusMessageMenu);
             }
             case SETTING_COMPACT_LAYOUT -> {
                 AppConfig.toggleMsgMenuItemsCompactView();
-                updateCheckState(view, AppConfig.msgMenuItemsCompactView);
+                SettingsHelper.updateCheckState(item, view, AppConfig.msgMenuItemsCompactView);
             }
         }
     }
 
     @Override
     public boolean onLongClick(UItem item, View view, int position, float x, float y) {
-        return false;
+        return SettingsLinks.share(this, item, view);
     }
 }

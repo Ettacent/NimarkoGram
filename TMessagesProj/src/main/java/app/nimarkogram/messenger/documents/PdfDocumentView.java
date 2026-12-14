@@ -1,15 +1,11 @@
 /* Copyright (C) 2026 Ettacent. */
 
-/* Modifications Copyright (C) 2026 Ettacent */
-
 package app.nimarkogram.messenger.documents;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -53,11 +49,6 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint tilePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final PdfReadingColors readingColors = new PdfReadingColors();
-    private ValueAnimator appearanceAnimator;
-    private float appearanceCover, appearanceTarget;
-    private int requestedPaper = Color.WHITE, requestedInk = Color.BLACK;
-    private boolean requestedDark, colorsRequested, appearanceWaiting, appearancePosted;
-    private final Runnable commitAppearance = this::commitAppearance;
     private final RectF rect = new RectF();
     private final Rect drawClip = new Rect();
     private final OverScroller scroller;
@@ -103,6 +94,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     private int currentPage;
     private int requestedPage;
     private int pageJump = -1;
+    private ReadingPosition pendingReadingPosition;
     private int topInset, bottomInset;
     private int rejectedRequests;
     private int background = 0xff282828;
@@ -145,6 +137,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         scales = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScaleBegin(ScaleGestureDetector detector) {
+                pendingReadingPosition = null;
                 stopAnimation();
                 pageJump = -1;
                 gestureScaled = true;
@@ -176,6 +169,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
 
             @Override public boolean onScroll(MotionEvent first, MotionEvent last, float dx, float dy) {
                 if (!scales.isInProgress() && !gestureScaled) {
+                    pendingReadingPosition = null;
                     if (dy != 0) pageJump = -1;
                     scrollX += dx;
                     scrollY += dy;
@@ -186,6 +180,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
 
             @Override public boolean onFling(MotionEvent first, MotionEvent last, float vx, float vy) {
                 if (viewport != null && !gestureScaled) {
+                    pendingReadingPosition = null;
                     pageJump = -1;
                     flingX = scrollX;
                     flingY = scrollY;
@@ -229,21 +224,16 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         client.open();
     }
 
-    public void close() {
-        scrollPresented = false;
-        presentedChrome = null;
-        finishQuality();
-        finishAppearance();
+    private void releaseRenderer() {
         generation++;
-        stopAnimation();
-        removeCallbacks(pumpTask);
-        removeCallbacks(settleTask);
-        pumpPosted = false;
-        zoomSettling = false;
         PdfRenderClient old = client;
         client = null;
         if (old != null) old.close();
-        viewport = null;
+        scrollPresented = false;
+        presentedChrome = null;
+        stopAnimation();
+        removeCallbacks(pumpTask);
+        pumpPosted = false;
         pendingSize = -1;
         pendingTile = null;
         pendingColdPreview = null;
@@ -258,10 +248,19 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         drawingTiles.clear();
         rasterGroups.clear();
         coveredTiles.clear();
+        coveredTileCheck.setEmpty();
         cacheBytes = 0;
+        wantedDirty = true;
+        finishQuality();
+    }
+
+    public void close() {
+        releaseRenderer();
+        viewport = null;
         scrollX = 0;
         scrollY = minY();
         zoom = 1;
+        pendingReadingPosition = null;
         currentPage = requestedPage = rejectedRequests = 0;
         pageJump = -1;
         firstRendered = false;
@@ -269,6 +268,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     }
 
     public void goToPage(int zeroBased) {
+        pendingReadingPosition = null;
         requestedPage = Math.max(0, zeroBased);
         if (viewport == null) return;
         int page = Math.min(requestedPage, viewport.count() - 1);
@@ -320,6 +320,43 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     public int getCurrentPage() { return navigationTarget >= 0 ? navigationTarget : currentPage; }
     public int getPageCount() { return viewport == null ? 0 : viewport.count(); }
 
+    static final class ReadingPosition {
+        final int page;
+        final double fraction, horizontal;
+        final float zoom;
+        final boolean aligned;
+
+        ReadingPosition(int page, double fraction, double horizontal, float zoom, boolean aligned) {
+            this.page = page;
+            this.fraction = fraction;
+            this.horizontal = horizontal;
+            this.zoom = zoom;
+            this.aligned = aligned;
+        }
+    }
+
+    ReadingPosition captureReadingPosition() {
+        if (pendingReadingPosition != null) return pendingReadingPosition;
+        if (viewport == null || getWidth() <= 0) return null;
+        double top = (scrollY + contentTop()) / zoom;
+        boolean aligned = navigationTarget >= 0 || pageJump >= 0;
+        int page = aligned ? getCurrentPage() : viewport.pageAt(top);
+        return new ReadingPosition(page, viewport.fraction(page, top),
+                (scrollX + getWidth() * .5) / (getWidth() * (double) zoom), zoom, aligned);
+    }
+
+    void restoreReadingPosition(ReadingPosition position) {
+        if (viewport == null) return;
+        requestedPage = Math.max(0, Math.min(viewport.count() - 1, position.page));
+        zoom = position.zoom;
+        pendingReadingPosition = viewport.known(requestedPage) && getWidth() > 0 && getHeight() > 0 ? null : position;
+        pageJump = position.aligned || pendingReadingPosition != null ? requestedPage : -1;
+        scrollX = position.horizontal * getWidth() * zoom - getWidth() * .5;
+        scrollY = pageJump >= 0 ? pageScroll(pageJump)
+                : (viewport.top(requestedPage) + viewport.pageHeight(requestedPage) * position.fraction) * zoom - contentTop();
+        viewportChanged();
+    }
+
     public void setTopInset(int pixels) {
         int next = Math.max(0, pixels);
         if (topInset == next) return;
@@ -344,81 +381,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     }
 
     public void setReadingColors(int paper, int ink, boolean dark) {
-        requestedPaper = paper;
-        requestedInk = ink;
-        requestedDark = dark;
-        colorsRequested = true;
-        if (!firstRendered || !motionAllowed()) {
-            finishAppearance();
-        } else if (readingColors.dark == dark) {
-            applyReadingColors();
-            if (appearanceTarget == 1f || appearanceWaiting) animateAppearance(0f);
-        } else if (appearanceTarget != 1f && !appearanceWaiting) {
-            animateAppearance(1f);
-        }
-    }
-
-    private void applyReadingColors() {
-        if (!colorsRequested || !readingColors.update(requestedPaper, requestedInk, requestedDark)) return;
-        tilePaint.setColorFilter(readingColors.filtered ? new ColorMatrixColorFilter(readingColors.matrix) : null);
-        invalidate();
-    }
-
-    private void cancelAppearanceAnimator() {
-        if (appearanceAnimator == null) return;
-        ValueAnimator animator = appearanceAnimator;
-        appearanceAnimator = null;
-        animator.removeAllUpdateListeners();
-        animator.removeAllListeners();
-        animator.cancel();
-    }
-
-    private void animateAppearance(float target) {
-        cancelAppearanceAnimator();
-        removeCallbacks(commitAppearance);
-        appearanceWaiting = appearancePosted = false;
-        appearanceTarget = target;
-        if (appearanceCover == target) {
-            appearanceWaiting = target == 1f;
-            invalidate();
-            return;
-        }
-        ValueAnimator animator = ValueAnimator.ofFloat(appearanceCover, target);
-        appearanceAnimator = animator;
-        animator.setDuration(Math.max(1, Math.round((target == 1f ? 90 : 160) * Math.abs(target - appearanceCover))));
-        animator.addUpdateListener(animation -> {
-            if (appearanceAnimator != animation) return;
-            if (!motionAllowed()) { finishAppearance(); return; }
-            appearanceCover = (float) animation.getAnimatedValue();
-            invalidate();
-        });
-        animator.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator animation) {
-                if (appearanceAnimator != animation) return;
-                appearanceAnimator = null;
-                appearanceCover = target;
-                appearanceWaiting = target == 1f;
-                invalidate();
-            }
-        });
-        animator.start();
-    }
-
-    private void commitAppearance() {
-        appearancePosted = false;
-        if (!appearanceWaiting) return;
-        appearanceWaiting = false;
-        applyReadingColors();
-        if (motionAllowed()) animateAppearance(0f); else finishAppearance();
-    }
-
-    private void finishAppearance() {
-        cancelAppearanceAnimator();
-        removeCallbacks(commitAppearance);
-        appearanceWaiting = appearancePosted = false;
-        appearanceCover = appearanceTarget = 0f;
-        applyReadingColors();
-        invalidate();
+        if (readingColors.update(paper, ink, dark)) invalidate();
     }
 
     public void setColors(int background, int border, int placeholder) {
@@ -433,10 +396,9 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         viewport = new PdfViewport(count);
         viewport.layout(getWidth(), inset, inset * 1.5);
         int token = generation;
-        listener.onReady(count);
-        if (token != generation || viewport == null) return;
         currentPage = -1;
-        goToPage(requestedPage);
+        listener.onReady(count);
+        if (token == generation && viewport != null && currentPage < 0) goToPage(requestedPage);
     }
 
     @Override public void onPageSize(int page, int width, int height) {
@@ -447,6 +409,11 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         double fraction = viewport.fraction(anchor, (scrollY + contentTop()) / zoom);
         double previousScrollY = scrollY;
         viewport.size(page, width, height);
+        if (pendingReadingPosition != null && page == requestedPage) {
+            scrollPresented = false;
+            restoreReadingPosition(pendingReadingPosition);
+            return;
+        }
         scrollY = pageJump >= 0 ? pageScroll(pageJump)
                 : (viewport.top(anchor) + fraction * viewport.pageHeight(anchor)) * zoom - contentTop();
         flingY += scrollY - previousScrollY;
@@ -481,7 +448,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
                 long incoming = bytes - (cached == null ? 0 : cached.getAllocationByteCount());
                 QualityBlend blend = null;
                 if (firstRendered && !cache.containsKey(key) && motionAllowed()
-                        && coverAlpha == 0 && appearanceCover == 0) {
+                        && coverAlpha == 0) {
                     blend = previewFor(key);
                     if (blend == null && tileVisible(key)) {
                         blend = new QualityBlend(SystemClock.uptimeMillis());
@@ -532,18 +499,8 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
 
     @Override public void onError(int code) {
         if (client == null || failed) return;
-        finishQuality();
-        finishAppearance();
         failed = true;
-        stopAnimation();
-        removeCallbacks(pumpTask);
-        removeCallbacks(settleTask);
-        pumpPosted = false;
-        pendingSize = -1;
-        pendingTile = null;
-        PdfRenderClient old = client;
-        client = null;
-        old.close();
+        releaseRenderer();
         listener.onFailure(code);
     }
 
@@ -551,11 +508,24 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         super.onSizeChanged(w, h, oldw, oldh);
         scrollPresented = false;
         if (viewport == null) return;
-        finishMotion();
-        int page = viewport.pageAt((scrollY + contentTop()) / zoom);
-        double fraction = viewport.fraction(page, (scrollY + contentTop()) / zoom);
-        double horizontal = (scrollX + oldw / 2.0) / Math.max(1, oldw * zoom);
+        settleMotion();
+        int previousTop = Math.min(topInset, Math.max(0, oldh - 1));
+        double top = (scrollY + previousTop) / zoom;
+        int page = viewport.pageAt(top);
+        double fraction = viewport.fraction(page, top);
+        double horizontal = oldw > 0 ? (scrollX + oldw * .5) / (oldw * (double) zoom) : .5;
+        if (w == 0 || h == 0) {
+            if (pendingReadingPosition == null && oldw > 0 && oldh > 0) {
+                requestedPage = pageJump >= 0 ? pageJump : page;
+                pendingReadingPosition = new ReadingPosition(requestedPage, fraction, horizontal, zoom, pageJump >= 0);
+            }
+            return;
+        }
         viewport.layout(w, inset, inset * 1.5);
+        if (pendingReadingPosition != null) {
+            restoreReadingPosition(pendingReadingPosition);
+            return;
+        }
         scrollY = pageJump >= 0 ? pageScroll(pageJump)
                 : (viewport.top(page) + fraction * viewport.pageHeight(page)) * zoom - contentTop();
         scrollX = horizontal * w * zoom - w / 2.0;
@@ -656,17 +626,12 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
             drew |= pageDrawn;
             canvas.restoreToCount(save);
         }
-        float overlayAlpha = Math.max(coverAlpha, appearanceCover);
-        if (overlayAlpha > 0) {
+        if (coverAlpha > 0) {
             paint.setColor(background | 0xff000000);
-            paint.setAlpha(Math.round(255 * overlayAlpha));
+            paint.setAlpha(Math.round(255 * coverAlpha));
             canvas.drawRect(drawClip.left, drawClip.top, drawClip.right, drawClip.bottom, paint);
             paint.setAlpha(255);
             if (!capture && navigationState == NAV_COVERED && coverAlpha == 1) coverDrawn = true;
-            if (!capture && appearanceWaiting && appearanceCover == 1f && !appearancePosted) {
-                appearancePosted = true;
-                postOnAnimation(commitAppearance);
-            }
         }
         if (!capture && drew && !firstRendered && coverAlpha == 0 && initialPageReady()) {
             firstRendered = true;
@@ -735,6 +700,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     @Override public boolean performAccessibilityAction(int action, Bundle arguments) {
         if (viewport != null && (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                 || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+            pendingReadingPosition = null;
             stopAnimation();
             pageJump = -1;
             scrollY += (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1 : -1) * effectiveHeight() * .85;
@@ -768,6 +734,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         if (clamped == zoom && zoomAnimator == null) return;
         stopAnimation();
         pageJump = -1;
+        pendingReadingPosition = null;
         zoomTarget = clamped;
         zoomFocusX = x;
         zoomFocusY = y;
@@ -802,11 +769,15 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
 
     private void setZoom(float value, float x, float y) {
         if (!Float.isFinite(value)) return;
+        updateZoom(value, x, y);
+        viewportChanged();
+    }
+
+    private void updateZoom(float value, float x, float y) {
         float next = Math.max(1, Math.min(4, value));
         scrollX = (scrollX + x) * next / zoom - x;
         scrollY = (scrollY + y) * next / zoom - y;
         zoom = next;
-        viewportChanged();
     }
 
     private void settleZoom() {
@@ -834,16 +805,19 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         }
         removeCallbacks(settleTask);
         zoomSettling = false;
-        if (finish && animator != null) setZoom(zoomTarget, zoomFocusX, zoomFocusY);
+        if (finish && animator != null) updateZoom(zoomTarget, zoomFocusX, zoomFocusY);
         schedulePump();
     }
 
-    private void finishMotion() {
+    private void settleMotion() {
         finishQuality();
-        finishAppearance();
         cancelNavigation(true);
         scroller.forceFinished(true);
         stopZoom(true);
+    }
+
+    private void finishMotion() {
+        settleMotion();
         viewportChanged();
     }
 
@@ -1005,6 +979,10 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     private void pump() {
         if (!canPump() || client == null || failed || viewport == null || pendingSize >= 0 || pendingTile != null
                 || getWidth() <= 0 || getHeight() <= 0 || zoomSettling || admissionDeferred) return;
+        if (pendingReadingPosition != null && !viewport.known(requestedPage)) {
+            requestSize(requestedPage);
+            return;
+        }
         rebuildWanted();
         int start = viewport.pageAt(scrollY / zoom);
         int end = viewport.pageAt((scrollY + getHeight()) / zoom);

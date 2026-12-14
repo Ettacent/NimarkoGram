@@ -227,11 +227,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private boolean bothCameras;
     private Camera2Session[] camera2Sessions = new Camera2Session[2];
     private Camera2Session camera2SessionCurrent;
-    // Camera2Session.destroy(false) used to block until the camera thread had
-    // stopped. Its hardened implementation is deliberately asynchronous, so
-    // every close -> open transition must now be serialized explicitly.
-    // Generation guards keep a late onClosed callback from resurrecting a
-    // camera after the round-video view was closed or another transition won.
     private int nmCamera2SwitchGeneration;
     private volatile boolean nmCamera2SwitchPending;
     private boolean needDrawFlickerStub;
@@ -257,19 +252,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (!useCameraX || session == null || !session.hasTransformationInfo()) return;
         int index = videoMessagesHelper.getSessionIndex(session);
         if (index < 0 || index >= previewSize.length) return;
-        // SurfaceRequest reports the physical camera buffer. The round 1:1
-        // result is produced by Telegram's GL center crop, so replacing this
-        // rectangle with a logical square stretches 4:3 streams (notably on
-        // Pixel devices) instead of cropping them.
         previewSize[index] = new Size(Math.max(1, width), Math.max(1, height));
         CameraGLThread thread = cameraThread;
         if (thread != null) {
             boolean currentSession = session == videoMessagesHelper.getCurrentSession();
             if (currentSession && cameraXSingleSwitchAwaitingBind
                     && session.isFrontFacing() == isFrontface) {
-                // Do not apply the new lens mirror/rotation while the OES
-                // texture still contains the final frame of the old lens.
-                // Consume both atomically on the first replacement frame.
                 pendingCameraXSingleSessionGeneration = session.getSurfaceRequestGeneration();
                 pendingCameraXSingleSession = session;
                 updateFlash();
@@ -277,21 +265,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
             thread.setCurrentSession(session);
             if (currentSession) {
-                // A CameraX lens switch is asynchronous. Apply the requested
-                // torch only after this session actually became current.
                 updateFlash();
             }
-            // The inactive half of a dual session can resolve to a different
-            // aspect ratio. Keep geometry for both live surfaces up to date.
             thread.refreshPreviewGeometry();
         }
     }
 
-    /**
-     * Starts a real-frame deadline for each concurrent CameraX attempt. A
-     * successful bind is not enough: several OEM HALs, including OPPO builds,
-     * accept the graph but never fulfill a repeating preview request.
-     */
     public void onCameraXAttemptStarting(boolean dual) {
         cancelCameraXRearLensTransition();
         nmCancelCameraXDualFrameWatchdog();
@@ -299,11 +278,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         nmCameraXActiveFrameObserved = false;
         nmCameraXFrameMask = 0;
         cameraReady = false;
-        // A concurrent graph can start producing rear frames before the
-        // logical camera has switched from its main physical sensor to the
-        // requested ultra-wide one. Apply the same bounded first-frame gate
-        // used by the single-camera path; otherwise dual mode visibly starts
-        // on 1x and jumps to the ultra-wide lens about a second later.
         cameraXInitialWideWaitActive = (!isFrontface || dual)
                 && app.nimarkogram.messenger.AppConfig.startFromUltraWideCam;
         cameraXInitialWideWaitStartedMs = cameraXInitialWideWaitActive
@@ -331,9 +305,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (cancelled || !bothCameras || nmCameraXActiveFrameObserved) {
                 return;
             }
-            // Keep dual camera enabled on capable devices. First retry the
-            // same advertised pair at the conservative concurrent profile;
-            // only then collapse this recording to one camera.
             if (!videoMessagesHelper.retryCameraXDual(this)) {
                 videoMessagesHelper.fallbackCameraXDualToSingle(this);
             }
@@ -365,7 +336,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
-    /** Invalidate the old graph deadline before its asynchronous close starts. */
     public void onCameraXTransitionStarting() {
         if (!useCameraX) return;
         cancelCameraXRearLensTransition();
@@ -443,12 +413,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     "   gl_FragColor = vec4(color.rgb, color.a * alpha);\n" +
                     "}\n";
 
-    /**
-     * Same transition shader as {@link #FRAGMENT_SCREEN_SHADER}, but for the
-     * GPU snapshot captured into a regular GL_TEXTURE_2D.  Keeping the effect
-     * in GL is important: a Bitmap/readback here stalls both the preview and
-     * the encoder exactly while CameraX is rebinding.
-     */
     private static final String FRAGMENT_SNAPSHOT_SHADER =
             "precision highp float;\n" +
                     "varying vec2 vTextureCoord;\n" +
@@ -488,16 +452,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private volatile app.nimarkogram.messenger.camera.CameraXSurfaceSession
             pendingCameraXSingleSession;
     private volatile int pendingCameraXSingleSessionGeneration;
-    // Preserve a switch tap made while an advertised dual graph has only one
-    // live stream. The intent is replayed after the surviving single CameraX
-    // stream has delivered a real frame.
     private boolean pendingCameraXSwitchAfterDualCollapse;
     private ValueAnimator dualCameraSwitchAnimator;
     private ValueAnimator cameraXVideoBlurAnimator;
     private Runnable cameraXVideoBlurTimeout;
     private volatile boolean cameraXVideoTransitionActive;
-    // Shared by both GL contexts so the transition is also encoded into the
-    // actual round video, instead of decorating only the TextureView preview.
     private volatile float cameraXSingleSwitchBlur;
     private volatile float cameraXSingleSwitchProgress;
     private volatile boolean cameraXSingleSwitchNewFrame;
@@ -505,9 +464,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private long cameraXSingleSwitchWaitStartedMs;
     private volatile CameraXRoundLensTransition cameraXRearLensTransition;
     private volatile CameraXSurfaceSession cameraXRearLensSession;
-    // CameraX may accept 0.6x before the logical rear graph actually moves
-    // from its main physical child to the ultra-wide child. Keep startup
-    // covered until CaptureResult confirms the requested lens.
     private final Object cameraXInitialWideWaitLock = new Object();
     private volatile boolean cameraXInitialWideWaitActive;
     private volatile boolean pendingCameraXSwitchAfterInitialWide;
@@ -516,9 +472,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private volatile boolean cameraXInitialWideTimeoutRenderPending;
     private Runnable cameraXInitialWideTimeoutRunnable;
     private int cameraXInitialWideWaitGeneration;
-    // Created by CameraGLThread and consumed by both it and VideoRecorder.
-    // Their EGL contexts share objects, so this ID never crosses the CPU as
-    // pixels.  Volatile publication happens only after glFinish().
     private volatile int cameraXSingleSwitchSnapshot;
     private volatile int cameraXSingleSwitchSnapshotWidth;
     private volatile int cameraXSingleSwitchSnapshotHeight;
@@ -541,11 +494,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     boolean isInPinchToZoomTouchMode;
     boolean maybePinchToZoomTouchMode;
 
-    // NimarkoGram: single-finger vertical drag-to-zoom for round video. Unlike
-    // the stock 2-finger pinch (which springs back to min on release), this sets
-    // a PERSISTENT zoom you keep recording at — drag up to zoom in, drag down to
-    // zoom out (onto the ultra-wide lens when the device exposes a <1.0x zoom
-    // ratio). Coexists with pinch; a second finger hands control to pinch.
     private boolean singleZoomMaybe;
     private boolean singleZoomActive;
     private boolean roundFocusTapMaybe;
@@ -567,8 +515,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private long roundFocusTouchTime;
     private final DecelerateInterpolator roundFocusInterpolator = new DecelerateInterpolator();
     private float singleZoomStartY;
-    private float singleZoomStartRatio;   // CameraX/Camera2: ratio; legacy: 0..1
-    private float legacyZoom;             // persistent 0..1 for the legacy path
+    private float singleZoomStartRatio;
+    private float legacyZoom;
 
     private int pointerId1, pointerId2;
     private int textureViewSize;
@@ -632,15 +580,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private final static int audioSampleRate = 48000;
 
     private static final int[] ALLOW_BIG_CAMERA_WHITELIST = {
-            285904780, // XIAOMI (Redmi Note 7)
-            -1394191079 // samsung a31
+            285904780,
+            -1394191079
     };
     private boolean allowSendingWhileRecording;
 
     private final LinearLayout buttonsLayout;
     private final int buttonsSizePx;
 
-    // EV compensation for CameraX/Camera2, fixed to the standard right edge.
     private SlideControlView evControlView;
     private Runnable evControlHideRunnable;
 
@@ -653,7 +600,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         super(context);
         buttonsSizePx = dp(isNewDesign ? 24 : 28);
 
-        WRITE_TO_FILE_IN_BACKGROUND = false;//SharedConfig.deviceIsAboveAverage();
+        WRITE_TO_FILE_IN_BACKGROUND = false;
         this.resourcesProvider = resourcesProvider;
         parentView = delegate.getFragmentView();
         setWillNotDraw(false);
@@ -795,11 +742,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (bothCameras && useCameraX
                     && (!concurrentReady
                     || (nmCameraXFrameMask & (1 << (1 - surfaceIndex))) == 0)) {
-                // Do not animate and then silently lose the first tap. The old
-                // 720p->VGA retry also changed the crop here, making this look
-                // like a zoom on the front camera. Queue the intended facing,
-                // collapse the already half-dead pair now, and replay the tap
-                // after the single stream is genuinely visible.
                 pendingCameraXSwitchAfterDualCollapse =
                         !pendingCameraXSwitchAfterDualCollapse;
                 videoMessagesHelper.fallbackCameraXDualToSingle(this);
@@ -819,19 +761,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 switchCameraDrawable.start();
             }
             if (bothCameras && useCameraX) {
-                // Both OES streams are already alive. Their pixels are mixed
-                // directly by CameraGLThread; no screenshot, blur overlay,
-                // 3D flip, camera close or SurfaceTexture replacement occurs.
                 flipAnimationInProgress = true;
                 switchCamera();
                 return;
             }
             if (useCameraX && !bothCameras) {
-                // CameraX replaces the lens on this very same OES texture.  An
-                // oldCameraTexture crossfade therefore cannot work here: there
-                // is no second OES object.  Freeze the last transformed frame
-                // into a shared GL_TEXTURE_2D first, then rebind the lens and
-                // crossfade that snapshot to the first replacement frame.
                 flipAnimationInProgress = true;
                 cameraXSingleSwitchAwaitingBind = true;
                 cameraXSingleSwitchWaitStartedMs = SystemClock.elapsedRealtime();
@@ -975,8 +909,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         }
 
-        // NimarkoGram: rear-cam torch intensity (0..100, default 100) applied via
-        // Android 13+ CameraManager.turnOnTorchWithStrengthLevel.
         final boolean rearTorchOn = flashing && !isFrontface && recording;
         final int rearTorchIntensity = 100;
         if (useCameraX) {
@@ -987,12 +919,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         } else {
             if (cameraSession != null) {
-//                final String mode = (
-//                    (flashing && !isFrontface && recording) ?
-//                        (cameraSession.availableFlashModes != null && cameraSession.availableFlashModes.contains(Camera.Parameters.FLASH_MODE_TORCH) ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_ON) :
-//                        Camera.Parameters.FLASH_MODE_OFF
-//                );
-//                cameraSession.setCurrentFlashMode(mode);
                 cameraSession.setTorchEnabled(rearTorchOn, rearTorchIntensity);
             }
         }
@@ -1229,7 +1155,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         ++cameraCoverGeneration;
         pausePreviewToken = null;
         cancelCameraXVideoTransitions();
-        nmCancelRoundFrameWatchdog();   // NimarkoGram: never let the no-frame watchdog fire after teardown
+        nmCancelRoundFrameWatchdog();
         nmCancelCameraXDualFrameWatchdog();
         nmCancelCamera2SwitchFrameWatchdog();
         ++nmCamera2SwitchGeneration;
@@ -1263,8 +1189,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 CameraController.getInstance().close(cameraSession, !async ? new CountDownLatch(1) : null, null);
             }
         }
-        // NimarkoGram: cancel pending EV auto-hide so it doesn't fire after the
-        // round-video panel is torn down (would NPE on a detached evControlView).
         if (evControlHideRunnable != null) {
             AndroidUtilities.cancelRunOnUIThread(evControlHideRunnable);
             evControlHideRunnable = null;
@@ -1423,9 +1347,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
-    // NimarkoGram: (re)show the round-video EV slider and arm its 5s auto-hide. The hide drops the view to
-    // GONE (not just alpha 0) so a faded-out slider never keeps stealing touches from the buttons row / preview
-    // underneath it. The view is reused across camera opens, so this also restores VISIBLE/alpha on each show.
     private void nmShowEvControl() {
         if (evControlView == null) {
             return;
@@ -1526,7 +1447,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
         switchCameraButton.setImageDrawable(switchCameraDrawable);
 
-        // NimarkoGram: the EV slider auto-hides to GONE after 5s; restore + re-arm it on each panel show.
         nmShowEvControl();
 
         textureOverlayView.animate().cancel();
@@ -1591,9 +1511,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
 
         if (useCameraX) {
-            // The selected facing is always bound to CameraX surface 0 when a
-            // new round-video graph is created. Do not inherit slot 1 from a
-            // switch performed during the previous recording.
             surfaceIndex = 0;
             nmCameraXActiveFrameObserved = false;
             nmCameraXFrameMask = 0;
@@ -1612,7 +1529,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         if (camera2Sessions[a] != null) {
                             final Camera2Session session = camera2Sessions[a];
                             session.setRecordingVideo(true);
-                            final int idx = a;   // NimarkoGram: hybrid — logical for wide-angle, fall back to physical if it can't open
+                            final int idx = a;
                             session.whenError(err -> nmHandleRoundCamError(
                                     idx, session, err == null ? -1 : err));
                             previewSize[a] = new Size(session.getPreviewWidth(), session.getPreviewHeight());
@@ -1621,19 +1538,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 }
                 updateFlash();
                 camera2SessionCurrent = camera2Sessions[isFrontface ? 0 : 1];
-                // NimarkoGram: in dual mode the PRIMARY (big + recorded) camera is chosen by surfaceIndex,
-                // not by camera2SessionCurrent. It defaults to 0 (front) and was only ever changed by the
-                // flip button — so picking "Rear" from the chooser had no effect. Seed it from the choice
-                // (front surface = 0, rear surface = 1) before the GL thread starts.
                 surfaceIndex = isFrontface ? 0 : 1;
                 if (camera2SessionCurrent != null && camera2Sessions[isFrontface ? 1 : 0] == null) {
                     bothCameras = false;
                 }
                 if (camera2SessionCurrent == null) {
-                    // NimarkoGram: the SELECTED facing failed to open. The other index may still have opened —
-                    // bailing here without tearing it down leaks its tg_camera2 HandlerThread and keeps a view
-                    // reference alive through its whenError callback, which the next attempt reuses. Destroy
-                    // every surviving session and clear its previewSize before giving up.
                     for (int a = 0; a < camera2Sessions.length; ++a) {
                         if (camera2Sessions[a] != null) {
                             try { camera2Sessions[a].destroy(true); } catch (Throwable ignore) {}
@@ -1649,16 +1558,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 if (camera2SessionCurrent == null) return;
                 final Camera2Session session = camera2SessionCurrent;
                 session.setRecordingVideo(true);
-                final int nmSlot = isFrontface ? 0 : 1;   // NimarkoGram: hybrid — recover to a physical lens if the logical one can't open
+                final int nmSlot = isFrontface ? 0 : 1;
                 session.whenError(err -> nmHandleRoundCamError(
                         nmSlot, session, err == null ? -1 : err));
                 previewSize[0] = new Size(session.getPreviewWidth(), session.getPreviewHeight());
-                // NimarkoGram: complement to whenError — a logical multi-camera can configure WITHOUT error yet
-                // never deliver a frame (or deliver too slowly to feed the encoder), so the circle silently never
-                // records. whenError only fires on an actual error, so this no-error/no-frame stall is otherwise
-                // unobserved. Arm a watchdog: if no real frame has been drawn (cameraReady still false) within
-                // ~1.8s on a LOGICAL session, persist roundCamLogicalDisabled and reopen on the physical main lens
-                // — exactly like the structural error path.
                 nmArmRoundFrameWatchdog();
             }
         }
@@ -1738,10 +1641,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         CameraController.getInstance().close(cameraSession, null, null);
                     }
                 }
-                // CameraX teardown is asynchronous. Returning false transfers
-                // TextureView's output SurfaceTexture to CameraGLThread, which
-                // releases it only after CameraX returned all input surfaces
-                // and EGL was detached. Other paths retain framework ownership.
                 return !outputReleaseDeferred;
             }
 
@@ -1928,10 +1827,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 videoEditedInfo.startTime = -1;
                 videoEditedInfo.endTime = -1;
             }
-            // NG (bug: round sometimes sent as plain video): InstantCameraView only ever produces round
-            // video messages. When the encoder has already finished by send-time we reach this direct-send
-            // branch with a fresh VideoEditedInfo whose roundVideo flag defaults to false, so the
-            // round-vs-video decision in SendMessagesHelper downgrades it to a rectangular video. Force it.
             videoEditedInfo.roundVideo = true;
             if (videoEditedInfo.needConvert()) {
                 file = null;
@@ -2100,21 +1995,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         cameraContainer.setImageReceiver(null);
     }
 
-    // NimarkoGram: create a round-video session preferring the LOGICAL (wide-angle) camera, but if that
-    // selection yields nothing usable on this device, remember it and fall back to a plain physical lens so the
-    // circle still records. This is the create-time half of the hybrid (handles a null/no-usable-size return);
-    // the runtime half is nmHandleRoundCamError, which catches open/configure failures that only surface async.
-    // NimarkoGram: capped capture height for the round-video circle. The round circle must NEVER honor the
-    // global Stories cameraResolution — on a logical multi-camera that selects the full-sensor square output
-    // (e.g. 2464x2464 for a 384px circle), which configures in ~5s and can stall frame delivery. Capping at
-    // ~720 (and never below 2x the encode size) makes chooseQualityAwareSize land on a small ~720x720 output
-    // so the logical lens configures fast and still drives the ultra-wide via its sub-1.0 zoom range.
     private static int nmRoundCaptureHeight(int roundVideoSize) {
-        // NimarkoGram: derive the round-video CAPTURE height from the user's round-quality picker
-        // (roundVideoSize: AUTO=384 / HD=512 / FHD=720), NOT the global Stories cameraResolution. Oversample
-        // ~2x for a clean GL downscale (clears the bilinear-shader 0.7 floor: 1024*0.7=717 >= 512), and cap at
-        // the legacy round ceiling (1200, the allowBigSizeCamera()? 1440 : 1200 non-big value, Samsung-safe) so
-        // a logical multi-camera never selects its 2464 full-sensor square. 384 -> 768, 512 -> 1024, 720 -> 1200.
         return Math.min(1200, Math.max(roundVideoSize, 2 * roundVideoSize));
     }
 
@@ -2123,23 +2004,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         final int size = app.nimarkogram.messenger.AppConfig.getVideoMessagesResolutionPx(512);
         final int capH = nmRoundCaptureHeight(size);
         final boolean preferLogical = !app.nimarkogram.messenger.AppConfig.roundCamLogicalDisabled && !nmRoundLogicalSlowThisSession;
-        Camera2Session s = Camera2Session.create(front, size, size, preferLogical, capH, true);   // true: no JPEG still stream -> faster configure
+        Camera2Session s = Camera2Session.create(front, size, size, preferLogical, capH, true);
         if (s == null && preferLogical) {
-            // The logical multi-camera produced no usable record size here — remember it and retry on the
-            // physical main lens (the one the legacy Camera1 path records with, id=0 / OIS).
             app.nimarkogram.messenger.AppConfig.setRoundCamLogicalDisabled(true);
-            s = Camera2Session.create(front, size, size, false, capH, true);   // physical retry, still no JPEG stream
+            s = Camera2Session.create(front, size, size, false, capH, true);
         }
         return s;
     }
 
-    // NimarkoGram: round-video camera HYBRID error handler. The camera opens the LOGICAL multi-camera by
-    // default so the ultra-wide lens works (reached via its sub-1.0 zoom-ratio range). If that logical camera
-    // can't actually RECORD on this device — whether it refuses to open (ERROR_MAX_CAMERAS_IN_USE: it fuses
-    // several physical lenses past the concurrent-camera limit) or opens but can't configure the record stream
-    // (onConfigureFailed / closed device, both surfaced as code -1) — recover THIS recording onto a plain
-    // physical lens now, and for those structural failures remember it so every future round video opens a
-    // physical lens straight away with no ~3s open-block.
     private void nmHandleRoundCamError(final int slot, final Camera2Session expectedSession,
                                        final int errorCode) {
         if (expectedSession == null || cancelled) {
@@ -2152,10 +2024,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         Camera2Session s = expectedSession;
         final boolean wasLogical = s != null && s.isLogical();
         if (wasLogical && !app.nimarkogram.messenger.AppConfig.roundCamLogicalDisabled) {
-            // Persist "logical can't record round video here" only for a STRUCTURAL failure — the framework
-            // refusing the fused camera (ERROR_MAX_CAMERAS_IN_USE) or our own open/configure/closed/no-size path
-            // (surfaced as code -1). A transient external grab (in-use/disabled/service) still recovers this
-            // recording onto a physical lens below, but leaves logical available for the next attempt.
             final boolean structural =
                     errorCode == android.hardware.camera2.CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE
                     || errorCode == -1;
@@ -2170,11 +2038,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         fallbackToSingleCamera(slot, errorCode);
     }
 
-    // NimarkoGram: watchdog for the silent slow/no-frame logical-camera stall. Set true only on real frames
-    // (in onDraw, same as cameraReady). The runnable, if still pending, reopens on the physical lens.
-    // NimarkoGram: an AMBIGUOUS no-frame watchdog timeout demotes the logical lens for THIS app session only
-    // (in-memory, NOT persisted to disk) so a one-off slow cold start is retried next launch instead of
-    // permanently killing the ultra-wide. Only the STRUCTURAL error path (nmHandleRoundCamError) persists.
     private static volatile boolean nmRoundLogicalSlowThisSession;
     private Runnable nmRoundFrameWatchdog;
     private Runnable nmCamera2SwitchFrameWatchdog;
@@ -2183,26 +2046,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private int nmCameraXDualWatchdogGeneration;
     private volatile boolean nmCameraXActiveFrameObserved;
     private volatile int nmCameraXFrameMask;
-    // NimarkoGram: the window is armed at SETUP (covers TextureView attach + EGL + MediaCodec start, not just
-    // camera configure). With the capture capped to ~1024 (was the 2464 square that stalled ~5s) a healthy
-    // logical lens flips cameraReady in well under 1s and no-ops this; 2500ms leaves headroom for a cold/
-    // throttled-but-capable lens without falsely bumping it, and stays far below the old ~5s pathological stall.
     private static final long NM_ROUND_FRAME_TIMEOUT_MS = 2500;
     private static final long NM_CAMERAX_DUAL_FRAME_TIMEOUT_MS = 3500;
     private static final long NM_CAMERAX_INITIAL_WIDE_TIMEOUT_MS = 1450;
-    // Concurrent ColorOS graphs can negotiate the physical rear lens almost a
-    // second after both logical streams are already live. Keep extra headroom
-    // without delaying ordinary single-camera startup.
     private static final long NM_CAMERAX_DUAL_INITIAL_WIDE_TIMEOUT_MS = 2200;
-    // The physical CameraX rebind remains protected by the SurfaceRequest
-    // release barrier. These durations only control the GL cover around it;
-    // keeping the old 140 + 300 ms animation after the replacement frame was
-    // ready made single-camera flips feel substantially slower on ColorOS.
     private static final long NM_CAMERAX_SINGLE_BLUR_IN_MS = 80;
     private static final long NM_CAMERAX_SINGLE_REVEAL_MS = 160;
 
-    // NimarkoGram: arm the no-frame watchdog for the current round session. Only logical sessions are watched —
-    // a physical lens that stalls has no better fallback, and the timeout must not loop on it.
     private void nmArmRoundFrameWatchdog() {
         nmCancelRoundFrameWatchdog();
         final Camera2Session watched = camera2SessionCurrent;
@@ -2211,16 +2061,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
         nmRoundFrameWatchdog = () -> {
             nmRoundFrameWatchdog = null;
-            // Only recover if THIS logical session is still current, it never produced a frame, the user has not
-            // released the button, and logical isn't already disabled (a real error may have raced us).
             if (cancelled || cameraReady || bothCameras
                     || camera2SessionCurrent != watched
                     || camera2SessionCurrent == null || !camera2SessionCurrent.isLogical()
                     || app.nimarkogram.messenger.AppConfig.roundCamLogicalDisabled || nmRoundLogicalSlowThisSession) {
                 return;
             }
-            // Slow/silent logical camera: treat exactly like the structural error path.
-            nmRoundLogicalSlowThisSession = true;   // session-only — NOT setRoundCamLogicalDisabled (that would be permanent on disk)
+            nmRoundLogicalSlowThisSession = true;
             nmReopenSinglePhysical();
         };
         AndroidUtilities.runOnUIThread(nmRoundFrameWatchdog, NM_ROUND_FRAME_TIMEOUT_MS);
@@ -2256,12 +2103,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
-    /**
-     * Releases the cached cover even if an OEM stops producing rear frames
-     * before reporting the requested physical lens. This deadline is separate
-     * from the dual-graph watchdog: both streams may be alive while physical
-     * lens metadata is missing or delayed.
-     */
     private void nmArmCameraXInitialWideTimeout() {
         final int generation;
         final long timeoutMs = cameraXInitialWideWaitTimeoutMs;
@@ -2280,17 +2121,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         }
                         cameraXInitialWideTimeoutRunnable = null;
                         cameraXInitialWideWaitActive = false;
-                        // A front-first dual session is already visible and
-                        // recording; its rear-lens deadline must not inject a
-                        // duplicate synthetic front frame. If the user has
-                        // switched to rear, redraw the last drained rear frame.
                         cameraXInitialWideTimeoutRenderPending = !isFrontface;
                         shouldRender = cameraXInitialWideTimeoutRenderPending;
                     }
                     CameraGLThread thread = cameraThread;
                     if (shouldRender && thread != null) {
-                        // Reuse the last drained rear texture; no updateTexImage
-                        // call is needed when the vendor stream has paused.
                         thread.requestRender(false, false);
                     }
                     nmMaybeReplayCameraXSwitchAfterInitialWide();
@@ -2339,10 +2174,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private void nmOnCameraXFrameAvailable(int index) {
         if (!useCameraX || index < 0 || index > 1) return;
         nmCameraXFrameMask |= 1 << index;
-        // A concurrent graph is healthy only after both advertised cameras
-        // have produced real frames. Cancelling on the currently visible half
-        // allowed a dead secondary stream to masquerade as a ready dual graph
-        // until the first switch tap.
         if (bothCameras) {
             if ((nmCameraXFrameMask & 0b11) != 0b11) return;
         } else if (index != surfaceIndex) {
@@ -2353,12 +2184,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         AndroidUtilities.runOnUIThread(this::nmCancelCameraXDualFrameWatchdog);
     }
 
-    /**
-     * Holds the first logical-rear frames while they still come from the main
-     * physical sensor. ZoomState cannot be used as the sole signal: ColorOS
-     * reports the accepted 0.6x ratio before the capture graph switches its
-     * active physical camera.
-     */
     private boolean nmShouldHoldCameraXInitialWideFrame(long frameTimestamp) {
         if (!cameraXInitialWideWaitActive) return false;
         app.nimarkogram.messenger.camera.CameraXSurfaceSession session =
@@ -2373,13 +2198,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         return true;
     }
 
-    /**
-     * The logical-camera watchdog above deliberately ignores physical lenses
-     * during normal startup. A lens switch is different: if its replacement
-     * produces no frame, leaving the encoder on the old texture forever is
-     * never a valid result. Watch every replacement (logical or physical) and
-     * retry once through the proven physical-camera path.
-     */
     private void nmArmCamera2SwitchFrameWatchdog(
             final int generation,
             final Camera2Session watched,
@@ -2398,8 +2216,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     || camera2SessionCurrent != watched) {
                 return;
             }
-            // This retry is not re-armed: a permanently broken physical
-            // camera cannot be healed by an endless close/open loop.
             nmReopenSinglePhysical();
         };
         AndroidUtilities.runOnUIThread(nmCamera2SwitchFrameWatchdog, 4000L);
@@ -2412,11 +2228,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
-    // NimarkoGram: reopen the single round-video camera on a PHYSICAL lens (used when the logical one failed).
     private void nmReopenSinglePhysical() {
         try {
             if (!useCamera2) return;
-            nmCancelRoundFrameWatchdog();   // NimarkoGram: the logical session is being torn down; stop watching it
+            nmCancelRoundFrameWatchdog();
             nmCancelCamera2SwitchFrameWatchdog();
             bothCameras = false;
             final int generation = ++nmPhysicalReopenGeneration;
@@ -2474,9 +2289,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
-    // NimarkoGram: a dual round-video camera failed to open (e.g. ERROR_MAX_CAMERAS_IN_USE on a device that
-    // can't run two cameras at once). Collapse to a SINGLE camera using the surviving session — no black, no
-    // crash — remember the device can't do dual, and tell the user once via a bulletin. Runs on the UI thread.
     private void fallbackToSingleCamera(final int failedIndex, final int errorCode) {
         if (!useCamera2 || !bothCameras) {
             return;
@@ -2490,22 +2302,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         camera2SessionCurrent = (keep >= 0 && keep < camera2Sessions.length) ? camera2Sessions[keep] : null;
         isFrontface = (keep == 0);
         if (cameraThread != null) {
-            // NimarkoGram: pin the drawn/recorded surface to the survivor on the GL thread itself. We must NOT
-            // branch on the UI-visible surfaceIndex here — it's only mutated by the GL thread in DO_FLIP, and a
-            // flip may still be queued, so the UI could see a stale value and post a redundant/missing flip,
-            // leaving surfaceIndex on the destroyed slot (frozen/black recording). Post an authoritative,
-            // FIFO-ordered message that sets the absolute index after any pending DO_FLIP drains.
             cameraThread.setSurfaceIndex(keep);
             if (camera2SessionCurrent != null) {
-                cameraThread.setCurrentSession(camera2SessionCurrent);   // fix rotation/flash for the survivor
-                nmArmRoundFrameWatchdog();   // NimarkoGram: surviving session may be LOGICAL — watch for a silent stall
+                cameraThread.setCurrentSession(camera2SessionCurrent);
+                nmArmRoundFrameWatchdog();
             }
         }
         updateFlash();
-        // NimarkoGram: only PERSIST the "no dual on this device" flag for a genuine, structural incompatibility
-        // (the framework refused a second simultaneous camera). Any other/transient failure (in-use, service,
-        // disabled, configure-failed) collapses this recording to a single camera but leaves dual available for
-        // the next attempt — otherwise one transient hiccup killed dual round-video permanently.
         if (errorCode == android.hardware.camera2.CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE) {
             DualCameraView.disableRoundDual();
         }
@@ -2521,11 +2324,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (useCameraX && bothCameras
                 && (!videoMessagesHelper.isConcurrentDualReady()
                 || (nmCameraXFrameMask & (1 << (1 - surfaceIndex))) == 0)) {
-            // Do not change the logical facing while the second live CameraX
-            // surface is still being attached or has not produced a real
-            // frame. In particular, do not fall
-            // back to a close/rebind cycle: the next tap will be an immediate
-            // GL-only switch as soon as the concurrent graph is ready.
             flipAnimationInProgress = false;
             return;
         }
@@ -2535,11 +2333,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         isFrontface = !isFrontface;
         if (useCameraX) {
             if (roundZoomControl != null && !bothCameras) prepareRoundZoomPreview(true);
-            // CameraX owns the SurfaceRequest replacement during a lens switch.
-            // Recreating Telegram's SurfaceTexture at the same time races that
-            // request and can leave the new camera bound to the released old
-            // surface. Keep the proven GL surface, rebind CameraX in place and
-            // only swap slots when both concurrent cameras already exist.
             videoMessagesHelper.switchCameraX(this);
             app.nimarkogram.messenger.camera.CameraXSurfaceSession current =
                     videoMessagesHelper.getCurrentSession();
@@ -2552,9 +2345,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 }
             }
             updateFlash();
-            // Both concurrent streams are already bound; a flip only changes
-            // the sampled GL slot and must not lock the switch button forever.
-            // A single-camera rebind becomes ready again on its first new frame.
             if (!bothCameras) {
                 cameraReady = false;
             }
@@ -2583,13 +2373,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         cameraThread.reinitForNewCamera();
     }
 
-    /**
-     * Switches a single Camera2 round-video stream without overlapping
-     * CameraDevice lifetimes. Several Xiaomi/Redmi HALs do not deliver frames
-     * (or report MAX_CAMERAS_IN_USE) when the opposite lens is opened before
-     * onClosed for the previous one. Audio then keeps recording while GL is
-     * left on the final old frame.
-     */
     private void nmSwitchSingleCamera2(final boolean targetFront) {
         ++nmPhysicalReopenGeneration;
         final int generation = ++nmCamera2SwitchGeneration;
@@ -2641,9 +2424,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     replacement.getPreviewWidth(), replacement.getPreviewHeight());
             updateFlash();
 
-            // Rebuild slot 0 only after the old CameraDevice has reached
-            // onClosed. The GL thread preserves its final texture for the
-            // existing crossfade while the replacement starts producing data.
             expectedThread.reinitForNewCamera();
             nmArmRoundFrameWatchdog();
             nmArmCamera2SwitchFrameWatchdog(generation, replacement, expectedThread);
@@ -2730,9 +2510,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         cameraXVideoTransitionActive = true;
         cameraXSingleSwitchProgress = 0f;
         cameraXSingleSwitchNewFrame = false;
-        // Ease the old frame into the transition instead of enabling a full
-        // blur in one frame. The source is now an immutable GPU snapshot, not
-        // the OES texture CameraX is about to replace.
         cameraXVideoBlurAnimator = ValueAnimator.ofFloat(0f, 0.82f);
         cameraXVideoBlurAnimator.setDuration(NM_CAMERAX_SINGLE_BLUR_IN_MS);
         cameraXVideoBlurAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT);
@@ -2929,8 +2706,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (useCameraX && !bothCameras
                 && pendingCameraXSwitchAfterDualCollapse) {
             pendingCameraXSwitchAfterDualCollapse = false;
-            // Let the current publication finish before the switch captures
-            // its transition snapshot from this newly visible frame.
             AndroidUtilities.runOnUIThread(
                     () -> switchCameraButton.performClick());
         }
@@ -2947,7 +2722,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 .start();
     }
 
-    // Old Camera1 API
     @Deprecated
     private boolean initCamera() {
         if (useCameraX || useCamera2) {
@@ -2980,9 +2754,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         ArrayList<Size> previewSizes = selectedCamera.getPreviewSizes();
         ArrayList<Size> pictureSizes = selectedCamera.getPictureSizes();
 
-        // Keep Telegram's own sensor-aware size selection. A global aspect
-        // override made unrelated camera surfaces fight over 1:1/4:3/16:9 and
-        // was the source of stretched previews after switching lenses.
         previewSize[0] = chooseOptimalSize(previewSizes);
         pictureSize = chooseOptimalSize(pictureSizes);
         if (previewSize[0].mWidth != pictureSize.mWidth) {
@@ -3027,13 +2798,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         return true;
     }
 
-    @Deprecated // used for old Camera1 API only
+    @Deprecated
     private Size chooseOptimalSize(ArrayList<Size> previewSizes) {
         ArrayList<Size> sortedSizes = new ArrayList<>();
         boolean allowBigSizeCamera = allowBigSizeCamera();
         int maxVideoSize = allowBigSizeCamera ? 1440 : 1200;
         if (Build.MANUFACTURER.equalsIgnoreCase("Samsung")) {
-            //1440 lead to gl crashes on samsung s9
             maxVideoSize = 1200;
         }
         for (int i = 0; i < previewSizes.size(); i++) {
@@ -3068,7 +2838,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         return sortedSizes.get(0);
     }
 
-    @Deprecated // used for old Camera1 API only
+    @Deprecated
     private boolean allowBigSizeCamera() {
         if (MessagesController.getGlobalMainSettings().getBoolean("bigCameraForRound", false)) {
             return true;
@@ -3089,7 +2859,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         return false;
     }
 
-    @Deprecated // used for old Camera1 API only
+    @Deprecated
     public static boolean allowBigSizeCameraDebug() {
         int devicePerformanceClass = Math.max(SharedConfig.getDevicePerformanceClass(), SharedConfig.getLegacyDevicePerformanceClass());
         if (devicePerformanceClass == SharedConfig.PERFORMANCE_CLASS_HIGH) {
@@ -3125,12 +2895,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         return;
                     }
                     if (!bothCameras && index == 0) {
-                        // Single-camera startup and every camera switch use slot 0,
-                        // exactly like the established Camera1/Camera2 path.
                         videoMessagesHelper.createCameraX(this, surfaceTexture);
                     } else if (bothCameras && index == 1) {
-                        // In dual mode wait until both GL surfaces exist, then bind
-                        // them as one CameraX concurrent graph.
                         videoMessagesHelper.createCameraX(this,
                                 expectedThread.cameraSurface[0],
                                 expectedThread.cameraSurface[1]);
@@ -3143,16 +2909,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     }
                 } else {
                     if (index == 1) return;
-                    // NimarkoGram: camera2SessionCurrent can be nulled between scheduling this UI-thread lambda
-                    // and its execution. The async error handler (nmHandleRoundCamError) and the no-frame
-                    // watchdog both tear the logical session down and reopen on a physical lens — and
-                    // nmReopenSinglePhysical() leaves camera2SessionCurrent == null when its physical create()
-                    // also fails ("circle stays black"). A stale createCamera lambda still queued from the
-                    // original setup / a prior reinit then dereferenced null here → the reported
-                    // Camera2Session.open NPE crash. Bail like the bothCameras branch above does: a successful
-                    // reopen issues its OWN reinitForNewCamera → createCamera → open() on the new session, so
-                    // the circle still starts; we only must not crash on the obsolete reference. Snapshot into
-                    // a local so setCurrentSession() and open() act on the exact same (non-null) session.
                     final Camera2Session session = camera2SessionCurrent;
                     if (session == null) {
                         return;
@@ -3340,7 +3096,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         private final int DO_REINIT_MESSAGE = 2;
         private final int DO_SETSESSION_MESSAGE = 3;
         private final int DO_FLIP = 4;
-        private final int DO_SET_SURFACE_INDEX = 5;   // NimarkoGram: authoritative absolute set of surfaceIndex (fallback to single)
+        private final int DO_SET_SURFACE_INDEX = 5;
         private final int DO_DUAL_SWITCH_BEGIN = 6;
         private final int DO_DUAL_SWITCH_PROGRESS = 7;
         private final int DO_DUAL_SWITCH_FINISH = 8;
@@ -3949,10 +3705,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         }
 
-        // NimarkoGram: set surfaceIndex to an ABSOLUTE value on the GL thread (unlike DO_FLIP, which toggles).
-        // Posted through the same handler queue, so it always runs AFTER any pending DO_FLIP — used when
-        // collapsing a dual round video to its surviving single camera, where toggling from a UI-stale index
-        // could leave us pointed at the destroyed slot.
         public void setSurfaceIndex(int index) {
             Handler handler = getHandler();
             if (handler != null) {
@@ -3967,10 +3719,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         (app.nimarkogram.messenger.camera.CameraXSurfaceSession) session);
                 if (index >= 0) return index;
             } else if (session instanceof Camera2Session) {
-                // A normal single-camera Camera2 graph always binds the
-                // selected front/rear session to GL surface 0. Array indices
-                // describe lens facing, not the active GL slot. A collapsed
-                // dual graph keeps its survivor on surfaceIndex instead.
                 if (!bothCameras) {
                     return surfaceIndex;
                 }
@@ -4005,10 +3753,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (session instanceof app.nimarkogram.messenger.camera.CameraXSurfaceSession) {
                 app.nimarkogram.messenger.camera.CameraXSurfaceSession cameraXSession =
                         (app.nimarkogram.messenger.camera.CameraXSurfaceSession) session;
-                // With an intermediate/effect Surface the camera transform is
-                // absent from SurfaceTexture, so mirror screen X after the
-                // explicit vertex rotation. Direct CameraX surfaces already
-                // carry that transform and must remain untouched here.
                 if (cameraXSession.isMirrored() && !cameraXSession.hasCameraTransform()) {
                     android.opengl.Matrix.multiplyMM(nmCameraXTransformScratch, 0,
                             nmCameraXMirrorMatrix, 0, matrix, 0);
@@ -4035,8 +3779,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     dualVideoMVPMatrix[dualSwitchTo], 0, 16);
             dualVideoSwitchFrom = dualSwitchFrom;
             dualVideoSwitchTo = dualSwitchTo;
-            // Publish progress last: this volatile write makes all matrix and
-            // index writes above visible to the encoder thread.
             dualVideoSwitchProgress = dualSwitchProgress;
             dualVideoSwitching = true;
         }
@@ -4153,8 +3895,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0);
                 GLES20.glUseProgram(0);
 
-                // The encoder EGL context belongs to the same share group.
-                // Publish the texture only after all FBO writes are visible.
                 GLES20.glFinish();
                 CameraSnapshot snapshot = new CameraSnapshot(
                         texture[0], width, height, capturedTimestamp);
@@ -4288,8 +4028,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         currentSession = pending;
 
                         this.cameraId++;
-                        // Apply the replacement lens aspect crop in the same GL
-                        // frame as its new rotation and mirror matrices.
                         rebuildTextureBuffer(0);
                         copyActiveMatrices(0);
                         cameraXSingleSwitchAwaitingBind = false;
@@ -4346,9 +4084,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     && cameraXVideoTransitionActive && snapshot != null
                     && snapshot.belongsTo(this);
 
-            // A callback from the inactive concurrent surface must never make
-            // us draw or feed the encoder from an active OES texture which has
-            // not produced its first frame yet.
             if (surfaceIndex < 0 || surfaceIndex >= cameraFrameAvailable.length
                     || (!cameraFrameLatched[surfaceIndex] && !snapshotTransition)) {
                 return;
@@ -4374,16 +4109,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (bothCameras && !activeCameraFrame && !dualSurfaceSwitching
                     && !initialWideTimeoutRender
                     && (updateTexImage1 || updateTexImage2 || !snapshotTransition)) {
-                // The inactive CameraX preview still has to be drained via
-                // updateTexImage(), but it must not trigger a second complete
-                // draw, EGL swap and encoder pass for every camera frame.
                 return;
             }
 
-            // Drain vendor warm-up frames, but do not draw them, fade the
-            // cached cover or feed them to the encoder. The first visible and
-            // recorded rear frame must already use the requested ultra-wide
-            // physical lens.
             if (!initialWideTimeoutRender && useCameraX && !isFrontface
                     && activeCameraFrame
                     && nmShouldHoldCameraXInitialWideFrame(
@@ -4414,7 +4142,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     return;
                 }
                 recording = true;
-                legacyZoom = 0f; // each new round starts un-zoomed (legacy path)
+                legacyZoom = 0f;
                 updateFlash();
             }
 
@@ -4434,10 +4162,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 frameEncoder.frameAvailable(cameraSurface[surfaceIndex], bothCameras ? surfaceIndex : this.cameraId, System.nanoTime(), this);
             } else if (recording && useCameraX && !bothCameras
                     && cameraXVideoTransitionActive) {
-                // CameraX stops producing frames while its single-camera graph
-                // is rebound. Animator-driven preview renders must also feed
-                // the encoder, otherwise the visible pre-switch transition is
-                // missing from the actual recorded round video.
                 frameEncoder.transitionFrameAvailable(this.cameraId, this);
             }
 
@@ -4457,15 +4181,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             GLES20.glClearColor(0f, 0f, 0f, 1f);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
             if (snapshotTransition) {
-                // The snapshot is already cropped, rotated and mirrored exactly
-                // as the last visible OES frame. It is the opaque base until a
-                // replacement frame arrives, then the new live OES frame is
-                // alpha-blended over it. The circular view itself never moves.
                 drawCameraXSnapshot(1f, cameraXSingleSwitchBlur);
                 if (cameraXSingleSwitchNewFrame && liveCameraXSession != null
                         && liveCameraXSession.isSurfaceRequestCurrent(liveSurfaceGeneration)) {
-                    // drawCameraXSnapshot uses another program/attribute set.
-                    // Restore the external-OES pipeline for the live frame.
                     GLES20.glUseProgram(drawProgram);
                     GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
                     GLES20.glVertexAttribPointer(positionHandle, 3, GLES20.GL_FLOAT,
@@ -4478,19 +4196,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 }
             } else if (dualSurfaceSwitching && dualSwitchFrom >= 0 && dualSwitchTo >= 0
                     && cameraFrameAvailable[dualSwitchTo]) {
-                // The old live stream is the opaque base. Drawing the target
-                // stream over it with source alpha produces an actual
-                // crossfade: target*p + old*(1-p), with no bitmap copy and no
-                // camera rebind at any point.
                 drawScreenCamera(dualSwitchFrom, 1f);
                 drawScreenCamera(dualSwitchTo, dualSwitchProgress);
             } else if ((useCameraX || useCamera2) && !bothCameras && oldCameraTexture[0] != 0
                     && oldTextureTextureBuffer != null && cameraTextureAlpha < 1f) {
-                // Crossfade the actual OES video frames, not the circular view.
-                // Each side keeps its own crop and transform, so a front/rear
-                // aspect change cannot produce a one-frame vertical size jump.
-                // Camera1 already has Telegram's stock 3D/bitmap transition;
-                // layering this crossfade over it changes the apparent height.
                 GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT,
                         false, 8, oldTextureTextureBuffer);
                 GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false,
@@ -4526,11 +4235,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 return;
             }
 
-            // Publishing preview readiness used to depend on a later encoder
-            // callback. Some OEM front cameras deliver one frame and pause
-            // while AE converges, leaving a correctly rendered circle hidden
-            // until the user switched lenses. A successful window swap is the
-            // strongest possible proof that a real camera frame is visible.
             if (useCameraX && !cameraReady && !cameraXSingleSwitchAwaitingBind) {
                 postToUiIfCurrent(() -> {
                     if (!cameraReady && !cameraXSingleSwitchAwaitingBind
@@ -4615,10 +4319,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     break;
                 }
                 case DO_REINIT_MESSAGE: {
-                    // NimarkoGram: single-camera reinit always rebuilds slot 0 only, so the draw/encoder must
-                    // sample slot 0. After a dual->single fallback on the REAR camera surfaceIndex was left at 1;
-                    // without this reset the next flip would keep reading the destroyed cameraSurface[1] and the
-                    // preview/recording would freeze/black out. DO_REINIT only runs in single context, so this is safe.
                     surfaceIndex = 0;
                     dualSurfaceSwitching = false;
                     dualVideoSwitching = false;
@@ -4630,8 +4330,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     }
 
                     if (cameraSurface[0] != null) {
-                        // Preserve the exact last displayed texture transform
-                        // for the old-frame crossfade and encoder.
                         System.arraycopy(mSTMatrix, 0, moldSTMatrix, 0, 16);
                         System.arraycopy(mSTMatrix, 0, oldScreenSTMatrix, 0, 16);
                         System.arraycopy(mMVPMatrix, 0, oldScreenMVPMatrix, 0, 16);
@@ -4724,8 +4422,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     break;
                 }
                 case DO_SET_SURFACE_INDEX: {
-                    // NimarkoGram: absolute, GL-thread-authoritative surfaceIndex set (fallback to single camera).
-                    // Runs after any queued DO_FLIP, so it pins us to the surviving slot regardless of prior flips.
                     surfaceIndex = inputMessage.arg1;
                     dualSurfaceSwitching = false;
                     dualVideoSwitching = false;
@@ -4743,10 +4439,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     dualSwitchProgress = 0f;
                     dualSwitchTargetSession = inputMessage.obj;
                     updateSessionMatrix(dualSwitchTargetSession, dualSwitchTo);
-                    // Preserve CameraX's original zero-latency dual behaviour:
-                    // the active/encoded stream changes immediately. The
-                    // animation only blends the already-live old and new OES
-                    // textures on top of that commit; it never delays it.
                     surfaceIndex = dualSwitchTo;
                     currentSession = dualSwitchTargetSession;
                     copyActiveMatrices(surfaceIndex);
@@ -4846,10 +4538,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 enqueuePendingShutdown();
             };
             if (useCameraX) {
-                // CameraX owns each supplied Surface until SurfaceRequest's
-                // completion callback. Keep the GL thread and its
-                // SurfaceTextures alive until every active/retiring session
-                // has returned them; this never blocks the UI thread.
                 videoMessagesHelper.destroyCameraX(
                         InstantCameraView.this, enqueueShutdown);
             } else {
@@ -4954,7 +4642,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private static final int MSG_RESUME_RECORDING = 5;
 
     private static final int MSG_AUDIO_CAPTURE_STOPPED = 6;
-    /** Immutable transition values attached to one encoder frame message. */
     private static final int MSG_RETIRE_PREVIEW_INPUTS = 7;
     private static final class CameraVideoFrameState {
         final Integer cameraId;
@@ -5506,11 +5193,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     return;
                 }
                 started = true;
-            // NG: re-read user's quality choices each recording so settings
-            // changes apply on next recording without restart. We pin both
-            // resolution AND bitrate locally — the server-side appConfig
-            // `round_video_encoding.{diameter,video_bitrate,audio_bitrate}`
-            // would otherwise overwrite our preferred values at login.
                 setHeavyOperationsStopped(true);
             }
 
@@ -5524,12 +5206,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             videoWidth = resolution;
             videoHeight = resolution;
             videoBitrate = bitrate;
-            // Surface-input MediaCodec supports variable-frame-rate input: the
-            // timestamps decide the real cadence while KEY_FRAME_RATE is the
-            // intended upper operating rate. Match the CameraX 30-60 setting so
-            // genuine 60 fps frames are not discarded before muxing; a camera
-            // which dynamically falls back to 30 fps still produces a correct
-            // 30 fps file. Camera1/Camera2 keep Telegram's proven 30 fps path.
             frameRate = useCameraX
                     && app.nimarkogram.messenger.AppConfig.cameraXFpsRange
                     == app.nimarkogram.messenger.AppConfig.CameraXFpsRange30to60
@@ -5555,7 +5231,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     try {
                         sync.wait();
                     } catch (InterruptedException ie) {
-                        // ignore
                         interrupted = true;
                     }
                 }
@@ -5766,12 +5441,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 return;
             }
             long now = System.nanoTime();
-            // Never wall-clock-throttle real SurfaceTexture frames here.
-            // CameraX already negotiates the selected maximum and requestRender
-            // coalesces producer overload. The former 28 ms gate converted a
-            // perfectly valid 60 fps stream into 20-30 fps under normal callback
-            // jitter. Preserve the camera PTS and let the surface-input encoder
-            // handle the resulting variable frame rate.
             lastFrameSubmissionRealtimeNanos = now;
             prevTimestamp = timestamp;
             lastFrameSubmissionCameraId = cameraId;
@@ -5784,9 +5453,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             synchronized (sync) {
                 if (!ready || !encoderPrepared || handler == null || !source.isCurrentGeneration()) return;
             }
-            // Keep the frozen OES frame moving through the same encoder shader
-            // at roughly 30 fps while the blur value animates. Real camera
-            // frames always win and suppress a nearby synthetic one.
             long now = System.nanoTime();
             if (now - lastFrameSubmissionRealtimeNanos < 28_000_000L) return;
             if (prevTimestamp <= 0 || !cameraId.equals(lastFrameSubmissionCameraId)) return;
@@ -6065,9 +5731,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
             if (cameraChanged || lastTimestamp == -1) {
                 if (currentTimestamp != 0 && !firstVideoFrameSincePause) {
-                    //real dt lead to asynchron aduio and video
-                    //surface may return wrong measured timestamp so big or negative
-                    // `\_(._.)_/`
                     long dtTimestamps = (timestampNanos - lastTimestamp);
                     long dtReal = System.nanoTime() - lastCommittedFrameRealtimeNanos;
                     if (dtTimestamps < 0 || Math.abs(dtReal - dtTimestamps) > 100_000_000) {
@@ -6362,26 +6025,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             } catch (Exception e) {
                 FileLog.e(e);
             }
-//            if (videoEncoder != null) {
-//                try {
-//                    videoEncoder.stop();
-//                    videoEncoder.release();
-//                    videoEncoder = null;
-//                } catch (Exception e) {
-//                    FileLog.e(e);
-//                }
-//            }
-//            if (audioEncoder != null) {
-//                try {
-//                    audioEncoder.stop();
-//                    audioEncoder.release();
-//                    audioEncoder = null;
-//
-//                    setBluetoothScoOn(false);
-//                } catch (Exception e) {
-//                    FileLog.e(e);
-//                }
-//            }
             if (mediaMuxer != null) {
                 if (WRITE_TO_FILE_IN_BACKGROUND) {
                     CountDownLatch countDownLatch = new CountDownLatch(1);
@@ -6406,7 +6049,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     }
                 }
             }
-//            FileLoader.getInstance(currentAccount).cancelFileUpload(videoFile.getAbsolutePath(), false);
             releaseEncoderSurface();
             AndroidUtilities.runOnUIThread(() -> {
                 if (pausePreviewToken != token || cancelled || textureView == null
@@ -6863,13 +6505,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         }
 
-        /**
-         * Some selectable sources (VOICE_CALL/UPLINK/DOWNLINK and REMOTE_SUBMIX)
-         * require signature permissions. They can construct successfully and
-         * still fail at startRecording(), which used to abort the whole round
-         * encoder. Try the configured source first, then ordinary app-safe
-         * camera/mic sources.
-         */
         private AudioRecord createStartedAudioRecorder(int configuredSource, int bufferSize) {
             int requestedChannels = audioInputChannels;
             for (int channels = requestedChannels; channels >= 1; channels--) {
@@ -6946,9 +6581,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             format.setInteger(
                     MediaFormat.KEY_I_FRAME_INTERVAL, IFRAME_INTERVAL);
             if (highProfile) {
-                // Let the codec choose the level. Pinning AVCLevel31 made a
-                // number of otherwise capable vendor encoders reject the
-                // format even though they advertise High Profile support.
                 format.setInteger(
                         MediaFormat.KEY_PROFILE,
                         MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
@@ -6995,20 +6627,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         || videoCapabilities.areSizeAndRateSupported(
                                 videoWidth, videoHeight, frameRate);
             } catch (Throwable error) {
-                // Vendor capability tables are not always complete. Let the
-                // real configure/start attempt decide; it has a guarded 30 fps
-                // fallback below.
                 FileLog.e("InstantCamera: unable to query AVC frame-rate support", error);
                 return true;
             }
         }
 
-        /**
-         * Keep the cleaner encoder profile used by the former working round
-         * camera, but never trust an OEM capability table blindly. A codec
-         * which advertises High Profile and still rejects it is recreated and
-         * configured with its platform default profile.
-         */
         private MediaCodec createConfiguredVideoEncoder() throws Exception {
             MediaCodec candidate = MediaCodec.createEncoderByType(VIDEO_MIME_TYPE);
             String candidateName = candidate.getName();
@@ -7087,10 +6710,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     throw preferredError;
                 }
 
-                // Some OEM codecs advertise 512x512@60 and accept configure,
-                // but reject createInputSurface() or start() under current
-                // thermal/concurrent-camera load. Retry the complete codec
-                // lifecycle at Telegram's stable 30 fps baseline.
                 FileLog.e("InstantCamera: AVC " + requestedFrameRate
                         + " fps start failed, retrying " + DEFAULT_FRAME_RATE,
                         preferredError);
@@ -7444,12 +7063,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             ByteBuffer[] encoderOutputBuffers = null;
             long drainDeadline = SystemClock.elapsedRealtime() + 2000;
             while (true) {
-                // At 60 fps the whole producer budget is 16.7 ms. Waiting up
-                // to 10 ms for an output buffer before every EGL submission
-                // can itself make the encoder miss alternate CameraX frames.
-                // Drain everything already available without blocking during
-                // recording; EOS still waits because every final sample must
-                // be collected before the muxer is closed.
                 if (endOfStream && SystemClock.elapsedRealtime() >= drainDeadline) {
                     throw new IllegalStateException("Timed out draining round video encoder");
                 }
@@ -7679,12 +7292,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     "   gl_FragColor = vec4(color * alpha, alpha);\n" +
                     "}\n";
         }
-        //apply bilinear filtering
         return "#extension GL_OES_EGL_image_external : require\n" +
                 "precision highp float;\n" +
-                "varying vec2 vTextureCoord;\n" + //uv
-                "uniform vec2 resolution;\n" + //rendering texture
-                "uniform vec2 preview;\n" + //original texture size
+                "varying vec2 vTextureCoord;\n" +
+                "uniform vec2 resolution;\n" +
+                "uniform vec2 preview;\n" +
                 "uniform float alpha;\n" +
 
                 "uniform samplerExternalOES sTexture;\n" +
@@ -7784,9 +7396,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
         return "#extension GL_OES_EGL_image_external : require\n" +
                 "precision highp float;\n" +
-                "varying vec2 vTextureCoord;\n" + //uv
-                "uniform vec2 resolution;\n" + //rendering texture
-                "uniform vec2 preview;\n" + //original texture size
+                "varying vec2 vTextureCoord;\n" +
+                "uniform vec2 resolution;\n" +
+                "uniform vec2 preview;\n" +
                 "uniform float alpha;\n" +
                 "uniform vec2 texelSize;\n" +
                 "uniform float switchBlur;\n" +
@@ -7897,7 +7509,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 muteAnimation.setInterpolator(new DecelerateInterpolator());
                 muteAnimation.start();
             } else {
-                //baseFragment.checkRecordLocked(false);
             }
         }
 
@@ -7940,7 +7551,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 pointerId1 = ev.getPointerId(0);
                 pointerId2 = ev.getPointerId(1);
                 isInPinchToZoomTouchMode = true;
-                // A second finger landed → pinch takes over; abandon single drag.
                 singleZoomMaybe = false;
                 singleZoomActive = false;
                 roundFocusTapMaybe = false;
@@ -7948,8 +7558,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 AndroidUtilities.rectTmp.set(cameraContainer.getX(), cameraContainer.getY(), cameraContainer.getX() + cameraContainer.getMeasuredWidth(), cameraContainer.getY() + cameraContainer.getMeasuredHeight());
                 maybePinchToZoomTouchMode = AndroidUtilities.rectTmp.contains(ev.getX(), ev.getY());
-                // Arm single-finger drag-to-zoom: only while recording, on the
-                // camera circle, and not during a spring-back animation.
                 if (maybePinchToZoomTouchMode && recording && finishZoomTransition == null) {
                     singleZoomMaybe = true;
                     singleZoomActive = false;
@@ -8011,7 +7619,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE && singleZoomMaybe
                 && !isInPinchToZoomTouchMode && ev.getPointerCount() == 1) {
-            float dy = singleZoomStartY - ev.getY(); // up = positive = zoom in
+            float dy = singleZoomStartY - ev.getY();
             if (roundFocusTapMaybe && Math.hypot(ev.getX() - roundFocusTapX,
                     ev.getY() - roundFocusTapY) > dp(8)) {
                 cancelRoundFocusLongPress();
@@ -8043,8 +7651,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             cancelRoundFocusLongPress();
             roundFocusTapMaybe = false;
             roundFocusLongPressed = false;
-            // Single-finger zoom is PERSISTENT — just end the gesture, keep the
-            // zoom where the user left it.
             singleZoomMaybe = false;
             singleZoomActive = false;
         }
@@ -8144,7 +7750,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         pointerId1 = pointerId2 = -1;
     }
 
-    /** Current persistent zoom: ratio for camera2, 0..1 for the legacy path. */
     private float currentRoundZoomRatio() {
         if (roundZoomSpringRunning && roundZoomSession == roundZoomSessionIdentity()) {
             if (roundZoomControlMotion) {
@@ -8161,10 +7766,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         return legacyZoom;
     }
 
-    /**
-     * Maps a vertical drag (px, up = positive) onto a persistent zoom. A full
-     * range sweep takes ~a 0.42×screen-height drag, which feels natural one-handed.
-     */
     private void applySingleDragZoom(float dyPx) {
         float travel = Math.max(AndroidUtilities.dp(160), getMeasuredHeight() * 0.42f);
         if (useCameraX) {

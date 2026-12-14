@@ -855,6 +855,9 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         private int searchId;
         private long searchUserId;
         private int searchLoginTime;
+        private long nextHistoryCheck;
+        private final java.util.HashSet<Integer> deletedIds = new java.util.HashSet<>();
+
         public long channel_id;
         public int message_id;
 
@@ -865,6 +868,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         public void fetch(TLRPC.UserFull userInfo, boolean refreshCache) {
             if (userInfo == null || (userInfo.flags2 & 64) == 0) {
                 searchId++;
+                deletedIds.clear();
+                nextHistoryCheck = 0;
                 loading = false;
                 channel_id = 0;
                 message_id = 0;
@@ -884,6 +889,10 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             final UserConfig config = UserConfig.getInstance(currentAccount);
             final long selfId = config.getClientUserId();
             final boolean sameSession = searchUserId == selfId && searchLoginTime == config.loginTime;
+            if (!sameSession || this.channel_id != channel_id) {
+                deletedIds.clear();
+                nextHistoryCheck = 0;
+            }
             if (channel_id <= 0) {
                 ++searchId;
                 searchUserId = selfId;
@@ -978,6 +987,76 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             });
         }
 
+        private boolean ownsChannel(long channelId) {
+            return channelId > 0 && channel_id == channelId && searchUserId != 0 && isCurrent(searchId, searchUserId);
+        }
+
+        public boolean refreshLatest(long channelId, boolean force) {
+            if (!ownsChannel(channelId) || !force && (loading || android.os.SystemClock.elapsedRealtime() < nextHistoryCheck)) return false;
+            loading = true;
+            requestMessages(++searchId, searchUserId, channelId, message_id, true);
+            return true;
+        }
+
+        public boolean onMessages(long channelId, java.util.List<?> changes, boolean editsOnly) {
+            if (!ownsChannel(channelId)) return false;
+            final ArrayList<TLRPC.Message> messages = new ArrayList<>();
+            for (MessageObject old : messageObjects) messages.add(old.messageOwner);
+            final int latest = messages.isEmpty() ? 0 : messages.get(messages.size() - 1).id;
+            boolean changed = false;
+            for (Object value : changes) {
+                if (!(value instanceof MessageObject)) continue;
+                MessageObject item = (MessageObject) value;
+                TLRPC.Message message = item.messageOwner;
+                if (item.currentAccount != currentAccount || item.deleted || !isUsableMessage(message)
+                        || item.getDialogId() != -channelId || deletedIds.contains(message.id)) continue;
+                int index = -1;
+                for (int i = 0; i < messages.size(); i++) {
+                    if (messages.get(i).id == message.id) {
+                        index = i;
+                        break;
+                    }
+                }
+                if (index >= 0) {
+                    if (message.edit_date < messages.get(index).edit_date) continue;
+                    messages.set(index, message);
+                } else {
+                    boolean editingTarget = loading && messages.isEmpty() && message.id == message_id;
+                    if (editsOnly && !editingTarget) continue;
+                    if (message.id < latest && (message.grouped_id == 0
+                            || messages.get(messages.size() - 1).grouped_id != message.grouped_id)) continue;
+                    messages.add(message);
+                }
+                changed = true;
+            }
+            if (!changed || !selectMessages(messages)) return false;
+            ++searchId;
+            done(false);
+            return true;
+        }
+
+        public boolean onDeleted(long channelId, java.util.List<?> ids) {
+            if (!ownsChannel(channelId) || ids.isEmpty()) return false;
+            boolean changed = false;
+            for (int i = messageObjects.size() - 1; i >= 0; i--) {
+                int id = messageObjects.get(i).getId();
+                if (ids.contains(id)) {
+                    deletedIds.add(id);
+                    messageObjects.remove(i);
+                    changed = true;
+                }
+            }
+            if (loading && ids.contains(message_id)) {
+                deletedIds.add(message_id);
+                changed = true;
+            }
+            if (!changed) return false;
+            ++searchId;
+            nextHistoryCheck = 0;
+            done(false);
+            return true;
+        }
+
         private boolean isCurrent(int generation, long selfId) {
             final UserConfig config = UserConfig.getInstance(currentAccount);
             return generation == searchId && selfId == config.getClientUserId() && searchLoginTime == config.loginTime;
@@ -990,7 +1069,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         private boolean selectMessages(ArrayList<TLRPC.Message> messages) {
             final ArrayList<TLRPC.Message> usable = new ArrayList<>();
             for (TLRPC.Message message : messages) {
-                if (isUsableMessage(message)) usable.add(message);
+                if (isUsableMessage(message) && !deletedIds.contains(message.id)) usable.add(message);
             }
             if (usable.isEmpty()) return false;
             Collections.sort(usable, Comparator.comparingInt(msg -> msg.id));
@@ -1010,6 +1089,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             if (!isCurrent(generation, selfId)) return;
             final MessagesController controller = MessagesController.getInstance(currentAccount);
             final org.telegram.tgnet.TLObject request;
+            nextHistoryCheck = android.os.SystemClock.elapsedRealtime() + 5000L;
             if (history) {
                 final TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
                 req.peer = controller.getInputPeer(-channelId);
@@ -1032,6 +1112,19 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                     controller.putChats(res.chats, false);
                     final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
                     storage.putUsersAndChats(res.users, res.chats, true, true);
+                    for (int i = res.messages.size() - 1; i >= 0; --i) {
+                        TLRPC.Message item = res.messages.get(i);
+                        if (deletedIds.contains(item.id)) {
+                            res.messages.remove(i);
+                            continue;
+                        }
+                        for (MessageObject live : messageObjects) {
+                            if (live.getId() == item.id && live.messageOwner.edit_date > item.edit_date) {
+                                res.messages.set(i, live.messageOwner);
+                                break;
+                            }
+                        }
+                    }
                     storage.putMessages(res, -channelId, MessagesController.LOAD_AROUND_MESSAGE, 0, false, 0, 0);
                     if (selectMessages(res.messages)) {
                         done(false);
@@ -1041,6 +1134,9 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                         requestMessages(generation, selfId, channelId, messageId, true);
                         return;
                     }
+                    messageObjects.clear();
+                    done(false);
+                    return;
                 }
                 done(true, err != null && (err.code < 0 || err.code >= 500) && !messageObjects.isEmpty());
             }));
@@ -1049,7 +1145,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         private ArrayList<Runnable> callbacks = new ArrayList<>();
 
         public void subscribe(Runnable callback) {
-            if (loaded) {
+            if (loaded && !loading) {
                 callback.run();
             } else {
                 callbacks.add(callback);

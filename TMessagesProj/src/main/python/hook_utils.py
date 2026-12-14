@@ -12,33 +12,6 @@ _CLASS_CACHE = {}
 _FIELD_CACHE = {}
 _MAX_FIELD_CACHE_SIZE = 256
 
-# Remap table for HOOK-TARGET classes.
-#
-# exteraGram plugins resolve a class by its `com.exteragram.messenger.*` name
-# and then Xposed-hook its methods/constructors or use it as a reflection
-# parameter type. The running app, however, instantiates the REAL
-# `app.nimarkogram.messenger.*` classes; the `com.exteragram.*` twins are
-# either subclass ALIASES (so a hook installed on the alias' Method/Constructor
-# never fires on the real instance's dispatch) or do not exist at all. For
-# these specific classes we resolve and return the REAL class so hooks fire and
-# reflection signatures line up.
-#
-# DELIBERATELY NOT REMAPPED (must keep returning the bridge):
-#   - PluginsController  -> bridge exposes a Chaquopy-safe LinkedHashMap
-#                           snapshot `plugins`; the real ConcurrentHashMap
-#                           reintroduces a reflection bug.
-#   - Plugin, plugins.models.*, PluginsConstants, ExteraConfig, BuildConfig,
-#     all enums, utils.* -> bridge has translation/forwarder behavior or no
-#                           hookable app twin (they are CALLED, not hooked).
-#   - AppEvent / speech.ui.LoadingModelView / ai.* -> no real app twin exists;
-#                           callers already degrade gracefully on None.
-#
-# NOTE: InstallPluginBottomSheet$PluginInstallParams and
-# PluginsController$PluginValidationResult are remapped because they are the
-# *parameter types* of the REAL InstallPluginBottomSheet constructor that
-# quantahut hooks; Java reflection requires the exact real nested type for the
-# getDeclaredConstructor lookup to resolve. Remapping these nested types does
-# not affect resolution of the PluginsController class itself.
 _HOOK_TARGET_REMAP = {
     'org.telegram.ui.ActionBar.Theme$MessageDrawable': 'org.telegram.ui.ActionBar.MessageDrawable',
     'org.telegram.ui.ActionBar.Theme$MessageDrawable$PathDrawParams': 'org.telegram.ui.ActionBar.MessageDrawable$PathDrawParams',
@@ -60,13 +33,8 @@ _HOOK_TARGET_REMAP = {
         'app.nimarkogram.messenger.plugins.PythonPluginsEngine',
     'com.exteragram.messenger.plugins.PluginsController$PluginValidationResult':
         'app.nimarkogram.messenger.plugins.PluginsController$PluginValidationResult',
-    # Plugin: used as a class-typed param in PluginCell.getDeclaredMethod("set",
-    # Plugin, PluginCellDelegate) — the real signature uses app.nimarkogram.Plugin,
-    # so find_class("...Plugin") MUST return the real class for the lookup to match.
     'com.exteragram.messenger.plugins.Plugin':
         'app.nimarkogram.messenger.plugins.Plugin',
-    # TranslateCallback: used as a dynamic_proxy() base, then the proxy is passed
-    # to the real TranslatorUtils.translate(...) — must be the real interface.
     'com.exteragram.messenger.utils.text.TranslatorUtils$TranslateCallback':
         'app.nimarkogram.messenger.utils.text.TranslatorUtils$TranslateCallback',
 }
@@ -78,10 +46,6 @@ def find_class(class_name: str) -> Optional[JavaClass]:
     if cached is not None:
         return cached
 
-    # HOOK-TARGET remap: resolve the REAL app class so hooks fire / reflection
-    # signatures match. On any failure, fall through to the normal resolution
-    # of the original name so behavior never regresses. Never raises.
-    # Also works if this module captured java.jclass before compat installation.
     remapped = (_HOOK_TARGET_REMAP.get(class_name) or _remap_proxy_class(class_name)
                 or _remap_legacy_class(class_name))
     if remapped is not None:
@@ -99,10 +63,6 @@ def find_class(class_name: str) -> Optional[JavaClass]:
         _CLASS_CACHE[class_name] = clazz
         return clazz
     except Exception as original_error:
-        # Generic namespace fallback for old plugins which reference a class
-        # that moved unchanged from exteraGram to NimarkoGram. Explicit
-        # entries above still win, and an existing com.exteragram bridge is
-        # always preferred, so adapter classes keep their translation logic.
         current_name = _fallback_extera_class(class_name)
         if current_name is not None:
             try:

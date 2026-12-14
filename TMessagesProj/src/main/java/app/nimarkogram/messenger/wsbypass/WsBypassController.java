@@ -5,6 +5,8 @@ package app.nimarkogram.messenger.wsbypass;
 import app.nimarkogram.messenger.wsbypass.voip.VoipBypassConfig;
 import app.nimarkogram.messenger.wsbypass.voip.VoipRelayAuth;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.MessagesController;
+import org.telegram.utils.proxy.ProxySettings;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
@@ -123,6 +125,7 @@ public final class WsBypassController {
     }
 
     public void ensureStartedSync() {
+        ProxyApplier.restoreForVpn();
         if (!VoipBypassConfig
                 .isDataBypassEnabled() || enforceVpnSuspensionFresh()) return;
         long token = claimStart();
@@ -132,6 +135,16 @@ public final class WsBypassController {
         } catch (Throwable t) {
             FileLog.e("WsBypassController.ensureStartedSync", t);
             releaseStart(token);
+        }
+    }
+
+    public void beforeExternalProxySelection(ProxySettings settings) {
+        synchronized (lifecycleLock) {
+            boolean restoreCalls = ProxyApplier.releaseForSelection(settings);
+            if (VoipBypassConfig.isDataBypassEnabled()) setEnabled(false);
+            if (restoreCalls) {
+                MessagesController.getGlobalMainSettings().edit().putBoolean("proxy_enabled_calls", true).apply();
+            }
         }
     }
 

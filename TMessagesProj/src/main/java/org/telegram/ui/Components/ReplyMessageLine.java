@@ -206,7 +206,6 @@ public class ReplyMessageLine {
         backgroundColor = Theme.multAlpha(nameColor, 0.10f);
         emojiDocumentId = p.background_emoji_id;
         stickerDocumentId = p.gift_emoji_id;
-        // NimarkoGram (CG parity): the user can opt out of background emoji on reply lines.
         if (emojiDocumentId != 0 && emoji == null && parentView != null && app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji) {
             emoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(parentView, false, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC);
             if (parentView instanceof ChatMessageCell ? ((ChatMessageCell) parentView).isCellAttachedToWindow() : parentView.isAttachedToWindow()) {
@@ -289,8 +288,6 @@ public class ReplyMessageLine {
             if (uid != 0) {
                 user = MessagesController.getInstance(messageObject.currentAccount).getUser(uid);
             }
-            // NimarkoGram (CG parity): collectible-color resolution is opt-in via
-            // replyCustomColors / replyBackgroundEmoji to keep reply lines neutral.
             if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (app.nimarkogram.messenger.AppConfig.replyCustomColors || app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji)) {
                 return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider);
             }
@@ -320,9 +317,6 @@ public class ReplyMessageLine {
                 }
             } else if (messageObject.messageOwner != null && messageObject.messageOwner.fwd_from != null && messageObject.messageOwner.fwd_from.from_id != null) {
                 long dialogId = DialogObject.getPeerDialogId(messageObject.messageOwner.fwd_from.from_id);
-                // NimarkoGram (CG parity): replyCustomColors gates the per-peer color
-                // tint on forwarded-from reply previews; replyBackgroundEmoji gates the
-                // background emoji glyph baked into the same line.
                 if (dialogId < 0) {
                     TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-dialogId);
                     if (!(messageObject.isOutOwner() || type == TYPE_CODE) && chat != null && chat.color instanceof TLRPC.TL_peerColorCollectible && (app.nimarkogram.messenger.AppConfig.replyCustomColors || app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji)) {

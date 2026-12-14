@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Modifications Copyright (C) 2026 Ettacent. Gander (MIT); see the accompanying Gander license. */
 export const SOURCE_SHA256 = 'cb16c869e1baf901230b7603802353e9841f60a994c2e72c47b172dda9c2ace4';
 export const CLASSIFIER_SHA256 = '9839f27669079f6152c817650e7bf830aaec394032a8f76e5fbc1069e5dccdd5';

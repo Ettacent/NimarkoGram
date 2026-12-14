@@ -3235,7 +3235,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 newMsg.fwd_from.flags |= 8;
                             }
                         }
-                        // header so forwarded messages don't look brand-new when msgForwardDate is on.
                         if (app.nimarkogram.messenger.AppConfig.msgForwardDate && !msgObj.isForwarded()) {
                             newMsg.fwd_from.date = msgObj.messageOwner.date;
                         }
@@ -3864,8 +3863,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             int type = -1;
             DelayedMessage delayedMessage = null;
             long peer = messageObject.getDialogId();
-            // NimarkoGram: local premium emoji — same conversion as the send
-            // path so an edited message keeps non-premium custom emoji.
             try {
                 app.nimarkogram.messenger.utils.LocalEmoji.replaceCustomEmojis(
                         currentAccount, peer, messageObject.messageOwner.entities);
@@ -5451,13 +5448,12 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (mediaSubmission != null && !mediaSubmission.allows(_smpInParam)) return;
         if (_smpInParam != null && _smpInParam.preparedVoiceOwnership != null
                 && _smpInParam.preparedVoiceOwnership.pluginOwnsFile) return;
-        // NimarkoGram plugin engine — pre-send hook. May mutate or cancel the outgoing message.
         try {
             _smpInParam = app.nimarkogram.messenger.distribution.ClientPlugins
                     .executeSendMessageHook(currentAccount, _smpInParam);
             if (_smpInParam == null) {
                 if (submission != null) submission.outcome = PreparedVoiceSendOutcome.PLUGIN_CANCELLED;
-                return; // cancelled by a plugin
+                return;
             }
         } catch (Throwable t) {
             FileLog.e("plugin sendMessage hook failed", t);
@@ -5468,8 +5464,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (submission != null && (sendMessageParams.retryMessageObject != null
                 || sendMessageParams.params != null
                 && Utilities.parseLong(sendMessageParams.params.get("groupId")) != 0)) return;
-        // NimarkoGram: local premium emoji — rewrite custom-emoji entities into
-        // tg://emoji?id= text-URLs so a non-premium account can still send them.
         try {
             app.nimarkogram.messenger.utils.LocalEmoji.replaceCustomEmojis(
                     currentAccount, sendMessageParams.peer, sendMessageParams.entities);
@@ -5498,9 +5492,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         boolean searchLinks = sendMessageParams.searchLinks;
         MessageObject retryMessageObject = sendMessageParams.retryMessageObject;
         ArrayList<TLRPC.MessageEntity> entities = sendMessageParams.entities;
-        // NimarkoGram: pre-reform Russian orthography (до 1918) — convert the outgoing text to the old
-        // spelling right before sending. Default OFF. Remaps entity offsets since the text length changes;
-        // leaves URLs/mentions/hashtags/code/pre entities' spans handled by the converter's skip list.
         if (app.nimarkogram.messenger.AppConfig.preReformRussian) {
             try {
                 if (message != null && message.length() > 0) {
@@ -5528,9 +5519,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         MessageObject.SendAnimationData sendAnimationData = sendMessageParams.sendAnimationData;
         boolean updateStickersOrder = sendMessageParams.updateStickersOrder;
         boolean hasMediaSpoilers = sendMessageParams.hasMediaSpoilers;
-        // outgoing GIF documents. One-shot per send — the flag stays on until the
-        // user disables it from settings, but each individual document is checked
-        // here so it only applies to actual GIFs (not other documents).
         if (app.nimarkogram.messenger.AppConfig.gifSpoilers
                 && document != null
                 && MessageObject.isGifDocument(document)) {
@@ -5571,8 +5559,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             caption = "";
         }
 
-        // attach a reply-quote built from the replied-to message so the recipient
-        // sees the context inline. Skip channel-post comments (linked discussion,
         if (app.nimarkogram.messenger.AppConfig.autoQuoteReplies && replyToMsg != null) {
             boolean isComments = replyToMsg.messageOwner.fwd_from != null && replyToMsg.messageOwner.fwd_from.channel_post != 0;
             boolean isTopic = app.nimarkogram.messenger.utils.chats.ChatHelper
@@ -7656,9 +7642,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         } catch (Exception e) {
             if (mediaSubmission != null) mediaSubmission.accepted = false;
             FileLog.e(e);
-            // An exception may happen before the local outgoing message has
-            // been constructed. The old error path dereferenced newMsg
-            // unconditionally, masking the original failure with a second NPE.
             TLRPC.Message failedMessage = newMsg;
             if (failedMessage == null && newMsgObj != null) {
                 failedMessage = newMsgObj.messageOwner;
@@ -10618,7 +10601,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public TLRPC.TL_photo generatePhotoSizes(String path, Uri imageUri) {
-        // that don't pass the highQuality flag (e.g. clipboard / share intents).
         return generatePhotoSizes(null, path, imageUri, app.nimarkogram.messenger.AppConfig.largePhotos);
     }
 

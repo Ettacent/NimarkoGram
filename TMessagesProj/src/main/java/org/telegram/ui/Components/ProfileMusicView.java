@@ -122,7 +122,11 @@ public class ProfileMusicView extends View {
 
     protected final boolean canAnimateProfileContent() {
         ProfileRowAnimation row = getProfileRowAnimation();
-        return row != null && row.checkContext() && isProfilePillVisible() && (contentPresented || outgoingAuthor != null);
+        return row != null && row.checkContext() && isProfilePillVisible() && (contentPresented || isContentChanging());
+    }
+
+    protected boolean isContentChanging() {
+        return outgoingAuthor != null;
     }
 
     protected final void clearProfileContentPresentation() {
@@ -143,7 +147,7 @@ public class ProfileMusicView extends View {
     protected boolean isProfileTextVisible(Canvas canvas, RectF bounds) {
         float left = bounds.left + dp(8) + dp(16.6f);
         float right = Math.min(bounds.right - dp(8), left + author.getWidth() + title.getWidth());
-        return textProgress > 0f && left < right
+        return textProgress > .5f && left < right
                 && isProfileTextAreaVisible(canvas, left, bounds.top, right, bounds.bottom);
     }
 
@@ -170,7 +174,8 @@ public class ProfileMusicView extends View {
 
     private void sampleText(long now) {
         if (outgoingAuthor == null) return;
-        textProgress = replacementProgress(now, textStartedAt);
+        float p = Math.max(0f, Math.min(1f, (now - textStartedAt) / (float) MessagePreviewCrossfade.FADE_THROUGH_DURATION_MS));
+        textProgress = MessagePreviewCrossfade.fadeThroughProgress(p);
         if (textProgress >= 1f) {
             outgoingAuthor = outgoingTitle = null;
             outgoingTextAlpha = 0f;
@@ -513,18 +518,15 @@ public class ProfileMusicView extends View {
         author = author == null ? "" : author;
         title = title == null ? "" : title;
         if (TextUtils.equals(authorText, author) && TextUtils.equals(titleText, title)) return;
-        boolean animated = canAnimateProfileContent();
-        long now = UiAnimationClock.now();
-        float oldAlpha = outgoingTextAlpha * (1f - textProgress);
-        if (animated && outgoingAuthor != null && (!contentPresented || oldAlpha > textProgress)) {
-            outgoingTextAlpha = oldAlpha;
-        } else {
-            outgoingAuthor = animated ? this.author : null;
-            outgoingTitle = animated ? this.title : null;
-            outgoingTextAlpha = animated ? textProgress : 0f;
+        if (!canAnimateProfileContent()) {
+            finishProfileContentAnimation();
+        } else if (outgoingAuthor == null || textProgress > .5f) {
+            outgoingAuthor = this.author;
+            outgoingTitle = this.title;
+            outgoingTextAlpha = Math.max(0f, 2f * textProgress - 1f);
+            textProgress = 0f;
+            textStartedAt = UiAnimationClock.now();
         }
-        textProgress = animated ? 0f : 1f;
-        textStartedAt = now;
         authorText = author.toString();
         titleText = title.toString();
         this.author = Text.ui(author, 11, AndroidUtilities.bold());
@@ -679,19 +681,23 @@ public class ProfileMusicView extends View {
         icon.draw(canvas);
 
         canvas.translate(dp(16.6f), 0);
-        if (outgoingAuthor != null) {
+        if (outgoingAuthor != null && textProgress < .5f) {
+            float opacity = Math.min(outgoingTextAlpha, 1f - 2f * textProgress);
             fitMusicText(outgoingAuthor, outgoingTitle, contentDrawWidth + dp(16));
             canvas.save();
-            outgoingAuthor.draw(canvas, 0, cy, textColor, alpha * outgoingTextAlpha * (1f - textProgress));
+            outgoingAuthor.draw(canvas, 0, cy, textColor, alpha * opacity);
             canvas.translate(outgoingAuthor.getWidth(), 0);
-            outgoingTitle.draw(canvas, 0, cy, textColor, 0.85f * alpha * outgoingTextAlpha * (1f - textProgress));
+            outgoingTitle.draw(canvas, 0, cy, textColor, 0.85f * alpha * opacity);
             canvas.restore();
         }
-        canvas.save();
-        this.author.draw(canvas, 0, cy, textColor, alpha * textProgress);
-        canvas.translate(this.author.getWidth(), 0);
-        this.title.draw(canvas, 0, cy, textColor, 0.85f * alpha * textProgress);
-        canvas.restore();
+        if (textProgress > .5f) {
+            float opacity = 2f * textProgress - 1f;
+            canvas.save();
+            this.author.draw(canvas, 0, cy, textColor, alpha * opacity);
+            canvas.translate(this.author.getWidth(), 0);
+            this.title.draw(canvas, 0, cy, textColor, 0.85f * alpha * opacity);
+            canvas.restore();
+        }
         canvas.translate(isProfileAnimationEnabled() ? Math.max(0f, contentDrawWidth - dp(16.6f) - dp(8))
                 : this.author.getWidth() + this.title.getWidth(), 0);
 

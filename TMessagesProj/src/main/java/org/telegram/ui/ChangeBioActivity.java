@@ -32,6 +32,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.ProfileUpdates;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -219,30 +220,20 @@ public class ChangeBioActivity extends BaseFragment {
         req.about = newName;
         req.flags |= 4;
 
-        final int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-            if (error == null) {
-                final TLRPC.User user = (TLRPC.User)response;
-                AndroidUtilities.runOnUIThread(() -> {
-                    try {
-                        progressDialog.dismiss();
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
-                    userFull.about = newName;
-                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.userInfoDidLoad, user.id, userFull);
-                    finishFragment();
-                });
-            } else {
-                AndroidUtilities.runOnUIThread(() -> {
-                    try {
-                        progressDialog.dismiss();
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
-                    AlertsCreator.processError(currentAccount, error, ChangeBioActivity.this, req);
-                });
+        final ProfileUpdates.Change edit = getMessagesController().profileUpdates().begin();
+        final int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            try {
+                progressDialog.dismiss();
+            } catch (Exception e) {
+                FileLog.e(e);
             }
-        }, ConnectionsManager.RequestFlagFailOnServerErrors);
+            if (!edit.isCurrent()) return;
+            final boolean saved = error == null && edit.apply(req, response);
+            if (isFinished || currentAccount != UserConfig.selectedAccount) return;
+            if (saved) finishFragment();
+            else if (error != null) AlertsCreator.processError(currentAccount, error, ChangeBioActivity.this, req);
+            else org.telegram.ui.Components.BulletinFactory.showError(LocaleController.getString(R.string.UnknownError));
+        }), ConnectionsManager.RequestFlagFailOnServerErrors);
         ConnectionsManager.getInstance(currentAccount).bindRequestToGuid(reqId, classGuid);
 
         progressDialog.setOnCancelListener(dialog -> ConnectionsManager.getInstance(currentAccount).cancelRequest(reqId, true));

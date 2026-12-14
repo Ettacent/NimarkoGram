@@ -114,13 +114,6 @@ public class Emoji {
         }
     }
 
-    /**
-     * NimarkoGram: render a standard emoji to a Bitmap SYNCHRONOUSLY (for notification icons,
-     * where the device font renders some glyphs broken). Loads + alpha-masks the atlas page on
-     * the calling thread if needed (mirrors {@link #loadEmoji}), so it never paints the async
-     * placeholder. Returns null if the code isn't a known emoji or the atlas can't be read.
-     * Call off the UI thread.
-     */
     public static Bitmap renderEmojiToBitmapSync(CharSequence code, int sizePx) {
         try {
             DrawableInfo info = getDrawableInfo(code);
@@ -404,7 +397,6 @@ public class Emoji {
                 b = getBounds();
             }
 
-            // NimarkoGram: render system emoji typeface when systemEmoji flag is on.
             if (app.nimarkogram.messenger.AppConfig.systemEmoji) {
                 String emoji = fixEmoji(EmojiData.data[info.page][info.emojiIndex]);
                 if (fadeOwner != null && (systemEmojiOwner == null || systemEmojiOwner.get() != fadeOwner)) {

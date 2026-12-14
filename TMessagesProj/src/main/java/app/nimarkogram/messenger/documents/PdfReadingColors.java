@@ -7,7 +7,7 @@ final class PdfReadingColors {
     private static final float[] LUMA = {.2126f, .7152f, .0722f};
     final float[] matrix = new float[20];
     int page = 0xffffffff;
-    boolean filtered;
+    int ink = 0xff000000;
     boolean dark;
     private int lastPaper, lastInk;
     private boolean initialized;
@@ -20,11 +20,11 @@ final class PdfReadingColors {
         lastPaper = paper;
         lastInk = ink;
         this.dark = dark;
-        filtered = false;
         Arrays.fill(matrix, 0f);
         if (!dark) {
             matrix[0] = matrix[6] = matrix[12] = matrix[18] = 1;
             page = 0xffffffff;
+            this.ink = 0xff000000;
             return true;
         }
         float chroma = .16f;
@@ -52,6 +52,7 @@ final class PdfReadingColors {
         }
         matrix[18] = 1f;
         page = mappedPage;
+        this.ink = DocumentColors.text(ink, page);
         return true;
     }
 

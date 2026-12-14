@@ -1,5 +1,8 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 import java.nio.channels.OverlappingFileLockException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 def mediaDirectory = new File(settingsDir, 'TMessagesProj_Modules/media')
@@ -27,6 +30,33 @@ def git = { List<String> arguments ->
     [process.exitValue(), output.toString()]
 }
 
+def migrateRetiringRelease = { File patch ->
+    def path = 'libraries/exoplayer/src/main/java/androidx/media3/exoplayer/RetiringPlayerRelease.java'
+    def file = new File(mediaDirectory, path)
+    if (!file.isFile() || file.canonicalFile != new File(mediaDirectory.canonicalFile, path)) return
+    def sha256 = { byte[] bytes -> MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() }
+    def original = file.bytes
+    if (sha256(original) != '5c75d6fe9e19ccc9f642b404a2e615c1422fce7aab8e14cf636a840724a0357b') return
+    if (git(['apply', '--reverse', '--check', '--exclude=' + path, patch.absolutePath])[0] != 0) return
+
+    def updated = new String(original, 'UTF-8').replace('/* Modifications Copyright (C) 2026 Ettacent */\n\n', '').getBytes('UTF-8')
+    if (sha256(updated) != 'da2c6ab1a38c7a53a44f08763a59c7574e310815cac005c66222b589f1b0e46b') {
+        throw new GradleException('Unexpected Media3 release helper header')
+    }
+    def target = file.toPath()
+    def staged = Files.createTempFile(target.parent, 'RetiringPlayerRelease', '.tmp')
+    try {
+        Files.copy(target, staged, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+        Files.write(staged, updated)
+        if (!Arrays.equals(file.bytes, original)) {
+            throw new GradleException('Media3 release helper changed during migration')
+        }
+        Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        Files.deleteIfExists(staged)
+    }
+}
+
 new RandomAccessFile(lockFile, 'rw').withCloseable { lockHandle ->
     def channel = lockHandle.channel
     def lock = null
@@ -51,6 +81,9 @@ new RandomAccessFile(lockFile, 'rw').withCloseable { lockHandle ->
         mediaPatches.each { mediaPatch ->
             if (!mediaPatch.isFile()) {
                 throw new GradleException('Required Media3 source patch is missing: ' + mediaPatch.name)
+            }
+            if (mediaPatch.name == 'media3-retiring-player-release.patch') {
+                migrateRetiringRelease(mediaPatch)
             }
             if (git(['apply', '--reverse', '--check', mediaPatch.absolutePath])[0] != 0) {
                 def check = git(['apply', '--check', mediaPatch.absolutePath])

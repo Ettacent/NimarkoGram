@@ -60,7 +60,7 @@ public final class OfficeInput {
         byte[] ole = {(byte) 0xd0, (byte) 0xcf, 0x11, (byte) 0xe0, (byte) 0xa1, (byte) 0xb1, 0x1a, (byte) 0xe1};
         boolean isOle = bytes.length >= ole.length;
         for (int i = 0; isOle && i < ole.length; i++) isOle = bytes[i] == ole[i];
-        if (isOle) throw new InputException(ERROR_PASSWORD);
+        if (isOle) throw new InputException(isEncryptedPackage(bytes, deadlineNanos, cancellation) ? ERROR_PASSWORD : ERROR_FILE);
         String main = "docx".equals(format) ? "word/document.xml" : "xlsx".equals(format)
                 ? "xl/workbook.xml" : "pptx".equals(format) ? "ppt/presentation.xml" : null;
         if (main == null || bytes.length < 22 || u32(bytes, 0) != 0x04034b50L) throw new InputException(ERROR_FILE);
@@ -126,6 +126,50 @@ public final class OfficeInput {
         }
         check(deadlineNanos, cancellation);
         if (!entries.isEmpty()) throw new InputException(ERROR_FILE);
+    }
+
+    private static boolean isEncryptedPackage(byte[] bytes, long deadline, Cancellation cancellation) throws InputException {
+        if (bytes.length < 512 || u16(bytes, 28) != 0xfffe) return false;
+        int version = u16(bytes, 26), shift = u16(bytes, 30);
+        if (!(version == 3 && shift == 9 || version == 4 && shift == 12)) return false;
+        int sector = 1 << shift;
+        int sectors = bytes.length / sector - 1;
+        if (bytes.length % sector != 0 || sectors <= 0) return false;
+        long directory = u32(bytes, 48);
+        boolean info = false, payload = false;
+        java.util.BitSet seen = new java.util.BitSet(sectors);
+        while (directory < sectors && !seen.get((int) directory)) {
+            check(deadline, cancellation);
+            int start = ((int) directory + 1) * sector;
+            if (seen.isEmpty() && bytes[start + 66] != 5) return false;
+            seen.set((int) directory);
+            for (int p = start; p < start + sector; p += 128) {
+                if (bytes[p + 66] != 2 || u32(bytes, p + 120) == 0) continue;
+                int length = u16(bytes, p + 64);
+                if ((length != 30 && length != 34) || u16(bytes, p + length - 2) != 0) continue;
+                String name = new String(bytes, p, length - 2, StandardCharsets.UTF_16LE);
+                info |= "EncryptionInfo".equals(name);
+                payload |= "EncryptedPackage".equals(name);
+                if (info && payload) return true;
+            }
+            int perSector = sector / 4;
+            int index = (int) directory / perSector;
+            if (index >= u32(bytes, 44)) return false;
+            long fat;
+            if (index < 109) {
+                fat = u32(bytes, 76 + 4 * index);
+            } else {
+                long difat = u32(bytes, 68);
+                for (index -= 109; index >= perSector - 1 && difat < sectors; index -= perSector - 1) {
+                    difat = u32(bytes, ((int) difat + 2) * sector - 4);
+                }
+                if (difat >= sectors) return false;
+                fat = u32(bytes, ((int) difat + 1) * sector + 4 * index);
+            }
+            if (fat >= sectors) return false;
+            directory = u32(bytes, ((int) fat + 1) * sector + 4 * ((int) directory % perSector));
+        }
+        return false;
     }
 
     private static String name(byte[] bytes, int offset, int length) throws IOException {

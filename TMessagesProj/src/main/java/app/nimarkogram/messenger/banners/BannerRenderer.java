@@ -76,7 +76,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class BannerRenderer {
 
-    private static final double AV_HIDE_DUR = 1.0;   // avatar fade-out duration (no pre-fade hold: the avatar
+    private static final double AV_HIDE_DUR = 1.0;
     private static final double FADE_DUR = 0.85;
     private static final float BASE_VOL = 0.05f;
     private static final int BLUR_DS = 8;
@@ -84,7 +84,7 @@ public final class BannerRenderer {
     private static final double BLUR_INT = 4.0;
     private static final double BLUR_FADE_DUR = 0.5;
     private static final int VID_FADE = 700;
-    private static final double BANNER_BLEED = 1.02; // shared bleed scale — ALL three matrix-scale sites (main bitmap, xfade-in-place, drawXfadeOnly) MUST use this or the photo-version xfade jumps scale at the decode-gap handoff
+    private static final double BANNER_BLEED = 1.02;
     private static final int BMP_MAX = 2048;
     private static final double COLL_SETTLE = 0.55;
     private static final double FX_MIN_INTERVAL = 0.012;
@@ -93,7 +93,7 @@ public final class BannerRenderer {
     private static final float AUDIO_VOL_UPDATE_THRESHOLD = 0.0001f;
     private static final float AUDIO_MUTE_EPSILON = 0.02f;
     private static final long MIN_VID = 10_000L;
-    private static final double FAIL_CD_S = 30.0; // C.FAIL_CD, seconds (failVids stores t())
+    private static final double FAIL_CD_S = 30.0;
 
     public static volatile boolean suppressActionsColor = false;
 
@@ -204,7 +204,7 @@ public final class BannerRenderer {
                     VideoPlayer p = videoPlayer;
                     if (p != null) { try { p.setVolume(0f); lastVol = 0f; } catch (Throwable ignored) {} }
                 } else {
-                    applyAudioVolume(lastAudioExtra); // call ended → restore banner volume
+                    applyAudioVolume(lastAudioExtra);
                 }
             };
             NotificationCenter nc = NotificationCenter.getGlobalInstance();
@@ -704,8 +704,8 @@ public final class BannerRenderer {
         } else {
         }
         if (curIv && videoPlayer == null && videoTexture == null) {
-            firstCommitTime = 0;            // let markFirstCommit re-stamp this open
-            setupVideoAfter = 0;            // drop any stale debounce from the dead instance
+            firstCommitTime = 0;
+            setupVideoAfter = 0;
         }
         cancelProfileRedraws();
         profileRedraw = new Runnable() {
@@ -1010,7 +1010,7 @@ public final class BannerRenderer {
         destroyVideo();
         avAlpha.clear(); avTimes.clear(); avBase.clear(); avAnim.clear(); avShow.clear();
         clearAvatarResumeHold();
-        clearSettleState(); // never leave the singleton settle flags stuck if a profile closes mid-settle
+        clearSettleState();
         maxEh = 0; matKeyW = -1; matKeyY1 = -1; matKeyBw = -1; matKeyBh = -1; grad = null; gradKeyY1q = -1;
         lastDa = -1; lastBa = -1f; lastLh = 0; lastVol = -1f;
         viewedAccount = -1; viewedProfileId = 0; maxVh = 0;
@@ -1047,7 +1047,7 @@ public final class BannerRenderer {
         double el = (frameTime != 0 ? frameTime : t()) - fc;
         if (el >= COLL_SETTLE || el < 0) return rawColl;
         float p = (float) (el / COLL_SETTLE);
-        float w = p * p * (3f - 2f * p);     // 0 → 1
+        float w = p * p * (3f - 2f * p);
         return rawColl * w;
     }
 
@@ -1392,7 +1392,7 @@ public final class BannerRenderer {
             frameBfByEid.put(eid, keepPhoto ? displayedPath : bf);
             frameIvByEid.put(eid, keepPhoto ? false : iv);
             curBf = bf; curIv = iv; curLoading = r.loading;
-            lastAudioExtra = extra; // also track collapse while outgoing audio fades over a photo
+            lastAudioExtra = extra;
 
             boolean wantHide = ctrl.shouldHideAvatar(eid);
             boolean hide;
@@ -1547,15 +1547,15 @@ public final class BannerRenderer {
                 }
             }
             if (!hide) {
-                if (!avAlpha.containsKey(eid)) return; // nothing to undo — already shown
+                if (!avAlpha.containsKey(eid)) return;
                 float ca = getOr(avAlpha, eid, 1f);
-                if (ca >= 0.999f) {                    // reached full — finish & clean up
+                if (ca >= 0.999f) {
                     setAvAlpha(1f, 1f);
                     avAlpha.remove(eid); avTimes.remove(eid);
                     avAnim.remove(eid); avBase.remove(eid); avShow.remove(eid);
                     return;
                 }
-                if (!avShow.contains(eid)) {           // just flipped to show: seed reverse curve
+                if (!avShow.contains(eid)) {
                     avShow.add(eid); avAnim.add(eid); avBase.remove(eid);
                     anchorFadeStart(eid, 1f - ca, now);
                 }
@@ -2459,11 +2459,11 @@ public final class BannerRenderer {
             float er = clamp01(extra / baseH);
             float targetVol;
             if (er <= AUDIO_MUTE_EPSILON) {
-                targetVol = 0f;                 // collapsed → hard silence
+                targetVol = 0f;
             } else if (er >= 1f - AUDIO_MUTE_EPSILON) {
-                targetVol = BASE_VOL;           // fully expanded → exact max
+                targetVol = BASE_VOL;
             } else {
-                targetVol = BASE_VOL * er * er; // perceptual ramp: loudness is ~logarithmic, square the mid-range so the swell tracks the gesture (terminals at 1402-1405 untouched)
+                targetVol = BASE_VOL * er * er;
             }
             boolean terminal = targetVol == 0f || targetVol == BASE_VOL;
             if (targetVol != lastVol
@@ -2528,7 +2528,7 @@ public final class BannerRenderer {
     }
 
     private void setupVideo(ViewGroup tv, String path, int w, int y1) {
-        ensureCallObserver(); // mute banner audio while a VoIP call is active (registers once)
+        ensureCallObserver();
         try {
             double now = frameTime != 0 ? frameTime : t();
             if (path.equals(curVidPath) && videoPlayer != null && videoTexture != null && !videoPausedByTab) {
@@ -3115,7 +3115,7 @@ public final class BannerRenderer {
         }
     }
 
-    private ValueAnimator vidXfade; // legacy; kept so existing cancel sites stay valid
+    private ValueAnimator vidXfade;
     private void runFreezeCrossfade(final TextureView tex, final ImageView fv, final Bitmap old) {
         float fa = fv != null ? fv.getAlpha() : 1f;
         if (fv != null && fa < 0.98f) {
@@ -3144,7 +3144,7 @@ public final class BannerRenderer {
     private void doFreezeSwap(final TextureView tex, final ImageView fv, final Bitmap old, final long dur) {
         try {
             try { if (vidXfade != null) vidXfade.cancel(); } catch (Throwable ignored) {}
-            if (tex != null) { try { tex.animate().cancel(); tex.setAlpha(1f); tex.setVisibility(View.VISIBLE); } catch (Throwable ignored) {} } // bottom opaque
+            if (tex != null) { try { tex.animate().cancel(); tex.setAlpha(1f); tex.setVisibility(View.VISIBLE); } catch (Throwable ignored) {} }
             if (fv != null) {
                 fv.animate().cancel();
                 Bitmap previous = videoCrossfadeBitmap;
@@ -3558,7 +3558,7 @@ public final class BannerRenderer {
         @Override public void onStateChanged(boolean playWhenReady, int playbackState) {
             try {
                 if (!isCurrentVideoSession(sessionId, player, cp)) return;
-                if (playbackState == 3 && !vidReady) { // ExoPlayer STATE_READY
+                if (playbackState == 3 && !vidReady) {
                     vidReady = true;
                     failVids.remove(cp);
                     lastFxExtra = -1; lastFxExpand = -1;

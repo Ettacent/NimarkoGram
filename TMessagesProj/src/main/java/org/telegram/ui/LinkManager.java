@@ -2,6 +2,8 @@
 
 package org.telegram.ui;
 
+import app.nimarkogram.messenger.preferences.SettingsLinks;
+import app.nimarkogram.messenger.preferences.UniversalPreferencesActivity;
 import app.nimarkogram.messenger.distribution.ClientRelays;
 
 import static org.telegram.messenger.LocaleController.formatString;
@@ -97,6 +99,14 @@ public class LinkManager {
 
     public boolean handle(Uri uri) {
         if (uri == null) return false;
+
+        if (uri.isHierarchical() ? uri.getEncodedQuery() != null : "tg".equalsIgnoreCase(uri.getScheme())) {
+            BaseFragment settings = SettingsLinks.resolve(uri, currentAccount);
+            if (settings != null) {
+                presentFragment(settings);
+                return true;
+            }
+        }
 
         FileLog.d("link manager handle " + uri);
 
@@ -355,6 +365,8 @@ public class LinkManager {
                 if (target instanceof app.nimarkogram.messenger.preferences.BasePreferencesActivity) {
                     ((app.nimarkogram.messenger.preferences.BasePreferencesActivity) target)
                             .openAtSetting(entry.itemId);
+                } else if (target instanceof UniversalPreferencesActivity preferences) {
+                    preferences.openAtSetting(entry.itemId);
                 }
                 presentFragment(target);
                 return true;

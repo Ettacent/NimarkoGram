@@ -194,9 +194,6 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
             return;
         }
 
-        //if (source instanceof BlurredBackgroundSourceRenderNode) {
-        //    return;
-        //}
         final int save = canvas.saveLayerAlpha(bounds.left, bounds.top, bounds.right, bounds.bottom, alpha);
         int offset = 0;
         if (fadeHeight < 0) {

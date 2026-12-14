@@ -37,9 +37,9 @@ import java.util.Map;
 public class InfoCardStripView extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int DRAG_DISTANCE_DP = 28;
-    private static final float COMMIT_FRACTION = 0.25f;   // distance threshold to commit
-    private static final int FLING_DP_PER_S = 700;        // |v| above this commits regardless of distance
-    public static final long AUTO_SCROLL_MS = 15000;      // auto-advance cadence when InfoCardsConfig.isAutoScroll()
+    private static final float COMMIT_FRACTION = 0.25f;
+    private static final int FLING_DP_PER_S = 700;
+    public static final long AUTO_SCROLL_MS = 15000;
 
     private final Theme.ResourcesProvider resourcesProvider;
     private final ArrayList<BaseInfoCard> pills = new ArrayList<>();
@@ -52,8 +52,8 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private boolean touchActive;
     private int gesturePointerId = MotionEvent.INVALID_POINTER_ID;
     private float downX, downY;
-    private float dragProgress;   // 0..1
-    private boolean dragUp;       // swiping up => move to the next pill
+    private float dragProgress;
+    private boolean dragUp;
     private int incomingIndex = -1;
     private ValueAnimator animator;
     private boolean settlingToNext;
@@ -237,7 +237,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                 pill = InfoCardRegistry.create(id, getContext(), resourcesProvider);
             }
             if (pill != null) {
-                pill.setOpaqueFlat(opaqueCards); // opaque flat fill when this strip floats over the chat list
+                pill.setOpaqueFlat(opaqueCards);
                 pill.setGlassBackgroundFactory(glassBackgroundFactory);
                 pill.setInlineFolderStyle(inlineFolderStyle);
                 pill.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -326,7 +326,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         if (parentW <= 0) parentW = AndroidUtilities.dp(400);
         int leadingReserve = opaqueCards ? 0 : AndroidUtilities.dp(56);
         int usable = parentW - leadingReserve;
-        int floor = AndroidUtilities.dp(48); // never below the chip min width
+        int floor = AndroidUtilities.dp(48);
         return Math.max(1, Math.min(parentW, Math.max(Math.min(floor, parentW), usable)));
     }
 
@@ -693,7 +693,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                 if (InfoCardsConfig.isOnLeft()) {
                     in.layout(0, top, mw, top + mh);
                 } else {
-                    in.layout(sw - mw, top, sw, top + mh); // right-anchored, may overhang left (clipChildren=false)
+                    in.layout(sw - mw, top, sw, top + mh);
                 }
             }
         }
@@ -910,8 +910,8 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             setCardsPressed(false);
         }
         if (hidden && (dragging || animator != null)) {
-            cancelAnimResume();     // finish an in-flight settle cleanly so a committed swipe sticks
-            if (dragging) {         // abandon an active finger-drag -> snap to the current pill
+            cancelAnimResume();
+            if (dragging) {
                 dragging = false;
                 dragProgress = 0;
                 applyResting(false);
@@ -962,7 +962,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             InfoCardsConfig.setLastActiveCardId(next);
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.infoCardsActiveCardChanged);
         }
-        armGlobalTicker(); // schedule the next tick
+        armGlobalTicker();
     };
 
     static void armGlobalTicker() {
@@ -986,11 +986,11 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private static boolean rateTickerArmed = false;
     private static final Runnable GLOBAL_RATE_REFRESH = () -> {
         rateTickerArmed = false;
-        if (!InfoCardsConfig.isEnabled()) return; // off — break the chain
+        if (!InfoCardsConfig.isEnabled()) return;
         if (InfoCardRegistry.prepareForDisplay() && hasActiveCryptoCard()) {
-            InfoCardRates.fetch(false, null); // keep the shared snapshot warm; network floor enforced inside
+            InfoCardRates.fetch(false, null);
         }
-        armRateTicker(); // schedule the next tick
+        armRateTicker();
     };
 
     private static boolean hasActiveCryptoCard() {
@@ -1043,8 +1043,8 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         } else {
             syncToActiveCard();
         }
-        armGlobalTicker(); // ensure the app-wide auto-scroll ticker is running (idempotent if already armed)
-        armRateTicker();   // ensure the app-wide background rate-refresh ticker is running too (keeps the rate fresh in the background)
+        armGlobalTicker();
+        armRateTicker();
     }
 
     @Override

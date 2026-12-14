@@ -92,6 +92,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.ProfileUpdates;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -595,9 +596,6 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         ThemeBind.actionBarTitleColor(actionBar, Theme.key_player_actionBarTitle, resourcesProvider);
         ThemeBind.actionBarSubtitleColor(actionBar, Theme.key_player_actionBarSubtitle, resourcesProvider);
         actionBar.setOccupyStatusBar(true);
-        // NG (bug: playlist name centered): this bar's title shows the playlist context (owner /
-        // "Saved Messages" / track-source) and must stay left-aligned next to the back arrow. Never
-        // center it, even when the global centerTitle option is enabled.
         actionBar.setForceDisableCenterTitle(true);
 
         final ActionBarMenu menu = actionBar.createMenu();
@@ -1896,11 +1894,6 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             saveToProfile(messageObject, false, () -> {
                 if (listOwner != null) {
                     if (MediaController.getInstance().currentSavedMusicList != listOwner) {
-                        listOwner.list.remove(messageObject);
-                        return;
-                    }
-                    listOwner.remove(messageObject);
-                    if (MediaController.getInstance().currentSavedMusicList != listOwner) {
                         return;
                     }
                     if (listOwner.list.isEmpty()) {
@@ -1915,30 +1908,23 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }, false);
         } else if (id == 8) {
             new SelectAudioAlert(getContext(), true, null, audio -> {
-                if (audio == null || savedMusicList == null) return;
+                if (audio == null || savedMusicList == null || savedMusicList != listOwner) return;
+                final ProfileUpdates.Change change = MessagesController.getInstance(currentAccount).profileUpdates().begin();
                 final TLRPC.Document document = audio.getDocument();
                 if (document == null) return;
                 if (document.id != 0) {
-                    final TLRPC.TL_account_saveMusic req = new TLRPC.TL_account_saveMusic();
-                    req.id = new TLRPC.TL_inputDocument();
-                    req.id.id = document.id;
-                    req.id.access_hash = document.access_hash;
-                    req.id.file_reference = document.file_reference;
-                    if (savedMusicList != null) {
-                        savedMusicList.add(document);
-                    }
-                    playlist.clear();
-                    playlist.addAll(savedMusicList.list);
-                    listAdapter.notifyDataSetChanged();
-                    ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
+                    addProfileSong(listOwner, document, change);
                     return;
                 }
                 final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER);
                 progressDialog.showDelayed(180);
                 final File localFile = new File(audio.messageOwner.attachPath);
-                if (!localFile.exists()) return;
+                if (!localFile.exists()) {
+                    progressDialog.dismiss();
+                    return;
+                }
                 FileLoader.getInstance(currentAccount).uploadFile(localFile.getAbsolutePath(), file -> {
-                    if (file == null) {
+                    if (file == null || !change.isCurrent()) {
                         progressDialog.dismiss();
                         return;
                     }
@@ -1953,23 +1939,38 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                         if (res instanceof TLRPC.TL_messageMediaDocument) {
                             final TLRPC.TL_messageMediaDocument r = (TLRPC.TL_messageMediaDocument) res;
 
-                            final TLRPC.TL_account_saveMusic req2 = new TLRPC.TL_account_saveMusic();
-                            req2.id = new TLRPC.TL_inputDocument();
-                            req2.id.id = r.document.id;
-                            req2.id.access_hash = r.document.access_hash;
-                            req2.id.file_reference = r.document.file_reference;
-                            if (savedMusicList != null) {
-                                savedMusicList.add(r.document);
-                            }
-                            playlist.clear();
-                            playlist.addAll(savedMusicList.list);
-                            listAdapter.notifyDataSetChanged();
-                            ConnectionsManager.getInstance(currentAccount).sendRequest(req2, null);
+                            addProfileSong(listOwner, r.document, change);
                         }
                     }));
                 });
             }, null).withoutSavedMusic().show();
         }
+    }
+
+    private void addProfileSong(MessagesController.SavedMusicList owner, TLRPC.Document document, ProfileUpdates.Change change) {
+        if (!change.isCurrent() || document == null || owner == null || owner.currentAccount != currentAccount
+                || owner.dialogId != UserConfig.getInstance(currentAccount).getClientUserId()) return;
+        TLRPC.TL_account_saveMusic req = new TLRPC.TL_account_saveMusic();
+        req.id = new TLRPC.TL_inputDocument();
+        req.id.id = document.id;
+        req.id.access_hash = document.access_hash;
+        req.id.file_reference = document.file_reference != null ? document.file_reference : new byte[0];
+        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+            if (!change.isCurrent()) return;
+            if (err != null || !(res instanceof TLRPC.TL_boolTrue)) {
+                if (!isDismissed()) {
+                    BulletinFactory factory = BulletinFactory.of((FrameLayout) containerView, resourcesProvider);
+                    if (err != null) factory.showForError(err);
+                    else factory.createErrorBulletin(getString(R.string.UnknownError)).show();
+                }
+                return;
+            }
+            if (change.confirmSong(document, true, owner) && !isDismissed() && savedMusicList == owner) {
+                playlist.clear();
+                playlist.addAll(owner.list);
+                listAdapter.notifyDataSetChanged();
+            }
+        }));
     }
 
     private void showAlbumCover(boolean show, boolean animated) {
@@ -3050,6 +3051,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     }
 
     private void saveToProfile(MessageObject messageObject, boolean save, Runnable done, boolean triedFileRef) {
+        saveToProfile(messageObject, save, done, triedFileRef, savedMusicList,
+                MessagesController.getInstance(currentAccount).profileUpdates().begin());
+    }
+
+    private void saveToProfile(MessageObject messageObject, boolean save, Runnable done, boolean triedFileRef,
+                               MessagesController.SavedMusicList owner, ProfileUpdates.Change change) {
+        if (!change.isCurrent()) return;
         final TLRPC.Document document = messageObject.getDocument();
         if (document == null) {
             return;
@@ -3088,7 +3096,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                                 }
                             }
                             if (message != null) {
-                                saveToProfile(new MessageObject(currentAccount, message, false, true), save, done, true);
+                                saveToProfile(new MessageObject(currentAccount, message, false, true), save, done, true, owner, change);
                             } else {
                                 AndroidUtilities.runOnUIThread(() -> {
                                     BulletinFactory.of((FrameLayout) containerView, resourcesProvider)
@@ -3119,7 +3127,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                                 }
                             }
                             if (message != null) {
-                                saveToProfile(new MessageObject(currentAccount, message, false, true), save, done, true);
+                                saveToProfile(new MessageObject(currentAccount, message, false, true), save, done, true, owner, change);
                             } else {
                                 AndroidUtilities.runOnUIThread(() -> {
                                     BulletinFactory.of((FrameLayout) containerView, resourcesProvider)
@@ -3154,22 +3162,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }
 
             AndroidUtilities.runOnUIThread(() -> {
-                MessagesController.getInstance(currentAccount)
-                    .getSavedMusicIds()
-                    .update(documentId, save);
-                final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
-                final TLRPC.UserFull userInfo = MessagesController.getInstance(currentAccount).getUserFull(selfId);
-                if (userInfo != null) {
-                    if (save) {
-                        userInfo.flags2 |= TLObject.FLAG_21;
-                        userInfo.saved_music = document;
-                    } else if (userInfo.saved_music != null && userInfo.saved_music.id == documentId) {
-                        userInfo.flags2 &=~ TLObject.FLAG_21;
-                        userInfo.saved_music = null;
-                    }
-                    MessagesStorage.getInstance(currentAccount).updateUserInfo(userInfo, true);
-                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.profileMusicUpdated, selfId);
-                }
+                if (!change.confirmSong(document, save, owner)) return;
                 if (done != null) {
                     done.run();
                 }
@@ -3263,6 +3256,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     }
 
     private void showOptions(AudioPlayerCell cell, MessageObject messageObject) {
+        final MessagesController.SavedMusicList listOwner = savedMusicList;
         final ItemOptions o = ItemOptions.makeOptions(container, resourcesProvider, cell, true);
 
         if (isMyList()) {
@@ -3276,7 +3270,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             });
             o.add(R.drawable.msg_delete, getString(R.string.Delete), true, () -> {
                 saveToProfile(messageObject, false, () -> {
-                    savedMusicList.remove(messageObject);
+                    if (savedMusicList != listOwner || isDismissed()) return;
                     playlist.remove(messageObject);
                     listAdapter.notifyDataSetChanged();
                     o.dismiss();
@@ -4063,7 +4057,6 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             AppConfig.setSleepTimer(false);
         }
     }
-    /** NG sleep timer finish */
 
     @Override
     public void onThemeColorsChanged() {

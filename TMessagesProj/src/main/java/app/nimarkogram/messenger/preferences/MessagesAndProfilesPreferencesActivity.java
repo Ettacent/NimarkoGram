@@ -100,10 +100,8 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
     static final int SETTING_PROFILE_COLOR = 105;
     static final int SETTING_PROFILE_EMOJI = 106;
 
-    // class for two integers.
     private static final int PROFILE_BACKGROUND_COLOR_ID_RED = 14;
     private static final int REPLY_BACKGROUND_COLOR_ID = 13;
-    // no equivalent custom emoji asset, so the fallback is "no override".
     private static final long NIMARKO_EMOJI_ID_FALLBACK = 0L;
 
     private MessageProfileLayout contentView;
@@ -219,19 +217,11 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                     View view;
                     switch (viewType) {
                         case VIEW_TYPE_MESSAGE:
-                            // user had no emoji set, to inject a default Cherry emoji
-                            // into the preview. NG drops that branch (no Cherry asset)
-                            // and always uses TYPE_PEER_COLOR.
                             ThemePreviewMessagesCell messagesCell = messagesCellPreview = new ThemePreviewMessagesCell(
                                     getContext(), parentLayout, ThemePreviewMessagesCell.TYPE_PEER_COLOR
                             );
                             messagesCell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                             messagesCell.fragment = MessagesAndProfilesPreferencesActivity.this;
-                            // NimarkoGram: TYPE_PEER_COLOR sample messages are built with notime=true
-                            // (link-preview look), so this page's preview shows NO bottom time. Here we
-                            // DO want the time visible so the "show time with seconds" toggle previews
-                            // correctly. Clear notime on THIS preview's cells only — PeerColorActivity /
-                            // ChannelColorActivity keep their time-less previews untouched.
                             try {
                                 for (org.telegram.ui.Cells.ChatMessageCell pc : messagesCell.getCells()) {
                                     if (pc != null && pc.getMessageObject() != null) {
@@ -347,8 +337,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                                     final int buttonColor = processColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader, getResourceProvider()));
                                     drawable.setColorFilter(new PorterDuffColorFilter(buttonColor, PorterDuff.Mode.MULTIPLY));
                                 }
-                                // on click — that helper lives in a closed gitlab pull,
-                                // so the click handler is intentionally a no-op here.
                                 detailCell.setImageClickListener(v -> {});
                             } else if (position == birthdayPreviewRow) {
                                 TLRPC.UserFull meFull = me != null
@@ -369,7 +357,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                                     final int buttonColor = processColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader, getResourceProvider()));
                                     drawable.setColorFilter(new PorterDuffColorFilter(buttonColor, PorterDuff.Mode.MULTIPLY));
                                 }
-                                // (closed pull). Click handler dropped.
                                 detailCell.setImageClickListener(v -> {});
                             } else if (position == businessHoursPreviewRow) {
                                 detailCell.textView.setTextColor(Theme.getColor(Theme.key_avatar_nameInMessageGreen, getResourceProvider()));
@@ -428,11 +415,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                     AppConfig.toggleShowSeconds();
                     setSwitchChecked(view, AppConfig.showSeconds);
                     LocaleController.getInstance().recreateFormatters();
-                    // Refresh the in-page sample preview immediately: force each preview
-                    // ChatMessageCell to fully rebuild (forceResetMessageObject -> re-runs
-                    // measureTime, which rebuilds currentTimeString via the now-changed
-                    // getFormatterDay()) so the sample message time switches to/from HH:mm:ss
-                    // right away. A plain invalidate() doesn't recompute the time string/width.
                     if (messagesCellPreview != null) {
                         for (ChatMessageCell previewCell : messagesCellPreview.getCells()) {
                             if (previewCell != null && previewCell.getMessageObject() != null) {
@@ -485,7 +467,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
 
                     updateMessages();
                 } else if (position == channelPreviewRow) {
-                    // promo channel, so the mock preview is non-interactive.
                 } else if (position == channelPreviewSwitchRow) {
                     AppConfig.toggleProfileChannelPreview();
                     setSwitchChecked(view, AppConfig.profileChannelPreview);
@@ -596,9 +577,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                 headerRow = addRow(3);
                 timeWithSecondsSwitchRow = addRow(4);
 
-                // premiumStatusSwitchRow is a static row — it is always present, so the
-                // old remove+insert here only produced a spurious change animation when
-                // toggling any other switch. Use notifyItemChanged if a refresh is needed.
                 premiumStatusSwitchRow = addRow(5);
                 replyBackgroundSwitchRow = addRow(6);
                 replyColorSwitchRow = addRow(7);
@@ -607,12 +585,10 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
             if (type == PAGE_PROFILE) {
                 previewRow = addRow(18);
                 addRow(19);
-                // Channel preview
                 if (AppConfig.profileChannelPreview) {
                     channelPreviewRow = addRow(20);
                     channelPreviewDivisorRow = addRow(21);
                 }
-                // Channel preview
 
                 if (AppConfig.showIDDC
                         || AppConfig.profileBirthDatePreview
@@ -621,19 +597,14 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                     infoHeaderRow = addRow(22);
                 }
 
-                // DC ID
                 if (AppConfig.showIDDC) {
                     idDcPreviewRow = addRow(23);
                 }
-                // DC ID
 
-                // Birth date preview
                 if (AppConfig.profileBirthDatePreview) {
                     birthdayPreviewRow = addRow(24);
                 }
-                // Birth date preview
 
-                // Business preview
                 if (AppConfig.profileBusinessPreview) {
                     businessHoursPreviewRow = addRow(25);
                 }
@@ -641,7 +612,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                 if (AppConfig.profileBusinessPreview) {
                     businessLocationPreviewRow = addRow(26);
                 }
-                // Business preview
 
                 if (infoHeaderRow >= 0) profilePreviewDivisorRow = addRow(27);
                 headerRow = addRow(28);
@@ -649,7 +619,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                 showDcIdSwitchRow = addRow(30);
                 birthdayPreviewSwitchRow = addRow(31);
                 businessPreviewSwitchRow = addRow(32);
-                // premiumStatusSwitchRow is a static row — see PAGE_MESSAGE note above.
                 premiumStatusSwitchRow = addRow(33);
                 profileBackgroundSwitchRow = addRow(34);
                 profileEmojiSwitchRow = addRow(35);
@@ -970,8 +939,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
             openingView.post(initialSettingScroll);
         }
 
-        // NimarkoGram ships no Firebase analytics, so the event tracking is dropped.
-
         return contentView;
     }
 
@@ -1261,9 +1228,6 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment {
                 avatarDrawable.setInfo(0, getString(R.string.AppName), null);
                 imageReceiver.setImageBitmap(avatarDrawable);
             }
-            // NG: the status emoji drawable was created but never given any content, so the star next to the
-            // nick rendered as nothing. Feed it the user's custom emoji status if set, otherwise the default
-            // Telegram premium star — so toggling premium statuses back ON actually shows the star.
             try {
                 Long statusDocId = user != null ? UserObject.getEmojiStatusDocumentId(user.emoji_status) : null;
                 if (statusDocId != null && statusDocId != 0) {

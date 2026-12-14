@@ -1382,7 +1382,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             } else {
                 continue;
             }
-            // NM_PWD: braille-mask archived-folder preview titles when the archive lock is on.
             title = app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.replaceStringToSpoilers(title);
             if (builder.length() > 0) {
                 builder.append(", ");
@@ -2140,8 +2139,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                             if (message != null) {
                                                 message.spoilLoginCode();
                                             }
-                                            // overlay the locked-chats entity mask (spoiler+strike) on the caption preview
-                                            // (parentFragment.getChatsPasswordHelper().isChatLocked/.isEncryptedChat).
                                             if (parentFragment != null
                                                     && (app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isChatLocked(message)
                                                         || app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isEncryptedChat(message))) {
@@ -2632,10 +2629,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (ellipsizeWidth < 0) {
                 ellipsizeWidth = 0;
             }
-            // A dialog title must never consume the preview line. Custom
-            // emoji and highlighted names are Spannables, so sanitizing only
-            // String instances still allowed an embedded newline to create a
-            // second visual line.
             nameString = AndroidUtilities.replaceNewLines(nameString);
             CharSequence nameStringFinal = nameString;
             if (nameLayoutEllipsizeByGradient) {
@@ -4204,10 +4197,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (drawMonoforumAvatar) {
                 avatarRadius = 1;
             } else if (drawCommunityAvatar) {
-                // NG: community cards keep the upstream rounded-square radius (distinct UI element, not user avatar corners).
                 avatarRadius = dp(12);
             } else {
-                // NG: honour the user's avatarCorners preference for both forum-style and regular chat avatars.
                 final boolean forumLike = chat != null && chat.forum && currentDialogFolderId == 0 && !useFromUserAsAvatar || !isSavedDialog && user != null && user.self && MessagesController.getInstance(currentAccount).savedViewAsChats;
                 avatarRadius = app.nimarkogram.messenger.AppConfig.getAvatarCornersForChat(56, forumLike);
             }
@@ -5324,7 +5315,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     avatarImage.getCenterX(), avatarImage.getCenterY(), dp(48));
                 avatarImage.draw(canvas);
             } else {
-                // Suppress archive previews while that surface is protected.
                 storyParams.drawHiddenStoriesAsSegments = (isShareToStoryCell || currentDialogFolderId != 0)
                         && !app.nimarkogram.messenger.AppConfig.askBiometricsToOpenArchive;
                 int s = storyParams.forceState;
@@ -6611,8 +6601,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (message != null) {
                     message.spoilLoginCode();
                 }
-                // overlay the locked-chats entity mask (spoiler+strike) on the dialog-list preview
-                // (parentFragment.getChatsPasswordHelper().isChatLocked/.isEncryptedChat).
                 if (parentFragment != null
                         && (app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isChatLocked(message)
                             || app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper.isEncryptedChat(message))) {

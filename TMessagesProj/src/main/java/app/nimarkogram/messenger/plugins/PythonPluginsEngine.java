@@ -1809,7 +1809,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
 
     @Override
     public boolean canOpenInExternalApp() {
-        return true; // я так не понял что это за хуйня и для чего она, но в декомпиле это так..
+        return true;
     }
 
     private PluginsController getPluginsController() {
@@ -7032,7 +7032,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
 
     public static final class Updater {
         private static final Updater INSTANCE = new Updater();
-        private int status = 0; // 0 = idle/disabled
+        private int status = 0;
         private boolean notifyWhenChangeStatus = false;
         private boolean sdkFromApk = true;
 

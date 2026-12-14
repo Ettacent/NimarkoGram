@@ -716,8 +716,6 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
 
 
-    /* Universal */
-
     private boolean liquidGlassEffectAllowed;
     private int glassSettingsGeneration = GlassEngine.getGlassSettingsGenerationId();
 
@@ -1034,13 +1032,6 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix shaderMatrix = new Matrix();
-    /*
-     * BitmapShader already holds its Bitmap strongly, so a WeakReference does not
-     * reduce the lifetime of the bitmap here. More importantly, the old final
-     * WeakReference was created with null and was never updated: every draw looked
-     * like a bitmap change and allocated a fresh native BitmapShader. Keep the
-     * identity explicitly and rebuild only when the source really changes.
-     */
     private @Nullable Bitmap bitmapInShader;
     private @Nullable BitmapShader bitmapShader;
 

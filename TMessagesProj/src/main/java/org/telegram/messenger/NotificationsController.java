@@ -6196,7 +6196,6 @@ public class NotificationsController extends BaseController implements Notificat
                                     }, 20_000);
 
                                     if (!TextUtils.isEmpty(messageObject.caption)) {
-                                        // NM_PWD: braille-mask captions for locked / encrypted dialog notifications.
                                         CharSequence captionPreview = messageObject.caption;
                                         if (captionPreview != null && captionPreview.toString().contains("$")) {
                                             captionPreview = app.nimarkogram.messenger.utils.LatexHelper.cleanForPreview(captionPreview.toString());
@@ -6409,7 +6408,6 @@ public class NotificationsController extends BaseController implements Notificat
                 if (!waitingForPasscode && !dialogKey.story && (lastMessageObject == null || !lastMessageObject.isStoryReactionPush)) {
                     builder.addAction(readAction);
                 }
-                // NG: quick-react from the notification with the user's default reaction.
                 if (app.nimarkogram.messenger.AppConfig.notificationReactions
                         && !waitingForPasscode && !dialogKey.story && maxId != 0
                         && (lastMessageObject == null || !lastMessageObject.isStoryReactionPush)) {
@@ -6417,9 +6415,6 @@ public class NotificationsController extends BaseController implements Notificat
                     if (dtReaction == null || dtReaction.isEmpty()) {
                         dtReaction = MediaDataController.getInstance(currentAccount).getDoubleTapReaction();
                     }
-                    // Premium guard (per-account): a non-Premium account can't send a custom/premium
-                    // emoji reaction. On a non-Premium account fall back to a standard reaction; if
-                    // none, drop the quick-react button.
                     if (dtReaction != null && dtReaction.startsWith("animated_")
                             && !UserConfig.getInstance(currentAccount).isPremium()) {
                         dtReaction = MediaDataController.getInstance(currentAccount).getDoubleTapReaction();
@@ -6435,13 +6430,8 @@ public class NotificationsController extends BaseController implements Notificat
                         reactIntent.putExtra("reaction", dtReaction);
                         reactIntent.putExtra("notification_id", internalId);
                         PendingIntent reactPendingIntent = PendingIntent.getBroadcast(ApplicationLoader.applicationContext, internalId, reactIntent, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-                        // Render with Telegram's own emoji art (device font renders some glyphs broken).
-                        // For a custom emoji resolve its base emoji char; render to a bitmap action icon.
                         String reactEmojiChar;
                         if (dtReaction.startsWith("animated_")) {
-                            // Prefer the base emoji stored when the user picked it (reliable on a cold
-                            // push when the custom-emoji document isn't cached); fall back to a live
-                            // document lookup. Every premium emoji maps to a standard base emoji (alt).
                             reactEmojiChar = dtReaction.equals(app.nimarkogram.messenger.AppConfig.getNotificationReaction(currentAccount))
                                     ? app.nimarkogram.messenger.AppConfig.getNotificationReactionEmoji(currentAccount) : null;
                             if (reactEmojiChar == null || reactEmojiChar.isEmpty()) {

@@ -176,13 +176,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private int getSearchTopSpace() {
-        return searchItem != null && searchItem.isSearchFieldVisible2() ? ActionBar.getCurrentActionBarHeight() : 0;
+        return showingSearch ? ActionBar.getCurrentActionBarHeight() : 0;
     }
 
     private static final int ANIMATOR_ID_SEARCH_PAGE_VISIBLE = 0;
 
     private final BoolAnimator animatorSearchPageVisible = new BoolAnimator(ANIMATOR_ID_SEARCH_PAGE_VISIBLE,
-            this, CubicBezierInterpolator.EASE_OUT_QUINT, 350);
+            this, new android.view.animation.AccelerateDecelerateInterpolator(), 180);
 
     private SizeNotifierFrameLayout contentView;
     private UniversalRecyclerView listView;
@@ -201,10 +201,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             search = new ProfileActivity.SearchAdapter(this, context) {
                 @Override
                 public void notifyDataSetChanged() {
-                    if (search == this && searchItem != null && searchItem.isSearchFieldVisible2()
-                            && listView != null) {
-                        listView.adapter.update(true);
-                    }
+                    if (search != this || listView == null || !showingSearch) return;
+                    if (animatorSearchPageVisible.getValue()) scheduleSearchRefresh();
+                    else resultsChangedDuringClose = true;
                 }
             };
             search.loadFaqWebPage();
@@ -263,6 +262,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             observersGroup = null;
         }
 
+        walletAccount = currentAccount;
+        walletOwner = getUserConfig().getClientUserId();
+        walletSession = InAppNotifications.session(currentAccount);
         observersGroup = getNotificationCenter()
             .createWeakObserversGroup(this)
             .add(NotificationCenter.updateInterfaces)
@@ -285,7 +287,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     public void clearViews() {
         if (ignoreClearViews) return;
         clearAvatarViews(false);
-        search = null;
+        resetSearchPage();
         super.clearViews();
     }
 
@@ -296,6 +298,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public View createView(Context context) {
+        resetSearchPage();
         clearAvatarViews(false);
         setHasOwnBackground(true);
         contentView = new SizeNotifierFrameLayout(context) {
@@ -317,6 +320,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         };
 
+        ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray, getResourceProvider());
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
         leftButtonIsBack = true;
         simpleActionBar.setTitle(getString(R.string.Settings));
@@ -344,24 +348,22 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public void onSearchCollapse() {
-                listView.setRoundedPressFeedback(false);
-                animatorSearchPageVisible.setValue(false, true);
-                updateActionBarVisible();
-                listView.adapter.update(false);
+                if (contentView == fragmentView) changeSearchPage(false);
             }
 
             @Override
             public void onSearchExpand() {
-                listView.setRoundedPressFeedback(true);
-                animatorSearchPageVisible.setValue(true, true);
-                ensureSearchAdapter(context).search(query = "");
-                updateActionBarVisible();
-                listView.adapter.update(false);
+                if (contentView == fragmentView) changeSearchPage(true);
             }
 
             @Override
             public void onTextChanged(EditText editText) {
-                ensureSearchAdapter(context).search(query = editText.getText().toString());
+                if (!animatorSearchPageVisible.getValue() || !simpleActionBar.isSearchFieldVisible()
+                        || editText != simpleActionBar.getSearchField()) return;
+                String next = editText.getText().toString();
+                if (TextUtils.equals(next, query)) return;
+                query = next;
+                ensureSearchAdapter(context).search(next);
             }
         });
         searchItem.setSearchFieldHint(getString(R.string.Search));
@@ -372,6 +374,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         otherItem.setOnClickListener(view -> showProfileMenuItemOptions(otherItem));
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                if (changingSearch && event.getActionMasked() == MotionEvent.ACTION_DOWN) return true;
+                return super.dispatchTouchEvent(event);
+            }
+
             @Override
             public void capture(Canvas canvas, RectF position) {
                 captureChildren(canvas, position, android.os.SystemClock.uptimeMillis());
@@ -591,7 +599,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onFragmentDestroy() {
         clearAvatarViews(true);
-        search = null;
+        resetSearchPage();
         super.onFragmentDestroy();
 
         if (observersGroup != null) {
@@ -610,6 +618,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
         if (account != currentAccount) return;
+        if (id == NotificationCenter.walletUpdate && showingSearch) return;
         if (id == NotificationCenter.starBalanceUpdated) {
             setInfo();
             if (listView != null) {
@@ -712,14 +721,139 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         o.show();
     }
 
+    private float menuTitleAlpha;
+    private boolean showingSearch;
+    private boolean changingSearch;
+    private int savedMenuPosition, savedMenuOffset;
+    private int imeBottom, menuInsetTop;
+    private boolean searchRefreshPending;
+    private boolean resultsChangedDuringClose;
+
+    private final Runnable refreshResults = () -> {
+        searchRefreshPending = false;
+        if (listView == null || !showingSearch || !animatorSearchPageVisible.getValue() || isFinished) return;
+        if (listView.isComputingLayout()) {
+            scheduleSearchRefresh();
+            return;
+        }
+        listView.cancelClickRunnables(true);
+        listView.adapter.update(SharedConfig.animationsEnabled() && !changingSearch);
+    };
+
+    private void scheduleSearchRefresh() {
+        if (listView == null || searchRefreshPending || !showingSearch || !animatorSearchPageVisible.getValue()) return;
+        searchRefreshPending = true;
+        listView.postOnAnimation(refreshResults);
+    }
+
+    private void stopSearchList() {
+        if (listView == null) return;
+        listView.removeCallbacks(refreshMenuTitle);
+        listView.removeCallbacks(refreshResults);
+        searchRefreshPending = false;
+        listView.stopScroll();
+        listView.cancelClickRunnables(true);
+        if (listView.getItemAnimator() != null) listView.getItemAnimator().endAnimations();
+    }
+
+    private void resetSearchPage() {
+        cancelWalletLoad();
+        stopSearchList();
+        showingSearch = false;
+        changingSearch = false;
+        query = null;
+        search = null;
+        resultsChangedDuringClose = false;
+        imeBottom = menuInsetTop = 0;
+        savedMenuPosition = savedMenuOffset = 0;
+        animatorSearchPageVisible.forceValue(false, 0f);
+    }
+
+    private void changeSearchPage(boolean open) {
+        if (listView == null || isFinished || animatorSearchPageVisible.getValue() == open) return;
+        boolean reversing = changingSearch;
+        if (open && !reversing) {
+            if (actionBarVisibleAnimator != null) {
+                actionBarVisibleAnimator.cancel();
+                actionBarVisibleAnimator = null;
+            }
+            menuTitleAlpha = simpleActionBar.getTitlesAlpha();
+        }
+        if (showingSearch && searchRefreshPending) resultsChangedDuringClose = true;
+        changingSearch = true;
+        stopSearchList();
+        if (open) {
+            if (!showingSearch) {
+                savedMenuPosition = Math.max(0, listView.layoutManager.findFirstVisibleItemPosition());
+                View first = listView.layoutManager.findViewByPosition(savedMenuPosition);
+                savedMenuOffset = first == null ? 0 : first.getTop() - listView.getPaddingTop();
+            }
+            if (reversing && !TextUtils.isEmpty(query)) simpleActionBar.setSearchFieldText(query);
+            String next = simpleActionBar.getSearchField().getText().toString();
+            if (!TextUtils.equals(next, query) || search == null) {
+                query = next;
+                if (search == null && next.isEmpty()) ensureSearchAdapter(listView.getContext());
+                else ensureSearchAdapter(listView.getContext()).search(next);
+            }
+        }
+        boolean animate = SharedConfig.animationsEnabled() && listView.isLaidOut() && listView.isAttachedToWindow()
+                && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
+        animatorSearchPageVisible.setValue(open, animate);
+        applySearchPage(animatorSearchPageVisible.getFloatValue());
+        updateActionBarVisible();
+    }
+
+    private void applySearchPage(float factor) {
+        if (listView == null || !changingSearch) return;
+        final boolean target = animatorSearchPageVisible.getValue();
+        final boolean next = factor > .5f || factor == .5f && target;
+        if (showingSearch != next) {
+            listView.setAlpha(0f);
+            showingSearch = next;
+            resultsChangedDuringClose = false;
+            listView.setRoundedPressFeedback(next);
+            updateListInsets();
+            listView.adapter.update(false);
+            listView.layoutManager.scrollToPositionWithOffset(next ? 0 : savedMenuPosition, next ? 0 : savedMenuOffset);
+        }
+        float alpha = Math.abs(factor * 2f - 1f);
+        listView.setAlpha(alpha);
+        float home = showingSearch ? 0f : alpha;
+        float title = Math.min(home, Math.max(0f, 1f - simpleActionBar.getSearchFactor() * 6f));
+        simpleActionBar.setTitlesAlpha(menuTitleAlpha * title);
+        if (actionBarFadeView != null) actionBarFadeView.setAlpha(1f - (1f - menuTitleAlpha) * home);
+        listView.setTranslationY(dp(8) * (1f - alpha) * (showingSearch ? 1f : -1f));
+        updateAvatarHide();
+        if (factor == (target ? 1f : 0f)) {
+            changingSearch = false;
+            if (!target) {
+                query = null;
+                listView.postOnAnimation(refreshMenuTitle);
+            } else if (resultsChangedDuringClose) {
+                resultsChangedDuringClose = false;
+                scheduleSearchRefresh();
+            }
+        }
+    }
+
+    private final Runnable refreshMenuTitle = () -> {
+        if (listView != null && !isFinished && !showingSearch && !changingSearch) updateActionBarVisible(true, true);
+    };
+
+    private void updateListInsets() {
+        int bottom = navigationBarHeight + additionNavigationBarHeight;
+        if (showingSearch) bottom = Math.max(bottom, imeBottom);
+        BaseFragmentSimpleGlass.setListViewParams(listView, menuInsetTop, navigationBarHeight, dp(12),
+                bottom - navigationBarHeight);
+    }
+
     private void updateActionBarVisible() {
         updateActionBarVisible(false, true);
     }
     private void updateActionBarVisible(boolean force, boolean animated) {
+        if (showingSearch || changingSearch || simpleActionBar.isSearchFieldVisible()) return;
         final boolean visible;
-        if (searchItem.isSearchFieldVisible2()) {
-            visible = true;
-        } else if (listView.getChildCount() > 0) {
+        if (listView.getChildCount() > 0) {
             final View firstChild = listView.getChildAt(0);
             visible = (
                 listView.getChildAdapterPosition(firstChild) > 0 ||
@@ -756,11 +890,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (isAvatarSelectionCurrent(picker)) picker.onResume();
         if (listView != null && listView.adapter != null) {
             listView.adapter.update(false);
+            if (!showingSearch && !changingSearch) listView.postOnAnimation(refreshMenuTitle);
         }
     }
 
     @Override
     public void onPause() {
+        if (changingSearch) {
+            boolean open = animatorSearchPageVisible.getValue();
+            animatorSearchPageVisible.setValue(open, false);
+            applySearchPage(open ? 1f : 0f);
+        }
+        stopSearchList();
+        cancelWalletLoad();
         final SettingsAvatarUpdater picker = imageUpdater;
         if (isAvatarSelectionCurrent(picker)) picker.onPause();
         super.onPause();
@@ -839,7 +981,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private float avatarListY, avatarShownY, avatarHiddenY;
 
     private void snapAvatarHide() {
-        if (avatarGooey == null || searchItem != null && searchItem.isSearchFieldVisible2() || avatarHideShown <= 0 || avatarHideShown >= 1) {
+        if (avatarGooey == null || changingSearch || showingSearch || avatarHideShown <= 0 || avatarHideShown >= 1) {
             return;
         }
         if (avatarHideShown >= 0.5f) {
@@ -867,11 +1009,91 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             actionBarFadeView.setLayoutParams(params);
         }
     }
+
+    private int walletAccount;
+    private long walletOwner, walletSession;
+    private Runnable pendingWalletLoad;
+    private boolean walletPageVisible;
+
+    @Override
+    public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        walletPageVisible = true;
+        scheduleWalletLoad();
+    }
+
+    @Override
+    public void onBecomeFullyHidden() {
+        walletPageVisible = false;
+        cancelWalletLoad();
+        super.onBecomeFullyHidden();
+    }
+
+    private boolean walletAccountCurrent() {
+        return currentAccount == walletAccount && currentAccount == UserConfig.selectedAccount
+                && InAppNotifications.isCurrent(currentAccount, walletOwner, walletSession);
+    }
+
+    private void cancelWalletLoad() {
+        if (pendingWalletLoad == null) return;
+        listView.removeCallbacks(pendingWalletLoad);
+        pendingWalletLoad = null;
+    }
+
+    private boolean canLoadWallet() {
+        return walletPageVisible && !isFinished && !isPaused() && listView != null
+                && !showingSearch && walletAccountCurrent()
+                && getMessagesController().config.walletAvailable.get();
+    }
+
+    private void scheduleWalletLoad() {
+        if (pendingWalletLoad != null || !canLoadWallet() || GramWallet.peekInstance(currentAccount) != null) return;
+        final int account = currentAccount;
+        final long generation = GramWallet.getLifecycleGeneration(account);
+        final UniversalRecyclerView source = listView;
+        pendingWalletLoad = new Runnable() {
+            @Override
+            public void run() {
+                if (pendingWalletLoad != this) return;
+                pendingWalletLoad = null;
+                if (source != listView || !source.isAttachedToWindow() || currentAccount != account
+                        || !canLoadWallet() || !GramWallet.isLifecycleGenerationCurrent(account, generation)) return;
+                final INavigationLayout layout = getParentLayout();
+                if (layout == null) return;
+                final BaseFragment top = layout.getLastFragment();
+                final ViewPagerActivity pager = top instanceof ViewPagerActivity ? (ViewPagerActivity) top : null;
+                if (changingSearch || layout.isTransitionAnimationInProgress() || layout.isSwipeInProgress()
+                        || pager != null && pager.isPageTransitionRunning()) {
+                    pendingWalletLoad = this;
+                    source.postOnAnimation(this);
+                    return;
+                }
+                if (top == SettingsActivity.this || pager != null && pager.getCurrentVisibleFragment() == SettingsActivity.this) {
+                    GramWallet.getInstance(account);
+                }
+            }
+        };
+        source.postOnAnimation(pendingWalletLoad);
+    }
+
+    private UItem walletRow() {
+        GramWallet wallet = walletAccountCurrent() ? GramWallet.peekInstance(currentAccount) : null;
+        if (wallet == null) scheduleWalletLoad();
+        final long balance = wallet == null ? 0 : wallet.getBalance();
+        return SettingCell.Factory.of(25, 0xFF1BA4ED, 0xFF1488E1, R.drawable.settings_gram_24,
+                TextCell.applyNewSpanTimed(getString(R.string.WalletAttachMoney), 1790679020), null,
+                balance > 0 ? GramWallet.formatGrams(balance) : null);
+    }
+
     private ArrayList<Integer> accountNumbers = new ArrayList<>();
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        if (searchItem.isSearchFieldVisible2()) {
+        if (listView == null || listView.adapter != adapter) return;
+        if (showingSearch && search != null) {
             items.add(UItem.asSpace(getSearchTopSpace()));
-            ensureSearchAdapter(listView.getContext()).fillItems(items);
+            search.fillItems(items);
+            if (items.size() == 1 && search.isSearchWas() && !TextUtils.isEmpty(query)) {
+                items.add(UItem.asCenterShadow(getString(R.string.SettingsNoResults)));
+            }
             return;
         }
 
@@ -948,8 +1170,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         final boolean walletAvailable = getMessagesController().config.walletAvailable.get();
         final boolean walletAbove = getConnectionsManager().getCurrentTime() - 1791538462 < 4 * 7 * 24 * 60 * 60;
         if (walletAbove && walletAvailable) {
-            final GramWallet wallet = GramWallet.getInstance(currentAccount);
-            items.add(SettingCell.Factory.of(25, 0xFF1BA4ED, 0xFF1488E1, R.drawable.settings_gram_24, TextCell.applyNewSpanTimed(getString(R.string.WalletAttachMoney), 1790679020), null, wallet.getBalance() > 0 ? GramWallet.formatGrams(wallet.getBalance()) : null));
+            items.add(walletRow());
             items.add(UItem.asShadow(null));
         }
         items.add(SettingCell.Factory.of(1, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_account, getString(R.string.SettingsAccount), getString(R.string.SettingsAccountInfo)));
@@ -965,8 +1186,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(UItem.asShadow(null));
 
         if (!walletAbove && walletAvailable) {
-            final GramWallet wallet = GramWallet.getInstance(currentAccount);
-            items.add(SettingCell.Factory.of(25, 0xFF1BA4ED, 0xFF1488E1, R.drawable.settings_gram_24, TextCell.applyNewSpanTimed(getString(R.string.WalletAttachMoney), 1790679020), null, wallet.getBalance() > 0 ? GramWallet.formatGrams(wallet.getBalance()) : null));
+            items.add(walletRow());
             items.add(UItem.asShadow(null));
         }
         if (!getMessagesController().premiumFeaturesBlocked()) {
@@ -1045,6 +1265,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void onClick(UItem item, View view, int position, float x, float y) {
+        if (changingSearch || isPaused() || isFinished || view.getParent() != listView) return;
         if (item.object instanceof TLRPC.TL_attachMenuBot) {
             final TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
             final int account = currentAccount;
@@ -1165,7 +1386,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 presentSettingFragment(new TONIntroActivity());
                 break;
             case 25:
-                if (getMessagesController().config.walletAvailable.get()) {
+                if (walletAccountCurrent() && getMessagesController().config.walletAvailable.get()) {
                     WalletActivity walletActivity = new WalletActivity();
                     walletActivity.setCurrentAccount(currentAccount);
                     presentSettingFragment(walletActivity);
@@ -1209,6 +1430,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private boolean onLongClick(UItem item, View view, int position, float x, float y) {
+        if (changingSearch || isPaused() || isFinished || view.getParent() != listView) return false;
         if (item.object instanceof TLRPC.TL_attachMenuBot) {
             TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
             BotWebViewSheet.deleteBot(currentAccount, attachMenuBot.bot_id, () -> listView.adapter.update(true));
@@ -1260,7 +1482,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         final Insets systemInsets = AndroidUtilities.getDefaultWindowInsets(insets, false);
         navigationBarHeight = systemInsets.bottom;
         updateActionBarFadeHeight(systemInsets.top);
-        BaseFragmentSimpleGlass.setListViewParams(listView, systemInsets.top, systemInsets.bottom, dp(12), additionNavigationBarHeight);
+        menuInsetTop = systemInsets.top;
+        imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+        updateListInsets();
         return WindowInsetsCompat.CONSUMED;
     }
 
@@ -1492,10 +1716,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final Background iconBackground;
         private final FrameLayout iconLayout;
         private final ImageView iconView;
+        private Drawable originalSettingsIcon;
+        private Drawable dynamicSettingsIcon;
         private final LinearLayout textLayout;
         private final ReflowTextView titleView;
         private final ReflowTextView subtitleView;
-        private final org.telegram.ui.Components.AnimatedTextView valueView;
+        private org.telegram.ui.Components.AnimatedTextView valueView;
         private final boolean mini;
         private int originalIconColorTop;
         private int originalIconColorBottom;
@@ -1536,27 +1762,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
             textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
-            valueView = new org.telegram.ui.Components.AnimatedTextView(context) {
-                @Override
-                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                    setMeasuredDimension(Math.min(getMeasuredWidth(),
-                            Math.max(drawDividers ? dp(76) - dp(20) - dp(10) : 0,
-                                    (int) Math.ceil(getDrawable().getWidth()))), getMeasuredHeight());
-                }
-            };
-            valueView.setTextSize(dp(16));
-            valueView.setGravity(LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT);
-            valueView.setAnimationProperties(0f, 0, 220, 0f, CubicBezierInterpolator.EASE_OUT_QUINT);
-            valueView.setOnWidthUpdatedListener(valueView::requestLayout);
             if (LocaleController.isRTL) {
-                addView(valueView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 24, Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
                 addView(textLayout, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL, 20, 0, mini ? 12 : 18, 0));
                 addView(iconLayout, LayoutHelper.createLinear(28, 28, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, mini ? 9 : 18, 0));
             } else {
                 addView(iconLayout, LayoutHelper.createLinear(28, 28, Gravity.CENTER_VERTICAL | Gravity.LEFT, mini ? 9 : 18, 0, 0, 0));
                 addView(textLayout, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL,  mini ? 12 : 18, 0, 20, 0));
-                addView(valueView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 24, Gravity.CENTER_VERTICAL, 0, 0, 20, 0));
             }
             updateColors();
         }
@@ -1567,16 +1778,40 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     destructive ? Theme.key_text_RedBold : Theme.key_windowBackgroundWhiteBlackText,
                     resourcesProvider));
             subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
-            valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+            if (valueView != null) {
+                valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+            }
             iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
             if (hasIconColors) {
                 iconBackground.setColor(
                         app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconBackgroundColor(originalIconColorTop),
                         app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconBackgroundColor(originalIconColorBottom));
             }
-            iconView.setColorFilter(new PorterDuffColorFilter(
-                    app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconForegroundColor(Color.WHITE),
-                    PorterDuff.Mode.SRC_IN));
+            updateSettingsIcon();
+        }
+
+        private void updateSettingsIcon() {
+            int foreground = app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconForegroundColor(Color.WHITE);
+            if (hasBackground && originalSettingsIcon instanceof android.graphics.drawable.BitmapDrawable bitmap
+                    && app.nimarkogram.messenger.AppConfig.iconReplacement == app.nimarkogram.messenger.AppConfig.ICON_REPLACE_LIQUID_GLASS
+                    && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && app.nimarkogram.messenger.utils.ui.MonetHelper.isActiveMonetTheme()) {
+                if (dynamicSettingsIcon == null) {
+                    dynamicSettingsIcon = new android.graphics.drawable.BitmapDrawable(getResources(), bitmap.getBitmap());
+                }
+                iconView.setImageDrawable(dynamicSettingsIcon);
+                int contrast = androidx.core.graphics.ColorUtils.blendARGB(foreground,
+                        Theme.isCurrentThemeDark() ? Color.WHITE : Color.BLACK, .36f);
+                iconView.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[]{
+                        0, 0, 0, 0, Color.red(contrast),
+                        0, 0, 0, 0, Color.green(contrast),
+                        0, 0, 0, 0, Color.blue(contrast),
+                        0, 0, 0, 1.37f, 0
+                }));
+            } else {
+                iconView.setImageDrawable(originalSettingsIcon);
+                iconView.setColorFilter(new PorterDuffColorFilter(foreground, PorterDuff.Mode.SRC_IN));
+            }
         }
 
         private void setDrawDividers(boolean drawDividers) {
@@ -1765,9 +2000,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private UItem boundSettingItem;
         @Override
         protected void onDetachedFromWindow() {
-            valueView.animate().cancel();
-            valueView.setAlpha(1f);
-            valueView.cancelAnimation();
+            if (valueView != null) {
+                valueView.animate().cancel();
+                valueView.setAlpha(1f);
+                valueView.cancelAnimation();
+            }
             titleView.resetFade();
             subtitleView.resetFade();
             boundSettingItem = null;
@@ -1803,22 +2040,41 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             originalIconColorBottom = themedWallet ? 0xFF1488E1 : iconColorBottom;
             hasBackground = originalIconColorTop != 0 || originalIconColorBottom != 0;
             hasIconColors = true;
-            iconBackground.setColor(
-                    app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconBackgroundColor(originalIconColorTop),
-                    app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconBackgroundColor(originalIconColorBottom));
-            iconView.setImageDrawable(icon == 0 ? null : getContext().getResources().getDrawable(icon, getContext().getTheme()));
-            iconView.setColorFilter(new PorterDuffColorFilter(
-                    app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconForegroundColor(Color.WHITE),
-                    PorterDuff.Mode.SRC_IN));
+            originalSettingsIcon = icon == 0 ? null : getContext().getResources().getDrawable(icon, getContext().getTheme());
+            dynamicSettingsIcon = null;
             if (!animateValue || !TextUtils.equals(titleView.getText(), title)) titleView.resetFade();
             titleView.setText(title);
             subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
             if (!animateValue) subtitleView.resetFade();
             subtitleView.setSubtitle(subtitle, animateValue);
-            if (!animateValue || !TextUtils.equals(valueView.getText(), value)) {
+            if (!animateValue || !TextUtils.equals(valueView == null ? null : valueView.getText(), value)) {
                 setValue(value, animateValue);
             }
             updateColors();
+        }
+
+        private void createValueView() {
+            final boolean rtl = indexOfChild(iconLayout) > indexOfChild(textLayout);
+            valueView = new org.telegram.ui.Components.AnimatedTextView(getContext()) {
+                @Override
+                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                    setMeasuredDimension(Math.min(getMeasuredWidth(),
+                            Math.max(drawDividers ? dp(76) - dp(20) - dp(10) : 0,
+                                    (int) Math.ceil(getDrawable().getWidth()))), getMeasuredHeight());
+                }
+            };
+            valueView.setTextSize(dp(16));
+            valueView.setGravity(rtl ? Gravity.LEFT : Gravity.RIGHT);
+            valueView.setAnimationProperties(0f, 0, 220, 0f, CubicBezierInterpolator.EASE_OUT_QUINT);
+            valueView.setOnWidthUpdatedListener(valueView::requestLayout);
+            valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+            valueView.setVisibility(GONE);
+            if (rtl) {
+                addView(valueView, 0, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 24, Gravity.CENTER_VERTICAL, 20, 0, 0, 0));
+            } else {
+                addView(valueView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 24, Gravity.CENTER_VERTICAL, 0, 0, 20, 0));
+            }
         }
 
         public void setValue(CharSequence value) {
@@ -1831,6 +2087,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             titleView.setAnimateWidthChanges(animated && twoLines && !mini);
             subtitleView.setAnimateWidthChanges(animated);
             final boolean show = !TextUtils.isEmpty(value);
+            if (valueView == null) {
+                if (!show) return;
+                createValueView();
+            }
             final boolean reveal = animated && show && valueView.getVisibility() != View.VISIBLE;
             if (!animated || !show) {
                 valueView.animate().cancel();
@@ -1849,7 +2109,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             int width = MeasureSpec.makeMeasureSpec(
                     MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY);
-            valueView.setMaxWidth(Math.min(dp(144), MeasureSpec.getSize(widthMeasureSpec) * 2 / 5));
+            if (valueView != null) {
+                valueView.setMaxWidth(Math.min(dp(144), MeasureSpec.getSize(widthMeasureSpec) * 2 / 5));
+            }
             if (mini || !twoLines) {
                 super.onMeasure(width, MeasureSpec.makeMeasureSpec(dp(mini ? 44 : 50), MeasureSpec.EXACTLY));
                 return;
@@ -2598,7 +2860,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onFactorChanged(int id, float factor, float fraction, FactorAnimator callee) {
-        if (id == ANIMATOR_ID_SEARCH_PAGE_VISIBLE) {
+        if (id == ANIMATOR_ID_SEARCH_PAGE_VISIBLE && changingSearch) {
+            applySearchPage(factor);
             checkUi_menuItems();
         }
     }

@@ -25,6 +25,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.ProfileUpdates;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -71,7 +72,6 @@ public class ChangeNameActivity extends BaseFragment {
                 } else if (id == done_button) {
                     if (firstNameField.getText().length() != 0) {
                         saveName();
-                        finishFragment();
                     }
                 }
             }
@@ -179,24 +179,26 @@ public class ChangeNameActivity extends BaseFragment {
         }
         String newFirst = firstNameField.getText().toString();
         String newLast = lastNameField.getText().toString();
-        if (currentUser.first_name != null && currentUser.first_name.equals(newFirst) && currentUser.last_name != null && currentUser.last_name.equals(newLast)) {
+        if (currentUser.first_name != null && currentUser.first_name.equals(newFirst) && newLast.equals(currentUser.last_name == null ? "" : currentUser.last_name)) {
+            finishFragment();
             return;
         }
+        if (!doneButton.isEnabled()) return;
+        doneButton.setEnabled(false);
         TL_account.updateProfile req = new TL_account.updateProfile();
         req.flags = 3;
-        currentUser.first_name = req.first_name = newFirst;
-        currentUser.last_name = req.last_name = newLast;
-        TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
-        if (user != null) {
-            user.first_name = req.first_name;
-            user.last_name = req.last_name;
-        }
-        UserConfig.getInstance(currentAccount).saveConfig(true);
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.mainUserInfoChanged);
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME);
-        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-
-        });
+        req.first_name = newFirst;
+        req.last_name = newLast;
+        final ProfileUpdates.Change edit = getMessagesController().profileUpdates().begin();
+        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (!edit.isCurrent()) return;
+            final boolean saved = error == null && edit.apply(req, response);
+            if (isFinished || currentAccount != UserConfig.selectedAccount) return;
+            doneButton.setEnabled(true);
+            if (saved) finishFragment();
+            else if (error != null) org.telegram.ui.Components.BulletinFactory.showError(error);
+            else org.telegram.ui.Components.BulletinFactory.showError(LocaleController.getString(R.string.UnknownError));
+        }));
     }
 
     @Override

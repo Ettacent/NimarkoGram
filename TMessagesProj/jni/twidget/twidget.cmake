@@ -1,7 +1,5 @@
 # Modifications Copyright (C) 2026 Ettacent
 
-# Include from the client's CMakeLists; twidget_target_sources compiles every engine/render source into
-# libtwidget.so (jni/CMakeLists.txt), the only library the isolated engine processes load. No .a.
 #
 set(_TWIDGET_BRIDGE_DIR "${CMAKE_CURRENT_LIST_DIR}")
 

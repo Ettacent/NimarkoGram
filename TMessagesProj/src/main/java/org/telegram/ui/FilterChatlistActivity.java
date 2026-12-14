@@ -1177,26 +1177,6 @@ public class FilterChatlistActivity extends BaseFragment {
             });
 
             subItem = new ActionBarMenuSubItem(getContext(), false, true);
-//            if (!isRevoked()) {
-//                subItem.setTextAndIcon(LocaleController.getString(R.string.RevokeLink), R.drawable.msg_delete);
-//                subItem.setColors(Theme.getColor(Theme.key_text_RedRegular), Theme.getColor(Theme.key_text_RedRegular));
-//                subItem.setSelectorColor(Theme.multAlpha(Theme.getColor(Theme.key_text_RedRegular), .12f));
-//                subItem.setOnClickListener(view1 -> {
-//                    if (actionBarPopupWindow != null) {
-//                        actionBarPopupWindow.dismiss();
-//                    }
-//                    revoke(true);
-//                });
-//            } else {
-//                subItem = new ActionBarMenuSubItem(getContext(), false, true);
-//                subItem.setTextAndIcon("Unrevoke", R.drawable.msg_reset);
-//                subItem.setOnClickListener(view1 -> {
-//                    if (actionBarPopupWindow != null) {
-//                        actionBarPopupWindow.dismiss();
-//                    }
-//                    revoke(false);
-//                });
-//            }
             subItem.setTextAndIcon(LocaleController.getString(R.string.DeleteLink), R.drawable.msg_delete);
             subItem.setColorKeys(Theme.key_text_RedRegular, Theme.key_text_RedRegular);
             subItem.setSelectorColorKey(Theme.key_text_RedRegular, .12f);

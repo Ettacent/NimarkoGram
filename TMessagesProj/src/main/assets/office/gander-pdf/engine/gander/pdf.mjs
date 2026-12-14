@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Modifications Copyright (C) 2026 Ettacent; Gander MIT attribution in LICENSE_GANDER_MIT.txt. */
 import * as pdfjsLib from "./lib/pdf.min.mjs";
 import * as officeSearch from "./search-text.mjs";
@@ -120,6 +118,7 @@ function officeCanvasLost(canvas, context) {
 }
 
 function officeBaseNeedsRefresh(slot) {
+  if (slot.mode !== inverted || slot.palette !== officePaletteEpoch || !slot.canvas.width || !slot.canvas.height) return true;
   if (officeLostCanvases.has(slot.canvas)) return officeLostCanvases.get(slot.canvas);
   if (!slot.unscaled) return false;
   var size = officeBaseDimensions(slot.unscaled);
@@ -135,7 +134,7 @@ function officeAbandonBaseWork(slot) {
     }
   }
   var keep = !officeClosed && slot.baseComplete && slot.canvas.width > 0 && slot.canvas.height > 0 &&
-  slot.mode === inverted && slot.palette === officePaletteEpoch;
+  !officeLostCanvases.has(slot.canvas);
   if (keep && !officePaused) {
     var rect = officePageRect(slot),margin = Math.round(KEEP_PAGES * PAGE_PITCH);
     keep = rect.bottom > -margin && rect.top < innerHeight + margin;
@@ -171,7 +170,7 @@ var doc = null;
 var slots = [];
 var queue = [];
 
-/* Modifications Copyright (C) 2026 Ettacent. Gander (MIT); see the accompanying Gander license. */
+/* Gander (MIT); see the accompanying Gander license. */
 var officeClosed = false;
 var officePaused = false;
 var officeLoadingTask = null;
@@ -181,7 +180,7 @@ var officePdfWorker = null;
 var officePreserveImages = true;
 var officeObservers = [];
 var officeIndexTimer = 0;
-var officeIndexResume = null;
+var officeIndexBusy = false;
 var officePaletteEpoch = 0;
 var officeInitialSlot = null;
 var officeInitialPlaced = false;
@@ -220,7 +219,10 @@ function officeNightClaim(width, height, slot, mode, canvas) {
   if (!mode || !officeNightPipe.available()) {officeReservePixels(pixels, slot);return null;}
   if (officeNightLease) throw new Error('Night admission ownership');
   var extra = nightExtraPixels(width, height);
-  officeReservePixels(pixels + extra, slot);
+  if (officeReservePixels(pixels + extra, slot, true) === false) {
+    officeReservePixels(pixels, slot);
+    return null;
+  }
   var lease = { canvas: canvas, extra: extra, render: ++officeNightSerial };
   officeNightLease = lease;
   return lease;
@@ -431,7 +433,7 @@ function officePreviewRetain(slot) {
   return true;
 }
 
-function officeReservePixels(extra, keep) {
+function officeReservePixels(extra, keep, optional) {
   if (officeRasterPixels() + extra <= OFFICE_MAX_PIXELS) return;
   if (officeRasterFactory) officeRasterFactory.trim();
   if (officeRasterPixels() + extra <= OFFICE_MAX_PIXELS) return;
@@ -440,34 +442,35 @@ function officeReservePixels(extra, keep) {
   if (officePreviewAdmission(extra, keep)) return;
   var candidates = slots.filter(function (s) {return s !== keep && (s.state === 'drawn' ||
     s.state === 'queued' && s.baseComplete && s.canvas.width > 0);});
+  var bounds = optional && window.officePdfVisibleBounds();
   candidates.sort(function (a, b) {return distance(b) - distance(a);});
   while (candidates.length && officeRasterPixels() + extra > OFFICE_MAX_PIXELS) {
     var candidate = candidates.shift();
+    if (bounds && officePageVisible(candidate, bounds)) continue;
     if (candidate.state === 'queued') {
       candidate.canvas.width = candidate.canvas.height = 0;
     } else blank(candidate);
     officePreviewAdmission(extra, keep);
   }
+  if (optional && officeRasterPixels() + extra > OFFICE_MAX_PIXELS) return false;
   officePreviewYield(extra, keep);
   if (officeRasterPixels() + extra > OFFICE_MAX_PIXELS && officePreviews.has(keep)) officePreviewDrop(keep);
   if (officeRasterPixels() + extra > OFFICE_MAX_PIXELS) throw new Error('Raster budget');
 }
 
-var officePendingViewportRestore = null;
 function officeRestoreViewport(token) {
-  if (!Number.isSafeInteger(token) || officeClosed) return false;
-  officePendingViewportRestore = token;
-  officeVisible();
-  return officePendingViewportRestore === null;
+  if (!Number.isSafeInteger(token) || !officeDidReady || document.hidden) return false;
+  return officeVisible(token);
 }
 
-function officeVisible() {
-  if (!doc || officeClosed || officePaused) return;
+function officeVisible(restoreToken = null) {
+  if (!doc || officeClosed || officePaused) return false;
   var vv = window.visualViewport;
-  var restoreToken = officePendingViewportRestore;
+  var bounds = null;
   if (restoreToken !== null) {
-    if (document.hidden || !(vv && vv.width > 0 && vv.height > 0)) return;
-    if (officeDidReady) officeLayoutChanged();else restoreToken = null;
+    if (!(vv && vv.width > 0 && vv.height > 0)) return false;
+    officeLayoutChanged();
+    bounds = window.officePdfVisibleBounds();
   }
   var top = vv ? vv.offsetTop : 0;
   var bottom = top + (vv ? vv.height : innerHeight);
@@ -477,23 +480,22 @@ function officeVisible() {
     if (officePageRect(slots[mid]).bottom > top) {from = mid;hi = mid - 1;} else
     lo = mid + 1;
   }
-  var seen = false;
+  var seen = false,ready = true;
   for (var i = from; i < slots.length; i++) {
     var slot = slots[i];
     if (officePageRect(slot).top >= bottom) break;
+    if (bounds && !officePageVisible(slot, bounds)) continue;
     seen = true;
-    var restore = restoreToken !== null && slot.restoreToken !== restoreToken;
-    if (restore) {
+    if (bounds && slot.restoreToken !== restoreToken) {
       slot.restoreToken = restoreToken;
       if (slot.tile) slot.tile.needsRepaint = true;
     }
-    want(slot, restore);
-  }
-  if (seen && restoreToken !== null) {
-    officePendingViewportRestore = null;
-    scheduleRefine();
+    want(slot, bounds && (slot.restoredToken !== restoreToken || officeLostCanvases.has(slot.canvas)));
+    if (bounds && (slot.state !== "drawn" || !slot.baseComplete || slot.restoredToken !== restoreToken ||
+        slot.mode !== inverted || slot.palette !== officePaletteEpoch || officeReveals.has(slot.canvas))) ready = false;
   }
   pump();
+  return seen && ready;
 }
 
 function officeMaybeReady() {
@@ -539,7 +541,7 @@ function officePause(on) {
   if (officeClosed || officePaused === on) return;
   officePaused = on;
   if (on) {
-    officePendingViewportRestore = null;
+    officeCancelReveal();
     officeRasterBudget.clear();
     officeInitialPlacement = null;
     officeNightPipe.cancel();
@@ -563,8 +565,7 @@ function officePause(on) {
       officeContinueInitialPage();
       if (officeInitialPlaced) {observePages();officeVisible();officeMaybeReady();}
     }
-    if (officeIndexResume && finding.query) officeIndexTimer = setTimeout(officeIndexResume, 0);
-    if (finding.query && !finding.pages) buildIndex();
+    buildIndex();
     officeScheduleTextDrain();
     paint();report();scheduleRefine();
   }
@@ -584,8 +585,7 @@ function officeClose() {
   if (window.officePdfLayoutChanged === officeLayoutChanged) delete window.officePdfLayoutChanged;
   officeInitialPlacement = officeInitialSlot = null;
   officeReducedMotion.removeEventListener("change", officeMotionChanged);
-  officeIndexResume = null;
-  finding.query = '';finding.pages = null;finding.matches = [];finding.building = false;
+  finding.query = '';finding.pages = null;finding.matches = [];
   officeIndexBytes = 0;officeCancelReveal();
   hitRanges = [];activeRanges = [];
   CSS.highlights.delete('vw-find');CSS.highlights.delete('vw-find-active');
@@ -611,10 +611,15 @@ function officeClose() {
 function officePaletteChanged() {
   if (officeClosed) return;
   officePaletteEpoch++;
-  officePreviewClear();
+  var bounds = window.officePdfVisibleBounds();
+  officePreviews.forEach(function (_, s) {
+    if (!officePageVisible(s, bounds)) officePreviewDrop(s);
+  });
   officeNightPipe.cancel();
+  tileQueue.length = 0;
   slots.forEach(function (s) {
-    if (s.state === 'drawn') {blank(s);want(s);}
+    if (s.state !== 'drawn') return;
+    if (officePageVisible(s, bounds)) want(s);else blank(s);
   });
   pump();
 }
@@ -643,11 +648,11 @@ function officeInstall() {
     query: function (q, shouldReveal) {
       if (officeClosed || officePaused) return;
       officeTextProgress();
-      if (shouldReveal) officeRequestReveal();
+      if (shouldReveal) officeRequestReveal();else if (q !== finding.query) officeCancelReveal();
       var same = q === finding.query;
       onCommand('q' + q);
       if (shouldReveal && same && finding.matches.length) stepTo(finding.active < 0 ? 0 : finding.active);
-      if (q && !finding.building && finding.built < (doc ? doc.numPages : 0)) buildIndex();
+      if (q) buildIndex();
       report();
     },
     find: function (steps, shouldReveal) {
@@ -703,25 +708,35 @@ function officeInstall() {
   window.officePdfModuleReady();
 }
 
-/* Modifications Copyright (C) 2026 Ettacent.
- * Derived from Mozilla PDF.js PDFFindController v6.3.289 (Apache-2.0). */
+/* Derived from Mozilla PDF.js PDFFindController v6.3.289 (Apache-2.0). */
 var officeRevealIntent = false;
 var officeRevealTarget = null;
-var officeRevealPageMoved = false;
-var officeRevealMoves = 0;
+var officeRevealMove = null;
+var officeRevealFrame = 0;
+var officeRevealScrolling = false;
 
 function officeRequestReveal() {
-  officeRevealIntent = true;officeRevealTarget = null;officeRevealPageMoved = false;
+  officeCancelReveal();
+  officeRevealIntent = true;
 }
 function officeCancelReveal() {
-  officeRevealIntent = false;officeRevealTarget = null;officeRevealPageMoved = false;
+  if (officeRevealScrolling) {
+    officeRevealScrolling = false;
+    window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+  }
+  officeRevealIntent = false;officeRevealTarget = null;
+  cancelAnimationFrame(officeRevealFrame);officeRevealFrame = 0;
+  if (officeRevealMove) {
+    officeRevealMove = null;
+    officeCancelNavigation();
+  }
 }
 function officeRevealBounds() {
   return window.officePdfVisibleBounds ? window.officePdfVisibleBounds() : {
     top: 0, bottom: innerHeight, left: 0, right: innerWidth, behavior: 'instant'
   };
 }
-function officeScrollRect(rect) {
+function officeScrollRect(rect, box, instant) {
   var bounds = officeRevealBounds();
   var bottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
   var right = Number.isFinite(rect.right) ? rect.right : rect.left + rect.width;
@@ -734,10 +749,20 @@ function officeScrollRect(rect) {
     dx = rect.width > bounds.right - bounds.left || rect.left < bounds.left ?
     rect.left - bounds.left : right - bounds.right;
   }
-  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-    officeRevealMoves++;
+  if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return false;
+  if (!instant) {
+    officeRevealScrolling = bounds.behavior === "smooth";
     window.scrollBy({ left: dx, top: dy, behavior: bounds.behavior });
+  } else {
+    var page = box.getBoundingClientRect(),vv = window.visualViewport;
+    var top = page.top - (vv?.offsetTop || 0) - dy,left = page.left - (vv?.offsetLeft || 0) - dx;
+    var style = box.style,previous = style.scrollMargin;
+    try {
+      style.scrollMargin = top + "px " + -left + "px " + -top + "px " + left + "px";
+      box.scrollIntoView({ block: "start", inline: "start", behavior: "instant" });
+    } finally {style.scrollMargin = previous;}
   }
+  return true;
 }
 
 function officeStepTo(i) {
@@ -748,23 +773,46 @@ function officeStepTo(i) {
   var match = finding.matches[finding.active],slot = slots[match.page - 1];
   if (officeRevealIntent) officeRevealTarget = match;
   want(slot);officeTextProgress(slot);pump();paint();
-  if (officeRevealIntent && !activeRanges.length && !officeRevealPageMoved) {
-    var rect = officePageRect(slot),bounds = officeRevealBounds();
-    if (rect.bottom <= bounds.top || rect.top >= bounds.bottom || rect.right <= bounds.left || rect.left >= bounds.right) {
-      officeRevealPageMoved = true;officeScrollRect(rect);
-    }
+  if (officeRevealIntent && !officePageVisible(slot, officeRevealBounds())) {
+    var move = officeRevealMove = {};
+    var current = () => officeRevealMove === move && officeRevealTarget === match &&
+      finding.matches[finding.active] === match && !officePaused && !officeClosed;
+    var landed = function () {
+      if (!current()) return;
+      officeRevealMove = null;
+      want(slot);officeTextProgress(slot);pump();paint();reveal();scheduleRefine();
+    };
+    place(slot, { behavior: officeRevealBounds().behavior, isCurrent: current }).then(landed, landed);
   }
   reveal();report();
 }
 
 function officeReveal() {
-  if (officeClosed || officePaused || !officeRevealIntent || !activeRanges.length ||
-  finding.matches[finding.active] !== officeRevealTarget) return;
-  var rect = activeRanges[0].getBoundingClientRect();
-  if (!rect.height && !rect.width) return;
-  officeRevealIntent = false;
-  officeRevealTarget = null;
-  officeScrollRect(rect);
+  if (officeClosed || officePaused || !officeRevealIntent || officeRevealMove || officeRevealFrame ||
+      !activeRanges.length || finding.matches[finding.active] !== officeRevealTarget) return;
+  var match = officeRevealTarget,box = slots[match.page - 1].box;
+  var corrections = 0,stable = 0,last = null,deadline = performance.now() + 1600;
+  function check() {
+    officeRevealFrame = 0;
+    if (officePaused || officeClosed || !officeRevealIntent || officeRevealTarget !== match ||
+        finding.matches[finding.active] !== match || !activeRanges.length) return;
+    var rect = activeRanges[0].getBoundingClientRect();
+    if (!rect.height && !rect.width) return;
+    if (last && Math.abs(rect.top - last.top) <= 1 && Math.abs(rect.left - last.left) <= 1) stable++;else stable = 0;
+    if (!last) {
+      officeScrollRect(rect, box, false);
+    } else if (stable >= 3 || performance.now() >= deadline) {
+      officeRevealScrolling = false;
+      if (!officeScrollRect(rect, box, true) || ++corrections >= 3 || performance.now() >= deadline) {
+        officeCancelReveal();
+        return;
+      }
+      stable = 0;
+    }
+    last = rect;
+    officeRevealFrame = requestAnimationFrame(check);
+  }
+  check();
 }
 
 var inFlight = 0;
@@ -1077,10 +1125,9 @@ function officeTextProgress(slot) {
 
 var finding = {
   query: "",
-  pages: null,
+  pages: [],
   matches: [],
   active: -1,
-  building: false,
   capped: false,
   built: 0
 };
@@ -1268,14 +1315,8 @@ function setNight(on) {
   if (officeClosed) return;
   if (on === inverted) return;
   inverted = on;
-  officePreviewClear();
-  officeNightPipe.cancel();
   document.documentElement.classList.toggle("vw-night", on);
-  for (var i = 0; i < slots.length; i++) {
-    var s = slots[i];
-    if (s.state === "drawn" && s.mode !== inverted) {blank(s);want(s);}
-  }
-  pump();
+  officePaletteChanged();
 }
 
 function draw(slot) {
@@ -1313,6 +1354,7 @@ function draw(slot) {
       canvas.width = viewport.width;
       canvas.height = viewport.height;
       var ctx = canvas.getContext("2d");
+      var releaseText = mode && window.officePdfTextContrast && window.officePdfTextContrast(ctx);
     }
 
     {
@@ -1324,6 +1366,7 @@ function draw(slot) {
 
     }
     var rasterTask = slot.task;
+    if (releaseText) rasterTask.promise.then(releaseText, releaseText);
     rasterEntry = officeScheduleRaster(rasterTask, function () {
       return slot.task === rasterTask && !slot.navigationCancelled;
     });
@@ -1338,9 +1381,7 @@ function draw(slot) {
       return officeRenderPhase(rasterEntry, function () {
         officeGuard(slot);
         if (officeCanvasLost(canvas, ctx)) throw officeRenderCancelled();
-        if (mode !== inverted || paletteEpoch !== officePaletteEpoch) {
-          slot.mode = mode;slot.palette = paletteEpoch;return;
-        }
+        if (mode !== inverted || paletteEpoch !== officePaletteEpoch) throw officeRenderCancelled();
         if (mode && nightOutput && !nightOutput.classificationOnly) {
           slot.pictures = nightOutput.pictures;
         } else if (mode) {
@@ -1369,6 +1410,7 @@ function draw(slot) {
 
         {
           if (nightOutput && !nightOutput.classificationOnly) nightOutput.commit(ctx);
+          if (slot.mode !== mode || slot.palette !== paletteEpoch) dropTile(slot);
           var oldCanvas = slot.canvas;
 
           {
@@ -1381,13 +1423,14 @@ function draw(slot) {
           slot.canvas = canvas;slot.workCanvas = null;
           officePresent(slot, canvas, { canvas: oldCanvas });
           slot.mode = mode;slot.palette = paletteEpoch;
+          slot.restoredToken = slot.restoreToken;
 
         }
       });
     }).finally(function () {
       if (nightOutput) {nightOutput.dispose();nightOutput = null;}
     }).then(function () {
-      if (replacing || slot.canvas !== canvas) return;
+      if (replacing && slot.textReady || slot.canvas !== canvas) return;
       officeGuard(slot);
       if (mode !== inverted || paletteEpoch !== officePaletteEpoch) return;
       var textDone = officeQueueText(slot, page, unscaled.clone({ scale: cssScale }));
@@ -1401,8 +1444,6 @@ function draw(slot) {
     slot.baseComplete = true;
 
     if (slot.mode !== inverted || slot.palette !== officePaletteEpoch) {
-
-      blank(slot);
       want(slot);
       return;
     }
@@ -1491,6 +1532,7 @@ function drawTile(req) {
 
       var cssScale = PAGE_WIDTH / slot.unscaled.width;
       var ctx = canvas.getContext("2d");
+      var releaseText = mode && window.officePdfTextContrast && window.officePdfTextContrast(ctx);
     }
 
     {
@@ -1503,6 +1545,7 @@ function drawTile(req) {
 
     }
     var rasterTask = tile.task;
+    if (releaseText) rasterTask.promise.then(releaseText, releaseText);
     var rasterEntry = officeScheduleRaster(rasterTask, function () {
       return slot.pending === tile && tile.task === rasterTask;
     });
@@ -1876,72 +1919,67 @@ function loadedFamilies() {
 }
 
 
-function buildIndex() {
-  if (officeClosed || officePaused || !doc || finding.building) return;
-  if (finding.pages && finding.built === doc.numPages) return;
-  if (!finding.pages) finding.pages = new Array(doc.numPages);
-  finding.building = true;
-  var next = finding.built + 1,busy = false;
-  function step() {
-    officeIndexTimer = 0;
-    if (officeClosed || officePaused || busy) return;
-    if (next > doc.numPages) {finding.building = false;officeIndexResume = null;report();return;}
-    busy = true;
-    var n = next;
-
-    doc.getPage(n).then(function (page) {
-      return page.getTextContent({ disableNormalization: true }).then(function (content) {
-        if (officeClosed) return;
-        var text = officeSearch.extract(content.items);
-        officeIndexBytes += text.bytes;
-        if (officeIndexBytes > 8 * 1024 * 1024) {window.officePdfFailure(new Error('Text index budget'));return;}
-        finding.pages[n - 1] = text;
-
-        if (slots[n - 1] && slots[n - 1].state === 'blank') page.cleanup();
-      });
-    }).catch(function (error) {if (!officeClosed) window.officePdfFailure(error);}).then(function () {
-
-      busy = false;
-      if (officeClosed) return;
-      finding.built = n;next = n + 1;
-      if (finding.query) {
-        var added = scanPage(n);
-        if (!officePaused) {
-          if (finding.active < 0 && finding.matches.length) stepTo(0);else
-          {if (added && slots[n - 1].state === 'drawn') paint();report();}
-        }
-      }
-      if (!officePaused) officeIndexTimer = setTimeout(step, 0);
-    });
-  }
-  officeIndexResume = step;
-  officeIndexTimer = setTimeout(step, 0);
+function officeIndexPending() {
+  return !!finding.query && !finding.capped && (!doc || finding.built < doc.numPages);
 }
 
-function scanPage(n) {
-  if (finding.capped || officeClosed || !finding.query || !finding.pages[n - 1]) return 0;
-  var found = 0;
+function buildIndex() {
+  if (officeClosed || officePaused || !doc || officeIndexBusy || officeIndexTimer || !officeIndexPending()) return;
+  officeIndexTimer = setTimeout(officeIndexStep, 0);
+}
 
-  {
-    for (var match of officeSearch.matches(finding.pages[n - 1], finding.query)) {
-      if (finding.matches.length >= OFFICE_MAX_MATCHES) {finding.capped = true;break;}
-      finding.matches.push({ page: n, at: match.at, len: match.len });found++;
-    }
-    return found;
+async function officeIndexStep() {
+  officeIndexTimer = 0;
+  if (officeClosed || officePaused || !doc || officeIndexBusy || !officeIndexPending()) return;
+  var n = finding.built + 1,page;
+  function wanted() {
+    return !officeClosed && !officePaused && officeIndexPending() && finding.built + 1 === n;
   }
+  officeIndexBusy = true;
+  try {
+    page = await doc.getPage(n);
+    if (!wanted()) return;
+    var content = await page.getTextContent({ disableNormalization: true });
+    if (!wanted()) return;
+    var text = officeSearch.extract(content.items);
+    if (finding.pages.length === n - 1 && officeIndexBytes + text.bytes <= 8 * 1024 * 1024) {
+      finding.pages.push(text);
+      officeIndexBytes += text.bytes;
+    }
+    var added = scanPage(n, text);
+    finding.built = n;
+    if (finding.active < 0 && finding.matches.length) stepTo(0);else {
+      if (added && slots[n - 1].state === 'drawn') paint();
+      if (added || !officeIndexPending()) report();
+    }
+  } catch (error) {
+    if (!officeClosed && !officePaused && finding.query) window.officePdfFailure(error);
+  } finally {
+    officeIndexBusy = false;
+    if (page && !officeClosed && slots[n - 1]?.state === 'blank') page.cleanup();
+    buildIndex();
+  }
+}
+
+function scanPage(n, text) {
+  var found = 0;
+  for (var match of officeSearch.matches(text, finding.query)) {
+    if (finding.matches.length >= OFFICE_MAX_MATCHES) {finding.capped = true;break;}
+    finding.matches.push({ page: n, at: match.at, len: match.len, glyphLength: text.glyphLength });found++;
+  }
+  return found;
 }
 
 function rerun() {
-  finding.matches = [];finding.capped = false;
-  if (finding.query && finding.pages) {
-    for (var n = 1; n <= finding.pages.length; n++) scanPage(n);
+  clearTimeout(officeIndexTimer);officeIndexTimer = 0;
+  finding.matches = [];finding.capped = false;finding.built = 0;finding.active = -1;
+  if (!finding.query) {officeCancelReveal();paint();report();return;}
+  while (finding.built < finding.pages.length && !finding.capped) {
+    var n = ++finding.built;
+    scanPage(n, finding.pages[n - 1]);
   }
-  if (finding.active >= finding.matches.length) {
-    finding.active = finding.matches.length ? 0 : -1;
-  }
-  if (finding.active < 0 && finding.matches.length) finding.active = 0;
-  paint();
-  report();
+  buildIndex();
+  stepTo(0);
 }
 
 var hitRanges = [];
@@ -1979,7 +2017,7 @@ function markSlot(slot) {
   var retained = finding.matches.filter(function (m) {return m.page === slot.n;});
   if (!retained.length) return;
   try {
-    var ranges = officeSearch.ranges(divs, strs, retained, document, finding.pages[slot.n - 1].glyphLength);
+    var ranges = officeSearch.ranges(divs, strs, retained, document, retained[0].glyphLength);
     for (var entry of ranges) {
       if (entry.match === finding.matches[finding.active]) activeRanges.push(entry.range);else
       hitRanges.push(entry.range);
@@ -1997,7 +2035,7 @@ var searchPort = null;
 function report() {
   if (officeClosed || officePaused) return;
   window.officePdfSearch(finding.matches.length, finding.matches.length ? finding.active : -1,
-  !!finding.query && (!finding.pages || finding.building), !!finding.capped);
+  officeIndexPending(), !!finding.capped);
 }
 
 var lastPageSent = 0;
@@ -2224,9 +2262,17 @@ function bringIntoView(slot, options) {
       if (!current()) {motion.finish(false);return;}
       var geometry = destination();
       if (!smooth) {move(geometry.y, geometry);arrive(geometry);return;}
-      retarget(vv ? vv.pageTop : scrollY, geometry, options?.velocity);
+      var start = vv ? vv.pageTop : scrollY,delta = geometry.y - start;
+      if (Math.abs(delta) > 3 * geometry.height) {
+        move(geometry.y - Math.sign(delta) * geometry.height * .35, geometry);
+        retarget(vv ? vv.pageTop : scrollY, geometry, 0);
+      } else retarget(start, geometry, options?.velocity);
       motion.timer = setTimeout(function () {
-        motion.finish(false, new Error("PDF owned navigation wall-clock budget"));
+        if (!current()) {motion.finish(false);return;}
+        try {
+          var final = destination(true);
+          move(final.y, final);arrive(final);
+        } catch (error) {motion.finish(false, error);}
       }, 5000);
       motion.frame = requestAnimationFrame(frame);
     } catch (error) {motion.finish(false, error);}
@@ -2236,7 +2282,7 @@ function bringIntoView(slot, options) {
 function place(slot, options) {
   var epoch = officeNavigationEpoch;
   var current = () => epoch === officeNavigationEpoch && !officeClosed && !officePaused && (!options?.isCurrent || options.isCurrent());
-  var unshaped = [slot.n - 1, slot.n].filter(function (n) {
+  var unshaped = [slot.n - 2, slot.n - 1, slot.n].filter(function (n) {
     return n >= 1 && !slots[n - 1].box.style.aspectRatio;
   });
   return Promise.all(unshaped.map(function (n) {
@@ -2274,11 +2320,7 @@ function onCommand(msg) {
     var q = msg.slice(1);
     if (q === finding.query) return;
     finding.query = q;
-    finding.active = -1;
-    if (!q) {finding.matches = [];finding.capped = false;paint();report();return;}
-    if (!finding.pages) {buildIndex();report();return;}
     rerun();
-    stepTo(0);
   } else if (verb === "n") {
     stepTo(finding.active + 1);
   } else if (verb === "p") {
@@ -2287,10 +2329,7 @@ function onCommand(msg) {
     setNight(msg.charAt(1) === "1");
   } else if (verb === "c") {
     finding.query = "";
-    finding.matches = [];
-    finding.active = -1;
-    paint();
-    report();
+    rerun();
   } else if (verb === "g") {
     var n = Math.floor(Number(msg.slice(1)));
     if (!doc || !slots.length || !(n >= 1 && n <= slots.length)) return;

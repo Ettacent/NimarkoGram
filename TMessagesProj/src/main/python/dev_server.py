@@ -1,3 +1,5 @@
+# Modifications Copyright (C) 2026 Ettacent
+
 import enum
 import json
 import os
@@ -18,8 +20,6 @@ class DebuggerPlatform(enum.Enum):
     VSCode = 'vscode'
 
 class _ServerContext:
-    """Identity of one exact Python + Java dev-server generation."""
-
     def __init__(self, bridge, generation: int, stop_event: threading.Event):
         self.bridge = bridge
         self.generation = generation
@@ -76,12 +76,6 @@ class DevServer:
     @classmethod
     def start_server(cls, server_bridge, host: str=None,
                      port: int=None) -> bool:
-        """Run the server on the exact Java-owned calling thread.
-
-        Java creates and pins this physical thread before entering Python.
-        Python must not nominate another privileged thread or retain the
-        authentication secret.
-        """
         if server_bridge is None or not server_bridge.isActive():
             raise RuntimeError(
                 'Development server requires an active Java host bridge')

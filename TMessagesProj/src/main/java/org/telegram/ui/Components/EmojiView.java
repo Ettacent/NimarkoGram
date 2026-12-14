@@ -7,16 +7,6 @@
  * Modifications Copyright (C) 2026 Ettacent
  */
 
-/* Modifications Copyright (C) 2026 Ettacent */
-
-/*
- * This is the source code of Telegram for Android v. 5.x.x.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
- *
- * Copyright Nikolai Kudashov, 2013-2018.
- */
-
 package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -1617,8 +1607,6 @@ public class EmojiView extends FrameLayout implements
         this.shouldDrawBackground = shouldDrawBackground;
         this.fragment = fragment;
         this.allowAnimatedEmoji = needAnimatedEmoji;
-        // NimarkoGram: local premium emoji — unlock the premium custom-emoji
-        // picker for non-premium accounts (they get smuggled on send).
         if (app.nimarkogram.messenger.utils.LocalEmoji.canUse(currentAccount)) {
             this.allowEmojisForNonPremium = true;
         }
@@ -2710,7 +2698,6 @@ public class EmojiView extends FrameLayout implements
                 } else if (event.getAction() == MotionEvent.ACTION_CANCEL || event.getAction() == MotionEvent.ACTION_UP) {
                     backspacePressed = false;
                     if (!backspaceOnce) {
-                        // NimarkoGram: gate haptic feedback on "Disable vibration".
                         if (delegate != null && delegate.onBackspace() && !app.nimarkogram.messenger.AppConfig.disableVibration) {
                             try {
                                 backspaceButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -5705,7 +5692,6 @@ public class EmojiView extends FrameLayout implements
             if (!backspacePressed) {
                 return;
             }
-            // NimarkoGram: gate haptic feedback on "Disable vibration".
             if (delegate != null && delegate.onBackspace() && !app.nimarkogram.messenger.AppConfig.disableVibration) {
                 try {
                     backspaceButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -10139,7 +10125,7 @@ public class EmojiView extends FrameLayout implements
         @Override
         public int getItemCount() {
             if (totalItems != 1) {
-                return totalItems + 1; // + (selectedPackId != 0 ? 1 : 0);
+                return totalItems + 1;
             } else {
                 return 2;
             }

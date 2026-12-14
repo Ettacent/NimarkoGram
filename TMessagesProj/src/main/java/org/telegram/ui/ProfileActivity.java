@@ -170,6 +170,7 @@ import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.ProfileUpdates;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.NotificationsController;
@@ -287,6 +288,7 @@ import org.telegram.ui.Components.ProfileAvatarPreview;
 import org.telegram.ui.Components.ProfileGooeyView;
 import org.telegram.ui.Components.ProfileMusicView;
 import org.telegram.ui.Components.ProfileBalanceView;
+import org.telegram.ui.Wallet.GramWallet;
 import org.telegram.ui.Wallet.ProfileWalletCardDialog;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RLottieImageView;
@@ -400,7 +402,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private Long emojiStatusGiftId;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[] emojiStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[2];
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[] botVerificationDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[2];
-    // NimarkoGram: extera-style badge slot, one per a-index (collapsed/expanded)
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[] nimarkoBadgeDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable[2];
     private final Drawable[] verifiedCheckDrawable = new Drawable[2];
     private final CrossfadeDrawable[] verifiedCrossfadeDrawable = new CrossfadeDrawable[2];
@@ -427,8 +428,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private ProfileActionsView actionsView;
     private AlertDialog pendingProfileStory;
     private MessagesController.SavedMusicList savedMusicList;
-    private long savedMusicHeaderId;
     private ProfileMusicView musicView;
+    private GramWallet profileWallet;
+    private Runnable stopProfileWallet;
+    private Runnable pendingProfileWallet;
+    private long profileWalletGeneration;
     private ProfileBalanceView balanceView;
     private AnimatedStatusView animatedStatusView;
     private AvatarImageView avatarImage;
@@ -573,9 +577,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private float headerTitlesAlpha = 1f;
     private float initialAnimationExtraHeight;
     private float avatarAnimationProgress;
-    // Snapshot the banner viewport during a backward profile morph. Reusing
-    // shrinking extraHeight re-centered the crop on every frame and made the
-    // banner visibly pan upward over the returning chat/forum.
     private boolean nimarkoBannerExitTransition;
     private float nimarkoBannerExitExtraHeight;
     private int nimarkoBannerExitY1;
@@ -605,10 +606,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private boolean isInLandscapeMode;
     private boolean allowPullingDown;
     private boolean isPulledDown;
-    // NG: true between a collapse-edge start() and the moment the pager has been
-    // hidden/zeroed. While set, the full-screen pager-height stamp in needLayout is
-    // suppressed and the banner's settle hand-off must stay armed, so a rapid
-    // re-expand-then-collapse cannot leave the pager VISIBLE + full-screen.
     private boolean collapsePagerPending;
 
     private final Paint whitePaint = new Paint();
@@ -680,15 +677,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final static int disable_no_forwards = 47;
     private final static int send_money = 48;
 
-    // NimarkoGram: extra profile-menu options dispatched to
-    // the private constants above.
     private final static int nm_option_restart = app.nimarkogram.messenger.utils.ProfileActivityHelper.OPTION_RESTART;
     private final static int nm_option_boost_channel = app.nimarkogram.messenger.utils.ProfileActivityHelper.OPTION_BOOST_CHANNEL;
     private final static int nm_option_get_profile_background = app.nimarkogram.messenger.utils.ProfileActivityHelper.OPTION_GET_PROFILE_BACKGROUND;
     private final static int nm_option_apply_profile_background = app.nimarkogram.messenger.utils.ProfileActivityHelper.OPTION_APPLY_PROFILE_BACKGROUND;
     private final static int nm_option_user_info = app.nimarkogram.messenger.utils.ProfileActivityHelper.OPTION_USER_INFO;
 
-    // C1: plugin-registered "Plugins (N)" item in the profile overflow (PROFILE_ACTION_MENU).
     private final static int nimarko_plugins_menu = 1092;
     private java.util.List<app.nimarkogram.messenger.distribution.ClientPlugins.MenuItem> nimarkoProfileMenuItems;
     private java.util.Map<String, Object> nimarkoProfileMenuCtx;
@@ -707,7 +701,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int numberRow;
     public int birthdayRow;
     private int setUsernameRow;
-    private int idDcRow; // NimarkoGram: row showing user/chat ID + DC
+    private int idDcRow;
     private int bioRow;
     private int phoneSuggestionSectionRow;
     private int graceSuggestionRow;
@@ -2742,11 +2736,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         private boolean hasColorById;
         private final AnimatedFloat hasColorAnimated = new AnimatedFloat(this::invalidateProfileColors, 350, CubicBezierInterpolator.DEFAULT);
-        // Last actually-painted banner opacity. Kept per TopView (rather than in
-        // the process-wide renderer) so outgoing/incoming profile fragments can
-        // restore their own foreground colours independently during navigation.
-        // It follows the renderer through a time-based low-pass filter below:
-        // unlike a fixed per-frame lerp, its speed is identical at 60/90/120/144 Hz.
         private float ngBannerForegroundProgress;
         private Boolean ngBannerLightStatusBar;
         public int color1, color2;
@@ -2985,15 +2974,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             paintedBannerExtraHeight = bannerExtraHeight;
             final float bannerExpand = nimarkoBannerExitTransition
                     ? nimarkoBannerExitExpand : currentExpandAnimatorValue;
-            // A cached photo banner can be ready before the first frame of the
-            // profile morph.  Fade that already-decoded media with the native
-            // profile transition instead of letting it appear at full opacity
-            // behind a still-moving avatar/title.  The same factor also drives
-            // the title/status/badge colours so their contrast changes with the
-            // pixels that are actually visible, not with an independent clock.
-            // The back arrow is handled separately below: the white profile
-            // arrow and the Monet-coloured source arrow keep their own colours
-            // and crossfade as two independent views.
             final boolean nimarkoBannerOpeningTransition =
                     !nimarkoBannerExitTransition
                             && openAnimationInProgress
@@ -3003,8 +2983,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             final float nimarkoBannerTransitionAlpha = nimarkoBannerMorph
                     ? Utilities.clamp01(avatarAnimationProgress) : 1f;
 
-            // NimarkoGram: native profile banner — decide whether to suppress the
-            // default header background and draw a banner instead.
             boolean nimarkoSuppress = false;
             if (app.nimarkogram.messenger.banners.BannerConfig.enabled && bannerY1 > 0) {
                 try {
@@ -3024,12 +3002,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                     .getForegroundProgress(TopView.this, currentAccount, getDialogId()) * nimarkoBannerTransitionAlpha);
                 } catch (Throwable ignored) {}
             }
-            // Keep the normal profile header fully opaque below the banner while
-            // its photo/TextureView fades in. The foreground alpha then performs
-            // the complete crossfade by itself; fading this backing with a second
-            // timer makes the background disappear early and exposes the root
-            // container. Once the banner is fully opaque the backing can be
-            // skipped without a visible frame change.
             final float ngBg = 1f;
             final boolean nimarkoSuppressBackground =
                     nimarkoSuppress && nimarkoBannerTransitionAlpha >= 0.999f
@@ -3060,24 +3032,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         canvas.drawRect(blurBounds, paint);
                     }
                 }
-                // TopicsFragment already draws its list and floating glass
-                // islands in ActionBarLayout's destination container below this
-                // transparent profile. Its SizeNotifierFrameLayout uses a
-                // separate blur3 source, while ActionBar.blurScrimPaint is not
-                // initialized by that glass pipeline. Calling drawBlurRect here
-                // would therefore add a second full-width black scrim over the
-                // correctly rendered destination.
-                // NimarkoGram: over a banner, skip the header bg paint and neutralise
-                // the action-bar background so its theme colour doesn't strip the banner.
                 if (!nimarkoSuppressBackground) {
                     paint.setColor(currentColor);
                 } else if (!capturing) {
                     if (actionBarBackgroundPaint != null) actionBarBackgroundPaint.setColor(Color.TRANSPARENT);
                     if (actionBar != null) actionBar.setBackgroundColor(Color.TRANSPARENT);
                 }
-                // Solid currentColor backing under the (fading) gradient, so the
-                // non-opaque video texture never reveals the container bg as the
-                // premium gradient fades out.
                 if (!nimarkoSuppressBackground && (progressToGradient < 1 || ngBg < 1)) {
                     final float transition = getProfileBackgroundVisibility();
                     final float colored = transition > 0 ? progressToGradient / transition : 0f;
@@ -3120,17 +3080,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     final float sourceArrowAlpha = 1f - profileArrowAlpha;
                     final ActionBar previousActionBar = previousTransitionFragment.getActionBar();
 
-                    // Keep both arrows in their native colours.  The profile
-                    // ActionBar is drawn later, so only change its opacity here;
-                    // the source ActionBar is skip-drawn during the morph and its
-                    // brown Monet arrow is painted manually underneath.
                     if (!profileTransitionSingleBackArrow
                             && ProfileActivity.this.actionBar != null
                             && ProfileActivity.this.actionBar.getBackButton() != null) {
                         ProfileActivity.this.actionBar.getBackButton().setAlpha(profileArrowAlpha);
                     }
                     if (previousActionBar != null) {
-                        // Fade the source glass islands with their own arrow.
                         previousActionBar.setGlassAlpha(sourceArrowAlpha);
                     }
 
@@ -3160,8 +3115,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
             }
-            // NimarkoGram: draw the banner LAST, over the (now neutralised) header.
-            // drawImageBanner no-ops for video; applyVideoFx no-ops without video.
             float nextNgBannerForegroundProgress = 0f;
             if (app.nimarkogram.messenger.banners.BannerConfig.enabled && bannerY1 > 0) {
                 try {
@@ -3185,11 +3138,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                         r.reassertAvatarFade();
                     }
-                    // Couple all content colours to the same composited opacity
-                    // used to paint the banner.  Omitting the morph factor made
-                    // cached media fade on one curve while the name/status/badges
-                    // followed another, which was visible as a colour flicker.
-                    // The profile back arrow is deliberately excluded below.
                     nextNgBannerForegroundProgress =
                             bannerForegroundBase * nimarkoBannerTransitionAlpha;
                 } catch (Throwable ignored) {}
@@ -3214,9 +3162,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 ratingView.setBannerProgress(paintedNgBannerForegroundProgress);
             }
             if (profileTransitionOwnsActionBarColors) {
-                // Banner/media foreground updates run from draw and used to be
-                // the last writer, which produced a white frame. Reassert the
-                // single transition colour after every competing draw-time path.
                 applyProfileTransitionActionBarColors(avatarAnimationProgress);
             }
             if (previousTransitionFragment != null
@@ -3231,9 +3176,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         && previousBackButton.getMeasuredWidth() > 0
                         && previousBackButton.getMeasuredHeight() > 0
                         && sourceArrowAlpha > 0f) {
-                    // Draw after the photo/video banner. If painted underneath,
-                    // the opaque banner multiplies the fade a second time and the
-                    // brown arrow appears only on the last frame.
                     int restoreCount = canvas.save();
                     canvas.translate(
                             previousActionBar.getX() + previousBackButton.getX(),
@@ -4011,7 +3953,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             getNotificationCenter().addWeakObserver(this, NotificationCenter.userInfoDidLoad);
             getNotificationCenter().addWeakObserver(this, NotificationCenter.privacyRulesUpdated);
             NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.reloadInterface);
-            NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pluginMenuItemsUpdated); // C1: live profile_action_menu "Plugins (N)" refresh
+            NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pluginMenuItemsUpdated);
 
             userBlocked = getMessagesController().blockePeers.indexOfKey(userId) >= 0;
             if (user.bot) {
@@ -4075,7 +4017,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             getNotificationCenter().addWeakObserver(this, NotificationCenter.channelRightsUpdated);
             getNotificationCenter().addWeakObserver(this, NotificationCenter.chatWasBoostedByUser);
             NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.uploadStoryEnd);
-            NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pluginMenuItemsUpdated); // C1: live profile_action_menu "Plugins (N)" refresh
+            NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.pluginMenuItemsUpdated);
             updateOnlineCount(true);
             if (ChatObject.isChannel(currentChat)) {
                 getMessagesController().loadFullChat(chatId, classGuid, true);
@@ -4124,6 +4066,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         getNotificationCenter().addWeakObserver(this, NotificationCenter.channelRecommendationsLoaded);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.profileMusicUpdated);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.replaceMessagesObjects);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.messagesDeleted);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.messageReceivedByServer);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.updatedChatRanks);
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
         updateRowsIds();
@@ -4189,36 +4134,78 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         additionFloatingButtonOffset = hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN) : 0;
 
         profileCreatedAccount = currentAccount;
+        if (myProfile) profileWalletGeneration = GramWallet.getLifecycleGeneration(currentAccount);
         profileCreated = true;
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.profileDesignChanged);
-        prepareSavedMusicList(false);
+        prepareSavedMusicList();
         return true;
     }
 
-    private void prepareSavedMusicList(boolean refresh) {
+    private boolean canWatchProfileWallet() {
+        return profileCreated && !profileLifecycleDestroyed && !isFinished && !isPaused() && fullyVisible
+                && currentAccount == profileCreatedAccount && currentAccount == UserConfig.selectedAccount
+                && myProfile && userId > 0 && userId == getUserConfig().getClientUserId()
+                && userInfo != null && userInfo.id == userId && userInfo.wallet_card != null
+                && !TextUtils.isEmpty(userInfo.wallet_card.address) && balanceView != null
+                && getMessagesController().config.walletAvailable.get()
+                && GramWallet.isLifecycleGenerationCurrent(currentAccount, profileWalletGeneration);
+    }
+
+    private void syncProfileWallet() {
+        if (!canWatchProfileWallet()) {
+            stopWatchingProfileWallet();
+            return;
+        }
+        if (profileWallet != null || pendingProfileWallet != null) return;
+        pendingProfileWallet = () -> {
+            pendingProfileWallet = null;
+            if (!canWatchProfileWallet()) return;
+            GramWallet wallet = GramWallet.getInstance(currentAccount);
+            if (!wallet.isCurrentSession()) return;
+            profileWallet = wallet;
+            getNotificationCenter().addWeakObserver(this, NotificationCenter.walletUpdate);
+            stopProfileWallet = wallet.listen();
+            balanceView.setBalance(GramWallet.profileBalance(currentAccount, userId, userInfo.wallet_card));
+            wallet.refreshProfileBalance();
+        };
+        AndroidUtilities.runOnUIThread(pendingProfileWallet);
+    }
+
+    private void stopWatchingProfileWallet() {
+        if (pendingProfileWallet != null) {
+            AndroidUtilities.cancelRunOnUIThread(pendingProfileWallet);
+            pendingProfileWallet = null;
+        }
+        if (profileWallet != null) {
+            NotificationCenter.getInstance(profileCreatedAccount).removeObserver(this, NotificationCenter.walletUpdate);
+            profileWallet = null;
+        }
+        if (stopProfileWallet != null) {
+            stopProfileWallet.run();
+            stopProfileWallet = null;
+        }
+    }
+
+    private void prepareSavedMusicList() {
         if (!profileCreated || profileLifecycleDestroyed || isFinished || profileCreatedAccount != currentAccount) {
             savedMusicList = null;
-            savedMusicHeaderId = 0;
             return;
         }
         TLRPC.Document document = userId > 0 && userInfo != null && userInfo.id == userId
                 && (imageUpdater == null || myProfile) ? userInfo.saved_music : null;
         if (document == null) {
             savedMusicList = null;
-            savedMusicHeaderId = 0;
             return;
         }
         MessagesController.SavedMusicList active = MediaController.getInstance().currentSavedMusicList;
         if (active != null && active.currentAccount == currentAccount && active.dialogId == userId
                 && active.getFirstDocument() != null && active.getFirstDocument().id == document.id) {
             savedMusicList = active;
-            savedMusicHeaderId = document.id;
             return;
         }
-        if (!refresh && savedMusicList != null && savedMusicList.currentAccount == currentAccount
-                && savedMusicList.dialogId == userId && savedMusicHeaderId == document.id) return;
+        if (savedMusicList != null && savedMusicList.currentAccount == currentAccount && savedMusicList.dialogId == userId
+                && savedMusicList.getFirstDocument() != null && savedMusicList.getFirstDocument().id == document.id) return;
         savedMusicList = new MessagesController.SavedMusicList(currentAccount, userId);
-        savedMusicHeaderId = document.id;
         savedMusicList.setup(document);
     }
 
@@ -4300,12 +4287,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             collectibleHint.hide(false);
         }
         profileLifecycleDestroyed = true;
+        cancelChannelSendCheck();
+        stopWatchingProfileWallet();
         if (contentLightAnimator != null) {
             contentLightAnimator.cancel();
             contentLightAnimator = null;
         }
         savedMusicList = null;
-        savedMusicHeaderId = 0;
         cancelProfileBannerReclaim();
         profileCreated = false;
         profileChatLoadGeneration++;
@@ -4332,9 +4320,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         cancelProfileLifecycleAnimations();
         cancelProfileTransitionIfNeeded();
         super.onFragmentDestroy();
-        // NimarkoGram: ALWAYS tear down (null/no-op safe) regardless of feature toggle —
-        // a profile destroyed after the feature was switched OFF must still release the
-        // ExoPlayer/texture/views/blur worker instead of leaking them.
         try { app.nimarkogram.messenger.banners.BannerRenderer.getInstance().onProfileDestroyed(topView, currentAccount, getDialogId()); } catch (Throwable ignored) {}
         if (sharedMediaLayout != null) {
             sharedMediaLayout.onDestroy();
@@ -4366,6 +4351,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         getNotificationCenter().removeObserver(this, NotificationCenter.channelRecommendationsLoaded);
         getNotificationCenter().removeObserver(this, NotificationCenter.starUserGiftsLoaded);
         getNotificationCenter().removeObserver(this, NotificationCenter.profileMusicUpdated);
+        getNotificationCenter().removeObserver(this, NotificationCenter.replaceMessagesObjects);
+        getNotificationCenter().removeObserver(this, NotificationCenter.messagesDeleted);
+        getNotificationCenter().removeObserver(this, NotificationCenter.messageReceivedByServer);
         getNotificationCenter().removeObserver(this, NotificationCenter.updatedChatRanks);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         if (avatarsViewPager != null) {
@@ -4385,11 +4373,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             getNotificationCenter().removeObserver(this, NotificationCenter.userInfoDidLoad);
             getNotificationCenter().removeObserver(this, NotificationCenter.privacyRulesUpdated);
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.reloadInterface);
-            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginMenuItemsUpdated); // C1
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginMenuItemsUpdated);
             getMessagesController().cancelLoadFullUser(userId);
         } else if (chatId != 0) {
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.uploadStoryEnd);
-            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginMenuItemsUpdated); // C1
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginMenuItemsUpdated);
             getNotificationCenter().removeObserver(this, NotificationCenter.chatWasBoostedByUser);
             getNotificationCenter().removeObserver(this, NotificationCenter.chatInfoDidLoad);
             getNotificationCenter().removeObserver(this, NotificationCenter.chatOnlineCountDidLoad);
@@ -4556,14 +4544,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         actionBar.setOnActionModeFactorChangeListener(this::updateHeaderBar);
         actionBar.setOccupyStatusBar(hasMainTabs || parentLayout != null && parentLayout.isSheet() || !AndroidUtilities.isTablet() && !inBubbleMode || isInTabletRightLayout());
 
-        // NG: the QR button on the left is shown whenever this fragment is
-        // the embedded "my profile" instance (hosted by MainTabsActivity),
-        // regardless of whether the bottom tab bar itself is visible. Earlier
-        // this was gated on `hasMainTabs`, but `hasMainTabs` follows the
-        // showMainTabs config and goes false when the user disables the tab
-        // bar — leaving the profile actionbar with a plain back-arrow instead
-        // of the QR. `myProfile` is true only for the MainTabsActivity-hosted
-        // instance and stays true regardless of the tab-bar toggle.
         if (myProfile) {
             actionBar.setBackButtonDrawable(new BackDrawable(false));
             actionBar.getBackButton().setTranslationX(dp(2));
@@ -4681,7 +4661,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                     finishFragment();
                 } else if (id == nimarko_plugins_menu) {
-                    // C1: open the bottom-sheet listing plugin-registered profile_action_menu items.
                     if (nimarkoProfileMenuItems != null) {
                         showNimarkoProfilePluginsBottomSheet(nimarkoProfileMenuItems, nimarkoProfileMenuCtx);
                     }
@@ -4961,29 +4940,22 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } else if (id == set_username) {
                     presentFragment(new ChangeUsernameActivity());
                 } else if (id == nm_option_restart) {
-                    // NimarkoGram: restart the app via the helper.
                     app.nimarkogram.messenger.utils.ProfileActivityHelper
                             .getInstance(currentAccount)
                             .restartApp(getParentActivity());
                 } else if (id == nm_option_boost_channel) {
-                    // NimarkoGram: launch the boost-channel web sheet.
                     app.nimarkogram.messenger.utils.ProfileActivityHelper
                             .getInstance(currentAccount)
                             .boostChannel(getParentActivity(), getDialogId());
                 } else if (id == nm_option_get_profile_background) {
-                    // NimarkoGram: open the emoji-pack alert for the profile bg.
                     app.nimarkogram.messenger.utils.ProfileActivityHelper
                             .getInstance(currentAccount)
                             .getProfileBackground(ProfileActivity.this, getDialogId());
                 } else if (id == nm_option_apply_profile_background) {
-                    // NimarkoGram: copy the other user's profile bg to me.
                     app.nimarkogram.messenger.utils.ProfileActivityHelper
                             .getInstance(currentAccount)
                             .applyProfileBackground(ProfileActivity.this, getDialogId());
                 } else if (id == nm_option_user_info) {
-                    // NimarkoGram: minimal DC + registration-month dialog.
-                    // to showRestrictionReason so the info action still surfaces
-                    // useful data for channels/groups.
                     TLRPC.User userForInfo = getMessagesController().getUser(getDialogId());
                     if (userForInfo != null) {
                         app.nimarkogram.messenger.utils.ProfileActivityHelper
@@ -6076,7 +6048,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 musicView.setMusicDocument(userInfo.saved_music);
             }
             musicView.setOnClickListener(v -> {
-                prepareSavedMusicList(false);
+                prepareSavedMusicList();
                 if (savedMusicList == null) return;
                 if (savedMusicList.totalCount <= 0 && !savedMusicList.loading && !savedMusicList.endReached) {
                     savedMusicList.load();
@@ -6583,9 +6555,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             listView.stopScroll();
             if (position == idDcRow && (userId != 0 || chatId != 0)) {
-                // NimarkoGram: copy ID. Use the -100 channel/supergroup prefix
-                // only when the chat is actually a channel/supergroup; legacy
-                // basic groups use a plain -id.
                 long id;
                 if (userId != 0) {
                     id = userId;
@@ -7851,7 +7820,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     rightMargin =
                             (((ViewGroup.MarginLayoutParams) avatarContainer.getLayoutParams()).rightMargin +
                                     (avatarContainer.getWidth() - avatarContainer.getTitleTextView().getRight())) / AndroidUtilities.density;
-//                initialTitleWidth = (int) (avatarContainer.getTitleTextView().getWidth() / AndroidUtilities.density);
                 }
             }
         }
@@ -9022,8 +8990,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 expandAnimatorValues[0] = 0f;
                 expandAnimatorValues[1] = 0f;
                 setAvatarExpandProgress(1f);
-                // Terminal collapse with no edge taking over: cancelling an in-flight expand here would
-                // otherwise leave pager ownership (and a stale full-screen height) stuck. Hard-reset.
                 finalizeCollapsePager();
             });
         }
@@ -9062,19 +9028,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return false;
     }
 
-    // NG: shared teardown for a collapse settle. Must run from BOTH the collapse
-    // onAnimationEnd AND onAnimationCancel, because cancel() (fired by a racing
-    // re-expand) never reaches onAnimationEnd. It hides + zeroes + shrinks the
-    // pager so a cancelled collapse can never leave it VISIBLE/full-screen/opaque,
-    // then releases the banner's avatar-alpha authority. Idempotent.
     private void finalizeCollapsePager() {
         collapsePagerPending = false;
         if (avatarsViewPager != null) {
             avatarsViewPager.setVisibility(View.GONE);
             avatarsViewPager.setAlpha(1f);
-            // Collapse the pager's own LayoutParams so a stale full-screen height
-            // (stamped on the expand edge at needLayout) cannot resurface if some
-            // later path flips it VISIBLE before the next expand re-sizes it.
             ViewGroup.LayoutParams params = avatarsViewPager.getLayoutParams();
             if (params != null && (params.height != 0 || params.width != 0)) {
                 params.height = 0;
@@ -9082,9 +9040,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 avatarsViewPager.requestLayout();
             }
         }
-        // Release avatar-alpha authority back to the banner; it re-anchors its
-        // time-fade to the live alpha so the hide (if any) resumes seamlessly, and
-        // may resume writing avatarsViewPager alpha now that the pager is GONE.
         try {
             app.nimarkogram.messenger.banners.BannerRenderer banner =
                 app.nimarkogram.messenger.banners.BannerRenderer.getInstance();
@@ -9097,12 +9052,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     }
 
-    /**
-     * Adapts Telegram's existing expanded-profile light foreground to a custom
-     * photo/video banner. The transition follows the media reveal progress, so
-     * a light-theme header remains dark while a banner is loading and changes
-     * smoothly to white only as the darkened media becomes visible.
-     */
     private void applyNimarkoBannerForeground(float bannerProgress) {
         bannerProgress = Utilities.clamp01(bannerProgress);
         final float simple = getHeaderSimpleFactor();
@@ -9173,10 +9122,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (verifiedCrossfadeDrawable[1] != null) verifiedCrossfadeDrawable[1].setProgress(lightProgress);
         if (premiumCrossfadeDrawable[1] != null) {
-            // Banner visibility controls the foreground colour, not the star's
-            // geometry. Keep Telegram's 14dp -> profile-star crossfade tied to
-            // the real profile expansion so a cached banner cannot enlarge the
-            // default Premium star in the collapsed header.
             premiumCrossfadeDrawable[1].setProgress(
                     Utilities.clamp01(currentExpandAnimatorValue));
         }
@@ -9361,9 +9306,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return 0;
         }
 
-        // Keep one immutable endpoint for the entire morph. Reading the target
-        // receiver on every frame made its radius depend on an ActionBar relayout
-        // and produced a visible last-frame step.
         if (profileTransitionSmallAvatarRoundRadius >= 0) {
             return profileTransitionSmallAvatarRoundRadius;
         }
@@ -9986,7 +9928,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 args.putInt("nearby_distance", distance);
             }
             ChatActivity chatActivity = new ChatActivity(args);
-            // ProfileActivity line ~6989 (isChatLocked(user.id) && shouldRequireBiometricsToOpenChats()).
             final boolean _ngHasMainTabs = hasMainTabs;
             final boolean _ngRemoveFragment = removeFragment;
             final ChatActivity _ngChatToOpen = chatActivity;
@@ -10527,7 +10468,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     });
                 }
             }
-            // NimarkoGram: append a tappable phone-number footer to the menu.
             if (position == phoneRow && !TextUtils.isEmpty(user.phone)) {
                 app.nimarkogram.messenger.utils.ProfileActivityHelper
                         .getInstance(currentAccount)
@@ -10694,7 +10634,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     private void leaveChatPressed(boolean delete) {
         boolean isForum = ChatObject.isForum(currentChat);
-        // ProfileActivity line ~7642 (getChatsPasswordHelper().askPasscodeBeforeDelete()).
         Runnable action = () -> AlertsCreator.createClearOrDeleteDialogAlert(ProfileActivity.this, false, currentChat, null, false, isForum || delete || (currentChat != null && currentChat.creator), delete, !isForum, (param) -> {
             playProfileAnimation = 0;
             getNotificationCenter().removeObserver(ProfileActivity.this, NotificationCenter.closeChats);
@@ -10703,7 +10642,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             getNotificationCenter().postNotificationName(NotificationCenter.needDeleteDialog, -currentChat.id, null, currentChat, param);
         });
         if (app.nimarkogram.messenger.AppConfig.askPasscodeBeforeDelete) {
-            // Fail closed if authentication cannot even be presented.
             if (getParentActivity() != null) {
                 app.nimarkogram.messenger.security.AppBiometricPrompt.prompt(
                         getParentActivity(),
@@ -10848,7 +10786,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             videoCallItem.setIconColor(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon));
             editItem.setIconColor(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon));
             if (callToActionItem != null) {
-                //callToActionItem.setIconColor(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon));
             }
 
             if (verifiedDrawable[0] != null) {
@@ -11200,12 +11137,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (extraHeight != newOffset && !transitionAnimationInProress) {
             extraHeight = newOffset;
             topView.invalidate();
-            // NimarkoGram: drive banner video audio off the scroll position directly,
-            // not only via TopView.onDraw. onDraw's applyVideoFx is gated behind y1>0
-            // and its delta/rate throttles, so on a slow scroll the final mute frame
-            // can be skipped and audio freeze at a residual volume. This runs on every
-            // scroll delta AND on the post-ACTION_UP settle smoothScroll, so the volume
-            // (and the hard mute on collapse) always tracks the live header height.
             if (app.nimarkogram.messenger.banners.BannerConfig.enabled) {
                 try {
                     app.nimarkogram.messenger.banners.BannerRenderer.getInstance().applyAudioVolume(extraHeight);
@@ -11369,9 +11300,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         final float backwardDiff = Utilities.clamp01(extraHeight / backwardTransitionFromExtraHeight);
-        // Apply the exact zero-progress endpoint too. Returning here left the
-        // last rendered profile frame slightly larger/offset, then exposed the
-        // real Topics header in one abrupt hand-off.
         final float backwardDiffHalf = Utilities.clamp01((backwardDiff - 0.5f) / 0.5f);
 
         float startAvatarY = !Float.isNaN(profileTransitionAvatarY)
@@ -11417,10 +11345,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         float extra = dp(42) * (avatarScale * 100 / 42) - dp(42);
         if (profileTransitionHasTimeItemRect) {
-            // The centred header keeps its timer at the avatar's lower-right
-            // edge, while ProfileActivity's legacy compact endpoint is above
-            // the avatar. Interpolate to the exact source drawable centre so
-            // the hand-off cannot jump on the final frame.
             timeItem.setTranslationX(lerp(
                     profileTransitionTimeItemTargetX,
                     backwardInitialValues[16], backwardDiff));
@@ -11704,9 +11628,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         avatarsViewPagerIndicatorView.refreshVisibility(durationFactor);
                         avatarsViewPager.setCreateThumbFromParent(true);
                         avatarsViewPager.getAdapter().notifyDataSetChanged();
-                        // Re-expand takes ownership of the pager from any in-flight collapse settle.
-                        // Clear the pending flag BEFORE cancel() so the collapse CANCEL finalizer does
-                        // not slam the pager GONE underneath the expand we are about to start.
                         collapsePagerPending = false;
                         expandAnimator.cancel();
                         float value = AndroidUtilities.lerp(expandAnimatorValues, currentExpanAnimatorFracture);
@@ -11749,10 +11670,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 avatarImage.finishAvatarPreviewTransition(false);
                                 avatarsViewPager.setVisibility(View.VISIBLE);
                                 avatarsViewPager.setAlpha(1f);
-                                // Pager reached its clean final state (VISIBLE + full + alpha 1):
-                                // release banner suppression and the settle hand-off together. Doing
-                                // it HERE (not on the expand edge) is what keeps the banner from
-                                // painting the full-screen pager opaque mid-expand.
                                 try {
                                     app.nimarkogram.messenger.banners.BannerRenderer banner =
                                         app.nimarkogram.messenger.banners.BannerRenderer.getInstance();
@@ -11774,11 +11691,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 }
                                 justFullyExpanded = false;
                                 listView.canStopFlinger = true;
-                                // Self-remove on cancel too (DrKLO only removed in END), so cancelled
-                                // expand listeners don't accumulate on the shared animator across
-                                // rapid toggles. Do NOT release pager ownership here: a cancel means
-                                // another expand/collapse edge is taking over and will manage the
-                                // pager (and the ownership flag) itself.
                             }
                         });
                         final View view = layoutManager.findViewByPosition(0);
@@ -11791,12 +11703,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         expandAnimator.start();
                         avatarsViewPager.setAlpha(0f);
                         avatarsViewPager.setVisibility(View.VISIBLE);
-                        // NG: the expand now owns the pager. It has just forced the pager VISIBLE +
-                        // alpha 0 and is sizing it full-screen; the banner must NOT write pager alpha
-                        // (setAvAlpha line 919) or it slams the full-screen pager opaque -> flash. The
-                        // expand onAnimationEnd releases ownership once the pager is VISIBLE + alpha 1.
-                        // setPagerOwnedByProfile gates ONLY the pager write, so the small-avatar
-                        // overlay fade the banner runs on avatarImage/container is untouched.
                         try {
                             app.nimarkogram.messenger.banners.BannerRenderer banner =
                                     app.nimarkogram.messenger.banners.BannerRenderer.getInstance();
@@ -11810,11 +11716,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         } catch (Exception ignore) {
                         }
                     }
-                    // Do NOT stamp the pager to full-screen while a collapse settle owns it
-                    // (collapsePagerPending). isPulledDown alone re-enters this expand branch even
-                    // when a racing collapse has driven the visual avatar back toward 0; stamping
-                    // full-screen height here is exactly what pins the pager full-screen over the
-                    // shrinking avatar. The finalizer shrinks it; the next real expand re-sizes it.
                     if (!collapsePagerPending) {
                         ViewGroup.LayoutParams params = avatarsViewPager.getLayoutParams();
                         int oldHeight = params.height;
@@ -11911,15 +11812,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         });
                         avatarImage.setForegroundAlpha(1f);
                         avatarContainer.setVisibility(View.VISIBLE);
-                        // The expanded pager draws ON TOP of avatarImage, so it must go transparent on
-                        // release (it is restored to VISIBLE/alpha 1 only at full re-expand) — keeping it
-                        // opaque through the settle would freeze the full pager over the shrinking avatar
-                        // and pop at END. avatarContainer.setForegroundAlpha(1f) above reveals the small
-                        // avatar underneath the now-transparent pager.
                         avatarsViewPager.setAlpha(0f);
-                        // Tell the banner a gesture-release collapse settle is in flight so it stops
-                        // snapping the avatar alpha to 0 (gate at setAvAlpha) for the settle's duration;
-                        // the avatar then fades out smoothly instead of vanishing when released while small.
                         try {
                             app.nimarkogram.messenger.banners.BannerRenderer banner =
                                 app.nimarkogram.messenger.banners.BannerRenderer.getInstance();
@@ -11929,9 +11822,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 banner.setPagerOwnedByProfile(true);
                             }
                         } catch (Throwable ignore) {}
-                        // This collapse now owns the pager teardown; the END/CANCEL finalizer below
-                        // will hide+shrink it. Suppresses the full-screen height stamp in needLayout
-                        // for the settle duration so the pager can't be pinned full-screen.
                         collapsePagerPending = true;
                         expandAnimator.start();
                         ignoreScrollOnFullExpand = false;
@@ -12512,6 +12402,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (profileLifecycleDestroyed) {
             return;
         }
+        if (account == currentAccount && profileChannelMessageFetcher != null) {
+            onProfileChannelEvent(id, args);
+        }
         if (id == NotificationCenter.profileDesignChanged) {
             if (!isPaused()) syncProfileDesign();
             return;
@@ -12532,10 +12425,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         if (id == NotificationCenter.pluginMenuItemsUpdated) {
-            // C1: a plugin registered/unregistered (or the engine finished loading) —
-            // rebuild the profile overflow so the "Plugins (N)" item appears/relabels/
-            // disappears without reopening the profile. createActionBarMenu re-adds the
-            // standard items and calls nimarkoRebuildProfilePluginsMenu at the end.
             createActionBarMenu(true);
             return;
         }
@@ -12743,7 +12632,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 final TLRPC.UserFull cachedInfo = getMessagesController().getUserFull(uid);
                 userInfo = cachedInfo != null ? cachedInfo : (TLRPC.UserFull) args[1];
                 pendingProfileInfoRowsUpdate |= shouldBatchProfileFullInfo();
-                if (!shouldBatchProfileFullInfo()) prepareSavedMusicList(false);
+                if (!shouldBatchProfileFullInfo()) prepareSavedMusicList();
                 initialProfileInfoApplied = true;
                 pendingProfileHeaderUpdate = true;
                 if (ratingView != null) {
@@ -12793,6 +12682,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                     profileChannelMessageFetcher.fetch(userInfo);
                     subscribeProfileChannelMessages();
+                    refreshProfileChannel(false);
                 }
                 if (!isSettings()) {
                     ProfileBirthdayEffect.BirthdayEffectFetcher oldFetcher = birthdayFetcher;
@@ -12918,14 +12808,22 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (dialogId == getDialogId() && !isSettings() && sharedMediaRow < 0) {
                 requestProfileRowsUpdate(false, true);
             }
+        } else if (id == NotificationCenter.walletUpdate) {
+            if (account == currentAccount && args.length > 0 && args[0] == profileWallet && canWatchProfileWallet()) {
+                balanceView.setBalance(GramWallet.profileBalance(currentAccount, userId, userInfo.wallet_card));
+            }
         } else if (id == NotificationCenter.profileMusicUpdated) {
             if (account == currentAccount && userId > 0 && (long) args[0] == userId) {
                 final TLRPC.UserFull newUserInfo = getMessagesController().getUserFull(userId);
                 if (newUserInfo != null) {
                     userInfo = newUserInfo;
                 }
-                prepareSavedMusicList(true);
-                requestProfileRowsUpdate(false, true);
+                prepareSavedMusicList();
+                if (hasMusic && userInfo != null && userInfo.saved_music != null && musicView != null) {
+                    musicView.setMusicDocument(userInfo.saved_music);
+                } else {
+                    requestProfileRowsUpdate(false, true);
+                }
             }
         } else if (id == NotificationCenter.updatedChatRanks) {
             final long chatId = (long) args[0];
@@ -13173,18 +13071,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     expandAnimatorValues[1] = 0f;
                     setAvatarExpandProgress(1f);
                     avatarsViewPager.setVisibility(View.GONE);
-                    // Forced collapse: hard-reset the settle bookkeeping so neither the pager
-                    // suppression nor the pending flag survives this instant teardown.
                     collapsePagerPending = false;
-                    // CRITICAL: clear isPulledDown here. The trailing needLayout(false) at the
-                    // end of onResume re-runs the collapse/expand decision; if isPulledDown were
-                    // left true it would re-enter the collapse branch (8792) on an already-
-                    // collapsed avatar and re-arm a fresh ~250ms settle (setCollapseSettling/
-                    // setPagerOwnedByProfile/collapsePagerPending/start), re-suppressing the
-                    // banner pager write and re-triggering the residual-alpha tail. It also
-                    // leaves searchItem disabled and corrupts the next genuine expand's
-                    // bootstrap gate (`!isPulledDown` at 8656). allowPullingDown is already
-                    // cleared below.
                     isPulledDown = false;
                     try {
                         app.nimarkogram.messenger.banners.BannerRenderer banner =
@@ -13205,6 +13092,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         flushPendingProfileRowsUpdate();
         updateItemsUsername();
+        syncProfileWallet();
         wakeProfileStatusCrossfades();
         needLayout(false);
         invalidateProfileChannelPreview();
@@ -13216,6 +13104,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onPause() {
+        cancelChannelSendCheck();
+        stopWatchingProfileWallet();
         cancelPendingProfileActions();
         stopProfileHeaderSearchProgress();
         if (storyView != null) storyView.pauseRingPresentation();
@@ -13237,8 +13127,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         super.onPause();
         applyProfileNotificationPresentation();
-        // NimarkoGram: ALWAYS tear down (null/no-op safe) so toggling the feature OFF
-        // while a video banner is live still pauses ExoPlayer + the blur worker. Only
         try { app.nimarkogram.messenger.banners.BannerRenderer.getInstance().onProfilePaused(topView, currentAccount); } catch (Throwable ignored) {}
         if (undoView != null) {
             undoView.hide(true, 0);
@@ -13440,13 +13328,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         cancelProfileBannerReclaim();
 
         refreshGiftsOnReturn = true;
-        // NimarkoGram: ALWAYS tear down (null/no-op safe) regardless of feature toggle.
         try { app.nimarkogram.messenger.banners.BannerRenderer.getInstance().onProfileFullyHidden(topView, currentAccount, getDialogId()); } catch (Throwable ignored) {}
         if (undoView != null) {
             undoView.hide(true, 0);
         }
         super.onBecomeFullyHidden();
         fullyVisible = false;
+        cancelChannelSendCheck();
+        stopWatchingProfileWallet();
         finishProfileStatusCrossfades();
         finishProfileNotificationPresentation(false);
         if (sharedMediaLayout != null) {
@@ -13672,18 +13561,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (previousTransitionFragment != null
                 && previousTransitionFragment.getActionBar() != null) {
-            // Drive the destination glass from the animator update itself.
-            // Updating it later from TopView.onDraw left the lower ActionBar one
-            // frame behind during Back and made the final hand-off look like a
-            // size/position snap.
             previousTransitionFragment.getActionBar().setGlassAlpha(
                     1f - Utilities.clamp01(progress));
         }
         if (avatarImage != null && profileTransitionSmallAvatarRoundRadius >= 0) {
-            // playProfileAnimation=1 never entered the full-avatar branch in
-            // needLayout(), so its radius used to stay fixed and then snap to
-            // the destination header on the final frame. Interpolate both
-            // transition modes explicitly from the frozen header endpoint.
             int expandedRadius = playProfileAnimation == 2 ? 0 : getProfileAvatarRoundRadius();
             avatarImage.setRoundRadiusForExpand(Math.round(
                     AndroidUtilities.lerp(profileTransitionSmallAvatarRoundRadius, expandedRadius, progress)));
@@ -13810,9 +13691,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int profileNavigationGeneration;
     private boolean profileTransitionForcedCancel;
     private boolean profileTransitionSingleBackArrow;
-    // Topics and centred ChatActivity headers both expose a live floating
-    // identity island. Freeze this property for the whole transition so a
-    // relayout/config update cannot switch rendering owners mid-frame.
     private boolean profileTransitionUsesFloatingHeader;
     private View profileTransitionOverflowItem;
     private float profileTransitionOverflowAlpha;
@@ -14132,12 +14010,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return pivot + (contentCenter - pivot) * scale;
     }
 
-    /**
-     * Correct the opening path without replacing Telegram's avatar trajectory.
-     * The correction is strongest at the compact endpoint and reaches zero at
-     * the expanded endpoint; closing uses the frozen start position directly in
-     * {@link #backwardAnimationLayout()}.
-     */
     private void setProfileTransitionTimeItemPosition(float fallbackX, float fallbackY) {
         if (profileTransitionHasTimeItemRect) {
             final float progress = Utilities.clamp01(avatarAnimationProgress);
@@ -14165,13 +14037,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    /**
-     * During the forum/profile morph both ActionBars remain in the hierarchy:
-     * ProfileActivity draws the destination controls while TopView draws the
-     * fading source menu.  All ordinary header/banner/layout updates are
-     * intentionally ignored while this owner is active, otherwise two colour
-     * timelines fight in the same frame and produce a white flash.
-     */
     private void applyProfileTransitionActionBarColors(float progress) {
         if (!profileTransitionOwnsActionBarColors || actionBar == null) {
             return;
@@ -14189,9 +14054,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         try {
             actionBar.setItemsColor(itemsColor, false);
             actionBar.setItemsBackgroundColor(itemsBackgroundColor, false);
-            // The source menu is drawn manually by TopView while its real
-            // ActionBar children are suppressed. Give both layers the exact
-            // same tint so their alpha crossfade cannot brighten or flicker.
             if (profileTransitionSourceActionBar != null) {
                 profileTransitionSourceActionBar.setItemsColor(itemsColor, false);
                 profileTransitionSourceActionBar.setItemsBackgroundColor(itemsBackgroundColor, false);
@@ -14258,9 +14120,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (targetContainer == null || targetContainer.getAvatarImageView() == null) {
             return;
         }
-        // Resolve the exact current glass/container translation before taking
-        // the snapshot. Topics keeps its avatar inline, so the avatar-only
-        // sync method intentionally does not update the container itself.
         if (targetContainer.getParent() instanceof ActionBar) {
             ((ActionBar) targetContainer.getParent())
                     .getChatAvatarOvalCenterInContainer(targetContainer);
@@ -14359,11 +14218,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 && targetTimeItem.getHeight() > 0
                 && ViewPositionWatcher.computeRectInParent(
                         targetTimeItem, targetContent, profileTransitionTimeItemRect)) {
-            // Both ImageViews use CENTER with different asymmetric padding,
-            // and the centred chat item is laid out taller than its measured
-            // 34dp size. Align the transformed drawable centres rather than
-            // the view bounds; bounds-only alignment leaves a visible 5dp
-            // vertical snap at the hand-off.
             final float targetScaleX = targetTimeItem.getScaleX();
             final float targetScaleY = targetTimeItem.getScaleY();
             final float profileScale = 0.85f;
@@ -14526,13 +14380,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             timeItem.setScaleY(timerAlpha * 0.85f);
         }
         if (previousActionBar != null) {
-            // Keep the source's real title/subtitle/drawables on screen throughout
 
-            // ownership atomically with AnimatorSet.start().
             previousActionBar.setSkipDrawChild(true);
-            // Transfer the navigation glyph in the same UI turn in which the
-            // source children stop drawing. This avoids a blank frame between
-            // the floating ActionBar and ProfileActivity's ActionBar.
             if (actionBar != null && actionBar.getBackButton() != null) {
                 actionBar.getBackButton().setAlpha(1f);
             }
@@ -14582,15 +14431,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             if (onlineTextView[1] != null) {
                 onlineTextView[1].animate().cancel();
-                // On close, retain the profile subtitle until its alpha
-                // animator starts while the exact source subtitle fades in.
                 onlineTextView[1].setAlpha(isOpen ? 0f : 1f);
             }
             avatarContainer2.invalidate();
             if (avatarImage != null && targetAvatarContainer.getAvatarImageView() != null) {
-                // Crossfade back to the exact receiver which becomes visible
-                // after the profile is removed, instead of handing off between
-                // two independently drawn avatar states on the final frame.
                 avatarImage.setAnimateFromImageReceiver(
                         getProfileTransitionImageReceiver(targetAvatarContainer.getAvatarImageView()));
             }
@@ -14689,9 +14533,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 || sourceAvatarContainer != null
                 && sourceAvatarContainer.isCenterChatTitleEnabled();
 
-        // Start with a deterministic fallback, then freeze the real source
-        // geometry. Do not clear it again inside the opening branch: doing so
-        // made the avatar begin at x=0 and jump in from the left edge.
         if (isOpen) {
             prevAvatarTranslation = 0f;
         }
@@ -14718,28 +14559,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         profileTransitionSourceItemsBackgroundColor = previousActionBar != null
                 ? previousActionBar.itemsBackgroundColor
                 : getThemedColor(Theme.key_avatar_actionBarSelectorBlue);
-        // For the full avatar morph Telegram's stable expanded endpoint is a
-        // white foreground.  The compact morph keeps the profile ActionBar's
-        // already resolved theme/Monet endpoint. Freeze both endpoints once;
-        // asynchronous peer/banner updates must not move them mid-transition.
         profileTransitionTargetItemsColor = playProfileAnimation == 2
                 ? Color.WHITE : actionBar.getItemsColor();
         profileTransitionTargetItemsBackgroundColor = playProfileAnimation == 2
                 ? Theme.ACTION_BAR_WHITE_SELECTOR_COLOR
                 : actionBar.itemsBackgroundColor;
         profileTransitionOwnsActionBarColors = previousActionBar != null;
-        // Chat, channel and forum profile transitions all share the same
-        // physical back-button slot. A two-view alpha crossfade makes the
-        // glyph visibly disappear around the midpoint (and is especially
-        // obvious over glass/Monet headers), so use ProfileActivity's native
-        // button as the sole continuously opaque owner for every source.
         profileTransitionSingleBackArrow = previousActionBar != null;
         if (profileTransitionSingleBackArrow && isOpen
                 && actionBar != null && actionBar.getBackButton() != null) {
-            // Until the delayed animator starts, the floating source header owns the visible
-            // header. Hide the destination copy to avoid drawing two arrows on
-            // top of each other; prepareProfileTransitionStart swaps ownership
-            // in one UI turn, so there is no empty frame.
             actionBar.getBackButton().setAlpha(0f);
         }
         if (profileTransitionOwnsActionBarColors) {
@@ -14894,9 +14722,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             boolean onlineTextCrosafade = false;
 
             if (fromExactSubtitle) {
-                // Until the delayed start, the source continues drawing its own
-                // subtitle. At start it is handed to transitionOnlineText and
-                // the profile subtitle begins its fade from alpha 0.
                 onlineTextCrosafade = true;
                 onlineTextView[0].setAlpha(0f);
                 onlineTextView[1].setAlpha(0f);
@@ -14923,9 +14748,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             if (fromFloatingHeader) {
-                // The source ActionBar is intentionally still visible during
-                // the scheduling delay; hide ProfileActivity's header copies
-                // so mute/online cannot flash over it.
                 nameTextView[0].setAlpha(0f);
                 nameTextView[1].setAlpha(0f);
                 transitionOnlineText = null;
@@ -15009,9 +14831,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             boolean crossfadeOnlineText = false;
             BaseFragment previousFragment = parentLayout.getFragmentStack().size() > 1 ? parentLayout.getFragmentStack().get(parentLayout.getFragmentStack().size() - 2) : null;
             if (fromExactSubtitle || fromExactTitle) {
-                // The exact source subtitle is installed at animation start.
-                // Preserve the profile subtitle during the scheduling delay and
-                // fade it out only once the animator is running.
                 crossfadeOnlineText = true;
                 animators.add(ObjectAnimator.ofFloat(onlineTextView[0], View.ALPHA, 0.0f));
                 animators.add(ObjectAnimator.ofFloat(onlineTextView[1], View.ALPHA, 0.0f));
@@ -15079,19 +14898,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 profileTransitionStartRunnable = null;
             }
             if (!isOpen && !abandonedTransition && fragmentView != null) {
-                // The destination fragment is already attached and fully drawn
-                // below us. Hide the outgoing profile before its hardware
-                // list layer and optional TextureView/freeze layers are torn
-                // down; otherwise Surface/RenderNode teardown can contribute
-                // one transparent-black compositor frame after the Canvas
-                // transition itself has finished.
                 fragmentView.setVisibility(View.INVISIBLE);
             }
             restoreProfileBackSelector();
             if (actionBar != null && actionBar.getBackButton() != null) {
-                // The transition crossfades two different arrows. Restore the
-                // profile view for a completed or cancelled morph so a later
-                // presentation never inherits a partially transparent button.
                 actionBar.getBackButton().setAlpha(1f);
             }
             if (nimarkoBannerExitTransition) {
@@ -15105,10 +14915,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 finalPrevCallItem.setAlpha(1f);
             }
 
-            // The compact header is a transition copy of the chat title. Always
-            // normalize both copies before ActionBarLayout removes/swaps fragments;
-            // otherwise a cancelled back transition can leave the copied community
-            // title above the dialogs screen.
             if (nameTextView[0] != null) {
                 nameTextView[0].animate().cancel();
                 nameTextView[0].setAlpha(0f);
@@ -15125,11 +14931,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             if (fragmentView != null) {
-                // A stack reset can cancel this child animator after the
-                // navigation layout has retired its completion callback. In
-                // that case the profile may remain in the replacement stack;
-                // restore its stable visible endpoint instead of stranding it
-                // at the closing endpoint.
                 setAvatarAnimationProgress(abandonedTransition || isOpen ? 1f : 0f);
                 if (storyView != null) {
                     storyView.setFragmentTransitionProgress(abandonedTransition || isOpen ? 1f : 0f);
@@ -15167,10 +14968,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 avatarContainer2.invalidate();
             }
             if (forcedCancel) {
-                // setAvatarAnimationProgress() can return early at the collapse
-                // endpoint, leaving alpha/translation/scale at an intermediate
-                // frame. Restore both subtitle copies to their stable profile
-                // state before a new transition can reuse them.
                 normalizeProfileTransitionOnlineTextViews();
             } else {
                 profileTransitionOnlineTextStateCaptured = false;
@@ -15192,18 +14989,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             releaseProfileTransitionActionBarColors();
             if (previousActionBar != null) {
-                // setAvatarAnimationProgress(open=1) writes the source glass
-                // alpha to zero. Restore the stable endpoint only after that
-                // final progress write; doing it earlier immediately poisoned
-                // ordinary (non-centred) chat headers until another transition.
                 previousActionBar.setSkipDrawChild(false);
                 previousActionBar.setGlassAlpha(1f);
             }
             previousTransitionFragment = null;
             previousTransitionMainFragment = null;
 
-            // Clear the shared finish hook before invoking the navigation callback:
-            // it can synchronously destroy this fragment.
             profileTransitionFinishRunnable = null;
             if (abandonedTransition && !parentCompletingTransition[0]) {
                 AndroidUtilities.runOnUIThread(() -> finishRetiredProfileTransition(
@@ -15233,9 +15024,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         profileTransitionStartRunnable = new Runnable() {
             @Override
             public void run() {
-                // A cancelled transition can leave this callback in the UI
-                // queue while a newer transition has already installed its own
-                // animator/runnable. Never clear or finish that newer state.
                 if (transitionGeneration != profileTransitionGeneration
                         || profileTransitionStartRunnable != this) {
                     return;
@@ -15392,7 +15180,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             ProfileBirthdayEffect.BirthdayEffectFetcher birthdayAssetsFetcher
     ) {
         userInfo = value;
-        prepareSavedMusicList(false);
+        prepareSavedMusicList();
         if (ratingView != null) {
             ratingView.set(userInfo.stars_rating);
         }
@@ -15436,6 +15224,70 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private boolean checkChannelAfterLoad;
+    private Runnable pendingChannelSend;
+
+    private void cancelChannelSendCheck() {
+        if (pendingChannelSend != null) {
+            AndroidUtilities.cancelRunOnUIThread(pendingChannelSend);
+            pendingChannelSend = null;
+        }
+    }
+
+    private void checkSentChannelPost(long channelId, int messageId) {
+        if (messageId <= 0 || !fullyVisible || isPaused()) return;
+        cancelChannelSendCheck();
+        pendingChannelSend = () -> {
+            pendingChannelSend = null;
+            ProfileChannelCell.ChannelMessageFetcher fetcher = profileChannelMessageFetcher;
+            if (fetcher == null || fetcher.channel_id != channelId || channelId != currentProfileChannelId()) return;
+            if (fetcher.messageObjects.isEmpty() || fetcher.messageObjects.get(fetcher.messageObjects.size() - 1).getId() < messageId) {
+                refreshProfileChannel(true);
+            }
+        };
+        AndroidUtilities.runOnUIThread(pendingChannelSend, 100);
+    }
+
+    private void refreshProfileChannel(boolean force) {
+        long id = currentProfileChannelId();
+        if (id <= 0 || !app.nimarkogram.messenger.AppConfig.profileChannelPreview
+                || !fullyVisible || isPaused() || profileLifecycleDestroyed || isSettings()
+                || profileChannelMessageFetcher == null || profileChannelMessageFetcher.channel_id != id) return;
+        TLRPC.Chat chat = getMessagesController().getChat(id);
+        if (chat == null || !ChatObject.isPublic(chat) && ChatObject.isNotInChat(chat)) return;
+        if (!force && profileChannelMessageFetcher.loading) {
+            checkChannelAfterLoad = true;
+            return;
+        }
+        checkChannelAfterLoad = false;
+        if (profileChannelMessageFetcher.refreshLatest(id, force)) subscribeProfileChannelMessages();
+    }
+
+    private void onProfileChannelEvent(int event, Object[] args) {
+        if (event != NotificationCenter.didReceiveNewMessages && event != NotificationCenter.replaceMessagesObjects
+                && event != NotificationCenter.messagesDeleted && event != NotificationCenter.messageReceivedByServer) return;
+        long id = currentProfileChannelId();
+        if (id <= 0 || args.length < 2 || profileChannelMessageFetcher.channel_id != id) return;
+        if (event == NotificationCenter.messagesDeleted) {
+            if (args[1] instanceof Long && (long) args[1] == id && args[0] instanceof java.util.List
+                    && !(args.length > 2 && Boolean.TRUE.equals(args[2]))
+                    && profileChannelMessageFetcher.onDeleted(id, (java.util.List<?>) args[0])) {
+                onProfileChannelMessagesLoaded();
+                refreshProfileChannel(true);
+            }
+        } else if (event == NotificationCenter.messageReceivedByServer) {
+            if (args.length > 3 && args[1] instanceof Integer && args[3] instanceof Long && (long) args[3] == -id
+                    && !(args.length > 6 && Boolean.TRUE.equals(args[6]))) {
+                checkSentChannelPost(id, (int) args[1]);
+            }
+        } else if (args[0] instanceof Long && (long) args[0] == -id && args[1] instanceof java.util.List
+                && !(args.length > 2 && Boolean.TRUE.equals(args[2]))
+                && profileChannelMessageFetcher.onMessages(id, (java.util.List<?>) args[1],
+                        event == NotificationCenter.replaceMessagesObjects)) {
+            onProfileChannelMessagesLoaded();
+        }
+    }
+
     private void onProfileChannelMessagesLoaded() {
         if (profileLifecycleDestroyed || profileChannelMessageFetcher == null) return;
         ProfileChannelContentUpdate update = new ProfileChannelContentUpdate(profileChannelMessageFetcher);
@@ -15444,9 +15296,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (update.channelId == 0) profileChannelPreviewState.finish();
         if (listAdapter == null || listView == null) {
             updateRowsIds();
-            return;
+        } else if (channelRow >= 0 && update.channelId > 0 && !update.fetcher.messageObjects.isEmpty()) {
+            postProfileRowsUpdate();
+        } else {
+            requestProfileRowsUpdate(false, false);
         }
-        requestProfileRowsUpdate(false, false);
+        if (checkChannelAfterLoad) refreshProfileChannel(false);
     }
 
     private long currentProfileChannelId() {
@@ -15825,7 +15680,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     unofficialSecurityRiskDividerRow = rowCount++;
                 }
 
-                if (app.nimarkogram.messenger.AppConfig.profileChannelPreview && userInfo != null && (userInfo.flags2 & 64) != 0 && (profileChannelMessageFetcher == null || !profileChannelMessageFetcher.loaded || !profileChannelMessageFetcher.messageObjects.isEmpty())) {
+                if (app.nimarkogram.messenger.AppConfig.profileChannelPreview && userInfo != null && (userInfo.flags2 & 64) != 0 && (profileChannelMessageFetcher == null || profileChannelMessageFetcher.loading
+                        || !profileChannelMessageFetcher.loaded || !profileChannelMessageFetcher.messageObjects.isEmpty())) {
                     final TLRPC.Chat channel = getMessagesController().getChat(userInfo.personal_channel_id);
                     if (channel != null && (ChatObject.isPublic(channel) || !ChatObject.isNotInChat(channel))) {
                         channelRow = rowCount++;
@@ -16039,7 +15895,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (actionsView == null) {
                         membersHeaderRow = rowCount++;
                     }
-                    // NimarkoGram: hide "Subscribers" row when adminsMembers is off.
                     if (app.nimarkogram.messenger.AppConfig.adminsMembers && ChatObject.canShowChannelSubscriberCount(currentChat)
                             && chatInfo.id == chatId) {
                         subscribersRow = rowCount++;
@@ -16047,7 +15902,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (chatInfo != null && chatInfo.requests_pending > 0) {
                         subscribersRequestsRow = rowCount++;
                     }
-                    // NimarkoGram: hide "Administrators" row when adminsAdministrators is off.
                     if (app.nimarkogram.messenger.AppConfig.adminsAdministrators) {
                         administratorsRow = rowCount++;
                     }
@@ -16204,8 +16058,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             updateProfilePillVisibility(true);
             if (hasBalance) {
-                balanceView.setBalance(userInfo.wallet_card.balance);
+                balanceView.setBalance(GramWallet.profileBalance(currentAccount, userId, userInfo.wallet_card));
             }
+            syncProfileWallet();
             musicView.invalidate();
             balanceView.invalidate();
         }
@@ -16340,10 +16195,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 lastNimarkoBadgeDocId[a] = 0L;
                 return;
             }
-            // Track first-creation: when the drawable is brand new the swap
-            // animation would play "from null → emoji" which the user reads
-            // as the badge "appearing/recreating" every time the profile
-            // opens. Bind without animation in that case.
             boolean justCreated = (nimarkoBadgeDrawable[a] == null);
             if (justCreated) {
                 nimarkoBadgeDrawable[a] = createNimarkoProfileBadge(a);
@@ -16352,8 +16203,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             }
             long prev = lastNimarkoBadgeDocId[a];
-            // Animate only on genuine doc-id swaps; never on the first set
-            // (avoids the "recreate" animation when opening profile).
             boolean animate = ProfileAppearanceMotion.isEnabled() && !justCreated && prev != 0L && prev != badge.getDocumentId();
             nimarkoBadgeDrawable[a].set(badge.getDocumentId(), animate);
             nimarkoBadgeDrawable[a].setParticles(ProfileAppearanceMotion.isEnabled(), animate);
@@ -16405,7 +16254,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } catch (Throwable ignored) {}
     }
 
-    /** Keep Telegram's emoji-status drawable owned by Telegram; badges always use their own drawable. */
     private void placeNimarkoBadge(int a, View.OnClickListener click, CharSequence description) {
         if (nameTextView[a].getRightDrawable2() == null) {
             nameTextView[a].setRightDrawable2(nimarkoBadgeDrawable[a]);
@@ -16426,9 +16274,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (nameTextView[a].getRightDrawable() == nimarkoBadgeDrawable[a]) {
                 nameTextView[a].setRightDrawable(null);
             }
-            // Clear badge semantics even if Telegram replaced the drawable in this slot first. Otherwise the
-            // replacement inherits the stale badge click listener/description and TalkBack activates a badge
-            // that is no longer visible.
             nameTextView[a].setRightDrawableOnClick(null);
             nameTextView[a].setRightDrawableContentDescription(null);
         }
@@ -16442,8 +16287,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         lastNimarkoBadgeSlot[a] = 0;
     }
 
-    // NimarkoGram: remember the last badge documentId per nameTextView index
-    // so we can skip the swap animation when the same badge re-binds.
     private final long[] lastNimarkoBadgeDocId = new long[2];
     private final int[] lastNimarkoBadgeSlot = new int[2];
     private final int[] lastNimarkoBadgeAccount = {-1, -1};
@@ -16462,8 +16305,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         try {
             if (badge == null) return;
             CharSequence rawText = badge.getText();
-            // Keep the action functional for text-less badges without leaking the
-            // old upstream brand used by the original implementation.
             final CharSequence text = TextUtils.isEmpty(rawText)
                     ? LocaleController.getString(R.string.NM_ProfileBadge) : rawText;
             final long docId = badge.getDocumentId();
@@ -16909,7 +16750,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             } else {
                 isOnline[0] = false;
-                // NimarkoGram: when premium status emoji is hidden, append " | TG Premium" so user is still marked as premium.
                 String tgPremium = getMessagesController().isPremiumUser(user) && app.nimarkogram.messenger.AppConfig.disablePremiumStatuses ? " | TG Premium" : "";
 
                 boolean[] profileStatusMadeShorter = new boolean[1];
@@ -16986,14 +16826,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         nameTextView[a].setRightDrawable2(getVerifiedCrossfadeDrawable(a));
                         nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.AccDescrVerified);
                     } else {
-                        // The compact profile-transition title must mirror the
-                        // chat header, where the mute glyph is intentionally
-                        // suppressed. Adding it here only for the morph makes
-                        // the glyph flash beside the name for one frame.
                         nameTextView[a].setRightDrawable2(null);
                         nameTextViewRightDrawable2ContentDescription = null;
                     }
-                    if (user != null/* && !getMessagesController().premiumFeaturesBlocked()*/ && !MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
+                    if (user != null && !MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
                         rightIconIsStatus = true;
                         rightIconIsPremium = false;
                         nameTextView[a].setRightDrawable(getEmojiStatusDrawable(user.emoji_status, false, true, a));
@@ -17344,9 +17180,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     } else if (chat.verified) {
                         nameTextView[a].setRightDrawable2(getVerifiedCrossfadeDrawable(a));
                     } else {
-                        // Keep the transition copy consistent with the real
-                        // chat title: muted state belongs to notification UI,
-                        // not to the profile-opening animation.
                         nameTextView[a].setRightDrawable2(null);
                     }
                     if (DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) {
@@ -17362,8 +17195,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } else {
                     nameTextView[a].setLeftDrawable(null);
                 }
-                // NimarkoGram: badge on channel/group profile (the chat branch
-                // previously didn't get an applyNimarkoBadge call).
                 applyNimarkoBadgeOnChat(a, chat);
                 if (a == 0 && onlineTextOverride != null) {
                     onlineTextView[a].setText(onlineTextOverride);
@@ -17786,7 +17617,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     otherItem.addSubItem(add_shortcut, R.drawable.msg_home, LocaleController.getString(R.string.AddShortcut));
                 }
             }
-            // NimarkoGram: inject "get/apply profile bg" + "user info" entries.
             app.nimarkogram.messenger.utils.ProfileActivityHelper
                     .getInstance(currentAccount)
                     .injectProfileMenu(otherItem, user, currentEncryptedChat, isBot);
@@ -17854,9 +17684,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                     }
                 } else {
-                    // NimarkoGram: "Boost channel" entry on broadcast channel profiles.
-                    // (upstream 12.7.3 moved the channel_stories entry to the canPostStories /
-                    //  canEditStories block above, so it is no longer re-added here.)
                     app.nimarkogram.messenger.utils.ProfileActivityHelper
                             .getInstance(currentAccount)
                             .injectBoostChannel(otherItem);
@@ -17916,9 +17743,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 otherItem.addSubItem(leave_group, R.drawable.msg_leave, LocaleController.getString(R.string.DeleteAndExit));
                 leaveAction = true;
             }
-            // channel profiles too. ProfileActivity#onItemClick already falls back
-            // open dialog is a chat, so the dispatch path is complete once the
-            // menu row exists.
             app.nimarkogram.messenger.utils.ProfileActivityHelper
                     .getInstance(currentAccount)
                     .injectChatInfo(otherItem);
@@ -17942,7 +17766,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         if (selfUser && !myProfile) {
             otherItem.addSubItem(logout, R.drawable.msg_leave, LocaleController.getString(R.string.LogOut));
-            // NimarkoGram: "Restart" entry on the self profile.
             app.nimarkogram.messenger.utils.ProfileActivityHelper
                     .getInstance(currentAccount)
                     .injectRestart(otherItem);
@@ -18045,9 +17868,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (sharedMediaLayout != null) {
             sharedMediaLayout.getSearchItem().requestLayout();
         }
-        // C1: (re)inject the plugin-registered "Plugins (N)" entry. createActionBarMenu
-        // calls otherItem.removeAllSubItems() at the top, so this must run on every
-        // rebuild as well as on pluginMenuItemsUpdated.
         nimarkoRebuildProfilePluginsMenu();
         createProfileMoreMenu();
         updateStoriesViewBounds(false);
@@ -18142,11 +17962,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    /** NimarkoGram (C1): (re)build the "Plugins (N)" item in the profile three-dots
-     *  overflow (PROFILE_ACTION_MENU). Mirrors ChatActivity.nimarkoRebuildChatPluginsMenu.
-     *  Shows ONLY when a plugin actually registered a profile_action_menu item; dedupes
-     *  by stable plugin identity; relabels the "(N)" count live; pulls the row when the
-     *  last item unregisters. Crash-safe. */
     private void nimarkoRebuildProfilePluginsMenu() {
         try {
             if (otherItem == null) return;
@@ -18171,7 +17986,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 final java.util.Set<String> seen = new java.util.HashSet<>();
                 for (app.nimarkogram.messenger.distribution.ClientPlugins.MenuItem rec : items) {
                     if (rec == null || android.text.TextUtils.isEmpty(rec.text)) continue;
-                    // dedupe by stable plugin identity (pluginId:itemId), not the visible label
                     if (!seen.add(rec.pluginId + ":" + rec.itemId)) continue;
                     unique.add(rec);
                 }
@@ -18180,9 +17994,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 nimarkoProfileMenuItems = unique;
                 nimarkoProfileMenuCtx = nimarkoCtx;
                 final CharSequence label = LocaleController.getString(R.string.Plugins) + " (" + unique.size() + ")";
-                // otherItem.removeAllSubItems() in createActionBarMenu cleared any prior
-                // copy, so just add a fresh row here (createActionBarMenu re-runs on every
-                // pluginMenuItemsUpdated too).
                 if (!otherItem.hasSubItem(nimarko_plugins_menu)) {
                     otherItem.addSubItem(nimarko_plugins_menu, R.drawable.msg_plugins, label);
                 } else {
@@ -18200,9 +18011,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    /** NimarkoGram (C1): bottom-sheet listing the plugin profile-menu items.
-     *  Triggered from the single "Plugins (N)" entry in the profile overflow.
-     *  Re-checks plugin liveness (C3) before crossing into Python. */
     private void showNimarkoProfilePluginsBottomSheet(
             java.util.List<app.nimarkogram.messenger.distribution.ClientPlugins.MenuItem> items,
             java.util.Map<String, Object> ctx) {
@@ -18213,7 +18021,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             for (int i = 0; i < items.size(); i++) {
                 app.nimarkogram.messenger.distribution.ClientPlugins.MenuItem rec = items.get(i);
                 labels[i] = rec.text != null ? rec.text : "";
-                // C12: consistent neutral fallback drawable.
                 icons[i] = rec.iconResId != 0 ? rec.iconResId : R.drawable.msg_plugins;
             }
             BottomSheet.Builder builder = new BottomSheet.Builder(getParentActivity(), false, resourcesProvider);
@@ -18221,7 +18028,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             builder.setItems(labels, icons, (dialog, which) -> {
                 try {
                     app.nimarkogram.messenger.distribution.ClientPlugins.MenuItem rec = items.get(which);
-                    // C3: re-check the owning plugin is still active right before dispatch.
                     if (rec == null || !app.nimarkogram.messenger.distribution.ClientPlugins.isPluginActive(rec.pluginId)) {
                         return;
                     }
@@ -19263,10 +19069,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     boolean containsQr = false;
                     boolean containsGift = false;
                     if (position == idDcRow) {
-                        // NimarkoGram: ID + DC line. Channels/supergroups use the
-                        // "-100" Bot-API prefix; legacy groups use plain "-".
-                        // user.dc_id -> photo.dc_id -> UserFull-photos fallback
-                        // chain instead of just photo.dc_id.
                         final long id;
                         final CharSequence formattedID;
                         java.text.DecimalFormatSymbols dfs = new java.text.DecimalFormatSymbols(java.util.Locale.US);
@@ -19490,8 +19292,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         detailCell.setImageClickListener(ProfileActivity.this::onTextDetailCellImageClicked);
                     } else if (position == idDcRow && userId != 0
                             && app.nimarkogram.messenger.utils.RegDate.isEstimatable(userId)) {
-                        // NimarkoGram: LOCAL registration-date estimate. Calendar icon at Gravity.END of the
-                        // ID row; its own 48dp tap target / ripple, separate from the row's copy-ID click.
                         Drawable cal = ContextCompat.getDrawable(detailCell.getContext(), R.drawable.msg_calendar2);
                         if (cal != null) {
                             cal.setColorFilter(new PorterDuffColorFilter(dontApplyPeerColor(getThemedColor(Theme.key_actionBarDefaultIcon), false), PorterDuff.Mode.MULTIPLY));
@@ -21616,7 +21416,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 updateProfileRows(updateOnlineCount);
             }
             if (updateInfoRows && userId != 0) {
-                prepareSavedMusicList(false);
+                prepareSavedMusicList();
             }
             if (updateOnlineCount || pendingProfileHeaderUpdate) {
                 updateProfileData(false);
@@ -21809,7 +21609,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             showDialog(new GiftSheet(getContext(), currentAccount, userId, null, null));
         } else if (parent.getTag() != null && ((int) parent.getTag()) == idDcRow && userId != 0) {
-            // NimarkoGram: show the LOCAL registration-date estimate (calendar icon on the ID row).
             String when = app.nimarkogram.messenger.utils.RegDate.estimateStringOrUnknown(userId);
             BulletinFactory.of(this)
                     .createSimpleBulletin(R.raw.info, LocaleController.getString(R.string.NM_RegDate), when)
@@ -22067,6 +21866,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         writeButtonSetBackground();
         fullyVisible = true;
+        syncProfileWallet();
         wakeProfileStatusCrossfades();
         invalidateProfileChannelPreview();
         if (sharedMediaLayout != null) {
@@ -22075,6 +21875,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         createBirthdayEffect();
         if (refresh) {
             refreshVisibleProfile();
+            refreshProfileChannel(false);
         }
         if (hasMainTabs && !fragmentOpened && fragmentView != null) {
             fragmentOpened = true;
@@ -22151,15 +21952,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     expandAnimatorValues[0] = 1f;
                     expandAnimatorValues[1] = 0f;
                     setAvatarExpandProgress(1f);
-                    // Forced (landscape/tablet) collapse: clear settle bookkeeping so the pager
-                    // suppression / pending flag cannot survive this instant reflow.
                     collapsePagerPending = false;
-                    // Same re-entrancy guard as the onResume forced collapse: clear isPulledDown
-                    // (and allowPullingDown, since this block — unlike onResume — does not clear
-                    // it) so the surrounding layout pass cannot re-enter the collapse branch and
-                    // re-arm a settle on the already-collapsed avatar. Landscape settle duration
-                    // is 0 so it self-heals fast, but leaving the flags set still corrupts the
-                    // next expand's bootstrap gate and keeps the pager-write suppressed.
                     isPulledDown = false;
                     allowPullingDown = false;
                     try {
@@ -22384,9 +22177,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else if (mediaHeaderVisible || headerBlurFactor > 0.5f) {
             color = getThemedColor(Theme.key_windowBackgroundWhite);
         } else if (topView != null && topView.ngBannerForegroundProgress > 0.35f) {
-            // Custom media uses a stable white foreground plus a dark top scrim.
-            // Never derive system icon colour from the app theme while that media
-            // is visible, otherwise light-theme time/network icons disappear.
             return false;
         } else if (peerColor != null && app.nimarkogram.messenger.AppConfig.profileBackgroundColor) {
             color = peerColor.getBgColor2(Theme.isCurrentThemeDark());
@@ -22419,9 +22209,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 photoDescriptionProgress = currentExpandAnimatorValue * customAvatarProgress;
             }
         }
-//        if (p == photoDescriptionProgress) {
-//            return;
-//        }
         if (userId == UserConfig.getInstance(currentAccount).clientUserId) {
             if (hasFallbackPhoto) {
                 customPhotoOffset = dp(28) * photoDescriptionProgress;
@@ -23665,6 +23452,31 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return true;
     }
 
+    private void saveProfileDetail(TLObject req, boolean birthdayAdded) {
+        if (!myProfile || userId != getUserConfig().getClientUserId()) return;
+        final ProfileUpdates.Change change = getMessagesController().profileUpdates().begin();
+        getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+            if (!change.isCurrent()) return;
+            boolean ok = err == null && change.apply(req, res);
+            if (profileLifecycleDestroyed || isFinished || currentAccount != UserConfig.selectedAccount || getContext() == null) return;
+            if (ok) {
+                if (birthdayAdded) {
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.PrivacyBirthdaySetDone))
+                            .setDuration(Bulletin.DURATION_PROLONG).show();
+                }
+            } else if (req instanceof TL_account.updateBirthday && err != null && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
+                showDialog(new AlertDialog.Builder(getContext(), resourceProvider)
+                        .setTitle(getString(R.string.PrivacyBirthdayTooOftenTitle))
+                        .setMessage(getString(R.string.PrivacyBirthdayTooOftenMessage))
+                        .setPositiveButton(getString(R.string.OK), null).create());
+            } else if (err != null) {
+                BulletinFactory.showError(err);
+            } else {
+                BulletinFactory.of(this).createErrorBulletin(getString(R.string.UnknownError)).show();
+            }
+        }), ConnectionsManager.RequestFlagDoNotWaitFloodWait);
+    }
+
     private boolean editRow(View view, int position) {
         if (!myProfile) return false;
 
@@ -23809,44 +23621,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     TL_account.updateBirthday req = new TL_account.updateBirthday();
                     req.flags |= 1;
                     req.birthday = birthday;
-                    TL_account.TL_birthday oldBirthday = userFull != null ? userFull.birthday : null;
-                    if (userFull != null) {
-                        userFull.flags2 |= 32;
-                        userFull.birthday = birthday;
-                    }
-                    getMessagesController().invalidateContentSettings();
-                    getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (res instanceof TLRPC.TL_boolTrue) {
-                            BulletinFactory.of(ProfileActivity.this)
-                                .createSimpleBulletin(R.raw.contact_check, LocaleController.getString(R.string.PrivacyBirthdaySetDone))
-                                .setDuration(Bulletin.DURATION_PROLONG).show();
-                        } else {
-                            if (userFull != null) {
-                                if (oldBirthday == null) {
-                                    userFull.flags2 &= ~32;
-                                } else {
-                                    userFull.flags2 |= 32;
-                                }
-                                userFull.birthday = oldBirthday;
-                                getMessagesStorage().updateUserInfo(userFull, false);
-                            }
-                            if (err != null && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
-                                if (getContext() != null) {
-                                    showDialog(
-                                            new AlertDialog.Builder(getContext(), resourceProvider)
-                                                    .setTitle(getString(R.string.PrivacyBirthdayTooOftenTitle))
-                                                    .setMessage(getString(R.string.PrivacyBirthdayTooOftenMessage))
-                                                    .setPositiveButton(getString(R.string.OK), null)
-                                                    .create()
-                                    );
-                                }
-                            } else {
-                                BulletinFactory.of(ProfileActivity.this)
-                                        .createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.UnknownError))
-                                        .show();
-                            }
-                        }
-                    }), ConnectionsManager.RequestFlagDoNotWaitFloodWait);
+                    saveProfileDetail(req, true);
                 }, () -> {
                     BaseFragment.BottomSheetParams params = new BaseFragment.BottomSheetParams();
                     params.transitionFromLeft = true;
@@ -23860,20 +23635,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 builder.setMessage(LocaleController.getString(R.string.BirthdayClearMessage));
                 builder.setPositiveButton(LocaleController.getString(R.string.Remove), (di, w) -> {
                     TL_account.updateBirthday req = new TL_account.updateBirthday();
-                    if (userFull != null) {
-                        userFull.birthday = null;
-                        userFull.flags2 &= ~32;
-                    }
-                    getMessagesController().invalidateContentSettings();
-                    getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (err != null) {
-                            BulletinFactory.showError(err);
-                        } else if (res instanceof TLRPC.TL_boolFalse) {
-                            BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
-                        }
-                    }));
-                    updateListAnimated(false);
-                    getMessagesStorage().updateUserInfo(userFull, false);
+                    saveProfileDetail(req, false);
                 });
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                 showDialog(builder.create());
@@ -23895,20 +23657,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 builder.setPositiveButton(LocaleController.getString(R.string.Remove), (di, w) -> {
                     TL_account.updatePersonalChannel req = new TL_account.updatePersonalChannel();
                     req.channel = new TLRPC.TL_inputChannelEmpty();
-                    if (userFull != null) {
-                        userFull.personal_channel_id = 0;
-                        userFull.personal_channel_message = 0;
-                        userFull.flags2 &= ~64;
-                    }
-                    getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (err != null) {
-                            BulletinFactory.showError(err);
-                        } else if (res instanceof TLRPC.TL_boolFalse) {
-                            BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
-                        }
-                    }));
-                    updateListAnimated(false);
-                    getMessagesStorage().updateUserInfo(userFull, false);
+                    saveProfileDetail(req, false);
                 });
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                 showDialog(builder.create());

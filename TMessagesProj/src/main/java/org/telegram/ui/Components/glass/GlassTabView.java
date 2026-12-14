@@ -95,6 +95,16 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private TLRPC.TL_attachMenuBot tabAnimationBot;
 
     private final TextPaint defaultTextPaint;
+    private android.graphics.Typeface navigationSelectedTypeface;
+
+    public void useNavigationLabel() {
+        android.graphics.Typeface face = defaultTextPaint.getTypeface();
+        navigationSelectedTypeface = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? android.graphics.Typeface.create(face, 700, false)
+                : android.graphics.Typeface.create(face, android.graphics.Typeface.BOLD);
+        textView.setPadding(dp(6), 0, dp(6), 0);
+        if (newsLabel != null) newsLabel.setPadding(dp(6), 0, dp(6), 0);
+    }
 
     public GlassTabView(@NonNull Context context) {
         super(context);
@@ -131,6 +141,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public void setSourceLabels(String feed, String news) {
         if (newsLabel == null) {
             newsLabel = createLabel();
+            if (navigationSelectedTypeface != null) newsLabel.setPadding(dp(6), 0, dp(6), 0);
             newsLabel.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             newsLabel.setTypeface(textView.getTypeface());
@@ -244,10 +255,18 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             canvas.save();
 
             final float gap = dpf2(1.33f);
-            final float cx = viewWidth / 2f + dpf2(11);
             final float cy = dpf2(10);
             final float height = dpf2(16);
             final float width = Math.max(height, counter.getCurrentWidth() + dp(8));
+            final float center = viewWidth / 2f;
+            float cx = center + dpf2(11);
+            float badgeScale = 1f;
+            if (navigationSelectedTypeface != null) {
+                float room = Math.max(0, viewWidth - dp(2));
+                badgeScale = Math.min(1f, room / (width + gap * 2f));
+                float inset = (width / 2f + gap) * badgeScale + dp(1);
+                cx = Math.max(center, Math.min(cx, viewWidth - inset));
+            }
             final float rOuter = dpf2(9.333f);
             final float rInner = dpf2(8f);
             tmpRectF.set(
@@ -257,7 +276,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                     cy + height / 2f + gap
             );
 
-            canvas.scale(hasCounter, hasCounter, cx, cy);
+            canvas.scale(hasCounter * badgeScale, hasCounter * badgeScale, cx, cy);
             canvas.drawRoundRect(tmpRectF, rOuter, rOuter, Theme.PAINT_CLEAR);
             tmpRectF.inset(gap, gap);
 
@@ -308,7 +327,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         super.setSelected(selected);
         checkPlayAnimation(animateSelection);
 
-        textView.setTypeface(selected ? AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD) : AndroidUtilities.bold());
+        android.graphics.Typeface selectedFace = navigationSelectedTypeface != null
+                ? navigationSelectedTypeface : AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD);
+        textView.setTypeface(selected ? selectedFace : AndroidUtilities.bold());
         if (newsLabel != null) newsLabel.setTypeface(textView.getTypeface());
         if (changed && selected && animated) {
             sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED);
@@ -858,13 +879,22 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (scaledTextPaint == null) {
             scaledTextPaint = new TextPaint(defaultTextPaint);
         }
+        if (navigationSelectedTypeface != null) {
+            if (textView.getVisibility() == GONE) return 0f;
+            scaledTextPaint.setTextSize(textSizeDp * getResources().getDisplayMetrics().density);
+            scaledTextPaint.setTypeface(defaultTextPaint.getTypeface());
+            float normal = measureLabelWidth(scaledTextPaint);
+            scaledTextPaint.setTypeface(navigationSelectedTypeface);
+            return Math.max(normal, measureLabelWidth(scaledTextPaint));
+        }
         scaledTextPaint.setTextSize(dp(textSizeDp));
         return measureLabelWidth(scaledTextPaint);
     }
 
     @Override
     public void setTextSizeDp(float textSizeDp) {
-        final float px = dp(textSizeDp);
+        final float px = navigationSelectedTypeface != null
+                ? textSizeDp * getResources().getDisplayMetrics().density : dp(textSizeDp);
         if (textView.getTextSize() != px) {
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, textSizeDp);
             if (newsLabel != null) newsLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, textSizeDp);

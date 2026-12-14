@@ -1,10 +1,4 @@
-"""Lazy compatibility namespace for TL classes moved out of TLRPC.
-
-Telegram now groups many generated classes in ``org.telegram.tgnet.tl``
-containers. Older plugins still expect ``TLRPC.TL_xxx``. Eager reflection over
-every container is both expensive and unreliable with Chaquopy class proxies,
-so moved classes are resolved only on the first actual lookup.
-"""
+# Modifications Copyright (C) 2026 Ettacent
 
 from java import jclass
 

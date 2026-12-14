@@ -281,9 +281,6 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
 
             va.addUpdateListener(a -> {
                 animateOpenProgress = (float) a.getAnimatedValue();
-                // Keep the morph attached to the live composer geometry, as in
-                // upstream Telegram. Insets and keyboard height may still change
-                // while navigation is running.
                 updateAnimatingLocations();
                 listView.setTranslationX(lerp(animateEnterViewFrom[0] - animateEnterViewTo[0], 0, animateOpenProgress));
                 listView.setTranslationY(lerp(animateEnterViewFrom[1] - animateEnterViewTo[1], 0, animateOpenProgress));
@@ -390,10 +387,6 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
                 container.invalidate();
                 animatorSet.start();
             };
-            // Match Telegram's navigation lifecycle: start from the next frame
-            // after the destination composer has laid out. A custom pre-draw
-            // loop used to mutate the destination repeatedly and competed with
-            // the IME/navigation transition when Back was pressed.
             richTransitionAnimator = animatorSet;
             richTransitionCleanup = () -> {
                 cancelled[0] = true;
@@ -687,10 +680,6 @@ public class RichEditor extends BaseFragment implements NotificationCenter.Notif
                             lerp(animateEnterViewFrom[1], animateEnterViewTo[1], animateOpenProgress)
                         );
                         canvas.saveLayerAlpha(0, 0, animateEnterView.getWidth(), animateEnterView.getHeight(), (int) (0xFF * (1.0f - animateOpenProgress)), Canvas.ALL_SAVE_FLAG);
-                        // Draw the returning composer atomically. Temporarily
-                        // changing the paperclip visibility from inside draw(),
-                        // then repainting it in a second pass, caused a one-frame
-                        // flash and could corrupt View traversal on Android 16.
                         animateEnterView.draw(canvas);
                         canvas.restore();
                         canvas.restore();

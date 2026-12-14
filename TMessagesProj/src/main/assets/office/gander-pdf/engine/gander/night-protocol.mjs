@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /* Modifications Copyright (C) 2026 Ettacent. Gander MIT, LICENSE_GANDER_MIT.txt. */
 export const STRIP_ROWS = 32;
 export const SAMPLE_PIXELS = 65536;

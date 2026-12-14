@@ -53,6 +53,7 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.ChatAvatarContainer;
 import org.telegram.ui.Components.inset.WindowAnimatedInsetsProvider;
 import org.telegram.ui.LaunchActivity;
+import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 
 import java.io.File;
@@ -94,6 +95,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     private LinearLayout positionArea;
     private TextView positionLabel;
     private ChatAvatarContainer titleContainer;
+    private BlurredBackgroundProvider headerColors;
     private ImageView previous;
     private ImageView next;
     private ImageView zoomOut;
@@ -108,6 +110,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     private ActionBarMenuItem searchItem;
     private EditTextBoldCursor dialogInput;
     private boolean contentReady, contentFailed, resumed;
+    private boolean revealPending;
     private boolean destroyed;
     private int viewGeneration;
     private Dialog pageDialog;
@@ -148,6 +151,8 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     private final ThemeDescription.ThemeDescriptionDelegate colorDelegate = this::applyColors;
     private FlagSecureReason secureReason;
     private int savedPage;
+    private PdfDocumentView.ReadingPosition savedPdfPosition;
+    private OfficeDocumentView.ReadingPosition savedOfficePosition;
     private TextDocumentView.ReadingPosition savedTextPosition;
     private int lastError;
     private float fontScale = 1f;
@@ -241,7 +246,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         if (root != null) closeContent();
         if (nativePdfPasswordUnsupported) nativePdfFallback = false;
         cancelPendingPage();
-        contentReady = contentFailed = false;
+        contentReady = contentFailed = revealPending = false;
         appliedContentColors = null;
         counterMeasureText = null;
         counterLayoutWidth = counterLayoutTextHeight = counterLayoutControlsHeight = -1;
@@ -261,7 +266,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override public void onItemClick(int id) {
                 if (id == -1) {
-                    finishFragment();
+                    if (onBackPressed(true)) finishFragment();
                 }
                 else if (id == EXTERNAL) openExternally();
                 else if (id == SHARE) share();
@@ -362,7 +367,12 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         root.setBottomInset(getBottomInset());
         fragmentView = root;
         actionBar.setAddToContainer(false);
-        actionBar.setupGlass(root.getGlassFactory(), BlurredBackgroundProviderImpl.topPanelChatActivity(currentAccount, this::uiColor));
+        headerColors = BlurredBackgroundProviderImpl.topPanelChatActivity(currentAccount, key -> {
+            if (key == Theme.key_chat_topPanelMessage) return uiColor(Theme.key_actionBarDefaultTitle);
+            if (key == Theme.key_chat_topPanelTitle) return uiColor(Theme.key_actionBarDefaultSubtitle);
+            return uiColor(key);
+        });
+        actionBar.setupGlass(root.getGlassFactory(), headerColors);
         titleContainer = new ChatAvatarContainer(context, this, false, this::uiColor) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 super.onMeasure(widthSpec, heightSpec);
@@ -564,7 +574,12 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                 @Override public void onReady(int count) {
                     if (!currentDocument(generation, owner)) return;
                     pendingPdfPassword = null;
-                    pdfView.goToPage(Math.min(savedPage, count - 1));
+                    if (savedPdfPosition != null) {
+                        pdfView.restoreReadingPosition(savedPdfPosition);
+                        savedPdfPosition = null;
+                    } else {
+                        pdfView.goToPage(Math.min(savedPage, count - 1));
+                    }
                     updatePage(pdfView.getCurrentPage(), count);
                 }
                 @Override public void onPageChanged(int page, int count) {
@@ -687,7 +702,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         if (resumed && fullyVisible) {
             startInitialLoad();
         } else {
-            contentReady = contentFailed = false;
+            contentReady = contentFailed = revealPending = false;
             settleTransitions();
         }
     }
@@ -717,7 +732,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
             applyContentColors();
         }
         if (root != null) root.beginContentLoad(contentView());
-        contentReady = contentFailed = false;
+        contentReady = contentFailed = revealPending = false;
         settleTransitions();
         errorView.setVisibility(View.GONE);
         progress.setVisibility(View.VISIBLE);
@@ -725,8 +740,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         pendingPdfPassword = pdf ? password : null;
         if (pdfView != null) pdfView.open(file, password);
         else if (officeView != null) {
-            if (pdf) officeView.openPdf(file, savedPage, password);
-            else officeView.open(file, officeFormat, savedPage);
+            officeView.openAt(file, pdf ? "pdf" : officeFormat, savedPage, pdf ? password : null, savedOfficePosition);
             officeView.setQuery(query, officeSearchMatch);
         }
         else if (textView != null) textView.open(file, encoding);
@@ -739,11 +753,13 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     private void showReady() {
         if (contentReady || contentFailed) return;
         contentReady = true;
-        contentFailed = false;
-        if (!resumed || !fullyVisible) {
-            settleTransitions();
-            return;
-        }
+        revealPending = true;
+        revealContent();
+    }
+
+    private void revealContent() {
+        if (!revealPending || !contentReady || !resumed || !fullyVisible || !current(viewGeneration)) return;
+        revealPending = false;
         if (motionEnabled()) root.beginControlsParentReveal();
         fade(controls, true);
         fade(progress, false);
@@ -762,12 +778,29 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         }
         if (visible && view.getVisibility() != View.VISIBLE) view.setAlpha(0f);
         view.setVisibility(View.VISIBLE);
-        view.animate().alpha(visible ? 1f : 0f).setDuration(220).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).withEndAction(() -> {
+        float target = visible ? 1f : 0f;
+        long duration = Math.max(1L, Math.round(220 * Math.abs(target - view.getAlpha())));
+        view.animate().alpha(target).setDuration(duration).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).withEndAction(() -> {
             if (!visible) view.setVisibility(View.INVISIBLE);
         }).start();
     }
 
+    private void pauseTransitions() {
+        if (root == null) return;
+        View content = contentView();
+        if (contentReady && (revealPending || controls.getAlpha() < 1f
+                || content != null && content.getAlpha() < 1f)) {
+            revealPending = true;
+            if (content != null) content.animate().cancel();
+            controls.animate().cancel();
+            progress.animate().cancel();
+        } else {
+            settleTransitions();
+        }
+    }
+
     private void settleTransitions() {
+        revealPending = false;
         if (root == null) return;
         for (View view : new View[]{contentView(), controls, progress, errorView}) {
             if (view == null) continue;
@@ -1090,10 +1123,12 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
 
     private void applyInputColors() {
         if (dialogInput == null) return;
-        dialogInput.setTextColor(uiColor(Theme.key_dialogTextBlack));
-        dialogInput.setHintTextColor(uiColor(Theme.key_dialogTextHint));
-        dialogInput.setCursorColor(uiColor(Theme.key_dialogTextBlack));
-        dialogInput.setHandlesColor(uiColor(Theme.key_chat_TextSelectionCursor));
+        int surface = uiColor(Theme.key_dialogBackground);
+        int text = DocumentColors.text(uiColor(Theme.key_dialogTextBlack), surface);
+        dialogInput.setTextColor(text);
+        dialogInput.setHintTextColor(DocumentColors.text(uiColor(Theme.key_dialogTextHint), surface));
+        dialogInput.setCursorColor(text);
+        dialogInput.setHandlesColor(DocumentColors.icon(uiColor(Theme.key_chat_TextSelectionCursor), surface));
         dialogInput.setHighlightColor(uiColor(Theme.key_chat_inTextSelectionHighlight));
         dialogInput.setLineColors(uiColor(Theme.key_dialogInputField),
                 uiColor(Theme.key_dialogInputFieldActivated), uiColor(Theme.key_text_RedRegular));
@@ -1166,7 +1201,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         if (root == null || destroyed) return;
         for (int i = 0; i < COLOR_KEYS.length; i++) displayedColors[i] = getThemedColor(COLOR_KEYS[i]);
         paletteInitialized = true;
-        applyDisplayedColors();
+        applyDisplayedColors(true);
     }
 
     private int uiColor(int key) {
@@ -1188,7 +1223,11 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
 
     private void animatePalette() {
         cancelPaletteAnimation();
-        if (!paletteInitialized || !motionEnabled()) { applyColors(); return; }
+        if (!paletteInitialized || !motionEnabled() || appliedContentColors == null
+                || (appliedContentColors[6] != 0) != Theme.isCurrentThemeDark()) {
+            applyColors();
+            return;
+        }
         boolean changed = false;
         for (int i = 0; i < COLOR_KEYS.length; i++) {
             startColors[i] = displayedColors[i];
@@ -1210,60 +1249,68 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
             for (int i = 0; i < COLOR_KEYS.length; i++) {
                 displayedColors[i] = ColorUtils.blendARGB(startColors[i], targetColors[i], fraction);
             }
-            applyDisplayedColors();
+            applyDisplayedColors(fraction >= 1f || textView != null);
+            if (fraction >= 1f) paletteAnimator = null;
         });
         animator.start();
     }
 
-    private void applyDisplayedColors() {
+    private void applyDisplayedColors(boolean updateDocument) {
         if (root == null || destroyed) return;
         actionBar.updateColors();
         actionBar.setBackground(null);
-        titleContainer.setTitleColors(uiColor(Theme.key_actionBarDefaultTitle), uiColor(Theme.key_actionBarDefaultSubtitle));
-        actionBar.setItemsColor(uiColor(Theme.key_actionBarDefaultIcon), false);
+        int header = headerColors.getBackgroundColor();
+        titleContainer.setTitleColors(DocumentColors.text(uiColor(Theme.key_actionBarDefaultTitle), header),
+                DocumentColors.text(uiColor(Theme.key_actionBarDefaultSubtitle), header));
+        actionBar.setItemsColor(DocumentColors.icon(uiColor(Theme.key_actionBarDefaultIcon), header), false);
         actionBar.setItemsBackgroundColor(uiColor(Theme.key_actionBarDefaultSelector), false);
-        actionBar.setSearchTextColor(uiColor(Theme.key_actionBarDefaultSearch), false);
-        actionBar.setSearchTextColor(uiColor(Theme.key_actionBarDefaultSearchPlaceholder), true);
+        int searchText = DocumentColors.text(uiColor(Theme.key_actionBarDefaultSearch), header);
+        actionBar.setSearchTextColor(searchText, false);
+        actionBar.setSearchTextColor(DocumentColors.text(uiColor(Theme.key_actionBarDefaultSearchPlaceholder), header), true);
         actionBar.setPopupBackgroundColor(uiColor(Theme.key_actionBarDefaultSubmenuBackground), false);
         actionBar.setPopupItemsColor(uiColor(Theme.key_actionBarDefaultSubmenuItem), false, false);
         actionBar.setPopupItemsColor(uiColor(Theme.key_actionBarDefaultSubmenuItemIcon), true, false);
         actionBar.setPopupItemsSelectorColor(uiColor(Theme.key_dialogButtonSelector), false);
         if (searchItem != null) {
             EditTextBoldCursor search = searchItem.getSearchField();
-            search.setCursorColor(uiColor(Theme.key_actionBarDefaultSearch));
+            search.setCursorColor(searchText);
             search.setHighlightColor(uiColor(Theme.key_chat_inTextSelectionHighlight));
             search.setHandlesColor(uiColor(Theme.key_chat_TextSelectionCursor));
         }
         int background = uiColor(Theme.key_windowBackgroundGray);
         int foreground = uiColor(Theme.key_windowBackgroundWhiteBlackText);
         int accent = uiColor(Theme.key_windowBackgroundWhiteBlueText);
-        root.setColors(background, uiColor(Theme.key_windowBackgroundWhite), uiColor(Theme.key_divider));
-        position.setTextColor(foreground);
-        positionLabel.setTextColor(uiColor(Theme.key_windowBackgroundWhiteGrayText));
+        int surface = uiColor(Theme.key_windowBackgroundWhite);
+        root.setColors(background, surface, uiColor(Theme.key_divider));
+        position.setTextColor(DocumentColors.text(foreground, surface));
+        positionLabel.setTextColor(DocumentColors.text(uiColor(Theme.key_windowBackgroundWhiteGrayText), surface));
         Theme.setSelectorDrawableColor(positionArea.getBackground(), uiColor(Theme.key_listSelector), true);
+        int icon = DocumentColors.icon(accent, surface);
         for (ImageView control : new ImageView[]{previous, next, zoomOut, zoomIn}) {
-            control.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN));
+            control.setColorFilter(new PorterDuffColorFilter(icon, PorterDuff.Mode.SRC_IN));
             Theme.setSelectorDrawableColor(control.getBackground(), uiColor(Theme.key_listSelector), true);
         }
         errorView.setBackgroundColor(background);
-        errorText.setTextColor(foreground);
-        retry.setTextColor(accent);
+        errorText.setTextColor(DocumentColors.text(foreground, background));
+        retry.setTextColor(DocumentColors.text(accent, background));
         Theme.setSelectorDrawableColor(retry.getBackground(), uiColor(Theme.key_listSelector), true);
-        progress.setProgressColor(accent);
-        applyContentColors();
+        progress.setProgressColor(DocumentColors.icon(accent, background));
+        if (updateDocument) applyContentColors();
         applyInputColors();
         if (navigationSheet != null) navigationSheet.updateColors();
         if (visibleDialog instanceof AlertDialog) {
             AlertDialog dialog = (AlertDialog) visibleDialog;
-            dialog.setBackgroundColor(uiColor(Theme.key_dialogBackground));
-            dialog.setTextColor(uiColor(Theme.key_dialogTextBlack));
+            int dialogSurface = uiColor(Theme.key_dialogBackground);
+            int dialogText = DocumentColors.text(uiColor(Theme.key_dialogTextBlack), dialogSurface);
+            dialog.setBackgroundColor(dialogSurface);
+            dialog.setTextColor(dialogText);
             for (int i = 0; i < dialog.getItemsCount(); i++) {
-                dialog.setItemColor(i, uiColor(Theme.key_dialogTextBlack), uiColor(Theme.key_dialogIcon));
+                dialog.setItemColor(i, dialogText, DocumentColors.icon(uiColor(Theme.key_dialogIcon), dialogSurface));
             }
             for (int id : DIALOG_BUTTONS) {
                 View button = dialog.getButton(id);
                 if (button instanceof TextView) {
-                    ((TextView) button).setTextColor(uiColor(Theme.key_dialogButton));
+                    ((TextView) button).setTextColor(DocumentColors.text(uiColor(Theme.key_dialogButton), dialogSurface));
                     Theme.setSelectorDrawableColor(button.getBackground(), uiColor(Theme.key_dialogButtonSelector), true);
                 }
             }
@@ -1286,11 +1333,15 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
                 pdfView.setReadingColors(contentColors[5], foreground, nightPaper);
             }
             if (officeView != null) {
-                officeView.setColors(background, foreground, accent);
+                officeView.setColors(background, DocumentColors.text(foreground, background), accent);
                 officeView.setReadingColors(contentColors[5], foreground, nightPaper, true);
             }
-            if (textView != null) textView.setColors(contentColors[5], foreground, contentColors[4],
-                    (accent & 0x00ffffff) | 0x55000000, contentColors[7], contentColors[8]);
+            if (textView != null) {
+                int paper = contentColors[5] | 0xff000000;
+                int ink = DocumentColors.text(foreground, paper);
+                textView.setColors(paper, ink, DocumentColors.text(contentColors[4], paper),
+                        DocumentColors.search(accent, paper, ink), contentColors[7], contentColors[8]);
+            }
         }
     }
 
@@ -1317,9 +1368,32 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         return descriptions;
     }
 
+    @Override public boolean onBackPressed(boolean invoked) {
+        if (!super.onBackPressed(invoked)) return false;
+        if (textView != null && textView.hasTextSelection()) {
+            if (invoked) textView.cancelTextSelection();
+            return false;
+        }
+        if (officeView != null && officeView.hasTextSelection()) {
+            if (invoked) officeView.finishCopyActionMode();
+            return false;
+        }
+        if (actionBar != null && actionBar.isSearchFieldVisible()) {
+            if (invoked) actionBar.closeSearchField();
+            return false;
+        }
+        return true;
+    }
+
+    @Override public boolean canBeginSlide() {
+        return officeView == null && (actionBar == null || !actionBar.isSearchFieldVisible())
+                && (pdfView == null || !pdfView.isZoomed())
+                && (textView == null || !textView.isZoomed() && !textView.hasTextSelection())
+                && super.canBeginSlide();
+    }
+
     @Override public boolean isSwipeBackEnabled(MotionEvent event) {
-        return officeView == null && (pdfView == null || !pdfView.isZoomed())
-                && (textView == null || !textView.isZoomed() && (event == null || event.getPointerCount() < 2))
+        return canBeginSlide() && (textView == null || event == null || event.getPointerCount() < 2)
                 && super.isSwipeBackEnabled(event);
     }
 
@@ -1346,14 +1420,29 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         root.postOnAnimation(settleInsets);
     }
 
+    public int getResumeSnapshotGeneration() {
+        return !protectionLatched && current(viewGeneration) ? documentGeneration : -1;
+    }
+
+    public boolean isReadyForPauseSnapshot(boolean alreadyCaptured) {
+        if (getResumeSnapshotGeneration() < 0 || !frameGeometryStable()) return false;
+        return alreadyCaptured || !insetsSettling && !revealPending
+                && (!contentReady || officeView == null || officeView.isReadyForPauseSnapshot());
+    }
+
     public boolean isReadyForResumeSnapshot() {
-        if (!current(viewGeneration) || contentFailed || !contentReady || officeView == null) return true;
-        return resumeFrameStateSettled() && officeView.isReadyForResumeSnapshot();
+        if (!current(viewGeneration) || contentFailed || !contentReady) return true;
+        return resumeFrameStateSettled() && !revealPending
+                && (officeView == null || officeView.isReadyForResumeSnapshot());
+    }
+
+    private boolean frameGeometryStable() {
+        return root != null && fullyVisible && !root.isLayoutRequested()
+                && (animatedInsetsProvider == null || !animatedInsetsProvider.hasActiveAnimations());
     }
 
     private boolean resumeFrameStateSettled() {
-        return root != null && resumed && fullyVisible && !root.isLayoutRequested() && !insetsSettling
-                && (animatedInsetsProvider == null || !animatedInsetsProvider.hasActiveAnimations());
+        return resumed && !insetsSettling && frameGeometryStable();
     }
 
     @Override public void onInsets(int left, int top, int right, int bottom) {
@@ -1389,7 +1478,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
 
     @Override public void prepareFragmentToSlide(boolean topFragment, boolean beginSlide) {
         super.prepareFragmentToSlide(topFragment, beginSlide);
-        if (topFragment && beginSlide) stopDocumentScrolling(false);
+        if (topFragment && beginSlide && canBeginSlide()) stopDocumentScrolling(false);
     }
 
     @Override public void onBecomeFullyVisible() {
@@ -1401,6 +1490,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         if (pdfView != null) pdfView.setRenderingPaused(!resumed);
         if (root != null) {
             root.setActive(resumed);
+            revealContent();
             root.removeCallbacks(initialLoad);
             root.postOnAnimation(initialLoad);
         }
@@ -1419,6 +1509,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         if (pdfView != null) pdfView.setRenderingPaused(!fullyVisible);
         if (root != null) {
             root.setActive(fullyVisible);
+            revealContent();
             if (fullyVisible && initialLoadPending) root.postOnAnimation(initialLoad);
         }
     }
@@ -1438,7 +1529,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         for (ImageView control : new ImageView[]{previous, next, zoomOut, zoomIn}) {
             if (control != null) { control.animate().cancel(); control.setAlpha(control.isEnabled() ? 1f : .35f); }
         }
-        settleTransitions();
+        pauseTransitions();
         if (officeView != null) officeView.pause();
         super.onPause();
     }
@@ -1446,6 +1537,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     @Override public void onBecomeFullyHidden() {
         super.onBecomeFullyHidden();
         fullyVisible = false;
+        pauseTransitions();
         if (officeView != null) officeView.pause();
         if (pdfView != null) pdfView.setRenderingPaused(true);
         cancelPendingPage();
@@ -1498,9 +1590,13 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
         ++documentGeneration;
         settleTransitions();
         dialogInput = null;
+        headerColors = null;
         viewGeneration++;
         if (pdfView != null) {
-            if (pdfView.getPageCount() > 0) savedPage = pdfView.getCurrentPage();
+            if (pdfView.getPageCount() > 0) {
+                savedPage = pdfView.getCurrentPage();
+                savedPdfPosition = pdfView.captureReadingPosition();
+            }
             pdfView.close();
             pdfView = null;
         }
@@ -1514,7 +1610,10 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
             textView = null;
         }
         if (officeView != null) {
-            if (officeView.getCount() > 0) savedPage = officeView.getCurrentIndex();
+            if (officeView.getCount() > 0) {
+                savedOfficePosition = officeView.captureReadingPosition();
+                savedPage = savedOfficePosition != null ? savedOfficePosition.index : officeView.getCurrentIndex();
+            }
             officeView.close();
             officeView = null;
         }

@@ -346,7 +346,6 @@
     <string name="ChatShortcutJumpToBegin">Кнопка «в начало чата»</string>
     <string name="ChatShortcutSavedMessages">Кнопка «Избранное»</string>
 
-    <!-- Менеджер плагинов (MD3) -->
     <string name="NM_AddPlugin">Добавить плагин</string>
     <string name="NM_AddPluginFailed">Не удалось прочитать выбранный файл</string>
     <string name="NM_PluginsEmpty">Плагины ещё не установлены</string>
@@ -355,7 +354,6 @@
     <string name="NM_PluginIsDisabled">Сначала включите плагин **%1$s**.</string>
     <string name="NM_PluginEnabling">Включаем **%1$s**…</string>
 
-    <!-- Категории настроек -->
     <string name="NM_Cat_Appearance">Внешний вид</string>
     <string name="NM_Cat_Chats">Чаты</string>
     <string name="NM_Cat_Camera">Камера</string>
@@ -364,14 +362,12 @@
     <string name="NM_Cat_Messages">Сообщения</string>
     <string name="NM_Cat_MessageMenu">Меню сообщения</string>
 
-    <!-- Внешний вид -->
     <string name="NM_AP_Header">Заголовок</string>
     <string name="NM_AP_CenterTitle">Центрирование заголовка</string>
     <string name="NM_AP_HideSearchBar">Скрыть поле поиска в чатах</string>
     <string name="NM_AP_Snowflakes">Снежинки</string>
     <string name="NM_AP_DisableDividers">Отключить разделители</string>
 
-    <!-- Чаты -->
     <string name="NM_CH_Header">Чаты</string>
     <string name="NM_CH_CenterChatTitle">Центрировать заголовок чата</string>
     <string name="NM_CH_UnreadBadgeBack">Показать счетчик непрочитанных</string>
@@ -397,7 +393,6 @@
     <string name="NM_CH_Admins_RecentActions">Действия</string>
     <string name="NM_CH_Admins_Statistics">Статистика</string>
 
-    <!-- Камера -->
     <string name="NM_CA_Header">Камера</string>
     <string name="NM_CA_CameraStabilisation">Стабилизация камеры</string>
     <string name="NM_CA_RearCam">Использовать заднюю камеру</string>
@@ -406,7 +401,6 @@
     <string name="NM_CA_DisableAttachCamera">Кнопка камеры внизу</string>
     <string name="NM_CA_CenterControls">Центрировать кнопки управления</string>
 
-    <!-- Основные -->
     <string name="NM_GE_Header">Основные</string>
     <string name="NM_GE_HideStories">Скрыть истории</string>
     <string name="NM_GE_ArchiveStoriesUsers">Архивировать истории пользователей</string>
@@ -425,7 +419,6 @@
     <string name="EP_Network">Сеть</string>
     <string name="NM_Header_Record">Медиа</string>
 
-    <!-- Приватность (доп.) -->
     <string name="NM_PR_AllowSystemPasscode">Разрешить код устройства</string>
     <string name="NM_PR_AllowSystemPasscode_Desc">Разрешить PIN-код, пароль или графический ключ вместо биометрии.</string>
     <string name="NM_PR_AskBioOpenArchive">Защищать архив</string>
@@ -439,7 +432,6 @@
     <string name="NM_PR_HideArchivedStories">Скрыть архивированные истории</string>
     <string name="NM_PR_HideArchivedStories_Desc">Скрывает раздел архивированных историй в профиле.</string>
 
-    <!-- Сообщения -->
     <string name="NM_MS_Header">Сообщения</string>
     <string name="NM_MS_DeleteForAll">Использовать \"Удалить для всех\" по умолчанию</string>
     <string name="NM_MS_DisablePremStickAnim">Отключить нажатия на Premium стикеры</string>
@@ -457,7 +449,6 @@
     <string name="NM_MS_StickersShare">На стикерах</string>
     <string name="NM_MS_ShareStoryButton">Кнопка «Поделиться историей»</string>
 
-    <!-- Меню сообщения -->
     <string name="NM_MM_Header">Меню сообщения</string>
     <string name="NM_MM_CompactView">Компактная компоновка меню</string>
     <string name="NM_MM_CompactView_Desc">Отображает основные действия сообщения в компактном виде в нижней части меню.</string>
@@ -493,7 +484,6 @@
     <string name="NM_CH_UpgradeGroup">Преобразовать в супергруппу</string>
     <string name="NM_CH_SortByDate">Сортировать по дате</string>
 
-    <!-- Callback buttons / inline data -->
     <string name="NM_CB_CopyTitle">Копировать название</string>
     <string name="NM_CB_CopyCallback">Копировать callback-данные</string>
     <string name="NM_CB_CopyInlineQuery">Копировать инлайн-запрос</string>
@@ -564,7 +554,6 @@
     <string name="NM_RestartRequired">Нужен перезапуск</string>
     <string name="NM_Restart">Перезапустить</string>
 
-    <!-- NimarkoGram: меню сообщения (порядок, виброотклик, режим на чат) -->
     <string name="NM_Menu_Reorder">Порядок пунктов меню</string>
     <string name="NM_Menu_Reorder_Desc">Перетаскивайте пункты контекстного меню сообщения. Удерживайте строку, чтобы начать перетаскивание.</string>
     <string name="NM_Menu_Reorder_Reset">Сбросить порядок</string>
@@ -573,7 +562,6 @@
     <string name="NM_Menu_CompactPerChat_On">Компактное меню включено для этого чата</string>
     <string name="NM_Menu_CompactPerChat_Off">Компактное меню выключено для этого чата</string>
 
-    <!-- Debug sub-screen -->
     <string name="NM_DBG_Title">Отладка</string>
     <string name="NM_DBG_Header_Misc">Разное</string>
     <string name="NM_DBG_Header_Danger">Опасная зона</string>
@@ -590,7 +578,6 @@
     <string name="NM_DBG_SendMaxQuality">Отправлять видео в макс. качестве</string>
     <string name="NM_DBG_SendMaxQuality_Desc">Максимальное качество выбирается автоматически при отправке видео.</string>
 
-    <!-- Experimental sub-screen -->
     <string name="NM_EXP_Title">Экспериментальные</string>
     <string name="NM_EXP_Header_Beta">Бета-функции</string>
     <string name="NM_EXP_EdgeToEdge">Режим edge-to-edge</string>
@@ -601,10 +588,8 @@
     <string name="NM_GEN_LocalPremiumEmoji">Локальные премиум-эмодзи</string>
     <string name="NM_GEN_LocalPremiumEmoji_Desc">Отправляйте премиум-эмодзи без подписки Premium.</string>
 
-    <!-- Icon pack sub-screen -->
     <string name="NM_AP_IconReplacement_Solar">Иконки Solar от @Design480</string>
 
-    <!-- Folders sub-screen -->
     <string name="NM_FO_TabsHeader">Вкладки папок</string>
     <string name="NM_FO_MiscHeader">Прочее</string>
     <string name="NM_FO_TabsHideAllChats">Скрыть вкладку \"Все чаты\"</string>
@@ -634,7 +619,6 @@
     <string name="NM_Folder_Group_New">Новая группа...</string>
     <string name="NM_Folder_Group_None">Без группы</string>
 
-    <!-- Bottom tabs sub-screen -->
     <string name="NM_BT_LayoutHeader">Вкладки</string>
     <string name="NM_BT_AppearanceHeader">Внешний вид</string>
     <string name="NM_BT_ActionsHeader">Действия</string>
@@ -655,7 +639,6 @@
     <string name="NM_BT_MoveDown">Вниз</string>
     <string name="NM_BT_OpenEditor">Редактор вкладок</string>
 
-    <!-- Tabs preview quick-edit dialog (long-press a preview tab) -->
     <string name="NM_TabsPreview_QuickEdit_Title">Редактировать вкладку</string>
     <string name="NM_TabsPreview_Rename">Своё название (пусто — по умолчанию)</string>
     <string name="NM_TabsPreview_PickIcon">Иконка</string>
@@ -663,7 +646,6 @@
     <string name="NM_TabsPreview_ToggleOn">Нажмите, чтобы включить эту вкладку</string>
     <string name="NM_TabsPreview_ToggleOff">Нажмите, чтобы скрыть эту вкладку</string>
 
-    <!-- Messages and profiles sub-screen -->
     <string name="NM_MP_CustomizeMessage">Настроить сообщение</string>
     <string name="NM_MP_CustomizeProfile">Настроить профиль</string>
     <string name="NM_MP_ShowSeconds">Показывать время с секундами</string>
@@ -685,18 +667,15 @@
     <string name="NM_ApplyProfileBackground">Применить фон</string>
     <string name="NM_UserInfo">Информация о пользователе</string>
 
-    <!-- Camera engine / video message parameters -->
     <string name="NM_CA_Type">Камера</string>
     <string name="NM_CA_Resolution">Разрешение</string>
     <string name="NM_CA_FpsRange">Частота кадров</string>
 
-    <!-- Vibration patterns -->
     <string name="NM_CH_VibrateClick">Щелчок</string>
     <string name="NM_CH_VibrateLong">Длинная</string>
     <string name="NM_CH_VibrateKeyboard">Как клавиатура</string>
     <string name="NM_CH_VibrateWave">Волна</string>
 
-    <!-- Download boost / spring / tablet mode options -->
     <string name="NM_GE_DownloadBoostNone">Отключено</string>
     <string name="NM_GE_DownloadBoostAverage">Среднее</string>
     <string name="NM_GE_DownloadBoostExtreme">Максимальное</string>
@@ -706,7 +685,6 @@
     <string name="NM_GE_TabletEnable">Включён</string>
     <string name="NM_GE_TabletDisable">Отключён</string>
 
-    <!-- Message context menu items -->
     <string name="NM_MI_SaveToSaved">Сохранить в «Избранное»</string>
     <string name="NM_MI_Details">Подробности</string>
     <string name="NM_MI_ForwardWoAuthorship">Переслать без автора</string>
@@ -736,14 +714,12 @@
     <string name="NM_UpdatePaused">Загрузка приостановлена</string>
     <string name="NM_UpdateReady">Обновление загружено</string>
     <string name="NM_UpdateReadyText">Нажмите, чтобы установить %1$s</string>
-    <!-- NimarkoMedia native (заменяет Python-плагин) -->
     <string name="NM_DownloadMedia">Загрузчик медиа</string>
     <string name="NM_DownloadMedia_Progress">Скачивание…</string>
     <string name="NM_DownloadMedia_Done">Готово</string>
     <string name="NM_DownloadMedia_Error">Ошибка скачивания</string>
     <string name="NM_DownloadMedia_VideoBy">Видео от %1$s</string>
     <string name="NM_MediaBuiltIn">**NimarkoMedia** уже встроен в клиент</string>
-    <!-- NimarkoBanner native integration (replaces the Python plugin) -->
     <string name="NM_BAN_Title">Баннеры</string>
     <string name="NM_BAN_Enable">Система баннеров</string>
     <string name="NM_BAN_Enable_Desc">Видео- и фото-баннеры в профилях. По умолчанию выключено.</string>
@@ -909,20 +885,17 @@
     <string name="NM_CreateCodeLanguage">Язык</string>
     <string name="NM_CreateMention">Создать упоминание</string>
 
-    <!-- Message actions / share / voice -->
     <string name="NM_MS_DoubleTapAction">Двойное нажатие</string>
     <string name="NM_MS_SlideAction">Свайп по сообщению</string>
     <string name="NM_MS_LeftBottomButton">Действие левой кнопки</string>
     <string name="NM_MS_VoiceProvider">Сервис распознавания голоса</string>
 
-    <!-- Message size amplifiers -->
     <string name="NM_MZ_StickerAmplifier">Стикеры</string>
     <string name="NM_MZ_GifsAmplifier">GIF</string>
     <string name="NM_MZ_MediaAmplifier">Фото и видео</string>
     <string name="NM_MZ_MediaAmplifier_Hint">Примечание: фото и видео могут быть уменьшены по ширине чата.</string>
     <string name="NM_MZ_LargerVoiceMessages">Длинные голосовые шире</string>
 
-    <!-- Privacy -->
     <string name="NM_PR_LockedChats">Защищённые чаты</string>
     <string name="NM_PR_LockedChatsTtl">Повторная проверка</string>
     <string name="NM_PR_LockedChatsTtl_Always">Каждый раз</string>
@@ -964,7 +937,6 @@
     <string name="NM_CH_SearchFilter_Geolocation">Геолокация</string>
     <string name="NM_CH_SearchFilter_Contacts">Контакты</string>
     <string name="NM_CH_SearchFilter_MyMentions">Мои упоминания</string>
-    <!-- Appearance -->
     <string name="AP_Header_Appearance">Внешний вид</string>
     <string name="AP_Header">Заголовок</string>
     <string name="AP_HideSearchBar">Скрыть поиск в чатах</string>
@@ -978,7 +950,6 @@
     <string name="NM_ProfileReplyBackground">Сообщения и профили</string>
     <string name="AP_IconReplacement_Solar">Иконки Solar от @Design480</string>
     <string name="AP_CenterTitle">Заголовок по центру</string>
-    <!-- Chats -->
     <string name="NM_UnreadBadgeOnBackButton">Счётчик непрочитанных</string>
     <string name="NM_UnreadBadgeOnBackButton_Desc">Показывать число непрочитанных на кнопке «Назад».</string>
     <string name="NM_CustomWallpapers">Обои отдельных чатов</string>
@@ -1009,7 +980,6 @@
     <string name="NM_Vibrate_Keyboard">Клавиатура</string>
     <string name="NM_Vibrate_Long">Долгое нажатие</string>
     <string name="NM_ChatMenuShortcuts">Действия в меню чата</string>
-    <!-- Wave-27 restored: Dialog list + sending islands -->
     <string name="NM_Header_DialogList">Список чатов</string>
     <string name="NM_SortByUnread">Сортировка по непрочитанным</string>
     <string name="NM_UnarchiveOnSwipe">Разархивировать свайпом</string>
@@ -1026,7 +996,6 @@
     <string name="NM_StickerSavedHint">Стикер сохранен в загрузки</string>
     <string name="ConvertGroupAlert">Это действие необратимо. Преобразовать супергруппу обратно в обычную группу нельзя.</string>
     <string name="NM_AdminActions">Действия для админов</string>
-    <!-- General -->
     <string name="AP_Header_General">Основные</string>
     <string name="EP_NavigationAnimation">Анимация навигации</string>
     <string name="NM_PredictiveBackAnimation">Предиктивный жест назад</string>
@@ -1046,10 +1015,8 @@
     <string name="NimarkoNavigationAnimationMaterial">Material</string>
     <string name="EP_NavigationAnimationSpring">Пружинная</string>
     <string name="EP_DownloadSpeedBoostExtreme">Экстра</string>
-    <!-- Privacy -->
     <string name="NM_PR_RequireBiometricsToDelete">Подтверждать удаление</string>
     <string name="NM_PR_RequireBiometricsToDelete_Desc">Запрашивать подтверждение устройства перед удалением сообщений и чатов или очисткой истории.</string>
-    <!-- Messages -->
     <string name="NM_MessageMenu">Меню сообщения</string>
     <string name="NM_Messages_Size">Размер облачка</string>
     <string name="NM_TimeOnStick">Скрыть время у стикеров</string>
@@ -1072,14 +1039,12 @@
     <string name="NM_ToSaved">Сохранить</string>
     <string name="NM_Without_Authorship">без авторства</string>
     <string name="NM_Without_Caption">без подписи</string>
-    <!-- MessageMenu -->
     <string name="NM_MessageMenuItems">Элементы меню сообщения</string>
     <string name="NM_Menu_TelegramPlus">Современное меню сообщений</string>
     <string name="NM_Menu_TelegramPlus_Desc">Меню Liquid Glass с группировкой действий и плавным откликом.</string>
     <string name="NM_MessageMenuCompactLayout">Компактная компоновка меню</string>
     <string name="NM_MessageMenuCompactLayout_Desc">До четырёх основных действий в виде крупных кнопок.</string>
     <string name="NM_MessageMenuCompactLayout_Dot">Точка отмечает действие по удержанию.</string>
-    <!-- Camera -->
     <string name="NM_Category_Camera">Камера</string>
     <string name="NM_CameraType">Тип камеры</string>
     <string name="NM_DisableCam">Кнопка камеры внизу</string>
@@ -1129,12 +1094,9 @@
     <string name="NM_CameraXDesc">CameraX поддерживается только на <![CDATA[<a href="https://developer.android.com/training/camerax/devices">выбранных устройствах</a>]]>, эффекты и линзы зависят от Вашего производителя.</string>
     <string name="NM_Camera2Desc"><![CDATA[Использует <b>Camera2</b> для фото, видео, историй и видеокружков.]]></string>
     <string name="NM_SystemCameraDesc"><![CDATA[Открывает камеру телефона из <b>меню вложений</b>.]]></string>
-    <!-- MAndP -->
     <string name="NM_MP_DisablePremiumStatuses_Desc">Скрывать Premium-статусы вне бокового меню</string>
     <string name="NM_ChooseFolderIcon">Выбрать иконку</string>
 
-    <!-- ============================================================= -->
-    <!-- ============================================================= -->
     <string name="NM_ClearFromCache">Удалить из кеша</string>
     <string name="NM_ClearedFromCache">Удалено из кеша</string>
     <string name="NM_CopyCallback">Скопировать callback</string>
@@ -1273,7 +1235,6 @@
     <string name="NM_SafeStars_Desc">Мультичейн и без KYC</string>
     <string name="NM_SafeStars_BuyPremiumButton">Проверить на сайте</string>
     <string name="NM_SafeStars_buy_Telegram">Купить звёзды через Telegram</string>
-    <!-- NimarkoGram finish -->
 
     <string name="NM_Camera_HDR">HDR</string>
     <string name="NM_Camera_Night">Ночной режим</string>

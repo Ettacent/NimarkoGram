@@ -1,5 +1,3 @@
-/* Modifications Copyright (C) 2026 Ettacent */
-
 /*
  * Copyright the Collabora Online contributors.
  * SPDX-License-Identifier: MPL-2.0

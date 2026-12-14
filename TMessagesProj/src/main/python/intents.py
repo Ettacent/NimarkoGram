@@ -1,22 +1,4 @@
 # Modifications Copyright (C) 2026 Ettacent
-"""
-intents — Android-intent routing for plugins (exteraGram-compat).
-
-Plugins register handlers via ``base_plugin.add_intent_hook(filters, callback)``.
-When an Android intent reaches ``LaunchActivity.handleIntent``, the Java
-``IntentsController`` matches the registered filters and calls
-``_dispatch_from_java`` here, which builds an :class:`IntentContext` and invokes
-the callbacks: global-before handlers, then matched handlers (priority order,
-highest first), then global-after handlers. A handler consumes the intent by
-calling ``ctx.consume()`` or returning ``True`` — the app's default handling is
-then skipped.
-
-Recognised filter keys (all optional): ``scheme``, ``host``, ``path`` (supports
-``{name}`` placeholders extracted into ``ctx.path_args``), ``path_regex``,
-``action``, ``type``/``mime``, ``categories`` (list), ``whitelist_flags`` (int),
-``blacklist_flags`` (int), ``required_path_args_names`` (list),
-``required_query_args`` (list), ``hook_type``.
-"""
 
 import traceback
 import threading
@@ -120,8 +102,6 @@ def _named_callback(callback):
 
 
 class IntentContext(Mapping):
-    """Parsed view of an incoming ``android.content.Intent`` passed to handlers."""
-
     def __init__(self, intent, path_args=None):
         self.intent = intent
         self.path_args = dict(path_args or {})
@@ -172,7 +152,6 @@ class IntentContext(Mapping):
         return len(self._parts())
 
     def consume(self):
-        """Mark the intent handled — the app's default handling will be skipped."""
         self._consumed = True
 
     @property
@@ -351,7 +330,6 @@ class _IntentsManager:
         return None
 
     def remove_by_plugin(self, plugin_id, runtime_token=None):
-        """Remove one generation, or only legacy tokenless records for None."""
         plugin_id = str(plugin_id)
         with self._lock:
             self._remove_by_plugin_locked(plugin_id, runtime_token)
@@ -382,7 +360,6 @@ class _IntentsManager:
         self._remove(handler_id, is_global=False)
 
     def parse(self, uri_or_intent):
-        """Build an IntentContext from an Intent object, or wrap a uri string."""
         try:
             if hasattr(uri_or_intent, 'getAction'):
                 return IntentContext(uri_or_intent)
@@ -471,8 +448,6 @@ class _IntentsManager:
 _INSTANCE = _IntentsManager()
 
 class IntentsManager:
-    """Public facade mirroring exteraGram's ``IntentsManager``."""
-
     HandlerHandle = _HandlerHandle
     HandlerInfo = HandlerInfo
     HandlerNotRegistered = HandlerNotRegistered
@@ -515,7 +490,6 @@ def _jmap_to_dict(m):
     return d
 
 def _dispatch_from_java(intent, matched):
-    """Entry point invoked by Java ``IntentsController.dispatchIntent()``."""
     try:
         return _INSTANCE.dispatch(intent, matched)
     except Exception:
@@ -523,7 +497,6 @@ def _dispatch_from_java(intent, matched):
         return False
 
 def _remove_intent_hooks_for_plugin(plugin_id, runtime_token=None):
-    """Drop normal and global Python callbacks on disable/uninstall/safe mode."""
     try:
         _INSTANCE.remove_by_plugin(plugin_id, runtime_token)
     except Exception:

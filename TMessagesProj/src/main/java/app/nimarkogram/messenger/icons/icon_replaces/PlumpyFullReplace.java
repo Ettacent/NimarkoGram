@@ -1429,6 +1429,7 @@ public final class PlumpyFullReplace extends BaseIconReplace {
         ConsumerSemanticIconReplacements.apply(this, false);
         ReviewedIconReplacements.apply(this, false);
         FinalIconReplacements.apply(this, false);
+        replaces.put(R.drawable.input_dictation, R.drawable.ng_input_dictation_plumpy);
         RecordDeleteIconReplacements.apply(this, R.drawable.ng_record_delete_body_plumpy, R.drawable.ng_record_delete_lid_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.ng_file_download, R.drawable.ng_file_download_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.ng_header_download, R.drawable.ng_header_download_plumpy);

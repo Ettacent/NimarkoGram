@@ -450,8 +450,6 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                 return;
             }
 
-            //  endpoint not ported per project policy — fall through to
-
             new StarsOptionsSheet(context, currentAccount, resourceProvider).show();
         });
         oneButtonsLayout.addView(buyButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.FILL));

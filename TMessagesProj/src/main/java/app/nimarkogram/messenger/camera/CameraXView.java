@@ -1580,15 +1580,6 @@ public class CameraXView extends BaseCameraView {
         }
     }
 
-    /**
-     * NG CG-port: parity with {@code CameraXView.setRecordFile}. CG declares
-     * this method with an empty body — the stock-CameraView API requires
-     * pre-allocating an output file before recordVideo, but the CameraX path
-     * resolves its own output target inside {@link #recordVideo}, so there's
-     * nothing to store. We keep the explicit override so callers that work
-     * against {@link BaseCameraView} don't silently fall through to the
-     * default no-op without a documented reason.
-     */
     @Override
     public void setRecordFile(File generateVideoPath) {
 

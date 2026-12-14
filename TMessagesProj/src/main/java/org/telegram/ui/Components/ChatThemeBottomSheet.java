@@ -103,7 +103,9 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
     private final Adapter adapter;
     private final ChatActivity.ThemeDelegate themeDelegate;
     private final EmojiThemes originalTheme;
-    private final boolean originalIsDark;
+    private boolean originalIsDark;
+    private Theme.ThemeInfo originalAppTheme;
+    private Theme.ThemeInfo requestedAppTheme;
     private final ChatActivity chatActivity;
     private final RecyclerListView recyclerView;
     private final LinearLayoutManager layoutManager;
@@ -140,7 +142,8 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
         this.themeDelegate = themeDelegate;
         this.originalTheme = themeDelegate.getCurrentTheme();
         this.currentWallpaper = themeDelegate.getCurrentWallpaper();
-        this.originalIsDark = Theme.getActiveTheme().isDark();
+        this.originalAppTheme = Theme.getActiveTheme();
+        this.originalIsDark = originalAppTheme.isDark();
         adapter = new Adapter(currentAccount, chatActivity.getDialogId(), themeDelegate, ThemeSmallPreviewView.TYPE_DEFAULT);
         setDimBehind(false);
         setCanDismissWithSwipe(false);
@@ -557,6 +560,7 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
         chatThemeController.preloadAllWallpaperImages(true);
         chatThemeController.preloadAllWallpaperImages(false);
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.needSetDayNightTheme);
 
         isApplyClicked = false;
 
@@ -605,25 +609,30 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
     @Override
     public void dismiss() {
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.needSetDayNightTheme);
         super.dismiss();
         chatActivity.forceDisallowApplyWallpeper = false;
-        final ThemeRevealView reveal = !isApplyClicked && forceDark != originalIsDark ? captureChatForReveal() : null;
+        final boolean pendingExternal = requestedAppTheme == null && Theme.isBackgroundThemeApplyPending();
+        final ThemeRevealView reveal = !pendingExternal && !isApplyClicked && forceDark != originalIsDark ? captureChatForReveal() : null;
         if (!isApplyClicked) {
             TLRPC.WallPaper wallpaper = themeDelegate.getCurrentWallpaper();
             if (wallpaper == null) {
                 wallpaper = currentWallpaper;
             }
-            themeDelegate.setCurrentTheme(originalTheme, wallpaper, reveal == null, originalIsDark);
+            themeDelegate.setCurrentTheme(originalTheme, wallpaper, !pendingExternal && reveal == null,
+                    pendingExternal ? Theme.getActiveTheme().isDark() : originalIsDark);
         }
-        if (forceDark != originalIsDark) {
-            final Theme.ThemeInfo activeTheme = Theme.getActiveTheme().isDark() == originalIsDark ? Theme.getActiveTheme() : appThemeFor(originalIsDark);
+        if (pendingExternal) {
+            if (forceDark != originalIsDark) Theme.restorePreviewOnFailure(originalAppTheme);
+        } else {
             if (appThemeSwitched) {
-                switchAppTheme(activeTheme);
-            } else {
-                Theme.applyTheme(activeTheme, false, originalIsDark);
+                switchAppTheme(originalAppTheme);
+            } else if (forceDark != originalIsDark && originalAppTheme != Theme.getActiveTheme()) {
+                Theme.applyTheme(originalAppTheme, false, originalIsDark);
             }
         }
         appThemeSwitched = false;
+        requestedAppTheme = null;
         startChatReveal(reveal);
     }
 
@@ -644,12 +653,11 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
     private boolean appThemeSwitched;
 
     private void switchAppTheme(Theme.ThemeInfo theme) {
-        if (theme == null || theme == Theme.getActiveTheme()) {
-            return;
-        }
+        if (theme == null) return;
+        requestedAppTheme = theme;
         switchingAppTheme = true;
         try {
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, theme, false, null, -1);
+            NotificationCenter.getGlobalInstance().postNotificationNameInternal(NotificationCenter.needSetDayNightTheme, true, theme, false, null, -1);
         } finally {
             switchingAppTheme = false;
         }
@@ -746,6 +754,9 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
     @SuppressLint("NotifyDataSetChanged")
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.needSetDayNightTheme && !switchingAppTheme) {
+            requestedAppTheme = null;
+        }
         if (id == NotificationCenter.emojiLoaded) {
             NotificationCenter.getInstance(currentAccount).doOnIdle(() -> {
                 adapter.notifyDataSetChanged();
@@ -854,9 +865,6 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
                 revealView.setRadius(r * (isDark ? changeDayNightViewProgress : 1f - changeDayNightViewProgress));
                 if (!changedNavigationBarColor && changeDayNightViewProgress > .5f) {
                     changedNavigationBarColor = true;
-                  //  fixNavigationBar(getThemedColor(Theme.key_windowBackgroundGray));
-//                    AndroidUtilities.setLightNavigationBar(getWindow(), !isDark);
-//                    AndroidUtilities.setNavigationBarColor(getWindow(), );
                 }
             }
         });
@@ -892,8 +900,8 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
                 }
             }
             if (AndroidUtilities.isTablet()) {
-                final Theme.ThemeInfo appTheme = appThemeFor(isDark);
-                if (appTheme != null && appTheme != Theme.getActiveTheme()) {
+                final Theme.ThemeInfo appTheme = isDark == originalIsDark ? originalAppTheme : appThemeFor(isDark);
+                if (appTheme != null && (appTheme != Theme.getActiveTheme() || appThemeSwitched)) {
                     appThemeSwitched = isDark != originalIsDark;
                     switchAppTheme(appTheme);
                 }
@@ -1056,6 +1064,22 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
         darkThemeDrawable.setLayerColor("Path", color);
         darkThemeDrawable.setLayerColor("Path 10", color);
         darkThemeDrawable.setLayerColor("Path 11", color);
+    }
+
+    public void onAppThemeApplied(boolean dark) {
+        if (isDismissed()) return;
+        boolean own = switchingAppTheme || requestedAppTheme == Theme.getActiveTheme();
+        requestedAppTheme = null;
+        if (own) return;
+        originalAppTheme = Theme.getActiveTheme();
+        originalIsDark = dark;
+        appThemeSwitched = false;
+        if (forceDark == dark) return;
+        setForceDark(dark, false);
+        if (adapter != null && adapter.items != null) {
+            for (ChatThemeItem item : adapter.items) item.themeIndex = dark ? 1 : 0;
+            adapter.notifyDataSetChanged();
+        }
     }
 
     private void setForceDark(boolean isDark, boolean playAnimation) {

@@ -502,8 +502,8 @@ public class Switch extends View implements Theme.Colorable {
             color2 = processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider));
             color3 = processColor(app.nimarkogram.messenger.utils.ui.MonetHelper
                     .getOnPrimaryColor(Color.WHITE));
-            color4 = processColor(0xff999999);                    // key_alwaysGray default
-            color5 = processColor(0xff656660);                    // key_alwaysGrayDarkTheme default
+            color4 = processColor(0xff999999);
+            color5 = processColor(0xff656660);
 
             if (a == 0 && iconDrawable != null && lastIconColor != (isChecked ? color2 : color1)) {
                 iconDrawable.setColorFilter(new PorterDuffColorFilter(lastIconColor = (isChecked ? color2 : color1), PorterDuff.Mode.MULTIPLY));

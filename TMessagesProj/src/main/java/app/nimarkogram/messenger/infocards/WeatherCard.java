@@ -245,7 +245,7 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
     }
 
     private void showGrantState() {
-        setIcon(R.drawable.msg_location_solar);   // setIcon also makes the icon slot visible
+        setIcon(R.drawable.msg_location_solar);
         setText(LocaleController.getString(R.string.NM_CARDS_NameWeather), false);
         setContentDescription(LocaleController.getString(R.string.NM_CARDS_NameWeather) + ": "
                 + LocaleController.getString(R.string.NM_CARDS_GrantLocation));

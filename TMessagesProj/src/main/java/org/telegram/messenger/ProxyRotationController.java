@@ -10,10 +10,8 @@ import org.telegram.utils.proxy.ProxySettings;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 public class ProxyRotationController implements NotificationCenter.NotificationCenterDelegate {
     private final static ProxyRotationController INSTANCE = new ProxyRotationController();
@@ -35,7 +33,7 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
         final SharedConfig.ProxyInfo proxy;
         final ProxySettings settings;
         final int timeoutIndex = SharedConfig.proxyRotationTimeout;
-        final Set<SharedConfig.ProxyInfo> previousChecks = new HashSet<>(ownChecks.keySet());
+        final Map<SharedConfig.ProxyInfo, Object> previousChecks = new HashMap<>(ownChecks);
         Map<SharedConfig.ProxyInfo, ProxySettings> candidates;
         long checkedAt;
 
@@ -59,12 +57,12 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
             final long now = checkedAt = SystemClock.elapsedRealtime();
             for (SharedConfig.ProxyInfo info : proxies) {
                 ProxySettings settings = info.getSettings();
-                if (!settings.isValid() || ownChecks.containsKey(info)) {
+                if (!settings.isValid() || info.matchesCheck(ownChecks.get(info))) {
                     continue;
                 }
                 boolean needsCheck = !info.checking && !isCheckRecent(info.availableCheckTime, now);
                 if (info != proxy && (needsCheck || info.checking
-                        || (info.available && !previousChecks.contains(info)))) {
+                        || (info.available && !info.matchesCheck(previousChecks.get(info))))) {
                     candidates.put(info, settings);
                 }
                 if (needsCheck) {
@@ -77,18 +75,11 @@ public class ProxyRotationController implements NotificationCenter.NotificationC
     }
 
     private void checkProxy(int account, SharedConfig.ProxyInfo info, ProxySettings settings) {
-        Object check = new Object();
+        Object check = info.beginCheck(settings);
+        if (check == null) return;
         ownChecks.put(info, check);
-        info.checking = true;
         ConnectionsManager.getInstance(account).checkProxy(settings, time -> AndroidUtilities.runOnUIThread(() -> {
-            if (!ownChecks.remove(info, check)) {
-                return;
-            }
-            info.checking = false;
-            boolean settingsMatch = settings.equals(info.getSettings());
-            info.availableCheckTime = settingsMatch ? SystemClock.elapsedRealtime() : 0;
-            info.available = settingsMatch && time != -1;
-            info.ping = info.available ? time : 0;
+            if (!ownChecks.remove(info, check) || !info.finishCheck(check, time)) return;
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxyCheckDone, info);
         }));
     }

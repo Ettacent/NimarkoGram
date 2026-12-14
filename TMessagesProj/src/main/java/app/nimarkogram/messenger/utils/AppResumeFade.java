@@ -27,9 +27,12 @@ import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 public final class AppResumeFade extends Drawable implements ViewTreeObserver.OnPreDrawListener {
+    public enum FramePhase { CAPTURE, RETURNING_COPY, RESUME }
+
     public interface Exclusions {
         void collect(Rect banner, Rect notification);
         default View header() { return null; }
@@ -45,7 +48,8 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
     private final Window window;
     private final ViewGroup root;
     private final BooleanSupplier safe;
-    private final BooleanSupplier ready;
+    private final Predicate<FramePhase> ready;
+    private final BooleanSupplier documentVisible;
     private final Exclusions exclusions;
     private final Supplier<View> composer;
     private final ResumeListRegions lists;
@@ -98,8 +102,14 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
     private float progress;
 
     public AppResumeFade(Window window, ViewGroup root, BooleanSupplier safe,
-                                Exclusions exclusions, Supplier<View> composer, BooleanSupplier ready) {
+                         Exclusions exclusions, Supplier<View> composer, BooleanSupplier ready) {
+        this(window, root, safe, exclusions, composer, phase -> ready.getAsBoolean(), () -> false);
+    }
+
+    public AppResumeFade(Window window, ViewGroup root, BooleanSupplier safe, Exclusions exclusions,
+                         Supplier<View> composer, Predicate<FramePhase> ready, BooleanSupplier documentVisible) {
         this.window = window;
+        this.documentVisible = documentVisible;
         this.root = root;
         this.safe = safe;
         this.ready = ready;
@@ -129,7 +139,7 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
     }
 
     private void prepareReturn(BooleanSupplier valid) {
-        if (!ready.getAsBoolean()) {
+        if (!ready.test(FramePhase.CAPTURE)) {
             cancel();
             paused = true;
             enterComplete = false;
@@ -181,7 +191,8 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
     }
 
     private boolean captureGeometryCurrent() {
-        if (!ready.getAsBoolean() || !matches() || !lists.isCaptureCurrent()) return false;
+        FramePhase phase = pendingResume && frameCapture.committed() ? FramePhase.RETURNING_COPY : FramePhase.CAPTURE;
+        if (!ready.test(phase) || !matches() || !lists.isCaptureCurrent()) return false;
         exclusions.collect(liveBanner, liveNotification);
         bounds(composer.get(), liveComposer);
         bounds(exclusions.header(), liveHeader);
@@ -216,6 +227,7 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
             return;
         }
         root.getLocationInWindow(location);
+        if (documentVisible.getAsBoolean()) frameCapture.allowCopyTime(450);
         copying = true;
         try {
             PixelCopy.request(window, new Rect(location[0], location[1],
@@ -365,7 +377,7 @@ public final class AppResumeFade extends Drawable implements ViewTreeObserver.On
             root.postInvalidateOnAnimation();
             return true;
         }
-        if (!finishingForInput && !ready.getAsBoolean()) {
+        if (!finishingForInput && !ready.test(FramePhase.RESUME)) {
             if (animator != null && animator.isStarted() && !animator.isPaused()) animator.pause();
             if (SystemClock.uptimeMillis() >= readyDeadline) {
                 cancel();

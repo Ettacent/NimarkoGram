@@ -163,7 +163,6 @@ public final class DoubleTapUtils {
             case AppConfig.DTAP_EDIT:
                 return message.canEditMessage(null);
             case AppConfig.DTAP_EDIT_OR_REACTION:
-                // Editable (own) → we'll edit; otherwise → we'll fall through to a reaction.
                 return message.canEditMessage(null) || message.canSetReaction();
             case AppConfig.DTAP_TRANSLATE:
                 return message.messageOwner != null && message.messageOwner.message != null

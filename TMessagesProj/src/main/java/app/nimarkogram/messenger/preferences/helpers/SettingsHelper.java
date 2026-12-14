@@ -55,6 +55,11 @@ public class SettingsHelper {
         return i;
     }
 
+    public static void updateCheckState(UItem item, View view, boolean isChecked) {
+        item.setChecked(isChecked);
+        if (view != null) updateCheckState(view, isChecked);
+    }
+
     public static void updateCheckState(View view, boolean isChecked) {
         if (view instanceof NotificationsCheckCell) {
             ((NotificationsCheckCell) view).setChecked(isChecked);

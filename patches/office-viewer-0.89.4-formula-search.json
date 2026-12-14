@@ -3,7 +3,7 @@
   "files": [
     {
       "path": "document-pull-client-CHpz0Q1p.js",
-      "sha256": "f0161135167219f4e4bc9900524f8a32e329cb54a9bbd1aa95a735843a246fdf",
+      "sha256": "2239b97dc5e78fd71c38d4f5c6a4a1326b4913691aceaf2b5ad81f872548e373",
       "replacements": [
         {
           "before": "resourceKind: \"math\",\n\t\t\t\t\tmeasu",
@@ -29,7 +29,7 @@
     },
     {
       "path": "assets/render-worker-BUa1gyCE.js",
-      "sha256": "682c4c87045b82d36f9dde0cfbfff4d1d42e67afc7b0293042c9b6384fc7da04",
+      "sha256": "2795ebd8e2aa60e8be58e1e2c4bcab3a7f19e369c5fc03738c169e96b217135f",
       "replacements": [
         {
           "before": "resourceKind:`math`,measuredWidt",

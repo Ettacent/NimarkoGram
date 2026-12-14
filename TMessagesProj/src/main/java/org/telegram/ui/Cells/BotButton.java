@@ -142,9 +142,6 @@ class BotButton {
                 semanticForegroundColor = contrastCacheForeground;
                 if (semanticForegroundColor != 0) {
                     buttonSurfaceColor = contrastCacheSurface;
-                    // The resolved surface replaces the translucent semantic
-                    // overlay only for Monet, guaranteeing stable contrast on
-                    // any OEM palette and chat wallpaper.
                     paint.setColor(buttonSurfaceColor);
                 }
             }
@@ -249,8 +246,6 @@ class BotButton {
             titleColor = originalTitleColor;
         }
         title.draw(canvas, titleX, rect.centerY(), titleColor, isLocked ? 0.5f: 1f);
-        // Text instances use the shared chat paint, so never leak a button's
-        // contrast correction into the following message or service element.
         title.paint.setColor(originalTitleColor);
         title.paint.linkColor = originalLinkColor;
         canvas.restore();

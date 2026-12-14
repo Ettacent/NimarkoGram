@@ -46,11 +46,11 @@ import java.util.concurrent.ThreadFactory;
 public final class BannerController {
 
     private static final long VIDEO_RETRY_DELAY_MS = 5_000L;
-    private static final long FAIL_CD       = 30_000L;   // C.FAIL_CD
-    private static final long VER_CHECK_INT = 60_000L;   // was 300_000 (plugin C.VER_CHECK_INT);
-    private static final long STATUS_INT    = 300_000L;  // C.STATUS_INT
-    private static final long MIN_VID       = 10_000L;   // C.MIN_VID bytes
-    private static final long MIN_IMG       = 1_000L;    // C.MIN_IMG bytes
+    private static final long FAIL_CD       = 30_000L;
+    private static final long VER_CHECK_INT = 60_000L;
+    private static final long STATUS_INT    = 300_000L;
+    private static final long MIN_VID       = 10_000L;
+    private static final long MIN_IMG       = 1_000L;
 
     private static final String[] ALLOWED_EXT = {".mp4", ".jpg", ".jpeg", ".png"};
 
@@ -101,7 +101,7 @@ public final class BannerController {
     private volatile String myStatus = "none";
     private volatile boolean myHideAvatar;
     private volatile boolean myHasSound;
-    private volatile String myStatusRaw; // raw json for caching
+    private volatile String myStatusRaw;
     private volatile boolean statusEverFetched;
     private static final int STATUS_SKIPPED = -2;
 
@@ -469,7 +469,7 @@ public final class BannerController {
     public boolean hasNoRealBanner(long eid) {
         long my = myId();
         if (eid == my) {
-            if ("approved".equals(myStatus)) return false; // a global banner is expected
+            if ("approved".equals(myStatus)) return false;
             if (!statusEverFetched) return false;
             Scope owner = scope();
             return TextUtils.isEmpty(BannerConfig.getLocalBannerPath(owner.account, owner.uid));
@@ -629,7 +629,7 @@ public final class BannerController {
                 checkTimes.put(k, n); existsTimes.put(k, n);
                 usersNoBanner.remove(k);
                 failTimes.remove(k);
-                candidate = null; // Published: cleanup below no longer owns this file.
+                candidate = null;
             }
             if (previousPath != null) safeRemove(new File(previousPath));
             writeIndexAsync(k.scope);
@@ -1278,7 +1278,7 @@ public final class BannerController {
             BannerConfig.reloadAccount();
             return;
         }
-        myId();                         // resets state and loads B's account-scoped status cache
+        myId();
         Scope operationScope = scope();
         CacheKey ownKey = key(operationScope, operationScope.uid);
         usersNoBanner.remove(ownKey);

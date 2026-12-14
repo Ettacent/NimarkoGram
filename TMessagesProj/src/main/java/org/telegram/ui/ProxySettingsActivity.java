@@ -216,21 +216,26 @@ public class ProxySettingsActivity extends BaseFragment {
                     if (getParentActivity() == null) {
                         return;
                     }
-                    currentProxyInfo.setSettings(ProxySettings.builder()
+                    ProxySettings updated = ProxySettings.builder()
                         .setType(currentType)
                         .setAddress(inputFields[FIELD_IP].getText().toString())
                         .setPort(currentType == ProxySettings.Type.WEB ? 0 : Utilities.parseInt(inputFields[FIELD_PORT].getText().toString()))
                         .setUser(currentType == ProxySettings.Type.SOCKS5 ? inputFields[FIELD_USER].getText().toString() : "")
                         .setPassword(currentType == ProxySettings.Type.SOCKS5 ? inputFields[FIELD_PASSWORD].getText().toString() : "")
                         .setSecret(currentType != ProxySettings.Type.SOCKS5 ? inputFields[FIELD_SECRET].getText().toString() : "")
-                        .build());
+                        .build();
 
+                    if (addingNewProxy) {
+                        currentProxyInfo.setSettings(updated);
+                        app.nimarkogram.messenger.distribution.ClientRelays.beforeProxySelection(currentProxyInfo);
+                    } else {
+                        app.nimarkogram.messenger.distribution.ClientRelays.editSavedProxy(currentProxyInfo, updated);
+                    }
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     SharedPreferences.Editor editor = preferences.edit();
                     boolean enabled;
                     if (addingNewProxy) {
-                        SharedConfig.addProxy(currentProxyInfo);
-                        SharedConfig.currentProxy = currentProxyInfo;
+                        SharedConfig.currentProxy = SharedConfig.addProxy(currentProxyInfo);
                         editor.putBoolean("proxy_enabled", true);
                         enabled = true;
                     } else {
@@ -238,6 +243,9 @@ public class ProxySettingsActivity extends BaseFragment {
                         SharedConfig.saveProxyList();
                     }
                     if (addingNewProxy || SharedConfig.currentProxy == currentProxyInfo) {
+                        if (currentProxyInfo.getSettings().getType() != ProxySettings.Type.SOCKS5) {
+                            editor.putBoolean("proxy_enabled_calls", false);
+                        }
                         currentProxyInfo.getSettings().toSharedPreferences(editor);
                         ConnectionsManager.setProxySettings(enabled, currentProxyInfo.getSettings());
                     }
@@ -255,8 +263,6 @@ public class ProxySettingsActivity extends BaseFragment {
         fragmentView = new FrameLayout(context);
         FrameLayout frameLayout = (FrameLayout) fragmentView;
 
-//        linearLayout2 = new SectionsScrollView.SectionsLinearLayout(context);
-//        scrollView = new SectionsScrollView(context, linearLayout2, resourceProvider);
         linearLayout2 = new SectionsScrollView.SectionsLinearLayout(context) {
             @Override
             protected void dispatchDraw(@NonNull Canvas canvas) {

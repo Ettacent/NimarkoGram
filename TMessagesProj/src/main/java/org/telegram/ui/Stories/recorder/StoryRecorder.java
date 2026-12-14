@@ -587,10 +587,6 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             setupBackDispatcher();
         }
 
-        // Avoid a hard black flash while the camera graph is warming up. The
-        // stored frame is already tiny and strongly blurred; getCameraThumb()
-        // additionally dims it so it reads as a neutral placeholder rather
-        // than an old live frame. CameraView fades it on the first real frame.
         collageLayoutView.setCameraThumb(getCameraThumb());
 
         if (botId == 0) {
@@ -3912,12 +3908,6 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     .canTakePicture();
             final boolean requiresTextureCapture = cameraView.isDual()
                     || collageLayoutView.hasLayout() || cameraXWithoutImageCapture;
-            // CameraX concurrent mode intentionally binds Preview only: most
-            // devices cannot sustain two Preview streams plus ImageCapture.
-            // Therefore every dual photo must come from Telegram's composed GL
-            // surface, regardless of the persisted flash mode. The old
-            // FLASH_MODE_OFF condition sent AUTO/ON through a null
-            // ImageCapture use case, so pressing the story shutter did nothing.
             if (requiresTextureCapture) {
                 savedFromTextureView = saveStoryCameraTexture(outputFile);
                 if (savedFromTextureView && !collageLayoutView.hasLayout()) {
@@ -3978,14 +3968,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                             ? AndroidUtilities.getImageOrientationOrNull(outputFile) : null;
                     int rotate;
                     if (cameraXTextureFallback) {
-                        // TextureView already has the exact portrait transform
-                        // and front-camera mirroring shown to the user.
                         rotate = 0;
                     } else if (cameraXOrientation != null) {
-                        // CameraX may rotate the JPEG pixels, write EXIF, or do
-                        // both depending on the HAL. Its saved EXIF value is the
-                        // authoritative correction. Width/height heuristics here
-                        // used to apply a second quarter-turn on some devices.
                         rotate = cameraXOrientation.first;
                     } else {
                         rotate = orientation == -1 ? 0 : 90;
@@ -4115,9 +4099,6 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     || Math.min(entry.width, entry.height) < 1440) {
                 return;
             }
-            // Keep Telegram's renderer within a safe QHD ceiling while making
-            // the explicit 2K option real for CameraX photos. The source JPEG
-            // may still be UHD, which gives the QHD result a cleaner downscale.
             int shortSide = Math.min(1440, configuredShortSide);
             int longSide = Math.round(shortSide * 16f / 9f);
             if ((longSide & 1) != 0) {
@@ -7070,8 +7051,6 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         if (cameraView != null || getContext() == null) {
             return;
         }
-        // Keep story capture on Telegram's screen/sensor aspect policy instead
-        // of inheriting the attachment camera's user-selected 1:1/4:3 mode.
         cameraView = new DualCameraView(getContext(), getCameraFace(), false, true) {
             @Override
             public void onEntityDraggedTop(boolean value) {
@@ -7597,7 +7576,6 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     }
 
     private boolean getCameraFace() {
-        // NimarkoGram: optionally force the rear camera on first launch.
         if (app.nimarkogram.messenger.AppConfig.rearCam) {
             return false;
         }
