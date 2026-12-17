@@ -159,7 +159,7 @@ public class VoIPPiPView implements VoIPService.StateListener, NotificationCente
         float x = preferences.getFloat("relativeX", 1f);
         float y = preferences.getFloat("relativeY", 0f);
 
-        instance.setRelativePosition(x, y);
+        instance.setRelativePosition(Float.isFinite(x) ? x : 1f, Float.isFinite(y) ? y : 0f);
         NotificationCenter.getGlobalInstance().addObserver(instance, NotificationCenter.didEndCall);
         wm.addView(instance.windowView, windowLayoutParams);
 
@@ -604,6 +604,9 @@ public class VoIPPiPView implements VoIPService.StateListener, NotificationCente
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
+            if (getScaleX() == 0f || getScaleY() == 0f) {
+                return;
+            }
             currentUserTextureView.setPivotX(callingUserTextureView.getMeasuredWidth());
             currentUserTextureView.setPivotY(callingUserTextureView.getMeasuredHeight());
             currentUserTextureView.setTranslationX(-AndroidUtilities.dp(4) * (1f / getScaleX()) * progressToCameraMini);
@@ -724,10 +727,10 @@ public class VoIPPiPView implements VoIPService.StateListener, NotificationCente
             float width = AndroidUtilities.displaySize.x;
             float height = AndroidUtilities.displaySize.y;
 
-            point[0] = (windowLayoutParams.x + floatingView.getLeft() - leftPadding) / (width - leftPadding - rightPadding - floatingView.getMeasuredWidth());
-            point[1] = (windowLayoutParams.y + floatingView.getTop() - topPadding) / (height - topPadding - bottomPadding - floatingView.getMeasuredHeight());
-            point[0] = Math.min(1f, Math.max(0, point[0]));
-            point[1] = Math.min(1f, Math.max(0, point[1]));
+            point[0] = VoIPFloatingLayout.relativePosition(windowLayoutParams.x + floatingView.getLeft() - leftPadding,
+                    width - leftPadding - rightPadding - floatingView.getMeasuredWidth());
+            point[1] = VoIPFloatingLayout.relativePosition(windowLayoutParams.y + floatingView.getTop() - topPadding,
+                    height - topPadding - bottomPadding - floatingView.getMeasuredHeight());
         }
 
         private void expand(boolean expanded) {

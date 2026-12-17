@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger.voip.render;
 
 import org.telegram.messenger.voip.OrientationHelper;
@@ -371,6 +373,9 @@ public class TextureViewRenderer extends TextureView
         float h;
         float targetWidth = parentView.getMeasuredWidth();
         float targetHeight = parentView.getMeasuredHeight();
+        if (viewWidth <= 0 || viewHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) {
+            return;
+        }
         if (orientation == 90 || orientation == 270) {
             w = viewHeight;
             h = viewWidth;
@@ -467,7 +472,8 @@ public class TextureViewRenderer extends TextureView
         setMeasuredDimension(size.x, size.y);
        // logD("onMeasure(). New size: " + size.x + "x" + size.y);
         if (rotatedFrameWidth != 0 && rotatedFrameHeight != 0) {
-            eglRenderer.setLayoutAspectRatio(getMeasuredWidth() / (float) getMeasuredHeight());
+            eglRenderer.setLayoutAspectRatio(getMeasuredWidth() > 0 && getMeasuredHeight() > 0
+                    ? getMeasuredWidth() / (float) getMeasuredHeight() : 0f);
         }
         updateSurfaceSize();
     }

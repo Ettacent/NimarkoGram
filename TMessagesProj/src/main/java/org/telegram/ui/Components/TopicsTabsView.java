@@ -18,6 +18,7 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -1151,6 +1152,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
 
         private final LinearLayout layout;
         private final FrameLayout.LayoutParams imageViewParams;
+        private final Path counterClipPath = new Path();
         private final AnimatedTextView.AnimatedTextDrawable counterText;
         private final FrameLayout imageLayoutView;
         private final BackupImageView imageView;
@@ -1195,6 +1197,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             counterText.setTextSize(dp(11));
             counterText.setTypeface(AndroidUtilities.bold());
             counterText.setTextColor(Theme.getColor(Theme.key_chats_unreadCounterText, resourcesProvider));
+            counterText.ignoreRTL = true;
             counterText.setOverrideFullWidth(AndroidUtilities.displaySize.x);
             counterText.setGravity(Gravity.CENTER);
             imageLayoutView = new FrameLayout(context) {
@@ -1213,11 +1216,13 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                 protected void dispatchDraw(@NonNull Canvas canvas) {
                     final float counterAlpha = counterText.isNotEmpty();
                     final boolean counterVisible = counterAlpha > 0.0f;
-                    final float counterScale = lerp(0.5f, 1.0f, counterAlpha) * countScale;
                     final float R = dp(10f), r = dp(8.33f);
-                    final float cx = getWidth() / 2f + dp(12);
                     final float cy = dp(22 - 10);
                     final float w = Math.max(r + r, counterText.getCurrentWidth() + dp(10));
+                    final float outerWidth = w + 2 * dp(1.33f);
+                    final float scale = Math.min(countScale, getWidth() / outerWidth);
+                    final float counterScale = lerp(0.5f, 1.0f, counterAlpha) * scale;
+                    final float cx = Math.min(getWidth() / 2f + dp(12), getWidth() - outerWidth * scale / 2f);
 
                     if (counterVisible) {
                         canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), 0xFF, Canvas.ALL_SAVE_FLAG);
@@ -1225,7 +1230,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                     super.dispatchDraw(canvas);
                     if (counterVisible) {
                         AndroidUtilities.rectTmp.set(cx - w / 2f - dp(1.33f), cy - R, cx + w / 2f + dp(1.33f), cy + R);
-                        AndroidUtilities.scaleRect(AndroidUtilities.rectTmp, counterAlpha);
+                        AndroidUtilities.scaleRect(AndroidUtilities.rectTmp, counterAlpha * Math.min(1f, scale));
                         canvas.drawRoundRect(AndroidUtilities.rectTmp, R * counterAlpha, R * counterAlpha, clipPaint);
                         canvas.restore();
                     }
@@ -1235,6 +1240,9 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                         canvas.scale(counterScale, counterScale, cx, cy);
                         AndroidUtilities.rectTmp.set(cx - w / 2f, cy - r, cx + w / 2f, cy + r);
                         canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, backgroundPaint.setByKey(counterBackgroundColorKey, counterAlpha));
+                        if (counterText.isAnimating()) {
+                            CounterTextTransition.clipRoundRect(canvas, counterClipPath, AndroidUtilities.rectTmp, r);
+                        }
                         counterText.setBounds(AndroidUtilities.rectTmp);
                         counterText.setAlpha((int) (0xFF * counterAlpha));
                         counterText.draw(canvas);
@@ -1693,6 +1701,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
 
         private Shaker shaker;
         private final LinkSpanDrawable.LinksTextView textView;
+        private final Path counterClipPath = new Path();
         private final AnimatedTextView.AnimatedTextDrawable counterText;
         private final View counterView;
         private final ImageView imageView;
@@ -1740,6 +1749,7 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             counterText = new AnimatedTextView.AnimatedTextDrawable();
             counterText.setTextSize(dp(11));
             counterText.setTypeface(AndroidUtilities.bold());
+            counterText.ignoreRTL = true;
             counterText.setOverrideFullWidth(AndroidUtilities.displaySize.x);
             counterText.setGravity(Gravity.CENTER);
             counterView = new View(context) {
@@ -1762,6 +1772,9 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
                         canvas.save();
                         canvas.scale(counterScale, counterScale, AndroidUtilities.rectTmp.centerX(), AndroidUtilities.rectTmp.centerY());
                         canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(8.33f), dp(8.33f), backgroundPaint.setByKey(counterBackgroundColorKey).blendTo(getTextColor(), selectT).multAlpha(counterAlpha));
+                        if (counterText.isAnimating()) {
+                            CounterTextTransition.clipRoundRect(canvas, counterClipPath, AndroidUtilities.rectTmp, dp(8.33f));
+                        }
                         // canvas.translate(0, -dp(1));
                         counterText.setBounds(AndroidUtilities.rectTmp);
                         counterText.setAlpha((int) (0xFF * counterAlpha));
@@ -1783,6 +1796,11 @@ public class TopicsTabsView extends FrameLayout implements NotificationCenter.No
             };
             addView(counterView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 4.66f, 0, 11, 0));
             ScaleStateListAnimator.apply(counterView);
+            counterText.setOnWidthUpdatedListener(() -> {
+                if (!isLayoutRequested() && getMeasuringWidth() != getMeasuredWidth()) {
+                    requestLayout();
+                }
+            });
 
             updateTextColor();
         }

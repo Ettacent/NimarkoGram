@@ -1138,6 +1138,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private boolean allowStartRecord;
     private boolean ignoreOnPause;
     private boolean sensorsStarted;
+    private long raiseToEarSensorStartNanos;
     private volatile RaiseToEarRoute raiseToEarRoute;
     private final AtomicBoolean raiseToEarRouteWorkQueued = new AtomicBoolean();
     private RaiseToEarRoute workerRaiseToEarRoute;
@@ -2970,7 +2971,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-        if (!sensorsStarted || VoIPService.getSharedInstance() != null) {
+        if (!sensorsStarted || (event.timestamp > 0 && event.timestamp < raiseToEarSensorStartNanos) || VoIPService.getSharedInstance() != null) {
             return;
         }
         if (event.sensor.getType() == Sensor.TYPE_PROXIMITY) {
@@ -3329,8 +3330,19 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         allowStartRecord = value;
     }
 
+    public static void releaseRaiseToEarChat(ChatActivity chatActivity) {
+        MediaController controller = Instance;
+        if (controller != null && chatActivity != null && controller.raiseChat == chatActivity) {
+            controller.ignoreOnPause = false;
+            controller.stopRaiseToEarSensors(chatActivity, false, false);
+            if (controller.raiseChat == chatActivity) {
+                controller.raiseChat = null;
+            }
+        }
+    }
+
     public void startRaiseToEarSensors(ChatActivity chatActivity) {
-        if (chatActivity == null || accelerometerSensor == null && (gravitySensor == null || linearAcceleration == null) || proximitySensor == null) {
+        if (chatActivity == null || chatActivity.isFinished || accelerometerSensor == null && (gravitySensor == null || linearAcceleration == null) || proximitySensor == null) {
             return;
         }
         if (!SharedConfig.enabledRaiseTo(false) && (playingMessageObject == null || !playingMessageObject.isVoice() && !playingMessageObject.isRoundVideo())) {
@@ -3338,6 +3350,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         raiseChat = chatActivity;
         if (!sensorsStarted) {
+            raiseToEarSensorStartNanos = SystemClock.elapsedRealtimeNanos();
             gravity[0] = gravity[1] = gravity[2] = 0;
             linearAcceleration[0] = linearAcceleration[1] = linearAcceleration[2] = 0;
             gravityFast[0] = gravityFast[1] = gravityFast[2] = 0;

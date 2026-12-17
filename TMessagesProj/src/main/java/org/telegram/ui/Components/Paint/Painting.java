@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components.Paint;
 
 import android.animation.Animator;
@@ -970,6 +972,13 @@ public class Painting {
     }
 
     public PaintingData getPaintingData(RectF rect, boolean undo, boolean onlyBlur, boolean includeBlur) {
+        if (shaders == null) {
+            return null;
+        }
+        Shader shader = shaders.get(undo ? "nonPremultipliedBlit" : (masking ? "maskingBlit" : "blit"));
+        if (shader == null) {
+            return null;
+        }
         int minX = (int) rect.left;
         int minY = (int) rect.top;
         int width = (int) rect.width();
@@ -993,13 +1002,6 @@ public class Painting {
 
         GLES20.glViewport(0, 0, (int) size.width, (int) size.height);
 
-        if (shaders == null) {
-            return null;
-        }
-        Shader shader = shaders.get(undo ? "nonPremultipliedBlit" : (masking ? "maskingBlit" : "blit"));
-        if (shader == null) {
-            return null;
-        }
         GLES20.glUseProgram(shader.program);
 
         Matrix translate = new Matrix();
@@ -1152,11 +1154,12 @@ public class Painting {
 
     public void onPause(final Runnable completionRunnable) {
         renderView.performInContext(() -> {
-            paused = true;
-            PaintingData data = getPaintingData(getBounds(), true, false, false); // TODO: save also blur bitmap?
-            backupSlice = new Slice(data.data, 0, getBounds(), delegate.requestDispatchQueue());
-
-            cleanResources(false);
+            PaintingData data = getPaintingData(getBounds(), true, false, false);
+            if (data != null && data.data != null) {
+                backupSlice = new Slice(data.data, 0, getBounds(), delegate.requestDispatchQueue());
+                paused = true;
+            }
+            cleanResources(false, false);
 
             if (completionRunnable != null)
                 completionRunnable.run();
@@ -1164,12 +1167,26 @@ public class Painting {
     }
 
     public void onResume() {
-        restoreSlice(backupSlice);
-        backupSlice = null;
+        renderView.performInContext(() -> {
+            restoreSliceInternal(backupSlice, true);
+            backupSlice = null;
+            paused = false;
+        });
+    }
+
+    void discardBackup() {
+        if (backupSlice != null) {
+            backupSlice.cleanResources();
+            backupSlice = null;
+        }
         paused = false;
     }
 
     public void cleanResources(boolean recycle) {
+        cleanResources(recycle, true);
+    }
+
+    private void cleanResources(boolean recycle, boolean releaseSource) {
         if (reusableFramebuffer != 0) {
             buffers[0] = reusableFramebuffer;
             GLES20.glDeleteFramebuffers(1, buffers, 0);
@@ -1203,10 +1220,10 @@ public class Painting {
         }
 
         if (bluredTexture != null) {
-            bluredTexture.cleanResources(true);
+            bluredTexture.cleanResources(releaseSource);
         }
         if (originalBitmapTexture != null) {
-            originalBitmapTexture.cleanResources(true);
+            originalBitmapTexture.cleanResources(releaseSource);
         }
 
         if (shaders != null) {

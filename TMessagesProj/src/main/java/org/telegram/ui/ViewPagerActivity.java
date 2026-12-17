@@ -233,10 +233,23 @@ public abstract class ViewPagerActivity extends BaseFragment {
         return false;
     }
 
+    private int nextFragmentIndex(int index, int position) {
+        final int count = fragmentsArr.size();
+        if (index < count && fragmentsArr.keyAt(index) == position) {
+            return index + 1;
+        }
+        int next = 0;
+        while (next < count && fragmentsArr.keyAt(next) <= position) {
+            next++;
+        }
+        return next;
+    }
+
     @NonNull
     protected WindowInsetsCompat onApplyWindowInsets(@NonNull View v, @NonNull WindowInsetsCompat insets) {
         fragmentInsets = insets;
-        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+        for (int a = 0, position; a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            position = fragmentsArr.keyAt(a);
             final FragmentState state = fragmentsArr.valueAt(a);
             if (state != null) {
                 final View view = state.fragment.getFragmentView();
@@ -288,14 +301,18 @@ public abstract class ViewPagerActivity extends BaseFragment {
         initialFragmentPosition = getSelectedFragmentPosition();
         viewPager = null;
         fragmentInsets = null;
-        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+        for (int a = 0, position; a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            position = fragmentsArr.keyAt(a);
             final FragmentState state = fragmentsArr.valueAt(a);
             if (state != null) {
+                state.visibilityVersion++;
                 if (state.isResumed) {
-                    state.fragment.onPause();
                     state.isResumed = false;
+                    state.fragment.onPause();
                 }
-                state.fragment.clearViews();
+                if (fragmentsArr.get(position) == state) {
+                    state.fragment.clearViews();
+                }
             }
         }
 
@@ -308,10 +325,9 @@ public abstract class ViewPagerActivity extends BaseFragment {
     protected void clearAllHiddenFragments() {
         final ViewPagerFixed pager = viewPager;
         if (pager == null) return;
-        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
-            if (viewPager != pager) return;
+        for (int a = 0, position; viewPager == pager && a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            position = fragmentsArr.keyAt(a);
             final FragmentState state = fragmentsArr.valueAt(a);
-            final int position = fragmentsArr.keyAt(a);
             if (pager.isPositionBound(position)) {
                 continue;
             }
@@ -370,7 +386,8 @@ public abstract class ViewPagerActivity extends BaseFragment {
     @Override
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
-        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+        for (int a = 0, position; a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            position = fragmentsArr.keyAt(a);
             final FragmentState state = fragmentsArr.valueAt(a);
             if (state != null && state.fragment.fragmentView != null) {
                 try {
@@ -385,7 +402,8 @@ public abstract class ViewPagerActivity extends BaseFragment {
     @Override
     public void addThemeColorKeys(HashSet<Integer> keys) {
         super.addThemeColorKeys(keys);
-        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+        for (int a = 0, position; a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            position = fragmentsArr.keyAt(a);
             final FragmentState state = fragmentsArr.valueAt(a);
             if (state != null && state.fragment.fragmentView != null) {
                 state.fragment.addThemeColorKeys(keys);
@@ -397,7 +415,8 @@ public abstract class ViewPagerActivity extends BaseFragment {
     public ArrayList<ThemeDescription> getThemeDescriptions() {
         ArrayList<ThemeDescription> arrayList = new ArrayList<>();
 
-        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+        for (int a = 0, position; a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            position = fragmentsArr.keyAt(a);
             final FragmentState state = fragmentsArr.valueAt(a);
             if (state != null && state.fragment.fragmentView != null) {
                 ArrayList<ThemeDescription> descriptions = state.fragment.getThemeDescriptions();
@@ -419,16 +438,12 @@ public abstract class ViewPagerActivity extends BaseFragment {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        ArrayList<BaseFragment> fragments = new ArrayList<>();
-        for (int i = 0; i < fragmentsArr.size(); i++) {
-            FragmentState state = fragmentsArr.valueAt(i);
-            if (state != null && state.onCreateCalled && state.fragment != null
-                    && state.fragment.getFragmentView() != null) {
-                fragments.add(state.fragment);
+        for (int a = 0, position; a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            position = fragmentsArr.keyAt(a);
+            final FragmentState state = fragmentsArr.valueAt(a);
+            if (state != null && state.onCreateCalled && state.fragment.getFragmentView() != null) {
+                state.fragment.onConfigurationChanged(newConfig);
             }
-        }
-        for (BaseFragment fragment : fragments) {
-            fragment.onConfigurationChanged(newConfig);
         }
     }
 
@@ -471,18 +486,23 @@ public abstract class ViewPagerActivity extends BaseFragment {
         checkSystemBarColors();
     }
 
+    private int visibilityPass;
+
     protected final void checkFragmentsVisibility() {
-        if (viewPager == null) {
+        final ViewPagerFixed pager = viewPager;
+        if (pager == null) {
             return;
         }
-        final int currentPosition = viewPager.getCurrentPosition();
-        final int nextPosition = viewPager.getNextPosition();
-        final boolean measured = viewPager.getMeasuredWidth() > 0;
-        final float currentVisibility = measured ? viewPager.getCurrentPositionAlpha() : 1f;
-        final float nextVisibility = measured ? viewPager.getNextPositionAlpha() : 0f;
-        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+        final int pass = ++visibilityPass;
+        final int currentPosition = pager.getCurrentPosition();
+        final int nextPosition = pager.getNextPosition();
+        final boolean measured = pager.getMeasuredWidth() > 0;
+        final float currentVisibility = measured ? pager.getCurrentPositionAlpha() : 1f;
+        final float nextVisibility = measured ? pager.getNextPositionAlpha() : 0f;
+        for (int a = 0, position; a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            if (viewPager != pager || pass != visibilityPass) return;
+            position = fragmentsArr.keyAt(a);
             final FragmentState state = fragmentsArr.valueAt(a);
-            final int position = fragmentsArr.keyAt(a);
             if (state != null && state.fragment.fragmentView != null) {
                 float visibility = position == currentPosition ? currentVisibility : 0f;
                 if (position == nextPosition) {
@@ -541,7 +561,8 @@ public abstract class ViewPagerActivity extends BaseFragment {
         this.titleOverlayId = titleId;
         this.titleOverlayAction = action;
 
-        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+        for (int a = 0, position; a < fragmentsArr.size(); a = nextFragmentIndex(a, position)) {
+            position = fragmentsArr.keyAt(a);
             final FragmentState state = fragmentsArr.valueAt(a);
             if (state != null) {
                 state.fragment.setTitleOverlayText(title, titleId, action);
@@ -564,11 +585,22 @@ public abstract class ViewPagerActivity extends BaseFragment {
         private float lastVisibility;
         private float lastVisibilityByViewPage;
 
+        private int visibilityVersion;
+
         public void setVisibility(float visibilityByViewPage, float visibilityByParent, boolean parentIsFullyVisible, boolean parentIsResumed) {
-            if (lastVisibilityByViewPage <= 0 && visibilityByViewPage > 0 && parentIsResumed && fragment instanceof MainTabsActivity.TabFragmentDelegate) {
-                ((MainTabsActivity.TabFragmentDelegate) fragment).onParentTabAppear();
-            }
+            final int version = ++visibilityVersion;
+            final boolean appearing = lastVisibilityByViewPage <= 0 && visibilityByViewPage > 0 && parentIsResumed;
             lastVisibilityByViewPage = visibilityByViewPage;
+            if (appearing && fragment instanceof MainTabsActivity.TabFragmentDelegate delegate) {
+                delegate.onParentTabAppear();
+                if (version != visibilityVersion) return;
+            }
+            if (!isResumed && visibilityByViewPage > 0 && parentIsResumed && fragment.fragmentView != null) {
+                isResumed = true;
+                fragment.onResume();
+                if (version != visibilityVersion) return;
+            }
+
             final float oldVisibility = lastVisibility;
             final float newVisibility = visibilityByViewPage * visibilityByParent;
             lastVisibility = newVisibility;
@@ -576,32 +608,33 @@ public abstract class ViewPagerActivity extends BaseFragment {
             final boolean isOpen = newVisibility > oldVisibility;
             final boolean backward = false; // todo: support backward
 
-            if (!isResumed && visibilityByViewPage > 0 && parentIsResumed && fragment.fragmentView != null) {
-                fragment.onResume();
-                isResumed = true;
-            }
             if (!isInAnimation && (oldVisibility == 0 || oldVisibility == 1f) && oldVisibility != newVisibility && (Math.abs(oldVisibility - newVisibility) != 1f)) {
-                fragment.onTransitionAnimationStart(isOpen, backward);
                 isInAnimation = true;
+                fragment.onTransitionAnimationStart(isOpen, backward);
+                if (version != visibilityVersion) return;
             }
             if (isInAnimation && oldVisibility != newVisibility) {
                 fragment.onTransitionAnimationProgress(isOpen, isOpen ? newVisibility : (1f - newVisibility));
+                if (version != visibilityVersion) return;
             }
             if (isInAnimation && (newVisibility == 0 || newVisibility == 1f)) {
-                fragment.onTransitionAnimationEnd(isOpen, backward);
                 isInAnimation = false;
+                fragment.onTransitionAnimationEnd(isOpen, backward);
+                if (version != visibilityVersion) return;
             }
-            if (!isFullyVisible && newVisibility >= 1)  {
-                fragment.onBecomeFullyVisible();
+            if (!isFullyVisible && newVisibility >= 1) {
                 isFullyVisible = true;
+                fragment.onBecomeFullyVisible();
+                if (version != visibilityVersion) return;
             }
             if (isFullyVisible && (newVisibility == 0 && !parentIsFullyVisible || visibilityByViewPage == 0)) {
-                fragment.onBecomeFullyHidden();
                 isFullyVisible = false;
+                fragment.onBecomeFullyHidden();
+                if (version != visibilityVersion) return;
             }
             if (isResumed && (newVisibility == 0 && !parentIsResumed || visibilityByViewPage == 0)) {
-                fragment.onPause();
                 isResumed = false;
+                fragment.onPause();
             }
         }
 

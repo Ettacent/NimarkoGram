@@ -1386,9 +1386,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         bottomOverlayContainer = new FrameLayout(context) {
             @Override
             protected void dispatchDraw(@NonNull Canvas canvas) {
-                int bottom = Theme.chat_composeShadowDrawable.getIntrinsicHeight();
-                Theme.chat_composeShadowDrawable.setBounds(0, 0, getMeasuredWidth(), bottom);
-                Theme.chat_composeShadowDrawable.draw(canvas);
+                Theme.drawChatComposeShadow(canvas, this);
                 super.dispatchDraw(canvas);
             }
         };

@@ -38,6 +38,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CheckBox2;
@@ -277,7 +278,7 @@ public class InstallPluginBottomSheet extends BottomSheet {
         descView.setText(LocaleUtils.fullyFormatText(result.plugin.getDescription(), baseFragment, this::dismiss));
         linearLayout.addView(descView, LayoutHelper.createLinear(-1, -2, 0, 21, 28, 21, 0));
 
-        reviewButton = new ReviewActionView(context, resourcesProvider);
+        reviewButton = new ReviewActionView(context, this.resourcesProvider);
         reviewButton.setVisibility(View.GONE);
         linearLayout.addView(reviewButton, LayoutHelper.createLinear(-1, -2, 0, 16, 16, 16, 0));
 
@@ -448,7 +449,7 @@ public class InstallPluginBottomSheet extends BottomSheet {
         });
         if (!queued) {
             reviewButton.setEnabled(true);
-            sheet.setReport(PluginUpdateReview.unavailable());
+            sheet.setReport(PluginUpdateReview.busy());
         }
     }
 
@@ -483,34 +484,41 @@ public class InstallPluginBottomSheet extends BottomSheet {
     private static final class ReviewActionView extends LinearLayout {
         ReviewActionView(Activity context, Theme.ResourcesProvider resources) {
             super(context);
+            boolean rtl = LocaleController.isRTL;
+            setLayoutDirection(LAYOUT_DIRECTION_LTR);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setMinimumHeight(AndroidUtilities.dp(48));
-            setBackground(Theme.createSimpleSelectorRoundRectDrawable(AndroidUtilities.dp(10),
-                    Theme.getColor(Theme.key_dialogBackgroundGray, resources),
-                    Theme.getColor(Theme.key_dialogButtonSelector, resources)));
-            setPaddingRelative(AndroidUtilities.dp(12), AndroidUtilities.dp(8),
-                    AndroidUtilities.dp(12), AndroidUtilities.dp(8));
+            int side = AndroidUtilities.dp(12);
+            setPadding(side, AndroidUtilities.dp(10), side, AndroidUtilities.dp(10));
             setFocusable(true);
+            PluginUpdateReviewView.bindButton(this, resources);
 
-            int accent = Theme.getColor(Theme.key_dialogTextBlue2, resources);
             ImageView icon = new ImageView(context);
             icon.setImageResource(R.drawable.msg_search);
-            icon.setColorFilter(accent);
-            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams iconParams = LayoutHelper.createLinear(24, 24, Gravity.CENTER_VERTICAL);
-            iconParams.setMarginEnd(AndroidUtilities.dp(12));
-            addView(icon, iconParams);
+            icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            ThemeBind.colorFilter(icon, Theme.key_dialogTextBlue2, resources, PorterDuff.Mode.SRC_IN);
+            addView(icon, LayoutHelper.createLinear(24, 24));
 
             TextView label = new TextView(context);
             label.setText(LocaleController.getString(R.string.NM_PluginReviewAction));
-            label.setTextSize(15);
-            label.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resources));
-            label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            label.setTextDirection(View.TEXT_DIRECTION_LOCALE);
-            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            addView(label, LayoutHelper.createLinear(0, -2, 1f));
+            label.setTextSize(16);
+            label.setTypeface(AndroidUtilities.bold());
+            ThemeBind.textColor(label, Theme.key_dialogTextBlack, resources);
+            label.setGravity((rtl ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
+            label.setTextDirection(rtl ? TEXT_DIRECTION_RTL : TEXT_DIRECTION_LTR);
+            label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(label, rtl ? 0 : 1, LayoutHelper.createLinear(0, -2, 1f, 10, 0, 10, 0));
             setContentDescription(label.getText());
+
+            ImageView arrow = new ImageView(context);
+            arrow.setImageResource(R.drawable.arrow_more);
+            arrow.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            arrow.setRotation(rtl ? 90 : -90);
+            arrow.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            ThemeBind.colorFilter(arrow, ThemeBind.blend(Theme.key_dialogBackground, Theme.key_dialogTextBlack, .76f),
+                    resources, PorterDuff.Mode.SRC_IN);
+            addView(arrow, rtl ? 0 : 2, LayoutHelper.createLinear(18, 18));
         }
 
         @Override

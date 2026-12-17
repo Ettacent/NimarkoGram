@@ -23,7 +23,6 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -47,8 +46,9 @@ public class BitmapsCache {
     ArrayList<FrameOffset> frameOffsets = new ArrayList<>();
 
     final boolean useSharedBuffers;
-    final static ConcurrentHashMap<Thread, byte[]> sharedBuffers = new ConcurrentHashMap<>();
-    static volatile boolean cleanupScheduled;
+    private static final ThreadLocal<byte[]> sharedBuffer = new ThreadLocal<>();
+    private static final int MAX_FRAME_COUNT = 10_000;
+    private static final int HEADER_BYTES = 5;
     byte[] bufferTmp;
 
     private final static int N = Utilities.clamp(Runtime.getRuntime().availableProcessors() - 2, 6, 1);
@@ -64,21 +64,6 @@ public class BitmapsCache {
     private int tryCount;
 
     public AtomicBoolean cancelled = new AtomicBoolean(false);
-    private Runnable cleanupSharedBuffers = new Runnable() {
-        @Override
-        public void run() {
-            for (Thread thread : sharedBuffers.keySet()) {
-                if (!thread.isAlive()) {
-                    sharedBuffers.remove(thread);
-                }
-            }
-            if (!sharedBuffers.isEmpty()) {
-                AndroidUtilities.runOnUIThread(cleanupSharedBuffers, 5000);
-            } else {
-                cleanupScheduled = false;
-            }
-        }
-    };
 
     public BitmapsCache(File sourceFile, Cacheable source, CacheOptions options, int w, int h, boolean noLimit) {
         this(sourceFile, source, options, w, h, noLimit, 0);
@@ -119,31 +104,15 @@ public class BitmapsCache {
                 RandomAccessFile randomAccessFile = null;
                 try {
                     randomAccessFile = new RandomAccessFile(file, "r");
-                    cacheCreated = randomAccessFile.readBoolean();
-                    if (cacheCreated && frameOffsets.isEmpty()) {
-                        randomAccessFile.seek(randomAccessFile.readInt());
-                        int count = randomAccessFile.readInt();
-                        if (count > 10_000) {
-                            count = 0;
-                        }
-                        fillFrames(randomAccessFile, count);
-                        if (frameOffsets.size() == 0) {
-                            cacheCreated = false;
-                            fileExist = false;
-                            checked = true;
-                            file.delete();
-                        } else {
-                            if (cachedFile != randomAccessFile) {
-                                closeCachedFile();
-                            }
-                            cachedFile = randomAccessFile;
-                        }
+                    cacheCreated = readFrameTable(randomAccessFile, true);
+                    if (cacheCreated) {
+                        cachedFile = randomAccessFile;
+                    } else {
+                        fileExist = false;
                     }
-                } catch (Throwable e) {
-                    e.printStackTrace();
-                    file.delete();
+                } catch (IOException e) {
+                    cacheCreated = false;
                     fileExist = false;
-                    checked = true;
                 } finally {
                     try {
                         if (cachedFile != randomAccessFile && randomAccessFile != null) {
@@ -199,33 +168,15 @@ public class BitmapsCache {
                 RandomAccessFile randomAccessFile = null;
                 try {
                     randomAccessFile = new RandomAccessFile(file, "r");
-                    cacheCreated = randomAccessFile.readBoolean();
+                    cacheCreated = readFrameTable(randomAccessFile, true);
                     if (cacheCreated) {
-                        frameOffsets.clear();
-                        randomAccessFile.seek(randomAccessFile.readInt());
-                        int count = randomAccessFile.readInt();
-                        if (count > 10_000) {
-                            count = 0;
-                        }
-                        if (count > 0) {
-                            fillFrames(randomAccessFile, count);
-                            randomAccessFile.seek(0);
-                            if (cachedFile != randomAccessFile) {
-                                closeCachedFile();
-                            }
-                            cachedFile = randomAccessFile;
-                            fileExist = true;
-                            checked = true;
-                            return;
-                        } else {
-                            fileExist = false;
-                            cacheCreated = false;
-                            checked = true;
-                        }
+                        closeCachedFile();
+                        cachedFile = randomAccessFile;
+                        fileExist = true;
+                        checked = true;
+                        return;
                     }
-                    if (!cacheCreated) {
-                        file.delete();
-                    }
+                    file.delete();
                 } catch (Throwable e) {
                     try {
                         file.delete();
@@ -246,6 +197,7 @@ public class BitmapsCache {
             fileExist = false;
             RandomAccessFile randomAccessFile = new RandomAccessFile(file, "rw");
             generationFile = randomAccessFile;
+            randomAccessFile.setLength(0);
 
             if (sharedTools == null) {
                 sharedTools = new CacheGeneratorSharedTools();
@@ -347,9 +299,10 @@ public class BitmapsCache {
             }
             randomAccessFile.write(byteArrayOutputStream[0].buf, 0, 4 + 4 * 2 * count);
             byteArrayOutputStream[0].reset();
+            randomAccessFile.seek(1);
+            randomAccessFile.writeInt(arrayOffset);
             randomAccessFile.seek(0);
             randomAccessFile.writeBoolean(true);
-            randomAccessFile.writeInt(arrayOffset);
             closed.set(true);
             randomAccessFile.close();
 
@@ -418,19 +371,42 @@ public class BitmapsCache {
         }
     }
 
-    private void fillFrames(RandomAccessFile randomAccessFile, int count) throws Throwable {
-        if (count == 0) {
-            return;
+    private boolean readFrameTable(RandomAccessFile input, boolean load) throws IOException {
+        final long length = input.length();
+        if (length < HEADER_BYTES || !input.readBoolean()) {
+            return false;
         }
-        byte[] bytes = new byte[4 * 2 * count];
-        randomAccessFile.read(bytes);
-        ByteBuffer byteBuffer = ByteBuffer.wrap(bytes);
+        final int offset = input.readInt();
+        if (offset <= HEADER_BYTES || offset > length - 4) {
+            return false;
+        }
+        input.seek(offset);
+        final int count = input.readInt();
+        if (count <= 0 || count > MAX_FRAME_COUNT || (long) offset + 4 + 8L * count > length) {
+            return false;
+        }
+        byte[] bytes = new byte[count * 8];
+        input.readFully(bytes);
+        ByteBuffer table = ByteBuffer.wrap(bytes);
+        ArrayList<FrameOffset> frames = load ? new ArrayList<>(count) : null;
+        final long maxEncodedSize = 8L * w * h + 65536L;
         for (int i = 0; i < count; i++) {
-            FrameOffset frameOffset = new FrameOffset(i);
-            frameOffset.frameOffset = byteBuffer.getInt();
-            frameOffset.frameSize = byteBuffer.getInt();
-            frameOffsets.add(frameOffset);
+            int start = table.getInt();
+            int size = table.getInt();
+            if (start < HEADER_BYTES || size <= 0 || size > offset - start || size > maxEncodedSize) {
+                return false;
+            }
+            if (load) {
+                FrameOffset frame = new FrameOffset(i);
+                frame.frameOffset = start;
+                frame.frameSize = size;
+                frames.add(frame);
+            }
         }
+        if (load) {
+            frameOffsets = frames;
+        }
+        return true;
     }
 
     public void cancelCreate() {
@@ -453,32 +429,17 @@ public class BitmapsCache {
         if (checkCache) {
             return cacheCreated;
         }
-        RandomAccessFile randomAccessFile = null;
-        int framesCount;
-        try {
-            synchronized (mutex) {
-                randomAccessFile = new RandomAccessFile(file, "r");
-                cacheCreated = randomAccessFile.readBoolean();
-                randomAccessFile.seek(randomAccessFile.readInt());
-                framesCount = randomAccessFile.readInt();
-                if (framesCount <= 0) {
-                    cacheCreated = false;
-                    checked = true;
-                }
+        synchronized (mutex) {
+            try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
+                cacheCreated = readFrameTable(input, false);
+            } catch (IOException e) {
+                cacheCreated = false;
             }
-        } catch (Exception e) {
-
-        } finally {
-            if (randomAccessFile != null) {
-                try {
-                    randomAccessFile.close();
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
-            }
+            fileExist = cacheCreated;
+            checkCache = true;
+            checked = true;
+            return cacheCreated;
         }
-        checkCache = true;
-        return cacheCreated;
     }
 
     private Bitmap tmpRgbaBitmap;
@@ -496,20 +457,10 @@ public class BitmapsCache {
             byte[] bufferTmp;
             if (!cacheCreated || cachedFile == null) {
                 randomAccessFile = new RandomAccessFile(file, "r");
-                cacheCreated = randomAccessFile.readBoolean();
-                if (cacheCreated && frameOffsets.isEmpty()) {
-                    randomAccessFile.seek(randomAccessFile.readInt());
-                    int count = randomAccessFile.readInt();
-                    fillFrames(randomAccessFile, count);
-                }
-                if (frameOffsets.size() == 0) {
-                    cacheCreated = false;
-                    checked = true;
-                }
-
+                cacheCreated = readFrameTable(randomAccessFile, true);
                 if (!cacheCreated) {
-                    randomAccessFile.close();
-                    randomAccessFile = null;
+                    fileExist = false;
+                    checked = true;
                     return FRAME_RESULT_NO_FRAME;
                 }
             } else {
@@ -531,7 +482,6 @@ public class BitmapsCache {
                 cachedFile = randomAccessFile;
             } else {
                 cachedFile = null;
-                randomAccessFile.close();
             }
 
             if (options == null) {
@@ -560,59 +510,51 @@ public class BitmapsCache {
                 Utilities.extractAlpha(tmpRgbaBitmap, bitmap);
             }
             return FRAME_RESULT_OK;
-        } catch (FileNotFoundException e) {
-
+        } catch (IOException e) {
+            cacheCreated = false;
+            fileExist = false;
+            checked = true;
+            closeCachedFile();
         } catch (Throwable e) {
             FileLog.e(e, false);
-            tryCount++;
-            if (tryCount > 10) {
+            if (++tryCount > 10) {
                 error = true;
+                closeCachedFile();
             }
         } finally {
             if (options != null) {
                 options.inBitmap = null;
             }
-        }
-
-        if (error && randomAccessFile != null) {
-            try {
-                randomAccessFile.close();
-            } catch (IOException e) {
-                e.printStackTrace();
+            if (randomAccessFile != null && randomAccessFile != cachedFile) {
+                try {
+                    randomAccessFile.close();
+                } catch (IOException e) {
+                    FileLog.e(e);
+                }
             }
         }
-
-        // source.getFirstFrame(bitmap);
         return FRAME_RESULT_NO_FRAME;
     }
 
     private void closeCachedFile() {
-        if (cachedFile != null) {
+        RandomAccessFile input = cachedFile;
+        cachedFile = null;
+        if (input != null) {
             try {
-                cachedFile.close();
+                input.close();
             } catch (IOException e) {
-                e.printStackTrace();
+                FileLog.e(e);
             }
         }
     }
 
     private byte[] getBuffer(FrameOffset selectedFrame) {
         boolean useSharedBuffers = this.useSharedBuffers && Thread.currentThread().getName().startsWith(DispatchQueuePoolBackground.THREAD_PREFIX);
-        byte[] bufferTmp;
-        if (useSharedBuffers) {
-            bufferTmp = sharedBuffers.get(Thread.currentThread());
-        } else {
-            bufferTmp = this.bufferTmp;
-        }
-
+        byte[] bufferTmp = useSharedBuffers ? sharedBuffer.get() : this.bufferTmp;
         if (bufferTmp == null || bufferTmp.length < selectedFrame.frameSize) {
             bufferTmp = new byte[(int) (selectedFrame.frameSize * 1.3f)];
             if (useSharedBuffers) {
-                sharedBuffers.put(Thread.currentThread(), bufferTmp);
-                if (!cleanupScheduled) {
-                    cleanupScheduled = true;
-                    AndroidUtilities.runOnUIThread(cleanupSharedBuffers, 5000);
-                }
+                sharedBuffer.set(bufferTmp);
             } else {
                 this.bufferTmp = bufferTmp;
             }
@@ -625,15 +567,8 @@ public class BitmapsCache {
     }
 
     public void recycle() {
-        if (cachedFile != null) {
-            try {
-                cachedFile.close();
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
-            cachedFile = null;
-        }
         recycled = true;
+        closeCachedFile();
     }
 
     public int getFrameCount() {

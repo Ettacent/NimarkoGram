@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components;
 
 import android.graphics.Bitmap;
@@ -5,7 +7,7 @@ import android.os.Trace;
 
 import androidx.annotation.Nullable;
 
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 
 /**
@@ -26,10 +28,12 @@ public final class RLottieNative {
     private final int[] mMetaData;
 
     /** Native pointer; 0 means not yet created or already recycled. */
-    private long mNativePtr;
+    private volatile long mNativePtr;
 
-    /** True once {@link #recycle()} has been called. */
-    private final AtomicBoolean mRecycled = new AtomicBoolean(false);
+    private static final int IDLE = 0;
+    private static final int RENDERING = 1;
+    private static final int RECYCLED = 2;
+    private final AtomicInteger mState = new AtomicInteger(IDLE);
 
     // -------------------------------------------------------------------------
     // Private constructor — only factory methods may call this
@@ -126,8 +130,17 @@ public final class RLottieNative {
      * @throws IllegalStateException if already recycled
      */
     public int getFrame(int frame, Bitmap bitmap, boolean clear) {
-        checkNotRecycled();
-        return getFrame(mNativePtr, frame, bitmap, clear);
+        if (!mState.compareAndSet(IDLE, RENDERING)) {
+            checkNotRecycled();
+            return -5;
+        }
+        try {
+            return getFrame(mNativePtr, frame, bitmap, clear);
+        } finally {
+            if (!mState.compareAndSet(RENDERING, IDLE)) {
+                destroyNative();
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -153,7 +166,7 @@ public final class RLottieNative {
      * Mirrors {@link Bitmap#isRecycled()}.
      */
     public boolean isRecycled() {
-        return mRecycled.get();
+        return mState.get() == RECYCLED;
     }
 
     /**
@@ -166,12 +179,16 @@ public final class RLottieNative {
      * <p>Mirrors {@link Bitmap#recycle()}.
      */
     public void recycle() {
-        if (mRecycled.compareAndSet(false, true)) {
-            long ptr = mNativePtr;
-            mNativePtr = 0;
-            if (ptr != 0) {
-                destroy(ptr);
-            }
+        if (mState.getAndSet(RECYCLED) == IDLE) {
+            destroyNative();
+        }
+    }
+
+    private void destroyNative() {
+        long ptr = mNativePtr;
+        mNativePtr = 0;
+        if (ptr != 0) {
+            destroy(ptr);
         }
     }
 
@@ -182,7 +199,7 @@ public final class RLottieNative {
     @Override
     protected void finalize() throws Throwable {
         try {
-            if (!mRecycled.get()) {
+            if (!isRecycled()) {
                 recycle();
             }
         } finally {
@@ -195,7 +212,7 @@ public final class RLottieNative {
     // -------------------------------------------------------------------------
 
     private void checkNotRecycled() {
-        if (mRecycled.get()) {
+        if (isRecycled()) {
             throw new IllegalStateException("Called method on a recycled RLottie instance");
         }
     }

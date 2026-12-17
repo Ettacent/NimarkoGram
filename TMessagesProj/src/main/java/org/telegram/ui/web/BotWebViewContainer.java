@@ -235,7 +235,8 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
 
     private boolean hasUserPermissions;
     private TLRPC.User botUser;
-    private Runnable onPermissionsRequestResultCallback;
+    private static int nextWebPermissionCode = REQUEST_CODE_WEB_PERMISSION;
+    private MyWebView.WebPermission onPermissionsRequestResultCallback;
 
     private Activity parentActivity;
 
@@ -752,22 +753,6 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         this.botUser = botUser;
     }
 
-    private void runWithPermissions(String[] permissions, Consumer<Boolean> callback) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            callback.accept(true);
-        } else {
-            if (checkPermissions(permissions)) {
-                callback.accept(true);
-            } else {
-                onPermissionsRequestResultCallback = ()-> callback.accept(checkPermissions(permissions));
-
-                if (parentActivity != null) {
-                    parentActivity.requestPermissions(permissions, REQUEST_CODE_WEB_PERMISSION);
-                }
-            }
-        }
-    }
-
     public boolean isPageLoaded() {
         return isPageLoaded;
     }
@@ -835,11 +820,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
     }
 
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        if (requestCode == REQUEST_CODE_WEB_PERMISSION) {
-            if (onPermissionsRequestResultCallback != null) {
-                onPermissionsRequestResultCallback.run();
-                onPermissionsRequestResultCallback = null;
-            }
+        final MyWebView.WebPermission result = onPermissionsRequestResultCallback;
+        if (result != null && requestCode == result.requestCode) {
+            onPermissionsRequestResultCallback = null;
+            result.run();
         }
     }
 
@@ -4316,7 +4300,90 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         public boolean dangerousUrl;
 
         private BottomSheet currentSheet;
-        private Dialog lastPermissionsDialog;
+        private WebPermission pendingPermission;
+
+        private final class WebPermission implements Runnable {
+            final WebRequestContext page;
+            final Activity activity;
+            final PermissionRequest request;
+            final Consumer<Boolean> reply;
+            Dialog dialog;
+            String[] requested;
+            int requestCode;
+
+            WebPermission(BotWebViewContainer owner, PermissionRequest request, Consumer<Boolean> reply) {
+                this.page = owner.createRequestContext();
+                this.activity = owner.parentActivity;
+                this.request = request;
+                this.reply = reply;
+            }
+
+            boolean current() {
+                return pendingPermission == this && botWebViewContainer == page.owner
+                        && page.webView == MyWebView.this && page.owner.isRequestContextCurrent(page)
+                        && activity != null && page.owner.parentActivity == activity
+                        && !activity.isFinishing() && !activity.isDestroyed();
+            }
+
+            void finish(boolean granted) {
+                if (pendingPermission != this) return;
+                boolean allowed = granted && current();
+                pendingPermission = null;
+                if (allowed) page.owner.hasUserPermissions = true;
+                reply.accept(allowed);
+            }
+
+            @Override
+            public void run() {
+                finish(current() && (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || page.owner.checkPermissions(requested)));
+            }
+
+            void show(String[] permissions, int icon, String title, String hint) {
+                if (!current() || page.owner.onPermissionsRequestResultCallback != null) {
+                    finish(false);
+                    return;
+                }
+                dialog = AlertsCreator.createWebViewPermissionsRequestDialog(
+                        activity, page.owner.resourcesProvider, permissions, icon, title, hint, allow -> {
+                            if (pendingPermission != this || dialog == null) return;
+                            dialog = null;
+                            if (!allow || !current()) {
+                                finish(false);
+                                return;
+                            }
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || page.owner.checkPermissions(permissions)) {
+                                finish(true);
+                            } else {
+                                requested = permissions;
+                                requestCode = nextWebPermissionCode++;
+                                if (nextWebPermissionCode == REQUEST_CODE_QR_CAMERA_PERMISSION) {
+                                    nextWebPermissionCode = REQUEST_CODE_WEB_PERMISSION;
+                                }
+                                page.owner.onPermissionsRequestResultCallback = this;
+                                activity.requestPermissions(permissions, requestCode);
+                            }
+                        });
+                dialog.show();
+            }
+        }
+
+        private void cancelPermission(boolean notify) {
+            WebPermission pending = pendingPermission;
+            if (pending == null) return;
+            pendingPermission = null;
+            if (pending.page.owner.onPermissionsRequestResultCallback == pending) {
+                pending.page.owner.onPermissionsRequestResultCallback = null;
+            }
+            if (pending.dialog != null) {
+                try {
+                    pending.dialog.dismiss();
+                } catch (IllegalArgumentException detached) {
+                    FileLog.e(detached);
+                }
+                pending.dialog = null;
+            }
+            if (notify) pending.reply.accept(false);
+        }
 
         public DangerousWebWarning currentWarning;
         public boolean isPageLoaded() {
@@ -4743,6 +4810,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
 
                 @Override
                 public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                    if (view == MyWebView.this) cancelPermission(true);
                     if (bot && botWebViewContainer != null) {
                         botWebViewContainer.invalidateWebRequestContexts();
                     }
@@ -5178,185 +5246,83 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
 
                 @Override
                 public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                    if (botWebViewContainer == null || botWebViewContainer.parentActivity == null) {
-                        d("onGeolocationPermissionsShowPrompt: no container");
+                    cancelPermission(true);
+                    final BotWebViewContainer owner = botWebViewContainer;
+                    if (owner == null) {
                         callback.invoke(origin, false, false);
                         return;
                     }
-                    d("onGeolocationPermissionsShowPrompt " + origin);
-                    final String name = bot ? UserObject.getUserName(botWebViewContainer.botUser) : AndroidUtilities.getHostAuthority(getUrl());
-                    lastPermissionsDialog = AlertsCreator.createWebViewPermissionsRequestDialog(
-                        botWebViewContainer.parentActivity,
-                        botWebViewContainer.resourcesProvider,
-                        new String[] {Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION},
-                        R.raw.permission_request_location,
-                        formatString(bot ? R.string.BotWebViewRequestGeolocationPermission : R.string.WebViewRequestGeolocationPermission, name),
-                        formatString(bot ? R.string.BotWebViewRequestGeolocationPermissionWithHint : R.string.WebViewRequestGeolocationPermissionWithHint, name),
-                        allow -> {
-                            if (lastPermissionsDialog != null) {
-                                lastPermissionsDialog = null;
-
-                                if (allow) {
-                                    botWebViewContainer.runWithPermissions(new String[] {Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION}, allowSystem -> {
-                                        callback.invoke(origin, allowSystem, false);
-                                        if (allowSystem) {
-                                            botWebViewContainer.hasUserPermissions = true;
-                                        }
-                                    });
-                                } else {
-                                    callback.invoke(origin, false, false);
-                                }
-                            }
-                        }
-                    );
-                    lastPermissionsDialog.show();
+                    final String name = bot ? UserObject.getUserName(owner.botUser) : AndroidUtilities.getHostAuthority(getUrl());
+                    pendingPermission = new WebPermission(owner, null, allow -> callback.invoke(origin, allow, false));
+                    pendingPermission.show(
+                            new String[] {Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION},
+                            R.raw.permission_request_location,
+                            formatString(bot ? R.string.BotWebViewRequestGeolocationPermission : R.string.WebViewRequestGeolocationPermission, name),
+                            formatString(bot ? R.string.BotWebViewRequestGeolocationPermissionWithHint : R.string.WebViewRequestGeolocationPermissionWithHint, name));
                 }
 
                 @Override
                 public void onGeolocationPermissionsHidePrompt() {
-                    if (lastPermissionsDialog != null) {
-                        d("onGeolocationPermissionsHidePrompt: dialog.dismiss");
-                        lastPermissionsDialog.dismiss();
-                        lastPermissionsDialog = null;
-                    } else {
-                        d("onGeolocationPermissionsHidePrompt: no dialog");
-                    }
+                    if (pendingPermission != null && pendingPermission.request == null) cancelPermission(false);
                 }
 
                 @Override
                 public void onPermissionRequest(PermissionRequest request) {
-                    if (lastPermissionsDialog != null){
-                        lastPermissionsDialog.dismiss();
-                        lastPermissionsDialog = null;
-                    }
-                    if (botWebViewContainer == null) {
-                        d("onPermissionRequest: no container");
+                    cancelPermission(true);
+                    final BotWebViewContainer owner = botWebViewContainer;
+                    if (owner == null || owner.parentActivity == null) {
                         request.deny();
                         return;
                     }
-                    d("onPermissionRequest " + request);
-
-                    final String name = bot ? UserObject.getUserName(botWebViewContainer.botUser) : AndroidUtilities.getHostAuthority(getUrl());
-                    String[] resources = request.getResources();
-                    if (resources.length == 1) {
-                        String resource = resources[0];
-
-                        if (botWebViewContainer.parentActivity == null) {
+                    final String[] resources = request.getResources();
+                    boolean audio = false, video = false;
+                    for (String resource : resources) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) audio = true;
+                        else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) video = true;
+                        else {
                             request.deny();
                             return;
                         }
-
-                        if (botWebViewContainer.isVerifyingAge()) {
-                            request.grant(resources);
-                            return;
-                        }
-
-                        switch (resource) {
-                            case PermissionRequest.RESOURCE_AUDIO_CAPTURE: {
-                                lastPermissionsDialog = AlertsCreator.createWebViewPermissionsRequestDialog(
-                                    botWebViewContainer.parentActivity,
-                                    botWebViewContainer.resourcesProvider,
-                                    new String[] {Manifest.permission.RECORD_AUDIO},
-                                    R.raw.permission_request_microphone,
-                                    formatString(bot ? R.string.BotWebViewRequestMicrophonePermission : R.string.WebViewRequestMicrophonePermission, name),
-                                    formatString(bot ? R.string.BotWebViewRequestMicrophonePermissionWithHint : R.string.WebViewRequestMicrophonePermissionWithHint, name),
-                                    allow -> {
-                                        if (lastPermissionsDialog != null) {
-                                            lastPermissionsDialog = null;
-
-                                            if (allow) {
-                                                botWebViewContainer.runWithPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, allowSystem -> {
-                                                    if (allowSystem) {
-                                                        request.grant(new String[] {resource});
-                                                        botWebViewContainer.hasUserPermissions = true;
-                                                    } else {
-                                                        request.deny();
-                                                    }
-                                                });
-                                            } else {
-                                                request.deny();
-                                            }
-                                        }
-                                    }
-                                );
-                                lastPermissionsDialog.show();
-                                break;
-                            }
-                            case PermissionRequest.RESOURCE_VIDEO_CAPTURE: {
-                                lastPermissionsDialog = AlertsCreator.createWebViewPermissionsRequestDialog(
-                                    botWebViewContainer.parentActivity,
-                                    botWebViewContainer.resourcesProvider,
-                                    new String[] {Manifest.permission.CAMERA},
-                                    R.raw.permission_request_camera,
-                                    formatString(bot ? R.string.BotWebViewRequestCameraPermission : R.string.WebViewRequestCameraPermission, name),
-                                    formatString(bot ? R.string.BotWebViewRequestCameraPermissionWithHint : R.string.WebViewRequestCameraPermissionWithHint, name),
-                                    allow -> {
-                                        if (lastPermissionsDialog != null) {
-                                            lastPermissionsDialog = null;
-
-                                            if (allow) {
-                                                botWebViewContainer.runWithPermissions(new String[] {Manifest.permission.CAMERA}, allowSystem -> {
-                                                    if (allowSystem) {
-                                                        request.grant(new String[] {resource});
-                                                        botWebViewContainer.hasUserPermissions = true;
-                                                    } else {
-                                                        request.deny();
-                                                    }
-                                                });
-                                            } else {
-                                                request.deny();
-                                            }
-                                        }
-                                    }
-                                );
-                                lastPermissionsDialog.show();
-                                break;
-                            }
-                        }
-                    } else if (
-                            resources.length == 2 &&
-                                    (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0]) || PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])) &&
-                                    (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[1]) || PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[1]))
-                    ) {
-                        lastPermissionsDialog = AlertsCreator.createWebViewPermissionsRequestDialog(
-                            botWebViewContainer.parentActivity,
-                            botWebViewContainer.resourcesProvider,
-                            new String[] {Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO},
-                            R.raw.permission_request_camera,
-                            formatString(bot ? R.string.BotWebViewRequestCameraMicPermission : R.string.WebViewRequestCameraMicPermission, name),
-                            formatString(bot ? R.string.BotWebViewRequestCameraMicPermissionWithHint : R.string.WebViewRequestCameraMicPermissionWithHint, name),
-                            allow -> {
-                                if (lastPermissionsDialog != null) {
-                                    lastPermissionsDialog = null;
-
-                                    if (allow) {
-                                        botWebViewContainer.runWithPermissions(new String[] {Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, allowSystem -> {
-                                            if (allowSystem) {
-                                                request.grant(new String[] {resources[0], resources[1]});
-                                                botWebViewContainer.hasUserPermissions = true;
-                                            } else {
-                                                request.deny();
-                                            }
-                                        });
-                                    } else {
-                                        request.deny();
-                                    }
-                                }
-                            }
-                        );
-                        lastPermissionsDialog.show();
+                    }
+                    if (resources.length == 0 || resources.length != (audio ? 1 : 0) + (video ? 1 : 0)) {
+                        request.deny();
+                        return;
+                    }
+                    final WebPermission permission = new WebPermission(owner, request, granted -> {
+                        if (granted) request.grant(resources);
+                        else request.deny();
+                    });
+                    pendingPermission = permission;
+                    if (resources.length == 1 && owner.isVerifyingAge() && permission.current()) {
+                        pendingPermission = null;
+                        request.grant(resources);
+                        return;
+                    }
+                    final String name = bot ? UserObject.getUserName(owner.botUser) : AndroidUtilities.getHostAuthority(getUrl());
+                    if (audio && video) {
+                        permission.show(
+                                new String[] {Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO},
+                                R.raw.permission_request_camera,
+                                formatString(bot ? R.string.BotWebViewRequestCameraMicPermission : R.string.WebViewRequestCameraMicPermission, name),
+                                formatString(bot ? R.string.BotWebViewRequestCameraMicPermissionWithHint : R.string.WebViewRequestCameraMicPermissionWithHint, name));
+                    } else if (video) {
+                        permission.show(
+                                new String[] {Manifest.permission.CAMERA},
+                                R.raw.permission_request_camera,
+                                formatString(bot ? R.string.BotWebViewRequestCameraPermission : R.string.WebViewRequestCameraPermission, name),
+                                formatString(bot ? R.string.BotWebViewRequestCameraPermissionWithHint : R.string.WebViewRequestCameraPermissionWithHint, name));
+                    } else {
+                        permission.show(
+                                new String[] {Manifest.permission.RECORD_AUDIO},
+                                R.raw.permission_request_microphone,
+                                formatString(bot ? R.string.BotWebViewRequestMicrophonePermission : R.string.WebViewRequestMicrophonePermission, name),
+                                formatString(bot ? R.string.BotWebViewRequestMicrophonePermissionWithHint : R.string.WebViewRequestMicrophonePermissionWithHint, name));
                     }
                 }
 
                 @Override
                 public void onPermissionRequestCanceled(PermissionRequest request) {
-                    if (lastPermissionsDialog != null) {
-                        d("onPermissionRequestCanceled: dialog.dismiss");
-                        lastPermissionsDialog.dismiss();
-                        lastPermissionsDialog = null;
-                    } else {
-                        d("onPermissionRequestCanceled: no dialog");
-                    }
+                    if (pendingPermission != null && pendingPermission.request == request) cancelPermission(false);
                 }
 
                 @Nullable
@@ -5533,6 +5499,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             if (botWebViewContainer != null) {
                 lifecycleOwner = botWebViewContainer;
             }
+            if (this.botWebViewContainer != botWebViewContainer) cancelPermission(true);
             final boolean attachedAgain = this.botWebViewContainer == null && botWebViewContainer != null;
             this.botWebViewContainer = botWebViewContainer;
             this.webViewScrollListener = webViewScrollListener;
@@ -5638,14 +5605,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             d("destroy");
             lifecycleOwner = null;
             whenPageLoaded = null;
-            if (lastPermissionsDialog != null) {
-                try {
-                    lastPermissionsDialog.dismiss();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-                lastPermissionsDialog = null;
-            }
+            cancelPermission(false);
             if (currentSheet != null) {
                 try {
                     currentSheet.dismiss();

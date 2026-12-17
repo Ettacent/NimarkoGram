@@ -237,6 +237,29 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
 
 //    public static VoIPPreNotificationService instance;
 
+    private static int notificationFlags(Intent intent) {
+        final int mutability = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0;
+        return mutability | (hasCallOwner(intent) ? PendingIntent.FLAG_UPDATE_CURRENT : PendingIntent.FLAG_CANCEL_CURRENT);
+    }
+
+    static PendingIntent notificationActivity(Context context, int requestCode, Intent intent) {
+        try {
+            return PendingIntent.getActivity(context, requestCode, intent, notificationFlags(intent));
+        } catch (SecurityException denied) {
+            if (BuildVars.LOGS_ENABLED) FileLog.d("Call notification activity unavailable");
+            return null;
+        }
+    }
+
+    static PendingIntent notificationAction(Context context, Intent intent) {
+        try {
+            return PendingIntent.getBroadcast(context, 0, intent, notificationFlags(intent));
+        } catch (SecurityException denied) {
+            if (BuildVars.LOGS_ENABLED) FileLog.d("Call notification action unavailable");
+            return null;
+        }
+    }
+
     private static Notification makeNotification(Context context, State state) {
         return makeNotification(context, state, true);
     }
@@ -256,16 +279,12 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
                 && (Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent());
         if (!useCallStyle && !nm.areNotificationsEnabled()) return null;
         final Intent intent = bindOwner(new Intent(context, LaunchActivity.class).setAction("voip"), state);
+        final PendingIntent contentIntent = notificationActivity(context, 0, intent);
+        if (contentIntent == null) return null;
         final Notification.Builder builder = new Notification.Builder(context)
             .setContentTitle(LocaleController.getString(video ? R.string.VoipInVideoCallBranding : R.string.VoipInCallBranding))
             .setSmallIcon(R.drawable.call)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    context, 0,
-                    intent,
-                    PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT
-                )
-            );
+            .setContentIntent(contentIntent);
 
         SharedPreferences nprefs = MessagesController.getGlobalNotificationsSettings();
         int chanIndex = nprefs.getInt("calls_notification_channel", 0);
@@ -324,13 +343,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             endTitle = new SpannableString(endTitle);
             ((SpannableString) endTitle).setSpan(new ForegroundColorSpan(0xFFF44336), 0, endTitle.length(), 0);
         }
-        final PendingIntent endPendingIntent =
-            PendingIntent.getBroadcast(
-                context,
-                0,
-                endIntent,
-                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT
-            );
+        final PendingIntent endPendingIntent = notificationAction(context, endIntent);
 
         final Intent answerIntent = bindOwner(new Intent(context, VoIPActionsReceiver.class), state);
         answerIntent.setAction(context.getPackageName() + ".ANSWER_CALL");
@@ -340,13 +353,11 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             answerTitle = new SpannableString(answerTitle);
             ((SpannableString) answerTitle).setSpan(new ForegroundColorSpan(0xFF00AA00), 0, answerTitle.length(), 0);
         }
-        final PendingIntent answerPendingIntent =
-            PendingIntent.getActivity(
-                context,
-                0,
-                bindOwner(new Intent(context, LaunchActivity.class).setAction("voip_answer"), state).putExtra(LaunchActivity.EXTRA_VOIP_ANSWER_TOKEN, LaunchActivity.VOIP_ANSWER_TOKEN),
-                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT
-            );
+        final PendingIntent answerPendingIntent = notificationActivity(context, 0,
+                bindOwner(new Intent(context, LaunchActivity.class).setAction("voip_answer"), state)
+                        .putExtra(LaunchActivity.EXTRA_VOIP_ANSWER_TOKEN, LaunchActivity.VOIP_ANSWER_TOKEN));
+        final boolean withButtons = endPendingIntent != null && answerPendingIntent != null;
+        if (!withButtons && !nm.areNotificationsEnabled()) return null;
 
         builder.setPriority(Notification.PRIORITY_MAX);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
@@ -357,7 +368,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             builder.setVibrate(new long[0]);
             builder.setCategory(Notification.CATEGORY_CALL);
             if (useCallStyle) {
-            builder.setFullScreenIntent(PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_MUTABLE), true);
+                builder.setFullScreenIntent(contentIntent, true);
             }
             if (user != null && !TextUtils.isEmpty(user.phone)) {
                 builder.addPerson("tel:" + user.phone);
@@ -366,14 +377,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
 
         final Intent hideIntent = bindOwner(new Intent(ApplicationLoader.applicationContext, VoIPActionsReceiver.class), state);
         hideIntent.setAction(context.getPackageName() + ".HIDE_CALL");
-        final PendingIntent hidePendingIntent =
-            PendingIntent.getBroadcast(
-                ApplicationLoader.applicationContext,
-                0,
-                hideIntent,
-                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
-            );
-        builder.setDeleteIntent(hidePendingIntent);
+        builder.setDeleteIntent(notificationAction(context, hideIntent));
 
         Bitmap avatar = VoIPService.getRoundAvatarBitmap(context, account, user);
         String personName = ContactsController.formatName(user);
@@ -381,7 +385,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             //java.lang.IllegalArgumentException: person must have a non-empty a name
             personName = "___";
         }
-        if (useCallStyle) {
+        if (useCallStyle && withButtons) {
             Person.Builder person = new Person.Builder().setName(personName);
             if (avatar != null) person.setIcon(Icon.createWithAdaptiveBitmap(avatar));
             builder.setStyle(Notification.CallStyle.forIncomingCall(person.build(), endPendingIntent, answerPendingIntent));
@@ -389,8 +393,8 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
             builder.setContentTitle(personName);
             builder.setContentText(LocaleController.getString(video ? R.string.VoipInVideoCallBranding : R.string.VoipInCallBranding));
             if (avatar != null) builder.setLargeIcon(avatar);
-            builder.addAction(new Notification.Action.Builder((Icon) null, endTitle, endPendingIntent).build());
-            builder.addAction(new Notification.Action.Builder((Icon) null, answerTitle, answerPendingIntent).build());
+            if (endPendingIntent != null) builder.addAction(new Notification.Action.Builder((Icon) null, endTitle, endPendingIntent).build());
+            if (answerPendingIntent != null) builder.addAction(new Notification.Action.Builder((Icon) null, answerTitle, answerPendingIntent).build());
         }
         return builder.build();
     }
@@ -627,6 +631,11 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
 
     public static boolean hasIncomingCallOwner(Intent intent) {
         return intent != null && intent.hasExtra(EXTRA_LAUNCH);
+    }
+
+    public static boolean requiresForegroundStart(Intent intent) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasIncomingCallOwner(intent)
+                && (Build.VERSION.SDK_INT >= 33 || !intent.getBooleanExtra("notifications_disabled", false));
     }
 
     public static synchronized IncomingCall consumeIncomingCall(Intent intent, VoIPService service) {
@@ -910,14 +919,18 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
 
     private static boolean startPendingService(Context context, State state, boolean accept) {
         if (!state.isCurrent() || !hasPendingCall(state)) return false;
+        if (state.getUser() == null) {
+            if (state.isCurrent()) dismiss(context, false);
+            return false;
+        }
         final Intent intent = bindOwner(state.intent, state);
         intent.putExtra("openFragment", true);
         intent.putExtra("accept", accept);
         handOff(context, state);
         try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (requiresForegroundStart(intent)) {
                 context.startForegroundService(intent);
-        } else {
+            } else {
                 context.startService(intent);
             }
             return true;

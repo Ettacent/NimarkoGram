@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">표시 단위</string>
     <string name="NM_SettingsTemplateOptions">가져오기 또는 공유</string>
     <string name="NM_SettingsMatchingRule">강조 조건</string>
-    <string name="NM_PluginReviewFirstIncomplete">소스 코드를 모두 검토하지 못했습니다</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">이 카테고리의 일부 선언이나 참조를 검토할 수 없습니다.</string>
     <string name="NM_SettingsChatSearch">채팅 검색</string>
     <string name="Save">저장</string>
     <string name="Discard">버리기</string>

@@ -51,7 +51,9 @@ public class FileUploadOperation {
     private static final int maxUploadingKBytes = 1024 * 8;
     private static final int maxUploadingSlowNetworkKBytes = 32;
 
+    private static final int MAX_PART_BYTES = 512 * 1024;
     private int maxRequestsCount;
+    private int maxUploadParts;
     private int uploadConnectionsCount = 4;
     private final int[] uploadRequestsPerConnection = new int[ConnectionsManager.UploadConnectionsCountPremium];
     private int uploadChunkSize = 64 * 1024;
@@ -235,6 +237,32 @@ public class FileUploadOperation {
                 || app.nimarkogram.messenger.AppConfig.slowNetworkMode;
     }
 
+    private void restartUpload() {
+        operationGuid++;
+        cancelRequests();
+        AndroidUtilities.runOnUIThread(uiRequestTokens::clear);
+        cleanup(false);
+        isLastPart = false;
+        nextPartFirst = false;
+        requestNum = 0;
+        currentPartNum = 0;
+        readBytesCount = 0;
+        uploadedBytesCount = 0;
+        saveInfoTimes = 0;
+        key = null;
+        iv = null;
+        ivChange = null;
+        currentUploadRequetsCount = 0;
+        Arrays.fill(uploadRequestsPerConnection, 0);
+        lastSavedPartNum = 0;
+        uploadFirstPartLater = estimatedSize != 0 && !isEncrypted;
+        cachedResults.clear();
+
+        for (int a = 0, count = (slowNetwork ? initialRequestsSlowNetworkCount : initialRequestsCount); a < count; a++) {
+            startUploadRequest();
+        }
+    }
+
     protected void onNetworkChanged(final boolean slow) {
         if (state != 1) {
             return;
@@ -247,29 +275,7 @@ public class FileUploadOperation {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("network changed to slow = " + slowNetwork);
                 }
-                cancelRequests();
-                AndroidUtilities.runOnUIThread(uiRequestTokens::clear);
-                cleanup(false);
-                isLastPart = false;
-                nextPartFirst = false;
-                requestNum = 0;
-                currentPartNum = 0;
-                readBytesCount = 0;
-                uploadedBytesCount = 0;
-                saveInfoTimes = 0;
-                key = null;
-                iv = null;
-                ivChange = null;
-                currentUploadRequetsCount = 0;
-                Arrays.fill(uploadRequestsPerConnection, 0);
-                lastSavedPartNum = 0;
-                uploadFirstPartLater = estimatedSize != 0 && !isEncrypted;
-                cachedResults.clear();
-
-                operationGuid++;
-                for (int a = 0, count = (slowNetwork ? initialRequestsSlowNetworkCount : initialRequestsCount); a < count; a++) {
-                    startUploadRequest();
-                }
+                restartUpload();
             }
         })) {
             failUpload();
@@ -324,6 +330,7 @@ public class FileUploadOperation {
                 }
                 preferences.edit().remove(fileKey + "_time").
                         remove(fileKey + "_size").
+                        remove(fileKey + "_part_size").
                         remove(fileKey + "_uploaded").
                         remove(fileKey + "_id").
                         remove(fileKey + "_iv").
@@ -350,7 +357,8 @@ public class FileUploadOperation {
     protected void checkNewDataAvailable(final long newAvailableSize, final long finalSize, final Float progress) {
         if (!postStageTask(() -> {
             if (state > 1) return;
-            if (progress != null && estimatedSize != 0 && finalSize == 0) {
+            if (progress != null && progress > 0 && progress <= 1 && newAvailableSize > 0
+                    && estimatedSize != 0 && finalSize == 0) {
                 boolean needRecalculation = false;
                 if (progress > 0.75f && !recalculatedEstimatedSize[0]) {
                     recalculatedEstimatedSize[0] = true;
@@ -361,16 +369,37 @@ public class FileUploadOperation {
                     needRecalculation = true;
                 }
                 if (needRecalculation) {
-                    estimatedSize = (long) (newAvailableSize / progress);
+                    estimatedSize = (long) (newAvailableSize / (double) progress);
                 }
             }
 
             if (estimatedSize != 0 && finalSize != 0) {
+                final long fileSize;
+                try {
+                    fileSize = stream == null ? new File(uploadingFilePath).length() : stream.length();
+                } catch (java.io.IOException e) {
+                    failUpload();
+                    return;
+                }
+                if (finalSize < 0 || fileSize != finalSize) {
+                    failUpload();
+                    return;
+                }
                 estimatedSize = 0;
                 totalFileSize = finalSize;
-                calcTotalPartsCount();
-                if (!uploadFirstPartLater && started) {
-                    storeFileUploadInfo();
+                if (stream == null) {
+                    uploadFirstPartLater = false;
+                } else if (requiresFinalRestart(finalSize)) {
+                        restartUpload();
+                    return;
+                } else {
+                    calcTotalPartsCount();
+                    if (uploadFirstPartLater && currentPartNum == totalPartsCount) {
+                        uploadFirstPartLater = false;
+                        nextPartFirst = true;
+                    } else if (!uploadFirstPartLater && started) {
+                        storeFileUploadInfo();
+                    }
                 }
             }
             availableSize = finalSize > 0 ? finalSize : newAvailableSize;
@@ -386,6 +415,7 @@ public class FileUploadOperation {
         SharedPreferences.Editor editor = preferences.edit();
         editor.putInt(fileKey + "_time", uploadStartTime);
         editor.putLong(fileKey + "_size", totalFileSize);
+        editor.putInt(fileKey + "_part_size", uploadChunkSize);
         editor.putLong(fileKey + "_id", currentFileId);
         editor.remove(fileKey + "_uploaded");
         if (isEncrypted) {
@@ -396,16 +426,44 @@ public class FileUploadOperation {
         editor.commit();
     }
 
-    private void calcTotalPartsCount() {
-        if (uploadFirstPartLater) {
-            if (isBigFile) {
-                totalPartsCount = 1 + (int) (((totalFileSize - uploadChunkSize) + uploadChunkSize - 1) / uploadChunkSize);
-            } else {
-                totalPartsCount = 1 + (int) (((totalFileSize - 1024) + uploadChunkSize - 1) / uploadChunkSize);
-            }
-        } else {
-            totalPartsCount = (int) ((totalFileSize + uploadChunkSize - 1) / uploadChunkSize);
+    private boolean requiresFinalRestart(long size) {
+        if (isBigFile != (!forceSmallFile && size > 10L * 1024 * 1024)) return true;
+        if (isEncrypted && size <= readBytesCount) return true;
+        if (uploadFirstPartLater && currentPartNum > 1 && size < readBytesCount) return true;
+        long first = uploadFirstPartLater && !isBigFile ? 1024 : uploadChunkSize;
+        return size > first + (long) (maxUploadParts - 1) * uploadChunkSize;
+    }
+
+    private static int partSizeBytes(long size, int limit, int minimumKiB, boolean estimate) {
+        if (size <= 0 || limit <= 0) {
+            throw new IllegalArgumentException("Invalid upload size or part limit");
         }
+        final long required = 1L + (size - 1L) / limit;
+        if (!estimate && required > MAX_PART_BYTES) {
+            throw new IllegalArgumentException("Upload exceeds the file part limit");
+        }
+        int bytes = minimumKiB * 1024;
+        while (bytes < required && bytes < MAX_PART_BYTES) {
+            bytes *= 2;
+        }
+        return bytes;
+    }
+
+    private void calcTotalPartsCount() {
+        if (estimatedSize != 0) {
+            totalPartsCount = -1;
+            return;
+        }
+        if (totalFileSize <= 0 || totalFileSize > (long) uploadChunkSize * maxUploadParts) {
+            throw new IllegalArgumentException("Invalid total upload size");
+        }
+        final long first = uploadFirstPartLater && !isBigFile ? 1024 : uploadChunkSize;
+        final long remaining = Math.max(0, totalFileSize - first);
+        final long parts = 1 + (remaining + uploadChunkSize - 1) / uploadChunkSize;
+        if (parts > maxUploadParts || currentPartNum > parts) {
+            throw new IllegalArgumentException("Invalid upload part count");
+        }
+        totalPartsCount = (int) parts;
     }
 
     public void setForceSmallFile() {
@@ -450,24 +508,18 @@ public class FileUploadOperation {
                 } else {
                     totalFileSize = cacheFile.length();
                 }
-                if (!forceSmallFile && totalFileSize > 10 * 1024 * 1024) {
-                    isBigFile = true;
-                }
+                isBigFile = !forceSmallFile && totalFileSize > 10 * 1024 * 1024;
 
-                long maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFileParts.get();
-                if (AccountInstance.getInstance(currentAccount).getUserConfig().isPremium() && totalFileSize > FileLoader.DEFAULT_MAX_FILE_SIZE) {
-                    maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFilePartsPremium.get();
-                }
-                uploadChunkSize = (int) Math.max(slowNetwork ? minUploadChunkSlowNetworkSize : isBigFile ? minUploadChunkSizeBig : app.nimarkogram.messenger.AppConfig.uploadSpeedBoost ? minUploadChunkSizeBoost : minUploadChunkSize, (totalFileSize + 1024L * maxUploadParts - 1) / (1024L * maxUploadParts));
-                if (1024 % uploadChunkSize != 0) {
-                    int chunkSize = 64;
-                    while (uploadChunkSize > chunkSize) {
-                        chunkSize *= 2;
-                    }
-                    uploadChunkSize = chunkSize;
-                }
-                maxRequestsCount = Math.max(1, (slowNetwork ? maxUploadingSlowNetworkKBytes : maxUploadingKBytes) / uploadChunkSize);
-                uploadConnectionsCount = AccountInstance.getInstance(currentAccount).getUserConfig().isPremium() ? ConnectionsManager.UploadConnectionsCountPremium : 4;
+                final boolean premium = AccountInstance.getInstance(currentAccount).getUserConfig().isPremium();
+                final int standardLimit = MessagesController.getInstance(currentAccount).config.uploadMaxFileParts.get();
+                maxUploadParts = premium ? MessagesController.getInstance(currentAccount).config.uploadMaxFilePartsPremium.get() : standardLimit;
+                final int sizingLimit = totalFileSize > FileLoader.DEFAULT_MAX_FILE_SIZE ? maxUploadParts : standardLimit;
+                final int minimumKiB = slowNetwork ? minUploadChunkSlowNetworkSize : isBigFile ? minUploadChunkSizeBig
+                        : app.nimarkogram.messenger.AppConfig.uploadSpeedBoost ? minUploadChunkSizeBoost : minUploadChunkSize;
+                uploadChunkSize = partSizeBytes(totalFileSize, sizingLimit, minimumKiB, estimatedSize != 0);
+                calcTotalPartsCount();
+                maxRequestsCount = Math.max(1, (slowNetwork ? maxUploadingSlowNetworkKBytes : maxUploadingKBytes) * 1024 / uploadChunkSize);
+                uploadConnectionsCount = premium ? ConnectionsManager.UploadConnectionsCountPremium : 4;
 
                 if (isEncrypted) {
                     freeRequestIvs = new ArrayList<>(maxRequestsCount);
@@ -476,8 +528,6 @@ public class FileUploadOperation {
                     }
                 }
 
-                uploadChunkSize *= 1024;
-                calcTotalPartsCount();
                 readBuffer = new byte[uploadChunkSize];
 
                 fileKey = Utilities.MD5(currentAccount + ":" + uploadOwnerId + ":" + uploadLoginTime
@@ -485,7 +535,8 @@ public class FileUploadOperation {
                 long fileSize = preferences.getLong(fileKey + "_size", 0);
                 uploadStartTime = (int)(System.currentTimeMillis() / 1000);
                 boolean rewrite = false;
-                if (!uploadFirstPartLater && !nextPartFirst && estimatedSize == 0 && fileSize == totalFileSize) {
+                if (!uploadFirstPartLater && !nextPartFirst && estimatedSize == 0 && fileSize == totalFileSize
+                        && preferences.getInt(fileKey + "_part_size", 0) == uploadChunkSize) {
                     currentFileId = preferences.getLong(fileKey + "_id", 0);
                     int date = preferences.getInt(fileKey + "_time", 0);
                     long uploadedSize = preferences.getLong(fileKey + "_uploaded", 0);
@@ -512,7 +563,7 @@ public class FileUploadOperation {
                             date = 0;
                         }
                         if (date != 0) {
-                            if (uploadedSize > 0) {
+                            if (uploadedSize > 0 && uploadedSize < totalFileSize && uploadedSize % uploadChunkSize == 0) {
                                 readBytesCount = uploadedSize;
                                 currentPartNum = (int) (uploadedSize / uploadChunkSize);
                                 if (!isBigFile) {
@@ -564,6 +615,9 @@ public class FileUploadOperation {
                     rewrite = true;
                 }
                 if (rewrite) {
+                    stream.seek(0);
+                    readBytesCount = 0;
+                    currentPartNum = 0;
                     if (isEncrypted) {
                         iv = new byte[32];
                         key = new byte[32];
@@ -613,7 +667,9 @@ public class FileUploadOperation {
             }
 
             if (estimatedSize != 0) {
-                if (readBytesCount + uploadChunkSize > availableSize) {
+                if (currentPartNum >= maxUploadParts || availableSize <= readBytesCount) return;
+                final long ready = Math.min(availableSize, stream.length()) - readBytesCount;
+                if (ready < uploadChunkSize || isEncrypted && ready == uploadChunkSize) {
                     return;
                 }
             }
@@ -627,9 +683,18 @@ public class FileUploadOperation {
                 }
                 currentPartNum = 0;
             } else {
+                if (estimatedSize == 0 && readBytesCount >= totalFileSize) return;
                 currentRequestBytes = stream.read(readBuffer);
             }
-            if (currentRequestBytes == -1) {
+            if (estimatedSize != 0 && currentRequestBytes < uploadChunkSize) {
+                stream.seek(readBytesCount);
+                return;
+            }
+            final long expectedBytes = nextPartFirst
+                    ? Math.min(isBigFile ? uploadChunkSize : 1024, totalFileSize)
+                    : Math.min(uploadChunkSize, totalFileSize - readBytesCount);
+            if (currentRequestBytes <= 0 || estimatedSize == 0 && currentRequestBytes != expectedBytes) {
+                failUpload();
                 return;
             }
             int toAdd = 0;
@@ -689,7 +754,7 @@ public class FileUploadOperation {
         currentPartNum++;
         currentUploadRequetsCount++;
         final int requestNumFinal = requestNum++;
-        final long currentRequestBytesOffset = currentRequestPartNum + currentRequestBytes;
+        final long currentRequestBytesOffset = readBytesCount;
         final int requestSize = finalRequest.getObjectSize() + 4;
         final int currentOperationGuid = operationGuid;
 

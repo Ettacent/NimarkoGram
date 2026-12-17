@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">माप की इकाई</string>
     <string name="NM_SettingsTemplateOptions">इम्पोर्ट या शेयर करें</string>
     <string name="NM_SettingsMatchingRule">हाइलाइट करने का नियम</string>
-    <string name="NM_PluginReviewFirstIncomplete">सोर्स कोड की जाँच अधूरी है</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">इस श्रेणी के कुछ डिक्लेरेशन या रेफ़रेंस की जाँच नहीं हो पाई।</string>
     <string name="NM_SettingsChatSearch">चैट खोजें</string>
     <string name="Save">सेव करें</string>
     <string name="Discard">छोड़ें</string>

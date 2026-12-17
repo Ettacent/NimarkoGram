@@ -5310,9 +5310,7 @@ public class ArticleViewer extends IArticleViewer implements NotificationCenter.
         searchPanel = new FrameLayout(parentActivity) {
             @Override
             public void onDraw(Canvas canvas) {
-                int bottom = Theme.chat_composeShadowDrawable.getIntrinsicHeight();
-                Theme.chat_composeShadowDrawable.setBounds(0, 0, getMeasuredWidth(), bottom);
-                Theme.chat_composeShadowDrawable.draw(canvas);
+                int bottom = Theme.drawChatComposeShadow(canvas, this);
                 canvas.drawRect(0, bottom, getMeasuredWidth(), getMeasuredHeight(), Theme.chat_composeBackgroundPaint);
             }
         };

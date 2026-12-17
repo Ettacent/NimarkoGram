@@ -109,8 +109,9 @@ public class DrawerLayoutContainer extends FrameLayout {
             - systemAndCutoutInsets.top
             - systemAndCutoutInsets.bottom;
 
-        AndroidUtilities.displaySize.x = newDisplayWidth;
-        AndroidUtilities.displaySize.y = newDisplayHeight;
+        if (newDisplayWidth > 0 && newDisplayHeight > 0) {
+            AndroidUtilities.displaySize.set(newDisplayWidth, newDisplayHeight);
+        }
 
         final int childCount = getChildCount();
         for (int i = 0; i < childCount; i++) {

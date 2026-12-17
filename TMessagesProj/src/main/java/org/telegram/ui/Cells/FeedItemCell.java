@@ -377,7 +377,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         if (message.strippedThumb != null) return true;
         TLRPC.Photo photo = postPhoto(message);
         if (photo != null) return !photo.sizes.isEmpty();
-        TLRPC.Document document = message.getDocument();
+        TLRPC.Document document = message.getDocumentFast();
         return document != null && !document.thumbs.isEmpty();
     }
 
@@ -399,7 +399,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, side, byMinSide, null, true);
             return size != null && size.location != null ? new Preview(ImageLocation.getForPhoto(size, photo), size) : null;
         }
-        TLRPC.Document document = message.getDocument();
+        TLRPC.Document document = message.getDocumentFast();
         if (document != null) {
             TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, side, byMinSide, null, true);
             return size != null && size.location != null ? new Preview(ImageLocation.getForDocument(size, document), size) : null;
@@ -435,7 +435,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
         boolean sharpSmall = false;
         Drawable placeholder = message.strippedThumb;
         TLRPC.Photo photo = postPhoto(message);
-        TLRPC.Document document = message.getDocument();
+        TLRPC.Document document = message.getDocumentFast();
         if (photo != null) {
             TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, side, byMinSide, null, true);
             if (size != null) location = ImageLocation.getForPhoto(size, photo);
@@ -458,7 +458,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
 
     private static float aspectRatio(MessageObject message) {
         int w = 0, h = 0;
-        TLRPC.Document document = message.getDocument();
+        TLRPC.Document document = message.getDocumentFast();
         if (document != null) {
             for (TLRPC.DocumentAttribute attribute : document.attributes) {
                 if (attribute instanceof TLRPC.TL_documentAttributeVideo || attribute instanceof TLRPC.TL_documentAttributeImageSize) {
@@ -480,7 +480,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
     }
 
     private static String videoDuration(MessageObject message) {
-        TLRPC.Document document = message.getDocument();
+        TLRPC.Document document = message.getDocumentFast();
         if (!message.isVideo() || document == null) return null;
         for (TLRPC.DocumentAttribute attribute : document.attributes) {
             if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
@@ -1168,7 +1168,7 @@ public class FeedItemCell extends FrameLayout implements ItemOptions.ScrimView {
             if (photo != null) {
                 if (photo.id == 0 || location.photoId != photo.id || location.dc_id != photo.dc_id) return false;
             } else {
-                TLRPC.Document document = item.getDocument();
+                TLRPC.Document document = autoplay ? item.getDocument() : item.getDocumentFast();
                 if (document == null || document.id == 0) return false;
                 if (autoplay) {
                     if (location.document == null || location.document.id != document.id || location.document.dc_id != document.dc_id) return false;

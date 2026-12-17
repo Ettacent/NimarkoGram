@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components.Paint;
 
 import android.content.Context;
@@ -44,20 +46,23 @@ public class RenderView extends TextureView {
     private DispatchQueue queue;
 
     private Painting painting;
-    private CanvasInternal internal;
+    private volatile CanvasInternal internal;
+    private SurfaceTexture pendingSurface;
+    private int pendingWidth;
+    private int pendingHeight;
     private Input input;
     private ShapeInput shapeInput;
     private Bitmap bitmap;
     private Bitmap blurBitmap;
     private boolean transformedBitmap;
 
-    private boolean firstDrawSent;
+    private volatile boolean firstDrawSent;
 
     private float weight;
     private int color;
     private Brush brush;
 
-    private boolean shuttingDown;
+    private volatile boolean shuttingDown;
 
     public RenderView(Context context, Painting paint, Bitmap bitmap, Bitmap blurBitmap, BlurringShader.BlurManager blurManager) {
         super(context);
@@ -71,53 +76,65 @@ public class RenderView extends TextureView {
         setSurfaceTextureListener(new SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-                if (surface == null || internal != null) {
+                if (surface == null || shuttingDown) {
                     return;
                 }
-                internal = new CanvasInternal(surface, blurManager);
-                internal.setBufferSize(width, height);
-                updateTransform();
-
-                post(() -> {
-                    if (internal != null) {
-                        internal.requestRender();
+                if (internal != null) {
+                    if (internal.stopping && surface != internal.surfaceTexture) {
+                        pendingSurface = surface;
+                        pendingWidth = width;
+                        pendingHeight = height;
                     }
-                });
-
+                    return;
+                }
+                CanvasInternal owner = new CanvasInternal(surface, blurManager);
+                internal = owner;
+                owner.setBufferSize(width, height);
+                updateTransform();
+                owner.start(owner::initialize);
                 if (painting.isPaused()) {
                     painting.onResume();
                 }
+                post(() -> {
+                    if (internal == owner && !owner.stopping) {
+                        owner.requestRender();
+                    }
+                });
             }
 
             @Override
             public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
-                if (internal == null) {
+                if (surface == pendingSurface) {
+                    pendingWidth = width;
+                    pendingHeight = height;
+                    return;
+                }
+                CanvasInternal owner = internal;
+                if (owner == null || owner.stopping || surface != owner.surfaceTexture) {
                     return;
                 }
 
-                internal.setBufferSize(width, height);
+                owner.setBufferSize(width, height);
                 updateTransform();
-                internal.requestRender();
-                internal.postRunnable(() -> {
-                    if (internal != null) {
-                        internal.requestRender();
-                    }
-                });
+                owner.requestRender();
+                owner.postRunnable(owner::requestRender);
             }
 
             @Override
             public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
-                if (internal == null) {
+                if (surface == pendingSurface) {
+                    pendingSurface = null;
                     return true;
                 }
-                if (!shuttingDown) {
-                    painting.onPause(() -> {
-                        internal.shutdown();
-                        internal = null;
-                    });
+                CanvasInternal owner = internal;
+                if (owner == null || owner.surfaceTexture != surface) {
+                    return true;
                 }
-
-                return true;
+                if (!owner.stopping) {
+                    painting.onPause(null);
+                    owner.shutdown();
+                }
+                return owner.detachSurface();
             }
 
             @Override
@@ -311,14 +328,17 @@ public class RenderView extends TextureView {
     }
 
     public void shutdown() {
+        if (shuttingDown) {
+            return;
+        }
         shuttingDown = true;
-
-        if (internal != null) {
-            performInContext(() -> {
-                painting.cleanResources(transformedBitmap);
-                internal.shutdown();
-                internal = null;
-            });
+        pendingSurface = null;
+        CanvasInternal owner = internal;
+        if (owner == null) {
+            painting.discardBackup();
+        } else if (!owner.stopping) {
+            performInContext(() -> painting.cleanResources(transformedBitmap));
+            owner.shutdown();
         }
 
         setVisibility(View.GONE);
@@ -331,12 +351,16 @@ public class RenderView extends TextureView {
     private class CanvasInternal extends DispatchQueue {
         private static final int EGL_CONTEXT_CLIENT_VERSION = 0x3098;
         private static final int EGL_OPENGL_ES2_BIT = 4;
-        private SurfaceTexture surfaceTexture;
+        private final SurfaceTexture surfaceTexture;
+        private volatile boolean stopping;
+        private boolean stopped;
+        private boolean releaseSurface;
+        private boolean blurAttached;
         private EGL10 egl10;
         private EGLDisplay eglDisplay;
         private EGLContext eglContext;
         private EGLSurface eglSurface;
-        private boolean initialized;
+        private volatile boolean initialized;
         private volatile boolean ready;
 
         private int bufferWidth;
@@ -348,19 +372,57 @@ public class RenderView extends TextureView {
         private final BlurringShader.BlurManager blurManager;
 
         public CanvasInternal(SurfaceTexture surface, BlurringShader.BlurManager blurManager) {
-            super("CanvasInternal");
+            super("CanvasInternal", false);
             this.blurManager = blurManager;
             surfaceTexture = surface;
         }
 
+        private void initialize() {
+            initialized = bitmap != null && !bitmap.isRecycled() && initGL();
+            if (!initialized) {
+                stopping = true;
+                Looper.myLooper().quitSafely();
+            }
+        }
+
         @Override
         public void run() {
-            if (bitmap == null || bitmap.isRecycled()) {
+            try {
+                super.run();
+            } finally {
+                initialized = false;
+                ready = false;
+                try {
+                    finish();
+                } finally {
+                    synchronized (this) {
+                        stopped = true;
+                        if (releaseSurface) {
+                            surfaceTexture.release();
+                        }
+                    }
+                    AndroidUtilities.runOnUIThread(this::retired);
+                }
+            }
+        }
+
+        private synchronized boolean detachSurface() {
+            releaseSurface = !stopped;
+            return stopped;
+        }
+
+        private void retired() {
+            if (internal != this) {
                 return;
             }
-
-            initialized = initGL();
-            super.run();
+            internal = null;
+            if (shuttingDown) {
+                painting.discardBackup();
+            } else if (pendingSurface != null) {
+                SurfaceTexture next = pendingSurface;
+                pendingSurface = null;
+                getSurfaceTextureListener().onSurfaceTextureAvailable(next, pendingWidth, pendingHeight);
+            }
         }
 
         private boolean initGL() {
@@ -371,16 +433,15 @@ public class RenderView extends TextureView {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglGetDisplay failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
-                finish();
                 return false;
             }
 
             int[] version = new int[2];
             if (!egl10.eglInitialize(eglDisplay, version)) {
+                eglDisplay = null;
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglInitialize failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
-                finish();
                 return false;
             }
 
@@ -401,7 +462,6 @@ public class RenderView extends TextureView {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglChooseConfig failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
-                finish();
                 return false;
             } else if (configsCount[0] > 0) {
                 eglConfig = configs[0];
@@ -409,29 +469,21 @@ public class RenderView extends TextureView {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglConfig not initialized");
                 }
-                finish();
                 return false;
             }
 
             int[] attrib_list = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL10.EGL_NONE};
             EGLContext parentContext = blurManager != null ? blurManager.getParentContext() : EGL10.EGL_NO_CONTEXT;
             eglContext = egl10.eglCreateContext(eglDisplay, eglConfig, parentContext, attrib_list);
-            if (eglContext == null) {
+            if (eglContext == null || eglContext == EGL10.EGL_NO_CONTEXT) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglCreateContext failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
-                finish();
                 return false;
             }
-            if (blurManager != null) {
-                blurManager.acquiredContext(eglContext);
-                blurManager.attach(safeRequestRender);
-            }
-
             if (surfaceTexture instanceof SurfaceTexture) {
                 eglSurface = egl10.eglCreateWindowSurface(eglDisplay, eglConfig, surfaceTexture, null);
             } else {
-                finish();
                 return false;
             }
 
@@ -439,15 +491,18 @@ public class RenderView extends TextureView {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("createWindowSurface failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
-                finish();
                 return false;
             }
             if (!egl10.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglMakeCurrent failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
-                finish();
                 return false;
+            }
+            if (blurManager != null) {
+                blurManager.acquiredContext(eglContext);
+                blurManager.attach(safeRequestRender);
+                blurAttached = true;
             }
 
             GLES20.glEnable(GLES20.GL_BLEND);
@@ -504,11 +559,9 @@ public class RenderView extends TextureView {
         private Runnable drawRunnable = new Runnable() {
             @Override
             public void run() {
-                if (!initialized || shuttingDown) {
+                if (stopping || shuttingDown || !setCurrentContext()) {
                     return;
                 }
-
-                setCurrentContext();
 
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
                 GLES20.glViewport(0, 0, bufferWidth, bufferHeight);
@@ -522,8 +575,12 @@ public class RenderView extends TextureView {
 
                 egl10.eglSwapBuffers(eglDisplay, eglSurface);
                 if (!firstDrawSent) {
-                    firstDrawSent = true;
-                    AndroidUtilities.runOnUIThread(() -> delegate.onFirstDraw());
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (!firstDrawSent && !stopping && !shuttingDown && internal == CanvasInternal.this && delegate != null) {
+                            firstDrawSent = true;
+                            delegate.onFirstDraw();
+                        }
+                    });
                 }
 
                 if (!ready) {
@@ -564,36 +621,28 @@ public class RenderView extends TextureView {
             postRunnable(scheduledRunnable, 1);
         }
 
-        public void finish() {
-            if (eglSurface != null) {
+        private void finish() {
+            if (eglDisplay == null || eglDisplay == EGL10.EGL_NO_DISPLAY) {
+                return;
+            }
+            if (blurAttached) {
+                blurManager.detach(safeRequestRender);
+                blurManager.destroyedContext(eglContext);
+            }
+            if (eglSurface != null && eglSurface != EGL10.EGL_NO_SURFACE) {
                 egl10.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
                 egl10.eglDestroySurface(eglDisplay, eglSurface);
-                eglSurface = null;
             }
-            if (eglContext != null) {
-                if (blurManager != null) {
-                    blurManager.destroyedContext(eglContext);
-                }
+            if (eglContext != null && eglContext != EGL10.EGL_NO_CONTEXT) {
                 egl10.eglDestroyContext(eglDisplay, eglContext);
-                eglContext = null;
             }
-            if (eglDisplay != null) {
-                egl10.eglTerminate(eglDisplay);
-                eglDisplay = null;
-            }
-            if (blurManager != null) {
-                blurManager.detach(safeRequestRender);
-            }
+            egl10.eglTerminate(eglDisplay);
+            android.opengl.EGL14.eglReleaseThread();
         }
 
         public void shutdown() {
-            postRunnable(() -> {
-                finish();
-                Looper looper = Looper.myLooper();
-                if (looper != null) {
-                    looper.quit();
-                }
-            });
+            stopping = true;
+            postRunnable(() -> Looper.myLooper().quitSafely());
         }
 
         public Bitmap getTexture() {
@@ -601,21 +650,29 @@ public class RenderView extends TextureView {
         }
 
         public Bitmap getTexture(final boolean onlyBlur, final boolean includeBlur) {
-            if (!initialized) {
+            if (!initialized || stopping) {
                 return null;
             }
             final CountDownLatch countDownLatch = new CountDownLatch(1);
             final Bitmap[] object = new Bitmap[1];
-            try {
-                postRunnable(() -> {
-                    Painting.PaintingData data = painting.getPaintingData(new RectF(0, 0, painting.getSize().width, painting.getSize().height), false, onlyBlur, includeBlur);
-                    if (data != null) {
-                        object[0] = data.bitmap;
+            if (!postRunnable(() -> {
+                try {
+                    if (setCurrentContext()) {
+                        Painting.PaintingData data = painting.getPaintingData(new RectF(0, 0, painting.getSize().width, painting.getSize().height), false, onlyBlur, includeBlur);
+                        if (data != null) {
+                            object[0] = data.bitmap;
+                        }
                     }
+                } finally {
                     countDownLatch.countDown();
-                });
+                }
+            })) {
+                return null;
+            }
+            try {
                 countDownLatch.await();
-            } catch (Exception e) {
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 FileLog.e(e);
             }
             return object[0];
@@ -630,17 +687,15 @@ public class RenderView extends TextureView {
     }
 
     public void performInContext(final Runnable action) {
-        if (internal == null) {
+        CanvasInternal owner = internal;
+        if (owner == null || owner.stopping) {
             return;
         }
 
-        internal.postRunnable(() -> {
-            if (internal == null || !internal.initialized) {
-                return;
+        owner.postRunnable(() -> {
+            if (owner.setCurrentContext()) {
+                action.run();
             }
-
-            internal.setCurrentContext();
-            action.run();
         });
     }
 

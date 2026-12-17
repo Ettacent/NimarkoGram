@@ -12,6 +12,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
@@ -40,6 +41,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AnimatedTextView;
+import org.telegram.ui.Components.CounterTextTransition;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieImageView;
@@ -171,6 +173,7 @@ public class NotificationPermissionDialog extends BottomSheet implements Notific
     }
 
     private static class CounterView extends View implements Theme.Colorable {
+        private final Path counterClipPath = new Path();
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG), strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final AnimatedFloat alpha = new AnimatedFloat(this, 0, 320, CubicBezierInterpolator.EASE_OUT_QUINT);
 
@@ -191,7 +194,7 @@ public class NotificationPermissionDialog extends BottomSheet implements Notific
             textDrawable.getPaint().setStrokeJoin(Paint.Join.ROUND);
             textDrawable.setTextSize(AndroidUtilities.dp(13.3f));
             textDrawable.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
-            textDrawable.setOverrideFullWidth(AndroidUtilities.dp(64));
+            textDrawable.setOverrideFullWidth(AndroidUtilities.displaySize.x);
             textDrawable.setGravity(Gravity.CENTER_HORIZONTAL);
         }
 
@@ -238,10 +241,11 @@ public class NotificationPermissionDialog extends BottomSheet implements Notific
         protected void onDraw(Canvas canvas) {
             float alpha = this.alpha.set(lastCount > 0 ? 1 : 0);
 
-            canvas.save();
-            canvas.scale(countScale * alpha, countScale * alpha, getWidth() / 2f, getHeight() / 2f);
-
             float w = textDrawable.getCurrentWidth() + AndroidUtilities.dpf2(12.66f), h = AndroidUtilities.dpf2(20.3f);
+            float scale = Math.min(countScale, getWidth() / (w + strokePaint.getStrokeWidth())) * alpha;
+            canvas.save();
+            canvas.scale(scale, scale, getWidth() / 2f, getHeight() / 2f);
+
             AndroidUtilities.rectTmp.set((getWidth() - w) / 2f, (getHeight() - h) / 2f, (getWidth() + w) / 2f, (getHeight() + h) / 2f);
 
             strokePaint.setAlpha((int) (0xFF * alpha));
@@ -250,6 +254,9 @@ public class NotificationPermissionDialog extends BottomSheet implements Notific
             canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(30), AndroidUtilities.dp(30), fillPaint);
 
             canvas.save();
+            if (textDrawable.isAnimating()) {
+                CounterTextTransition.clipRoundRect(canvas, counterClipPath, AndroidUtilities.rectTmp, AndroidUtilities.dp(30));
+            }
             canvas.translate(0, -AndroidUtilities.dp(1));
             textDrawable.setBounds(0, 0, getWidth(), getHeight());
             textDrawable.draw(canvas);

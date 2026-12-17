@@ -560,23 +560,58 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return false;
     }
 
-    public boolean checkUnreadReactions(float clipTop, int clipBottom) {
-        if (!reactionsLayoutInBubble.hasUnreadReactions) {
+    private static MessageObject reactionLayoutOwner(MessageObject message, MessageObject.GroupedMessages group) {
+        if (message == null || message.messageOwner == null || !message.shouldDrawReactions() || message.isExpiredStory()) {
+            return null;
+        }
+        if (group != null && group.posArray.size() > 1) {
+            MessageObject.GroupedMessagePosition position = group.getPosition(message);
+            if (position != null) {
+                return (position.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0 ? group.findPrimaryMessageObject() : null;
+            }
+        }
+        return message;
+    }
+
+    public MessageObject getReactionOwner() {
+        if (messageObjectToSet != null || reactionsLayoutInBubble.isEmpty || isFilteredMessageCollapsed()
+                || currentPosition != null && ((currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) == 0
+                    || currentMessagesGroup == null || currentMessagesGroup.getPosition(currentMessageObject) != currentPosition)) {
+            return null;
+        }
+        MessageObject owner = reactionLayoutOwner(currentMessageObject, currentMessagesGroup);
+        return owner != null && reactionsLayoutInBubble.isBoundTo(owner) ? owner : null;
+    }
+
+    public boolean isReactionVisible(float clipTop, int clipBottom) {
+        if (!wasLayout || !attachedToWindow || getReactionOwner() == null || currentMessageObject.preview
+                || enterTransitionInProgress && currentMessageObject.isAnimatedEmojiStickers()
+                || reactionsLayoutInBubble.isSmall && timeLayout == null) {
             return false;
         }
-        float y = getY() + reactionsLayoutInBubble.y;
-        if (y > clipTop && y + reactionsLayoutInBubble.height - dp(16) < clipBottom) {
-            return true;
+        updateReactionLayoutPosition();
+        return reactionsLayoutInBubble.isReactionVisible(clipTop, clipBottom,
+                transitionParams.animateChange ? transitionParams.animateChangeProgress : 1f);
+    }
+
+    public boolean checkUnreadReactions(float clipTop, int clipBottom) {
+        return isReactionVisible(clipTop, clipBottom) && reactionsLayoutInBubble.hasUnreadReactions;
+    }
+
+    public boolean clearUnreadReactions(MessageObject expectedOwner) {
+        if (expectedOwner == null || getReactionOwner() != expectedOwner) {
+            return false;
         }
-        return false;
+        reactionsLayoutInBubble.hasUnreadReactions = false;
+        return expectedOwner.clearUnreadReactionFlags();
     }
 
     public void markReactionsAsRead() {
-        reactionsLayoutInBubble.hasUnreadReactions = false;
-        if (currentMessageObject == null) {
-            return;
+        MessageObject owner = getReactionOwner();
+        if (owner != null) {
+            reactionsLayoutInBubble.hasUnreadReactions = false;
+            owner.markReactionsAsRead();
         }
-        currentMessageObject.markReactionsAsRead();
     }
 
     public void markPollVotesAsRead() {
@@ -2002,6 +2037,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     public ChatMessageCell(Context context, int currentAccount, boolean canDrawBackgroundInParent, ChatMessageSharedResources sharedResources, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        if (Theme.chat_msgInDrawable == null) {
+            Theme.createChatResources(context, false);
+        }
         this.currentAccount = currentAccount;
         this.resourcesProvider = resourcesProvider;
         this.canDrawBackgroundInParent = canDrawBackgroundInParent;
@@ -7198,6 +7236,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 newReply != lastReplyMessage ||
                 messageObject.translated != lastTranslated;
         boolean groupChanged = groupedMessages != currentMessagesGroup;
+        MessageObject reactionOwner = reactionLayoutOwner(messageObject, groupedMessages);
+        boolean reactionsChanged = messageObject.reactionsChanged || !reactionsLayoutInBubble.isBoundTo(reactionOwner);
         boolean pollChanged = false;
 
         if (!reactionOwnerChanged && !messageIdChanged && currentMessageObject != null) {
@@ -7282,7 +7322,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (messageObject.updateSideMenuEnabled(isSideMenuEnabled)) {
             messageChanged = true;
         }
-        if (messageChanged || dataChanged || groupChanged || pollChanged || widthChanged && messageObject.isPoll() || isPhotoDataChanged(messageObject) || pinnedBottom != bottomNear || pinnedTop != topNear) {
+        if (messageChanged || dataChanged || groupChanged || reactionsChanged || pollChanged || widthChanged && messageObject.isPoll() || isPhotoDataChanged(messageObject) || pinnedBottom != bottomNear || pinnedTop != topNear) {
             postRunnableHolder.clear();
 
             if (stickerSetIcons != null) {
@@ -7676,24 +7716,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             boolean canChangeRadius = true;
 
 
-            if (reactionOwnerChanged || messageIdChanged || groupChanged || messageObject.reactionsChanged || wasPlayingRound != isPlayingRound) {
+            if (reactionOwnerChanged || messageIdChanged || groupChanged || reactionsChanged || wasPlayingRound != isPlayingRound) {
                 messageObject.reactionsChanged = false;
-                boolean isTag = messageObject.messageOwner != null && messageObject.messageOwner.reactions != null && messageObject.messageOwner.reactions.reactions_as_tags;
-                if (messageObject.shouldDrawReactions() && !messageObject.isExpiredStory() && (currentPosition == null || ((currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0))) {
-                    boolean isSmall = !messageObject.shouldDrawReactionsInLayout();
-                    if (currentPosition != null) {
-                        MessageObject primaryMessage = groupedMessages.findPrimaryMessageObject();
-                        if (primaryMessage == null) {
-                            reactionsLayoutInBubble.setMessage(null, false, false, resourcesProvider);
-                        } else {
-                            if (!isTag && primaryMessage.messageOwner != null) {
-                                isTag = primaryMessage.messageOwner.reactions != null && primaryMessage.messageOwner.reactions.reactions_as_tags;
-                            }
-                            reactionsLayoutInBubble.setMessage(primaryMessage, isSmall, isTag, resourcesProvider);
-                        }
-                    } else {
-                        reactionsLayoutInBubble.setMessage(messageObject, isSmall, isTag, resourcesProvider);
-                    }
+                if (reactionOwner != null) {
+                    boolean isTag = messageObject.messageOwner.reactions != null && messageObject.messageOwner.reactions.reactions_as_tags
+                            || reactionOwner.messageOwner.reactions != null && reactionOwner.messageOwner.reactions.reactions_as_tags;
+                    reactionsLayoutInBubble.setMessage(reactionOwner, !messageObject.shouldDrawReactionsInLayout(), isTag, resourcesProvider);
                 } else {
                     reactionsLayoutInBubble.setMessage(null, false, false, resourcesProvider);
                 }
@@ -14974,9 +15002,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public void drawMessageText(float textX, float textY, Canvas canvas, ArrayList<MessageObject.TextLayoutBlock> textLayoutBlocks, float rtlOffset, boolean origin, float alpha, boolean drawAllBlocks, boolean drawOnlyText, boolean caption, boolean explanation) {
-        if (textLayoutBlocks == null || textLayoutBlocks.isEmpty() || alpha == 0) {
+        if (textLayoutBlocks == null || textLayoutBlocks.isEmpty() || alpha <= 0f || !Float.isFinite(alpha)) {
             return;
         }
+        alpha = Math.min(alpha, 1f);
 
         int firstVisibleBlockNum;
         int lastVisibleBlockNum;

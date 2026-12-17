@@ -8243,6 +8243,7 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
 
     public static void reloadAllResources(Context context) {
         destroyResources();
+        chat_composeShadowDrawable = null;
         if (chat_msgInDrawable != null) {
             chat_msgInDrawable = null;
             currentColor = 0;
@@ -8496,6 +8497,24 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         }
     }
 
+    public static Drawable getChatComposeShadow(Context context) {
+        if (chat_composeShadowDrawable == null) {
+            if (chat_composeBackgroundPaint == null) createCommonChatResources();
+            chat_composeShadowDrawable = context.getResources().getDrawable(R.drawable.compose_panel_shadow).mutate();
+            setDrawableColorByKey(chat_composeShadowDrawable, key_chat_messagePanelShadow);
+            chat_composeBackgroundPaint.setColor(getColor(key_chat_messagePanelBackground));
+        }
+        return chat_composeShadowDrawable;
+    }
+
+    public static int drawChatComposeShadow(Canvas canvas, View view) {
+        final Drawable shadow = getChatComposeShadow(view.getContext());
+        final int height = shadow.getIntrinsicHeight();
+        shadow.setBounds(0, 0, view.getMeasuredWidth(), height);
+        shadow.draw(canvas);
+        return height;
+    }
+
     public static void createChatResources(Context context, boolean fontsOnly) {
         createCommonChatResources();
 
@@ -8656,7 +8675,7 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
             chat_locationDrawable[0] = resources.getDrawable(R.drawable.msg_location).mutate();
             chat_locationDrawable[1] = resources.getDrawable(R.drawable.msg_location).mutate();
 
-            chat_composeShadowDrawable = context.getResources().getDrawable(R.drawable.compose_panel_shadow).mutate();
+            getChatComposeShadow(context);
             chat_composeShadowRoundDrawable = context.getResources().getDrawable(R.drawable.sheet_shadow_round).mutate();
 
             chat_roundVideoShadow = new RoundVideoShadow();
@@ -8765,6 +8784,10 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
             return;
         }
 
+        if (!fontsOnly && chat_composeShadowDrawable != null) {
+            setDrawableColorByKey(chat_composeShadowDrawable, key_chat_messagePanelShadow);
+            chat_composeBackgroundPaint.setColor(getColor(key_chat_messagePanelBackground));
+        }
         if (chat_msgInDrawable != null && !fontsOnly) {
             chat_gamePaint.setColor(getColor(key_chat_previewGameText));
             chat_durationPaint.setColor(getColor(key_chat_previewDurationText));
@@ -8781,7 +8804,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
             chat_actionTextPaint.linkColor = getColor(key_chat_serviceLink);
             chat_unlockExtendedMediaTextPaint.setColor(getColor(key_chat_serviceText));
             chat_contextResult_titleTextPaint.setColor(getColor(key_windowBackgroundWhiteBlackText));
-            chat_composeBackgroundPaint.setColor(getColor(key_chat_messagePanelBackground));
             chat_timeBackgroundPaint.setColor(getColor(key_chat_mediaTimeBackground));
 
             setDrawableColorByKey(chat_msgNoSoundDrawable, key_chat_mediaTimeText);
@@ -8886,7 +8908,6 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
             setDrawableColor(chat_psaHelpDrawable[0], getColor(key_chat_inViews));
             setDrawableColor(chat_psaHelpDrawable[1], getColor(key_chat_outViews));
 
-            setDrawableColorByKey(chat_composeShadowDrawable, key_chat_messagePanelShadow);
             setDrawableColorByKey(chat_composeShadowRoundDrawable, key_chat_messagePanelBackground);
 
             int color = getColor(key_chat_outAudioSeekbarFill);

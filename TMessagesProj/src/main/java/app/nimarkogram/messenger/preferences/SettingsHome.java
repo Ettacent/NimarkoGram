@@ -47,6 +47,7 @@ final class SettingsHome {
     private final TextView channel;
     private int buttonFill;
     private int buttonInk;
+    private int compactBy;
 
     SettingsHome(MainPreferencesActivity owner, Context context, Runnable openChannel) {
         this.owner = owner;
@@ -141,6 +142,7 @@ final class SettingsHome {
         list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateScroll(list));
         header.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateScroll(list));
         ViewTreeObserver.OnPreDrawListener beforeDraw = () -> {
+            if (fitToViewport(list)) return false;
             updateScroll(list);
             return true;
         };
@@ -156,6 +158,33 @@ final class SettingsHome {
             }
         });
         if (header.isAttachedToWindow()) header.getViewTreeObserver().addOnPreDrawListener(beforeDraw);
+    }
+
+    private boolean fitToViewport(RecyclerView list) {
+        if (list.isLayoutRequested() || list.isComputingLayout() || list.getHeight() == 0
+                || !(header.getParent() instanceof View first) || first.getParent() != list
+                || list.getAdapter() == null || list.hasPendingAdapterUpdates()) return false;
+        int available = list.getHeight() - list.getPaddingTop() - list.getPaddingBottom();
+        if (available <= 0) return false;
+        RecyclerView.ViewHolder last = list.findViewHolderForAdapterPosition(list.getAdapter().getItemCount() - 1);
+        int footerRoom = dp(16) - dp(8);
+        int headerRoom = dp(17) - dp(10);
+        int logoRoom = dp(72) - dp(52);
+        int limit = footerRoom + headerRoom + logoRoom;
+        int overflow = last == null ? limit + 1
+                : last.itemView.getBottom() - first.getTop() + compactBy - available;
+        int shrink = Math.max(0, Math.min(overflow, limit));
+        if (shrink == compactBy) return false;
+        compactBy = shrink;
+        int bottom = Math.min(shrink, footerRoom);
+        int gap = Math.min(shrink - bottom, headerRoom);
+        int size = dp(72) - (shrink - bottom - gap);
+        footer.setPadding(dp(12), dp(5), dp(12), dp(16) - bottom);
+        header.setPadding(dp(16), dp(4), dp(16), dp(17) - gap);
+        if (mark.getLayoutParams().height != size) {
+            mark.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        }
+        return true;
     }
 
     private static float bottomStretchInset(RecyclerView list) {

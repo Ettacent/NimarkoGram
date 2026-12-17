@@ -9,12 +9,15 @@ import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.text.Spanned;
 import android.text.TextUtils;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
-import android.view.animation.AccelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 
+import androidx.core.view.AccessibilityDelegateCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -44,6 +47,8 @@ import org.telegram.ui.SettingsActivity;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 
 import app.nimarkogram.messenger.distribution.ClientPlugins;
@@ -82,9 +87,9 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     private int channelRequest;
     private int channelGeneration;
     private Runnable channelTimeout;
-    private UniversalRecyclerView resultsList;
+    private SearchResultsList resultsList;
     private FrameLayout searchPanel;
-    private static final int SEARCH_DELAY_MS = 150;
+    private static final int SEARCH_DELAY_MS = 80;
     private static final int PAGE_DURATION_MS = 180;
     private final BoolAnimator searchPage = new BoolAnimator(0,
             (id, factor, fraction, animator) -> applySearchProgress(),
@@ -196,13 +201,35 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
 
         @Override
         public boolean compare(AdapterWithDiffUtils.Item item) {
-            return item instanceof SearchHeading;
+            return item instanceof SearchHeading other && id == other.id;
+        }
+    }
+
+    private static final class SearchResultRow extends UItem {
+        private final int position;
+
+        SearchResultRow(SettingsSearchIndex.Entry entry, int position, CharSequence label, String description) {
+            super(UItem.getFactory(SettingsActivity.SettingCell.Factory.class).viewType, false);
+            this.position = position;
+            id = entry.guid;
+            object = entry;
+            iconResId = entry.iconRes == 0 ? R.drawable.msg_settings_solar : entry.iconRes;
+            IconBackgroundColors colors = searchColors(entry.screen);
+            longValue = ((long) colors.bottom << 32) | (colors.top & 0xFFFFFFFFL);
+            text = label;
+            subtext = description;
+        }
+
+        @Override
+        public boolean compare(AdapterWithDiffUtils.Item item) {
+            return item instanceof SearchResultRow other && object == other.object
+                    && Math.abs(position - other.position) <= 2;
         }
     }
 
     private void fillSearchItems(ArrayList<UItem> items) {
         if (displayedQuery.isEmpty()) {
-            items.add(new SearchHeading(LocaleController.getString(R.string.NM_SettingsQuickAccess)));
+            items.add(new SearchHeading(LocaleController.getString(R.string.NM_SettingsQuickAccess)).setId(ID_HEADER));
             fillCategories(items);
             return;
         }
@@ -213,6 +240,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
 
         items.add(new SearchHeading(LocaleController.getString(R.string.Search) + " · "
                 + LocaleController.formatNumber(matches.size(), ' ')));
+        String word = " " + displayedQuery;
         for (SettingsSearchIndex.Entry entry : matches) {
             String[] path = entry.path();
             String description;
@@ -227,11 +255,11 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             } else {
                 description = TextUtils.join(LocaleController.isRTL ? " ‹ " : " › ", path);
             }
-            IconBackgroundColors colors = searchColors(entry.screen);
-            int icon = entry.iconRes == 0 ? R.drawable.msg_settings_solar : entry.iconRes;
-            CharSequence title = AndroidUtilities.generateSearchName(entry.title(), null, displayedQuery);
-            UItem row = SettingsActivity.SettingCell.Factory.of(entry.guid, colors.top, colors.bottom, icon, title, description);
-            row.object = entry;
+            String label = entry.title().trim();
+            String lower = label.toLowerCase();
+            CharSequence title = lower.startsWith(displayedQuery) || lower.contains(word)
+                    ? AndroidUtilities.generateSearchName(label, null, displayedQuery) : label;
+            UItem row = new SearchResultRow(entry, items.size(), title, description);
             if (title instanceof Spanned text
                     && text.nextSpanTransition(-1, text.length(), Object.class) < text.length()) {
                 row.object2 = displayedQuery;
@@ -257,81 +285,209 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         };
     }
 
-    private final class SearchAnimator extends DefaultItemAnimator {
-        private static final TimeInterpolator EXIT = new AccelerateInterpolator();
+    private static final class SearchAnimator extends DefaultItemAnimator {
+        private static final int DURATION = 240;
+        private static final int ARRIVAL_MS = 44;
+        private static final int INTERRUPTED_ARRIVAL_MS = 80;
+        private static final float OVERLAP_ALPHA = .1f;
+        private final HashSet<RecyclerView.ViewHolder> fadingMoves = new HashSet<>();
+        private final IdentityHashMap<View, UItem> previousItems = new IdentityHashMap<>();
+        private final UniversalAdapter adapter;
+        private boolean interrupted;
+        private boolean replacingRows;
 
-        SearchAnimator(RecyclerView list) {
+        SearchAnimator(UniversalAdapter adapter) {
+            this.adapter = adapter;
             setSupportsChangeAnimations(false);
             setDelayAnimations(false);
-            setRemoveDuration(60);
-            setMoveDuration(160);
-            setAddDuration(116);
-            setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-            setMoveInterpolator(new AccelerateDecelerateInterpolator());
-            listenToAnimationUpdates(list::invalidate);
+            setAddDuration(150);
+            setRemoveDuration(110);
+            setMoveDuration(DURATION);
+            setChangeDuration(0);
+            setInterpolator(CubicBezierInterpolator.EASE_BOTH);
+            setMoveInterpolator(CubicBezierInterpolator.DEFAULT);
+        }
+
+        boolean entering(RecyclerView.ViewHolder holder) {
+            return mPendingAdditions.contains(holder) || isHolderAdding(holder);
+        }
+
+        boolean leaving(RecyclerView.ViewHolder holder) {
+            return mPendingRemovals.contains(holder) || isHolderRemoving(holder);
+        }
+
+        void prepareUpdate(boolean hasRows) {
+            interrupted = !mPendingAdditions.isEmpty();
+            for (RecyclerView.ViewHolder holder : mAddAnimations) {
+                if (holder.itemView.getAlpha() < .5f) {
+                    interrupted = true;
+                    break;
+                }
+            }
+            replacingRows = interrupted && hasRows;
+            setAddDuration(interrupted ? 110 : 150);
+        }
+
+        @Override
+        public TimeInterpolator getAddInterpolator() {
+            return interrupted ? CubicBezierInterpolator.EASE_OUT : super.getAddInterpolator();
+        }
+
+        private long rowDelay(View row) {
+            int rank = Math.round(row.getY() / AndroidUtilities.dp(60));
+            return 12L * Math.max(0, Math.min(5, rank));
+        }
+
+        private long interruptDelay(View row) {
+            return row.getAlpha() == 1f ? rowDelay(row) : 0;
         }
 
         @Override
         public TimeInterpolator getRemoveInterpolator() {
-            return EXIT;
+            return mPendingMoves.isEmpty() ? super.getRemoveInterpolator() : CubicBezierInterpolator.EASE_OUT;
         }
 
-        private long exitDelay(View view) {
-            if (view instanceof SettingsActivity.SettingCell && !displayedQuery.isEmpty() && matches.isEmpty()) {
-                return getRemoveDuration();
-            }
-            for (MoveInfo move : mPendingMoves) {
-                if (crosses(move, view)) return 0;
-            }
-            return Math.min(104, Math.max(0, view.getTop()) * 18L / AndroidUtilities.dp(60));
-        }
-
-        private static boolean crosses(MoveInfo move, View view) {
-            return Math.min(move.fromY, move.toY) < view.getBottom()
-                    && Math.max(move.fromY, move.toY) + move.holder.itemView.getHeight() > view.getTop();
+        private boolean sameRow(View outgoing, View incoming, UItem item) {
+            if (outgoing.getY() != incoming.getY() || outgoing.getHeight() != incoming.getHeight()) return false;
+            UItem previous = previousItems.get(outgoing);
+            return previous != null && previous.viewType == item.viewType
+                    && previous.iconResId == item.iconResId && TextUtils.equals(previous.text, item.text)
+                    && TextUtils.equals(previous.subtext, item.subtext);
         }
 
         @Override
-        public void runPendingAnimations() {
-            setMoveDelay(mPendingRemovals.isEmpty() ? 0 : getRemoveDuration());
-            super.runPendingAnimations();
-        }
-
-        @Override
-        protected void animateRemoveImpl(RecyclerView.ViewHolder holder) {
-            super.animateRemoveImpl(holder, exitDelay(holder.itemView));
+        public void animateRemoveImpl(RecyclerView.ViewHolder holder, long delay) {
+            if (!replacingRows) {
+                if (!interrupted && mPendingMoves.isEmpty()) delay += rowDelay(holder.itemView);
+                super.animateRemoveImpl(holder, delay);
+                return;
+            }
+            long duration = getRemoveDuration();
+            setRemoveDuration(Math.max(1, Math.round(duration * holder.itemView.getAlpha())));
+            try {
+                super.animateRemoveImpl(holder, delay + interruptDelay(holder.itemView));
+            } finally {
+                setRemoveDuration(duration);
+            }
         }
 
         @Override
         public void animateAddImpl(RecyclerView.ViewHolder holder, long delay) {
             View view = holder.itemView;
-            for (RecyclerView.ViewHolder removed : mRemoveAnimations) {
-                View old = removed.itemView;
-                int inset = view instanceof SettingsActivity.SettingCell && old instanceof SettingsActivity.SettingCell
-                        ? 0 : AndroidUtilities.dp(6);
-                if (view.getTop() + inset < old.getBottom() && view.getBottom() - inset > old.getTop()) {
-                    delay = Math.max(delay, old.animate().getStartDelay() + getRemoveDuration());
-                }
+            if (interrupted && !replacingRows) {
+                super.animateAddImpl(holder, delay);
+                return;
             }
-            for (MoveInfo move : currentMoves) {
-                if (crosses(move, view)) delay = Math.max(delay, getMoveDelay() + getMoveDuration());
+            if (!interrupted && !mMoveAnimations.isEmpty()) {
+                delay += ARRIVAL_MS;
+            } else {
+                long wait = 0;
+                UItem item = interrupted ? adapter.getItem(holder.getAdapterPosition()) : null;
+                for (RecyclerView.ViewHolder old : mRemoveAnimations) {
+                    View row = old.itemView;
+                    float alpha = row.getAlpha();
+                    if (alpha <= OVERLAP_ALPHA) continue;
+                    float overlap = Math.min(row.getY() + row.getHeight(), view.getBottom()) - Math.max(row.getY(), view.getTop());
+                    if (overlap <= Math.min(row.getHeight(), view.getHeight()) * .25f) continue;
+                    if (!interrupted) {
+                        wait = ARRIVAL_MS + rowDelay(view);
+                        break;
+                    }
+                    if (item != null && sameRow(row, view, item)) continue;
+                    wait = Math.max(wait, interruptDelay(row) + Math.round((alpha - OVERLAP_ALPHA) * INTERRUPTED_ARRIVAL_MS));
+                }
+                delay += wait;
             }
             super.animateAddImpl(holder, delay);
+        }
+
+        @Override
+        public boolean animateDisappearance(RecyclerView list, RecyclerView.ViewHolder holder,
+                                            ItemHolderInfo before, ItemHolderInfo after) {
+            View row = holder.itemView;
+            float alpha = row.getAlpha();
+            if (alpha == 0f) {
+                endAnimation(holder);
+                dispatchRemoveFinished(holder);
+                return false;
+            }
+            float offset = row.getTranslationY();
+            boolean queued = super.animateRemove(holder, before);
+            if (queued) {
+                row.setAlpha(alpha);
+                row.setTranslationY(offset);
+            }
+            return queued;
+        }
+
+        @Override
+        public void onRemoveFinished(RecyclerView.ViewHolder holder) {
+            holder.itemView.setAlpha(1f);
+            holder.itemView.setTranslationY(0f);
+            super.onRemoveFinished(holder);
+        }
+
+        @Override
+        public boolean animateAdd(RecyclerView.ViewHolder holder) {
+            float alpha = leaving(holder) ? holder.itemView.getAlpha() : 0f;
+            boolean queued = super.animateAdd(holder);
+            if (queued) holder.itemView.setAlpha(alpha);
+            return queued;
+        }
+
+        @Override
+        public boolean animateMove(RecyclerView.ViewHolder holder, ItemHolderInfo info,
+                                   int fromX, int fromY, int toX, int toY) {
+            float alpha = holder.itemView.getAlpha();
+            boolean queued = super.animateMove(holder, info, fromX, fromY, toX, toY);
+            if (queued && alpha < 1f) {
+                holder.itemView.setAlpha(alpha);
+                fadingMoves.add(holder);
+            }
+            return queued;
+        }
+
+        @Override
+        protected void beforeAnimateMoveImpl(RecyclerView.ViewHolder holder) {
+            if (fadingMoves.contains(holder)) holder.itemView.animate().alpha(1f);
+        }
+
+        @Override
+        public void onMoveFinished(RecyclerView.ViewHolder holder) {
+            if (fadingMoves.remove(holder)) holder.itemView.setAlpha(1f);
+            super.onMoveFinished(holder);
+        }
+
+        @Override
+        public boolean animateChange(RecyclerView.ViewHolder oldHolder, RecyclerView.ViewHolder newHolder,
+                                     ItemHolderInfo info, int fromX, int fromY, int toX, int toY) {
+            if (oldHolder == newHolder && fromX == toX && fromY == toY) {
+                dispatchChangeFinished(oldHolder, true);
+                return false;
+            }
+            return super.animateChange(oldHolder, newHolder, info, fromX, fromY, toX, toY);
         }
     }
 
     private final class SearchResultsList extends UniversalRecyclerView {
-        private final AnimatedFloat backgroundAlpha = new AnimatedFloat(this, 140, CubicBezierInterpolator.DEFAULT);
-        private final AnimatedFloat cardBottom = new AnimatedFloat(this, 180, new AccelerateDecelerateInterpolator());
-        private final AnimatedFloat gaps = new AnimatedFloat(this, 180, new AccelerateDecelerateInterpolator());
+        private final SearchAnimator rowAnimator = new SearchAnimator(adapter);
+        private final ArrayList<View> anchors = new ArrayList<>();
+        private final AnimatedFloat backgroundAlpha = new AnimatedFloat(this, 160, CubicBezierInterpolator.EASE_BOTH);
+        private final AnimatedFloat resize = new AnimatedFloat(1f, this, 0, SearchAnimator.DURATION, CubicBezierInterpolator.DEFAULT);
+        private float startTop;
+        private float cardTop;
+        private float startBottom;
+        private float cardBottom;
+        private final AnimatedFloat gaps = new AnimatedFloat(this, SearchAnimator.DURATION, null);
         private final RectF card = new RectF();
         private final ArrayList<RectF> dividers = new ArrayList<>();
         private int dividerCount;
+        private float visibleBottom = Float.MAX_VALUE;
 
         SearchResultsList() {
             super(MainPreferencesActivity.this, (items, adapter) -> fillSearchItems(items),
                     (item, view, position, x, y) -> {
-                        if (canUseResults() && view.getParent() == resultsList
+                        if (resultsList != null && resultsList.canOpen(view)
                                 && resultsList.getChildAdapterPosition(view) == position) {
                             MainPreferencesActivity.this.onClick(item, view, position, x, y);
                         }
@@ -343,11 +499,29 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                 }
             };
             setLayoutManager(layoutManager);
-            setItemAnimator(new SearchAnimator(this));
+            setItemAnimator(rowAnimator);
             setSections(true);
             setTranslateSelector(true);
             adapter.setApplyBackground(false);
             setClipToPadding(false);
+        }
+
+        private void finishResize() {
+            resize.force(1f);
+            gaps.force(displayedQuery.isEmpty());
+            backgroundAlpha.force(displayedQuery.isEmpty() || !matches.isEmpty());
+            visibleBottom = Float.MAX_VALUE;
+        }
+
+        private void beginResize(boolean hasRows) {
+            for (int i = 0, count = layoutManager.getChildCount(); i < count; i++) {
+                View row = layoutManager.getChildAt(i);
+                rowAnimator.previousItems.put(row, adapter.getItem(getChildAdapterPosition(row)));
+            }
+            rowAnimator.prepareUpdate(hasRows);
+            startTop = cardTop;
+            startBottom = cardBottom;
+            resize.force(0f);
         }
 
         private float measureCardBottom(boolean quick) {
@@ -363,36 +537,157 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                     dividers.get(dividerCount++).set(0, row.getTop(), 0, row.getBottom());
                 }
             }
-            return Math.min(bottom, getHeight() + AndroidUtilities.dp(16));
+            int limit = getHeight() + AndroidUtilities.dp(16);
+            return canScrollVertically(1) ? limit : Math.min(bottom, limit);
         }
 
         @Override
         public void drawSectionsBackgrounds(Canvas canvas) {
             boolean quick = displayedQuery.isEmpty();
             boolean filled = quick || !matches.isEmpty();
-            boolean animate = isAnimating();
+            boolean animate = isAnimating() || resize.isInProgress() || gaps.isInProgress() || backgroundAlpha.isInProgress();
             float alpha = backgroundAlpha.set(filled, !animate);
-            float split = gaps.set(quick, !animate);
-            float edge = filled ? cardBottom.set(measureCardBottom(quick), !animate) : cardBottom.getValue();
+            float split = CubicBezierInterpolator.EASE_BOTH.getInterpolation(Math.max(0f, 2f * gaps.set(quick, !animate) - 1f));
+            float progress = resize.set(1f, !animate || startBottom <= 0f);
+            int padding = AndroidUtilities.dp(12), radius = AndroidUtilities.dp(16);
+            if (filled) {
+                View heading = layoutManager.findViewByPosition(0);
+                float edge = heading == null ? -radius : Math.max(-radius, heading.getTop());
+                cardTop = AndroidUtilities.lerp(startTop, edge, progress);
+                cardBottom = AndroidUtilities.lerp(startBottom, measureCardBottom(quick), progress);
+            }
+            visibleBottom = animate && filled ? cardBottom : Float.MAX_VALUE;
             if (!animate) {
                 super.drawSectionsBackgrounds(canvas);
                 return;
             }
 
-            int padding = AndroidUtilities.dp(12), radius = AndroidUtilities.dp(16);
-            card.set(padding, padding, getWidth() - padding, edge);
+            card.set(padding, cardTop, getWidth() - padding, cardBottom);
             float topRadius = radius;
             for (int i = 0; i < dividerCount && split > 0; i++) {
                 RectF divider = dividers.get(i);
-                if (divider.top >= edge) break;
+                if (divider.top >= cardBottom) break;
                 if (divider.top <= card.top) continue;
                 card.bottom = divider.top;
                 drawSectionBackgroundRect(canvas, card, topRadius, radius * split, alpha);
                 topRadius = radius * split;
                 card.top = divider.top + divider.height() * split;
             }
-            card.bottom = edge;
-            if (card.top < edge) drawSectionBackgroundRect(canvas, card, topRadius, radius, alpha);
+            card.bottom = cardBottom;
+            if (card.top < cardBottom) drawSectionBackgroundRect(canvas, card, topRadius, radius, alpha);
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            if (isAnimating()) {
+                for (int i = 0, count = layoutManager.getChildCount(); i < count; i++) {
+                    View row = layoutManager.getChildAt(i);
+                    if (!rowAnimator.entering(getChildViewHolder(row))) anchors.add(row);
+                }
+            }
+            int save = -1;
+            if (visibleBottom < getHeight()) {
+                save = canvas.save();
+                canvas.clipRect(0, 0, getWidth(), visibleBottom);
+            }
+            super.dispatchDraw(canvas);
+            if (save >= 0) canvas.restoreToCount(save);
+            anchors.clear();
+        }
+
+        @Override
+        public boolean drawChild(Canvas canvas, View child, long drawingTime) {
+            if (child.getAlpha() == 0f) return false;
+            if (anchors.isEmpty() || (child.getTranslationY() != 0f && !rowAnimator.leaving(getChildViewHolder(child)))) {
+                return super.drawChild(canvas, child, drawingTime);
+            }
+            float rowTop = child.getY();
+            float rowBottom = rowTop + child.getHeight();
+            float top = rowTop;
+            float bottom = rowBottom;
+            for (int i = 0; i < anchors.size(); i++) {
+                View anchor = anchors.get(i);
+                if (anchor == child) continue;
+                float y = anchor.getY();
+                if (y < top) top = Math.max(top, y + anchor.getHeight());
+                else bottom = Math.min(bottom, y);
+            }
+            if (top >= bottom) return false;
+            if (top == rowTop && bottom == rowBottom) return super.drawChild(canvas, child, drawingTime);
+            int save = canvas.save();
+            canvas.clipRect(0, top, getWidth(), bottom);
+            boolean drawn = super.drawChild(canvas, child, drawingTime);
+            canvas.restoreToCount(save);
+            return drawn;
+        }
+
+        @Override
+        public View findChildViewUnder(float x, float y) {
+            if (y >= visibleBottom) return null;
+            View hit = null;
+            for (int i = 0; i < layoutManager.getChildCount(); i++) {
+                View row = layoutManager.getChildAt(i);
+                if (x < row.getX() || x >= row.getX() + row.getWidth() || y < row.getY()
+                        || y >= row.getY() + row.getHeight()) continue;
+                if (row.getTranslationY() != 0f) return row;
+                hit = row;
+            }
+            return hit;
+        }
+
+        private boolean canOpen(View view) {
+            if (this != resultsList || !canUseResults() || !(view instanceof SettingsActivity.SettingCell)
+                    || view.getParent() != this || !view.isEnabled() || view.getVisibility() != VISIBLE
+                    || view.getAlpha() < .5f || getChildAdapterPosition(view) == RecyclerView.NO_POSITION) return false;
+            return findChildViewUnder(view.getX() + view.getWidth() * .5f, view.getY() + view.getHeight() * .5f) == view;
+        }
+
+        private final AccessibilityDelegateCompat resultDelegate = new AccessibilityDelegateCompat() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                if (canOpen(host)) {
+                    info.setClickable(true);
+                    info.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK);
+                }
+            }
+
+            @Override
+            public boolean performAccessibilityAction(View host, int action, android.os.Bundle arguments) {
+                if (action == AccessibilityNodeInfoCompat.ACTION_CLICK) {
+                    if (!canOpen(host)) return false;
+                    cancelListPress(SearchResultsList.this);
+                    clickItem(host, getChildAdapterPosition(host));
+                    return true;
+                }
+                return super.performAccessibilityAction(host, action, arguments);
+            }
+        };
+
+        @Override
+        public void onChildAttachedToWindow(View child) {
+            super.onChildAttachedToWindow(child);
+            ViewCompat.setAccessibilityDelegate(child, resultDelegate);
+        }
+
+        @Override
+        public void onChildDetachedFromWindow(View child) {
+            rowAnimator.previousItems.remove(child);
+            super.onChildDetachedFromWindow(child);
+        }
+
+        @Override
+        protected boolean allowSelectChildAtPosition(View child) {
+            return canOpen(child);
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                cancelListPress(this);
+                if (event.getY() >= visibleBottom) return false;
+            }
+            return super.dispatchTouchEvent(event);
         }
     }
 
@@ -400,12 +695,16 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         Context context = root.getContext();
         searchPanel = new FrameLayout(context) {
             @Override
-            public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+            public boolean onInterceptTouchEvent(MotionEvent event) {
                 if (this != searchPanel || !canUseResults()) return true;
                 return super.onInterceptTouchEvent(event);
             }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent event) {
+                return true;
+            }
         };
-        searchPanel.setClickable(true);
         searchPanel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         searchPanel.setVisibility(View.INVISIBLE);
         searchPanel.setAlpha(0f);
@@ -418,7 +717,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     private boolean canUseResults() {
         return searching && !isPaused() && !isFinished && isLastFragment() && searchPage.getFloatValue() == 1f
                 && searchRefresh == null && resultsList != null
-                && !resultsList.hasPendingAdapterUpdates() && !resultsList.isAnimating();
+                && !resultsList.hasPendingAdapterUpdates();
     }
 
     private boolean canAnimateSearch() {
@@ -455,10 +754,15 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     private static void stopList(UniversalRecyclerView list) {
         cancelListTouch(list);
         if (list.getItemAnimator() != null) list.getItemAnimator().endAnimations();
+        if (list instanceof SearchResultsList results) results.finishResize();
     }
 
     private static void cancelListTouch(UniversalRecyclerView list) {
         list.stopScroll();
+        cancelListPress(list);
+    }
+
+    private static void cancelListPress(UniversalRecyclerView list) {
         list.cancelClickRunnables(true);
         for (int i = 0; i < list.getChildCount(); i++) {
             View row = list.getChildAt(i);
@@ -509,9 +813,13 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     }
 
     private void showResults(List<SettingsSearchIndex.Entry> next, boolean animateRows, boolean resetPosition) {
+        boolean replace = animateRows && resetPosition && resultsList.canScrollVertically(-1);
+        if (animateRows) resultsList.beginResize(searchQuery.isEmpty() || !next.isEmpty());
         displayedQuery = searchQuery;
         matches = next;
-        resultsList.adapter.update(animateRows);
+        if (!animateRows) resultsList.finishResize();
+        if (replace) resultsList.adapter.crossfadeToUpdatedItems();
+        else resultsList.adapter.update(animateRows);
         if (resetPosition) resultsList.layoutManager.scrollToPositionWithOffset(0, 0);
     }
 
@@ -526,14 +834,13 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             @Override
             public void run() {
                 if (searchRefresh != this || resultsList != host || !searching || isPaused() || isFinished) return;
-                if (host.isComputingLayout() || searchPage.getFloatValue() < 1f
-                        || (!searchQuery.isEmpty() && host.isAnimating() && canAnimateSearch())) {
+                if (host.isComputingLayout() || searchPage.getFloatValue() < 1f) {
                     host.postOnAnimation(this);
                     return;
                 }
                 searchRefresh = null;
                 boolean animate = canAnimateSearch() && host.isLaidOut();
-                if (host.isAnimating()) stopList(host);
+                if (!animate && host.isAnimating()) stopList(host);
                 showResults(findMatches(), animate, true);
             }
         };

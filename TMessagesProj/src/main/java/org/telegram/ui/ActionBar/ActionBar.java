@@ -3899,14 +3899,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
 
         isAnimationsAllowed = true;
-        if (doNotDrawChild) {
-            if (backButtonImageView != null && backButtonImageView.getVisibility() == VISIBLE) {
-                drawChild(canvas, backButtonImageView, getDrawingTime());
-            }
-            return;
+        if (!doNotDrawChild) {
+            super.dispatchDraw(canvas);
         }
-
-        super.dispatchDraw(canvas);
     }
 
     private int customHeaderAlpha = 255;

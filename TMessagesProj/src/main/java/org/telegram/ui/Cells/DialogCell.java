@@ -112,9 +112,9 @@ import org.telegram.ui.Components.ButtonBounce;
 import org.telegram.ui.Components.CanvasButton;
 import org.telegram.ui.Components.CheckBox2;
 import org.telegram.ui.Components.ColoredImageSpan;
+import org.telegram.ui.Components.CounterTextTransition;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.DialogCellTags;
-import org.telegram.ui.Components.EmptyStubSpan;
 import org.telegram.ui.Components.ForegroundColorSpanThemable;
 import org.telegram.ui.Components.URLSpanMono;
 import org.telegram.ui.Components.Forum.ForumBubbleDrawable;
@@ -727,8 +727,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private float reactionsMentionsChangeProgress = 1f;
     private StaticLayout countLayout;
     private StaticLayout countOldLayout;
-    private StaticLayout countAnimationStableLayout;
-    private StaticLayout countAnimationInLayout;
+    private CounterTextTransition countTransition;
+    private Path countClipPath;
 
     private boolean drawMention;
     private boolean drawReactionMention;
@@ -2751,6 +2751,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (countString != null) {
                 countWidth = Math.max(dp(BADGE_TEXT_MIN_WIDTH), (int) Math.ceil(Theme.dialogs_countTextPaint2.measureText(countString)));
                 countLayout = new StaticLayout(countString, Theme.dialogs_countTextPaint2, countWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
+                if (countOldLayout != null && unreadCount != 0) {
+                    countTransition = new CounterTextTransition(countOldLayout, countLayout);
+                }
                 int w = countWidth + dp(BADGE_GAP);
                 messageWidth -= w;
                 if (!LocaleController.isRTL) {
@@ -3705,8 +3708,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (previous != null) previous.cancel();
         countChangeProgress = 1f;
         countOldLayout = null;
-        countAnimationStableLayout = null;
-        countAnimationInLayout = null;
+        countTransition = null;
         invalidate();
     }
     private void finishReactionsMentionsAnimation() {
@@ -3718,6 +3720,54 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     }
     public boolean update(int mask, boolean animated) {
         return update(mask, animated, false);
+    }
+
+    private boolean updateDialogUnreadCounts(MessagesController controller, TLRPC.Dialog dialog) {
+        int count = 0;
+        int mentions = 0;
+        int reactions = 0;
+        int pollVotes = 0;
+        boolean unmutedTopics = false;
+        boolean unmutedCommunityDialogs = false;
+        if (dialog != null) {
+            TLRPC.Chat localChat = controller.getChat(-dialog.id);
+            if (localChat != null && (localChat.forum || localChat.monoforum && ChatObject.canManageMonoForum(currentAccount, localChat))) {
+                int[] counts = controller.getTopicsController().getForumUnreadCount(localChat.id);
+                count = counts[0];
+                mentions = counts[1];
+                reactions = counts[2];
+                unmutedTopics = counts[3] != 0;
+                pollVotes = counts[4];
+            } else if (dialog instanceof TLRPC.TL_dialogFolder) {
+                count = MessagesStorage.getInstance(currentAccount).getArchiveUnreadCount();
+            } else if (dialog instanceof TLRPC.TL_dialogCommunity) {
+                MessagesController.UnreadCounts counts = controller.getCommunityUnreadCount(-dialog.id);
+                count = counts.unreadCount;
+                mentions = counts.mentionCount;
+                reactions = counts.reactionMentionCount;
+                pollVotes = counts.pollVotesMentionCount;
+                unmutedCommunityDialogs = counts.hasUnmutedUnreadDialogs;
+            } else {
+                count = dialog.unread_count;
+                mentions = dialog.unread_mentions_count;
+                reactions = dialog.unread_reactions_count;
+                pollVotes = dialog.unread_poll_votes_count;
+            }
+            if (ChatObject.isMonoForum(localChat)) {
+                mentions = 0;
+            }
+        }
+        boolean marked = dialog != null && dialog.unread_mark;
+        boolean changed = unreadCount != count || markUnread != marked || mentionCount != mentions
+                || reactionMentionCount != reactions || pollVotesMentionCount != pollVotes;
+        unreadCount = count;
+        markUnread = marked;
+        mentionCount = mentions;
+        reactionMentionCount = reactions;
+        pollVotesMentionCount = pollVotes;
+        hasUnmutedTopics = unmutedTopics;
+        hasUnmutedCommunityDialogs = unmutedCommunityDialogs;
+        return changed;
     }
 
     private boolean update(int mask, boolean animated, boolean preserveCountAnimation) {
@@ -3761,11 +3811,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             int oldUnreadCount = unreadCount;
             boolean oldHasReactionsMentions = reactionMentionCount != 0;
             boolean oldMarkUnread = markUnread;
-            hasUnmutedTopics = false;
-            hasUnmutedCommunityDialogs = false;
+            boolean unreadChanged = false;
             readOutboxMaxId = -1;
             if (isDialogCell) {
-                TLRPC.Dialog dialog = MessagesController.getInstance(currentAccount).dialogs_dict.get(currentDialogId);
+                MessagesController controller = MessagesController.getInstance(currentAccount);
+                TLRPC.Dialog dialog = controller.dialogs_dict.get(currentDialogId);
+                unreadChanged = updateDialogUnreadCounts(controller, dialog);
                 if (dialog != null) {
                     readOutboxMaxId = dialog.read_outbox_max_id;
                     ttlPeriod = dialog.ttl_period;
@@ -3774,37 +3825,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         groupMessages = MessagesController.getInstance(currentAccount).dialogMessage.get(dialog.id);
                         message = groupMessages != null && groupMessages.size() > 0 ? groupMessages.get(0) : null;
                         lastUnreadState = message != null && message.isUnread();
-                        TLRPC.Chat localChat = MessagesController.getInstance(currentAccount).getChat(-dialog.id);
-                        boolean isForumCell = localChat != null && localChat.forum && !isTopic;
-                        if (localChat != null && (localChat.forum || localChat.monoforum && ChatObject.canManageMonoForum(currentAccount, localChat))) {
-                            int[] counts = MessagesController.getInstance(currentAccount).getTopicsController().getForumUnreadCount(localChat.id);
-                            unreadCount = counts[0];
-                            mentionCount = counts[1];
-                            reactionMentionCount = counts[2];
-                            hasUnmutedTopics = counts[3] != 0;
-                            pollVotesMentionCount = counts[4];
-                        } else if (dialog instanceof TLRPC.TL_dialogFolder) {
-                            unreadCount = MessagesStorage.getInstance(currentAccount).getArchiveUnreadCount();
-                            mentionCount = 0;
-                            reactionMentionCount = 0;
-                            pollVotesMentionCount = 0;
-                        } else if (dialog instanceof TLRPC.TL_dialogCommunity) {
-                            MessagesController.UnreadCounts unreadCounts = MessagesController.getInstance(currentAccount).getCommunityUnreadCount(-dialog.id);
-                            unreadCount = unreadCounts.unreadCount;
-                            mentionCount = unreadCounts.mentionCount;
-                            reactionMentionCount = unreadCounts.reactionMentionCount;
-                            pollVotesMentionCount = unreadCounts.pollVotesMentionCount;
-                            hasUnmutedCommunityDialogs = unreadCounts.hasUnmutedUnreadDialogs;
-                        } else {
-                            unreadCount = dialog.unread_count;
-                            mentionCount = dialog.unread_mentions_count;
-                            reactionMentionCount = dialog.unread_reactions_count;
-                            pollVotesMentionCount = dialog.unread_poll_votes_count;
-                        }
-                        if (ChatObject.isMonoForum(localChat)) {
-                            mentionCount = 0;
-                        }
-                        markUnread = dialog.unread_mark;
                         currentEditDate = message != null ? message.messageOwner.edit_date : 0;
                         lastMessageDate = dialog.last_message_date;
                         if (dialogsType == 7 || dialogsType == 8) {
@@ -3820,16 +3840,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         }
                     }
                 } else {
-                    unreadCount = 0;
-                    mentionCount = 0;
-                    reactionMentionCount = 0;
-                    pollVotesMentionCount = 0;
                     currentEditDate = 0;
                     lastMessageDate = 0;
                     clearingDialog = false;
                 }
                 drawAvatarSelector = currentDialogId != 0 && currentDialogId == RightSlidingDialogContainer.fragmentDialogId;
             } else {
+                hasUnmutedTopics = false;
+                hasUnmutedCommunityDialogs = false;
                 drawPin = false;
             }
             if (forumTopic != null) {
@@ -3916,57 +3934,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         continueUpdate = true;
                     }
                 }
-                if (!continueUpdate) {
-                    if (message != null && lastUnreadState != message.isUnread()) {
-                        lastUnreadState = message.isUnread();
-                        continueUpdate = true;
-                    }
-                    if (isDialogCell) {
-                        TLRPC.Dialog dialog = MessagesController.getInstance(currentAccount).dialogs_dict.get(currentDialogId);
-                        int newCount;
-                        int newMentionCount;
-                        int newReactionCout = 0;
-                        int newPollVotesCount = 0;
-
-                        TLRPC.Chat localChat = dialog == null ? null : MessagesController.getInstance(currentAccount).getChat(-dialog.id);
-                        if (localChat != null && (localChat.forum || localChat.monoforum && ChatObject.canManageMonoForum(currentAccount, localChat))) {
-                            int[] counts = MessagesController.getInstance(currentAccount).getTopicsController().getForumUnreadCount(localChat.id);
-                            newCount = counts[0];
-                            newMentionCount = counts[1];
-                            newReactionCout = counts[2];
-                            hasUnmutedTopics = counts[3] != 0;
-                            newPollVotesCount = counts[4];
-                        } else if (dialog instanceof TLRPC.TL_dialogFolder) {
-                            newCount = MessagesStorage.getInstance(currentAccount).getArchiveUnreadCount();
-                            newMentionCount = 0;
-                        } else if (dialog instanceof TLRPC.TL_dialogCommunity) {
-                            MessagesController.UnreadCounts unreadCounts = MessagesController.getInstance(currentAccount).getCommunityUnreadCount(-dialog.id);
-                            newCount = unreadCounts.unreadCount;
-                            newMentionCount = unreadCounts.mentionCount;
-                            newReactionCout = unreadCounts.reactionMentionCount;
-                            newPollVotesCount = unreadCounts.pollVotesMentionCount;
-                            hasUnmutedCommunityDialogs = unreadCounts.hasUnmutedUnreadDialogs;
-                        } else if (dialog != null) {
-                            newCount = dialog.unread_count;
-                            newMentionCount = dialog.unread_mentions_count;
-                            newReactionCout = dialog.unread_reactions_count;
-                            newPollVotesCount = dialog.unread_poll_votes_count;
-                        } else {
-                            newCount = 0;
-                            newMentionCount = 0;
-                        }
-                        if (ChatObject.isMonoForum(localChat)) {
-                            newMentionCount = 0;
-                        }
-                        if (dialog != null && (unreadCount != newCount || markUnread != dialog.unread_mark || mentionCount != newMentionCount || reactionMentionCount != newReactionCout)) {
-                            unreadCount = newCount;
-                            mentionCount = newMentionCount;
-                            markUnread = dialog.unread_mark;
-                            reactionMentionCount = newReactionCout;
-                            pollVotesMentionCount = newPollVotesCount;
-                            continueUpdate = true;
-                        }
-                    }
+                if (!continueUpdate && message != null && lastUnreadState != message.isUnread()) {
+                    lastUnreadState = message.isUnread();
+                    continueUpdate = true;
+                }
+                if (unreadChanged) {
+                    continueUpdate = true;
                 }
                 if (!continueUpdate && (mask & MessagesController.UPDATE_MASK_SEND_STATE) != 0) {
                     if (message != null && lastSendState != message.messageOwner.send_state) {
@@ -4114,29 +4087,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     countAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
                 }
                 if (drawCount && drawCount2 && countLayout != null) {
-                    String oldStr = String.format("%d", oldUnreadCount);
-                    String newStr = String.format("%d", unreadCount);
-
-                    if (oldStr.length() == newStr.length()) {
-                        SpannableStringBuilder oldSpannableStr = new SpannableStringBuilder(oldStr);
-                        SpannableStringBuilder newSpannableStr = new SpannableStringBuilder(newStr);
-                        SpannableStringBuilder stableStr = new SpannableStringBuilder(newStr);
-                        for (int i = 0; i < oldStr.length(); i++) {
-                            if (oldStr.charAt(i) == newStr.charAt(i)) {
-                                oldSpannableStr.setSpan(new EmptyStubSpan(), i, i + 1, 0);
-                                newSpannableStr.setSpan(new EmptyStubSpan(), i, i + 1, 0);
-                            } else {
-                                stableStr.setSpan(new EmptyStubSpan(), i, i + 1, 0);
-                            }
-                        }
-
-                        int countOldWidth = Math.max(dp(BADGE_TEXT_MIN_WIDTH), (int) Math.ceil(Theme.dialogs_countTextPaint2.measureText(oldStr)));
-                        countOldLayout = new StaticLayout(oldSpannableStr, Theme.dialogs_countTextPaint2, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
-                        countAnimationStableLayout = new StaticLayout(stableStr, Theme.dialogs_countTextPaint2, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
-                        countAnimationInLayout = new StaticLayout(newSpannableStr, Theme.dialogs_countTextPaint2, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
-                    } else {
-                        countOldLayout = countLayout;
-                    }
+                    countOldLayout = countLayout;
                 }
                 countWidthOld = countWidth;
                 countLeftOld = countLeft;
@@ -5853,9 +5804,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     }
 
     private void drawCounter(Canvas canvas, boolean drawCounterMuted, int countTop, int countLeftLocal, int countLeftOld, float globalScale, boolean outline) {
-        final boolean drawBubble = isForumCell() || isFolderCell();
-        if (drawCount && drawCount2 || countChangeProgress != 1f) {
-            final float progressFinal = (unreadCount == 0 && !markUnread) ? 1f - countChangeProgress : countChangeProgress;
+        final boolean disappearing = unreadCount == 0 && !markUnread;
+        if (drawCount2 && (disappearing ? countOldLayout != null : drawCount)) {
+            final boolean drawBubble = isForumCell() || isFolderCell();
+            final float progressFinal = disappearing ? 1f - countChangeProgress : countChangeProgress;
             Paint paint;
             int fillPaintAlpha = 255;
             boolean restoreCountTextPaint = false;
@@ -5893,8 +5845,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 paint.setAlpha((int) ((1.0f - reorderIconProgress) * fillPaintAlpha));
                 Theme.dialogs_countTextPaint2.setAlpha((int) ((1.0f - reorderIconProgress) * 255));
 
-                int x = countLeftLocal;
-                rect.set(x, countTop, x + countWidth + dp(BADGE_TEXT_PADDING * 2), countTop + dp(BADGE_SIZE));
+                int x = disappearing ? countLeftOld : countLeftLocal;
+                int width = disappearing ? countWidthOld : countWidth;
+                rect.set(x, countTop, x + width + dp(BADGE_TEXT_PADDING * 2), countTop + dp(BADGE_SIZE));
 
                 int restoreToCount = canvas.save();
                 if (globalScale != 1f) {
@@ -5926,9 +5879,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         canvas.drawRoundRect(rect, dp(11.5f), dp(11.5f), counterPaintOutline);
                     }
                 }
-                if (drawLayout != null) {
+                if (drawLayout != null && (unreadCount != 0 || disappearing)) {
                     canvas.save();
-                    canvas.translate(countLeftLocal + dp(BADGE_TEXT_PADDING), countTop + dpf2(3));
+                    canvas.translate(x + dp(BADGE_TEXT_PADDING), countTop + dpf2(3));
                     drawLayout.draw(canvas);
                     canvas.restore();
                 }
@@ -5945,7 +5898,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
                 float countLeft = countLeftLocal * progressHalf + countLeftOld * (1f - progressHalf);
                 float x = countLeft;
-                rect.set(x, countTop, x + (countWidth * progressHalf) + (countWidthOld * (1f - progressHalf)) + dp(BADGE_TEXT_PADDING * 2), countTop + dp(BADGE_SIZE));
+                float width = countWidth * progressHalf + countWidthOld * (1f - progressHalf);
+                rect.set(x, countTop, x + width + dp(BADGE_TEXT_PADDING * 2), countTop + dp(BADGE_SIZE));
 
                 float scale = 1f;
                 if (progressFinal <= 0.5f) {
@@ -5978,35 +5932,23 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         canvas.drawRoundRect(rect, dp(11.5f), dp(11.5f), counterPaintOutline);
                     }
                 }
-                if (countAnimationStableLayout != null) {
-                    canvas.save();
-                    canvas.translate(countLeft + dpf2(BADGE_TEXT_PADDING),  countTop + dpf2(3f));
-                    countAnimationStableLayout.draw(canvas);
-                    canvas.restore();
-                }
-
-                int textAlpha = Theme.dialogs_countTextPaint2.getAlpha();
-                Theme.dialogs_countTextPaint2.setAlpha((int) (textAlpha * progressHalf));
-                if (countAnimationInLayout != null) {
-                    canvas.save();
-                    canvas.translate(countLeft + dpf2(BADGE_TEXT_PADDING),  (countAnimationIncrement ? dp(BADGE_GAP) : -dp(BADGE_GAP)) * (1f - progressHalf) + countTop + dpf2(3f));
-                    countAnimationInLayout.draw(canvas);
-                    canvas.restore();
+                float textLeft = countLeft + dp(BADGE_TEXT_PADDING);
+                if (countLayout != null && progressHalf < 1f) {
+                    if (countTransition == null) {
+                        countTransition = new CounterTextTransition(countOldLayout, countLayout);
+                    }
+                    if (drawBubble) {
+                        canvas.clipPath(counterPath);
+                    } else {
+                        if (countClipPath == null) countClipPath = new Path();
+                        CounterTextTransition.clipRoundRect(canvas, countClipPath, rect, dp(11.5f));
+                    }
+                    countTransition.draw(canvas, textLeft + width * .5f,
+                            countTop + dpf2(3f) + countLayout.getLineBaseline(0), progressHalf, countAnimationIncrement);
                 } else if (countLayout != null) {
-                    canvas.save();
-                    canvas.translate(countLeft + dpf2(BADGE_TEXT_PADDING),  (countAnimationIncrement ? dp(BADGE_GAP) : -dp(BADGE_GAP)) * (1f - progressHalf) + countTop + dpf2(3f));
+                    canvas.translate(textLeft, countTop + dpf2(3f));
                     countLayout.draw(canvas);
-                    canvas.restore();
                 }
-
-                if (countOldLayout != null) {
-                    Theme.dialogs_countTextPaint2.setAlpha((int) (textAlpha * (1f - progressHalf)));
-                    canvas.save();
-                    canvas.translate(countLeft + dpf2(BADGE_TEXT_PADDING), (countAnimationIncrement ? -dp(BADGE_GAP) : dp(BADGE_GAP)) * progressHalf + countTop + dpf2(3f));
-                    countOldLayout.draw(canvas);
-                    canvas.restore();
-                }
-                Theme.dialogs_countTextPaint2.setAlpha(textAlpha);
                 canvas.restore();
             }
             if (restoreCountTextPaint) {
@@ -6845,6 +6787,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         public boolean lastDrawnTranslated;
         public boolean lastDrawnDialogIsFolder;
         public long lastDrawnReadState;
+        private int lastDrawnUnreadCount;
+        private boolean lastDrawnMarkUnread;
+        private int lastDrawnMentionFlags;
         public int lastDrawnDraftHash;
         public Integer lastDrawnPrintingType;
         public int lastDrawnSizeHash;
@@ -6874,15 +6819,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     (dialog.unread_mentions_count > 0 ? (1 << 19) : 0) +
                     (dialog.unread_poll_votes_count > 0 ? (1 << 21) : 0);
 
-            if (isForumCell()) {
-                int[] f = MessagesController.getInstance(currentAccount).getTopicsController().getForumUnreadCount(-currentDialogId);
-                if (f[2] > 0) {
-                    readHash |= (1 << 20);
-                }
-                if (f[4] > 0) {
-                    readHash |= (1 << 22);
-                }
-            }
+            int mentionFlags = (mentionCount != 0 ? 1 : 0) | (reactionMentionCount > 0 ? 2 : 0)
+                    | (pollVotesMentionCount > 0 ? 4 : 0);
 
             if (!isForumCell() && (isDialogCell || isTopic)) {
                 if (!TextUtils.isEmpty(MessagesController.getInstance(currentAccount).getPrintingString(currentDialogId, getTopicId(), true))) {
@@ -6922,6 +6860,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     lastDrawnDialogId == currentDialogId &&
                     lastDrawnDialogIsFolder == dialog.isFolder &&
                     lastDrawnReadState == readHash &&
+                    lastDrawnUnreadCount == unreadCount &&
+                    lastDrawnMarkUnread == markUnread &&
+                    lastDrawnMentionFlags == mentionFlags &&
                     Objects.equals(lastDrawnPrintingType, printingType) &&
                     lastTopicsCount == topicCount &&
                     draftHash == lastDrawnDraftHash &&
@@ -6955,6 +6896,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             lastDrawnMessageId = messageHash;
             lastDrawnDialogIsFolder = dialog.isFolder;
             lastDrawnReadState = readHash;
+            lastDrawnUnreadCount = unreadCount;
+            lastDrawnMarkUnread = markUnread;
+            lastDrawnMentionFlags = mentionFlags;
             lastDrawnPrintingType = printingType;
             lastDrawnSizeHash = sizeHash;
             lastDrawnDraftHash = draftHash;

@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">وحدة العرض</string>
     <string name="NM_SettingsTemplateOptions">استيراد أو مشاركة</string>
     <string name="NM_SettingsMatchingRule">قاعدة التمييز</string>
-    <string name="NM_PluginReviewFirstIncomplete">مراجعة الشيفرة المصدرية غير مكتملة</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">تعذّرت مراجعة بعض التصريحات أو المراجع في هذه الفئة.</string>
     <string name="NM_SettingsChatSearch">البحث في المحادثات</string>
     <string name="Discard">تجاهل</string>
     <string name="AccDescrExpanded">موسّع</string>

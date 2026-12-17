@@ -300,7 +300,7 @@ final class RoundVideoTranscoder {
                     }
                 }, new Handler(listenerThread.getLooper()));
                 inputSurface = new Surface(surfaceTexture);
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 release();
                 throw e;
             }
@@ -360,13 +360,17 @@ final class RoundVideoTranscoder {
 
         void release() {
             if (display != EGL14.EGL_NO_DISPLAY) {
-                EGL14.eglMakeCurrent(display, surface, surface, context);
-                if (program != 0) GLES20.glDeleteProgram(program);
-                if (textureId != 0) GLES20.glDeleteTextures(1, new int[]{textureId}, 0);
-                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
-                if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface);
-                if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
-                EGL14.eglReleaseThread();
+                boolean hasContext = context != null && context != EGL14.EGL_NO_CONTEXT;
+                boolean current = hasContext && context.equals(EGL14.eglGetCurrentContext());
+                if (current) {
+                    if (program != 0) GLES20.glDeleteProgram(program);
+                    if (textureId != 0) GLES20.glDeleteTextures(1, new int[]{textureId}, 0);
+                    EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                }
+                if (surface != null && surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface);
+                if (hasContext) EGL14.eglDestroyContext(display, context);
+                if (current) EGL14.eglReleaseThread();
+                EGL14.eglTerminate(display);
             }
             display = EGL14.EGL_NO_DISPLAY;
             context = EGL14.EGL_NO_CONTEXT;
@@ -385,11 +389,12 @@ final class RoundVideoTranscoder {
         }
 
         private void initializeEgl(@NonNull Surface encoderSurface) {
-            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+            EGLDisplay target = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
             int[] version = new int[2];
-            if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, version, 0, version, 1)) {
+            if (target == null || target == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(target, version, 0, version, 1)) {
                 throw new IllegalStateException("Unable to initialize EGL");
             }
+            display = target;
             int[] configAttributes = {
                     EGL14.EGL_RED_SIZE, 8,
                     EGL14.EGL_GREEN_SIZE, 8,
@@ -402,7 +407,7 @@ final class RoundVideoTranscoder {
             EGLConfig[] configs = new EGLConfig[1];
             int[] count = new int[1];
             if (!EGL14.eglChooseConfig(display, configAttributes, 0, configs, 0, 1, count, 0)
-                    || count[0] == 0) {
+                    || count[0] == 0 || configs[0] == null) {
                 throw new IllegalStateException("Unable to choose EGL config");
             }
             context = EGL14.eglCreateContext(
@@ -412,9 +417,9 @@ final class RoundVideoTranscoder {
                     new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE},
                     0
             );
-            if (context == EGL14.EGL_NO_CONTEXT) throw new IllegalStateException("Unable to create EGL context");
+            if (context == null || context == EGL14.EGL_NO_CONTEXT) throw new IllegalStateException("Unable to create EGL context");
             surface = EGL14.eglCreateWindowSurface(display, configs[0], encoderSurface, new int[]{EGL14.EGL_NONE}, 0);
-            if (surface == EGL14.EGL_NO_SURFACE) throw new IllegalStateException("Unable to create EGL surface");
+            if (surface == null || surface == EGL14.EGL_NO_SURFACE) throw new IllegalStateException("Unable to create EGL surface");
             if (!EGL14.eglMakeCurrent(display, surface, surface, context)) {
                 throw new IllegalStateException("Unable to make EGL context current");
             }

@@ -49,6 +49,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -305,6 +306,8 @@ public class ContactsController extends BaseController {
     }
 
     public void cleanup() {
+        statusReloadGeneration.incrementAndGet();
+        lastStatusRequestTime = 0;
         contactsBook.clear();
         contactsBookSPhones.clear();
         phoneBookContacts.clear();
@@ -1706,7 +1709,7 @@ public class ContactsController extends BaseController {
     public void reloadContactsStatusesMaybe(boolean force) {
         try {
             SharedPreferences preferences = MessagesController.getMainSettings(currentAccount);
-            long lastReloadStatusTime = preferences.getLong("lastReloadStatusTime", 0);
+            long lastReloadStatusTime = Math.max(lastStatusRequestTime, preferences.getLong("lastReloadStatusTime", 0));
             if (lastReloadStatusTime < System.currentTimeMillis() - 1000 * 60 * 60 * 3 || force) {
                 reloadContactsStatuses();
             }
@@ -2574,20 +2577,42 @@ public class ContactsController extends BaseController {
         });
     }
 
+    private final AtomicInteger statusReloadGeneration = new AtomicInteger();
+    private volatile long lastStatusRequestTime;
+
+    private boolean isCurrentStatusReload(int generation, long userId) {
+        return generation == statusReloadGeneration.get() && userId == getUserConfig().getClientUserId();
+    }
+
     private void reloadContactsStatuses() {
-        saveContactsLoadTime();
+        final long userId = getUserConfig().getClientUserId();
+        final int generation = statusReloadGeneration.incrementAndGet();
+        final long requestedAt = System.currentTimeMillis();
+        final SharedPreferences preferences = MessagesController.getMainSettings(currentAccount);
+        final MessagesStorage storage = getMessagesStorage();
+        if (storage.getStorageQueue().postRunnable(() -> {
+            if (!isCurrentStatusReload(generation, userId)) return;
+            if (!preferences.getBoolean("needGetStatuses", false)) {
+                preferences.edit().putBoolean("needGetStatuses", true)
+                        .putLong("lastReloadStatusTime", requestedAt).commit();
+            }
+            AndroidUtilities.runOnUIThread(() -> requestContactsStatuses(generation, userId, requestedAt, preferences, storage));
+        })) {
+            lastStatusRequestTime = requestedAt;
+        }
+    }
+
+    private void requestContactsStatuses(int generation, long userId, long requestedAt,
+                                         SharedPreferences preferences, MessagesStorage storage) {
+        if (!isCurrentStatusReload(generation, userId)) return;
         getMessagesController().clearFullUsers();
-        SharedPreferences preferences = MessagesController.getMainSettings(currentAccount);
-        final SharedPreferences.Editor editor = preferences.edit();
-        editor.putBoolean("needGetStatuses", true).commit();
         TLRPC.TL_contacts_getStatuses req = new TLRPC.TL_contacts_getStatuses();
         getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (response instanceof Vector) {
+            if (error == null && response instanceof Vector vector) {
                 AndroidUtilities.runOnUIThread(() -> {
-                    editor.remove("needGetStatuses").commit();
-                    Vector vector = (Vector) response;
+                    if (!isCurrentStatusReload(generation, userId)) return;
+                    final ArrayList<TLRPC.User> dbUsersStatus = new ArrayList<>();
                     if (!vector.objects.isEmpty()) {
-                        ArrayList<TLRPC.User> dbUsersStatus = new ArrayList<>();
                         for (Object object : vector.objects) {
                             TLRPC.User toDbUser = new TLRPC.TL_user();
                             TLRPC.TL_contactStatus status = (TLRPC.TL_contactStatus) object;
@@ -2607,11 +2632,21 @@ public class ContactsController extends BaseController {
                             if (user != null) {
                                 user.status = status.status;
                             }
+                            toDbUser.id = status.user_id;
                             toDbUser.status = status.status;
                             dbUsersStatus.add(toDbUser);
                         }
-                        getMessagesStorage().updateUsers(dbUsersStatus, true, true, true);
                     }
+                    storage.getStorageQueue().postRunnable(() -> {
+                        if (!isCurrentStatusReload(generation, userId)) return;
+                        if (!storage.updateContactStatuses(dbUsersStatus)) return;
+                        if (!isCurrentStatusReload(generation, userId)) return;
+                        SharedPreferences.Editor done = preferences.edit().remove("needGetStatuses");
+                        if (preferences.getLong("lastReloadStatusTime", 0) < requestedAt) {
+                            done.putLong("lastReloadStatusTime", requestedAt);
+                        }
+                        done.apply();
+                    });
                     getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_STATUS);
                 });
             }

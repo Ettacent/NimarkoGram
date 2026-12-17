@@ -185,9 +185,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private volatile boolean cameraTextureAvailable;
     private final int[] position = new int[2];
     private volatile int[] cameraTexture = new int[] { Integer.MIN_VALUE, Integer.MIN_VALUE };
-    private final int[] oldCameraTexture = new int[1];
-    private float cameraTextureAlpha = 1.0f;
-    private float cameraTextureAlphaProgress = 1.0f;
 
     private AnimatorSet animatorSet;
 
@@ -353,7 +350,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     private final float[] mMVPMatrix = new float[16];
     private final float[] mSTMatrix = new float[16];
-    private final float[] moldSTMatrix = new float[16];
     private final float[] nmCameraXTransformScratch = new float[16];
     private final float[] nmCameraXMirrorMatrix = new float[] {
             -1, 0, 0, 0,
@@ -441,11 +437,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private FloatBuffer vertexBuffer;
     private FloatBuffer textureBuffer;
     private final FloatBuffer[] cameraTextureBuffers = new FloatBuffer[2];
-    private FloatBuffer oldTextureTextureBuffer;
     private float scaleX;
     private float scaleY;
 
-    private Size oldTexturePreviewSize;
 
     private boolean flipAnimationInProgress;
     private volatile boolean cameraXSingleSwitchAwaitingBind;
@@ -478,8 +472,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     private volatile long cameraXSingleSwitchSnapshotTimestamp;
     private volatile CameraGLThread.CameraSnapshot cameraXSingleSwitchSnapshotHandle;
-    private final float[] oldScreenSTMatrix = new float[16];
-    private final float[] oldScreenMVPMatrix = new float[16];
     private FloatBuffer cameraXSnapshotTextureBuffer;
     private float[] cameraXSnapshotIdentityMatrix;
 
@@ -3090,6 +3082,26 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         private final SurfaceTexture[] cameraSurface = new SurfaceTexture[2];
 
         private final int[] cameraTexture = new int[] { Integer.MIN_VALUE, Integer.MIN_VALUE };
+        private volatile PreviousCamera previousCamera;
+
+        private final class PreviousCamera {
+            final int texture = cameraTexture[0];
+            final FloatBuffer buffer = textureBuffer.duplicate();
+            final Size size = previewSize[0];
+            final float[] stMatrix = mSTMatrix.clone();
+            final float[] mvpMatrix = mMVPMatrix.clone();
+            volatile float alpha;
+            float progress;
+        }
+
+        private void releasePreviousCamera(PreviousCamera previous) {
+            if (previous == null || previous != previousCamera) return;
+            synchronized (previous) {
+                previousCamera = null;
+                GLES20.glDeleteTextures(1, new int[] {previous.texture}, 0);
+            }
+        }
+
 
         private final int DO_RENDER_MESSAGE = 0;
         private final int DO_SHUTDOWN_MESSAGE = 1;
@@ -3188,7 +3200,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
         private boolean recording;
 
-        private Integer cameraId = 0;
+        private volatile Integer cameraId = 0;
         private final boolean[] cameraFrameAvailable = new boolean[2];
         private final boolean[] cameraFrameLatched = new boolean[2];
         private final long[] cameraFrameTimestamp = new long[2];
@@ -3592,6 +3604,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 if (!eglContext.equals(egl10.eglGetCurrentContext()) || !eglSurface.equals(egl10.eglGetCurrentSurface(EGL10.EGL_DRAW))) {
                     egl10.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext);
                 }
+                releasePreviousCamera(previousCamera);
                 if (cameraTexture != null && cameraTexture.length > 0
                         && cameraTexture[0] != Integer.MIN_VALUE) {
                     GLES20.glDeleteTextures(1, cameraTexture, 0);
@@ -4146,9 +4159,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 updateFlash();
             }
 
+            PreviousCamera previous = previousCamera;
             rearFrameCrossfade = useCameraX && AppConfig.smoothCameraModuleTransitions
                     && !snapshotTransition && !dualSurfaceSwitching && !dualVideoSwitching
-                    && cameraTextureAlpha >= 1f
+                    && (previous == null || previous.alpha >= 1f)
                     && surfaceSessions[surfaceIndex] instanceof CameraXSurfaceSession
                     && !((CameraXSurfaceSession) surfaceSessions[surfaceIndex]).isFrontFacing()
                     && hasCurrentCameraXFrame(surfaceIndex);
@@ -4198,28 +4212,27 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     && cameraFrameAvailable[dualSwitchTo]) {
                 drawScreenCamera(dualSwitchFrom, 1f);
                 drawScreenCamera(dualSwitchTo, dualSwitchProgress);
-            } else if ((useCameraX || useCamera2) && !bothCameras && oldCameraTexture[0] != 0
-                    && oldTextureTextureBuffer != null && cameraTextureAlpha < 1f) {
+            } else if ((useCameraX || useCamera2) && !bothCameras && previous != null && previous.alpha < 1f) {
                 GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT,
-                        false, 8, oldTextureTextureBuffer);
+                        false, 8, previous.buffer);
                 GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false,
-                        oldScreenSTMatrix, 0);
+                        previous.stMatrix, 0);
                 GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false,
-                        oldScreenMVPMatrix, 0);
+                        previous.mvpMatrix, 0);
                 GLES20.glUniform1f(alphaHandle, 1f);
-                if (oldTexturePreviewSize != null) {
+                if (previous.size != null) {
                     GLES20.glUniform2f(texelSizeHandle,
-                            1f / Math.max(1, oldTexturePreviewSize.getWidth()),
-                            1f / Math.max(1, oldTexturePreviewSize.getHeight()));
+                            1f / Math.max(1, previous.size.getWidth()),
+                            1f / Math.max(1, previous.size.getHeight()));
                 }
                 GLES20.glUniform1f(switchBlurHandle,
                         useCameraX ? cameraXSingleSwitchBlur : 0f);
-                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oldCameraTexture[0]);
+                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, previous.texture);
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
 
                 GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT,
                         false, 8, textureBuffer);
-                drawScreenCamera(surfaceIndex, cameraTextureAlpha);
+                drawScreenCamera(surfaceIndex, previous.alpha);
             } else {
                 drawScreenCamera(surfaceIndex, 1f);
             }
@@ -4330,17 +4343,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     }
 
                     if (cameraSurface[0] != null) {
-                        System.arraycopy(mSTMatrix, 0, moldSTMatrix, 0, 16);
-                        System.arraycopy(mSTMatrix, 0, oldScreenSTMatrix, 0, 16);
-                        System.arraycopy(mMVPMatrix, 0, oldScreenMVPMatrix, 0, 16);
+                        releasePreviousCamera(previousCamera);
+                        previousCamera = new PreviousCamera();
                         cameraSurface[0].setOnFrameAvailableListener(null);
                         cameraSurface[0].release();
-                        oldCameraTexture[0] = cameraTexture[0];
-                        cameraTextureAlpha = 0.0f;
-                        cameraTextureAlphaProgress = 0.0f;
                         cameraTexture[0] = 0;
-                        oldTextureTextureBuffer = textureBuffer.duplicate();
-                        oldTexturePreviewSize = previewSize[0];
                     }
                     cameraId++;
                     cameraReady = false;
@@ -4646,6 +4653,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private static final class CameraVideoFrameState {
         final Integer cameraId;
         final CameraGLThread liveSource;
+        final int liveCameraId;
+        final CameraGLThread.PreviousCamera previousCamera;
         final CameraXSurfaceSession liveCameraXSession;
         final int liveSurfaceGeneration;
         final boolean singleCameraXTransition;
@@ -4674,6 +4683,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 float[] liveSTMatrix, float[] liveMVPMatrix) {
             this.cameraId = cameraId;
             this.liveSource = liveSource;
+            this.liveCameraId = liveSource.cameraId;
+            this.previousCamera = liveSource.previousCamera;
             this.liveCameraXSession = liveSource.surfaceSessions[activeSurfaceIndex] instanceof CameraXSurfaceSession
                     ? (CameraXSurfaceSession) liveSource.surfaceSessions[activeSurfaceIndex] : null;
             this.liveSurfaceGeneration = liveSource.surfaceSessionGenerations[activeSurfaceIndex];
@@ -4697,8 +4708,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             this.liveMVPMatrix = liveMVPMatrix.clone();
         }
 
+        boolean ownsLiveTexture() {
+            return liveSource.isCurrentGeneration() && liveSource.cameraId == liveCameraId
+                    && liveSource.cameraTexture[activeSurfaceIndex] == liveTexture;
+        }
+
         boolean hasLiveSource() {
-            return liveSource.isCurrentGeneration() && (liveCameraXSession == null
+            return ownsLiveTexture() && (liveCameraXSession == null
                     || liveCameraXSession.isSurfaceRequestCurrent(liveSurfaceGeneration));
         }
     }
@@ -5717,6 +5733,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             } catch (Exception e) {
                 FileLog.e(e);
             }
+            if (!frameState.singleCameraXTransition && !frameState.ownsLiveTexture()) {
+                return;
+            }
             long dt, alphaDt;
             boolean cameraChanged = false;
             if (!lastCameraId.equals(cameraId)) {
@@ -5771,7 +5790,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
             FloatBuffer textureBuffer = frameState.liveTextureBuffer;
             FloatBuffer vertexBuffer = InstantCameraView.this.vertexBuffer;
-            FloatBuffer oldTextureBuffer = oldTextureTextureBuffer;
+            CameraGLThread source = frameState.liveSource;
+            CameraGLThread.PreviousCamera previous = frameState.previousCamera;
             if (textureBuffer == null || vertexBuffer == null) {
                 FileLog.d("InstantCamera handleVideoFrameAvailable skip frame " + textureBuffer + " " + vertexBuffer);
                 return;
@@ -5816,30 +5836,33 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     && bothCameras && dualVideoSwitching
                     && videoSwitchFrom >= 0 && videoSwitchFrom < 2
                     && videoSwitchTo >= 0 && videoSwitchTo < 2
-                    && cameraTexture[videoSwitchFrom] != Integer.MIN_VALUE
-                    && cameraTexture[videoSwitchTo] != Integer.MIN_VALUE;
+                    && source.cameraTexture[videoSwitchFrom] != Integer.MIN_VALUE
+                    && source.cameraTexture[videoSwitchTo] != Integer.MIN_VALUE;
             final float singleSwitchBlur = frameState.blur;
 
-            if (!frameState.singleCameraXTransition
-                    && oldCameraTexture[0] != 0 && oldTextureBuffer != null && !bothCameras) {
-                if (!blendEnabled) {
-                    GLES20.glEnable(GLES20.GL_BLEND);
-                    blendEnabled = true;
-                }
-                if (oldTexturePreviewSize != null) {
-                    GLES20.glUniform2f(previewSizeHandle, oldTexturePreviewSize.getWidth(), oldTexturePreviewSize.getHeight());
-                    GLES20.glUniform2f(texelSizeHandle,
-                            .5f / Math.max(1, oldTexturePreviewSize.getWidth()),
-                            .5f / Math.max(1, oldTexturePreviewSize.getHeight()));
-                }
-                GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 8, oldTextureBuffer);
+            if (!frameState.singleCameraXTransition && previous != null && !bothCameras) {
+                synchronized (previous) {
+                    if (source.previousCamera == previous && previous.alpha < 1f) {
+                        if (!blendEnabled) {
+                            GLES20.glEnable(GLES20.GL_BLEND);
+                            blendEnabled = true;
+                        }
+                        if (previous.size != null) {
+                            GLES20.glUniform2f(previewSizeHandle, previous.size.getWidth(), previous.size.getHeight());
+                            GLES20.glUniform2f(texelSizeHandle,
+                                    .5f / Math.max(1, previous.size.getWidth()),
+                                    .5f / Math.max(1, previous.size.getHeight()));
+                        }
+                        GLES20.glVertexAttribPointer(textureHandle, 2, GLES20.GL_FLOAT, false, 8, previous.buffer);
 
-                GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false, oldScreenMVPMatrix, 0);
-                GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, moldSTMatrix, 0);
-                GLES20.glUniform1f(alphaHandle, 1.0f);
-                GLES20.glUniform1f(switchBlurHandle, singleSwitchBlur);
-                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oldCameraTexture[0]);
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+                        GLES20.glUniformMatrix4fv(vertexMatrixHandle, 1, false, previous.mvpMatrix, 0);
+                        GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, previous.stMatrix, 0);
+                        GLES20.glUniform1f(alphaHandle, 1.0f);
+                        GLES20.glUniform1f(switchBlurHandle, singleSwitchBlur);
+                        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, previous.texture);
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+                    }
+                }
             }
 
             if (renderDualVideoSwitch) {
@@ -5865,7 +5888,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 GLES20.glUniform1f(alphaHandle, 1f);
                 GLES20.glUniform1f(switchBlurHandle, 0f);
                 GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,
-                        cameraTexture[videoSwitchFrom]);
+                        source.cameraTexture[videoSwitchFrom]);
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
 
                 FloatBuffer toTextureBuffer = cameraTextureBuffers[videoSwitchTo];
@@ -5886,7 +5909,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 GLES20.glUniform1f(alphaHandle, Utilities.clamp(videoSwitchProgress, 1f, 0f));
                 GLES20.glUniform1f(switchBlurHandle, 0f);
                 GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,
-                        cameraTexture[videoSwitchTo]);
+                        source.cameraTexture[videoSwitchTo]);
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
             } else if (!frameState.singleCameraXTransition
                     || frameState.replacementFrameReady && cameraTextureAvailable && frameState.hasLiveSource()
@@ -5908,7 +5931,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     GLES20.glUniformMatrix4fv(textureMatrixHandle, 1, false, frameState.liveSTMatrix, 0);
                     GLES20.glUniform1f(alphaHandle, frameState.singleCameraXTransition
                             ? Utilities.clamp(frameState.progress, 1f, 0f)
-                            : cameraTextureAlpha);
+                            : previous == null ? 1f : previous.alpha);
                     GLES20.glUniform1f(switchBlurHandle, singleSwitchBlur);
                     GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex);
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
@@ -5944,18 +5967,20 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             createKeyframeThumb();
             frameCount++;
 
-            if (oldCameraTexture[0] != 0 && cameraTextureAlpha < 1.0f && !bothCameras
+            if (previous != null && source.previousCamera == previous && previous.alpha < 1.0f && !bothCameras
                     && !cameraXSingleSwitchAwaitingBind) {
-                cameraTextureAlphaProgress += alphaDt / 260000000.0f;
-                float p = Utilities.clamp(cameraTextureAlphaProgress, 1f, 0f);
-                cameraTextureAlpha = p * p * (3f - 2f * p);
-                if (cameraTextureAlphaProgress >= 1f) {
+                previous.progress += alphaDt / 260000000.0f;
+                float p = Utilities.clamp(previous.progress, 1f, 0f);
+                previous.alpha = p * p * (3f - 2f * p);
+                if (previous.progress >= 1f) {
                     GLES20.glDisable(GLES20.GL_BLEND);
                     blendEnabled = false;
-                    cameraTextureAlpha = 1;
-                    cameraTextureAlphaProgress = 1f;
-                    GLES20.glDeleteTextures(1, oldCameraTexture, 0);
-                    oldCameraTexture[0] = 0;
+                    previous.alpha = 1;
+                    previous.progress = 1f;
+                    Handler owner = source.getHandler();
+                    if (owner != null) {
+                        owner.post(() -> source.releasePreviousCamera(previous));
+                    }
                     if (!cameraReady && !cameraXSingleSwitchAwaitingBind) {
                         publishPreviewReady(frameState);
                     }

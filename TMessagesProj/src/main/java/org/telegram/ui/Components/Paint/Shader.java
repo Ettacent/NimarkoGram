@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components.Paint;
 
 import android.graphics.Color;
@@ -12,8 +14,6 @@ import java.util.Map;
 public class Shader {
 
     protected int program;
-    private int vertexShader;
-    private int fragmentShader;
 
     protected Map<String, Integer> uniformsMap = new HashMap<>();
 
@@ -65,7 +65,7 @@ public class Shader {
 
     public void cleanResources() {
         if (program != 0) {
-            GLES20.glDeleteProgram(vertexShader);
+            GLES20.glDeleteProgram(program);
             program = 0;
         }
     }
@@ -124,7 +124,8 @@ public class Shader {
         }
 
         if (program != 0) {
-            GLES20.glDeleteProgram(vertexShader);
+            GLES20.glDeleteProgram(program);
+            this.program = 0;
         }
     }
 

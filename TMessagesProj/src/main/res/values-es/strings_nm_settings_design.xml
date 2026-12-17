@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">Unidad de medida</string>
     <string name="NM_SettingsTemplateOptions">Importar o compartir</string>
     <string name="NM_SettingsMatchingRule">Regla de resaltado</string>
-    <string name="NM_PluginReviewFirstIncomplete">Revisión del código incompleta</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">No se pudieron revisar algunas declaraciones o referencias de esta categoría.</string>
     <string name="NM_SettingsChatSearch">Buscar chats</string>
     <string name="Discard">Descartar</string>
     <string name="AccDescrExpanded">Expandido</string>

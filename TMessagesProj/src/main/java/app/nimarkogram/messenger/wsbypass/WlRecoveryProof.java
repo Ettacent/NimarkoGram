@@ -104,7 +104,13 @@ final class WlRecoveryProof {
             if (!"forgotten".equals(status) || json.has("token") || json.has("expires")) throw invalid();
             return;
         }
+        if ("maintenance".equals(status)) {
+            if (!Boolean.TRUE.equals(json.opt("maintenance")) || !json.isNull("expires_at")
+                    || json.has("token") || json.has("expires")) throw invalid();
+            return;
+        }
         if ("approved".equals(status)) {
+            if (Boolean.TRUE.equals(json.opt("maintenance"))) throw invalid();
             long expires = integer(json, "expires");
             long paid = integer(json, "expires_at");
             if (!token(string(json, "token")) || paid <= now || expires <= now

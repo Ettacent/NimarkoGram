@@ -4,7 +4,9 @@ package org.telegram.ui.Components.chat.layouts;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
+import android.os.Build;
 import android.content.Context;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -173,13 +175,22 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
         }
     }
 
+    private static boolean usesPageDownMotion(int buttonId) {
+        return buttonIcons[buttonId] == R.drawable.pagedown || buttonId == BUTTON_REACTIONS;
+    }
+
+    private static boolean canAnimateButton(int buttonId) {
+        return !usesPageDownMotion(buttonId) || SharedConfig.animationsEnabled()
+                && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
+    }
+
     public void showButton(final int buttonId, boolean show, boolean animated) {
         if (buttonHolders[buttonId] == null && !show) {
             return;
         }
 
         final ButtonHolder holder = getOrCreateButtonHolder(buttonId);
-        final boolean animate = animated && (buttonIcons[buttonId] != R.drawable.pagedown || SharedConfig.animationsEnabled());
+        final boolean animate = animated && canAnimateButton(buttonId);
         holder.visibilityAnimator.setValue(show, animate);
     }
 
@@ -187,8 +198,9 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
         getOrCreatePendingState(buttonId).count = count;
         final ButtonHolder holder = buttonHolders[buttonId];
         if (holder != null) {
-            holder.button.setCount(count, animated);
-            holder.counterVisibilityAnimator.setValue(count > 0, animated);
+            final boolean animate = animated && canAnimateButton(buttonId);
+            holder.button.setCount(count, animate);
+            holder.counterVisibilityAnimator.setValue(count > 0, animate);
         }
     }
 
@@ -243,12 +255,12 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
 
             holder.button.setVisibility(visibility > 0 ? VISIBLE : GONE);
             holder.button.setAlpha(visibility);
-            final boolean arrow = buttonIcons[buttonId] == R.drawable.pagedown;
-            final float scale = lerp(arrow ? 0.86f : 0.7f, 1f, visibility);
+            final boolean pageDownMotion = usesPageDownMotion(buttonId);
+            final float scale = lerp(pageDownMotion ? 0.86f : 0.7f, 1f, visibility);
             holder.button.setScaleX(scale);
             holder.button.setScaleY(scale);
             if (buttonId != BUTTON_ATTACH) {
-                holder.button.setTranslationY(dp(arrow ? 12 : 80) * (1f - visibility) - totalHeight);
+                holder.button.setTranslationY(dp(pageDownMotion ? 12 : 80) * (1f - visibility) - totalHeight);
             }
 
             final int height = dp(44);
@@ -327,7 +339,7 @@ public class ChatActivitySideControlsButtonsLayout extends FrameLayout implement
             if (buttonId == BUTTON_SEARCH_UP) {
                 button.reverseIconByY();
             }
-            if (buttonId == BUTTON_PAGE_DOWN) {
+            if (buttonId == BUTTON_PAGE_DOWN || buttonId == BUTTON_REACTIONS) {
                 button.reverseCounter();
             }
 

@@ -3457,7 +3457,7 @@ public class AlertsCreator {
 
         AlertDialog dialog = builder.create();
         editTextView.setOnEditorActionListener((textView, i, keyEvent) -> {
-            if ((i == EditorInfo.IME_ACTION_DONE || (peerId > 0 && keyEvent.getKeyCode() == KeyEvent.KEYCODE_ENTER)) && dialog.isShowing()) {
+            if ((i == EditorInfo.IME_ACTION_DONE || (peerId > 0 && keyEvent != null && keyEvent.getKeyCode() == KeyEvent.KEYCODE_ENTER)) && dialog.isShowing()) {
                 onDoneListener.onClick(dialog, 0);
                 return true;
             }
@@ -3475,10 +3475,16 @@ public class AlertsCreator {
         String currentLastName = null;
         if (DialogObject.isUserDialog(peerId)) {
             TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(peerId);
+            if (user == null) {
+                return;
+            }
             currentName = user.first_name;
             currentLastName = user.last_name;
         } else {
             TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-peerId);
+            if (chat == null) {
+                return;
+            }
             currentName = chat.title;
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
@@ -3540,6 +3546,10 @@ public class AlertsCreator {
             }
             if (peerId > 0) {
                 TLRPC.User currentUser = MessagesController.getInstance(currentAccount).getUser(peerId);
+                if (currentUser == null) {
+                    dialogInterface.dismiss();
+                    return;
+                }
 
                 String newFirst = firstNameEditTextView.getText().toString();
                 String newLast = finalLastNameEditTextView.getText().toString();
@@ -3563,7 +3573,7 @@ public class AlertsCreator {
             } else {
                 TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-peerId);
                 String newFirst = firstNameEditTextView.getText().toString();
-                if (chat.title != null && chat.title.equals(newFirst)) {
+                if (chat == null || TextUtils.equals(chat.title, newFirst)) {
                     dialogInterface.dismiss();
                     return;
                 }
@@ -3587,7 +3597,7 @@ public class AlertsCreator {
         dialog.setTextColor(Theme.getColor(Theme.key_voipgroup_actionBarItems));
 
         TextView.OnEditorActionListener actionListener = (textView, i, keyEvent) -> {
-            if ((i == EditorInfo.IME_ACTION_DONE || keyEvent.getKeyCode() == KeyEvent.KEYCODE_ENTER) && dialog.isShowing()) {
+            if ((i == EditorInfo.IME_ACTION_DONE || (keyEvent != null && keyEvent.getKeyCode() == KeyEvent.KEYCODE_ENTER)) && dialog.isShowing()) {
                 onDoneListener.onClick(dialog, 0);
                 return true;
             }

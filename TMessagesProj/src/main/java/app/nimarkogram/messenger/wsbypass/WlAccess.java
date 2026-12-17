@@ -45,7 +45,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import java.util.concurrent.locks.ReentrantLock;
 import app.nimarkogram.messenger.banners.BannerConfig;
-import app.nimarkogram.messenger.banners.BannerHttp;
 import app.nimarkogram.messenger.utils.InlineAuth;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -175,8 +174,15 @@ public final class WlAccess {
         return "null".equals(version) ? "" : version;
     }
 
-    private static Subscription parseSubscription(JSONObject state, long now) {
+    private static Subscription parseSubscription(JSONObject state, long now, long owner) {
         String status = state.optString("status", "payment_required");
+        if (Boolean.TRUE.equals(state.opt("maintenance")) && !"blocked".equals(status)) {
+            Object uid = state.opt("uid");
+            boolean matches = "maintenance".equals(status) && owner > 0
+                    && (uid instanceof Long || uid instanceof Integer) && ((Number) uid).longValue() == owner
+                    && state.isNull("expires_at") && !state.has("token") && !state.has("expires");
+            return new Subscription(matches ? "maintenance" : "error", 0, -1, "");
+        }
         long paidExpires = state.optLong("expires_at", 0);
         if ("approved".equals(status) && paidExpires <= now) status = "expired";
         if (!"approved".equals(status) && !"payment_required".equals(status)
@@ -282,7 +288,7 @@ public final class WlAccess {
         return ApplicationLoader.applicationContext.getSharedPreferences("nimarko_wl", Context.MODE_PRIVATE);
     }
 
-    public static boolean enabled() { return false; }
+    public static boolean enabled() { return prefs().getBoolean("enabled", false); }
 
     private static long uid(int account) {
         return account >= 0 && account < UserConfig.MAX_ACCOUNT_COUNT
@@ -341,43 +347,6 @@ public final class WlAccess {
             return host.equals("yoomoney.ru") || host.endsWith(".yoomoney.ru")
                     || host.equals("yookassa.ru") || host.endsWith(".yookassa.ru");
         } catch (Exception ignored) { return false; }
-    }
-
-    public interface FrozenTimeCallback {
-        void done(long seconds);
-    }
-
-    static long frozenSeconds(JSONObject state, long owner) {
-        Object uid = state.opt("uid");
-        Object seconds = state.opt("frozen_remaining_seconds");
-        if (owner <= 0 || !Boolean.TRUE.equals(state.opt("maintenance"))
-                || !"maintenance".equals(state.opt("status"))
-                || !(uid instanceof Long || uid instanceof Integer) || ((Number) uid).longValue() != owner
-                || !(seconds instanceof Long || seconds instanceof Integer)) return 0;
-        long value = ((Number) seconds).longValue();
-        return value > 0 && value / 86400 <= Integer.MAX_VALUE ? value : 0;
-    }
-
-    public static void readFrozenTime(int account, long owner, long epoch, FrozenTimeCallback callback) {
-        try {
-            execute(() -> {
-                if (!current(account, owner, epoch) || UserConfig.selectedAccount != account) return;
-                String token = BannerConfig.getAuthToken(account, owner);
-                if (token == null || token.isEmpty()) return;
-                try {
-                    Request request = new Request.Builder().url(BannerHttp.API + "/wl/status")
-                            .header("X-Auth-Token", token).build();
-                    JSONObject state = executeRequest(request);
-                    long seconds = frozenSeconds(state, owner);
-                    if (seconds > 0) AndroidUtilities.runOnUIThread(() -> {
-                        if (current(account, owner, epoch) && UserConfig.selectedAccount == account)
-                            callback.done(seconds);
-                    });
-                } catch (Exception ignored) {
-                }
-            }, () -> {});
-        } catch (RejectedExecutionException ignored) {
-        }
     }
 
     public static void checkout(int account, CheckoutCallback callback) {
@@ -483,9 +452,9 @@ public final class WlAccess {
     }
     public static void setEnabled(boolean value) {
         synchronized (LOCK) {
-        if (value && cached() == null) return;
-        if (enabled() == value) return;
-        prefs().edit().putBoolean("enabled", value).apply();
+            if (value && cached() == null) return;
+            if (enabled() == value) return;
+            prefs().edit().putBoolean("enabled", value).apply();
         }
         WsBypassController controller = WsBypassController.getInstance();
         controller.stop();
@@ -985,7 +954,7 @@ public final class WlAccess {
     private static String recovered(int account, long owner, long epoch, DeviceBinding binding,
                                     JSONObject result, Callback callback) throws Exception {
         long now = WlRecoveryProof.serverTime(result);
-        Subscription subscription = parseSubscription(result, now);
+        Subscription subscription = parseSubscription(result, now, owner);
         if ("error".equals(subscription.status)) throw new IOException("invalid_recovery_response");
         synchronized (LOCK) {
             requireBinding(account, owner, epoch, binding);
@@ -1053,7 +1022,7 @@ public final class WlAccess {
         if (!current(account, owner, epoch)) throw new IOException("account_changed");
         if (existing != null) requireBinding(account, owner, epoch, existing);
         long now = state.has("server_time") ? WlRecoveryProof.serverTime(state) : currentTime(account);
-        Subscription subscription = parseSubscription(state, now);
+        Subscription subscription = parseSubscription(state, now, owner);
         String status = subscription.status;
         long paidExpires = subscription.expiresAt;
         if ("error".equals(status)) return status;

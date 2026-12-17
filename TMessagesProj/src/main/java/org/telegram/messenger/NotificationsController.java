@@ -96,7 +96,9 @@ import org.telegram.ui.Wallet.CurrenciesController;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collection;
 import java.util.Collections;
@@ -108,9 +110,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+
+import kotlinx.coroutines.Dispatchers;
+import kotlinx.coroutines.ExecutorsKt;
 
 public class NotificationsController extends BaseController implements NotificationCenter.NotificationCenterDelegate {
 
@@ -5563,6 +5569,122 @@ public class NotificationsController extends BaseController implements Notificat
         }
     }
 
+    private static void deleteNotificationPreview(File file) {
+        if (file == null) return;
+        try {
+            file.delete();
+        } catch (SecurityException e) {
+            FileLog.e(e);
+        }
+    }
+
+    private File createSpoilerPreview(File source) {
+        Bitmap sample = null;
+        Bitmap preview = null;
+        File pending = null;
+        try {
+            if (!source.isFile()) return null;
+            File dir = ApplicationLoader.getFilesDirFixed("cache/notification-previews");
+            File[] files = dir == null ? null : dir.listFiles();
+            if (files == null) return null;
+            int count = files.length;
+            long stale = System.currentTimeMillis() - 60_000;
+            for (File file : files) {
+                if (file.getName().startsWith("spoiler-") && file.lastModified() < stale && file.delete()) count--;
+            }
+            if (count >= 32) return null;
+
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(source.getPath(), options);
+            int width = options.outWidth, height = options.outHeight;
+            if (width <= 0 || height <= 0) return null;
+            int longest = Math.max(width, height);
+            options.inJustDecodeBounds = false;
+            options.inMutable = true;
+            options.inSampleSize = 1;
+            while (longest > 32L * options.inSampleSize) options.inSampleSize *= 2;
+            sample = BitmapFactory.decodeFile(source.getPath(), options);
+            if (sample == null || !sample.isMutable() || sample.getConfig() != Bitmap.Config.ARGB_8888) return null;
+            int w = sample.getWidth(), h = sample.getHeight();
+            if (w > 32 || h > 32) return null;
+            int[] before = new int[w * h], after = new int[w * h];
+            sample.getPixels(before, 0, w, 0, 0, w, h);
+            Utilities.stackBlurBitmap(sample, 10);
+            sample.getPixels(after, 0, w, 0, 0, w, h);
+            if (Arrays.equals(before, after)) return null;
+
+            float scale = Math.min(1f, 512f / longest);
+            preview = Bitmap.createBitmap(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)), Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(preview);
+            Rect bounds = new Rect(0, 0, preview.getWidth(), preview.getHeight());
+            canvas.drawBitmap(sample, null, bounds, new Paint(Paint.FILTER_BITMAP_FLAG));
+            mediaSpoilerEffect.setColor(ColorUtils.setAlphaComponent(Color.WHITE, (int) (255 * 0.325f)));
+            mediaSpoilerEffect.setBounds(bounds);
+            mediaSpoilerEffect.draw(canvas);
+            pending = File.createTempFile("spoiler-", ".jpg", dir);
+            try (FileOutputStream stream = new FileOutputStream(pending)) {
+                if (!preview.compress(Bitmap.CompressFormat.JPEG, 95, stream)) return null;
+            }
+            if (pending.length() == 0) return null;
+            File ready = pending;
+            pending = null;
+            return ready;
+        } catch (IOException | SecurityException | IllegalStateException | IllegalArgumentException e) {
+            if (BuildVars.LOGS_ENABLED) FileLog.d("Notification spoiler preview unavailable");
+            return null;
+        } finally {
+            if (sample != null) sample.recycle();
+            if (preview != null) preview.recycle();
+            deleteNotificationPreview(pending);
+        }
+    }
+
+    private Uri grantNotificationImage(File source, boolean spoiler) {
+        final Context context = ApplicationLoader.applicationContext;
+        final android.os.Handler handler = ApplicationLoader.applicationHandler;
+        if (source == null || handler == null) return null;
+        final Executor io = ExecutorsKt.asExecutor(Dispatchers.getIO());
+        final File preview = spoiler ? createSpoilerPreview(source) : null;
+        final File attach = spoiler ? preview : source;
+        if (attach == null) return null;
+        final Uri uri;
+        try {
+            if (attach.isFile()) {
+                uri = FileProvider.getUriForFile(context, ApplicationLoader.getApplicationId() + ".provider", attach);
+            } else if (!spoiler && getFileLoader().isLoadingFile(attach.getName())) {
+                uri = new Uri.Builder().scheme("content")
+                        .authority(NotificationImageProvider.getAuthority())
+                        .appendPath("msg_media_raw")
+                        .appendPath(currentAccount + "")
+                        .appendPath(attach.getName())
+                        .appendQueryParameter("final_path", attach.getAbsolutePath())
+                        .build();
+            } else {
+                deleteNotificationPreview(preview);
+                return null;
+            }
+            context.grantUriPermission("com.android.systemui", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+            deleteNotificationPreview(preview);
+            return null;
+        }
+        final Runnable cleanup = () -> {
+            try {
+                context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException | IllegalArgumentException | IllegalStateException e) {
+                FileLog.e(e);
+            } finally {
+                deleteNotificationPreview(preview);
+            }
+        };
+        if (!handler.postDelayed(() -> io.execute(cleanup), 20_000)) {
+            io.execute(cleanup);
+            return null;
+        }
+        return uri;
+    }
+
     @SuppressLint("InlinedApi")
     private void showExtraNotifications(NotificationCompat.Builder notificationBuilder, String summary, long lastDialogId, long lastTopicId, String chatName, long[] vibrationPattern, int ledColor, Uri sound, int importance, boolean isDefault, boolean isInApp, boolean isSilent, int chatType) {
         FileLog.d("showExtraNotifications pushMessages.size()=" + pushMessages.size());
@@ -6118,82 +6240,12 @@ public class NotificationsController extends BaseController implements Notificat
                         boolean setPhoto = false;
                         if (preview[0] && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !((ActivityManager) ApplicationLoader.applicationContext.getSystemService(Context.ACTIVITY_SERVICE)).isLowRamDevice()) {
                             if (!waitingForPasscode && !messageObject.isSecretMedia() && (messageObject.type == MessageObject.TYPE_PHOTO || messageObject.isSticker())) {
-                                File attach = getFileLoader().getPathToMessage(messageObject.messageOwner);
-                                File blurredAttach;
-                                if (attach.exists() && messageObject.hasMediaSpoilers()) {
-                                    blurredAttach = new File(attach.getParentFile(), attach.getName() + ".blur.jpg");
-                                    if (!blurredAttach.exists()) {
-                                        try {
-                                            Bitmap bitmap = BitmapFactory.decodeFile(attach.getAbsolutePath());
-
-                                            Bitmap blurBitmap = Utilities.stackBlurBitmapMax(bitmap);
-                                            bitmap.recycle();
-
-                                            Bitmap scaledBitmap = Bitmap.createScaledBitmap(blurBitmap, bitmap.getWidth(), bitmap.getHeight(), true);
-                                            Utilities.stackBlurBitmap(scaledBitmap, 5);
-                                            blurBitmap.recycle();
-
-                                            Canvas canvas = new Canvas(scaledBitmap);
-                                            int sColor = Color.WHITE;
-                                            mediaSpoilerEffect.setColor(ColorUtils.setAlphaComponent(sColor, (int) (Color.alpha(sColor) * 0.325f)));
-                                            mediaSpoilerEffect.setBounds(0, 0, scaledBitmap.getWidth(), scaledBitmap.getHeight());
-                                            mediaSpoilerEffect.draw(canvas);
-
-                                            FileOutputStream fos = new FileOutputStream(blurredAttach);
-                                            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 100, fos);
-                                            fos.close();
-
-                                            scaledBitmap.recycle();
-
-                                            attach = blurredAttach;
-                                        } catch (Exception e) {
-                                            FileLog.e(e);
-                                        }
-                                    }
-                                } else {
-                                    blurredAttach = null;
-                                }
-                                NotificationCompat.MessagingStyle.Message msg = new NotificationCompat.MessagingStyle.Message(message, ((long) messageObject.messageOwner.date) * 1000L, person);
-                                String mimeType = messageObject.isSticker() ? "image/webp" : "image/jpeg";
-                                Uri uri;
-                                if (attach.exists()) {
-                                    try {
-                                        uri = FileProvider.getUriForFile(ApplicationLoader.applicationContext, ApplicationLoader.getApplicationId() + ".provider", attach);
-                                    } catch (Exception e) {
-                                        FileLog.e(e);
-                                        uri = null;
-                                    }
-                                } else if (getFileLoader().isLoadingFile(attach.getName())) {
-                                    Uri.Builder _uri = new Uri.Builder()
-                                            .scheme("content")
-                                            .authority(NotificationImageProvider.getAuthority())
-                                            .appendPath("msg_media_raw")
-                                            .appendPath(currentAccount + "")
-                                            .appendPath(attach.getName())
-                                            .appendQueryParameter("final_path", attach.getAbsolutePath());
-                                    uri = _uri.build();
-                                } else {
-                                    uri = null;
-                                }
+                                boolean spoiler = messageObject.hasMediaSpoilers();
+                                Uri uri = grantNotificationImage(getFileLoader().getPathToMessage(messageObject.messageOwner), spoiler);
                                 if (uri != null) {
-                                    msg.setData(mimeType, uri);
+                                    NotificationCompat.MessagingStyle.Message msg = new NotificationCompat.MessagingStyle.Message(message, ((long) messageObject.messageOwner.date) * 1000L, person);
+                                    msg.setData(!spoiler && messageObject.isSticker() ? "image/webp" : "image/jpeg", uri);
                                     messagingStyle.addMessage(msg);
-                                    Uri uriFinal = uri;
-                                    ApplicationLoader.applicationContext.grantUriPermission("com.android.systemui", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                    AndroidUtilities.runOnUIThread(() -> {
-                                        try {
-                                            ApplicationLoader.applicationContext.revokeUriPermission(uriFinal, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                                        } catch (Exception e) {
-                                            FileLog.e(e);
-                                        }
-                                        try {
-                                            if (blurredAttach != null) {
-                                                blurredAttach.delete();
-                                            }
-                                        } catch (Exception e) {
-                                            FileLog.e(e);
-                                        }
-                                    }, 20_000);
 
                                     if (!TextUtils.isEmpty(messageObject.caption)) {
                                         CharSequence captionPreview = messageObject.caption;

@@ -660,6 +660,17 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public boolean folderTags;
 
+    private volatile ReactionReadController reactionReads;
+    private volatile int reactionSession;
+    private volatile int reactionReadGeneration;
+
+    public ReactionReadController getReactionReads() {
+        if (reactionReads == null) {
+            reactionReads = new ReactionReadController(this);
+        }
+        return reactionReads;
+    }
+
     public void getNextReactionMention(long dialogId, long topicId, int count, Consumer<Integer> callback) {
         getNextReactionMentionInternal(dialogId, topicId, count, true, callback);
     }
@@ -671,17 +682,20 @@ public class MessagesController extends BaseController implements NotificationCe
     private void getNextReactionMentionInternal(long dialogId, long topicId, int count, final boolean isReactions, Consumer<Integer> callback) {
         final String tableMentionsForDialogs = isReactions ? "reaction_mentions" : "poll_votes_mentions";
         final String tableMentionsForTopics = isReactions ? "reaction_mentions_topics" : "poll_votes_mentions_topics";
-        final boolean isVotes = !isReactions;
+        final String order = isReactions ? " ORDER BY message_id" : "";
+        final int session = reactionSession;
+        final Consumer<Integer> target = isReactions ? getReactionReads().navigation(dialogId, topicId, callback) : callback;
 
         final MessagesStorage messagesStorage = getMessagesStorage();
         messagesStorage.getStorageQueue().postRunnable(() -> {
+            if (isReactions && session != reactionSession) return;
             boolean needRequest = true;
             try {
                 SQLiteCursor cursor;
                 if (topicId != 0) {
-                    cursor = getMessagesStorage().getDatabase().queryFinalized(String.format(Locale.US, "SELECT message_id FROM %s WHERE state = 1 AND dialog_id = %d AND topic_id = %d LIMIT 1", tableMentionsForTopics ,dialogId, topicId));
+                    cursor = getMessagesStorage().getDatabase().queryFinalized(String.format(Locale.US, "SELECT message_id FROM %s WHERE state = 1 AND dialog_id = %d AND topic_id = %d" + order + " LIMIT 1", tableMentionsForTopics ,dialogId, topicId));
                 } else {
-                    cursor = getMessagesStorage().getDatabase().queryFinalized(String.format(Locale.US, "SELECT message_id FROM %s WHERE state = 1 AND dialog_id = %d LIMIT 1", tableMentionsForDialogs, dialogId));
+                    cursor = getMessagesStorage().getDatabase().queryFinalized(String.format(Locale.US, "SELECT message_id FROM %s WHERE state = 1 AND dialog_id = %d" + order + " LIMIT 1", tableMentionsForDialogs, dialogId));
                 }
                 int messageId = 0;
                 if (cursor.next()) {
@@ -690,38 +704,23 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 cursor.dispose();
                 if (messageId != 0) {
-                    if (isReactions) {
-                        getMessagesStorage().markMessageReactionsAsRead(dialogId, topicId, messageId);
-                    }
-                    if (isVotes) {
-                        getMessagesStorage().markMessagePollVotesAsRead(dialogId, topicId, messageId);
-                    }
                     int finalMessageId = messageId;
-                    AndroidUtilities.runOnUIThread(() -> callback.accept(finalMessageId));
+                    if (!isReactions) getMessagesStorage().markMessagePollVotesAsRead(dialogId, topicId, messageId);
+                    AndroidUtilities.runOnUIThread(() -> target.accept(finalMessageId));
                 }
 
             } catch (SQLiteException e) {
                 e.printStackTrace();
             }
             if (needRequest) {
-                final TLMethod<TLRPC.messages_Messages> request;
                 if (isReactions) {
-                    TLRPC.TL_messages_getUnreadReactions req = new TLRPC.TL_messages_getUnreadReactions();
-                    req.peer = getMessagesController().getInputPeer(dialogId);
-                    req.limit = 1;
-                    req.add_offset = count - 1;
-                    if (isMonoForum(dialogId) && topicId != 0) {
-                        req.saved_peer_id = getInputPeer(topicId);
-                        req.flags |= 2;
-                    }
-                    request = req;
-                } else  {
-                    TLRPC.TL_messages_getUnreadPollVotes req = new TLRPC.TL_messages_getUnreadPollVotes();
-                    req.peer = getMessagesController().getInputPeer(dialogId);
-                    req.limit = 1;
-                    req.add_offset = count - 1;
-                    request = req;
+                    AndroidUtilities.runOnUIThread(() -> target.accept(0));
+                    return;
                 }
+                TLRPC.TL_messages_getUnreadPollVotes request = new TLRPC.TL_messages_getUnreadPollVotes();
+                request.peer = getInputPeer(dialogId);
+                request.limit = 1;
+                request.add_offset = count - 1;
                 getConnectionsManager().sendRequestTyped(request, AndroidUtilities::runOnUIThread, (res, error) -> {
                     int messageId = 0;
                     if (error == null && res != null && res.messages != null && !res.messages.isEmpty()) {
@@ -4365,6 +4364,11 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
+        reactionSession++;
+        if (reactionReads != null) {
+            reactionReads.cleanup();
+            reactionReads = null;
+        }
         retireWallpaperUpload(wallpaperUpload, false);
         getMessagesStorage().invalidateWidgetState();
         peerColorsLoadGeneration++;
@@ -12725,8 +12729,8 @@ public class MessagesController extends BaseController implements NotificationCe
                             }
                         }
                         if (currentDialog.unread_reactions_count != value.unread_reactions_count) {
-                            currentDialog.unread_reactions_count = value.unread_reactions_count;
-                            getNotificationCenter().postNotificationName(NotificationCenter.dialogsUnreadReactionsCounterChanged, currentDialog.id, 0L, currentDialog.unread_reactions_count, null);
+                            getReactionReads().updateDialogCount(currentDialog, value.unread_reactions_count);
+                            value.unread_reactions_count = currentDialog.unread_reactions_count;
                         }
                         if (currentDialog.unread_poll_votes_count != value.unread_poll_votes_count) {
                             currentDialog.unread_poll_votes_count = value.unread_poll_votes_count;
@@ -18422,12 +18426,24 @@ public class MessagesController extends BaseController implements NotificationCe
                 TL_update.TL_updateMessageReactions update = (TL_update.TL_updateMessageReactions) baseUpdate;
                 long dialogId = MessageObject.getPeerId(update.peer);
 
-                getMessagesStorage().updateMessageReactions(dialogId, update.msg_id, update.reactions);
+                final long topicId = isMonoForum(dialogId) && ChatObject.canManageMonoForum(currentAccount, dialogId) ? DialogObject.getPeerDialogId(update.saved_peer_id) : update.top_msg_id;
+                ReactionReadController reads = reactionReads;
+                if (reads != null && (update.updateUnreadState || MessageObject.hasUnreadReactions(update.reactions))) {
+                    reads.invalidateQuery(dialogId, topicId);
+                }
+                getMessagesStorage().updateMessageReactions(dialogId, update.msg_id, update.reactions, topicId);
+                if (MessageObject.hasUnreadReactions(update.reactions)) {
+                    final int session = reactionSession;
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (session == reactionSession) {
+                            getReactionReads().onMetadata(dialogId, topicId, update.msg_id, update.reactions);
+                        }
+                    });
+                }
 
                 if (update.updateUnreadState) {
                     SparseBooleanArray sparseBooleanArray = new SparseBooleanArray();
                     sparseBooleanArray.put(update.msg_id, MessageObject.hasUnreadReactions(update.reactions));
-                    final long topicId = isMonoForum(dialogId) && ChatObject.canManageMonoForum(currentAccount, dialogId) ? DialogObject.getPeerDialogId(update.saved_peer_id) : update.top_msg_id;
                     if (BuildVars.DEBUG_PRIVATE_VERSION) {
                         FileLog.d("check reactions for " + dialogId + " " + topicId);
                     }
@@ -19394,7 +19410,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                 if (Build.VERSION.SDK_INT >= 33) {
                                     intent.putExtra("accept", true);
                                     VoIPPreNotificationService.show(ApplicationLoader.applicationContext, intent, call);
-                                } else if (!notificationsDisabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                } else if (VoIPPreNotificationService.requiresForegroundStart(intent)) {
                                     ApplicationLoader.applicationContext.startForegroundService(intent);
                                 } else {
                                     ApplicationLoader.applicationContext.startService(intent);
@@ -20172,6 +20188,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void checkUnreadReactions(long dialogId, long topicId, SparseBooleanArray unreadReactions) {
+        ReactionReadController reads = reactionReads;
+        if (reads != null) reads.invalidateQuery(dialogId, topicId);
         checkUnreadReactionsInternal(dialogId, topicId, unreadReactions, true);
     }
 
@@ -20183,8 +20201,11 @@ public class MessagesController extends BaseController implements NotificationCe
         final String tableMentionsForDialogs = isReactions ? "reaction_mentions" : "poll_votes_mentions";
         final String tableMentionsForTopics = isReactions ? "reaction_mentions_topics" : "poll_votes_mentions_topics";
         final boolean isVotes = !isReactions;
+        final int session = reactionSession;
+        final int readGeneration = reactionReadGeneration;
 
         getMessagesStorage().getStorageQueue().postRunnable(() -> {
+            if (isReactions && session != reactionSession) return;
             boolean needReload = false;
             boolean changed = false;
             ArrayList<Integer> newUnreadMessages = new ArrayList<>();
@@ -20226,7 +20247,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 } else {
                     needReload = true;
                 }
-                if (hasUnreadReaction) {
+                if (isVotes && hasUnreadReaction) {
                     newUnreadMessages.add(messageId);
                 }
 
@@ -20255,96 +20276,20 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
             if (isReactions) {
-                checkUnreadReactionsInternal2(dialogId, topicId, needReload, changed, newUnreadCount, newUnreadMessages);
+                final boolean reload = needReload;
+                final boolean hasChanges = changed;
+                final int delta = newUnreadCount;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (session == reactionSession) {
+                        getReactionReads().onUpdate(dialogId, topicId, reload || readGeneration != reactionReadGeneration,
+                                hasChanges, delta, unreadReactions);
+                    }
+                });
             }
             if (isVotes) {
                 checkUnreadPollVotesInternal2(dialogId, topicId, needReload, changed, newUnreadCount, newUnreadMessages);
             }
         });
-    }
-
-    private void checkUnreadReactionsInternal2(long dialogId, long topicId, boolean needReload, boolean changed, int newUnreadCount, ArrayList<Integer> newUnreadMessages) {
-        if (needReload) {
-            if (topicId == 0) {
-                TLRPC.TL_messages_getPeerDialogs req = new TLRPC.TL_messages_getPeerDialogs();
-                TLRPC.TL_inputDialogPeer inputDialogPeer = new TLRPC.TL_inputDialogPeer();
-                inputDialogPeer.peer = getInputPeer(dialogId);
-                req.peers.add(inputDialogPeer);
-                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-                    if (response != null) {
-                        TLRPC.TL_messages_peerDialogs dialogs = (TLRPC.TL_messages_peerDialogs) response;
-                        int count = dialogs.dialogs.size() == 0 ? 0 : dialogs.dialogs.get(0).unread_reactions_count;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
-                            if (dialog == null) {
-                                getMessagesStorage().updateDialogUnreadReactions(dialogId, 0, count, false);
-                                return;
-                            }
-                            dialog.unread_reactions_count = count;
-                            getMessagesStorage().updateUnreadReactionsCount(dialogId, topicId, count);
-                            getNotificationCenter().postNotificationName(NotificationCenter.dialogsUnreadReactionsCounterChanged, dialogId, topicId, count, newUnreadMessages);
-                        });
-                    }
-                });
-            } else if (isMonoForum(dialogId)) {
-                TLRPC.TL_messages_getSavedDialogsByID req = new TLRPC.TL_messages_getSavedDialogsByID();
-                req.ids.add(getInputPeer(topicId));
-                req.parent_peer = getInputPeer(dialogId);
-                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-                    if (response != null) {
-                        TLRPC.TL_messages_savedDialogs topics = (TLRPC.TL_messages_savedDialogs) response;
-                        int count = topics.dialogs.size() == 0 ? 0 : topics.dialogs.get(0).unread_reactions_count;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            getMessagesController().getTopicsController().updateReactionsUnread(dialogId, topicId, count, false);
-                            getMessagesStorage().updateUnreadReactionsCount(dialogId, topicId, count);
-                            getNotificationCenter().postNotificationName(NotificationCenter.dialogsUnreadReactionsCounterChanged, dialogId, topicId, count, newUnreadMessages);
-                        });
-                    }
-                });
-            } else {
-                TL_forum.TL_messages_getForumTopicsByID req = new TL_forum.TL_messages_getForumTopicsByID();
-                req.topics.add((int) topicId);
-                req.peer = getMessagesController().getInputPeer(dialogId);
-                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-                    if (response != null) {
-                        TLRPC.TL_messages_forumTopics topics = (TLRPC.TL_messages_forumTopics) response;
-                        int count = topics.topics.size() == 0 ? 0 : topics.topics.get(0).unread_reactions_count;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            getMessagesController().getTopicsController().updateReactionsUnread(dialogId, topicId, count, false);
-                            getMessagesStorage().updateUnreadReactionsCount(dialogId, topicId, count);
-                            getNotificationCenter().postNotificationName(NotificationCenter.dialogsUnreadReactionsCounterChanged, dialogId, topicId, count, newUnreadMessages);
-                        });
-                    }
-                });
-            }
-        } else if (changed) {
-            int finalNewUnreadCount = newUnreadCount;
-            AndroidUtilities.runOnUIThread(() -> {
-                if (topicId == 0) {
-                    TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
-                    if (dialog == null) {
-                        getMessagesStorage().updateDialogUnreadReactions(dialogId, 0, finalNewUnreadCount, true);
-                        return;
-                    }
-                    dialog.unread_reactions_count += finalNewUnreadCount;
-                    if (dialog.unread_reactions_count < 0) {
-                        dialog.unread_reactions_count = 0;
-                    }
-                    getMessagesStorage().updateUnreadReactionsCount(dialogId, 0, dialog.unread_reactions_count);
-                    if (isForum(dialogId) || isMonoForum(dialogId) || dialogId > 0) {
-                        getNotificationCenter().postNotificationName(NotificationCenter.dialogsUnreadReactionsCounterChanged, dialogId, topicId, dialog.unread_reactions_count, newUnreadMessages);
-                    }
-                } else {
-                    int totalCount = getMessagesController().getTopicsController().updateReactionsUnread(dialogId, topicId, finalNewUnreadCount, true);
-                    if (totalCount >= 0) {
-                        getMessagesStorage().updateUnreadReactionsCount(dialogId, topicId, totalCount, true);
-                        if (isForum(dialogId) || isMonoForum(dialogId) || dialogId > 0) {
-                            getNotificationCenter().postNotificationName(NotificationCenter.dialogsUnreadReactionsCounterChanged, dialogId, topicId, totalCount, newUnreadMessages);
-                        }
-                    }
-                }
-            });
-        }
     }
 
     private void checkUnreadPollVotesInternal2(long dialogId, long topicId, boolean needReload, boolean changed, int newUnreadCount, ArrayList<Integer> newUnreadMessages) {
@@ -20466,6 +20411,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markReactionsAsRead(long dialogId, long topicId) {
+        reactionReadGeneration++;
+        final Consumer<Boolean> complete = getReactionReads().readAll(dialogId, topicId);
         if (topicId == 0) {
             TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
             if (dialog != null) {
@@ -20473,11 +20420,13 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             if (isForum(dialogId) || isMonoForumWithManageRights(dialogId)) {
                 topicsController.markAllReactionsAsRead(-dialogId);
+                getMessagesStorage().clearTopicReactions(dialogId);
             }
         } else {
             topicsController.markAllReactionsAsRead(-dialogId, topicId);
         }
         getMessagesStorage().updateUnreadReactionsCount(dialogId, topicId, 0);
+        getNotificationCenter().postNotificationName(NotificationCenter.dialogsUnreadReactionsCounterChanged, dialogId, topicId, 0, null, true);
         TLRPC.TL_messages_readReactions req = new TLRPC.TL_messages_readReactions();
         req.peer = getInputPeer(dialogId);
 
@@ -20490,9 +20439,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 req.flags |= 1;
             }
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
-
-        });
+        getConnectionsManager().sendRequest(req, (response, error) ->
+                AndroidUtilities.runOnUIThread(() -> complete.accept(error == null && response != null
+                        && (!(response instanceof TLRPC.TL_messages_affectedHistory history) || history.offset == 0))));
         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_REACTIONS_READ);
     }
 

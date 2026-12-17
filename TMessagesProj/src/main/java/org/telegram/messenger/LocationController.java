@@ -68,7 +68,7 @@ public class LocationController extends BaseController implements NotificationCe
 
     private Boolean servicesAvailable;
     private boolean wasConnectedToPlayServices;
-    private ILocationServiceProvider.IMapApiClient apiClient;
+    private volatile ILocationServiceProvider.IMapApiClient apiClient;
     private final static int PLAY_SERVICES_RESOLUTION_REQUEST = 9000;
     private final static long UPDATE_INTERVAL = 1000, FASTEST_INTERVAL = 1000;
     private final static int BACKGROUD_UPDATE_TIME = 30 * 1000;
@@ -151,14 +151,6 @@ public class LocationController extends BaseController implements NotificationCe
 
     public LocationController(int instance) {
         super(instance);
-
-        locationManager = (LocationManager) ApplicationLoader.applicationContext.getSystemService(Context.LOCATION_SERVICE);
-        apiClient = ApplicationLoader.getLocationServiceProvider().onCreateLocationServicesAPI(ApplicationLoader.applicationContext, this, this);
-
-        locationRequest = ApplicationLoader.getLocationServiceProvider().onCreateLocationRequest();
-        locationRequest.setPriority(ILocationServiceProvider.PRIORITY_HIGH_ACCURACY);
-        locationRequest.setInterval(UPDATE_INTERVAL);
-        locationRequest.setFastestInterval(FASTEST_INTERVAL);
 
         AndroidUtilities.runOnUIThread(() -> {
             LocationController locationController = getAccountInstance().getLocationController();
@@ -315,6 +307,7 @@ public class LocationController extends BaseController implements NotificationCe
             if (!sharingLocations.isEmpty()) {
                 if (permissionsGranted) {
                     try {
+                        ensureLocationClient();
                         ApplicationLoader.getLocationServiceProvider().getLastLocation(this::setLastKnownLocation);
                         ApplicationLoader.getLocationServiceProvider().requestLocationUpdates(locationRequest, fusedLocationListener);
                     } catch (Throwable e) {
@@ -344,9 +337,26 @@ public class LocationController extends BaseController implements NotificationCe
         }
     }
 
+    private synchronized void ensureLocationClient() {
+        if (apiClient != null) return;
+        final ILocationServiceProvider provider = ApplicationLoader.getLocationServiceProvider();
+        final ILocationServiceProvider.IMapApiClient client = provider.onCreateLocationServicesAPI(ApplicationLoader.applicationContext, this, this);
+        final ILocationServiceProvider.ILocationRequest request = provider.onCreateLocationRequest();
+        request.setPriority(ILocationServiceProvider.PRIORITY_HIGH_ACCURACY);
+        request.setInterval(UPDATE_INTERVAL);
+        request.setFastestInterval(FASTEST_INTERVAL);
+        locationRequest = request;
+        apiClient = client;
+    }
+
     private boolean checkServices() {
         if (servicesAvailable == null) {
-            servicesAvailable = ApplicationLoader.getLocationServiceProvider().checkServices();
+            try {
+                servicesAvailable = ApplicationLoader.getLocationServiceProvider().checkServices();
+            } catch (RuntimeException | LinkageError error) {
+                FileLog.e(error);
+                return false;
+            }
         }
         return servicesAvailable;
     }
@@ -842,6 +852,7 @@ public class LocationController extends BaseController implements NotificationCe
         boolean ok = false;
         if (checkServices()) {
             try {
+                ensureLocationClient();
                 apiClient.connect();
                 ok = true;
             } catch (Throwable e) {
@@ -849,6 +860,13 @@ public class LocationController extends BaseController implements NotificationCe
             }
         }
         if (!ok) {
+            if (locationManager == null) {
+                locationManager = (LocationManager) ApplicationLoader.applicationContext.getSystemService(Context.LOCATION_SERVICE);
+                if (locationManager == null) {
+                    started = false;
+                    return;
+                }
+            }
             try {
                 locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1, 0, gpsLocationListener);
             } catch (Exception e) {
@@ -879,7 +897,7 @@ public class LocationController extends BaseController implements NotificationCe
 
     private void stop(boolean empty) {
         started = false;
-        if (checkServices()) {
+        if (apiClient != null && checkServices()) {
             try {
                 ApplicationLoader.getLocationServiceProvider().removeLocationUpdates(fusedLocationListener);
                 apiClient.disconnect();
@@ -887,10 +905,12 @@ public class LocationController extends BaseController implements NotificationCe
                 FileLog.e(e, false);
             }
         }
-        locationManager.removeUpdates(gpsLocationListener);
-        if (empty) {
-            locationManager.removeUpdates(networkLocationListener);
-            locationManager.removeUpdates(passiveLocationListener);
+        if (locationManager != null) {
+            locationManager.removeUpdates(gpsLocationListener);
+            if (empty) {
+                locationManager.removeUpdates(networkLocationListener);
+                locationManager.removeUpdates(passiveLocationListener);
+            }
         }
     }
 

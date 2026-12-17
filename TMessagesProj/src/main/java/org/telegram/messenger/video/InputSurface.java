@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  * Copyright (C) 2013 The Android Open Source Project
  *
@@ -41,19 +43,24 @@ public class InputSurface {
             throw new NullPointerException();
         }
         mSurface = surface;
-        eglSetup();
+        try {
+            eglSetup();
+        } catch (RuntimeException | Error failure) {
+            release();
+            throw failure;
+        }
     }
 
     private void eglSetup() {
-        mEGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
-        if (mEGLDisplay == EGL14.EGL_NO_DISPLAY) {
+        EGLDisplay display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        if (display == null || display == EGL14.EGL_NO_DISPLAY) {
             throw new RuntimeException("unable to get EGL14 display");
         }
         int[] version = new int[2];
-        if (!EGL14.eglInitialize(mEGLDisplay, version, 0, version, 1)) {
-            mEGLDisplay = null;
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) {
             throw new RuntimeException("unable to initialize EGL14");
         }
+        mEGLDisplay = display;
 
         int[] attribList = {
                 EGL14.EGL_RED_SIZE, 8,
@@ -66,7 +73,7 @@ public class InputSurface {
         EGLConfig[] configs = new EGLConfig[1];
         int[] numConfigs = new int[1];
         if (!EGL14.eglChooseConfig(mEGLDisplay, attribList, 0, configs, 0, configs.length,
-                numConfigs, 0)) {
+                numConfigs, 0) || numConfigs[0] == 0 || configs[0] == null) {
             throw new RuntimeException("unable to find RGB888+recordable ES2 EGL config");
         }
 
@@ -77,7 +84,7 @@ public class InputSurface {
 
         mEGLContext = EGL14.eglCreateContext(mEGLDisplay, configs[0], EGL14.EGL_NO_CONTEXT, attrib_list, 0);
         checkEglError("eglCreateContext");
-        if (mEGLContext == null) {
+        if (mEGLContext == null || mEGLContext == EGL14.EGL_NO_CONTEXT) {
             throw new RuntimeException("null context");
         }
 
@@ -87,18 +94,32 @@ public class InputSurface {
         mEGLSurface = EGL14.eglCreateWindowSurface(mEGLDisplay, configs[0], mSurface,
                 surfaceAttribs, 0);
         checkEglError("eglCreateWindowSurface");
-        if (mEGLSurface == null) {
+        if (mEGLSurface == null || mEGLSurface == EGL14.EGL_NO_SURFACE) {
             throw new RuntimeException("surface was null");
         }
     }
 
     public void release() {
-        if (EGL14.eglGetCurrentContext().equals(mEGLContext)) {
-            EGL14.eglMakeCurrent(mEGLDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+        if (mEGLDisplay != null) {
+            boolean hasContext = mEGLContext != null && mEGLContext != EGL14.EGL_NO_CONTEXT;
+            boolean current = hasContext && mEGLContext.equals(EGL14.eglGetCurrentContext());
+            if (current) {
+                EGL14.eglMakeCurrent(mEGLDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+            }
+            if (mEGLSurface != null && mEGLSurface != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(mEGLDisplay, mEGLSurface);
+            }
+            if (hasContext) {
+                EGL14.eglDestroyContext(mEGLDisplay, mEGLContext);
+            }
+            if (current) {
+                EGL14.eglReleaseThread();
+            }
+            EGL14.eglTerminate(mEGLDisplay);
         }
-        EGL14.eglDestroySurface(mEGLDisplay, mEGLSurface);
-        EGL14.eglDestroyContext(mEGLDisplay, mEGLContext);
-        mSurface.release();
+        if (mSurface != null) {
+            mSurface.release();
+        }
         mEGLDisplay = null;
         mEGLContext = null;
         mEGLSurface = null;

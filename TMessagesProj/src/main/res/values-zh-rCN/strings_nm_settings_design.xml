@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">显示单位</string>
     <string name="NM_SettingsTemplateOptions">导入或分享</string>
     <string name="NM_SettingsMatchingRule">突出显示条件</string>
-    <string name="NM_PluginReviewFirstIncomplete">源代码检查不完整</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">无法检查此分类中的部分声明或引用。</string>
     <string name="NM_SettingsChatSearch">搜索聊天</string>
     <string name="NM_SettingsChannels">频道</string>
 </resources>

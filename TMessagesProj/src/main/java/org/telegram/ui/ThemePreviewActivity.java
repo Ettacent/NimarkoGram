@@ -1907,9 +1907,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                             Paint paint = new Paint();
                             @Override
                             public void onDraw(Canvas canvas) {
-                                int bottom = Theme.chat_composeShadowDrawable.getIntrinsicHeight();
-                                Theme.chat_composeShadowDrawable.setBounds(0, 0, getMeasuredWidth(), bottom);
-                                Theme.chat_composeShadowDrawable.draw(canvas);
+                                int bottom = Theme.drawChatComposeShadow(canvas, this);
                                 paint.setColor(getThemedColor(Theme.key_chat_messagePanelBackground));
                                 canvas.drawRect(0, bottom, getMeasuredWidth(), getMeasuredHeight(), paint);
                             }

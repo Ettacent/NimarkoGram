@@ -5494,7 +5494,13 @@ public class AndroidUtilities {
         return new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), "sharing/");
     }
 
+    private static volatile String cachedCertificateSHA256;
+
     public static String getCertificateSHA256Fingerprint() {
+        String fingerprint = cachedCertificateSHA256;
+        if (fingerprint != null) {
+            return fingerprint;
+        }
         PackageManager pm = ApplicationLoader.applicationContext.getPackageManager();
         String packageName = ApplicationLoader.applicationContext.getPackageName();
         try {
@@ -5504,7 +5510,12 @@ public class AndroidUtilities {
             InputStream input = new ByteArrayInputStream(cert);
             CertificateFactory cf = CertificateFactory.getInstance("X509");
             X509Certificate c = (X509Certificate) cf.generateCertificate(input);
-            return Utilities.bytesToHex(Utilities.computeSHA256(c.getEncoded()));
+            byte[] digest = Utilities.computeSHA256(c.getEncoded());
+            fingerprint = Utilities.bytesToHex(digest);
+            if (fingerprint.length() == 64 && !java.util.Arrays.equals(digest, new byte[32])) {
+                cachedCertificateSHA256 = fingerprint;
+            }
+            return fingerprint;
         } catch (Throwable ignore) {
 
         }

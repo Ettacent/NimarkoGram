@@ -42,7 +42,7 @@ public final class PluginUpdateReview {
     }
 
     public enum Status {
-        COMPARED, INCOMPLETE, FIRST_INSTALL, FIRST_INCOMPLETE, UNAVAILABLE
+        COMPARED, INCOMPLETE, FIRST_INSTALL, FIRST_INCOMPLETE, UNAVAILABLE, BUSY
     }
 
     public static final class Changes {
@@ -108,7 +108,8 @@ public final class PluginUpdateReview {
         add(SELF_APIS, Category.INTERFACE, "add_menu_item", "remove_menu_item", "get_setting",
                 "set_setting", "export_settings", "import_settings", "reload_settings");
         add(SELF_APIS, Category.JAVA_BRIDGE, "hook_method", "unhook_method",
-                "hook_all_methods", "hook_all_constructors");
+                "hook_all_methods", "hook_all_constructors", "hook_call_site", "hook_field_read",
+                "hook_field_write", "hook_string_constant", "hook_return_value", "unhook_partial");
 
         add(SDK_APIS, Category.TELEGRAM, "client_utils.send_request", "client_utils.send_message",
                 "client_utils.send_text", "client_utils.send_photo", "client_utils.send_video",
@@ -119,14 +120,24 @@ public final class PluginUpdateReview {
                 "client_utils.get_send_messages_helper", "client_utils.get_secret_chat_helper");
         add(SDK_APIS, Category.HANDLERS, "client_utils.observe_notifications");
         add(SDK_APIS, Category.STORAGE, "client_utils.get_file_loader",
-                "client_utils.get_download_controller");
+                "client_utils.get_download_controller", "file_utils.read_file",
+                "file_utils.read_file_bytes", "file_utils.write_file", "file_utils.write_file_bytes",
+                "file_utils.delete_file");
         add(SDK_APIS, Category.INTERFACE, "android_utils.run_on_ui_thread",
                 "android_utils.copy_to_clipboard", "client_utils.get_last_fragment",
                 "plugin_ui.show_bulletin", "plugin_ui.post_owned_ui",
                 "ui.settings.Switch", "ui.settings.Input", "ui.settings.Selector",
                 "ui.settings.Text", "ui.settings.Header", "ui.settings.Divider",
-                "ui.alert.AlertDialogBuilder", "ui.bulletin.BulletinHelper");
-        add(SDK_APIS, Category.JAVA_BRIDGE, "java.jclass", "hook_utils.find_class",
+                "ui.settings.EditText", "ui.settings.Custom",
+                "ui.alert.AlertDialogBuilder", "ui.bulletin.BulletinHelper",
+                "ui.bulletin.BulletinHelper.show_info", "ui.bulletin.BulletinHelper.show_error",
+                "ui.bulletin.BulletinHelper.show_success", "ui.bulletin.BulletinHelper.show_simple",
+                "ui.bulletin.BulletinHelper.show_two_line", "ui.bulletin.BulletinHelper.show_with_button",
+                "ui.bulletin.BulletinHelper.show_undo", "ui.bulletin.BulletinHelper.show_copied_to_clipboard",
+                "ui.bulletin.BulletinHelper.show_link_copied", "ui.bulletin.BulletinHelper.show_file_saved_to_gallery",
+                "ui.bulletin.BulletinHelper.show_file_saved_to_downloads");
+        add(SDK_APIS, Category.JAVA_BRIDGE, "java.jclass", "hook_utils.java_class", "hook_utils.find_class",
+                "hook_utils.get_method", "hook_utils.get_constructor", "hook_utils.get_field",
                 "hook_utils.get_private_field", "hook_utils.set_private_field",
                 "hook_utils.get_static_private_field", "hook_utils.set_static_private_field");
 
@@ -158,6 +169,10 @@ public final class PluginUpdateReview {
 
     static Report inspect(byte[] candidate, String expectedId) {
         return compare(null, candidate, expectedId, true);
+    }
+
+    public static Report busy() {
+        return new Report(Status.BUSY, Collections.emptyMap());
     }
 
     public static Report unavailable() {
@@ -227,21 +242,22 @@ public final class PluginUpdateReview {
     private static final class Token {
         final Kind kind;
         final String text;
-        final boolean atMargin;
+        final int column;
+        int closingIndex;
 
-        Token(Kind kind, String text, boolean atMargin) {
+        Token(Kind kind, String text, int column) {
             this.kind = kind;
             this.text = text;
-            this.atMargin = atMargin;
+            this.column = column;
         }
     }
 
-    private static final Token END = new Token(Kind.END, "", false);
+    private static final Token END = new Token(Kind.END, "", -1);
     private static final class UnsupportedSource extends Exception {}
 
     private static List<Token> tokenize(String text, Facts facts) throws UnsupportedSource {
         List<Token> tokens = new ArrayList<>();
-        ArrayDeque<Character> brackets = new ArrayDeque<>();
+        ArrayDeque<Integer> brackets = new ArrayDeque<>();
         int lineStart = 0;
         for (int index = 0; index < text.length();) {
             if (tokens.size() >= MAX_TOKENS) throw new UnsupportedSource();
@@ -260,7 +276,7 @@ public final class PluginUpdateReview {
                 lineStart = index;
                 continue;
             }
-            boolean atMargin = start == lineStart;
+            int column = start - lineStart;
             String prefix = "";
             if (ch == '_' || Character.isUnicodeIdentifierStart(ch)) {
                 while (index < text.length() && Character.isUnicodeIdentifierPart(text.charAt(index))) index++;
@@ -270,7 +286,7 @@ public final class PluginUpdateReview {
                     prefix = name.toLowerCase(Locale.ROOT);
                     ch = text.charAt(index++);
                 } else {
-                    tokens.add(new Token(Kind.NAME, name, atMargin));
+                    tokens.add(new Token(Kind.NAME, name, column));
                     continue;
                 }
             }
@@ -295,7 +311,7 @@ public final class PluginUpdateReview {
                         int length = index - 1 - content;
                         opaque |= length > MAX_LITERAL;
                         tokens.add(new Token(opaque ? Kind.OPAQUE : Kind.STRING,
-                                opaque ? "" : text.substring(content, index - 1), atMargin));
+                                opaque ? "" : text.substring(content, index - 1), column));
                         if (triple) index += 2;
                         closed = true;
                         break;
@@ -307,19 +323,22 @@ public final class PluginUpdateReview {
             } else if (ch >= '0' && ch <= '9') {
                 while (index < text.length() && (Character.isLetterOrDigit(text.charAt(index))
                         || text.charAt(index) == '.' || text.charAt(index) == '_')) index++;
-                tokens.add(new Token(Kind.VALUE, text.substring(start, index), atMargin));
+                tokens.add(new Token(Kind.VALUE, text.substring(start, index), column));
             } else if (ch == '\0') {
                 throw new UnsupportedSource();
             } else {
                 if (ch == '(' || ch == '[' || ch == '{') {
-                    brackets.push(ch);
+                    brackets.push(tokens.size());
                     if (brackets.size() > 128) throw new UnsupportedSource();
                 } else if (ch == ')' || ch == ']' || ch == '}') {
                     char opening = ch == ')' ? '(' : ch == ']' ? '[' : '{';
-                    if (brackets.isEmpty() || brackets.pop() != opening) throw new UnsupportedSource();
+                    if (brackets.isEmpty()) throw new UnsupportedSource();
+                    Token startBracket = tokens.get(brackets.pop());
+                    if (startBracket.text.charAt(0) != opening) throw new UnsupportedSource();
+                    startBracket.closingIndex = tokens.size();
                 }
                 tokens.add(ch == ';' && brackets.isEmpty() ? END
-                        : new Token(Kind.SYMBOL, String.valueOf(ch), atMargin));
+                        : new Token(Kind.SYMBOL, String.valueOf(ch), column));
             }
         }
         if (!brackets.isEmpty()) throw new UnsupportedSource();
@@ -335,21 +354,98 @@ public final class PluginUpdateReview {
         return ch == '\'' || ch == '"';
     }
 
+    static boolean isCallback(String name) {
+        return CALLBACKS.containsKey(name);
+    }
+
+    private static final class CallScope {
+        final int headerColumn;
+        final Map<String, String> imports;
+        final Map<String, String> clients;
+        boolean localOpen;
+
+        CallScope(int column, CallScope outer) {
+            headerColumn = column;
+            imports = outer == null ? new HashMap<>() : new HashMap<>(outer.imports);
+            clients = outer == null ? new HashMap<>() : new HashMap<>(outer.clients);
+            localOpen = outer != null && outer.localOpen;
+        }
+
+        void shadow(String name) {
+            imports.remove(name);
+            clients.remove(name);
+            if ("open".equals(name)) localOpen = true;
+        }
+
+        void parameters(List<Token> tokens, int paren) {
+            if (!symbol(tokens, paren, "(")) return;
+            boolean parameter = true;
+            for (int i = paren + 1; i < tokens.get(paren).closingIndex; i++) {
+                Token t = tokens.get(i);
+                if (t.closingIndex > i) i = t.closingIndex;
+                else if (symbol(tokens, i, ",")) parameter = true;
+                else if (parameter && t.kind == Kind.NAME) {
+                    shadow(t.text);
+                    parameter = false;
+                }
+            }
+        }
+    }
+
     private static Facts collect(String text) throws UnsupportedSource {
         Facts facts = new Facts();
         List<Token> tokens = tokenize(text, facts);
-        Map<String, String> imports = new HashMap<>();
         Set<String> declarations = new HashSet<>();
+        ArrayDeque<CallScope> scopes = new ArrayDeque<>();
+        CallScope module = new CallScope(-1, null);
+        scopes.push(module);
         for (int start = 0, end = 0; end < tokens.size(); end++) {
             if (tokens.get(end).kind != Kind.END) continue;
             if (start < end) {
-                readImports(tokens, start, end, facts, imports);
+                if (tokens.get(start).column == 0) readImports(tokens, start, end, facts, module);
                 readDeclaration(tokens, start, end, facts, declarations);
             }
             start = end + 1;
         }
-        for (int i = 0; i < tokens.size(); i++) {
-            if (tokens.get(i).kind != Kind.NAME || !symbol(tokens, i + 1, "(")) continue;
+        for (int start = 0, end = 0; end < tokens.size(); end++) {
+            if (tokens.get(end).kind != Kind.END) continue;
+            if (start < end) {
+                Token first = tokens.get(start);
+                while (scopes.peek().headerColumn >= first.column) scopes.pop();
+                int def = name(tokens, start, "async") ? start + 1 : start;
+                CallScope scope = scopes.peek();
+                if (name(tokens, def, "def") || name(tokens, def, "class")) {
+                    if (scopes.size() > 64) throw new UnsupportedSource();
+                    scope.shadow(token(tokens, def + 1).text);
+                    scope = new CallScope(first.column, scope);
+                    scopes.push(scope);
+                    if (name(tokens, def, "def")) scope.parameters(tokens, def + 2);
+                }
+                if (first.column != 0 || !scope.clients.isEmpty()) {
+                    readImports(tokens, start, end, facts, scope);
+                }
+                readCalls(tokens, start, end, facts, scope);
+                int rhs = assignmentValue(tokens, start, end);
+                if (rhs >= 0) {
+                    String factory = clientFactory(tokens, rhs, scope.imports);
+                    scope.shadow(first.text);
+                    if (factory != null) {
+                        if (scope.clients.size() < 64) scope.clients.put(first.text, factory);
+                        else facts.usedOpaqueSyntax = true;
+                    }
+                } else if (name(tokens, start, "del")) {
+                    scope.shadow(token(tokens, start + 1).text);
+                }
+            }
+            start = end + 1;
+        }
+        return facts;
+    }
+
+    private static void readCalls(List<Token> tokens, int start, int end, Facts facts, CallScope scope) {
+        for (int i = start; i < end; i++) {
+            Token current = tokens.get(i);
+            if (current.kind != Kind.NAME || !symbol(tokens, i + 1, "(")) continue;
             String name = tokens.get(i).text;
             if (name(tokens, i - 1, "def")) {
                 record(facts, CALLBACKS, name);
@@ -357,27 +453,88 @@ public final class PluginUpdateReview {
             }
             if (symbol(tokens, i - 1, ".")) {
                 if (name(tokens, i - 2, "self") && !symbol(tokens, i - 3, ".")) {
-                    record(facts, SELF_APIS, "self.", name);
+                    if ("client".equals(name)) recordClientCall(facts, tokens, i, "self.client");
+                    else record(facts, SELF_APIS, "self.", name);
                 } else {
                     int root = i - 2;
                     while (symbol(tokens, root - 1, ".") && token(tokens, root - 2).kind == Kind.NAME
                             && i - root < 8) root -= 2;
-                    String module = imports.get(token(tokens, root).text);
-                    if (module != null && token(tokens, root).kind == Kind.NAME && !symbol(tokens, root - 1, ".")) {
+                    Token receiver = token(tokens, root);
+                    if (receiver.kind != Kind.NAME || symbol(tokens, root - 1, ".")) continue;
+                    String client = scope.clients.get(receiver.text);
+                    if (client != null && root == i - 2) {
+                        recordClientMethod(facts, client, name);
+                        continue;
+                    }
+                    String module = scope.imports.get(receiver.text);
+                    if (module != null) {
                         StringBuilder path = new StringBuilder(module);
                         for (int part = root + 2; part <= i; part += 2) {
                             path.append('.').append(tokens.get(part).text);
                         }
-                        record(facts, SDK_APIS, path.toString());
+                        recordSdkCall(facts, tokens, i, path.toString());
                     }
                 }
             } else {
-                String imported = imports.get(name);
-                if (imported != null) record(facts, SDK_APIS, imported);
-                else if ("open".equals(name)) facts.add(Category.STORAGE, "open");
+                String imported = scope.imports.get(name);
+                if (imported != null) recordSdkCall(facts, tokens, i, imported);
+                else if (!scope.localOpen && "open".equals(name)) facts.add(Category.STORAGE, "open");
             }
         }
-        return facts;
+    }
+
+    private static int assignmentValue(List<Token> tokens, int start, int end) {
+        if (tokens.get(start).kind != Kind.NAME) return -1;
+        int op = start + 1;
+        if (symbol(tokens, op, ":")) {
+            int limit = Math.min(end, op + 64);
+            while (op < limit && !symbol(tokens, op, "=")) {
+                op = Math.max(op, tokens.get(op).closingIndex) + 1;
+            }
+        }
+        return op < end && symbol(tokens, op, "=") && !symbol(tokens, op + 1, "=") ? op + 1 : -1;
+    }
+
+    private static String clientFactory(List<Token> tokens, int index, Map<String, String> imports) {
+        Token receiver = token(tokens, index);
+        if (receiver.kind != Kind.NAME) return null;
+        String path = imports.get(receiver.text);
+        int paren = index + 1;
+        if (symbol(tokens, paren, ".")) {
+            if (name(tokens, index, "self") && name(tokens, index + 2, "client")) path = "self.client";
+            else if ("client_utils".equals(path) && token(tokens, index + 2).kind == Kind.NAME) {
+                path += "." + token(tokens, index + 2).text;
+            } else return null;
+            paren += 2;
+        }
+        if (!"self.client".equals(path) && !"client_utils.get_client".equals(path)
+                && !"client_utils.AccountClient".equals(path)) return null;
+        if (!symbol(tokens, paren, "(") || token(tokens, tokens.get(paren).closingIndex + 1).kind != Kind.END) return null;
+        return path;
+    }
+
+    private static void recordSdkCall(Facts facts, List<Token> tokens, int index, String path) {
+        if ("client_utils.get_client".equals(path) || "client_utils.AccountClient".equals(path)) {
+            recordClientCall(facts, tokens, index, path);
+        } else if ("builtins.open".equals(path) || "io.open".equals(path)) {
+            facts.add(Category.STORAGE, "open");
+        } else {
+            record(facts, SDK_APIS, path);
+        }
+    }
+
+    private static void recordClientCall(Facts facts, List<Token> tokens, int index, String path) {
+        int end = tokens.get(index + 1).closingIndex;
+        Token method = token(tokens, end + 2);
+        if (!symbol(tokens, end + 1, ".") || method.kind != Kind.NAME || !symbol(tokens, end + 3, "(")) return;
+        recordClientMethod(facts, path, method.text);
+    }
+
+    private static void recordClientMethod(Facts facts, String path, String method) {
+        Category category = SDK_APIS.get("client_utils." + method);
+        if (category == Category.TELEGRAM || category == Category.STORAGE) {
+            facts.add(category, path + "()." + method);
+        }
     }
 
     private static void record(Facts facts, Map<String, Category> dictionary, String key) {
@@ -404,7 +561,7 @@ public final class PluginUpdateReview {
     }
 
     private static void readImports(List<Token> tokens, int start, int end, Facts facts,
-            Map<String, String> imports) {
+            CallScope scope) {
         boolean from = name(tokens, start, "from");
         if (!from && !name(tokens, start, "import")) return;
         int i = start + 1;
@@ -438,10 +595,11 @@ public final class PluginUpdateReview {
             if (name(tokens, i, "as") && token(tokens, i + 1).kind == Kind.NAME) {
                 base = tokens.get(i + 1).text;
                 i += 2;
-                bindImport(imports, facts, base, path);
+                bindImport(scope.imports, facts, base, path);
             } else {
-                bindImport(imports, facts, base, from ? path : base);
+                bindImport(scope.imports, facts, base, from ? path : base);
             }
+            scope.clients.remove(base);
             recordModule(facts, path);
             if (!symbol(tokens, i, ",")) break;
             i++;
@@ -449,10 +607,28 @@ public final class PluginUpdateReview {
     }
 
     private static void bindImport(Map<String, String> imports, Facts facts, String name, String path) {
-        if (imports.size() < 256 || imports.containsKey(name)) {
+        String prior = imports.get(name);
+        if (prior != null && !prior.equals(path)) {
+            facts.usedOpaqueSyntax = true;
+            omitAmbiguousApi(facts, prior);
+            omitAmbiguousApi(facts, path);
+            imports.put(name, "");
+        } else if (imports.size() < 256 || prior != null) {
             imports.put(name, path);
         } else {
             facts.usedOpaqueSyntax = true;
+        }
+    }
+
+    private static void omitAmbiguousApi(Facts facts, String path) {
+        if ("client_utils.get_client".equals(path) || "client_utils.AccountClient".equals(path)) {
+            facts.incomplete.add(Category.TELEGRAM);
+            facts.incomplete.add(Category.STORAGE);
+        }
+        for (Map.Entry<String, Category> api : SDK_APIS.entrySet()) {
+            if (api.getKey().equals(path) || api.getKey().startsWith(path + ".")) {
+                facts.incomplete.add(api.getValue());
+            }
         }
     }
 
@@ -513,12 +689,12 @@ public final class PluginUpdateReview {
             if (value == end || !symbol(tokens, value, "=") || symbol(tokens, value + 1, "=")) continue;
             if (identity) {
                 Token literal = token(tokens, value + 1);
-                facts.pluginId = !facts.pluginIdSeen && i == start && key.atMargin
+                facts.pluginId = !facts.pluginIdSeen && i == start && key.column == 0
                         && value + 2 == end && literal.kind == Kind.STRING ? literal.text : null;
                 facts.pluginIdSeen = true;
                 continue;
             }
-            if (i != start || !key.atMargin || !seen.add(key.text)
+            if (i != start || key.column != 0 || !seen.add(key.text)
                     || !collectValues(tokens, value + 1, end, facts, key.text, category)) {
                 facts.incomplete.add(category);
             }

@@ -178,16 +178,15 @@ public class VoIPGroupNotification {
             .setAction("voip")
             .putExtra("group_call_invite_msg_id", msg_id)
             .putExtra("currentAccount", account);
+        final PendingIntent contentIntent = VoIPPreNotificationService.notificationActivity(context, 0, intent);
+        if (contentIntent == null) {
+            hide(context, account, msg_id);
+            return;
+        }
         final Notification.Builder builder = new Notification.Builder(context)
             .setContentTitle(LocaleController.getString(R.string.VoipGroupInCallBranding))
             .setSmallIcon(R.drawable.call)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    context, 0,
-                    intent,
-                    PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT
-                )
-            );
+            .setContentIntent(contentIntent);
         SharedPreferences nprefs = MessagesController.getGlobalNotificationsSettings();
         int chanIndex = nprefs.getInt("calls_notification_channel", 0);
         NotificationChannel oldChannel = nm.getNotificationChannel("incoming_calls2" + chanIndex);
@@ -246,13 +245,7 @@ public class VoIPGroupNotification {
             endTitle = new SpannableString(endTitle);
             ((SpannableString) endTitle).setSpan(new ForegroundColorSpan(0xFFF44336), 0, endTitle.length(), 0);
         }
-        final PendingIntent endPendingIntent =
-            PendingIntent.getBroadcast(
-                context,
-                0,
-                endIntent,
-                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT
-            );
+        final PendingIntent endPendingIntent = VoIPPreNotificationService.notificationAction(context, endIntent);
 
         final Intent answerIntent = new Intent(context, VoIPActionsReceiver.class);
         answerIntent.setAction(context.getPackageName() + ".ANSWER_CALL");
@@ -264,17 +257,12 @@ public class VoIPGroupNotification {
             answerTitle = new SpannableString(answerTitle);
             ((SpannableString) answerTitle).setSpan(new ForegroundColorSpan(0xFF00AA00), 0, answerTitle.length(), 0);
         }
-        final PendingIntent answerPendingIntent =
-            PendingIntent.getActivity(
-                context,
-                0,
+        final PendingIntent answerPendingIntent = VoIPPreNotificationService.notificationActivity(context, 0,
                 new Intent(context, LaunchActivity.class)
-                    .setAction("voip_answer")
-                    .putExtra(LaunchActivity.EXTRA_VOIP_ANSWER_TOKEN, LaunchActivity.VOIP_ANSWER_TOKEN)
-                    .putExtra("group_call_invite_msg_id", msg_id)
-                    .putExtra("currentAccount", account),
-                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_CANCEL_CURRENT
-            );
+                        .setAction("voip_answer")
+                        .putExtra(LaunchActivity.EXTRA_VOIP_ANSWER_TOKEN, LaunchActivity.VOIP_ANSWER_TOKEN)
+                        .putExtra("group_call_invite_msg_id", msg_id)
+                        .putExtra("currentAccount", account));
 
         builder.setPriority(Notification.PRIORITY_MAX);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
@@ -284,21 +272,14 @@ public class VoIPGroupNotification {
             builder.setColor(0xff2ca5e0);
             builder.setVibrate(new long[0]);
             builder.setCategory(Notification.CATEGORY_CALL);
-            builder.setFullScreenIntent(PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_MUTABLE), true);
+            builder.setFullScreenIntent(contentIntent, true);
         }
 
         final Intent hideIntent = new Intent(ApplicationLoader.applicationContext, VoIPActionsReceiver.class);
         hideIntent.setAction(context.getPackageName() + ".HIDE_CALL");
         hideIntent.putExtra("group_call_invite_msg_id", msg_id);
         hideIntent.putExtra("currentAccount", account);
-        final PendingIntent hidePendingIntent =
-            PendingIntent.getBroadcast(
-                ApplicationLoader.applicationContext,
-                0,
-                hideIntent,
-                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
-            );
-        builder.setDeleteIntent(hidePendingIntent);
+        builder.setDeleteIntent(VoIPPreNotificationService.notificationAction(context, hideIntent));
 
         TLObject obj = MessagesController.getInstance(account).getUserOrChat(dialogId);
         Bitmap avatar = VoIPService.getRoundAvatarBitmap(context, account, obj);
@@ -307,12 +288,16 @@ public class VoIPGroupNotification {
             //java.lang.IllegalArgumentException: person must have a non-empty a name
             personName = "___";
         }
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && endPendingIntent != null && answerPendingIntent != null) {
             Person person = new Person.Builder()
                 .setName(personName)
                 .setIcon(Icon.createWithAdaptiveBitmap(avatar)).build();
             Notification.CallStyle notificationStyle = Notification.CallStyle.forIncomingCall(person, endPendingIntent, answerPendingIntent);
             builder.setStyle(notificationStyle);
+        } else if (Build.VERSION.SDK_INT >= 31) {
+            builder.setContentText(personName);
+            if (endPendingIntent != null) builder.addAction(new Notification.Action.Builder((Icon) null, endTitle, endPendingIntent).build());
+            if (answerPendingIntent != null) builder.addAction(new Notification.Action.Builder((Icon) null, answerTitle, answerPendingIntent).build());
         }
 
         Notification notification = builder.build();

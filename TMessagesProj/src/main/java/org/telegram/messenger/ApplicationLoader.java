@@ -87,7 +87,8 @@ public class ApplicationLoader extends Application {
 
     private static PushListenerController.IPushListenerServiceProvider pushProvider;
     private static IMapsProvider mapsProvider;
-    private static ILocationServiceProvider locationServiceProvider;
+    private static final Object locationProviderLock = new Object();
+    private static volatile ILocationServiceProvider locationServiceProvider;
     private boolean documentRendererProcess;
 
     @Override
@@ -130,17 +131,26 @@ public class ApplicationLoader extends Application {
                 requestPreferenceLoad(storage, "mainconfig");
                 requestPreferenceLoad(storage, "systemConfig");
                 requestPreferenceLoad(storage, "Notifications");
+                requestPreferenceLoad(storage, "nimarkoconfig");
+                requestPreferenceLoad(storage, "langconfig");
             }, "ng-startup-prefs").start();
         } catch (RuntimeException ignored) {
         }
     }
 
     public static ILocationServiceProvider getLocationServiceProvider() {
-        if (locationServiceProvider == null) {
-            locationServiceProvider = applicationLoaderInstance.onCreateLocationServiceProvider();
-            locationServiceProvider.init(applicationContext);
+        ILocationServiceProvider provider = locationServiceProvider;
+        if (provider == null) {
+            synchronized (locationProviderLock) {
+                provider = locationServiceProvider;
+                if (provider == null) {
+                    provider = applicationLoaderInstance.onCreateLocationServiceProvider();
+                    provider.init(applicationContext);
+                    locationServiceProvider = provider;
+                }
+            }
         }
-        return locationServiceProvider;
+        return provider;
     }
 
     protected ILocationServiceProvider onCreateLocationServiceProvider() {
@@ -240,15 +250,26 @@ public class ApplicationLoader extends Application {
         return null;
     }
 
-    private static void warmMediaPreferences() {
-        Context storage = applicationContext;
-        if (storage == null) return;
-        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
-            long userId = UserConfig.getInstance(account).getClientUserId();
-            if (userId == 0) continue;
+    private static void warmNextAccountPreferences(int account) {
+        if (account >= UserConfig.MAX_ACCOUNT_COUNT) return;
+        final Context storage = applicationContext;
+        Utilities.globalQueue.postRunnable(() -> {
+            requestPreferenceLoad(storage, "userconfig" + account);
+            requestPreferenceLoad(storage, "mainconfig" + account);
+            requestPreferenceLoad(storage, "Notifications" + account);
+            requestPreferenceLoad(storage, "emoji" + account);
+        });
+    }
+
+    private static void warmMediaPreferences(int account, long userId) {
+        if (userId == 0) return;
+        final Context storage = applicationContext;
+        Utilities.globalQueue.postRunnable(() -> {
+            if (UserConfig.getInstance(account).getClientUserId() != userId) return;
             requestPreferenceLoad(storage, account == 0 ? "drafts" : "drafts" + account);
+            requestPreferenceLoad(storage, "avatar_constructor" + account);
             requestPreferenceLoad(storage, "ringtones_pref_" + userId);
-        }
+        });
     }
 
     private static void prewarmChatPreferences() {
@@ -341,6 +362,7 @@ public class ApplicationLoader extends Application {
         app.nimarkogram.messenger.distribution.ClientRelays.start();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             UserConfig.getInstance(a).loadConfig();
+            warmNextAccountPreferences(a + 1);
             MessagesController.getInstance(a);
             if (a == 0) {
                 SharedConfig.pushStringStatus = "__FIREBASE_GENERATING_SINCE_" + ConnectionsManager.getInstance(a).getCurrentTime() + "__";
@@ -349,6 +371,7 @@ public class ApplicationLoader extends Application {
             }
             TLRPC.User user = UserConfig.getInstance(a).getCurrentUser();
             if (user != null) {
+                warmMediaPreferences(a, user.id);
                 MessagesController.getInstance(a).putUser(user, true);
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
                 FeedReports.resume(a);
@@ -358,11 +381,6 @@ public class ApplicationLoader extends Application {
         try {
             app.nimarkogram.messenger.distribution.ClientRelays.suspendForVpn();
         } catch (Throwable ignored) {}
-
-        try {
-            Utilities.globalQueue.postRunnable(ApplicationLoader::warmMediaPreferences);
-        } catch (RuntimeException ignored) {
-        }
 
         ApplicationLoader app = (ApplicationLoader) ApplicationLoader.applicationContext;
         app.initPushServices();
@@ -727,9 +745,12 @@ public class ApplicationLoader extends Application {
         if (documentRendererProcess) return;
         app.nimarkogram.messenger.diagnostics.CrashDiagnostics.onTrimMemory(level);
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-                || (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                || (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
                 && level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)) {
-            ImageLoader.clearMemoryIfInitialized();
+            app.nimarkogram.messenger.banners.BannerRenderer.trimMemoryIfInitialized();
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                ImageLoader.clearMemoryIfInitialized();
+            }
         }
     }
 

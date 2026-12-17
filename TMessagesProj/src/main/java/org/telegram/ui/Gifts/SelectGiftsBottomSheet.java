@@ -254,27 +254,8 @@ public class SelectGiftsBottomSheet extends BottomSheetWithRecyclerListView impl
         this.recyclerListView.setSelectorType(9);
         this.recyclerListView.setSelectorDrawableColor(0);
         this.recyclerListView.setLayoutManager(layoutManager);
-        this.recyclerListView.setOnItemClickListener((view, position) -> {
-            if (adapter == null)
-                return;
-            final UItem item = adapter.getItem(position - 1);
-            if (item != null && item.object instanceof TL_stars.SavedStarGift) {
-                TL_stars.SavedStarGift g = (TL_stars.SavedStarGift) item.object;
-                final long id = g.msg_id == 0 ? g.saved_id : g.msg_id;
-                if (selectedGiftIds.contains(id)) {
-                    selectedGiftIds.remove(id);
-                    ((GiftSheet.GiftCell) view).setChecked(false, true);
-                    item.checked = false;
-                } else {
-                    selectedGiftIds.add(id);
-                    ((GiftSheet.GiftCell) view).setChecked(true, true);
-                    item.checked = true;
-                }
-
-                button.setEnabled(selectedGiftIds.size() > 0);
-                button.setCount(selectedGiftIds.size(), true);
-            }
-        });
+        this.recyclerListView.setInstantClick(true);
+        this.recyclerListView.setOnItemClickListener(this::onGiftClick);
         this.recyclerListView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
@@ -296,6 +277,29 @@ public class SelectGiftsBottomSheet extends BottomSheetWithRecyclerListView impl
 
 
         checkUi_insets();
+    }
+
+    private void onGiftClick(View view, int position) {
+        if (adapter == null || isDismissed() || !(view instanceof GiftSheet.GiftCell cell)
+                || view.getParent() != recyclerListView || recyclerListView.getChildAdapterPosition(view) != position) {
+            return;
+        }
+        final UItem item = adapter.getItem(position - 1);
+        if (item == null || !(item.object instanceof TL_stars.SavedStarGift gift)
+                || !StarsController.eq(cell.getSavedGift(), gift)) {
+            return;
+        }
+
+        final long id = gift.msg_id == 0 ? gift.saved_id : gift.msg_id;
+        if (!selectedGiftIds.remove(id)) {
+            selectedGiftIds.add(id);
+            item.checked = true;
+        } else {
+            item.checked = false;
+        }
+        cell.setChecked(item.checked, true);
+        button.setEnabled(!selectedGiftIds.isEmpty());
+        button.setCount(selectedGiftIds.size(), true);
     }
 
     @Override

@@ -8033,16 +8033,19 @@ public class ChatActivityEnterView extends FrameLayout implements
             return;
         }
         int top = animatedTop;
-        top += Theme.chat_composeShadowDrawable.getIntrinsicHeight() * (1f - composeShadowAlpha);
+        final Drawable shadow = Theme.getChatComposeShadow(getContext());
+        top += shadow.getIntrinsicHeight() * (1f - composeShadowAlpha);
         if (topView != null && topView.getVisibility() == View.VISIBLE) {
             top += (1f - getTopViewEnterProgress()) * topView.getLayoutParams().height;
         }
-        int bottom = top + Theme.chat_composeShadowDrawable.getIntrinsicHeight();
+        int bottom = top + shadow.getIntrinsicHeight();
 
         if (withComposeShadowDrawable) {
-            Theme.chat_composeShadowDrawable.setAlpha((int) (composeShadowAlpha * 0xFF));
-            Theme.chat_composeShadowDrawable.setBounds(0, top, getMeasuredWidth(), bottom);
-            Theme.chat_composeShadowDrawable.draw(canvas);
+            final int previousAlpha = shadow.getAlpha();
+            shadow.setAlpha((int) (composeShadowAlpha * 0xFF));
+            shadow.setBounds(0, top, getMeasuredWidth(), bottom);
+            shadow.draw(canvas);
+            shadow.setAlpha(previousAlpha);
         }
 
         backgroundPaint.setColor(getThemedColor(Theme.key_chat_messagePanelBackground));
@@ -21238,7 +21241,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 return;
             }
             paint.setAlpha(Math.round(102 * stickersExpansionProgress));
-            canvas.drawRect(0, 0, getWidth(), emojiView.getY() - getHeight() + Theme.chat_composeShadowDrawable.getIntrinsicHeight() + (messageEditText == null ? 0 : messageEditText.getOffsetY()), paint);
+            canvas.drawRect(0, 0, getWidth(), emojiView.getY() - getHeight() + Theme.getChatComposeShadow(getContext()).getIntrinsicHeight() + (messageEditText == null ? 0 : messageEditText.getOffsetY()), paint);
         }
 
         @Override

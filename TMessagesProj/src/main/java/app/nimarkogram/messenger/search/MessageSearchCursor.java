@@ -4,6 +4,7 @@ package app.nimarkogram.messenger.search;
 import org.telegram.messenger.MessageObject;
 import org.telegram.tgnet.TLRPC;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 
@@ -15,16 +16,27 @@ public abstract class MessageSearchCursor {
         }
     }
 
-    private record Album(int account, long dialog, long group) {}
     public static final class DistinctRows {
         private final HashSet<Key> messages = new HashSet<>();
-        private final HashSet<Album> albums = new HashSet<>();
+        private final HashMap<Integer, HashMap<Long, HashSet<Long>>> albumsByAccount = new HashMap<>();
 
         public boolean add(MessageObject row) {
             boolean grouped = row.hasValidGroupId();
             if (grouped && !row.isPrimaryGroupMessage) return false;
-            return messages.add(new Key(row)) && (!grouped
-                    || albums.add(new Album(row.currentAccount, row.getDialogId(), row.getGroupId())));
+            if (!messages.add(new Key(row))) return false;
+            if (!grouped) return true;
+            HashMap<Long, HashSet<Long>> dialogs = albumsByAccount.get(row.currentAccount);
+            if (dialogs == null) {
+                dialogs = new HashMap<>();
+                albumsByAccount.put(row.currentAccount, dialogs);
+            }
+            final long dialogId = row.getDialogId();
+            HashSet<Long> groups = dialogs.get(dialogId);
+            if (groups == null) {
+                groups = new HashSet<>();
+                dialogs.put(dialogId, groups);
+            }
+            return groups.add(row.getGroupId());
         }
     }
 

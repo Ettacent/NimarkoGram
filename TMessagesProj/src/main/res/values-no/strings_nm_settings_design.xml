@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">Måleenhet</string>
     <string name="NM_SettingsTemplateOptions">Importer eller del</string>
     <string name="NM_SettingsMatchingRule">Regel for fremheving</string>
-    <string name="NM_PluginReviewFirstIncomplete">Ufullstendig gjennomgang av kildekoden</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">Noen deklarasjoner eller referanser i denne kategorien kunne ikke kontrolleres.</string>
     <string name="NM_SettingsChatSearch">Søk i chatter</string>
     <string name="Save">Lagre</string>
     <string name="Discard">Forkast</string>

@@ -977,29 +977,29 @@ public class ActionBarPopupWindow extends PopupWindow {
     }
 
     public void dimBehind(float amount) {
-        View container = getContentView().getRootView();
-        Context context = getContentView().getContext();
-        WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-        WindowManager.LayoutParams p = (WindowManager.LayoutParams) container.getLayoutParams();
+        final View content = getContentView();
+        if (!isShowing() || content == null) return;
+        final View container = content.getRootView();
+        if (container.getParent() == null || !(container.getLayoutParams() instanceof WindowManager.LayoutParams p)) return;
+        final WindowManager wm = (WindowManager) content.getContext().getSystemService(Context.WINDOW_SERVICE);
         p.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
         p.dimAmount = amount;
         wm.updateViewLayout(container, p);
     }
 
     public void setFocusableFlag(boolean enable) {
-        View container = getContentView().getRootView();
-        Context context = getContentView().getContext();
-        WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-        WindowManager.LayoutParams p = (WindowManager.LayoutParams) container.getLayoutParams();
+        final View content = getContentView();
+        if (!isShowing() || content == null) return;
+        final View container = content.getRootView();
+        if (container.getParent() == null || !(container.getLayoutParams() instanceof WindowManager.LayoutParams p)) return;
+        final WindowManager wm = (WindowManager) content.getContext().getSystemService(Context.WINDOW_SERVICE);
 
-        if (p != null) {
-            if (enable) {
-                p.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
-            } else {
-                p.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
-            }
-            wm.updateViewLayout(container, p);
+        if (enable) {
+            p.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        } else {
+            p.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
         }
+        wm.updateViewLayout(container, p);
     }
 
     private void dismissDim() {

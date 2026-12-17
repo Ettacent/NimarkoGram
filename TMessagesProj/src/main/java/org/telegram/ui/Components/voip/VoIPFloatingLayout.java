@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components.voip;
 
 import android.animation.Animator;
@@ -295,6 +297,9 @@ public class VoIPFloatingLayout extends FrameLayout {
             setFloatingMode(setedFloatingMode, true);
         }
 
+        if (getScaleX() == 0f || getScaleY() == 0f) {
+            return;
+        }
         int cX = getMeasuredWidth() >> 1;
         int cY = getMeasuredHeight() - (int) (AndroidUtilities.dp(18) * 1f / getScaleY());
         canvas.save();
@@ -517,6 +522,13 @@ public class VoIPFloatingLayout extends FrameLayout {
         this.tapListener = tapListener;
     }
 
+    static float relativePosition(float offset, float travel) {
+        if (travel <= 0f || !Float.isFinite(offset)) {
+            return 0.5f;
+        }
+        return Math.max(0f, Math.min(1f, offset / travel));
+    }
+
     public void setRelativePosition(VoIPFloatingLayout fromLayout) {
         ViewParent parent = getParent();
         if (parent == null) {
@@ -526,12 +538,10 @@ public class VoIPFloatingLayout extends FrameLayout {
         float maxTop = (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT_WATCH || lastInsets == null ? 0 : lastInsets.getSystemWindowInsetTop() + topPadding);
         float maxBottom = (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT_WATCH || lastInsets == null ? 0 : lastInsets.getSystemWindowInsetBottom() + bottomPadding);
 
-        float xRelative = (fromLayout.getTranslationX() - leftPadding) / (((View) parent).getMeasuredWidth() - leftPadding - rightPadding - fromLayout.getMeasuredWidth());
-        float yRelative = (fromLayout.getTranslationY() - maxTop) / (((View) parent).getMeasuredHeight() - maxBottom - maxTop - fromLayout.getMeasuredHeight());
-
-        xRelative = Math.min(1f, Math.max(0, xRelative));
-        yRelative = Math.min(1f, Math.max(0, yRelative));
-
+        float xRelative = relativePosition(fromLayout.getTranslationX() - leftPadding,
+                ((View) parent).getMeasuredWidth() - leftPadding - rightPadding - fromLayout.getMeasuredWidth());
+        float yRelative = relativePosition(fromLayout.getTranslationY() - maxTop,
+                ((View) parent).getMeasuredHeight() - maxBottom - maxTop - fromLayout.getMeasuredHeight());
         setRelativePosition(xRelative, yRelative);
     }
 
@@ -548,10 +558,10 @@ public class VoIPFloatingLayout extends FrameLayout {
             float maxTop = (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT_WATCH || lastInsets == null ? 0 : lastInsets.getSystemWindowInsetTop() + topPadding);
             float maxBottom = (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT_WATCH || lastInsets == null ? 0 : lastInsets.getSystemWindowInsetBottom() + bottomPadding);
 
-            savedRelativePositionX = (getTranslationX() - leftPadding) / (((View) parent).getMeasuredWidth() - leftPadding - rightPadding - getMeasuredWidth());
-            savedRelativePositionY = (getTranslationY() - maxTop) / (((View) parent).getMeasuredHeight() - maxBottom - maxTop - getMeasuredHeight());
-            savedRelativePositionX = Math.max(0, Math.min(1, savedRelativePositionX));
-            savedRelativePositionY = Math.max(0, Math.min(1, savedRelativePositionY));
+            savedRelativePositionX = relativePosition(getTranslationX() - leftPadding,
+                    ((View) parent).getMeasuredWidth() - leftPadding - rightPadding - getMeasuredWidth());
+            savedRelativePositionY = relativePosition(getTranslationY() - maxTop,
+                    ((View) parent).getMeasuredHeight() - maxBottom - maxTop - getMeasuredHeight());
         } else {
             savedRelativePositionX = -1f;
             savedRelativePositionY = -1f;

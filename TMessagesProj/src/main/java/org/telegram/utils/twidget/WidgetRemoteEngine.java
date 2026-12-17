@@ -57,7 +57,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
     private final AtomicLong nextId = new AtomicLong();
     private final Semaphore calls = new Semaphore(ALL_CALLS);
     private Context context;
-    private boolean kept, foreground = true;
+    private boolean kept, foreground = true, accountReady;
     private int nextProcess, spareFailures;
     private long spareRetryAt;
     private long settledAt;
@@ -66,6 +66,10 @@ final class WidgetRemoteEngine extends WidgetEngine {
     private Boolean lowRam;
     private volatile String unsupported;
     private boolean libraryChecked;
+
+    private boolean shouldKeepSpare() {
+        return kept && foreground && accountReady;
+    }
 
     private WidgetRemoteEngine() {}
 
@@ -85,18 +89,30 @@ final class WidgetRemoteEngine extends WidgetEngine {
     }
 
     void prewarm(Context context) {
+        boolean hasAccount = UserConfig.getActivatedAccountsCount() > 0;
         synchronized (lock) {
             if (this.context == null) this.context = context.getApplicationContext();
             kept = true;
             foreground = true;
             main.removeCallbacks(trim);
-            topUp();
+            accountReady = hasAccount;
+            if (accountReady) {
+                topUp();
+            } else {
+                main.removeCallbacks(refill);
+                expectUntil = 0;
+                for (EngineProcess process : new ArrayList<>(processes)) {
+                    if (process.live == 0) close(process);
+                }
+            }
         }
     }
 
     void expect() {
+        boolean hasAccount = UserConfig.getActivatedAccountsCount() > 0;
         synchronized (lock) {
-            if (!kept || !foreground || maxProcesses() <= 1) return;
+            accountReady = hasAccount;
+            if (!shouldKeepSpare() || maxProcesses() <= 1) return;
             long now = SystemClock.elapsedRealtime();
             if (now >= expectUntil) expected = 1;
             expected = Math.min(1 + EXTRA_SPARES, expected + 1);
@@ -142,9 +158,17 @@ final class WidgetRemoteEngine extends WidgetEngine {
         long key;
         volatile int pid;
         final long startedAt = SystemClock.uptimeMillis();
+        final Runnable bindTimeout = () -> {
+            synchronized (lock) {
+                if (closed || engine != null || used || live != 0) return;
+                spareFailures = SPARE_FAILURES;
+                spareRetryAt = SystemClock.elapsedRealtime() + SPARE_RETRY_MS;
+                close(this);
+            }
+        };
         final Runnable idle = () -> {
             synchronized (lock) {
-                if (closed || live > 0 || maxProcesses() <= 1 && kept && foreground) return;
+                if (closed || live > 0 || maxProcesses() <= 1 && shouldKeepSpare()) return;
                 close(this);
                 topUp();
             }
@@ -181,6 +205,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
                     return;
                 }
                 engine = connected;
+                main.removeCallbacks(bindTimeout);
                 if (BuildVars.LOGS_ENABLED)
                     android.util.Log.d("WidgetEngine", "process " + id + " up in " + (SystemClock.uptimeMillis() - startedAt) + " ms"
                             + (fromZygote ? " (app zygote)" : ""));
@@ -248,6 +273,9 @@ final class WidgetRemoteEngine extends WidgetEngine {
             throw new IllegalStateException("Widget engine service is unavailable");
         }
         processes.add(created);
+        if (warm && created.engine == null && !created.closed) {
+            main.postDelayed(created.bindTimeout, BIND_TIMEOUT_MS);
+        }
         return created;
     }
 
@@ -276,7 +304,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
     }
 
     private void topUp() {
-        if (context == null || !kept || !foreground) return;
+        if (context == null || !shouldKeepSpare()) return;
         checkLibrary();
         if (unsupported != null) return;
         int max = maxProcesses();
@@ -377,6 +405,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
             }
         }
         main.removeCallbacks(process.idle);
+        main.removeCallbacks(process.bindTimeout);
         if (!process.used) process.key = key;
         else if (process.key != key) process.key = 0;
         process.used = true;
@@ -415,7 +444,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
         lock.notifyAll();
         main.removeCallbacks(process.idle);
         if (maxProcesses() <= 1) {
-            if (!(kept && foreground)) main.postDelayed(process.idle, IDLE_UNBIND_MS);
+            if (!shouldKeepSpare()) main.postDelayed(process.idle, IDLE_UNBIND_MS);
         } else if (process.key != 0) {
             main.postDelayed(process.idle, REUSE_MS);
         } else {
@@ -432,6 +461,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
         processes.remove(process);
         spares.remove(process);
         main.removeCallbacks(process.idle);
+        main.removeCallbacks(process.bindTimeout);
         try {
             context.unbindService(process);
         } catch (RuntimeException ignored) {

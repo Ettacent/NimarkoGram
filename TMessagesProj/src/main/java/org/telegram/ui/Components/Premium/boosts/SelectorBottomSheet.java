@@ -214,7 +214,6 @@ public class SelectorBottomSheet extends BottomSheetWithRecyclerListView {
                 if (isSearching()) {
                     query = null;
                     searchField.setText("");
-                    updateList(false, false);
                     updateList(true, true);
                 } else {
                     updateList(true, false);
@@ -250,7 +249,6 @@ public class SelectorBottomSheet extends BottomSheetWithRecyclerListView {
             AndroidUtilities.cancelRunOnUIThread(remoteSearchRunnable);
             peers.clear();
             peers.addAll(BoostRepository.getMyChannels(currentChat.id));
-            updateList(false, false);
             updateList(true, true);
         }
     }
@@ -484,9 +482,7 @@ public class SelectorBottomSheet extends BottomSheetWithRecyclerListView {
     }
 
     private void updateList(boolean animated, boolean notify) {
-        updateItems(animated, notify);
-        updateCheckboxes(animated);
-        updateActionButton(animated);
+        updateItems(animated, notify, true);
     }
 
     private void updateCheckboxes(boolean animated) {
@@ -600,8 +596,16 @@ public class SelectorBottomSheet extends BottomSheetWithRecyclerListView {
         return !TextUtils.isEmpty(query);
     }
 
-    @SuppressLint("NotifyDataSetChanged")
     public void updateItems(boolean animated, boolean notify) {
+        updateItems(animated, notify, false);
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private void updateItems(boolean animated, boolean notify, boolean updateControls) {
+        if (recyclerListView != null && recyclerListView.isComputingLayout()) {
+            recyclerListView.postOnAnimation(() -> updateItems(animated, notify, updateControls));
+            return;
+        }
         oldItems.clear();
         oldItems.addAll(items);
         items.clear();
@@ -649,12 +653,16 @@ public class SelectorBottomSheet extends BottomSheetWithRecyclerListView {
 
         updateSectionCell(animated);
 
-        if (notify && selectorAdapter != null) {
+        if (selectorAdapter != null && (notify || !oldItems.equals(items))) {
             if (animated) {
                 selectorAdapter.setItems(oldItems, items);
             } else {
                 selectorAdapter.notifyDataSetChanged();
             }
+        }
+        if (updateControls) {
+            updateCheckboxes(animated);
+            updateActionButton(animated);
         }
     }
 

@@ -52,6 +52,7 @@ public class ChatActivityBlurredRoundPageDownButton extends FrameLayout {
         if (counterView == null) {
             counterView = new CounterView(getContext(), resourcesProvider);
             counterView.setReverse(reversedCounter);
+            counterView.setSideButtonStyle(reversedCounter);
             addView(counterView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 28, Gravity.TOP));
         }
 
@@ -98,11 +99,13 @@ public class ChatActivityBlurredRoundPageDownButton extends FrameLayout {
         ChatActivityBlurredRoundPageDownButton button = new ChatActivityBlurredRoundPageDownButton(context, resourcesProvider);
         ChatActivityBlurredRoundButton roundButton = ChatActivityBlurredRoundButton.create(
             context, factory, colorProvider, resourcesProvider, res, iconSize);
-        if (res == R.drawable.pagedown) {
+        if (res != R.drawable.pagedown) {
+            roundButton.setIconPadding(dp(2));
+        }
+        if (res == R.drawable.pagedown || res == R.drawable.reactionbutton) {
             roundButton.setDuplicateParentStateEnabled(true);
             ScaleStateListAnimator.apply(roundButton, .13f, 2f);
         } else {
-            roundButton.setIconPadding(dp(2));
             ScaleStateListAnimator.apply(button, .13f, 2f);
         }
         button.addButtonView(roundButton, size);

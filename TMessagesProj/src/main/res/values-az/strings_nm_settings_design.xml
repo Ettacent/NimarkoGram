@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">Ölçü vahidi</string>
     <string name="NM_SettingsTemplateOptions">İdxal et və ya paylaş</string>
     <string name="NM_SettingsMatchingRule">Vurğulama qaydası</string>
-    <string name="NM_PluginReviewFirstIncomplete">Mənbə kodunun yoxlanması tamamlanmadı</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">Bu kateqoriyada bəzi elanları və ya istinadları yoxlamaq mümkün olmadı.</string>
     <string name="NM_SettingsChatSearch">Söhbətlərdə axtar</string>
     <string name="Save">Saxla</string>
     <string name="Discard">Ləğv et</string>

@@ -189,26 +189,32 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
     }
 
     public void setExpandSize(float expandSize) {
-        popupWindowLayout.setTranslationY(expandSize);
         this.expandSize = expandSize;
+        if (popupWindowLayout != null) {
+            popupWindowLayout.setTranslationY(expandSize);
+        }
         updateBottomViewPosition();
     }
 
     public void setPopupAlpha(float alpha) {
-        popupWindowLayout.setAlpha(alpha);
+        if (popupWindowLayout != null) {
+            popupWindowLayout.setAlpha(alpha);
+        }
         if (bottomView != null) {
             bottomView.setAlpha(alpha);
         }
     }
 
     public void setReactionsTransitionProgress(float v) {
-        popupWindowLayout.setReactionsTransitionProgress(v);
+        if (popupWindowLayout != null) {
+            popupWindowLayout.setReactionsTransitionProgress(v);
+        }
         if (bottomView != null) {
             bottomView.setAlpha(v);
             float scale = 0.5f + v * 0.5f;
             bottomView.setPivotX(bottomView.getMeasuredWidth());
             bottomView.setPivotY(0);
-            bottomViewReactionsOffset = -popupWindowLayout.getMeasuredHeight() * (1f - v);
+            bottomViewReactionsOffset = popupWindowLayout == null ? 0f : -popupWindowLayout.getMeasuredHeight() * (1f - v);
             updateBottomViewPosition();
             bottomView.setScaleX(scale);
             bottomView.setScaleY(scale);

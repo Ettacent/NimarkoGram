@@ -875,8 +875,18 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
 
         private void onSeekBarDrag(double progress, boolean finalMove) {
-            if (VoIPService.getSharedInstance() == null) {
+            VoIPService voIPService = getActiveCallService();
+            if (voIPService == null || currentParticipant == null) {
                 return;
+            }
+            final long id = MessageObject.getPeerId(currentParticipant.peer);
+            final boolean stream = isStreamParticipant(currentParticipant);
+            if (!stream) {
+                TLRPC.GroupCallParticipant active = call.participants.get(id);
+                if (active == null) {
+                    return;
+                }
+                currentParticipant = active;
             }
             currentProgress = progress;
             currentParticipant.volume = (int) (progress * 20000);
@@ -884,24 +894,22 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             currentParticipant.flags |= 128;
             double vol = ChatObject.getParticipantVolume(currentParticipant) / 100.0;
             textView.setText(String.format(Locale.US, "%d%%", (int) (vol > 0 ? Math.max(vol, 1) : 0)));
-            VoIPService.getSharedInstance().setParticipantVolume(currentParticipant, currentParticipant.volume);
+            voIPService.setParticipantVolume(currentParticipant, currentParticipant.volume);
             if (finalMove) {
-                long id = MessageObject.getPeerId(currentParticipant.peer);
-                TLObject object;
-                if (id > 0) {
-                    object = accountInstance.getMessagesController().getUser(id);
-                } else {
-                    object = accountInstance.getMessagesController().getChat(-id);
-                }
                 if (currentParticipant.volume == 0) {
                     if (scrimPopupWindow != null) {
                         scrimPopupWindow.dismiss();
                         scrimPopupWindow = null;
                     }
                     dismissAvatarPreview(true);
-                    processSelectedOption(currentParticipant, id, canManageCall() ? 0 : 5);
+                    processSelectedOption(currentParticipant, id, !stream && canManageCall() ? 0 : 5);
+                } else if (stream) {
+                    currentParticipant.muted_by_you = false;
                 } else {
-                    VoIPService.getSharedInstance().editCallMember(object, null, null, currentParticipant.volume, null, null);
+                    final TLObject object = getCallParticipantObject(id);
+                    if (object != null) {
+                        voIPService.editCallMember(object, null, null, currentParticipant.volume, null, null);
+                    }
                 }
             }
             Integer newTag = currentProgress == 0 ? 1 : null;
@@ -1149,7 +1157,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.groupCallUpdated) {
             Long callId = (Long) args[1];
-            if (call != null && call.call.id == callId) {
+            if (call != null && call.call != null && call.call.id == callId) {
                 if (call.call instanceof TLRPC.TL_groupCallDiscarded) {
                     dismiss();
                 } else {
@@ -1184,10 +1192,15 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         handOverToRtmpStream();
                         return;
                     }
-                    if (!callInitied && VoIPService.getSharedInstance() != null) {
-                        call.addSelfDummyParticipant(false);
-                        initCreatedGroupCall();
-                        VoIPService.getSharedInstance().playConnectedSound();
+                    if (!callInitied) {
+                        VoIPService service = getActiveCallService();
+                        if (service != null) {
+                            call.addSelfDummyParticipant(false);
+                            initCreatedGroupCall();
+                            if (callInitied && service == getActiveCallService()) {
+                                service.playConnectedSound();
+                            }
+                        }
                     }
                     updateItems();
                     for (int a = 0, N = listView.getChildCount(); a < N; a++) {
@@ -2213,29 +2226,20 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     editText.requestFocus();
                 } else if (id == user_item) {
                     JoinCallAlert.open(getContext(), -getChatId(), accountInstance, null, JoinCallAlert.TYPE_DISPLAY, selfPeer, (peer1, hasFewPeers, schedule, isRtmpStream) -> {
-                        if (call == null) {
+                        if (call == null || peer1 == null) {
                             return;
                         }
-                        TLObject object;
-                        if (peer1 instanceof TLRPC.TL_inputPeerUser) {
-                            object = accountInstance.getMessagesController().getUser(peer1.user_id);
-                        } else if (peer1 instanceof TLRPC.TL_inputPeerChat) {
-                            object = accountInstance.getMessagesController().getChat(peer1.chat_id);
-                        } else {
-                            object = accountInstance.getMessagesController().getChat(peer1.channel_id);
+                        final TLRPC.Peer selectedPeer = getCallJoinPeer(peer1);
+                        final long selectedId = MessageObject.getPeerId(selectedPeer);
+                        if (selectedId == 0) {
+                            return;
                         }
+                        final TLObject object = getCallParticipantObject(selectedId);
                         if (call.isScheduled()) {
-                            getUndoView().showWithAction(0, UndoView.ACTION_VOIP_USER_CHANGED, object, currentChat, null, null);
-                            if (peer1 instanceof TLRPC.TL_inputPeerChannel) {
-                                selfPeer = new TLRPC.TL_peerChannel();
-                                selfPeer.channel_id = peer1.channel_id;
-                            } else if (peer1 instanceof TLRPC.TL_inputPeerUser) {
-                                selfPeer = new TLRPC.TL_peerUser();
-                                selfPeer.user_id = peer1.user_id;
-                            } else if (peer1 instanceof TLRPC.TL_inputPeerChat) {
-                                selfPeer = new TLRPC.TL_peerChat();
-                                selfPeer.chat_id = peer1.chat_id;
+                            if (object != null) {
+                                getUndoView().showWithAction(0, UndoView.ACTION_VOIP_USER_CHANGED, object, currentChat, null, null);
                             }
+                            selfPeer = selectedPeer;
                             GroupCallActivity.this.schedulePeer = peer1;
                             TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
                             if (chatFull != null) {
@@ -2254,11 +2258,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                             });
                             updateItems();
                         } else {
-                            if (VoIPService.getSharedInstance() == null || !hasFewPeers) {
+                            final VoIPService service = getActiveCallService();
+                            if (service == null || !hasFewPeers) {
                                 return;
                             }
-                            TLRPC.GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
-                            VoIPService.getSharedInstance().setGroupCallPeer(peer1);
+                            service.setGroupCallPeer(peer1);
                             userSwitchObject = object;
                         }
                     });
@@ -2361,19 +2365,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         } else {
             peer = VoIPService.getSharedInstance().getGroupCallPeer();
         }
-        if (peer == null) {
-            selfPeer = new TLRPC.TL_peerUser();
-            selfPeer.user_id = accountInstance.getUserConfig().getClientUserId();
-        } else if (peer instanceof TLRPC.TL_inputPeerChannel) {
-            selfPeer = new TLRPC.TL_peerChannel();
-            selfPeer.channel_id = peer.channel_id;
-        } else if (peer instanceof TLRPC.TL_inputPeerUser) {
-            selfPeer = new TLRPC.TL_peerUser();
-            selfPeer.user_id = peer.user_id;
-        } else if (peer instanceof TLRPC.TL_inputPeerChat) {
-            selfPeer = new TLRPC.TL_peerChat();
-            selfPeer.chat_id = peer.chat_id;
-        }
+        selfPeer = getCallJoinPeer(peer);
 
         VoIPService.audioLevelsCallback = (uids, levels, voice) -> {
             for (int a = 0; a < uids.length; a++) {
@@ -4451,15 +4443,12 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         handDrawables.setCurrentFrame(startFrame);
                         muteButtonIcon.playAnimation();
                         if (muteButtonState == MUTE_BUTTON_STATE_MUTED_BY_ADMIN) {
-                            TLRPC.GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
-                            TLObject object;
-                            long peerId = MessageObject.getPeerId(participant.peer);
-                            if (DialogObject.isUserDialog(peerId)) {
-                                object = accountInstance.getMessagesController().getUser(peerId);
-                            } else {
-                                object = accountInstance.getMessagesController().getChat(-peerId);
+                            final VoIPService service = getActiveCallService();
+                            final TLObject object = getCallParticipantObject(MessageObject.getPeerId(selfPeer));
+                            if (service == null || object == null) {
+                                return;
                             }
-                            VoIPService.getSharedInstance().editCallMember(object, null, null, null, true, null);
+                            service.editCallMember(object, null, null, null, true, null);
                             updateMuteButton(MUTE_BUTTON_STATE_RAISED_HAND, true);
                         }
                     } else if (muteButtonState == MUTE_BUTTON_STATE_UNMUTE) {
@@ -6100,8 +6089,15 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             return;
         }
         VoIPService service = VoIPService.getSharedInstance();
-        if (service == null) {
+        if (service == null || service.getAccount() != currentAccount || service.groupCall == null ||
+                (call != null && call != service.groupCall)) {
             return;
+        }
+        if (call == null) {
+            call = service.groupCall;
+            fullscreenAdapter.setGroupCall(call);
+            renderersContainer.setGroupCall(call);
+            tabletGridAdapter.setGroupCall(call);
         }
         callInitied = true;
         oldParticipants.addAll(call.visibleParticipants);
@@ -6110,18 +6106,12 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         oldShadyJoin.addAll(call.shadyJoinParticipants);
         oldShadyLeft.addAll(call.shadyLeftParticipants);
         currentCallState = service.getCallState();
-        if (call == null) {
-            call = service.groupCall;
-            fullscreenAdapter.setGroupCall(call);
-            renderersContainer.setGroupCall(call);
-            tabletGridAdapter.setGroupCall(call);
-        }
         if (groupCallMessagesListView != null) {
             groupCallMessagesListView.setGroupCall(accountInstance.getCurrentAccount(), call.getInputGroupCall(false));
         }
         actionBar.setTitleRightMargin(dp(48) * 2);
         call.saveActiveDates();
-        VoIPService.getSharedInstance().registerStateListener(this);
+        service.registerStateListener(this);
         if (scheduleTimeTextView != null && scheduleTimeTextView.getVisibility() == View.VISIBLE) {
             leaveButton.setData(R.drawable.calls_decline, 0xffffffff, Theme.getColor(Theme.key_voipgroup_leaveButton), 0.3f, false, getString(R.string.VoipGroupLeave), false, true);
             updateSpeakerPhoneIcon(true);
@@ -6176,7 +6166,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             }
             if (speakingIndex < 2) {
                 TLRPC.User user = peerId > 0 ? MessagesController.getInstance(currentAccount).getUser(peerId) : null;
-                TLRPC.Chat chat = peerId <= 0 ? MessagesController.getInstance(currentAccount).getChat(peerId) : null;
+                TLRPC.Chat chat = peerId < 0 ? MessagesController.getInstance(currentAccount).getChat(-peerId) : null;
                 if (user == null && chat == null) {
                     continue;
                 }
@@ -7464,23 +7454,61 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private AnimatorSet scrimAnimatorSet;
     private ActionBarPopupWindow scrimPopupWindow;
 
+    private boolean isStreamParticipant(TLRPC.GroupCallParticipant participant) {
+        return participant != null && call != null && call.rtmpStreamParticipant != null &&
+                call.rtmpStreamParticipant.participant == participant;
+    }
+
+    private VoIPService getActiveCallService() {
+        VoIPService service = VoIPService.getSharedInstance();
+        return service != null && call != null && service.groupCall == call && service.getAccount() == currentAccount ? service : null;
+    }
+
+    private TLRPC.Peer getCallJoinPeer(TLRPC.InputPeer peer) {
+        if (peer == null || peer instanceof TLRPC.TL_inputPeerSelf) {
+            return accountInstance.getMessagesController().getPeer(accountInstance.getUserConfig().getClientUserId());
+        }
+        return MessagesController.getPeerFromInputPeer(peer);
+    }
+
+    private TLObject getCallParticipantObject(long peerId) {
+        if (peerId > 0) {
+            TLRPC.User user = accountInstance.getMessagesController().getUser(peerId);
+            if (user == null) {
+                TLRPC.User self = accountInstance.getUserConfig().getCurrentUser();
+                if (self != null && self.id == peerId) {
+                    return self;
+                }
+            }
+            return user;
+        }
+        if (peerId < 0) {
+            TLRPC.Chat chat = accountInstance.getMessagesController().getChat(-peerId);
+            return chat == null && currentChat != null && currentChat.id == -peerId ? currentChat : chat;
+        }
+        return null;
+    }
+
     private void processSelectedOption(TLRPC.GroupCallParticipant participant, long peerId, int option) {
-        VoIPService voIPService = VoIPService.getSharedInstance();
-        if (voIPService == null) {
+        VoIPService voIPService = getActiveCallService();
+        if (voIPService == null || (participant == null && option != 3)) {
             return;
         }
-        TLObject object;
-        if (peerId > 0) {
-            object = accountInstance.getMessagesController().getUser(peerId);
-        } else {
-            object = accountInstance.getMessagesController().getChat(-peerId);
+        final boolean stream = isStreamParticipant(participant);
+        if ((stream && option != 4 && option != 5) || (!stream && peerId == 0)) {
+            return;
+        }
+        final TLObject object = stream ? null : getCallParticipantObject(peerId);
+        if (object == null && (option <= 3 || option == 7)) {
+            if (topBulletinContainer != null) {
+                BulletinFactory.of(topBulletinContainer, new DarkBlueThemeResourcesProvider())
+                        .createErrorBulletin(getString(R.string.ErrorOccurred)).show(isBulletinTop());
+            }
+            return;
         }
         if (option == 0 || option == 2 || option == 3) {
             if (option == 0) {
-                if (VoIPService.getSharedInstance() == null) {
-                    return;
-                }
-                VoIPService.getSharedInstance().editCallMember(object, true, null, null, null, null);
+                voIPService.editCallMember(object, true, null, null, null, null);
                 getUndoView().showWithAction(0, UndoView.ACTION_VOIP_MUTED, object, null, null, null);
                 return;
             }
@@ -7546,11 +7574,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
             if (option == 2) {
                 builder.setPositiveButton(getString(R.string.VoipGroupUserRemove), (dialogInterface, i) -> {
-                    if (isConference()) {
-                        final VoIPService voip = VoIPService.getSharedInstance();
-                        if (voip != null && voip.conference != null && object instanceof TLRPC.User) {
+                    if (getActiveCallService() != voIPService) {
+                        return;
+                    }
+                    if (voIPService.isConference()) {
+                        if (voIPService.conference != null && object instanceof TLRPC.User) {
                             TLRPC.User user = (TLRPC.User) object;
-                            voip.conference.kick(user.id);
+                            voIPService.conference.kick(user.id);
                             call.addKickedUser(user.id);
                             getUndoView().showWithAction(0, UndoView.ACTION_VOIP_KICKED, user, null, null, null);
                         }
@@ -7567,7 +7597,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             } else if (object instanceof TLRPC.User) {
                 TLRPC.User user = (TLRPC.User) object;
                 builder.setPositiveButton(getString(R.string.VoipGroupAdd), (dialogInterface, i) -> {
-                    BaseFragment fragment = parentActivity.getActionBarLayout().getFragmentStack().get(parentActivity.getActionBarLayout().getFragmentStack().size() - 1);
+                    if (getActiveCallService() != voIPService) {
+                        return;
+                    }
+                    BaseFragment fragment = parentActivity.getActionBarLayout().getLastFragment();
+                    if (fragment == null) {
+                        return;
+                    }
                     accountInstance.getMessagesController().addUserToChat(getChatId(), user, 0, null, fragment, () -> inviteUserToCall(peerId, false));
                 });
             }
@@ -7593,7 +7629,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             dismiss();
         } else if (option == 8) {
             parentActivity.switchToAccount(currentAccount, true);
-            BaseFragment fragment = parentActivity.getActionBarLayout().getFragmentStack().get(parentActivity.getActionBarLayout().getFragmentStack().size() - 1);
+            BaseFragment fragment = parentActivity.getActionBarLayout().getLastFragment();
             if (fragment instanceof ChatActivity) {
                 if (((ChatActivity) fragment).getDialogId() == peerId) {
                     dismiss();
@@ -7616,6 +7652,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 return;
             }
             TLRPC.User user = accountInstance.getUserConfig().getCurrentUser();
+            if (user == null) {
+                return;
+            }
 
             currentAvatarUpdater = new ImageUpdater(true, ImageUpdater.FOR_TYPE_USER, true);
             currentAvatarUpdater.setOpenWithFrontfaceCamera(true);
@@ -7633,21 +7672,22 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         } else if (option == 11) {
             AlertsCreator.createChangeNameAlert(peerId, getContext(), currentAccount);
         } else {
-            if (option == 5) {
-                voIPService.editCallMember(object, true, null, null, null, null);
-                getUndoView().showWithAction(0, UndoView.ACTION_VOIP_MUTED_FOR_YOU, object);
-                voIPService.setParticipantVolume(participant, 0);
-            } else {
-                if ((participant.flags & 128) != 0 && participant.volume == 0) {
-                    participant.volume = 10000;
-                    participant.volume_by_admin = false;
-                    voIPService.editCallMember(object, false, null, participant.volume, null, null);
-                } else {
-                    voIPService.editCallMember(object, false, null, null, null, null);
-                }
-                voIPService.setParticipantVolume(participant, ChatObject.getParticipantVolume(participant));
-                getUndoView().showWithAction(0, option == 1 ? UndoView.ACTION_VOIP_UNMUTED : UndoView.ACTION_VOIP_UNMUTED_FOR_YOU, object, null, null, null);
+            boolean mute = option == 5;
+            Integer volume = null;
+            if (!mute && (participant.flags & 128) != 0 && participant.volume == 0) {
+                participant.volume = 10000;
+                participant.volume_by_admin = false;
+                volume = participant.volume;
             }
+            if (object != null) {
+                voIPService.editCallMember(object, mute, null, volume, null, null);
+                int action = mute ? UndoView.ACTION_VOIP_MUTED_FOR_YOU
+                        : option == 1 ? UndoView.ACTION_VOIP_UNMUTED : UndoView.ACTION_VOIP_UNMUTED_FOR_YOU;
+                getUndoView().showWithAction(0, action, object, null, null, null);
+            } else {
+                participant.muted_by_you = mute;
+            }
+            voIPService.setParticipantVolume(participant, mute ? 0 : ChatObject.getParticipantVolume(participant));
         }
     }
 
@@ -7814,7 +7854,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         if (participant.peer instanceof TLRPC.TL_peerUser) {
             if (ChatObject.isChannel(currentChat)) {
                 TLRPC.ChannelParticipant p = accountInstance.getMessagesController().getAdminInChannel(participant.peer.user_id, getChatId());
-                isAdmin = p != null && (p instanceof TLRPC.TL_channelParticipantCreator || p.admin_rights.manage_call);
+                isAdmin = p != null && (p instanceof TLRPC.TL_channelParticipantCreator || p.admin_rights != null && p.admin_rights.manage_call);
             } else {
                 TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
                 if (chatFull != null && chatFull.participants != null) {
@@ -7830,7 +7870,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         } else {
             isAdmin = peerId == -getChatId();
         }
-        if (view.isSelfUser()) {
+        if (isStreamParticipant(participant)) {
+            items.add(getString(participant.muted_by_you ? R.string.VoipGroupUnmuteForMe : R.string.VoipGroupMuteForMe));
+            icons.add(participant.muted_by_you ? R.drawable.msg_voice_unmuted : R.drawable.msg_voice_muted);
+            options.add(participant.muted_by_you ? 4 : 5);
+        } else if (view.isSelfUser()) {
             if (isConference() && view.isHandRaised()) {
                 items.add(getString(R.string.VoipGroupCancelRaiseHand));
                 icons.add(R.drawable.msg_handdown);
@@ -7921,14 +7965,15 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             final int i = a;
             cell.setTag(options.get(a));
             cell.setOnClickListener(v1 -> {
-                if (i >= options.size()) {
+                if (i >= options.size() || call == null) {
                     return;
                 }
-                TLRPC.GroupCallParticipant participant1 = call.participants.get(MessageObject.getPeerId(participant.peer));
-                if (participant1 == null) {
-                    participant1 = participant;
+                long id = MessageObject.getPeerId(participant.peer);
+                TLRPC.GroupCallParticipant active = isStreamParticipant(participant) ? participant : call.participants.get(id);
+                int option = options.get(i);
+                if (active != null || option == 6 || option == 8) {
+                    processSelectedOption(active != null ? active : participant, id, option);
                 }
-                processSelectedOption(participant1, MessageObject.getPeerId(participant1.peer), options.get(i));
                 if (scrimPopupWindow != null) {
                     scrimPopupWindow.dismiss();
                 } else {

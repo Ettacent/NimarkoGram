@@ -45,17 +45,14 @@ public class BillingUtilities {
         if (!currencyExpMap.isEmpty()) {
             return;
         }
-        try {
-            Context ctx = ApplicationLoader.applicationContext;
-            InputStream in = ctx.getAssets().open(CURRENCY_FILE);
+        try (InputStream in = ApplicationLoader.applicationContext.getAssets().open(CURRENCY_FILE)) {
             JSONObject obj = new JSONObject(new String(Util.toByteArray(in), Charsets.UTF_8));
             Iterator<String> it = obj.keys();
             while (it.hasNext()) {
                 String key = it.next();
                 JSONObject currency = obj.optJSONObject(key);
-                currencyExpMap.put(key, currency.optInt(CURRENCY_EXP));
+                if (currency != null) currencyExpMap.put(key, currency.optInt(CURRENCY_EXP));
             }
-            in.close();
         } catch (Exception e) {
             FileLog.e(e);
         }

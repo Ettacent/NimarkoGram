@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">Единица измерения</string>
     <string name="NM_SettingsTemplateOptions">Импорт и отправка</string>
     <string name="NM_SettingsMatchingRule">Условие выделения</string>
-    <string name="NM_PluginReviewFirstIncomplete">Неполная проверка исходного кода</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">В этой категории не удалось проверить некоторые объявления или обращения.</string>
     <string name="NM_SettingsChatSearch">Поиск по чатам</string>
     <string name="Save">Сохранить</string>
     <string name="Discard">Отбросить</string>

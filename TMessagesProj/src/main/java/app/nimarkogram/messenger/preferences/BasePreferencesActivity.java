@@ -65,7 +65,7 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         this.actionBar.setBackButtonDrawable(new BackDrawable(false));
         this.actionBar.setAllowOverlayTitle(false);
         this.actionBar.setAllowWideSettingsTitle(true);
-        this.actionBar.setTitle(getTitle());
+        this.actionBar.setTitle(hasHeaderCell() ? null : getTitle());
         this.actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int i) {
@@ -89,7 +89,13 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         universalRecyclerView.setTranslateSelector(true);
         universalRecyclerView.setSections(true);
         this.listView.adapter.setApplyBackground(false);
-        this.actionBar.setAdaptiveBackground(this.listView, hasHeaderCell());
+        if (hasHeaderCell()) {
+            actionBar.setCastShadows(false);
+            actionBar.setShadowAlpha(0);
+            actionBar.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+        } else {
+            actionBar.setAdaptiveBackground(listView);
+        }
         this.layoutManager = universalRecyclerView.layoutManager;
         frameLayout.addView(this.listView, LayoutHelper.createFrame(-1, -1.0f));
         if (initialSearchItemId != null) {
@@ -108,7 +114,7 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         descriptions.add(new ThemeDescription(fragmentView, ThemeDescription.FLAG_BACKGROUND,
                 null, null, null, null, Theme.key_windowBackgroundGray));
         descriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_BACKGROUND,
-                null, null, null, null, Theme.key_actionBarDefault));
+                null, null, null, null, hasHeaderCell() ? Theme.key_windowBackgroundGray : Theme.key_actionBarDefault));
         descriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_TITLECOLOR,
                 null, null, null, null, Theme.key_actionBarDefaultTitle));
         descriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_ITEMSCOLOR,

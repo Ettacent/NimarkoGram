@@ -80,7 +80,11 @@ public class GlassCaptureSourceCanvas {
     }
 
     public void setPositions(GlassPositionsArray positionsArray) {
-        positionsCount = positionsArray.size();
+        final int count = positionsArray.size();
+        for (int a = count; a < positionsCount; a++) {
+            positions.get(a).discardDisplayLists();
+        }
+        positionsCount = count;
 
         while (positionsCount > positions.size()) {
             positions.add(new Position(positions.size()));
@@ -365,6 +369,14 @@ public class GlassCaptureSourceCanvas {
         public int glassDownsample;
         public int frostedGlassDownsample;
         public int normalizationDownsample = 1;
+
+        private void discardDisplayLists() {
+            renderNode.discardDisplayList();
+            renderNodeGlass.discardDisplayList();
+            renderNodeGlassFrosted.discardDisplayList();
+            renderNodeFiltered.discardDisplayList();
+            renderNodeFrostedFiltered.discardDisplayList();
+        }
 
         public Position(int index) {
             renderNode = new RenderNode("cap-" + index);

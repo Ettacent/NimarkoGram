@@ -139,7 +139,7 @@ public class WsBypassPreferencesActivity extends BasePreferencesActivity
                 R.drawable.msg_info,
                 LocaleController.getString(R.string.NM_WSB_StatusTitle), statusDetails));
         items.add(asSettingsLink(ID_WL, IconBackgroundColors.PURPLE, R.drawable.msg_permissions,
-                LocaleController.getString(R.string.NM_WL_Title), LocaleController.getString(R.string.NM_WL_MaintenanceTitle)));
+                LocaleController.getString(R.string.NM_WL_Title), LocaleController.getString(R.string.NM_WL_Network)));
         if (WsBypassController.STATE_STARTING.equals(state)) scheduleStatusPoll();
         items.add(asSettingsLink(ID_OPEN_PROXY, IconBackgroundColors.PURPLE,
                 R.drawable.msg_link_2, LocaleController.getString(R.string.NM_WSB_OpenProxySettings),

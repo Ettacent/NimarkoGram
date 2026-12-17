@@ -13,6 +13,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -55,6 +56,7 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
+import org.telegram.ui.Components.CounterTextTransition;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Premium.PremiumGradient;
@@ -73,6 +75,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private final RLottieImageView imageView;
     private BackupImageView backupImageView;
     private Theme.ResourcesProvider resourcesProvider;
+    private final Path counterClipPath = new Path();
     private final Paint paintCounterBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final AnimatedTextView.AnimatedTextDrawable counter;
 
@@ -125,6 +128,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         counter.setGravity(Gravity.CENTER);
         counter.setTextColor(Color.WHITE);
         counter.setTextSize(dp(10));
+        counter.ignoreRTL = true;
+        counter.setOverrideFullWidth(AndroidUtilities.displaySize.x);
     }
 
     private TextView createLabel() {
@@ -261,7 +266,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             final float center = viewWidth / 2f;
             float cx = center + dpf2(11);
             float badgeScale = 1f;
-            if (navigationSelectedTypeface != null) {
+            if (navigationSelectedTypeface != null || cx + width / 2f + gap > viewWidth) {
                 float room = Math.max(0, viewWidth - dp(2));
                 badgeScale = Math.min(1f, room / (width + gap * 2f));
                 float inset = (width / 2f + gap) * badgeScale + dp(1);
@@ -294,6 +299,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             } else {
                 paintCounterBackground.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_telegram_color), Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
                 canvas.drawRoundRect(tmpRectF, rInner, rInner, paintCounterBackground);
+                if (counter.isAnimating()) {
+                    CounterTextTransition.clipRoundRect(canvas, counterClipPath, tmpRectF, rInner);
+                }
                 counter.setBounds(tmpRectF);
                 counter.draw(canvas);
             }
@@ -307,9 +315,24 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     private Drawable premiumStarDrawable;
 
+    @Override
+    protected boolean verifyDrawable(@NonNull Drawable who) {
+        return who == counter || super.verifyDrawable(who);
+    }
+
+    @Override
+    public void onFactorChangeFinished(int id, float finalFactor, FactorAnimator callee) {
+        if (id == ANIMATOR_ID_COUNTER_VISIBLE && finalFactor == 0f && !isHasCounterAnimator.getValue()) {
+            counter.setText(null, false);
+        }
+    }
+
     public void setCounter(String text, boolean isError, boolean animated) {
-        counter.setText(text, animated);
-        isHasCounterAnimator.setValue(!TextUtils.isEmpty(text), animated);
+        boolean visible = !TextUtils.isEmpty(text);
+        if (visible) {
+            counter.setText(text, animated && isHasCounterAnimator.getFloatValue() > 0f);
+        }
+        isHasCounterAnimator.setValue(visible, animated);
         isHasCounterErrorAnimator.setValue(isError, animated);
     }
 

@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">Ölçü birimi</string>
     <string name="NM_SettingsTemplateOptions">İçe aktar veya paylaş</string>
     <string name="NM_SettingsMatchingRule">Vurgulama kuralı</string>
-    <string name="NM_PluginReviewFirstIncomplete">Kaynak kodu incelemesi eksik</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">Bu kategorideki bazı bildirimler veya başvurular incelenemedi.</string>
     <string name="NM_SettingsChatSearch">Sohbetlerde ara</string>
     <string name="Save">Kaydet</string>
     <string name="Discard">Vazgeç</string>

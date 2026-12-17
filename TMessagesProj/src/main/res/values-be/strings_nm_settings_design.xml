@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">Адзінка вымярэння</string>
     <string name="NM_SettingsTemplateOptions">Імпарт або адпраўка</string>
     <string name="NM_SettingsMatchingRule">Умова вылучэння</string>
-    <string name="NM_PluginReviewFirstIncomplete">Няпоўная праверка зыходнага кода</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">У гэтай катэгорыі не ўдалося праверыць некаторыя аб’явы або звароты.</string>
     <string name="NM_SettingsChatSearch">Пошук па чатах</string>
     <string name="Save">Захаваць</string>
     <string name="Discard">Адкінуць</string>

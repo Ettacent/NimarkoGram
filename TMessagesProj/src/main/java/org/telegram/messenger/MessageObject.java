@@ -836,18 +836,23 @@ public class MessageObject {
         }
     }
 
-    public void markReactionsAsRead() {
-        if (messageOwner.reactions == null || messageOwner.reactions.recent_reactions == null) {
-            return;
+    public boolean clearUnreadReactionFlags() {
+        if (messageOwner == null || messageOwner.reactions == null || messageOwner.reactions.recent_reactions == null) {
+            return false;
         }
         boolean changed = false;
         for (int i = 0; i < messageOwner.reactions.recent_reactions.size(); i++) {
-            if (messageOwner.reactions.recent_reactions.get(i).unread) {
-                messageOwner.reactions.recent_reactions.get(i).unread = false;
+            TLRPC.MessagePeerReaction reaction = messageOwner.reactions.recent_reactions.get(i);
+            if (reaction != null && reaction.unread) {
+                reaction.unread = false;
                 changed = true;
             }
         }
-        if (changed) {
+        return changed;
+    }
+
+    public void markReactionsAsRead() {
+        if (clearUnreadReactionFlags()) {
             MessagesStorage.getInstance(currentAccount).markMessageReactionsAsRead(getDialogId(), getTopicId(currentAccount, messageOwner), getFeedRealId());
         }
     }

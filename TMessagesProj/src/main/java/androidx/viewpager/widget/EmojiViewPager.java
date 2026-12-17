@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package androidx.viewpager.widget;
 
 import android.content.Context;
@@ -14,6 +16,8 @@ import android.view.View;
 public abstract class EmojiViewPager extends ViewPager {
     private int pageScrollState;
     private boolean finishingPageTransition;
+    private boolean changingFakeDrag;
+    private boolean finishAfterFakeDrag;
 
     public EmojiViewPager(Context context) {
         super(context);
@@ -33,6 +37,7 @@ public abstract class EmojiViewPager extends ViewPager {
 
     @Override
     void setCurrentItemInternal(int item, boolean smoothScroll, boolean always, int velocity) {
+        if (finishingPageTransition && isFakeDragging()) item = getCurrentItem();
         smoothScroll &= !finishingPageTransition && isPageMotionEnabled();
         super.setCurrentItemInternal(item, smoothScroll,
                 always || (!smoothScroll && isPageTransitionRunning()), velocity);
@@ -54,8 +59,49 @@ public abstract class EmojiViewPager extends ViewPager {
         }
     }
 
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        return !isFakeDragging() && super.onInterceptTouchEvent(ev);
+    }
+
+    @Override
+    public boolean beginFakeDrag() {
+        if (changingFakeDrag || finishingPageTransition || isFakeDragging()) return false;
+        if (getAdapter() == null || getAdapter().getCount() == 0 || getChildCount() == 0 || getWidth() == 0) return false;
+        changingFakeDrag = true;
+        try {
+            if (!super.beginFakeDrag()) return false;
+        } finally {
+            onFakeDragChanged();
+        }
+        return isFakeDragging();
+    }
+
+    @Override
+    public void endFakeDrag() {
+        if (changingFakeDrag || !isFakeDragging()) return;
+        changingFakeDrag = true;
+        try {
+            super.endFakeDrag();
+        } finally {
+            onFakeDragChanged();
+        }
+    }
+
+    private void onFakeDragChanged() {
+        changingFakeDrag = false;
+        if (finishAfterFakeDrag) {
+            finishAfterFakeDrag = false;
+            finishPageTransition();
+        }
+    }
+
     public void finishPageTransition() {
-        if (finishingPageTransition || !isPageTransitionRunning()) {
+        if (finishingPageTransition || (!isPageTransitionRunning() && !isFakeDragging())) {
+            return;
+        }
+        if (changingFakeDrag) {
+            finishAfterFakeDrag = true;
             return;
         }
         final int target = getCurrentItem();
@@ -69,6 +115,7 @@ public abstract class EmojiViewPager extends ViewPager {
             MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
             try {
                 super.onTouchEvent(cancel);
+                super.onInterceptTouchEvent(cancel);
             } finally {
                 cancel.recycle();
             }

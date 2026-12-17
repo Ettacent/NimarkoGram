@@ -542,6 +542,15 @@ public class UndoView extends FrameLayout implements Theme.Colorable {
     }
 
     public void showWithAction(ArrayList<Long> dialogIds, int action, Object infoObject, Object infoObject2, Runnable actionRunnable, Runnable cancelRunnable) {
+        if (action == ACTION_VOIP_INVITED && !(infoObject instanceof TLRPC.User)) {
+            return;
+        }
+        if ((action == ACTION_VOIP_MUTED || action == ACTION_VOIP_UNMUTED || action == ACTION_VOIP_MUTED_FOR_YOU ||
+                action == ACTION_VOIP_UNMUTED_FOR_YOU || action == ACTION_VOIP_REMOVED || action == ACTION_VOIP_KICKED ||
+                action == ACTION_VOIP_USER_JOINED || action == ACTION_VOIP_USER_CHANGED) &&
+                !(infoObject instanceof TLRPC.User) && !(infoObject instanceof TLRPC.Chat)) {
+            return;
+        }
         if (!AndroidUtilities.shouldShowClipboardToast() && (currentAction == ACTION_MESSAGE_COPIED || currentAction == ACTION_USERNAME_COPIED || currentAction == ACTION_HASHTAG_COPIED || currentAction == ACTION_TEXT_COPIED || currentAction == ACTION_LINK_COPIED || currentAction == ACTION_PHONE_COPIED || currentAction == ACTION_EMAIL_COPIED || currentAction == ACTION_VOIP_LINK_COPIED)) {
             return;
         }
@@ -1125,7 +1134,9 @@ public class UndoView extends FrameLayout implements Theme.Colorable {
                     } else {
                         if (DialogObject.isChatDialog(did)) {
                             TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
-                            infoTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("InvLinkToGroup", R.string.InvLinkToGroup, chat.title)));
+                            infoTextView.setText(AndroidUtilities.replaceTags(chat != null
+                                    ? LocaleController.formatString("InvLinkToGroup", R.string.InvLinkToGroup, chat.title)
+                                    : LocaleController.formatString("InvLinkToChats", R.string.InvLinkToChats, LocaleController.formatPluralString("Chats", 1))));
                         } else {
                             TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(did);
                             infoTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatString("InvLinkToUser", R.string.InvLinkToUser, UserObject.getFirstName(user))));

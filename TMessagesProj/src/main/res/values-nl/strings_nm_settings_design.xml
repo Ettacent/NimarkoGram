@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">Weergave-eenheid</string>
     <string name="NM_SettingsTemplateOptions">Importeren of delen</string>
     <string name="NM_SettingsMatchingRule">Markeringsregel</string>
-    <string name="NM_PluginReviewFirstIncomplete">Onvolledige controle van de broncode</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">Sommige declaraties of verwijzingen in deze categorie konden niet worden gecontroleerd.</string>
     <string name="NM_SettingsChatSearch">Chats doorzoeken</string>
     <string name="Save">Opslaan</string>
     <string name="Discard">Verwerpen</string>

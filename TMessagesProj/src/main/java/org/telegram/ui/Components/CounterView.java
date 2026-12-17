@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
@@ -76,10 +77,15 @@ public class CounterView extends View {
         }
 
         void start() {
+            start(false);
+        }
+
+        void start(boolean sideButtonStyle) {
             if (bitmap == null || animator != null) return;
             ValueAnimator next = ValueAnimator.ofFloat(0, 1);
             animator = next;
-            next.setDuration(180);
+            next.setDuration(sideButtonStyle ? 120 : 180);
+            if (sideButtonStyle) next.setInterpolator(me.vkryl.android.AnimatorUtils.DECELERATE_INTERPOLATOR);
             next.addUpdateListener(value -> {
                 if (animator != value) return;
                 progress = (float) value.getAnimatedValue();
@@ -203,6 +209,19 @@ public class CounterView extends View {
         counterDrawable.gravity = gravity;
     }
 
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE && counterDrawable != null && counterDrawable.sideButtonStyle
+                && counterDrawable.pendingText != null && counterDrawable.pendingCount == 0) {
+            counterDrawable.setCount(0, false);
+        }
+    }
+
+    public void setSideButtonStyle(boolean enabled) {
+        counterDrawable.sideButtonStyle = enabled;
+    }
+
     public void setReverse(boolean b) {
         counterDrawable.reverseAnimation = b;
     }
@@ -264,10 +283,13 @@ public class CounterView extends View {
         private float countLayoutWidth;
         private StaticLayout countLayout;
         private StaticLayout countOldLayout;
+        private CounterTextTransition countTransition;
+        private Path countClipPath;
         private StaticLayout countAnimationStableLayout;
         private StaticLayout countAnimationInLayout;
 
         private boolean presented;
+        private boolean sideButtonStyle;
         private CharSequence pendingText;
         private int pendingCount;
         private boolean pendingIsText;
@@ -340,6 +362,25 @@ public class CounterView extends View {
         }
 
 
+        private float fitCounterScale(float textWidth, float scale) {
+            if (!sideButtonStyle || width <= 0) return scale;
+            float available = Math.max(1, width - AndroidUtilities.dp(6));
+            return Math.min(scale, available / (textWidth + AndroidUtilities.dp(radius - 0.5f)));
+        }
+
+        private void drawScaledCount(Canvas canvas, float progress) {
+            float scale = fitCounterScale(countWidth, progress);
+            if (scale == 1f) {
+                drawInternal(canvas);
+                return;
+            }
+            updateX(countWidth);
+            int save = canvas.save();
+            canvas.scale(scale, scale, countLeft + countWidth / 2f, lastH / 2f);
+            drawInternal(canvas);
+            canvas.restoreToCount(save);
+        }
+
         private void drawInternal(Canvas canvas) {
             float size = radius * 2;
             float countTop = (lastH - AndroidUtilities.dp(size)) / 2f;
@@ -362,6 +403,9 @@ public class CounterView extends View {
             }
             if (countLayout != null) {
                 canvas.save();
+                if (drawBackground && circlePaint != null && circleScale < 1f) {
+                    clipCountText(canvas);
+                }
                 canvas.translate(countLeft + getCounterTextOffset(countLayout), countTop + AndroidUtilities.dp(4));
                 countLayout.draw(canvas);
                 canvas.restore();
@@ -376,20 +420,32 @@ public class CounterView extends View {
             setText(text, animated, 1, true);
         }
 
+        private boolean capturePresentedCount() {
+            if (sideButtonStyle && snapshot != null && snapshot.hasSnapshot()
+                    && (!presented || snapshot.presentedProgress == 0f)) return true;
+            if (snapshot == null) snapshot = new CounterSnapshot(parent, () -> {
+                if (currentCount == 0 && updateVisibility) parent.setVisibility(View.GONE);
+            });
+            float saved = countChangeProgress;
+            snapshotTextWidth = Math.max(countLayoutWidth, countWidthOld);
+            if (presented) countChangeProgress = presentedCountProgress;
+            try {
+                return snapshot.capture(this::drawContent, width, lastH);
+            } finally {
+                countChangeProgress = saved;
+            }
+        }
+
         public void setText(CharSequence text, boolean animated, int count, boolean isText) {
+            if (sideButtonStyle && count == 0 && parent != null && !parent.isShown()) {
+                animated = false;
+            }
             if (animated && presented && parent != null && parent.isAttachedToWindow()
                     && parent.getVisibility() == View.VISIBLE
                     && (UiAnimationClock.isPaused() || parent.getWindowVisibility() != View.VISIBLE)) {
                 if (pendingText == null && !(TextUtils.equals(text, currentText) && count == currentCount)
                         && (countAnimator != null || (snapshot != null && snapshot.hasSnapshot()))) {
-                    if (snapshot == null) snapshot = new CounterSnapshot(parent, () -> {
-                        if (currentCount == 0 && updateVisibility) parent.setVisibility(View.GONE);
-                    });
-                    float saved = countChangeProgress;
-                    snapshotTextWidth = Math.max(countLayoutWidth, countWidthOld);
-                    countChangeProgress = presentedCountProgress;
-                    snapshot.capture(this::drawContent, width, lastH);
-                    countChangeProgress = saved;
+                    capturePresentedCount();
                 }
                 boolean returnToSnapshotTarget = pendingText != null && countAnimator == null && snapshot != null && snapshot.hasSnapshot();
                 boolean hadPending = pendingText != null;
@@ -423,12 +479,21 @@ public class CounterView extends View {
                 }
                 return;
             }
+            if (sideButtonStyle && animated && parent != null && parent.isShown()
+                    && (countAnimator != null || snapshot != null && snapshot.hasSnapshot())
+                    && capturePresentedCount()) {
+                pendingText = text;
+                pendingCount = count;
+                pendingIsText = isText;
+                applyPending(false);
+                return;
+            }
             if (snapshot != null) snapshot.finish();
             finishAnimation();
             if (count > 0 && updateVisibility && parent != null) {
                 parent.setVisibility(View.VISIBLE);
             }
-            if (Math.abs(count - currentCount) > 99) {
+            if (Math.abs(count - currentCount) > 99 && !sideButtonStyle) {
                 animated = false;
             }
             if (!animated) {
@@ -453,6 +518,7 @@ public class CounterView extends View {
 
             if (animated) {
                 countChangeProgress = 0f;
+                if (sideButtonStyle) presentedCountProgress = 0f;
                 countAnimator = ValueAnimator.ofFloat(0, 1f);
                 countAnimator.addUpdateListener(valueAnimator -> {
                     if (countAnimator != valueAnimator) return;
@@ -467,6 +533,7 @@ public class CounterView extends View {
                         if (countAnimator != animation) return;
                         countAnimator = null;
                         countChangeProgress = 1f;
+                        countTransition = null;
                         countOldLayout = null;
                         countAnimationStableLayout = null;
                         countAnimationInLayout = null;
@@ -495,7 +562,7 @@ public class CounterView extends View {
                 if (countLayout != null) {
                     CharSequence oldStr = currentText; // getStringOfCCount(currentCount);
 
-                    if (oldStr.length() == newStr.length() && !isText) {
+                    if (type == TYPE_CHAT_REACTIONS && oldStr.length() == newStr.length() && !isText) {
                         SpannableStringBuilder oldSpannableStr = new SpannableStringBuilder(oldStr);
                         SpannableStringBuilder newSpannableStr = new SpannableStringBuilder(newStr);
                         SpannableStringBuilder stableStr = new SpannableStringBuilder(newStr);
@@ -509,12 +576,10 @@ public class CounterView extends View {
                         }
 
                         int countOldWidth = Math.max(AndroidUtilities.dp(12), (int) Math.ceil(textPaint.measureText(oldStr.toString())));
-                        if (type == TYPE_CHAT_REACTIONS) {
-                            countOldWidth = Math.max(countOldWidth, (int) Math.ceil(Math.max(
-                                    Layout.getDesiredWidth(oldSpannableStr, textPaint), Math.max(
-                                            Layout.getDesiredWidth(stableStr, textPaint),
-                                            Layout.getDesiredWidth(newSpannableStr, textPaint)))));
-                        }
+                        countOldWidth = Math.max(countOldWidth, (int) Math.ceil(Math.max(
+                                Layout.getDesiredWidth(oldSpannableStr, textPaint), Math.max(
+                                        Layout.getDesiredWidth(stableStr, textPaint),
+                                        Layout.getDesiredWidth(newSpannableStr, textPaint)))));
                         countOldLayout = new StaticLayout(oldSpannableStr, textPaint, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
                         countAnimationStableLayout = new StaticLayout(stableStr, textPaint, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
                         countAnimationInLayout = new StaticLayout(newSpannableStr, textPaint, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
@@ -529,6 +594,10 @@ public class CounterView extends View {
                 countWidth = Math.max(AndroidUtilities.dp(12), (int) Math.ceil(textPaint.measureText(newStr.toString())));
                 countLayout = new StaticLayout(newStr, textPaint, countWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
                 countLayoutWidth = countLayout.getLineCount() >= 1 ? countLayout.getLineWidth(0) : 0;
+            }
+
+            if (animationType == ANIMATION_TYPE_REPLACE && type != TYPE_CHAT_REACTIONS && countOldLayout != null) {
+                countTransition = new CounterTextTransition(countOldLayout, countLayout);
             }
 
             currentCount = count;
@@ -551,6 +620,7 @@ public class CounterView extends View {
             if (previous != null) previous.cancel();
             countChangeProgress = 1f;
             animationType = -1;
+            countTransition = null;
             countOldLayout = null;
             countAnimationStableLayout = null;
             countAnimationInLayout = null;
@@ -571,7 +641,7 @@ public class CounterView extends View {
             if (snapshot != null && snapshot.hasSnapshot()) {
                 if (parent != null) parent.requestLayout();
                 if (currentCount == 0 && updateVisibility && parent != null) parent.setVisibility(View.VISIBLE);
-                snapshot.start();
+                snapshot.start(sideButtonStyle);
             }
         }
 
@@ -595,7 +665,7 @@ public class CounterView extends View {
                 snapshot.draw(canvas, this::drawContent);
             }
             else drawContent(canvas);
-            if (canvas.isHardwareAccelerated() && parent != null && parent.isAttachedToWindow()
+            if ((canvas.isHardwareAccelerated() || sideButtonStyle) && parent != null && parent.isAttachedToWindow()
                     && parent.getWindowVisibility() == View.VISIBLE && !UiAnimationClock.isPaused()) {
                 presented = true;
                 presentedCountProgress = countChangeProgress;
@@ -619,14 +689,7 @@ public class CounterView extends View {
             }
             if (countChangeProgress != 1f) {
                 if (animationType == ANIMATION_TYPE_IN || animationType == ANIMATION_TYPE_OUT) {
-                    updateX(countWidth);
-                    float cx = countLeft + countWidth / 2f;
-                    float cy = lastH / 2f;
-                    canvas.save();
-                    float progress = animationType == ANIMATION_TYPE_IN ? countChangeProgress : (1f - countChangeProgress);
-                    canvas.scale(progress, progress, cx, cy);
-                    drawInternal(canvas);
-                    canvas.restore();
+                    drawScaledCount(canvas, animationType == ANIMATION_TYPE_IN ? countChangeProgress : 1f - countChangeProgress);
                 } else {
                     float progressHalf = countChangeProgress * 2;
                     if (progressHalf > 1f) {
@@ -653,6 +716,7 @@ public class CounterView extends View {
 
                     rectF.set(x, countTop, x + countWidth + AndroidUtilities.dp(radius - 0.5f), countTop + AndroidUtilities.dp(radius * 2));
                     canvas.save();
+                    scale = fitCounterScale(countWidth, scale);
                     canvas.scale(scale, scale, rectF.centerX(), rectF.centerY());
                     boolean needRestore = false;
                     if (circleScale != 1f) {
@@ -669,9 +733,19 @@ public class CounterView extends View {
                     if (needRestore) {
                         canvas.restore();
                     }
-                    canvas.clipRect(rectF);
-
                     boolean increment = reverseAnimation != countAnimationIncrement;
+                    if (countTransition != null) {
+                        if (!drawBackground || circlePaint == null) {
+                            canvas.clipRect(rectF);
+                        } else if ((progressHalf > 0f && progressHalf < 1f) || circleScale < 1f) {
+                            clipCountText(canvas);
+                        }
+                        countTransition.draw(canvas, countLeft + countWidth * .5f,
+                                countTop + AndroidUtilities.dp(4) + countLayout.getLineBaseline(0), progressHalf, increment);
+                        canvas.restore();
+                        return;
+                    }
+                    canvas.clipRect(rectF);
                     if (countAnimationInLayout != null) {
                         canvas.save();
                         canvas.translate(countLeft + getCounterTextOffset(countAnimationInLayout), countTop + AndroidUtilities.dp(4) + (increment ? AndroidUtilities.dp(13) : -AndroidUtilities.dp(13)) * (1f - progressHalf));
@@ -705,8 +779,18 @@ public class CounterView extends View {
                     canvas.restore();
                 }
             } else {
-                drawInternal(canvas);
+                drawScaledCount(canvas, 1f);
             }
+        }
+
+        private void clipCountText(Canvas canvas) {
+            if (countClipPath == null) countClipPath = new Path();
+            float r = radius * AndroidUtilities.density * circleScale;
+            float dx = rectF.width() * (1f - circleScale) * .5f;
+            float dy = rectF.height() * (1f - circleScale) * .5f;
+            countClipPath.rewind();
+            countClipPath.addRoundRect(rectF.left + dx, rectF.top + dy, rectF.right - dx, rectF.bottom - dy, r, r, Path.Direction.CW);
+            canvas.clipPath(countClipPath);
         }
 
         private float getCounterTextOffset(StaticLayout layout) {

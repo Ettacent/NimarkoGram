@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">O‘lchov birligi</string>
     <string name="NM_SettingsTemplateOptions">Import yoki ulashish</string>
     <string name="NM_SettingsMatchingRule">Ajratib ko‘rsatish sharti</string>
-    <string name="NM_PluginReviewFirstIncomplete">Manba kodi to‘liq tekshirilmadi</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">Bu turkumdagi ayrim e’lonlar yoki havolalarni tekshirib bo‘lmadi.</string>
     <string name="NM_SettingsChatSearch">Chatlardan qidirish</string>
     <string name="Save">Saqlash</string>
     <string name="Discard">Bekor qilish</string>

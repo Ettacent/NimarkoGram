@@ -6578,6 +6578,10 @@ public class MessagesStorage extends BaseController {
     }
 
     public void updateMessageReactions(long dialogId, int msgId, TLRPC.TL_messageReactions reactions) {
+        updateMessageReactions(dialogId, msgId, reactions, 0);
+    }
+
+    void updateMessageReactions(long dialogId, int msgId, TLRPC.TL_messageReactions reactions, long scopeTopic) {
         storageQueue.postRunnable(() -> {
             SQLiteCursor cursor = null;
             final SQLiteDatabase transactionDatabase = database;
@@ -6590,7 +6594,8 @@ public class MessagesStorage extends BaseController {
                     if (i == 0) {
                         cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM messages_v2 WHERE mid = %d AND uid = %d", msgId, dialogId));
                     } else {
-                        cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM messages_topics WHERE mid = %d AND uid = %d", msgId, dialogId));
+                        cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM messages_topics WHERE mid = %d AND uid = %d", msgId, dialogId)
+                                + (scopeTopic == 0 ? "" : " AND topic_id = " + scopeTopic));
                     }
                     if (cursor.next()) {
                         NativeByteBuffer data = cursor.byteBufferValue(0);
@@ -6608,7 +6613,8 @@ public class MessagesStorage extends BaseController {
                                 if (i == 0) {
                                     state = database.executeFast("UPDATE messages_v2 SET data = ? WHERE mid = ? AND uid = ?");
                                 } else {
-                                    state = database.executeFast("UPDATE messages_topics SET data = ? WHERE mid = ? AND uid = ?");
+                                    state = database.executeFast("UPDATE messages_topics SET data = ? WHERE mid = ? AND uid = ?"
+                                            + (scopeTopic == 0 ? "" : " AND topic_id = " + scopeTopic));
                                 }
                                 MessageObject.normalizeFlags(message);
                                 NativeByteBuffer data2 = new NativeByteBuffer(message.getObjectSize());
@@ -16102,7 +16108,12 @@ public class MessagesStorage extends BaseController {
         });
     }
 
-    private void updateUsersInternal(ArrayList<TLRPC.User> users, boolean onlyStatus, boolean withTransaction) {
+    boolean updateContactStatuses(ArrayList<TLRPC.User> users) {
+        return users.isEmpty() || updateUsersInternal(users, true, true);
+    }
+
+    private boolean updateUsersInternal(ArrayList<TLRPC.User> users, boolean onlyStatus, boolean withTransaction) {
+        boolean complete = true;
         SQLitePreparedStatement state = null;
         final SQLiteDatabase transactionDatabase = database;
         try {
@@ -16120,7 +16131,7 @@ public class MessagesStorage extends BaseController {
                         state.bindInteger(1, 0);
                     }
                     state.bindLong(2, user.id);
-                    state.step();
+                    if (state.step() != 1) complete = false;
                 }
                 state.dispose();
                 state = null;
@@ -16165,8 +16176,10 @@ public class MessagesStorage extends BaseController {
                     }
                 }
             }
+            return complete;
         } catch (Exception e) {
             checkSQLException(e);
+            return false;
         } finally {
             if (transactionDatabase != null) {
                 transactionDatabase.commitTransaction();
@@ -20773,7 +20786,124 @@ public class MessagesStorage extends BaseController {
     }
 
     public void updateUnreadReactionsCount(long dialogId, long topicId, int count, boolean increment) {
-        updateUnreadReactionsCountInternal("reaction_mentions", "reaction_mentions_topics", "unread_reactions", "unread_reactions", dialogId, topicId, count, increment);
+        updateUnreadReactionsCountInternal("reaction_mentions", "reaction_mentions_topics", "unread_reactions", "unread_reactions", dialogId, topicId, count, increment, true);
+    }
+
+    void syncUnreadReactions(long dialogId, long topicId, SparseArray<TLRPC.TL_messageReactions> confirmed,
+                             boolean complete, AtomicBoolean valid) {
+        storageQueue.postRunnable(() -> {
+            if (!valid.get()) return;
+            String table = topicId == 0 ? "reaction_mentions" : "reaction_mentions_topics";
+            String scope = topicId == 0 ? "" : " AND topic_id = " + topicId;
+            StringBuilder ids = new StringBuilder();
+            for (int i = 0; i < confirmed.size(); i++) {
+                if (i > 0) ids.append(',');
+                ids.append(confirmed.keyAt(i));
+            }
+            if (!complete && confirmed.size() == 0) return;
+            final SQLiteDatabase db = database;
+            SQLiteCursor cursor = null;
+            SQLitePreparedStatement insert = null;
+            try {
+                db.beginTransaction();
+                cursor = db.queryFinalized("SELECT message_id FROM " + table + " WHERE state = 1 AND dialog_id = "
+                        + dialogId + scope + (complete ? "" : " AND message_id IN (" + ids + ")"));
+                HashSet<Integer> known = new HashSet<>();
+                ArrayList<Integer> stale = new ArrayList<>();
+                while (cursor.next()) {
+                    int mid = cursor.intValue(0);
+                    if (confirmed.indexOfKey(mid) >= 0) known.add(mid);
+                    else if (complete) stale.add(mid);
+                }
+                cursor.dispose();
+                cursor = null;
+                for (int mid : stale) {
+                    markMessageReactionsAsReadInternal("reaction_mentions", "reaction_mentions_topics", dialogId, topicId, mid, true);
+                }
+                if (confirmed.size() == 0) return;
+                for (int i = 0; i < confirmed.size(); i++) {
+                    int mid = confirmed.keyAt(i);
+                    if (known.contains(mid)) continue;
+                    if (insert == null) {
+                        insert = db.executeFast("REPLACE INTO " + table + (topicId == 0 ? " VALUES(?, 1, ?)" : " VALUES(?, 1, ?, ?)"));
+                    }
+                    insert.requery();
+                    insert.bindInteger(1, mid);
+                    insert.bindLong(2, dialogId);
+                    if (topicId != 0) insert.bindLong(3, topicId);
+                    insert.step();
+                }
+                String filter = " WHERE uid = " + dialogId + " AND mid IN (" + ids + ")";
+                syncReactionPayloads(db, "messages_v2", filter, dialogId, 0, confirmed);
+                if (topicId != 0) syncReactionPayloads(db, "messages_topics", filter + scope, dialogId, topicId, confirmed);
+            } catch (Exception e) {
+                checkSQLException(e);
+            } finally {
+                if (cursor != null) cursor.dispose();
+                if (insert != null) insert.dispose();
+                if (db != null) db.commitTransaction();
+            }
+        });
+    }
+
+    private void syncReactionPayloads(SQLiteDatabase db, String table, String filter, long dialogId, long topicId,
+                                      SparseArray<TLRPC.TL_messageReactions> confirmed) throws Exception {
+        SQLiteCursor cursor = null;
+        SQLitePreparedStatement update = null;
+        try {
+            cursor = db.queryFinalized("SELECT mid, data FROM " + table + filter);
+            while (cursor.next()) {
+                int mid = cursor.intValue(0);
+                TLRPC.TL_messageReactions reactions = confirmed.get(mid);
+                if (reactions == null) continue;
+                NativeByteBuffer data = cursor.byteBufferValue(1);
+                if (data == null) continue;
+                TLRPC.Message message;
+                try {
+                    message = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+                    if (message == null || !ReactionReadController.needsRebind(message, reactions)) continue;
+                    message.readAttachPath(data, getUserConfig().clientUserId);
+                } finally {
+                    data.reuse();
+                }
+                MessageObject.updateReactions(message, reactions);
+                MessageObject.normalizeFlags(message);
+                if (update == null) {
+                    update = db.executeFast("UPDATE " + table + " SET data = ? WHERE uid = ? AND mid = ?"
+                            + (topicId == 0 ? "" : " AND topic_id = ?"));
+                }
+                NativeByteBuffer out = new NativeByteBuffer(message.getObjectSize());
+                try {
+                    message.serializeToStream(out);
+                    update.requery();
+                    update.bindByteBuffer(1, out);
+                    update.bindLong(2, dialogId);
+                    update.bindInteger(3, mid);
+                    if (topicId != 0) update.bindLong(4, topicId);
+                    update.step();
+                } finally {
+                    out.reuse();
+                }
+            }
+        } finally {
+            if (cursor != null) cursor.dispose();
+            if (update != null) update.dispose();
+        }
+    }
+
+    void clearTopicReactions(long dialogId) {
+        storageQueue.postRunnable(() -> {
+            try {
+                database.executeFast("UPDATE topics SET unread_reactions = 0 WHERE did = " + dialogId + " AND unread_reactions != 0").stepThis().dispose();
+                database.executeFast("UPDATE reaction_mentions_topics SET state = 0 WHERE dialog_id = " + dialogId + " AND state = 1").stepThis().dispose();
+            } catch (SQLiteException e) {
+                checkSQLException(e);
+            }
+        });
+    }
+
+    void setReactionCounter(long dialogId, long topicId, int count) {
+        updateUnreadReactionsCountInternal("reaction_mentions", "reaction_mentions_topics", "unread_reactions", "unread_reactions", dialogId, topicId, count, false, false);
     }
 
     public void updateUnreadPollVotesCount(long dialogId, long topicId, int count) {
@@ -20781,10 +20911,10 @@ public class MessagesStorage extends BaseController {
     }
 
     public void updateUnreadPollVotesCount(long dialogId, long topicId, int count, boolean increment) {
-        updateUnreadReactionsCountInternal("poll_votes_mentions", "poll_votes_mentions_topics", "unread_poll_votes", "unread_poll_votes", dialogId, topicId, count, increment);
+        updateUnreadReactionsCountInternal("poll_votes_mentions", "poll_votes_mentions_topics", "unread_poll_votes", "unread_poll_votes", dialogId, topicId, count, increment, true);
     }
 
-    private void updateUnreadReactionsCountInternal(String tableMentionsForDialogs, String tableMentionsForTopics, String mentionsCounterFieldForDialogs, String mentionsCounterFieldForTopics, long dialogId, long topicId, int count, boolean increment) {
+    private void updateUnreadReactionsCountInternal(String tableMentionsForDialogs, String tableMentionsForTopics, String mentionsCounterFieldForDialogs, String mentionsCounterFieldForTopics, long dialogId, long topicId, int count, boolean increment, boolean clearMarkers) {
         storageQueue.postRunnable(() -> {
             SQLitePreparedStatement state = null;
             if (topicId != 0) {
@@ -20805,8 +20935,8 @@ public class MessagesStorage extends BaseController {
                     state.dispose();
                     state = null;
 
-                    if (count == 0) {
-                        state = database.executeFast(String.format(Locale.ENGLISH, "UPDATE %s SET state = 0 WHERE dialog_id = ? AND topic_id = ? ", tableMentionsForTopics));
+                    if (clearMarkers && count == 0) {
+                        state = database.executeFast(String.format(Locale.ENGLISH, "UPDATE %s SET state = 0 WHERE state = 1 AND dialog_id = ? AND topic_id = ? ", tableMentionsForTopics));
                         state.bindLong(1, dialogId);
                         state.bindLong(2, topicId);
                         state.step();
@@ -20829,8 +20959,8 @@ public class MessagesStorage extends BaseController {
                     state.dispose();
                     state = null;
 
-                    if (count == 0) {
-                        state = database.executeFast(String.format(Locale.ENGLISH, "UPDATE %s SET state = 0 WHERE dialog_id = ?", tableMentionsForDialogs));
+                    if (clearMarkers && count == 0) {
+                        state = database.executeFast(String.format(Locale.ENGLISH, "UPDATE %s SET state = 0 WHERE state = 1 AND dialog_id = ?", tableMentionsForDialogs));
                         state.bindLong(1, dialogId);
                         state.step();
                         state.dispose();
@@ -20880,7 +21010,7 @@ public class MessagesStorage extends BaseController {
                     state.step();
                     state.dispose();
                     state = null;
-                    cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM messages_topics WHERE uid = %d AND mid = %d", dialogId, messageId));
+                    cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM messages_topics WHERE uid = %d AND mid = %d AND topic_id = %d", dialogId, messageId, topicId));
                 }
                 TLRPC.Message message = null;
                 if (updateReactions && cursor.next()) {
@@ -20903,7 +21033,7 @@ public class MessagesStorage extends BaseController {
                     if (!isTopic) {
                         state = getMessagesStorage().getDatabase().executeFast(String.format(Locale.US, "UPDATE messages_v2 SET data = ? WHERE uid = %d AND mid = %d", dialogId, messageId));
                     } else {
-                        state = getMessagesStorage().getDatabase().executeFast(String.format(Locale.US, "UPDATE messages_topics SET data = ? WHERE uid = %d AND mid = %d", dialogId, messageId));
+                        state = getMessagesStorage().getDatabase().executeFast(String.format(Locale.US, "UPDATE messages_topics SET data = ? WHERE uid = %d AND mid = %d AND topic_id = %d", dialogId, messageId, topicId));
                     }
                     try {
                         MessageObject.normalizeFlags(message);

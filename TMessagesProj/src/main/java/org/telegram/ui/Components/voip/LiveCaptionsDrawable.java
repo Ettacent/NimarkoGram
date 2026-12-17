@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components.voip;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -15,7 +17,11 @@ import android.graphics.drawable.Drawable;
 
 import androidx.annotation.NonNull;
 
+import org.telegram.messenger.R;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+
+import app.nimarkogram.messenger.AppConfig;
+import app.nimarkogram.messenger.icons.IconResources;
 
 /** The Live Captions menu icon (24 × 24, the menu icons' line style): a caption frame with two rows of text, struck
  *  through while captions are off. Toggling draws / erases the strike, the text rows retype, the frame gives a nudge. */
@@ -38,6 +44,7 @@ public class LiveCaptionsDrawable extends Drawable {
         this.on = on;
         progress = on ? 1f : 0f;
         paint.setColor(0xFFFFFFFF);
+        paint.setFilterBitmap(true);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
@@ -76,6 +83,15 @@ public class LiveCaptionsDrawable extends Drawable {
     public void draw(@NonNull Canvas canvas) {
         final Rect b = getBounds();
         final float s = Math.min(b.width(), b.height()) / 24f;
+        if (s <= 0f || alpha == 0) return;
+        final IconResources.NavigationIcons icons = IconResources.activeNavigationIcons();
+        if (icons != null) {
+            IconResources.PreparedIcon icon = icons.getIcon(R.drawable.speech_row_captions);
+            if (icon != null && !icon.bitmap.isRecycled()) {
+                drawPack(canvas, b, s, icon, icons.selection);
+                return;
+            }
+        }
         final float strokeWidth = dp(1.33f);
         paint.setStrokeWidth(strokeWidth);
         paint.setAlpha(alpha);
@@ -85,8 +101,7 @@ public class LiveCaptionsDrawable extends Drawable {
         canvas.translate(b.centerX() - 12f * s, b.centerY() - 12f * s);
 
         // a nudge mid-toggle: the frame shrinks a little and comes back
-        final float t = on ? progress : 1f - progress;
-        final float nudge = 1f - .1f * (float) Math.sin(Math.PI * t) * (t < 1f && t > 0f ? 1f : 0f);
+        final float nudge = frameScale();
         canvas.save();
         canvas.scale(nudge, nudge, 12f * s, 12f * s);
         frame.set(3.5f * s, 5.5f * s, 20.5f * s, 18.5f * s);
@@ -112,6 +127,34 @@ public class LiveCaptionsDrawable extends Drawable {
             final float gap = strokeWidth * .8f;
             canvas.drawLine(x0 + gap, y0 - gap, x1 + gap, y1 - gap, clearPaint);
             canvas.drawLine(x0, y0, x1, y1, paint);
+        }
+        canvas.restoreToCount(save);
+    }
+
+    private float frameScale() {
+        return progress <= 0f || progress >= 1f ? 1f : 1f - .1f * (float) Math.sin(Math.PI * progress);
+    }
+
+    private void drawPack(Canvas canvas, Rect bounds, float scale, IconResources.PreparedIcon icon, int selection) {
+        float strike = 1f - progress;
+        int save = strike > 0f
+                ? canvas.saveLayer(bounds.left, bounds.top, bounds.right, bounds.bottom, null)
+                : canvas.save();
+        canvas.translate(bounds.exactCenterX(), bounds.exactCenterY());
+        float half = 12f * scale * frameScale();
+        frame.set(-half, -half, half, half);
+        paint.setAlpha(alpha);
+        canvas.drawBitmap(icon.bitmap, null, frame, paint);
+        if (strike > 0f) {
+            boolean liquid = selection == AppConfig.ICON_REPLACE_LIQUID_GLASS;
+            float width = selection == AppConfig.ICON_REPLACE_PLUMPY ? 2.1f : liquid ? 1.7f : 1.65f;
+            float start = -9f * scale;
+            float end = start + 18f * scale * strike;
+            clearPaint.setStrokeWidth((width + 2.5f) * scale);
+            canvas.drawLine(start, start, end, end, clearPaint);
+            paint.setStrokeWidth(width * scale);
+            paint.setAlpha(Math.round(alpha * (liquid ? .7f : 1f) * Math.min(1f, strike * 8f)));
+            canvas.drawLine(start, start, end, end, paint);
         }
         canvas.restoreToCount(save);
     }

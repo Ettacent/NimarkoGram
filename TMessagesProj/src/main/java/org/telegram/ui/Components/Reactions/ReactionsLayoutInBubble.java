@@ -115,6 +115,7 @@ public class ReactionsLayoutInBubble {
     HashMap<String, ReactionButton> lastDrawingReactionButtonsTmp = new HashMap<>();
     View parentView;
     MessageObject messageObject;
+    private TLRPC.TL_messageReactions boundReactions;
     Theme.ResourcesProvider resourcesProvider;
     private Integer scrimViewReaction;
     private float scrimProgress;
@@ -165,6 +166,10 @@ public class ReactionsLayoutInBubble {
         return false;
     }
 
+    public boolean isBoundTo(MessageObject owner) {
+        return messageObject == owner && (owner == null || owner.messageOwner != null && boundReactions == owner.messageOwner.reactions);
+    }
+
     public void setMessage(MessageObject messageObject, boolean isSmall, boolean isTag, Theme.ResourcesProvider resourcesProvider) {
         final boolean sameMessage = this.messageObject != null && messageObject != null
                 && this.messageObject.currentAccount == messageObject.currentAccount
@@ -180,6 +185,7 @@ public class ReactionsLayoutInBubble {
         this.isSmall = isSmall;
         this.tags = isTag;
         this.messageObject = messageObject;
+        boundReactions = messageObject == null ? null : messageObject.messageOwner.reactions;
         ArrayList<ReactionButton> oldButtons = new ArrayList<>(reactionButtons);
         hasUnreadReactions = false;
         hasPaidReaction = false;
@@ -498,6 +504,57 @@ public class ReactionsLayoutInBubble {
     public float getCurrentY(float animationProgress) {
         if (isEmpty) return lastDrawnY;
         return animateMove ? y * animationProgress + fromY * (1f - animationProgress) : y;
+    }
+
+    private boolean hasUnreadReaction(TLRPC.Reaction reaction) {
+        for (int i = 0; i < boundReactions.recent_reactions.size(); i++) {
+            TLRPC.MessagePeerReaction recent = boundReactions.recent_reactions.get(i);
+            if (recent != null && recent.unread && (reaction.equals(recent.reaction)
+                    || reaction instanceof TLRPC.TL_reactionPaid && recent.reaction instanceof TLRPC.TL_reactionPaid)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean isReactionVisible(float clipTop, int clipBottom, float progress) {
+        if (isEmpty || boundReactions == null || height <= 0 || !parentView.isLaidOut() || parentView.isLayoutRequested()
+                || !parentView.isShown() || parentView.getWindowVisibility() != View.VISIBLE || parentView.getAlpha() <= 0f
+                || parentView.getWidth() <= 0 || parentView.getHeight() <= 0
+                || parentView.getScaleX() == 0f || parentView.getScaleY() == 0f) {
+            return false;
+        }
+        final float cellTop = parentView.getY();
+        float top = Math.max(clipTop, cellTop);
+        float bottom = Math.min(clipBottom, cellTop + parentView.getHeight());
+        if (parentView.getClipBounds(AndroidUtilities.rectTmp2)) {
+            if (AndroidUtilities.rectTmp2.isEmpty()) return false;
+            top = Math.max(top, cellTop + AndroidUtilities.rectTmp2.top);
+            bottom = Math.min(bottom, cellTop + AndroidUtilities.rectTmp2.bottom);
+        }
+        if (bottom <= top) {
+            return false;
+        }
+        hasUnreadReactions = MessageObject.hasUnreadReactions(boundReactions);
+        final float layoutTop = cellTop + parentView.getPaddingTop() + getCurrentY(progress);
+        for (int i = 0; i < reactionButtons.size(); i++) {
+            ReactionButton button = reactionButtons.get(i);
+            if (button.realCount <= 0 || button.height <= 0 || button.width <= 0
+                    || button.animationType == ANIMATION_TYPE_IN && progress <= 0f) {
+                continue;
+            }
+            float y = button.y;
+            if (button.animationType == ANIMATION_TYPE_MOVE && progress != 1f) {
+                y = button.y * progress + button.animateFromY * (1f - progress);
+            }
+            final float center = layoutTop + y + button.height * .5f;
+            final float half = button.height * (button.animationType == ANIMATION_TYPE_IN ? .25f * (1f + progress) : .5f);
+            final float visible = Math.min(bottom, center + half) - Math.max(top, center - half);
+            if (visible >= Math.min(dp(10), half) && (!hasUnreadReactions || hasUnreadReaction(button.reaction))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean isVisible(float top, float bottom, float animationProgress) {

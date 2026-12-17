@@ -11,6 +11,49 @@ diff --git a/product/runtime/src/main/python/java/class.pxi b/product/runtime/sr
          return cls
 
      # We do this in JavaClass.__call__ rather than JavaObject.__new__ because there's no way
+@@ -782,20 +783,28 @@
+
+         env = CQPEnv()
+         obj, args = self.check_args(env, args)
+-        p2j_args = [p2j(env.j_env, argtype, arg)
+-                    for argtype, arg in zip(self.args_sig, args)]
+-
+-        if self.is_constructor:
+-            result = self.call_constructor(env, p2j_args)
+-        elif self.is_static:
+-            result = self.call_static_method(env, p2j_args)
+-        elif virtual:
+-            result = self.call_virtual_method(env, obj, p2j_args)
+-        else:
+-            result = self.call_nonvirtual_method(env, obj, p2j_args)
+-
+-        copy_output_args(env, args, p2j_args)
+-        return result
++        p2j_args = []
++        try:
++            for argtype, arg in zip(self.args_sig, args):
++                p2j_args.append(p2j(env.j_env, argtype, arg))
++
++            if self.is_constructor:
++                result = self.call_constructor(env, p2j_args)
++            elif self.is_static:
++                result = self.call_static_method(env, p2j_args)
++            elif virtual:
++                result = self.call_virtual_method(env, obj, p2j_args)
++            else:
++                result = self.call_nonvirtual_method(env, obj, p2j_args)
++
++            copy_output_args(env, args, p2j_args)
++            return result
++        finally:
++            for value in p2j_args:
++                if (isinstance(value, LocalRef) and (<LocalRef>value).obj != NULL
++                        and (<LocalRef>value).env == env.j_env):
++                    env.j_env[0].DeleteLocalRef(env.j_env, (<LocalRef>value).obj)
++                    (<LocalRef>value).obj = NULL
+
+     cdef check_args(self, CQPEnv env, args):
+         obj = None
 diff --git a/product/runtime/src/main/python/java/proxy.pxi b/product/runtime/src/main/python/java/proxy.pxi
 --- a/product/runtime/src/main/python/java/proxy.pxi
 +++ b/product/runtime/src/main/python/java/proxy.pxi
@@ -32,3 +75,23 @@ diff --git a/product/runtime/src/main/python/java/proxy.pxi b/product/runtime/sr
              return cls
 
      @classmethod
+diff --git a/product/runtime/src/main/python/java/conversion.pxi b/product/runtime/src/main/python/java/conversion.pxi
+--- a/product/runtime/src/main/python/java/conversion.pxi
++++ b/product/runtime/src/main/python/java/conversion.pxi
+@@ -102,10 +102,12 @@
+     cdef const jchar *jchar_str = j_env[0].GetStringChars(j_env, j_string.obj, NULL)
+     if jchar_str == NULL:
+         raise Exception("GetStringChars failed")
+-    cdef int str_len = j_env[0].GetStringLength(j_env, j_string.obj)
+-    s = (<char*>jchar_str)[:str_len * 2].decode(JCHAR_ENCODING)  # 2 bytes/char for UTF-16.
+-    j_env[0].ReleaseStringChars(j_env, j_string.obj, jchar_str)
+-    return s
++    cdef int str_len
++    try:
++        str_len = j_env[0].GetStringLength(j_env, j_string.obj)
++        return (<char*>jchar_str)[:str_len * 2].decode(JCHAR_ENCODING)
++    finally:
++        j_env[0].ReleaseStringChars(j_env, j_string.obj, jchar_str)
+
+
+ # jpyobject MUST be a (possibly-null) PyObject, or there may be a native crash.

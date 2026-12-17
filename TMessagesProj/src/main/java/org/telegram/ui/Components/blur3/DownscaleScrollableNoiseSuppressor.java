@@ -299,6 +299,18 @@ public class DownscaleScrollableNoiseSuppressor {
 
         long lastHash;
 
+        private void discardDisplayLists() {
+            renderNodeOriginalWithOffset.discardDisplayList();
+            for (RenderNode node : renderNodeDownsampled) {
+                node.discardDisplayList();
+            }
+            if (!simpleMode) {
+                for (RenderNode node : renderNodeRestored) {
+                    node.discardDisplayList();
+                }
+            }
+        }
+
         public void invalidateRenderNodes(RenderNode renderNode) {
             final int originalWidth = renderNode.getWidth();
             final int originalHeight = renderNode.getHeight();
@@ -576,6 +588,18 @@ public class DownscaleScrollableNoiseSuppressor {
         private SourcePart() {
             setupEffects();
         }
+        private void discardDisplayLists() {
+            if (captureFilterNode != null) {
+                clearCaptureFilter();
+            } else {
+                renderNode.discardDisplayList();
+            }
+            renderNodesForBlur.discardDisplayLists();
+            if (renderNodesForGlass != null) {
+                renderNodesForGlass.discardDisplayLists();
+            }
+        }
+
         private void clearCaptureFilter() {
             if (captureFilterNode == null) return;
             captureFilterNode.discardDisplayList();
@@ -663,14 +687,13 @@ public class DownscaleScrollableNoiseSuppressor {
         return rectRenderNodesCount;
     }
     public void setupRenderNodes(GlassPositionsArray positions) {
-        rectRenderNodesCount = positions.size();
+        setCaptureCount(positions.size());
         while (rectRenderNodesCount > rectRenderNodes.size()) {
             rectRenderNodes.add(new SourcePart());
         }
         for (int a = 0; a < rectRenderNodesCount; a++) {
             rectRenderNodes.get(a).setPosition(positions.get(a));
         }
-        clearDormantCaptureFilters();
     }
 
     public void setupRenderNodes(List<RectF> positions, int count) {
@@ -683,12 +706,8 @@ public class DownscaleScrollableNoiseSuppressor {
             alignedPositions.get(validCount++).set(roundDown(r.left, 16), roundDown(r.top, 16),
                     roundUp(r.right, 16), roundUp(r.bottom, 16));
         }
-        final int previousCount = rectRenderNodesCount;
-        rectRenderNodesCount = RectFMergeBounding.mergeOverlapping(
-                alignedPositions, validCount, mergedAlignedPositions);
-        if (previousCount != rectRenderNodesCount) {
-            invalidateCapturePositions();
-        }
+        setCaptureCount(RectFMergeBounding.mergeOverlapping(
+                alignedPositions, validCount, mergedAlignedPositions));
 
         while (rectRenderNodesCount > rectRenderNodes.size()) {
             rectRenderNodes.add(new SourcePart());
@@ -697,13 +716,17 @@ public class DownscaleScrollableNoiseSuppressor {
         for (int a = 0; a < rectRenderNodesCount; a++) {
             rectRenderNodes.get(a).setPosition(mergedAlignedPositions.get(a));
         }
-        clearDormantCaptureFilters();
     }
 
-    private void clearDormantCaptureFilters() {
-        for (int a = rectRenderNodesCount; a < rectRenderNodes.size(); a++) {
-            rectRenderNodes.get(a).clearCaptureFilter();
+    private void setCaptureCount(int count) {
+        if (count == rectRenderNodesCount) {
+            return;
         }
+        for (int a = count; a < rectRenderNodesCount; a++) {
+            rectRenderNodes.get(a).discardDisplayLists();
+        }
+        rectRenderNodesCount = count;
+        invalidateCapturePositions();
     }
 
     private int recordingIndex;

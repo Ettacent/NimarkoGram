@@ -74,7 +74,7 @@ final class SettingsSearchIndex {
         final int pathSecondRes;
         final boolean featured;
         final boolean section;
-        private String indexedSource;
+        private String indexedTitle, indexedSummary, indexedFirst, indexedSecond, indexedExtra;
         private String normalizedSearchText;
         private String transliteratedSearchText;
 
@@ -136,31 +136,37 @@ final class SettingsSearchIndex {
         }
 
         private void ensureSearchText() {
-            StringBuilder text = new StringBuilder(title());
-            if (screen == ACTION_CHANNEL) text.append(" @").append(SettingsLinks.CHANNEL);
-            if (screen == SCREEN_CHATS && itemId == 0) text.append(' ').append(LocaleController.getString(R.string.NM_Cat_Chats));
-            if (summaryRes != 0) {
-                text.append(' ').append(LocaleController.getString(summaryRes));
+            String label = title();
+            String description = summaryRes == 0 ? null : summary();
+            String first = pathFirstRes == 0 ? null : LocaleController.getString(pathFirstRes);
+            String second = pathSecondRes == 0 ? null : LocaleController.getString(pathSecondRes);
+            String extra = null;
+            if (screen == SCREEN_CHATS && itemId == 0) {
+                extra = LocaleController.getString(R.string.NM_Cat_Chats);
+            } else if (titleRes == R.string.NimarkoDisableVMAutoplay) {
+                extra = LocaleController.getString(R.string.NM_DisableVoiceAutoNext_SearchTerms);
             }
-            if (pathFirstRes != 0) {
-                text.append(' ').append(LocaleController.getString(pathFirstRes));
-            }
-            if (pathSecondRes != 0) {
-                text.append(' ').append(LocaleController.getString(pathSecondRes));
-            }
-            if (titleRes == R.string.NimarkoDisableVMAutoplay) {
-                text.append(' ').append(LocaleController.getString(R.string.NM_DisableVoiceAutoNext_SearchTerms));
-            }
-            String source = text.toString();
-            if (TextUtils.equals(indexedSource, source)
-                    && normalizedSearchText != null
-                    && transliteratedSearchText != null) {
+            if (normalizedSearchText != null && transliteratedSearchText != null
+                    && TextUtils.equals(indexedTitle, label) && TextUtils.equals(indexedSummary, description)
+                    && TextUtils.equals(indexedFirst, first) && TextUtils.equals(indexedSecond, second)
+                    && TextUtils.equals(indexedExtra, extra)) {
                 return;
             }
-            normalizedSearchText = normalizeForMatching(source);
+            StringBuilder text = new StringBuilder(label);
+            if (screen == ACTION_CHANNEL) text.append(" @").append(SettingsLinks.CHANNEL);
+            if (extra != null && screen == SCREEN_CHATS && itemId == 0) text.append(' ').append(extra);
+            if (description != null) text.append(' ').append(description);
+            if (first != null) text.append(' ').append(first);
+            if (second != null) text.append(' ').append(second);
+            if (extra != null && titleRes == R.string.NimarkoDisableVMAutoplay) text.append(' ').append(extra);
+            normalizedSearchText = normalizeForMatching(text.toString());
             transliteratedSearchText = normalizeForMatching(
                     LocaleController.getInstance().getTranslitString(normalizedSearchText));
-            indexedSource = source;
+            indexedTitle = label;
+            indexedSummary = description;
+            indexedFirst = first;
+            indexedSecond = second;
+            indexedExtra = extra;
         }
     }
 
@@ -511,7 +517,7 @@ final class SettingsSearchIndex {
                 204, R.string.NM_WSB_VoIP_Enable,
                 205, R.string.NM_WSB_SuspendOnVpn);
         pageRow(entries, guid, SCREEN_WHITELIST, R.string.NM_WL_Title, R.drawable.msg_satellite_solar,
-                R.string.NM_WSB_Title, R.string.NM_WL_MaintenanceTitle);
+                R.string.NM_WSB_Title, R.string.NM_WL_Network);
         row(entries, guid, SCREEN_WHITELIST, 301, R.string.NM_WL_Enable, R.string.NM_WL_About,
                 R.drawable.msg_satellite_solar, R.string.NM_WSB_Title, R.string.NM_WL_Title);
         rows(entries, guid, SCREEN_WHITELIST, R.drawable.msg_satellite_solar,
@@ -699,7 +705,6 @@ final class SettingsSearchIndex {
         if (entry.screen == SCREEN_PLUGINS || entry.screen == SCREEN_PLUGIN_SETTINGS) {
             return ClientPlugins.supported();
         }
-        if (entry.screen == SCREEN_WHITELIST) return id == 0;
         if (id == 0) return true;
         switch (entry.screen) {
             case SCREEN_GENERAL:

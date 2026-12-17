@@ -108,6 +108,7 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
     public boolean empty;
     public SegmentedObject[] objects;
     private volatile Bitmap sourceBitmap;
+    private ImageReceiver.BitmapHolder editingSource;
     public int orientation;
     private Bitmap filteredBitmap;
     private boolean isSegmentedState;
@@ -685,6 +686,30 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         return segmentingLoaded && objects != null && objects.length > 0;
     }
 
+    public boolean retainSourceForEditing(ImageReceiver receiver) {
+        final Bitmap source = sourceBitmap;
+        if (source == null || source.isRecycled()) return false;
+        if (editingSource != null && editingSource.bitmap == source) return true;
+        if (receiver.getBitmap() != source) return false;
+        ImageReceiver.BitmapHolder holder = receiver.getBitmapSafe();
+        if (holder == null) return false;
+        if (holder.bitmap != source || holder.isRecycled()) {
+            holder.release();
+            return false;
+        }
+        releaseEditingSource();
+        editingSource = holder;
+        return true;
+    }
+
+    private void releaseEditingSource() {
+        if (editingSource != null) {
+            editingSource.bitmap = null;
+            editingSource.release();
+            editingSource = null;
+        }
+    }
+
     public Bitmap getSourceBitmap() {
         return sourceBitmap;
     }
@@ -822,7 +847,7 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         Bitmap result = null;
         try {
             Canvas canvas = new Canvas(blurredBitmap);
-        if (full) {
+            if (full) {
                 canvas.scale((float) width / inputBitmap.getWidth(), (float) height / inputBitmap.getHeight());
             }
             if (!drawBorrowedBitmap(canvas, inputBitmap, x, y, bitmapPaint)) return null;
@@ -832,8 +857,8 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
             result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             canvas = new Canvas(result);
             if (!drawBorrowedBitmap(canvas, source, 0, 0, bitmapPaint)) return null;
-        Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
             canvas.drawBitmap(blurredBitmap, 0, 0, maskPaint);
             Bitmap completed = result;
             result = null;
@@ -845,6 +870,11 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
     }
 
     public void segmentImage(Bitmap source, int orientation, int containerWidth, int containerHeight, Utilities.Callback<SegmentedObject> whenEmpty) {
+        segmentImage(null, source, orientation, containerWidth, containerHeight, whenEmpty);
+    }
+
+    public void segmentImage(ImageReceiver receiver, Bitmap source, int orientation, int containerWidth, int containerHeight,
+                             Utilities.Callback<SegmentedObject> whenEmpty) {
         if (containerWidth <= 0) {
             containerWidth = AndroidUtilities.displaySize.x;
         }
@@ -860,7 +890,7 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         if (segmentingLoading) {
             if (sourceBitmap != source || pendingSegmentation != null) {
                 final int width = containerWidth, height = containerHeight;
-                pendingSegmentation = () -> segmentImage(source, orientation, width, height, whenEmpty);
+                pendingSegmentation = () -> segmentImage(receiver, source, orientation, width, height, whenEmpty);
                 if (segmentationRetry != null) {
                     cancelSegmentationRetry();
                     abortSegmentation(segmentationGeneration, sourceBitmap);
@@ -870,8 +900,13 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         }
         cancelSegmentationRetry();
         final int generation = ++segmentationGeneration;
-        segmentingLoading = true;
+        releaseEditingSource();
         sourceBitmap = source;
+        if (receiver != null && !retainSourceForEditing(receiver)) {
+            sourceBitmap = null;
+            return;
+        }
+        segmentingLoading = true;
         this.orientation = orientation;
         detectedEmoji = null;
         segment(generation, source, orientation, subjects -> {
@@ -891,12 +926,12 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         try {
             if (!canUseSegmentationSource(generation, source)) return;
             int sourceWidth = source.getWidth(), sourceHeight = source.getHeight();
-                Matrix matrix = new Matrix();
+            Matrix matrix = new Matrix();
             matrix.postScale(1f / sourceWidth, 1f / sourceHeight);
-                matrix.postTranslate(-.5f, -.5f);
-                matrix.postRotate(orientation);
-                matrix.postTranslate(.5f, .5f);
-                if (orientation / 90 % 2 != 0) {
+            matrix.postTranslate(-.5f, -.5f);
+            matrix.postRotate(orientation);
+            matrix.postTranslate(.5f, .5f);
+            if (orientation / 90 % 2 != 0) {
                 matrix.postScale(sourceHeight, sourceWidth);
             } else {
                 matrix.postScale(sourceWidth, sourceHeight);
@@ -932,14 +967,14 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
             if (!canUseSegmentationSource(generation, source)) {
                 recycleUnpublishedResults(results);
                 abortSegmentation(generation, source);
-                        return;
-                    }
+                return;
+            }
             empty = noSubjects;
             objects = results.toArray(new SegmentedObject[0]);
             selectedObject = empty ? objects[0] : null;
-                    segmentingLoaded = true;
-                    segmentingLoading = false;
-                    if (objects.length > 0) {
+            segmentingLoaded = true;
+            segmentingLoading = false;
+            if (objects.length > 0) {
                 SegmentedObject last = objects[objects.length - 1];
                 segmentBorderImageWidth = last.borderImageWidth;
                 segmentBorderImageHeight = last.borderImageHeight;
@@ -947,13 +982,12 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
             if (empty) {
                 whenEmpty.run(selectedObject);
             } else if (objects.length > 0 && stickerCutOutBtn != null) {
-                        stickerCutOutBtn.setScaleX(0.3f);
-                        stickerCutOutBtn.setScaleY(0.3f);
-                        stickerCutOutBtn.setAlpha(0f);
-                        stickerCutOutBtn.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
-                    }
-                });
-
+                stickerCutOutBtn.setScaleX(0.3f);
+                stickerCutOutBtn.setScaleY(0.3f);
+                stickerCutOutBtn.setAlpha(0f);
+                stickerCutOutBtn.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
+            }
+        });
     }
 
     private static void recycleUnpublishedResults(List<SegmentedObject> results) {
@@ -963,7 +997,10 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
     private void abortSegmentation(int generation, Bitmap source) {
         if (!ownsSegmentation(generation, source)) return;
         segmentingLoading = false;
-        if (source.isRecycled()) sourceBitmap = null;
+        if (source.isRecycled()) {
+            releaseEditingSource();
+            sourceBitmap = null;
+        }
         Runnable next = pendingSegmentation;
         pendingSegmentation = null;
         if (next != null) next.run();
@@ -980,6 +1017,7 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
         ++segmentationGeneration;
         cancelSegmentationRetry();
         pendingSegmentation = null;
+        releaseEditingSource();
         sourceBitmap = null;
         segmentingLoading = false;
     }
@@ -1369,6 +1407,7 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         if (segmentingLoading) retireSegmentation();
+        else releaseEditingSource();
         if (currentAccount >= 0) {
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploaded);
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploadProgressChanged);

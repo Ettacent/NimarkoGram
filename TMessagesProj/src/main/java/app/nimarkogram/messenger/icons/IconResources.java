@@ -383,6 +383,7 @@ public class IconResources extends Resources {
                 org.telegram.messenger.R.drawable.arrow_more,
                 org.telegram.messenger.R.drawable.media_live_on,
                 org.telegram.messenger.R.drawable.media_live_off,
+                org.telegram.messenger.R.drawable.speech_row_captions,
                 org.telegram.messenger.R.drawable.ng_record_delete_body,
                 org.telegram.messenger.R.drawable.ng_record_delete_lid
         };

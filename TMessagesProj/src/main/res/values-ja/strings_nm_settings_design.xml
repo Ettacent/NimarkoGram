@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">表示単位</string>
     <string name="NM_SettingsTemplateOptions">インポートまたは共有</string>
     <string name="NM_SettingsMatchingRule">強調表示の条件</string>
-    <string name="NM_PluginReviewFirstIncomplete">ソースコードの確認が不完全です</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">このカテゴリーでは、一部の宣言や参照を確認できませんでした。</string>
     <string name="NM_SettingsChatSearch">チャットを検索</string>
     <string name="Save">保存</string>
     <string name="Discard">破棄</string>

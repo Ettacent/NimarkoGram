@@ -5,6 +5,7 @@ package org.telegram.ui.Stories;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.os.Build;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
@@ -17,7 +18,6 @@ import androidx.viewpager.widget.PagerAdapter;
 import androidx.viewpager.widget.ViewPager;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
@@ -49,6 +49,7 @@ public class StoriesViewPager extends ViewPager {
     int toPosition;
     float progress;
     private boolean touchLocked;
+    private int pagerPointerId = MotionEvent.INVALID_POINTER_ID;
     Runnable lockTouchRunnable = new Runnable() {
         @Override
         public void run() {
@@ -459,12 +460,7 @@ public class StoriesViewPager extends ViewPager {
         if (!isOwnerCurrent() || !touchEnabled || touchLocked) {
             return false;
         }
-        try {
-            return super.onInterceptTouchEvent(ev);
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
-        return false;
+        return trackPagerPointer(ev, true) && super.onInterceptTouchEvent(ev);
     }
 
     @Override
@@ -476,11 +472,51 @@ public class StoriesViewPager extends ViewPager {
             }
             return false;
         }
-        return super.onTouchEvent(ev);
+        return trackPagerPointer(ev, false) && super.onTouchEvent(ev);
+    }
+
+    private boolean trackPagerPointer(MotionEvent ev, boolean intercept) {
+        final int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            pagerPointerId = ev.getPointerId(0);
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            pagerPointerId = MotionEvent.INVALID_POINTER_ID;
+        } else if (pagerPointerId == MotionEvent.INVALID_POINTER_ID || ev.findPointerIndex(pagerPointerId) < 0) {
+            cancelPagerTouch();
+            return false;
+        } else if (action == MotionEvent.ACTION_UP) {
+            pagerPointerId = MotionEvent.INVALID_POINTER_ID;
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP) {
+            final int index = ev.getActionIndex();
+            if (ev.getPointerCount() < 2 || index >= ev.getPointerCount()) {
+                cancelPagerTouch();
+                return false;
+            }
+            if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                if (!intercept) pagerPointerId = ev.getPointerId(index);
+            } else if (ev.getPointerId(index) == pagerPointerId) {
+                pagerPointerId = ev.getPointerId(index == 0 ? 1 : 0);
+            }
+        }
+        return true;
+    }
+
+    private void cancelPagerTouch() {
+        if (pagerPointerId == MotionEvent.INVALID_POINTER_ID) return;
+        pagerPointerId = MotionEvent.INVALID_POINTER_ID;
+        final long now = SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try {
+            super.onTouchEvent(cancel);
+            super.onInterceptTouchEvent(cancel);
+        } finally {
+            cancel.recycle();
+        }
     }
 
     public void enableTouch(boolean enable) {
         touchEnabled = enable;
+        if (!enable) cancelPagerTouch();
     }
 
     public void setPaused(boolean paused) {
@@ -537,7 +573,7 @@ public class StoriesViewPager extends ViewPager {
 
     public void lockTouchEvent(long duration) {
         touchLocked = true;
-        onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0));
+        cancelPagerTouch();
         AndroidUtilities.cancelRunOnUIThread(lockTouchRunnable);
         AndroidUtilities.runOnUIThread(lockTouchRunnable, duration);
     }

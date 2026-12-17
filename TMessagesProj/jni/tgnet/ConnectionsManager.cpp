@@ -4417,13 +4417,14 @@ int64_t ConnectionsManager::checkProxy(std::string address, uint16_t port, std::
     proxyCheckInfo->password = password;
     proxyCheckInfo->secret = decodeSecret(secret);
     proxyCheckInfo->onRequestTime = requestTimeFunc;
-    proxyCheckInfo->pingId = ++lastPingProxyId;
+    const int64_t pingId = ++lastPingProxyId;
+    proxyCheckInfo->pingId = pingId;
     proxyCheckInfo->instanceNum = instanceNum;
     proxyCheckInfo->ptr1 = ptr1;
 
     scheduleCheckProxyInternal(proxyCheckInfo);
 
-    return proxyCheckInfo->pingId;
+    return pingId;
 }
 
 void ConnectionsManager::scheduleCheckProxyInternal(ProxyCheckInfo *proxyCheckInfo) {

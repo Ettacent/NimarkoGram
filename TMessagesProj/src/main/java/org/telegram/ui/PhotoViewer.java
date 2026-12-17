@@ -7549,6 +7549,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                     if (snapshot.maker.hasSegmentedBitmap()) {
                         ThanosEffect thanosEffect = snapshot.maker.getThanosEffect();
+                        if (!snapshot.maker.retainSourceForEditing(centerImage)) return;
                         snapshot.maker.setSegmentedState(true, segmentedObject);
                         Bitmap segmentedImage = snapshot.maker.getSegmentedImage(
                                 snapshot.source, snapshot.hasFilters,
@@ -7697,6 +7698,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         eraseBtn.setRad(18);
         eraseBtn.setEraseState(false);
         eraseBtn.setOnClickListener(v -> {
+            if (maskPaintView == null && !isStickerMaskReady()) return;
             eraseBtn.setActive(true, true);
             restoreBtn.setActive(false, true);
             if (stickerMakerView != null) {
@@ -7717,6 +7719,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         restoreBtn.setRad(18);
         restoreBtn.setRestoreState(false);
         restoreBtn.setOnClickListener(v -> {
+            if (maskPaintView == null && !isStickerMaskReady()) return;
             eraseBtn.setActive(false, true);
             restoreBtn.setActive(true, true);
             if (stickerMakerView != null) {
@@ -13027,6 +13030,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (currentEditMode == mode || changeModeAnimation != null || imageMoveAnimation != null || isCaptionOpen()) {
             return;
         }
+        if (mode == EDIT_MODE_STICKER_MASK && maskPaintView == null && !isStickerMaskReady()) {
+            return;
+        }
         if (mode == EDIT_MODE_CROP && !isCurrentVideo && !isPhotoReadyForCrop(centerImage.getBitmap())) {
             return;
         }
@@ -13822,7 +13828,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             changeModeAnimation.start();
         } else if (mode == EDIT_MODE_STICKER_MASK) {
             createMaskPaintView();
-
+            final MaskPaintView enteringMask = maskPaintView;
+            final int enteringGeneration = openGeneration;
             changeModeAnimation = new AnimatorSet();
             ArrayList<Animator> arrayList = new ArrayList<>();
             arrayList.add(ObjectAnimator.ofFloat(pickerView, View.TRANSLATION_Y, pickerView.getHeight() + captionEdit.getEditTextHeight() + (isCurrentVideo ? dp(58) : 0)));
@@ -13862,10 +13869,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             changeModeAnimation.addListener(new AnimatorListenerAdapter() {
                 @Override
                 public void onAnimationEnd(Animator animation) {
-                maskPaintView.init();
-                currentEditMode = mode;
-                changeModeAnimation = null;
-                switchingToMode = -1;
+                    if (animation != changeModeAnimation || enteringGeneration != openGeneration
+                            || enteringMask != maskPaintView || maskPaintViewShuttingDown) return;
+                    enteringMask.init();
+                    currentEditMode = mode;
+                    changeModeAnimation = null;
+                    switchingToMode = -1;
                 }
             });
             changeModeAnimation.start();
@@ -13921,6 +13930,13 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
     }
 
+    private boolean isStickerMaskReady() {
+        Bitmap image = centerImage.getBitmap();
+        Bitmap original = stickerMakerView != null ? stickerMakerView.getSourceBitmap() : null;
+        return image != null && !image.isRecycled() && original != null && !original.isRecycled()
+                && centerImage.getBitmapWidth() > 0 && centerImage.getBitmapHeight() > 0;
+    }
+
     private void createMaskPaintView() {
         if (maskPaintView != null) {
             return;
@@ -13933,8 +13949,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             state = editState.cropState;
         }
         Bitmap originalBitmap = Bitmap.createBitmap(centerImage.getBitmapWidth(), centerImage.getBitmapHeight(), Bitmap.Config.ARGB_8888);
-        if (stickerMakerView != null && stickerMakerView.getSourceBitmap() != null) {
-            Bitmap b = stickerMakerView.getSourceBitmap();
+        Bitmap original = stickerMakerView.getSourceBitmap();
+        if (original != null && !original.isRecycled()) {
+            Bitmap b = original;
             Canvas canvas = new Canvas(originalBitmap);
             canvas.translate(originalBitmap.getWidth() / 2f, originalBitmap.getHeight() / 2f);
             canvas.rotate(stickerMakerView.orientation);
@@ -13948,8 +13965,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             canvas.drawBitmap(b, null, AndroidUtilities.rectTmp, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
         }
         Bitmap bitmapToEdit = Bitmap.createBitmap(centerImage.getBitmapWidth(), centerImage.getBitmapHeight(), Bitmap.Config.ARGB_8888);
-        if (centerImage.getBitmap() != null) {
-            Bitmap b = centerImage.getBitmap();
+        Bitmap current = centerImage.getBitmap();
+        if (current != null && !current.isRecycled()) {
+            Bitmap b = current;
             Canvas canvas = new Canvas(bitmapToEdit);
             canvas.translate(bitmapToEdit.getWidth() / 2f, bitmapToEdit.getHeight() / 2f);
             canvas.rotate(centerImage.getOrientation());
@@ -16627,7 +16645,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             return null;
         }
         Bitmap source = centerImage.getBitmap();
-        if (source == null) {
+        if (source == null || source.isRecycled()) {
             return null;
         }
         MediaController.MediaEditState entry =
@@ -16672,12 +16690,13 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     return;
                 }
                 snapshot.maker.segmentImage(
-                        snapshot.source, snapshot.orientation,
+                        centerImage, snapshot.source, snapshot.orientation,
                         getContainerViewWidth(), getContainerViewHeight(), object -> {
                     if (!isSegmentationSnapshotCurrent(snapshot)) {
                         return;
                     }
                     try {
+                        if (!snapshot.maker.retainSourceForEditing(centerImage)) return;
                         snapshot.maker.setSegmentedState(true, object);
                         Bitmap segmentedImage = snapshot.maker.getSegmentedImage(
                                 snapshot.source, snapshot.hasFilters,
@@ -19691,17 +19710,20 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 savedState = null;
             } else if (currentEditMode == EDIT_MODE_STICKER_MASK) {
                 maskPaintViewShuttingDown = true;
-                if (containerView != null) {
-                    containerView.invalidate();
-                    final MaskPaintView _maskPaintView = maskPaintView;
-                    containerView.post(() -> {
-                        _maskPaintView.shutdown();
-                        containerView.removeView(maskPaintView);
-                    });
-                } else {
-                    maskPaintView.shutdown();
-                }
+                final MaskPaintView closingMask = maskPaintView;
+                final ViewGroup closingContainer = containerView;
                 maskPaintView = null;
+                if (closingMask != null) {
+                    if (closingContainer != null) {
+                        closingContainer.invalidate();
+                        closingContainer.post(() -> {
+                            closingMask.shutdown();
+                            if (closingMask.getParent() == closingContainer) closingContainer.removeView(closingMask);
+                        });
+                    } else {
+                        closingMask.shutdown();
+                    }
+                }
             }
             currentEditMode = EDIT_MODE_NONE;
             getCaptionView().keyboardNotifier.ignore(false);
@@ -21080,7 +21102,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                 }
                 boolean nmVideoDrag = isCurrentVideo || centerImageIsVideo || centerImageIsLivePhoto;
-                if (placeProvider.canScrollAway() && currentEditMode == EDIT_MODE_NONE && sendPhotoType != SELECT_TYPE_AVATAR && sendPhotoType != SELECT_TYPE_STICKER && canDragDown && !draggingDown && scale == 1 && dy >= dp(nmVideoDrag ? 64 : 30) && (nmVideoDrag ? dy > dx * 3 : dy / 2 > dx)) {
+                if (placeProvider != null && placeProvider.canScrollAway() && currentEditMode == EDIT_MODE_NONE && sendPhotoType != SELECT_TYPE_AVATAR && sendPhotoType != SELECT_TYPE_STICKER && canDragDown && !draggingDown && scale == 1 && dy >= dp(nmVideoDrag ? 64 : 30) && (nmVideoDrag ? dy > dx * 3 : dy / 2 > dx)) {
                     draggingDown = true;
                     hidePressedDrawables();
                     moving = false;

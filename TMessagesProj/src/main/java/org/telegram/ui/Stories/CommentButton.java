@@ -10,6 +10,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
@@ -28,6 +29,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedTextView;
+import org.telegram.ui.Components.CounterTextTransition;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ScaleStateListAnimator;
@@ -40,6 +42,7 @@ public class CommentButton extends FrameLayout {
     private final ImageView commentImage;
     private final ImageView arrowImage;
 
+    private final Path counterClipPath = new Path();
     private final AnimatedTextView.AnimatedTextDrawable countText;
 
     private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -54,6 +57,7 @@ public class CommentButton extends FrameLayout {
         countText.setTextSize(dp(9));
         countText.setCallback(this);
         countText.setTypeface(AndroidUtilities.getTypeface("fonts/num.otf"));
+        countText.ignoreRTL = true;
         countText.setAllowCancel(true);
         backgroundPaint.setColor(0xFF20242A);
         clearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
@@ -94,13 +98,20 @@ public class CommentButton extends FrameLayout {
         final float w = Math.max(dp(12), dp(6) + countText.getCurrentWidth());
 
         canvas.save();
+        final float fit = Math.min(Math.max(1f, s), getWidth() / w);
+        canvas.scale(fit, fit, getWidth(), 0);
         AndroidUtilities.rectTmp.set(getWidth() - w, 0, getWidth(), dp(13));
-        canvas.scale(s, s, AndroidUtilities.rectTmp.centerX(), AndroidUtilities.rectTmp.centerY());
+        if (s < 1f) {
+            canvas.scale(s, s, AndroidUtilities.rectTmp.centerX(), AndroidUtilities.rectTmp.centerY());
+        }
         AndroidUtilities.rectTmp.inset(-dp(2), -dp(2));
         canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.rectTmp.height() / 2, AndroidUtilities.rectTmp.height() / 2, clearPaint);
 
         AndroidUtilities.rectTmp.set(getWidth() - w, 0, getWidth(), dp(13));
         canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.rectTmp.height() / 2, AndroidUtilities.rectTmp.height() / 2, backgroundPaint);
+        if (countText.isAnimating()) {
+            CounterTextTransition.clipRoundRect(canvas, counterClipPath, AndroidUtilities.rectTmp, AndroidUtilities.rectTmp.height() / 2);
+        }
         canvas.translate(AndroidUtilities.rectTmp.left + (w - countText.getCurrentWidth()) / 2.0f, dp(7));
         countText.draw(canvas);
         canvas.restore();

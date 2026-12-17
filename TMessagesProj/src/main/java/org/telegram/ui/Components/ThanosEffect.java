@@ -251,7 +251,7 @@ public class ThanosEffect extends TextureView {
                 found = true;
             }
         }
-        if (!found) {
+        if (!found && drawThread != null) {
             drawThread.cancel(view);
         }
     }
@@ -295,15 +295,12 @@ public class ThanosEffect extends TextureView {
             this.width = width;
             this.height = height;
 
-            start();
+            start(this::initializeDrawing);
         }
 
         public final static int DO_DRAW = 0;
         public final static int DO_RESIZE = 1;
-        public final static int DO_KILL = 2;
-        public final static int DO_ADD_ANIMATION = 3;
         public final static int DO_SCROLL = 4;
-        public final static int DO_CANCEL_ANIMATION = 5;
 
         @Override
         public void handleMessage(Message inputMessage) {
@@ -321,18 +318,6 @@ public class ThanosEffect extends TextureView {
                     draw();
                     return;
                 }
-                case DO_KILL: {
-                    killInternal();
-                    return;
-                }
-                case DO_ADD_ANIMATION: {
-                    addAnimationInternal((Animation) inputMessage.obj);
-                    return;
-                }
-                case DO_CANCEL_ANIMATION: {
-                    cancelAnimationInternal((View) inputMessage.obj);
-                    return;
-                }
                 case DO_SCROLL: {
                     for (int i = 0; i < pendingAnimations.size(); ++i) {
                         Animation anim = pendingAnimations.get(i);
@@ -347,31 +332,31 @@ public class ThanosEffect extends TextureView {
         @Override
         public void run() {
             try {
+                super.run();
+            } finally {
+                alive.set(false);
+                running = false;
+                try {
+                    releaseEgl();
+                } finally {
+                    surfaceTexture.release();
+                    ensureRunOnUIThread(destroy);
+                    destroy = null;
+                }
+            }
+        }
+
+        private void initializeDrawing() {
+            try {
                 isEmulator = EmuDetector.with(context).detect();
                 init();
             } catch (Exception e) {
                 FileLog.e(e);
-                for (int i = 0; i < toAddAnimations.size(); ++i) {
-                    Animation animation = toAddAnimations.get(i);
-                    if (animation.startCallback != null) {
-                        AndroidUtilities.runOnUIThread(animation.startCallback);
-                    }
-                    animation.done(true);
-                }
-                toAddAnimations.clear();
                 AndroidUtilities.runOnUIThread(() -> {
                     MessagesController.getGlobalMainSettings().edit().putBoolean("nothanos", nothanos = true).apply();
                 });
                 killInternal();
-                return;
             }
-            if (!toAddAnimations.isEmpty()) {
-                for (int i = 0; i < toAddAnimations.size(); ++i) {
-                    addAnimationInternal(toAddAnimations.get(i));
-                }
-                toAddAnimations.clear();
-            }
-            super.run();
         }
 
         public void requestDraw() {
@@ -408,40 +393,41 @@ public class ThanosEffect extends TextureView {
         }
 
         public void kill() {
-            if (!alive.get()) {
-                FileLog.d("ThanosEffect: kill failed, already dead");
-                return;
+            if (alive.get()) {
+                postRunnable(this::killInternal);
             }
-            FileLog.d("ThanosEffect: kill");
-            try {
-                Handler handler = getHandler();
-                if (handler != null) {
-                    handler.sendMessage(handler.obtainMessage(DO_KILL));
-                }
-            } catch (Exception e) {}
         }
 
         private void killInternal() {
-            if (!alive.get()) {
-                FileLog.d("ThanosEffect: killInternal failed, already dead");
+            if (!alive.getAndSet(false)) {
                 return;
             }
-            FileLog.d("ThanosEffect: killInternal");
-            alive.set(false);
+            running = false;
             for (int i = 0; i < pendingAnimations.size(); ++i) {
-                Animation animation = pendingAnimations.get(i);
-                animation.done(true);
+                pendingAnimations.get(i).done(true);
             }
             pendingAnimations.clear();
-            if (surfaceTexture != null) {
-                surfaceTexture.release();
+            Looper.myLooper().quitSafely();
+        }
+
+        private void releaseEgl() {
+            if (eglDisplay == null || eglDisplay == EGL10.EGL_NO_DISPLAY) {
+                return;
             }
-            ensureRunOnUIThread(destroy);
-            destroy = null;
-            Looper looper = Looper.myLooper();
-            if (looper != null) {
-                looper.quit();
+            if (eglContext != null && eglContext != EGL10.EGL_NO_CONTEXT && eglContext.equals(egl.eglGetCurrentContext())) {
+                if (drawProgram != 0) {
+                    GLES31.glDeleteProgram(drawProgram);
+                }
+                egl.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
             }
+            if (eglSurface != null && eglSurface != EGL10.EGL_NO_SURFACE) {
+                egl.eglDestroySurface(eglDisplay, eglSurface);
+            }
+            if (eglContext != null && eglContext != EGL10.EGL_NO_CONTEXT) {
+                egl.eglDestroyContext(eglDisplay, eglContext);
+            }
+            egl.eglTerminate(eglDisplay);
+            EGL14.eglReleaseThread();
         }
 
         private EGL10 egl;
@@ -483,6 +469,7 @@ public class ThanosEffect extends TextureView {
             }
             int[] version = new int[2];
             if (!egl.eglInitialize(eglDisplay, version)) {
+                eglDisplay = null;
                 FileLog.e("ThanosEffect: failed eglInitialize");
                 killInternal();
                 return;
@@ -498,9 +485,10 @@ public class ThanosEffect extends TextureView {
             };
             EGLConfig[] eglConfigs = new EGLConfig[1];
             int[] numConfigs = new int[1];
-            if (!egl.eglChooseConfig(eglDisplay, configAttributes, eglConfigs, 1, numConfigs)) {
+            if (!egl.eglChooseConfig(eglDisplay, configAttributes, eglConfigs, 1, numConfigs)
+                    || numConfigs[0] == 0 || eglConfigs[0] == null) {
                 FileLog.e("ThanosEffect: failed eglChooseConfig");
-                kill();
+                killInternal();
                 return;
             }
             eglConfig = eglConfigs[0];
@@ -510,14 +498,14 @@ public class ThanosEffect extends TextureView {
                     EGL14.EGL_NONE
             };
             eglContext = egl.eglCreateContext(eglDisplay, eglConfig, egl.EGL_NO_CONTEXT, contextAttributes);
-            if (eglContext == null) {
+            if (eglContext == null || eglContext == EGL10.EGL_NO_CONTEXT) {
                 FileLog.e("ThanosEffect: eglContext == null");
                 killInternal();
                 return;
             }
 
             eglSurface = egl.eglCreateWindowSurface(eglDisplay, eglConfig, surfaceTexture, null);
-            if (eglSurface == null) {
+            if (eglSurface == null || eglSurface == EGL10.EGL_NO_SURFACE) {
                 FileLog.e("ThanosEffect: eglSurface == null");
                 killInternal();
                 return;
@@ -670,7 +658,6 @@ public class ThanosEffect extends TextureView {
             }
         };
 
-        private final ArrayList<Animation> toAddAnimations = new ArrayList<>();
         public void animateGroup(ArrayList<View> views, Runnable whenDone) {
             if (!alive.get()) {
                 for (int i = 0; i < views.size(); ++i) {
@@ -679,15 +666,10 @@ public class ThanosEffect extends TextureView {
                 if (whenDone != null) {
                     AndroidUtilities.runOnUIThread(whenDone);
                 }
-                if (destroy != null) {
-                    AndroidUtilities.runOnUIThread(destroy);
-                    destroy = null;
-                }
                 return;
             }
             Animation animation = new Animation(views, whenDone);
-            running = true;
-            postRunnable(() -> addAnimationInternal(animation));
+            enqueueAnimation(animation);
         }
         public void animate(View view, float durationMultipier, Runnable whenDone) {
             if (!alive.get()) {
@@ -697,47 +679,15 @@ public class ThanosEffect extends TextureView {
                 if (whenDone != null) {
                     AndroidUtilities.runOnUIThread(whenDone);
                 }
-                if (destroy != null) {
-                    AndroidUtilities.runOnUIThread(destroy);
-                    destroy = null;
-                }
                 return;
             }
             Animation animation = new Animation(view, durationMultipier, whenDone);
-            Handler handler = getHandler();
-            running = true;
-            postRunnable(() -> addAnimationInternal(animation));
+            enqueueAnimation(animation);
         }
 
         public void cancel(View view) {
-            if (!alive.get()) {
-                return;
-            }
-            Handler handler = getHandler();
-            if (handler == null) {
-                for (int i = 0; i < toAddAnimations.size(); ++i) {
-                    Animation animation = toAddAnimations.get(i);
-                    if (animation.views.contains(view)) {
-                        if (animation.doneCallback != null) {
-                            ensureRunOnUIThread(animation.doneCallback);
-                            animation.doneCallback = null;
-                        }
-                        toAddAnimations.remove(i);
-                        i--;
-                    }
-                }
-            } else {
-//                for (int i = 0; i < pendingAnimations.size(); ++i) {
-//                    Animation a = pendingAnimations.get(i);
-//                    if (a.views.contains(view)) {
-//                        if (a.doneCallback != null) {
-//                            ensureRunOnUIThread(a.doneCallback);
-//                            a.doneCallback = null;
-//                        }
-//                        break;
-//                    }
-//                }
-                handler.sendMessage(handler.obtainMessage(DO_CANCEL_ANIMATION, view));
+            if (alive.get()) {
+                postRunnable(() -> cancelAnimationInternal(view));
             }
         }
 
@@ -749,14 +699,10 @@ public class ThanosEffect extends TextureView {
                         AndroidUtilities.runOnUIThread(whenDone);
                     }
                 });
-                ensureRunOnUIThread(destroy);
-                destroy = null;
                 return;
             }
             Animation animation = new Animation(matrix, bitmap, whenStart, whenDone);
-            Handler handler = getHandler();
-            running = true;
-            postRunnable(() -> addAnimationInternal(animation));
+            enqueueAnimation(animation);
         }
 
         private void cancelAnimationInternal(View view) {
@@ -766,11 +712,35 @@ public class ThanosEffect extends TextureView {
                     a.done(true);
                     pendingAnimations.remove(i);
                     i--;
+                    if (pendingAnimations.isEmpty()) {
+                        postRunnable(() -> {
+                            if (pendingAnimations.isEmpty()) {
+                                killInternal();
+                            }
+                        });
+                    }
                 }
             }
         }
 
+        private void enqueueAnimation(Animation animation) {
+            running = true;
+            if (!postRunnable(() -> addAnimationInternal(animation))) {
+                finishWithoutDrawing(animation);
+            }
+        }
+
+        private void finishWithoutDrawing(Animation animation) {
+            running = false;
+            ensureRunOnUIThread(animation.startCallback);
+            ensureRunOnUIThread(animation.doneCallback);
+        }
+
         private void addAnimationInternal(Animation animation) {
+            if (!alive.get()) {
+                finishWithoutDrawing(animation);
+                return;
+            }
             GLES31.glGenTextures(1, animation.texture, 0);
             GLES20.glBindTexture(GL10.GL_TEXTURE_2D, animation.texture[0]);
             GLES20.glTexParameteri(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_MIN_FILTER, GL10.GL_LINEAR);
@@ -1326,10 +1296,6 @@ public class ThanosEffect extends TextureView {
 
             public void done(boolean runCallback) {
                 try { GLES31.glDeleteBuffers(2, buffer, 0); } catch (Exception e) { FileLog.e(e); };
-                if (drawProgram != 0) {
-                    try { GLES31.glDeleteProgram(drawProgram); } catch (Exception e) { FileLog.e(e); };
-                    drawProgram = 0;
-                }
                 try { GLES31.glDeleteTextures(1, texture, 0); } catch (Exception e) { FileLog.e(e); };
 
                 if (runCallback && doneCallback != null) {

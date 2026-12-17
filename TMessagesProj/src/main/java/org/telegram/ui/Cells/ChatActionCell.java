@@ -669,7 +669,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
         final boolean walletStateChanged = messageObject.messageOwner != null
                 && messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer
                 && walletSendState != messageObject.messageOwner.send_state;
-        if (!walletStateChanged && currentMessageObject == messageObject && (textLayout == null || TextUtils.equals(textLayout.getText(), messageObject.messageText)) && (hasReplyMessage || messageObject.replyMessageObject == null) && !force && messageObject.type != MessageObject.TYPE_SUGGEST_PHOTO && !messageObject.forceUpdate) {
+        final boolean reactionsChanged = messageObject.reactionsChanged
+                || !reactionsLayoutInBubble.isBoundTo(messageObject.shouldDrawReactions() ? messageObject : null);
+        if (!reactionsChanged && !walletStateChanged && currentMessageObject == messageObject && (textLayout == null || TextUtils.equals(textLayout.getText(), messageObject.messageText)) && (hasReplyMessage || messageObject.replyMessageObject == null) && !force && messageObject.type != MessageObject.TYPE_SUGGEST_PHOTO && !messageObject.forceUpdate) {
             return;
         }
         if (BuildVars.DEBUG_PRIVATE_VERSION && Thread.currentThread() != ApplicationLoader.applicationHandler.getLooper().getThread()) {
@@ -727,7 +729,7 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
             giftPremiumText = null;
             giftPremiumTextUncollapsed = false;
         }
-        if (messageIdChanged || messageObject.reactionsChanged) {
+        if (messageIdChanged || reactionsChanged) {
             messageObject.reactionsChanged = false;
             final boolean isTag = messageObject.messageOwner != null && messageObject.messageOwner.reactions != null && messageObject.messageOwner.reactions.reactions_as_tags;
             if (messageObject.shouldDrawReactions()) {
@@ -4667,22 +4669,36 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
         }
     }
 
+    public MessageObject getReactionOwner() {
+        return currentMessageObject != null && currentMessageObject.shouldDrawReactions()
+                && !reactionsLayoutInBubble.isEmpty && reactionsLayoutInBubble.isBoundTo(currentMessageObject)
+                ? currentMessageObject : null;
+    }
+
+    public boolean isReactionVisible(float clipTop, int clipBottom) {
+        return attachedToWindow && getReactionOwner() != null
+                && (!reactionsLayoutInBubble.isSmall || transitionParams.animateChange && reactionsLayoutInBubble.animateHeight)
+                && reactionsLayoutInBubble.isReactionVisible(clipTop, clipBottom,
+                    transitionParams.animateChange ? transitionParams.animateChangeProgress : 1f);
+    }
+
     public boolean checkUnreadReactions(float clipTop, int clipBottom) {
-        if (!reactionsLayoutInBubble.hasUnreadReactions) {
+        return isReactionVisible(clipTop, clipBottom) && reactionsLayoutInBubble.hasUnreadReactions;
+    }
+
+    public boolean clearUnreadReactions(MessageObject expectedOwner) {
+        if (expectedOwner == null || getReactionOwner() != expectedOwner) {
             return false;
         }
-        float y = getY() + reactionsLayoutInBubble.y;
-        if (y > clipTop && y + reactionsLayoutInBubble.height - AndroidUtilities.dp(16) < clipBottom) {
-            return true;
-        }
-        return false;
+        reactionsLayoutInBubble.hasUnreadReactions = false;
+        return expectedOwner.clearUnreadReactionFlags();
     }
 
     public void markReactionsAsRead() {
-        reactionsLayoutInBubble.hasUnreadReactions = false;
-        if (currentMessageObject == null) {
-            return;
+        MessageObject owner = getReactionOwner();
+        if (owner != null) {
+            reactionsLayoutInBubble.hasUnreadReactions = false;
+            owner.markReactionsAsRead();
         }
-        currentMessageObject.markReactionsAsRead();
     }
 }

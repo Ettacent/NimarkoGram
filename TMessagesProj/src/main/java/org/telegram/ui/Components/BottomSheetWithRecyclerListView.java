@@ -636,39 +636,54 @@ public abstract class BottomSheetWithRecyclerListView extends BottomSheet {
                 return 1 + adapter.getItemCount();
             }
 
+            private final RecyclerView.AdapterDataObserver contentObserver = new RecyclerView.AdapterDataObserver() {
+                @Override
+                public void onChanged() {
+                    notifyDataSetChanged();
+                }
+
+                @Override
+                public void onItemRangeChanged(int positionStart, int itemCount) {
+                    notifyItemRangeChanged(positionStart + (reverseLayout ? 0 : 1), itemCount);
+                }
+
+                @Override
+                public void onItemRangeChanged(int positionStart, int itemCount, @Nullable Object payload) {
+                    notifyItemRangeChanged(positionStart + (reverseLayout ? 0 : 1), itemCount, payload);
+                }
+
+                @Override
+                public void onItemRangeInserted(int positionStart, int itemCount) {
+                    notifyItemRangeInserted(positionStart + (reverseLayout ? 0 : 1), itemCount);
+                }
+
+                @Override
+                public void onItemRangeRemoved(int positionStart, int itemCount) {
+                    notifyItemRangeRemoved(positionStart + (reverseLayout ? 0 : 1), itemCount);
+                }
+
+                @Override
+                public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
+                    int offset = reverseLayout ? 0 : 1;
+                    notifyItemMoved(fromPosition + offset, toPosition + offset);
+                }
+            };
+
             @Override
             public void registerAdapterDataObserver(@NonNull RecyclerView.AdapterDataObserver observer) {
-                adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
-                    @Override
-                    public void onChanged() {
-                        observer.onChanged();
-                    }
+                boolean first = !hasObservers();
+                super.registerAdapterDataObserver(observer);
+                if (first) {
+                    adapter.registerAdapterDataObserver(contentObserver);
+                }
+            }
 
-                    @Override
-                    public void onItemRangeChanged(int positionStart, int itemCount) {
-                        observer.onItemRangeChanged(positionStart + (reverseLayout ? 0 : 1), itemCount);
-                    }
-
-                    @Override
-                    public void onItemRangeChanged(int positionStart, int itemCount, @Nullable Object payload) {
-                        observer.onItemRangeChanged(positionStart + (reverseLayout ? 0 : 1), itemCount, payload);
-                    }
-
-                    @Override
-                    public void onItemRangeInserted(int positionStart, int itemCount) {
-                        observer.onItemRangeInserted(positionStart + (reverseLayout ? 0 : 1), itemCount);
-                    }
-
-                    @Override
-                    public void onItemRangeRemoved(int positionStart, int itemCount) {
-                        observer.onItemRangeRemoved(positionStart + (reverseLayout ? 0 : 1), itemCount);
-                    }
-
-                    @Override
-                    public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount) {
-                        observer.onItemRangeMoved(fromPosition + (reverseLayout ? 0 : 1), toPosition + (reverseLayout ? 0 : 1), itemCount);
-                    }
-                });
+            @Override
+            public void unregisterAdapterDataObserver(@NonNull RecyclerView.AdapterDataObserver observer) {
+                super.unregisterAdapterDataObserver(observer);
+                if (!hasObservers()) {
+                    adapter.unregisterAdapterDataObserver(contentObserver);
+                }
             }
         };
         recyclerListView.setAdapter(wrapperAdapter);

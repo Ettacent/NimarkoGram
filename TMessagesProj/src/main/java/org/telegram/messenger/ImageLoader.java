@@ -2493,6 +2493,12 @@ public class ImageLoader {
         ImageLoader localInstance = Instance;
         if (localInstance != null) {
             localInstance.clearMemory();
+            LruCache<BitmapDrawable> wallpapers = localInstance.wallpaperMemCache;
+            synchronized (wallpapers) {
+                if (wallpapers.size() > wallpapers.maxSize()) {
+                    wallpapers.evictAll();
+                }
+            }
         }
     }
 
@@ -2977,9 +2983,9 @@ public class ImageLoader {
                 if (Build.VERSION.SDK_INT >= 30) {
                     File newPath;
                     try {
-                        if (ApplicationLoader.applicationContext.getExternalMediaDirs().length > 0) {
-                            publicMediaDir = getPublicStorageDir();
-                            publicMediaDir = new File(publicMediaDir, "NimarkoGram");
+                        final File mediaRoot = getPublicStorageDir();
+                        if (mediaRoot != null) {
+                            publicMediaDir = new File(mediaRoot, "NimarkoGram");
                             publicMediaDir.mkdirs();
                         }
                     } catch (Exception e) {
@@ -3137,12 +3143,14 @@ public class ImageLoader {
 
     @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
     private File getPublicStorageDir() {
-        File publicMediaDir = ApplicationLoader.applicationContext.getExternalMediaDirs()[0];
-        if (!TextUtils.isEmpty(SharedConfig.storageCacheDir)) {
-            for (int i = 0; i < ApplicationLoader.applicationContext.getExternalMediaDirs().length; i++) {
-                File f = ApplicationLoader.applicationContext.getExternalMediaDirs()[i];
-                if (f != null && f.getPath().startsWith(SharedConfig.storageCacheDir)) {
-                    publicMediaDir = ApplicationLoader.applicationContext.getExternalMediaDirs()[i];
+        final File[] dirs = ApplicationLoader.applicationContext.getExternalMediaDirs();
+        if (dirs == null || dirs.length == 0) return null;
+        File publicMediaDir = dirs[0];
+        final String selected = SharedConfig.storageCacheDir;
+        if (!TextUtils.isEmpty(selected)) {
+            for (File dir : dirs) {
+                if (dir != null && dir.getPath().startsWith(selected)) {
+                    publicMediaDir = dir;
                 }
             }
         }

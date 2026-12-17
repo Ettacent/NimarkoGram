@@ -83,8 +83,8 @@ public class VoIPTextureView extends FrameLayout {
     float animateFromRendererW;
     float animateFromRendererH;
 
-    public float scaleTextureToFill;
-    private float scaleTextureToFillBlur;
+    public float scaleTextureToFill = 1f;
+    private float scaleTextureToFillBlur = 1f;
     private float scaleThumb;
     float currentThumbScale;
 
@@ -236,16 +236,17 @@ public class VoIPTextureView extends FrameLayout {
     }
 
     public void setScreenshareMiniProgress(float progress, boolean value) {
-        if (!screencast) {
+        if (!screencast || !Float.isFinite(progress)) {
             return;
         }
-        float scale = ((View) getParent()).getScaleX();
+        progress = Math.max(0f, Math.min(1f, progress));
         screencastText.setAlpha(1.0f - progress);
-        float sc;
-        if (!value) {
-            sc = 1.0f / scale - 0.4f / scale * progress;
-        } else {
-            sc = 1.0f - 0.4f * progress;
+        float sc = 1.0f - 0.4f * progress;
+        if (!value && getParent() instanceof View) {
+            float scale = ((View) getParent()).getScaleX();
+            if (scale > 0f && Float.isFinite(sc / scale)) {
+                sc /= scale;
+            }
         }
         screencastImage.setScaleX(sc);
         screencastImage.setScaleY(sc);
@@ -363,7 +364,7 @@ public class VoIPTextureView extends FrameLayout {
     }
 
     public void animateToLayout() {
-        if (animateOnNextLayout || getMeasuredHeight() == 0 || getMeasuredWidth() == 0) {
+        if (animateOnNextLayout || scaleType == SCALE_TYPE_NONE || getMeasuredHeight() == 0 || getMeasuredWidth() == 0) {
             return;
         }
         animateFromHeight = getMeasuredHeight();
@@ -377,9 +378,9 @@ public class VoIPTextureView extends FrameLayout {
             animateFromY = getY();
             animateFromX = getX();
         }
-        aninateFromScale = scaleTextureToFill;
-        aninateFromScaleBlur = scaleTextureToFillBlur;
-        animateFromThumbScale = scaleThumb;
+        aninateFromScale = currentAnimation != null ? renderer.getScaleX() : scaleTextureToFill;
+        aninateFromScaleBlur = currentAnimation != null && blurRenderer != null ? blurRenderer.getScaleX() : scaleTextureToFillBlur;
+        animateFromThumbScale = currentAnimation != null ? currentThumbScale : scaleThumb;
         animateFromRendererW = renderer.getMeasuredWidth();
         animateFromRendererH = renderer.getMeasuredHeight();
 
@@ -418,12 +419,19 @@ public class VoIPTextureView extends FrameLayout {
         }
     }
 
+    private float fillScale(int width, int height) {
+        if (width <= 0 || height <= 0 || getMeasuredWidth() <= 0 || getMeasuredHeight() <= 0) {
+            return 1f;
+        }
+        return Math.max(getMeasuredWidth() / (float) width, getMeasuredHeight() / (float) height);
+    }
+
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
 
         if (blurRenderer != null) {
-            scaleTextureToFillBlur = Math.max(getMeasuredHeight() / (float) blurRenderer.getMeasuredHeight(), getMeasuredWidth() / (float) blurRenderer.getMeasuredWidth());
+            scaleTextureToFillBlur = fillScale(blurRenderer.getMeasuredWidth(), blurRenderer.getMeasuredHeight());
         }
 
         if (!applyRotation) {
@@ -431,14 +439,30 @@ public class VoIPTextureView extends FrameLayout {
         }
 
         if (scaleType == SCALE_TYPE_NONE) {
+            if (currentAnimation != null) {
+                currentAnimation.removeAllListeners();
+                currentAnimation.cancel();
+                currentAnimation = null;
+                currentClipVertical = currentClipHorizontal = 0f;
+                animationProgress = 1f;
+                setTranslationX(0f);
+                setTranslationY(0f);
+                renderer.setScaleX(1f);
+                renderer.setScaleY(1f);
+                invalidateOutline();
+            }
             if (blurRenderer != null) {
                 blurRenderer.setScaleX(scaleTextureToFillBlur);
                 blurRenderer.setScaleY(scaleTextureToFillBlur);
             }
+            if (animateOnNextLayout) {
+                startPendingAnimations();
+            }
             return;
         }
 
-        if (renderer.getMeasuredHeight() == 0 || renderer.getMeasuredWidth() == 0 || getMeasuredHeight() == 0 || getMeasuredWidth() == 0) {
+        boolean hasSize = renderer.getMeasuredWidth() > 0 && renderer.getMeasuredHeight() > 0 && getMeasuredWidth() > 0 && getMeasuredHeight() > 0;
+        if (!hasSize) {
             scaleTextureToFill = 1f;
             if (currentAnimation == null && !animateOnNextLayout) {
                 currentClipHorizontal = 0;
@@ -469,12 +493,18 @@ public class VoIPTextureView extends FrameLayout {
         }
 
         if (thumb != null) {
-            scaleThumb = Math.max((getMeasuredWidth()) / (float) thumb.getWidth(), (getMeasuredHeight()) / (float) thumb.getHeight());
+            scaleThumb = fillScale(thumb.getWidth(), thumb.getHeight());
         }
 
         if (animateOnNextLayout) {
-            aninateFromScale /= renderer.getMeasuredWidth() / animateFromRendererW;
-            aninateFromScaleBlur /= renderer.getMeasuredWidth() / animateFromRendererW;
+            if (hasSize && animateFromRendererW > 0 && animateFromRendererH > 0) {
+                float widthRatio = renderer.getMeasuredWidth() / animateFromRendererW;
+                aninateFromScale /= widthRatio;
+                aninateFromScaleBlur /= widthRatio;
+            } else {
+                aninateFromScale = scaleTextureToFill;
+                aninateFromScaleBlur = scaleTextureToFillBlur;
+            }
             animateOnNextLayout = false;
             float translationY, translationX;
             if (animateWithParent && getParent() != null) {
@@ -575,13 +605,7 @@ public class VoIPTextureView extends FrameLayout {
                 }
             });
             currentAnimation.start();
-            if (!animateOnNextLayoutAnimations.isEmpty()) {
-                for (int i = 0; i < animateOnNextLayoutAnimations.size(); i++) {
-                    animateOnNextLayoutAnimations.get(i).start();
-                }
-            }
-            animateOnNextLayoutAnimations.clear();
-            animateNextDuration = 0;
+            startPendingAnimations();
         } else {
             if (currentAnimation == null) {
                 renderer.setScaleX(scaleTextureToFill);
@@ -620,13 +644,27 @@ public class VoIPTextureView extends FrameLayout {
         if (animateOnNextLayout) {
             animateOnNextLayoutAnimations.add(animator);
         } else {
+            animateNextDuration = 0;
             animator.start();
+        }
+    }
+
+    private void startPendingAnimations() {
+        animateOnNextLayout = false;
+        animateNextDuration = 0;
+        if (!animateOnNextLayoutAnimations.isEmpty()) {
+            ArrayList<Animator> pending = new ArrayList<>(animateOnNextLayoutAnimations);
+            animateOnNextLayoutAnimations.clear();
+            for (Animator animator : pending) {
+                animator.start();
+            }
         }
     }
 
     public void cancelAnimation() {
         animateOnNextLayout = false;
         animateNextDuration = 0;
+        animateOnNextLayoutAnimations.clear();
     }
 
     public void setAnimateNextDuration(long animateNextDuration) {

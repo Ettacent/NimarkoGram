@@ -269,9 +269,8 @@ public class FilterTabsView extends FrameLayout {
         boolean animateTabCounter;
         int lastTabCount = -1;
         int animateFromTabCount;
-        StaticLayout inCounter;
-        StaticLayout outCounter;
-        StaticLayout stableCounter;
+        private CounterTextTransition countTransition;
+        private Path countClipPath;
 
         StaticLayout lastTitleLayout;
         CharSequence lastTitle;
@@ -289,9 +288,7 @@ public class FilterTabsView extends FrameLayout {
         private int lastTitleWidth;
         private int animateFromTitleWidth;
         private int lastCountWidth;
-        private float lastCounterWidth;
         private float animateFromCountWidth;
-        private float animateFromCounterWidth;
         private float lastTabWidth;
         private float animateFromTabWidth;
         private float lastWidth;
@@ -374,21 +371,7 @@ public class FilterTabsView extends FrameLayout {
         protected void onDetachedFromWindow() {
             attached = false;
             super.onDetachedFromWindow();
-            animateChange = false;
-            animateTabCounter = false;
-            animateCounterChange = false;
-            animateTextChange = false;
-            animateTextX = false;
-            animateIconX = false;
-            animateIconChange = false;
-            animateTabWidth = false;
-            if (changeAnimator != null) {
-                changeAnimator.removeAllListeners();
-                changeAnimator.removeAllUpdateListeners();
-                changeAnimator.cancel();
-                changeAnimator = null;
-            }
-            invalidate();
+            clearTransitionParams();
             AnimatedEmojiSpan.release(this, textLayoutEmojis);
             AnimatedEmojiSpan.release(this, titleAnimateInLayoutEmojis);
             AnimatedEmojiSpan.release(this, titleAnimateOutLayoutEmojis);
@@ -648,9 +631,6 @@ public class FilterTabsView extends FrameLayout {
                 }
 
                 float w = (animateCounterReplace && animateFromCountWidth != countWidth) ? animateFromCountWidth * (1f - changeProgress) + countWidth * changeProgress : countWidth;
-                if (animateCounterReplace) {
-                    counterWidth = animateFromCounterWidth * (1f - changeProgress) + counterWidth * changeProgress;
-                }
                 rect.set(x, countTop, x + w, countTop + dp(TAB_COUNTER_HEIGHT));
                 if (animateCounterEnter || animateCounterRemove) {
                     canvas.save();
@@ -659,50 +639,19 @@ public class FilterTabsView extends FrameLayout {
                 }
                 canvas.drawRoundRect(rect, 11.5f * AndroidUtilities.density, 11.5f * AndroidUtilities.density, counterPaint);
 
-                if (animateCounterReplace) {
-                    float y = countTop;
-                    if (inCounter != null) {
-                        y += (dp(TAB_COUNTER_HEIGHT) - (inCounter.getLineBottom(0) - inCounter.getLineTop(0))) / 2f;
-                    } else if (outCounter != null) {
-                        y += (dp(TAB_COUNTER_HEIGHT) - (outCounter.getLineBottom(0) - outCounter.getLineTop(0))) / 2f;
-                    } else if (stableCounter != null) {
-                        y += (dp(TAB_COUNTER_HEIGHT) - (stableCounter.getLineBottom(0) - stableCounter.getLineTop(0))) / 2f;
-                    }
-                    y -= dp(0.5f);
-
-                    float alpha = 1f;
+                if (counterText != null) {
                     if (showRemove) {
-                        alpha = (1.0f - editingStartAnimationProgress);
+                        textCounterPaint.setAlpha((int) (255 * (1f - editingStartAnimationProgress)));
                     }
-                    if (inCounter != null) {
+                    float baseline = countTop + dp(12.5f);
+                    if (animateCounterReplace && countTransition != null) {
                         canvas.save();
-                        textCounterPaint.setAlpha((int) (255 * alpha * changeProgress));
-                        canvas.translate(rect.left + (rect.width() - counterWidth) / 2, (1f - changeProgress) * dp(15) + y);
-                        inCounter.draw(canvas);
+                        if (countClipPath == null) countClipPath = new Path();
+                        CounterTextTransition.clipRoundRect(canvas, countClipPath, rect, 11.5f * AndroidUtilities.density);
+                        countTransition.draw(canvas, rect.centerX(), baseline, changeProgress, true);
                         canvas.restore();
-                    }
-                    if (outCounter != null) {
-                        canvas.save();
-                        textCounterPaint.setAlpha((int) (255 * alpha * (1f - changeProgress)));
-                        canvas.translate(rect.left + (rect.width() - counterWidth) / 2, changeProgress * -dp(15) + y);
-                        outCounter.draw(canvas);
-                        canvas.restore();
-                    }
-
-                    if (stableCounter != null) {
-                        canvas.save();
-                        textCounterPaint.setAlpha((int) (255 * alpha));
-                        canvas.translate(rect.left + (rect.width() - counterWidth) / 2, y);
-                        stableCounter.draw(canvas);
-                        canvas.restore();
-                    }
-                    textCounterPaint.setAlpha(255);
-                } else {
-                    if (counterText != null) {
-                        if (showRemove) {
-                            textCounterPaint.setAlpha((int) (255 * (1.0f - editingStartAnimationProgress)));
-                        }
-                        canvas.drawText(counterText, rect.left + (rect.width() - counterWidth) / 2, countTop + dp(12.5f), textCounterPaint);
+                    } else {
+                        canvas.drawText(counterText, rect.left + (rect.width() - counterWidth) / 2, baseline, textCounterPaint);
                     }
                 }
 
@@ -729,7 +678,6 @@ public class FilterTabsView extends FrameLayout {
             lastTitle = currentText;
             lastTitleWidth = currentTab.titleWidth;
             lastCountWidth = countWidth;
-            lastCounterWidth = counterWidth;
             lastTabWidth = animateTabWidth ? lerp(animateFromTabWidth, tabWidth, changeProgress) : tabWidth;
             lastWidth = animateTabWidth ? lerp(animateFromWidth, getMeasuredWidth(), changeProgress) : getMeasuredWidth();
             lastAdditionalTabWidth = animateTabWidth
@@ -781,48 +729,27 @@ public class FilterTabsView extends FrameLayout {
 
         public boolean animateChange() {
             boolean changed = false;
+            String counterText = currentTab.counter > 0 ? String.format("%d", currentTab.counter) : null;
             if (currentTab.counter != lastTabCount) {
                 animateTabCounter = true;
                 animateFromTabCount = lastTabCount;
                 animateFromCountWidth = lastCountWidth;
-                animateFromCounterWidth = lastCounterWidth;
+                countTransition = null;
                 if (animateFromTabCount > 0 && currentTab.counter > 0) {
-                    String oldStr = String.valueOf(animateFromTabCount);
-                    String newStr = String.valueOf(currentTab.counter);
-
-                    if (oldStr.length() == newStr.length()) {
-                        SpannableStringBuilder oldSpannableStr = new SpannableStringBuilder(oldStr);
-                        SpannableStringBuilder newSpannableStr = new SpannableStringBuilder(newStr);
-                        SpannableStringBuilder stableStr = new SpannableStringBuilder(newStr);
-                        for (int i = 0; i < oldStr.length(); i++) {
-                            if (oldStr.charAt(i) == newStr.charAt(i)) {
-                                oldSpannableStr.setSpan(new EmptyStubSpan(), i, i + 1, 0);
-                                newSpannableStr.setSpan(new EmptyStubSpan(), i, i + 1, 0);
-                            } else {
-                                stableStr.setSpan(new EmptyStubSpan(), i, i + 1, 0);
-                            }
-                        }
-
-                        int countOldWidth = (int) Math.ceil(Theme.dialogs_countTextPaint.measureText(oldStr));
-                        outCounter = new StaticLayout(oldSpannableStr, textCounterPaint, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
-                        stableCounter = new StaticLayout(stableStr, textCounterPaint, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
-                        inCounter = new StaticLayout(newSpannableStr, textCounterPaint, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
-                    } else {
-                        int countOldWidth = (int) Math.ceil(Theme.dialogs_countTextPaint.measureText(oldStr));
-                        outCounter = new StaticLayout(oldStr, textCounterPaint, countOldWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
-                        int countNewWidth = (int) Math.ceil(Theme.dialogs_countTextPaint.measureText(newStr));
-                        inCounter = new StaticLayout(newStr, textCounterPaint, countNewWidth, Layout.Alignment.ALIGN_CENTER, 1.0f, 0.0f, false);
-                    }
+                    countTransition = new CounterTextTransition(
+                            CounterTextTransition.layout(String.format("%d", animateFromTabCount), textCounterPaint),
+                            CounterTextTransition.layout(counterText, textCounterPaint));
                 }
                 changed = true;
             }
 
             int countWidth;
-            String counterText = null;
-            if (currentTab.counter > 0) {
-                counterText = String.format("%d", currentTab.counter);
+            if (counterText != null) {
                 int counterWidth = (int) Math.ceil(textCounterPaint.measureText(counterText));
                 countWidth = Math.max(dp(TAB_COUNTER_HEIGHT - 10), counterWidth) + dp(10);
+                if (!currentTab.isDefault && editingStartAnimationProgress != 0) {
+                    countWidth = (int) (countWidth + (dp(TAB_COUNTER_HEIGHT) - countWidth) * editingStartAnimationProgress);
+                }
             } else {
                 countWidth = 0;
             }
@@ -960,16 +887,26 @@ public class FilterTabsView extends FrameLayout {
             return super.performAccessibilityAction(action, arguments);
         }
 
+        private void cancelChangeAnimator() {
+            if (changeAnimator == null) return;
+            ValueAnimator previous = changeAnimator;
+            changeAnimator = null;
+            previous.removeAllUpdateListeners();
+            previous.removeAllListeners();
+            previous.cancel();
+        }
+
         public void clearTransitionParams() {
+            cancelChangeAnimator();
             animateChange = false;
             animateTabCounter = false;
+            countTransition = null;
             animateCounterChange = false;
             animateTextChange = false;
             animateTextX = false;
             animateIconX = false;
             animateIconChange = false;
             animateTabWidth = false;
-            changeAnimator = null;
             invalidate();
         }
 
@@ -1257,19 +1194,18 @@ public class FilterTabsView extends FrameLayout {
                 if (holder.itemView instanceof TabView) {
                     TabView tabView = (TabView) holder.itemView;
                     if (tabView.animateChange) {
-                        if (tabView.changeAnimator != null) {
-                            tabView.changeAnimator.removeAllListeners();
-                            tabView.changeAnimator.removeAllUpdateListeners();
-                            tabView.changeAnimator.cancel();
-                        }
+                        tabView.cancelChangeAnimator();
                         ValueAnimator valueAnimator = ValueAnimator.ofFloat(0, 1f);
                         valueAnimator.addUpdateListener(valueAnimator1 -> {
+                            if (tabView.changeAnimator != valueAnimator1) return;
                             tabView.changeProgress = (float) valueAnimator1.getAnimatedValue();
                             tabView.invalidate();
                         });
                         valueAnimator.addListener(new AnimatorListenerAdapter() {
                             @Override
                             public void onAnimationEnd(Animator animation) {
+                                if (tabView.changeAnimator != animation) return;
+                                tabView.changeAnimator = null;
                                 tabView.clearTransitionParams();
                             }
                         });

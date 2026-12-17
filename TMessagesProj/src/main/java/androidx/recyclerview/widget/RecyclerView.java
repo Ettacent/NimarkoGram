@@ -3178,7 +3178,9 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
             }
             oldHolder.mShadowedHolder = newHolder;
 
-            addAnimatingView(oldHolder);
+            if (!oldHolderDisappearing) {
+                addAnimatingView(oldHolder);
+            }
             mRecycler.unscrapView(oldHolder);
             newHolder.setIsRecyclable(false);
             newHolder.mShadowingHolder = oldHolder;

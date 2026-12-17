@@ -12,8 +12,6 @@
     <string name="NM_SettingsUnit">Anzeigeeinheit</string>
     <string name="NM_SettingsTemplateOptions">Importieren oder teilen</string>
     <string name="NM_SettingsMatchingRule">Hervorhebungsregel</string>
-    <string name="NM_PluginReviewFirstIncomplete">Unvollständige Quellcodeprüfung</string>
-    <string name="NM_PluginReviewFirstCategoryIncomplete">Einige Deklarationen oder Verweise in dieser Kategorie konnten nicht geprüft werden.</string>
     <string name="NM_SettingsChatSearch">Chats durchsuchen</string>
     <string name="Save">Speichern</string>
     <string name="Discard">Verwerfen</string>

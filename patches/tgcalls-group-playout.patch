@@ -1,0 +1,38 @@
+diff --git a/tgcalls/group/GroupInstanceReferenceImpl.cpp b/tgcalls/group/GroupInstanceReferenceImpl.cpp
+--- a/tgcalls/group/GroupInstanceReferenceImpl.cpp
++++ b/tgcalls/group/GroupInstanceReferenceImpl.cpp
+@@ -778,17 +778,6 @@
+             return;
+         }
+
+-#ifdef WEBRTC_ANDROID
+-        // Android hosts render the group broadcast over the call's playout (an ADM data observer), so playout must
+-        // run before any RTP audio arrives, as CustomImpl starts it (setAudioOutputDevice at start). WebRTC itself
+-        // starts playout only with a receive stream.
+-        if (_audioDeviceModule && _videoContentType != VideoContentType::Screencast) {
+-            _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule]() {
+-                SetAudioOutputDeviceById(adm.get(), "default");
+-            });
+-        }
+-#endif
+-
+         // Allow loopback network interfaces (needed for localhost SFU).
+         {
+             webrtc::PeerConnectionFactoryInterface::Options factoryOptions;
+@@ -905,6 +894,16 @@
+             return;
+         }
+         _peerConnection = pcOrError.value();
++
++#ifdef WEBRTC_ANDROID
++        if (_audioDeviceModule && _videoContentType != VideoContentType::Screencast) {
++            _threads->getWorkerThread()->BlockingCall([adm = _audioDeviceModule]() {
++                if (!adm->Playing()) {
++                    SetAudioOutputDeviceById(adm.get(), "default");
++                }
++            });
++        }
++#endif
+
+         if (_iosInAppScreencast) {
+             // CustomImpl's bitrate preferences for the in-app screen capture (adjustBitratePreferences):

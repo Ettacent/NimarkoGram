@@ -68,7 +68,7 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
 
     private final Map<String, Consumer<BillingResult>> resultListeners = new HashMap<>();
     private final Set<String> requestingTokens = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final Map<String, Integer> currencyExpMap = new HashMap<>();
+    private volatile Map<String, Integer> currencyExpMap;
     private final BillingClient billingClient;
     private String lastPremiumTransaction;
     private String lastPremiumToken;
@@ -89,7 +89,10 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
                 .setListener(this)
                 .build();
         try {
-            Utilities.globalQueue.postRunnable(() -> cacheBillingDiagnosticVersions(ctx));
+            Utilities.globalQueue.postRunnable(() -> {
+                cacheBillingDiagnosticVersions(ctx);
+                currencyExponents();
+            });
         } catch (Throwable ignored) {
             billingDiagnosticVersions = "sdk=unavailable play_code=unavailable";
         }
@@ -182,10 +185,17 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
         return amount + " " + currency;
     }
 
-    @SuppressWarnings("ConstantConditions")
+    private Map<String, Integer> currencyExponents() {
+        Map<String, Integer> ready = currencyExpMap;
+        if (ready != null) return ready;
+        Map<String, Integer> loaded = new HashMap<>();
+        BillingUtilities.extractCurrencyExp(loaded);
+        if (!loaded.isEmpty()) currencyExpMap = loaded;
+        return loaded;
+    }
+
     public int getCurrencyExp(String currency) {
-        BillingUtilities.extractCurrencyExp(currencyExpMap);
-        return currencyExpMap.getOrDefault(currency, 0);
+        return currencyExponents().getOrDefault(currency, 0);
     }
 
     public void startConnection() {
@@ -193,7 +203,6 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
             return;
         }
         try {
-            BillingUtilities.extractCurrencyExp(currencyExpMap);
             if (!BuildVars.useInvoiceBilling()) {
                 billingClient.startConnection(this);
             }
