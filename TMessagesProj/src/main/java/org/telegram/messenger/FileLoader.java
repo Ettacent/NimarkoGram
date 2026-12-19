@@ -1523,6 +1523,14 @@ public class FileLoader extends BaseController {
         });
     }
 
+    static void notifyNetworkIfInitialized(int account, boolean slow) {
+        FileLoader loader;
+        synchronized (FileLoader.class) {
+            loader = Instance[account];
+        }
+        if (loader != null) loader.onNetworkChanged(slow);
+    }
+
     public void onNetworkChanged(final boolean slow) {
         final TransferOwner owner = captureTransferOwner(currentAccount);
         runUploadTask(() -> {

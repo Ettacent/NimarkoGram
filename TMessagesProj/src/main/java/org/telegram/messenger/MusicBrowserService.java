@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -30,9 +32,7 @@ public class MusicBrowserService extends MediaBrowserService {
     @Override
     public void onCreate() {
         super.onCreate();
-        ApplicationLoader.postInitApplication();
-        TelegramMediaSession holder = TelegramMediaSession.getInstance(this);
-        setSessionToken(holder.getFrameworkSessionToken());
+        setSessionToken(TelegramMediaSession.forBrowser(this).getFrameworkSessionToken());
     }
 
     @Override
@@ -50,9 +50,10 @@ public class MusicBrowserService extends MediaBrowserService {
         if (!isSelf && !PackageValidator.isKnownCaller(this, clientPackageName, clientUid)) {
             return null;
         }
-        if (TelegramMediaSession.getInstance(this).isPasscodeLocked()) {
-            return null;
-        }
+        TelegramMediaSession holder = TelegramMediaSession.forBrowser(this);
+        if (holder.isPasscodeLocked()) return null;
+        ApplicationLoader.postInitApplication();
+        if (holder.isPasscodeLocked()) return null;
         return new BrowserRoot(MEDIA_ID_ROOT, TelegramMediaSession.getInstance(this).buildRootHints());
     }
 
@@ -61,8 +62,8 @@ public class MusicBrowserService extends MediaBrowserService {
         TelegramMediaSession holder = TelegramMediaSession.getInstance(this);
         if (holder.isPasscodeLocked()) {
             Toast.makeText(getApplicationContext(), LocaleController.getString(R.string.EnterYourTelegramPasscode), Toast.LENGTH_LONG).show();
+            result.sendResult(java.util.Collections.emptyList());
             stopSelf();
-            result.detach();
             return;
         }
         result.detach();

@@ -15,6 +15,7 @@ public final class AnimatedIconSpec {
     static final int RECORD_DELETE_OUTLINE = 4;
     public final int recordDelete;
     private final float[][] motionFrames;
+    private final float[] contentScales;
 
     private AnimatedIconSpec(int[] icons, float[] frames, boolean pulse, float scale, String colorLayer) {
         this(icons, frames, pulse, scale, colorLayer, null, false);
@@ -25,10 +26,10 @@ public final class AnimatedIconSpec {
     }
 
     private AnimatedIconSpec(int[] icons, float[] frames, boolean pulse, float scale, String colorLayer, float[] pulseFrames, boolean alignedTransition, String laterColorLayer, float colorChangeFrame) {
-        this(icons, frames, pulse, scale, colorLayer, pulseFrames, alignedTransition, laterColorLayer, colorChangeFrame, 0, null);
+        this(icons, frames, pulse, scale, colorLayer, pulseFrames, alignedTransition, laterColorLayer, colorChangeFrame, 0, null, null);
     }
 
-    private AnimatedIconSpec(int[] icons, float[] frames, boolean pulse, float scale, String colorLayer, float[] pulseFrames, boolean alignedTransition, String laterColorLayer, float colorChangeFrame, int recordDelete, float[][] motionFrames) {
+    private AnimatedIconSpec(int[] icons, float[] frames, boolean pulse, float scale, String colorLayer, float[] pulseFrames, boolean alignedTransition, String laterColorLayer, float colorChangeFrame, int recordDelete, float[][] motionFrames, float[] contentScales) {
         if (icons.length == 0 || icons.length != frames.length) throw new IllegalArgumentException();
         for (int i = 0; i < frames.length; i++) {
             if (icons[i] == 0 || Float.isNaN(frames[i]) || Float.isInfinite(frames[i])
@@ -45,6 +46,7 @@ public final class AnimatedIconSpec {
         this.colorChangeFrame = colorChangeFrame;
         this.recordDelete = recordDelete;
         this.motionFrames = motionFrames;
+        this.contentScales = contentScales;
     }
 
     public static AnimatedIconSpec single(int icon) {
@@ -58,7 +60,7 @@ public final class AnimatedIconSpec {
     public static AnimatedIconSpec recordDelete(int fallbackIcon, int clip) {
         if (clip < 1 || clip > RECORD_DELETE_OUTLINE) throw new IllegalArgumentException();
         DeleteTracks.prepare();
-        return new AnimatedIconSpec(new int[]{fallbackIcon}, new float[]{0}, false, 1f, null, null, false, null, 0, clip, null);
+        return new AnimatedIconSpec(new int[]{fallbackIcon}, new float[]{0}, false, 1f, null, null, false, null, 0, clip, null, null);
     }
 
     public static int slashed(int icon) {
@@ -76,20 +78,20 @@ public final class AnimatedIconSpec {
 
     public AnimatedIconSpec withScale(float scale) {
         if (Float.isNaN(scale) || Float.isInfinite(scale) || scale <= 0 || scale > 1) throw new IllegalArgumentException();
-        return new AnimatedIconSpec(icons, frames, pulse, scale, colorLayer, pulseFrames, alignedTransition, laterColorLayer, colorChangeFrame, recordDelete, motionFrames);
+        return new AnimatedIconSpec(icons, frames, pulse, scale, colorLayer, pulseFrames, alignedTransition, laterColorLayer, colorChangeFrame, recordDelete, motionFrames, contentScales);
     }
 
     public AnimatedIconSpec withColorLayer(String layer) {
-        return new AnimatedIconSpec(icons, frames, pulse, scale, layer, pulseFrames, alignedTransition, null, 0, recordDelete, motionFrames);
+        return new AnimatedIconSpec(icons, frames, pulse, scale, layer, pulseFrames, alignedTransition, null, 0, recordDelete, motionFrames, contentScales);
     }
 
     public AnimatedIconSpec withAlignedTransition() {
-        return new AnimatedIconSpec(icons, frames, pulse, scale, colorLayer, pulseFrames, true, laterColorLayer, colorChangeFrame, recordDelete, motionFrames);
+        return new AnimatedIconSpec(icons, frames, pulse, scale, colorLayer, pulseFrames, true, laterColorLayer, colorChangeFrame, recordDelete, motionFrames, contentScales);
     }
 
     public AnimatedIconSpec withColorTransition(String first, String later, float frame) {
         if (first == null || later == null || first.equals(later) || Float.isNaN(frame) || Float.isInfinite(frame) || frame < 0) throw new IllegalArgumentException();
-        return new AnimatedIconSpec(icons, frames, pulse, scale, first, pulseFrames, alignedTransition, later, frame, recordDelete, motionFrames);
+        return new AnimatedIconSpec(icons, frames, pulse, scale, first, pulseFrames, alignedTransition, later, frame, recordDelete, motionFrames, contentScales);
     }
 
     public boolean acceptsLaterColorLayer(String layer) {
@@ -108,7 +110,7 @@ public final class AnimatedIconSpec {
                 throw new IllegalArgumentException();
             }
         }
-        return new AnimatedIconSpec(icons, frames, true, scale, colorLayer, ranges, alignedTransition, laterColorLayer, colorChangeFrame, recordDelete, motionFrames);
+        return new AnimatedIconSpec(icons, frames, true, scale, colorLayer, ranges, alignedTransition, laterColorLayer, colorChangeFrame, recordDelete, motionFrames, contentScales);
     }
 
     public AnimatedIconSpec withMotion(float[][] samples) {
@@ -124,7 +126,27 @@ public final class AnimatedIconSpec {
                     || row[3] < 0 || row[4] < 0 || row[6] < 0 || row[6] > 1) throw new IllegalArgumentException();
             owned[i] = row.clone();
         }
-        return new AnimatedIconSpec(icons, frames, pulse, scale, colorLayer, pulseFrames, alignedTransition, laterColorLayer, colorChangeFrame, recordDelete, owned);
+        return new AnimatedIconSpec(icons, frames, pulse, scale, colorLayer, pulseFrames, alignedTransition, laterColorLayer, colorChangeFrame, recordDelete, owned, contentScales);
+    }
+
+    AnimatedIconSpec fitContent(float fraction) {
+        return fitContent(fraction, 0, fraction);
+    }
+
+    AnimatedIconSpec fitContent(float fraction, int alternateId, float alternateFraction) {
+        if (!(fraction > 0 && fraction <= 1 && alternateFraction > 0 && alternateFraction <= 1)) {
+            throw new IllegalArgumentException();
+        }
+        float[] sizes = new float[icons.length];
+        for (int i = 0; i < sizes.length; i++) {
+            sizes[i] = icons[i] == alternateId ? alternateFraction : fraction;
+        }
+        return new AnimatedIconSpec(icons, frames, pulse, scale, colorLayer, pulseFrames, alignedTransition,
+                laterColorLayer, colorChangeFrame, recordDelete, motionFrames, sizes);
+    }
+
+    float contentScale(int index) {
+        return contentScales == null ? 0f : contentScales[index];
     }
 
     public boolean hasMotion() {

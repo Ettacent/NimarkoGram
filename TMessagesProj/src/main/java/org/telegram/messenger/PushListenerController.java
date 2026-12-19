@@ -48,7 +48,7 @@ public class PushListenerController {
     public @interface PushType {}
 
     public static final int NOTIFICATION_ID = 1;
-    private static CountDownLatch countDownLatch = new CountDownLatch(1);
+    private static final long PUSH_WORKER_BUDGET_MS = 5000;
 
     public static void sendRegistrationToServer(@PushType int pushType, String token) {
         Utilities.stageQueue.postRunnable(() -> {
@@ -104,6 +104,9 @@ public class PushListenerController {
         }
         final InAppNotifications.ForegroundSession receivedIn = InAppNotifications.foregroundSession();
         long receiveTime = SystemClock.elapsedRealtime();
+        final CountDownLatch countDownLatch = new CountDownLatch(1);
+        boolean worker = android.os.Looper.myLooper() != android.os.Looper.getMainLooper()
+                && Thread.currentThread() != Utilities.stageQueue;
         AndroidUtilities.runOnUIThread(() -> {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d(tag + " PRE INIT APP");
@@ -131,7 +134,7 @@ public class PushListenerController {
                         buffer.readBytes(inAuthKeyId, true);
                         byte[] pushKey = SharedConfig.pushAuthKey;
                         if (!matchesPushKey(pushKey, inAuthKeyId)) {
-                            onDecryptError();
+                            onDecryptError(countDownLatch);
                             if (BuildVars.LOGS_ENABLED) FileLog.d(tag + " DECRYPT ERROR: unrecognized push key");
                             return;
                         }
@@ -144,7 +147,7 @@ public class PushListenerController {
 
                         byte[] messageKeyFull = Utilities.computeSHA256(pushKey, 88 + 8, 32, buffer.buffer, 24, buffer.buffer.limit());
                         if (!Utilities.arraysEquals(messageKey, 0, messageKeyFull, 8)) {
-                            onDecryptError();
+                            onDecryptError(countDownLatch);
                             if (BuildVars.LOGS_ENABLED) {
                                 FileLog.d(tag + " DECRYPT ERROR: message key mismatch");
                             }
@@ -1537,7 +1540,7 @@ public class PushListenerController {
                         ConnectionsManager.getInstance(currentAccount).resumeNetworkMaybe();
                         countDownLatch.countDown();
                     } else {
-                        onDecryptError();
+                        onDecryptError(countDownLatch);
                     }
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.e("error in loc_key = " + loc_key + " json " + jsonString);
@@ -1546,10 +1549,13 @@ public class PushListenerController {
                 }
             });
         });
-        try {
-            countDownLatch.await();
-        } catch (Throwable ignore) {
-
+        if (worker) {
+            long remaining = PUSH_WORKER_BUDGET_MS - (SystemClock.elapsedRealtime() - receiveTime);
+            try {
+                if (remaining > 0) countDownLatch.await(remaining, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
         if (BuildVars.DEBUG_VERSION) {
             FileLog.d("finished " + tag + " service, time = " + (SystemClock.elapsedRealtime() - receiveTime));
@@ -1778,14 +1784,17 @@ public class PushListenerController {
         return Arrays.equals(Arrays.copyOfRange(hash, hash.length - 8, hash.length), id);
     }
 
-    private static void onDecryptError() {
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (UserConfig.getInstance(a).isClientActivated()) {
-                ConnectionsManager.onInternalPushReceived(a);
-                ConnectionsManager.getInstance(a).resumeNetworkMaybe();
+    private static void onDecryptError(CountDownLatch completion) {
+        try {
+            for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                if (UserConfig.getInstance(a).isClientActivated()) {
+                    ConnectionsManager.onInternalPushReceived(a);
+                    ConnectionsManager.getInstance(a).resumeNetworkMaybe();
+                }
             }
+        } finally {
+            completion.countDown();
         }
-        countDownLatch.countDown();
     }
 
     @Keep

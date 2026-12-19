@@ -25,7 +25,8 @@ public class DispatchQueue extends Thread {
     private static final int THREAD_PRIORITY_DEFAULT = -1000;
 
     private volatile Handler handler = null;
-    private CountDownLatch syncLatch = new CountDownLatch(1);
+    private final CountDownLatch syncLatch = new CountDownLatch(1);
+    private volatile boolean recycleRequested;
     private long lastTaskTime;
     private static final AtomicInteger indexPointer = new AtomicInteger();
     public final int index = indexPointer.getAndIncrement();
@@ -75,36 +76,39 @@ public class DispatchQueue extends Thread {
         super.start();
     }
 
-    public void sendMessage(Message msg, int delay) {
-        try {
-            syncLatch.await();
-            if (delay <= 0) {
-                handler.sendMessage(msg);
-            } else {
-                handler.sendMessageDelayed(msg, delay);
+    private Handler awaitHandler() {
+        if (recycleRequested) return null;
+        if (handler == null) {
+            try {
+                syncLatch.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return null;
             }
-        } catch (Exception ignore) {
+        }
+        return recycleRequested ? null : handler;
+    }
 
+    public void sendMessage(Message msg, int delay) {
+        Handler target = awaitHandler();
+        if (target == null || msg == null) return;
+        try {
+            target.sendMessageDelayed(msg, Math.max(0, delay));
+        } catch (IllegalStateException alreadySent) {
+            FileLog.e(alreadySent, false);
         }
     }
 
     public void cancelRunnable(Runnable runnable) {
-        try {
-            syncLatch.await();
-            handler.removeCallbacks(runnable);
-        } catch (Exception e) {
-            FileLog.e(e, false);
-        }
+        Handler target = awaitHandler();
+        if (target != null) target.removeCallbacks(runnable);
     }
 
     public void cancelRunnables(Runnable[] runnables) {
-        try {
-            syncLatch.await();
-            for (int i = 0; i < runnables.length; i++) {
-                handler.removeCallbacks(runnables[i]);
-            }
-        } catch (Exception e) {
-            FileLog.e(e, false);
+        Handler target = awaitHandler();
+        if (target == null || runnables == null) return;
+        for (Runnable runnable : runnables) {
+            target.removeCallbacks(runnable);
         }
     }
 
@@ -114,35 +118,19 @@ public class DispatchQueue extends Thread {
     }
 
     public boolean postToFrontRunnable(Runnable runnable) {
-        try {
-            syncLatch.await();
-        } catch (Exception e) {
-            FileLog.e(e, false);
-        }
-        return handler.postAtFrontOfQueue(runnable);
+        Handler target = awaitHandler();
+        return target != null && target.postAtFrontOfQueue(runnable);
     }
 
     public boolean postRunnable(Runnable runnable, long delay) {
-        if (asynchronousStartup) {
-            if (handler == null && enqueueBeforeReady(runnable, delay)) {
-                return true;
-            }
-        } else {
-        try {
-            syncLatch.await();
-        } catch (Exception e) {
-            FileLog.e(e, false);
-            }
-        }
-        if (delay <= 0) {
-            return handler.post(runnable);
-        } else {
-            return handler.postDelayed(runnable, delay);
-        }
+        if (recycleRequested) return false;
+        if (asynchronousStartup && handler == null && enqueueBeforeReady(runnable, delay)) return true;
+        Handler target = awaitHandler();
+        return target != null && target.postDelayed(runnable, Math.max(0L, delay));
     }
 
     private synchronized boolean enqueueBeforeReady(Runnable runnable, long delay) {
-        if (!asynchronousStartup || handler != null) {
+        if (recycleRequested || !asynchronousStartup || handler != null) {
             return false;
         }
         if (pendingTasks == null) {
@@ -153,12 +141,8 @@ public class DispatchQueue extends Thread {
     }
 
     public void cleanupQueue() {
-        try {
-            syncLatch.await();
-            handler.removeCallbacksAndMessages(null);
-        } catch (Exception e) {
-            FileLog.e(e, false);
-        }
+        Handler target = awaitHandler();
+        if (target != null) target.removeCallbacksAndMessages(null);
     }
 
     public void handleMessage(Message inputMessage) {
@@ -170,7 +154,10 @@ public class DispatchQueue extends Thread {
     }
 
     public void recycle() {
-        handler.getLooper().quit();
+        recycleRequested = true;
+        syncLatch.countDown();
+        Handler current = handler;
+        if (current != null) current.getLooper().quit();
     }
 
     @Override
@@ -198,6 +185,7 @@ public class DispatchQueue extends Thread {
             handler = preparedHandler;
         }
         syncLatch.countDown();
+        if (recycleRequested) preparedHandler.getLooper().quit();
         if (threadPriority != THREAD_PRIORITY_DEFAULT) {
             Process.setThreadPriority(threadPriority);
         }
@@ -205,7 +193,7 @@ public class DispatchQueue extends Thread {
     }
 
     public boolean isReady() {
-        return syncLatch.getCount() == 0;
+        return handler != null;
     }
 
     public Handler getHandler() {

@@ -915,6 +915,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private TextView doneButtonFullWidth;
     private ActionBarMenuItem menuItem;
     private ActionBarMenuItem videoItem;
+    private MediaMenuUpdates moreMenuUpdates;
+    private MediaMenuUpdates playbackMenuUpdates;
     private ActionBarMenuSubItem allMediaItem;
     private ActionBarMenuSlider.SpeedSlider speedItem;
     private ActionBarMenuSubItem loopItem;
@@ -1039,6 +1041,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private boolean pipAvailable;
 
     private final Rect insets = new Rect();
+    private int stableBottomInset;
+    private int fullscreenBottomInset;
     private boolean padImageForHorizontalInsets;
 
     public boolean doneButtonPressed;
@@ -2424,9 +2428,17 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
                 @Override
                 public float getCaptionsBottom() {
-                    float bottom = containerView.getHeight() - insets.bottom - dp(8);
+                    boolean landscape = usesLandscapeMediaViewport();
+                    float controlsProgress = 0f;
                     if (videoPlayerControlFrameLayout != null && videoPlayerControlFrameLayout.getVisibility() == View.VISIBLE) {
-                        bottom = AndroidUtilities.lerp(bottom, Math.min(bottom, videoPlayerControlFrameLayout.getY()), Utilities.clamp(videoPlayerControlFrameLayout.getAlpha(), 1f, 0f));
+                        controlsProgress = videoPlayerControlFrameLayout.getAlpha();
+                        if (landscape) controlsProgress *= videoPlayerControlFrameLayout.getProgress();
+                        controlsProgress = Utilities.clamp01(controlsProgress);
+                    }
+                    float reserved = landscape ? containerView.controlsBottomInset * controlsProgress : insets.bottom;
+                    float bottom = containerView.getHeight() - reserved - dp(8);
+                    if (controlsProgress > 0) {
+                        bottom = AndroidUtilities.lerp(bottom, Math.min(bottom, videoPlayerControlFrameLayout.getY()), controlsProgress);
                     }
                     if (captionScrollView != null && captionContainer != null && captionScrollView.getVisibility() == View.VISIBLE && captionTextViewSwitcher != null && captionTextViewSwitcher.getVisibility() == View.VISIBLE) {
                         final float captionTop = captionScrollView.getY() + captionContainer.getTop() - captionScrollView.getScrollY() + captionTextViewSwitcher.getTranslationY();
@@ -2486,11 +2498,64 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         getPlayerCaptions().setVideo(currentAccount, source);
     }
 
+    private final class MediaMenuUpdates implements ActionBarMenuItem.ActionBarSubMenuItemDelegate {
+        private final ActionBarMenuItem owner;
+        private final LinkedHashMap<View, Runnable> pending = new LinkedHashMap<>();
+
+        MediaMenuUpdates(ActionBarMenuItem owner) {
+            this.owner = owner;
+            owner.setSubMenuDelegate(this);
+        }
+
+        private boolean current() {
+            return owner == menuItem || owner == videoItem;
+        }
+
+        void update(View row, Runnable change) {
+            if (!current()) return;
+            if (usesLandscapeMediaViewport() && (owner.isSubMenuShowing()
+                    || owner.getPopupLayout().getParent() instanceof SimpleActionBarMenuOverlay)) {
+                pending.put(row, change);
+            } else {
+                pending.remove(row);
+                change.run();
+            }
+        }
+
+        private void flush() {
+            if (pending.isEmpty()) return;
+            ArrayList<Runnable> changes = new ArrayList<>(pending.values());
+            pending.clear();
+            for (Runnable change : changes) {
+                if (!current()) break;
+                change.run();
+            }
+        }
+
+        @Override
+        public void onShowSubMenu() {
+            if (!current()) return;
+            flush();
+            if (videoPlayerControlVisible && isPlaying) AndroidUtilities.cancelRunOnUIThread(hideActionBarRunnable);
+        }
+
+        @Override
+        public void onHideSubMenu() {
+            flush();
+            if (!current() || !isVisible) return;
+            if (owner == menuItem) checkProgress(0, false, false);
+            if (videoPlayerControlVisible && isPlaying) scheduleActionBarHide();
+        }
+    }
+
     private void updateLiveCaptionsItem(boolean animated) {
         if (liveCaptionsItem == null) return;
         final boolean available = playerCaptions != null && playerCaptions.isAvailable();
         final boolean on = available && playerCaptions.isActive();
-        menuItem.setSubItemShown(gallery_menu_live_captions, available);
+        liveCaptionsItem.setEnabled(available);
+        liveCaptionsItem.getRightIcon().setEnabled(available);
+        moreMenuUpdates.update(liveCaptionsItem, () -> menuItem.setSubItemShown(gallery_menu_live_captions,
+                playerCaptions != null && playerCaptions.isAvailable()));
         liveCaptionsDrawable.setOn(on, animated);
         liveCaptionsItem.setSubtext(getString(on ? R.string.VideoPlayerLiveCaptionsOn : R.string.VideoPlayerLiveCaptionsOff));
     }
@@ -3412,6 +3477,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         private Paint paint = new Paint();
         private boolean ignoreLayout;
         private boolean captionAbove;
+        private int controlsBottomInset;
 
         public FrameLayoutDrawer(Context context, Activity activity) {
             super(context, activity, false);
@@ -3477,6 +3543,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             }
 
             setMeasuredDimension(widthSize, heightSize);
+            if (controlsBottomInset > 0) {
+                heightSize = Math.max(0, heightSize - controlsBottomInset);
+                heightMeasureSpec = MeasureSpec.makeMeasureSpec(heightSize, MeasureSpec.EXACTLY);
+            }
 
             if (!isCurrentVideo) {
                 ignoreLayout = true;
@@ -3574,16 +3644,16 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         captionAbove = false;
                     }
                     final int topMargin = (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0) + ActionBar.getCurrentActionBarHeight();
-                    final int height = heightSize - topMargin - bottomMargin;
+                    final int height = Math.max(0, heightSize - topMargin - bottomMargin);
                     ((MarginLayoutParams) captionScrollView.getLayoutParams()).bottomMargin = bottomMargin;
                     child.measure(MeasureSpec.makeMeasureSpec(widthSize, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
                 } else if (child == topCaptionEditContainer || child == topBulletinUnderCaption) {
                     final int topMargin = (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0) + ActionBar.getCurrentActionBarHeight();
-                    int heightSpec = MeasureSpec.makeMeasureSpec(heightSize - topMargin, MeasureSpec.EXACTLY);
+                    int heightSpec = MeasureSpec.makeMeasureSpec(Math.max(0, heightSize - topMargin), MeasureSpec.EXACTLY);
                     child.measure(widthMeasureSpec, heightSpec);
                 } else if (child == topCaptionEdit.mentionContainer) {
                     final int topMargin = (isStatusBarVisible() ? AndroidUtilities.statusBarHeight : 0) + ActionBar.getCurrentActionBarHeight();
-                    int heightSpec = MeasureSpec.makeMeasureSpec(heightSize - topMargin, MeasureSpec.EXACTLY);
+                    int heightSpec = MeasureSpec.makeMeasureSpec(Math.max(0, heightSize - topMargin), MeasureSpec.EXACTLY);
                     child.measure(widthMeasureSpec, heightSpec);
                 } else {
                     measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, 0);
@@ -3620,7 +3690,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 } else {
                     l = _l + getPaddingLeft();
                     r = _r - getPaddingRight();
-                    b = _b - getPaddingBottom();
+                    b = Math.max(t, _b - getPaddingBottom() - controlsBottomInset);
                 }
                 final LayoutParams lp = (LayoutParams) child.getLayoutParams();
 
@@ -3718,6 +3788,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 child.layout(childLeft + l, childTop, childLeft + width + l, childTop + height);
             }
 
+            updateSubtitleControlsInset();
             notifyHeightChanged();
             updateExclusionRects();
         }
@@ -4030,6 +4101,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 videoPlayerSeekbar.setProgress(progress);
             }
             videoTimelineView.setProgress(progress);
+            updateBottomTranslation();
         }
 
         public float getProgress() {
@@ -4043,7 +4115,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             }
         }
 
+        private void updateBottomTranslation() {
+            float offset = seekBarTransitionEnabled ? containerView.controlsBottomInset : dpf2(24);
+            setTranslationY(translationYAnimationEnabled ? offset * (1f - progress) : 0f);
+        }
+
         private void onProgressChanged(float progress) {
+            updateBottomTranslation();
+            updateSubtitleControlsInset();
             videoPlayerTime.setAlpha(progress);
             exitFullscreenButton.setAlpha(progress);
             if (seekBarTransitionEnabled) {
@@ -4053,9 +4132,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 videoPlayerTime.setScaleY(1f - 0.1f * (1f - progress));
                 videoPlayerSeekbar.setTransitionProgress(1f - progress);
             } else {
-                if (translationYAnimationEnabled) {
-                    setTranslationY(dpf2(24) * (1f - progress));
-                }
                 videoPlayerSeekbarView.setAlpha(progress);
             }
         }
@@ -5320,16 +5396,20 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
         windowView.addView(containerView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         ViewCompat.setOnApplyWindowInsetsListener(containerView, (v, newInsetsCompat) -> {
-            final Rect oldInsets = new Rect(insets);
             final Insets r = AndroidUtilities.getDefaultWindowInsets(newInsetsCompat, false);
-            final int bottom = newInsetsCompat.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()).bottom;
-
-            insets.set(r.left, r.top, r.right, bottom);
-
-            int newTopInset = insets.top;
-            if (!oldInsets.equals(insets)) {
-                if (animationInProgress == 1 || animationInProgress == 3) {
-                    animatingImageView.setTranslationX(animatingImageView.getTranslationX() - getLeftInset());
+            final int system = org.telegram.messenger.WindowInsetsCompatibility.systemBars() | WindowInsetsCompat.Type.displayCutout();
+            final int bottom = newInsetsCompat.getInsets(system).bottom;
+            final int fixedTypes = system & ~WindowInsetsCompat.Type.navigationBars();
+            final int fixedBottom = Math.max(newInsetsCompat.getInsetsIgnoringVisibility(fixedTypes).bottom,
+                    newInsetsCompat.getInsets(fixedTypes).bottom);
+            final int leftDelta = r.left - insets.left;
+            if (leftDelta != 0 || insets.top != r.top || insets.right != r.right || insets.bottom != bottom
+                    || stableBottomInset != r.bottom || fullscreenBottomInset != fixedBottom) {
+                insets.set(r.left, r.top, r.right, bottom);
+                stableBottomInset = r.bottom;
+                fullscreenBottomInset = fixedBottom;
+                if (leftDelta != 0 && animationInProgress == 3) {
+                    animatingImageView.setTranslationX(animatingImageView.getTranslationX() - leftDelta);
                     animationValues[0][2] = animatingImageView.getTranslationX();
                 }
                 if (windowView != null) {
@@ -5337,7 +5417,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 }
             }
 
-            if (navigationBar != null) {
+            if (navigationBar != null && navigationBarHeight != insets.bottom) {
                 navigationBarHeight = insets.bottom;
                 ViewGroup.MarginLayoutParams navigationBarLayoutParams = (ViewGroup.MarginLayoutParams) navigationBar.getLayoutParams();
                 navigationBarLayoutParams.height = navigationBarHeight;
@@ -5381,6 +5461,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             public void setAlpha(float alpha) {
                 super.setAlpha(alpha);
                 containerView.invalidate();
+            }
+
+            @Override
+            public int getMenuMaxHeight() {
+                return getViewerMenuMaxHeight();
             }
         };
         actionBar.setOverlayTitleAnimation(true);
@@ -6236,18 +6321,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                     MessageObject messageObject = imagesArr.get(switchingToIndex);
                     captionTranslated = true;
-                    AndroidUtilities.runOnUIThread(() -> {
-                        menuItem.hideSubItem(gallery_menu_translate);
-                        menuItem.showSubItem(gallery_menu_hide_translation);
-                    }, 32);
+                    updateTranslationItems(true);
                     updateCaptionTranslated();
                     MessagesController.getInstance(currentAccount).getTranslateController().translatePhoto(messageObject, PhotoViewer.this::updateCaptionTranslated);
                 } else if (id == gallery_menu_hide_translation) {
                     captionTranslated = false;
-                    AndroidUtilities.runOnUIThread(() -> {
-                        menuItem.showSubItem(gallery_menu_translate);
-                        menuItem.hideSubItem(gallery_menu_hide_translation);
-                    }, 32);
+                    updateTranslationItems(true);
                     updateCaptionTranslated();
                 } else if (id == gallery_menu_live_captions) {
                     if (playerCaptions != null) {
@@ -6304,6 +6383,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         sendItem.setContentDescription(getString(R.string.Forward));
 
         videoItem = menu.addItem(gallery_menu_quality, videoItemIcon = new ChooseQualityLayout.QualityIcon(activityContext, R.drawable.video_settings, new DarkThemeResourceProvider()));
+        playbackMenuUpdates = new MediaMenuUpdates(videoItem);
         videoItemIcon.setCallback(videoItem.getIconView());
         videoItem.getPopupLayout().setSwipeBackForegroundColor(0xff222222);
         videoItem.getPopupLayout().swipeBackGravityRight = true;
@@ -6348,6 +6428,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         subtitleItem = videoItem.addSwipeBackItem(R.drawable.msg_folders, null,
                 getString(R.string.ChooseSubtitles), chooseSubtitlesLayout.layout);
         subtitleItem.setSelectorColor(0x0fffffff);
+        Runnable openSubtitleMenu = subtitleItem.openSwipeBackLayout;
+        subtitleItem.openSwipeBackLayout = () -> {
+            if (videoPlayer == null || videoPlayer.getSubtitleTracks().isEmpty()) return;
+            chooseSubtitlesLayout.update(videoPlayer.isSubtitlesEnabled());
+            openSubtitleMenu.run();
+        };
         subtitleItem.setVisibility(View.GONE);
         castItemButton = new CastMediaRouteButton(activityContext) {
             @Override
@@ -6376,14 +6462,15 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             if (castContext == null || castItemButton != pendingCastButton || castItem != pendingCastItem) return;
             try {
                 pendingCastButton.setRouteSelector(castContext.getMergedSelector());
-                pendingCastItem.setVisibility(View.VISIBLE);
+                playbackMenuUpdates.update(pendingCastItem, () -> {
+                    if (castItem == pendingCastItem) pendingCastItem.setVisibility(View.VISIBLE);
+                });
             } catch (Exception e) {
                 FileLog.e(e);
             }
         });
 
         videoItem.redrawPopup(0xf9222222);
-        videoItem.setOnMenuDismiss(byClick -> checkProgress(0, false, false));
 
         menuItem = menu.addItem(0, R.drawable.media_more);
         menuItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
@@ -6394,7 +6481,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 menuItem.toggleSubMenu();
             }
         });
-        menuItem.setOnMenuDismiss(byClick -> checkProgress(0, false, false));
+        moreMenuUpdates = new MediaMenuUpdates(menuItem);
 
         menuItem.getPopupLayout().setSwipeBackForegroundColor(0xff222222);
         menuItem.getPopupLayout().swipeBackGravityRight = true;
@@ -6495,22 +6582,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         menuItem.hideSubItem(gallery_menu_hide_translation);
         setMenuItemIcon(false, true);
         menuItem.setPopupItemsSelectorColor(0x0fffffff);
-
-        menuItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {
-            @Override
-            public void onShowSubMenu() {
-                if (videoPlayerControlVisible && isPlaying) {
-                    AndroidUtilities.cancelRunOnUIThread(hideActionBarRunnable);
-                }
-            }
-
-            @Override
-            public void onHideSubMenu() {
-                if (videoPlayerControlVisible && isPlaying) {
-                    scheduleActionBarHide();
-                }
-            }
-        });
 
         bottomLayout = new FrameLayout(activityContext) {
             @Override
@@ -8185,8 +8256,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             if (currentEditMode == EDIT_MODE_CROP && !photoCropView.isReady()) {
                 return;
             }
-            applyCurrentEditMode();
-            switchToEditMode(EDIT_MODE_NONE);
+            if (currentEditMode == EDIT_MODE_FILTER) {
+                finishFilterEdit();
+            } else {
+                applyCurrentEditMode();
+                switchToEditMode(EDIT_MODE_NONE);
+            }
         });
 
         resetButton = new TextView(activityContext);
@@ -8450,6 +8525,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private void sendPressed(boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean replace, boolean forceDocument, boolean confirmed) {
+        sendPressed(notify, scheduleDate, scheduleRepeatPeriod, replace, forceDocument, confirmed, false);
+    }
+
+    private void sendPressed(boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean replace, boolean forceDocument, boolean confirmed, boolean filterApplied) {
         if (isCaptionOpen()) {
             return;
         }
@@ -8506,7 +8585,18 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     preview.freezeVideoBackground();
                     return;
                 }
-                applyCurrentEditMode();
+                if (!filterApplied && currentEditMode == EDIT_MODE_FILTER) {
+                    final Object recipient = setAvatarFor;
+                    final Object provider = placeProvider;
+                    final int account = currentAccount;
+                    finishFilterEdit(() -> {
+                        if (provider == placeProvider && recipient == setAvatarFor && account == currentAccount) {
+                            sendPressed(notify, scheduleDate, scheduleRepeatPeriod, replace, forceDocument, confirmed, true);
+                        }
+                    });
+                    return;
+                }
+                if (!filterApplied) applyCurrentEditMode();
             }
             if (!replace && parentChatActivity != null) {
                 TLRPC.Chat chat = parentChatActivity.getCurrentChat();
@@ -8956,10 +9046,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         chooseSpeedLayout.update(currentVideoSpeed, isFinal);
     }
 
-    private void chooseQuality(int qualityIndex) {
-        if (videoPlayer != null) {
-            videoPlayer.setSelectedQuality(qualityIndex);
+    private void chooseQuality(int generation, int qualityIndex, VideoPlayer.Quality option) {
+        if (generation != playerGeneration || videoPlayer == null || videoPlayer.getQualitiesCount() <= 1
+                || qualityIndex >= 0 && (qualityIndex >= videoPlayer.getQualitiesCount()
+                || videoPlayer.getQuality(qualityIndex) != option)) {
+            videoItem.closeSubMenu();
+            return;
         }
+        videoPlayer.setSelectedQuality(qualityIndex);
         if (qualityIndex == VideoPlayer.QUALITY_AUTO) {
             VideoPlayer.saveQuality(null, currentMessageObject);
         } else if (videoPlayer != null) {
@@ -8983,6 +9077,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private int lastQualityIndexSelected;
     private void showSubtitleTrackChooser() {
         if (videoPlayer == null) return;
+        final int generation = playerGeneration;
         ArrayList<VideoPlayer.SubtitleTrack> tracks = videoPlayer.getSubtitleTracks();
         if (tracks.isEmpty()) return;
         CharSequence[] labels = new CharSequence[tracks.size()];
@@ -8990,7 +9085,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         AlertDialog.Builder builder = new AlertDialog.Builder(parentActivity, resourcesProvider);
         builder.setTitle(getString(R.string.ChooseSubtitles));
         builder.setItems(labels, (dialog, which) -> {
-            if (videoPlayer == null || which < 0 || which >= tracks.size()) return;
+            if (generation != playerGeneration || videoPlayer == null || which < 0 || which >= tracks.size()) return;
             videoPlayer.selectSubtitleTrack(tracks.get(which));
             updateSubtitleItem();
             videoItem.getPopupLayout().getSwipeBack().closeForeground();
@@ -8998,11 +9093,42 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         showAlertDialog(builder);
     }
 
+    private void updateMessageMenuRow(int id, MessageObject message, boolean visible) {
+        final int generation = openGeneration;
+        final View row = menuItem.getSubItem(id);
+        if (row == null) return;
+        if (id == gallery_menu_masks2) row.setEnabled(visible);
+        moreMenuUpdates.update(row, () -> {
+            if (generation != openGeneration || switchingToIndex < 0 || switchingToIndex >= imagesArr.size()
+                    || imagesArr.get(switchingToIndex) != message) return;
+            menuItem.setSubItemShown(id, visible && (id != gallery_menu_share || allowShare));
+        });
+    }
+
+    private void updateTranslationItems(boolean available) {
+        final int generation = openGeneration;
+        final int index = switchingToIndex;
+        if (index < 0 || index >= imagesArr.size()) return;
+        final MessageObject message = imagesArr.get(index);
+        moreMenuUpdates.update(menuItem, () -> {
+            if (generation != openGeneration || index != switchingToIndex || index >= imagesArr.size()
+                    || imagesArr.get(index) != message) return;
+            menuItem.setSubItemShown(gallery_menu_translate, available && !captionTranslated);
+            menuItem.setSubItemShown(gallery_menu_hide_translation, available && captionTranslated);
+        });
+    }
+
     private void updateSubtitleItem() {
         if (subtitleItem == null || chooseSubtitlesLayout == null) return;
-        boolean hasTracks = videoPlayer != null && !videoPlayer.getSubtitleTracks().isEmpty();
-        subtitleItem.setVisibility(hasTracks ? View.VISIBLE : View.GONE);
-        chooseSubtitlesLayout.update(hasTracks && videoPlayer.isSubtitlesEnabled());
+        setSubtitleRowVisible(videoPlayer != null && !videoPlayer.getSubtitleTracks().isEmpty());
+    }
+
+    private void setSubtitleRowVisible(boolean available) {
+        subtitleItem.setEnabled(available);
+        playbackMenuUpdates.update(subtitleItem, () -> {
+            subtitleItem.setVisibility(available ? View.VISIBLE : View.GONE);
+            chooseSubtitlesLayout.update(available && videoPlayer != null && videoPlayer.isSubtitlesEnabled());
+        });
     }
 
     private void updateVideoSubtitles(CueGroup cueGroup) {
@@ -9010,19 +9136,55 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         videoSubtitleView.setCues(cueGroup != null ? cueGroup.cues : Collections.emptyList());
     }
 
+    private void updateSubtitleControlsInset() {
+        if (videoSubtitleView == null || aspectRatioFrameLayout == null || videoPlayerControlFrameLayout == null) return;
+        int inset = 0;
+        if (usesLandscapeMediaViewport() && videoPlayerControlFrameLayout.getVisibility() == View.VISIBLE) {
+            int overlap = aspectRatioFrameLayout.getBottom() - videoPlayerControlFrameLayout.getTop();
+            float shown = Utilities.clamp01(videoPlayerControlFrameLayout.getProgress() * videoPlayerControlFrameLayout.getAlpha());
+            inset = Math.round(Math.max(0, overlap + dp(4)) * shown);
+        }
+        videoSubtitleView.setControlsInset(inset);
+    }
+
     private static final class VideoSubtitleView extends View {
+        private int controlsInset;
+
+        void setControlsInset(int inset) {
+            if (controlsInset == inset) return;
+            controlsInset = inset;
+            invalidate();
+        }
+
+        private static final class SubtitleLine {
+            final Cue cue;
+            final RectF rect;
+            final StaticLayout text;
+            RectF group;
+
+            SubtitleLine(Cue cue, RectF rect, StaticLayout text) {
+                this.cue = cue;
+                this.rect = rect;
+                this.text = text;
+            }
+        }
+
         private List<Cue> cues = Collections.emptyList();
-        private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        private final ArrayList<SubtitleLine> lines = new ArrayList<>();
+        private int layoutWidth, layoutHeight;
+        private float layoutDensity;
+        private float upperBottom;
         private final Paint windowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
         VideoSubtitleView(Context context) {
             super(context);
-            textPaint.setColor(Color.WHITE);
         }
 
         void setCues(List<Cue> cues) {
             this.cues = cues == null || cues.isEmpty() ? Collections.emptyList() : new ArrayList<>(cues);
+            lines.clear();
+            layoutWidth = layoutHeight = 0;
             setVisibility(this.cues.isEmpty() ? GONE : VISIBLE);
             invalidate();
         }
@@ -9032,17 +9194,62 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             super.onDraw(canvas);
             int viewportWidth = getWidth() - getPaddingLeft() - getPaddingRight();
             int viewportHeight = getHeight() - getPaddingTop() - getPaddingBottom();
-            if (viewportWidth <= 0 || viewportHeight <= 0) return;
-            canvas.save();
-            canvas.translate(getPaddingLeft(), getPaddingTop());
-            for (Cue cue : cues) {
-                if (cue.bitmap != null) drawBitmapCue(canvas, cue, viewportWidth, viewportHeight);
-                else if (!TextUtils.isEmpty(cue.text)) drawTextCue(canvas, cue, viewportWidth, viewportHeight);
+            if (viewportWidth <= 0 || viewportHeight <= 0 || cues.isEmpty()) return;
+            if (layoutWidth != viewportWidth || layoutHeight != viewportHeight || layoutDensity != AndroidUtilities.density) {
+                layoutCues(viewportWidth, viewportHeight);
             }
-            canvas.restore();
+            for (int i = 0; i < lines.size(); i++) {
+                SubtitleLine line = lines.get(i);
+                float lift = 0;
+                if (line.group != null && controlsInset > 0) {
+                    lift = Math.max(0f, Math.min(line.group.top - upperBottom, line.group.bottom - viewportHeight + controlsInset));
+                }
+                canvas.save();
+                canvas.translate(getPaddingLeft() + line.rect.left, getPaddingTop() + line.rect.top - lift);
+                if (line.text != null) {
+                    if (line.cue.shearDegrees != 0f) {
+                        canvas.skew((float) Math.tan(Math.toRadians(line.cue.shearDegrees)), 0f);
+                    }
+                    if (line.cue.windowColorSet) {
+                        windowPaint.setColor(line.cue.windowColor);
+                        canvas.drawRect(0, 0, line.text.getWidth(), line.text.getHeight(), windowPaint);
+                    }
+                    line.text.draw(canvas);
+                } else if (line.cue.bitmap != null && !line.cue.bitmap.isRecycled()) {
+                    bitmapDest.set(0, 0, line.rect.width(), line.rect.height());
+                    canvas.drawBitmap(line.cue.bitmap, null, bitmapDest, bitmapPaint);
+                }
+                canvas.restore();
+            }
         }
 
-        private void drawBitmapCue(Canvas canvas, Cue cue, int width, int height) {
+        private final RectF bitmapDest = new RectF();
+
+        private void layoutCues(int width, int height) {
+            layoutWidth = width;
+            layoutHeight = height;
+            layoutDensity = AndroidUtilities.density;
+            lines.clear();
+            for (Cue cue : cues) {
+                if (cue.bitmap != null) layoutBitmapCue(cue, width, height);
+                else if (!TextUtils.isEmpty(cue.text)) layoutTextCue(cue, width, height);
+            }
+            ArrayList<SubtitleLine> lower = new ArrayList<>();
+            upperBottom = 0;
+            for (SubtitleLine line : lines) {
+                if (line.rect.bottom > height * .5f) lower.add(line);
+                else upperBottom = Math.max(upperBottom, line.rect.bottom);
+            }
+            Collections.sort(lower, (a, b) -> Float.compare(a.rect.left, b.rect.left));
+            RectF group = null;
+            for (SubtitleLine line : lower) {
+                if (group == null || line.rect.left >= group.right) group = new RectF(line.rect);
+                else group.union(line.rect);
+                line.group = group;
+            }
+        }
+
+        private void layoutBitmapCue(Cue cue, int width, int height) {
             Bitmap bitmap = cue.bitmap;
             if (bitmap == null || bitmap.isRecycled()) return;
             float drawWidth = cue.size != Cue.DIMEN_UNSET
@@ -9053,10 +9260,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             float line = cue.line != Cue.DIMEN_UNSET ? cue.line : 0.9f;
             float left = position * width - anchorOffset(cue.positionAnchor, drawWidth);
             float top = line * height - anchorOffset(cue.lineAnchor, drawHeight);
-            canvas.drawBitmap(bitmap, null, new RectF(left, top, left + drawWidth, top + drawHeight), bitmapPaint);
+            lines.add(new SubtitleLine(cue, new RectF(left, top, left + drawWidth, top + drawHeight), null));
         }
 
-        private void drawTextCue(Canvas canvas, Cue cue, int width, int height) {
+        private void layoutTextCue(Cue cue, int width, int height) {
+            TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+            textPaint.setColor(Color.WHITE);
             float textSize = resolveTextSize(cue, height);
             textPaint.setTextSize(textSize);
             textPaint.setShadowLayer(Math.max(1f, textSize * 0.09f), 0, textSize * 0.04f, Color.BLACK);
@@ -9081,17 +9290,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             }
             left = Math.max(0, Math.min(width - boxWidth, left));
             top = Math.max(0, Math.min(height - layout.getHeight(), top));
-            canvas.save();
-            canvas.translate(left, top);
-            if (cue.shearDegrees != 0f) {
-                canvas.skew((float) Math.tan(Math.toRadians(cue.shearDegrees)), 0f);
-            }
-            if (cue.windowColorSet) {
-                windowPaint.setColor(cue.windowColor);
-                canvas.drawRect(0, 0, boxWidth, layout.getHeight(), windowPaint);
-            }
-            layout.draw(canvas);
-            canvas.restore();
+            lines.add(new SubtitleLine(cue, new RectF(left, top, left + boxWidth, top + layout.getHeight()), layout));
         }
 
         private float resolveTextSize(Cue cue, int viewportHeight) {
@@ -9112,21 +9311,54 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (playerCaptionsQualityUri == null && currentPlayingVideoFile == null && currentPlayingVideoQualityFiles != null) {
             updatePlayerCaptionsVideo();
         }
+        playbackMenuUpdates.update(videoQualityLayout, this::updateQualityRows);
         if (videoPlayer == null || videoPlayer.getQualitiesCount() <= 1) {
-            videoQualityLayout.setVisibility(View.GONE);
-            chooseSpeedLayout.setVisibility(View.VISIBLE);
-//            videoItem.setVisibility(View.GONE);
             galleryButton.setRightIcon(0);
             videoItemIcon.bottomText.setText("", true);
             lastQualityIndexSelected = -1;
             return;
         }
         galleryButton.setRightIcon(R.drawable.msg_arrowright);
-//        videoItem.setVisibility(View.VISIBLE);
-        chooseSpeedLayout.setVisibility(View.GONE);
-        videoQualityLayout.setVisibility(View.VISIBLE);
         final VideoPlayer.Quality currentQuality = videoPlayer.getCurrentQuality();
         final int qualityIndexSelected = videoPlayer.getCurrentQualityIndex();
+        String t = "";
+        if (currentQuality != null) {
+            if (currentQuality.p() >= 2000) {
+                t = LocaleController.getString(R.string.Quality2160Short);
+            } else if (currentQuality.p() >= 1000) {
+                t = LocaleController.getString(R.string.Quality1080Short);
+            } else if (currentQuality.p() >= 700) {
+                t = LocaleController.getString(R.string.Quality720Short);
+            } else {
+                t = currentQuality.p() + "p";
+            }
+        }
+        videoItemIcon.bottomText.setText(t, true);
+        if (videoPreviewFrame != null && currentMessageObject != null && videoPlayer != null) {
+            videoPreviewFrame.open(currentMessageObject, videoPlayer);
+        }
+        if (lastQualityIndexSelected != qualityIndexSelected) {
+            try {
+                CastSync.check(CastSync.TYPE_PHOTOVIEWER);
+                if (ChromecastController.getInstance().isCasting()) {
+                    ChromecastController.getInstance().setCurrentMediaAndCastIfNeeded(getCurrentChromecastMedia());
+                }
+                if (videoPlayer != null) {
+                    CastSync.setPlaying(videoPlayer.isPlaying());
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        }
+    }
+
+    private void updateQualityRows() {
+        boolean multiple = videoPlayer != null && videoPlayer.getQualitiesCount() > 1;
+        videoQualityLayout.setVisibility(multiple ? View.VISIBLE : View.GONE);
+        chooseSpeedLayout.setVisibility(multiple ? View.GONE : View.VISIBLE);
+        if (!multiple) return;
+        final int generation = playerGeneration;
+        final VideoPlayer.Quality currentQuality = videoPlayer.getCurrentQuality();
         if (1 + videoPlayer.getQualitiesCount() != videoQualityItems.size()) {
             videoQualityLayout.removeAllViews();
             videoQualityItems.clear();
@@ -9207,9 +9439,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 item.setColors(0xfffafafa, 0xfffafafa);
                 final int index = i;
                 item.setVisibility(visible ? View.VISIBLE : View.GONE);
-                item.setOnClickListener((view) -> {
-                    chooseQuality(index);
-                });
+                final VideoPlayer.Quality option = q;
+                item.setOnClickListener(view -> chooseQuality(generation, index, option));
                 item.setSelectorColor(0x0fffffff);
                 videoQualityItems.add(item);
             }
@@ -9287,38 +9518,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 }
                 item.setChecked(i == videoPlayer.getSelectedQuality());
                 final int index = i;
-                item.setOnClickListener((view) -> {
-                    chooseQuality(index);
-                });
-            }
-        }
-        String t = "";
-        if (currentQuality != null) {
-            if (currentQuality.p() >= 2000) {
-                t = LocaleController.getString(R.string.Quality2160Short);
-            } else if (currentQuality.p() >= 1000) {
-                t = LocaleController.getString(R.string.Quality1080Short);
-            } else if (currentQuality.p() >= 700) {
-                t = LocaleController.getString(R.string.Quality720Short);
-            } else {
-                t = currentQuality.p() + "p";
-            }
-        }
-        videoItemIcon.bottomText.setText(t, true);
-        if (videoPreviewFrame != null && currentMessageObject != null && videoPlayer != null) {
-            videoPreviewFrame.open(currentMessageObject, videoPlayer);
-        }
-        if (lastQualityIndexSelected != qualityIndexSelected) {
-            try {
-                CastSync.check(CastSync.TYPE_PHOTOVIEWER);
-                if (ChromecastController.getInstance().isCasting()) {
-                    ChromecastController.getInstance().setCurrentMediaAndCastIfNeeded(getCurrentChromecastMedia());
-                }
-                if (videoPlayer != null) {
-                    CastSync.setPlaying(videoPlayer.isPlaying());
-                }
-            } catch (Exception e) {
-                FileLog.e(e);
+                final VideoPlayer.Quality option = q;
+                item.setOnClickListener(view -> chooseQuality(generation, index, option));
             }
         }
     }
@@ -11629,7 +11830,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         hidePipFrame();
         usedSurfaceView = false;
         updateVideoSubtitles(null);
-        if (subtitleItem != null) subtitleItem.setVisibility(View.GONE);
+        if (subtitleItem != null) setSubtitleRowVisible(false);
         videoSizeSet = false;
         textureUploaded = false;
         videoCrossfadeStarted = false;
@@ -11758,6 +11959,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             anim.addUpdateListener(a -> {
                 final float alpha = (float) a.getAnimatedValue();
                 videoPlayerControlFrameLayout.setAlpha(alpha);
+                updateSubtitleControlsInset();
             });
             anim.addListener(new AnimatorListenerAdapter() {
                 @Override
@@ -11773,13 +11975,24 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             videoPlayerControlFrameLayout.setVisibility(visible ? View.VISIBLE : View.GONE);
             videoPlayerControlFrameLayout.setAlpha(visible ? 1f : 0f);
         }
+        updateSubtitleControlsInset();
         if (allowShare && pageBlocksAdapter == null) {
-            if (visible) {
-                menuItem.showSubItem(gallery_menu_share);
-            } else {
-                menuItem.hideSubItem(gallery_menu_share);
-            }
+            final int generation = openGeneration;
+            final int index = currentIndex;
+            final MessageObject media = currentMessageObject;
+            moreMenuUpdates.update(menuItem.getSubItem(gallery_menu_share), () -> {
+                if (generation == openGeneration && allowShare && pageBlocksAdapter == null && isSameMenuMedia(media, index)) {
+                    menuItem.setSubItemShown(gallery_menu_share, videoPlayerControlVisible);
+                }
+            });
         }
+    }
+
+    private boolean isSameMenuMedia(MessageObject media, int index) {
+        if (media == null) return currentMessageObject == null && index == currentIndex;
+        return currentMessageObject == media || currentMessageObject != null && media.currentAccount == currentMessageObject.currentAccount
+                && media.getId() != 0 && media.getId() == currentMessageObject.getId()
+                && media.getDialogId() == currentMessageObject.getDialogId();
     }
 
     private void updateCaptionTextForCurrentPhoto(Object object) {
@@ -12210,7 +12423,172 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return entry.isLivePhoto() ? AndroidUtilities.getPhotoSize() : thumbSize;
     }
 
+    private void finishFilterEdit() {
+        finishFilterEdit(null);
+    }
+
+    private static final class FilterOutput {
+        private final Bitmap.CompressFormat format;
+        private final int account;
+        private final String paintPath;
+        private final MediaController.CropState crop;
+        private final boolean photo, animated;
+        private File filter, image, thumb;
+
+        FilterOutput(MediaController.MediaEditState entry, int account, Bitmap.CompressFormat format, boolean photo, boolean animated) {
+            this.account = account;
+            this.format = format;
+            this.photo = photo;
+            this.animated = animated;
+            crop = entry.cropState != null ? entry.cropState.clone() : null;
+            paintPath = entry.paintPath == null ? null : entry.fullPaintPath != null ? entry.fullPaintPath : entry.paintPath;
+        }
+
+        private File save(Bitmap bitmap, Bitmap overlay, int maxSize, int quality) throws java.io.IOException {
+            if (overlay == null) {
+                TLRPC.PhotoSize size = ImageLoader.scaleAndSaveImage(bitmap, format, maxSize, maxSize, quality, false, 101, 101);
+                if (size == null) return null;
+                File output = FileLoader.getInstance(account).getPathToAttach(size, true);
+                return output != null && output.isFile() && output.length() > 0 ? output : null;
+            }
+            float scale = Math.max(1f, Math.max(overlay.getWidth(), overlay.getHeight()) / (float) maxSize);
+            int w = Math.max(1, (int) (overlay.getWidth() / scale));
+            int h = Math.max(1, (int) (overlay.getHeight() / scale));
+            Bitmap merged = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            File output = null;
+            boolean ok = false;
+            try {
+                Canvas canvas = new Canvas(merged);
+                Rect bounds = new Rect(0, 0, w, h);
+                Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+                canvas.drawBitmap(bitmap, null, bounds, paint);
+                canvas.drawBitmap(overlay, null, bounds, paint);
+                output = new File(getTempFileAbsolutePath());
+                try (FileOutputStream stream = new FileOutputStream(output)) {
+                    if (!merged.compress(format, quality, stream)) return null;
+                }
+                ok = output.length() > 0;
+                return ok ? output : null;
+            } finally {
+                merged.recycle();
+                if (!ok && output != null) output.delete();
+            }
+        }
+
+        boolean write(Bitmap bitmap) {
+            Bitmap cropped = null, paint = null, overlay = null;
+            try {
+                if (bitmap == null || bitmap.isRecycled()) return false;
+                cropped = crop == null ? bitmap : createCroppedBitmap(bitmap, crop, null, true);
+                if (cropped == null) return false;
+                if (paintPath != null) {
+                    paint = BitmapFactory.decodeFile(paintPath);
+                    if (paint == null) return false;
+                    overlay = crop == null ? paint : createCroppedBitmap(paint, crop, null, false);
+                    if (overlay == null) return false;
+                }
+                filter = save(bitmap, null, AndroidUtilities.getPhotoSize(true), 87);
+                if (filter == null) return false;
+                if (photo) {
+                    image = save(cropped, animated ? null : overlay, AndroidUtilities.getPhotoSize(), 87);
+                    if (image == null) return false;
+                }
+                thumb = save(cropped, overlay, thumbSize, 83);
+                return thumb != null;
+            } catch (Exception | OutOfMemoryError error) {
+                FileLog.e(error, false);
+                return false;
+            } finally {
+                if (cropped != null && cropped != bitmap) cropped.recycle();
+                if (overlay != null && overlay != paint) overlay.recycle();
+                if (paint != null) paint.recycle();
+            }
+        }
+
+        void discard() {
+            if (filter != null) filter.delete();
+            if (image != null) image.delete();
+            if (thumb != null) thumb.delete();
+        }
+
+        void commit(MediaController.MediaEditState entry) {
+            String[] previous = {entry.filterPath, entry.imagePath, entry.thumbPath};
+            entry.filterPath = filter.getAbsolutePath();
+            entry.imagePath = image != null ? image.getAbsolutePath() : null;
+            entry.thumbPath = thumb.getAbsolutePath();
+            for (String path : previous) {
+                if (path == null || path.equals(entry.getPath()) || path.equals(entry.filterPath)
+                        || path.equals(entry.imagePath) || path.equals(entry.thumbPath)
+                        || path.equals(entry.paintPath) || path.equals(entry.fullPaintPath)) continue;
+                new File(path).delete();
+            }
+        }
+    }
+
+    private void finishFilterEdit(Runnable afterApply) {
+        final PhotoFilterView filter = photoFilterView;
+        if (filter == null || currentEditMode != EDIT_MODE_FILTER || switchingToMode != -1
+                || currentIndex < 0 || currentIndex >= imagesArrLocals.size()) return;
+        final Object selection = imagesArrLocals.get(currentIndex);
+        if (!(selection instanceof MediaController.MediaEditState)) return;
+        final MediaController.MediaEditState entry = (MediaController.MediaEditState) selection;
+        final int index = currentIndex;
+        final int generation = openGeneration;
+        final int binding = parentBindingGeneration;
+        final int account = currentAccount;
+        final java.util.function.BooleanSupplier valid = () -> isVisible && generation == openGeneration
+                && binding == parentBindingGeneration && currentAccount == account
+                && photoFilterView == filter && currentEditMode == EDIT_MODE_FILTER && switchingToMode == -1
+                && index == currentIndex && index < imagesArrLocals.size() && imagesArrLocals.get(index) == entry
+                && parentActivity != null && !parentActivity.isFinishing() && !parentActivity.isDestroyed();
+        filter.requestFilteredBitmap(bitmap -> {
+            if (!valid.getAsBoolean()) {
+                if (bitmap != null) bitmap.recycle();
+                return;
+            }
+            Bitmap result = stickerMakerView == null || bitmap == null ? bitmap
+                    : stickerMakerView.cutSegmentInFilteredBitmap(bitmap, centerImage.getOrientation());
+            if (result == null) {
+                if (bitmap != null) bitmap.recycle();
+                android.widget.Toast.makeText(parentActivity, getString(R.string.ErrorOccurred), android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            final MediaController.SavedFilterState state = filter.getSavedFilterState();
+            final FilterOutput output = new FilterOutput(entry, account, getCompressFormat(),
+                    !isCurrentVideo || entry.isLivePhoto(), entry.paintPath != null && hasAnimatedMediaEntities());
+            filter.setApplyingFilter(true);
+            Utilities.Callback<Boolean> complete = success -> {
+                filter.setApplyingFilter(false);
+                boolean current = valid.getAsBoolean();
+                if (!success || !current) {
+                    output.discard();
+                    result.recycle();
+                    if (current) {
+                        android.widget.Toast.makeText(parentActivity, getString(R.string.ErrorOccurred), android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                    return;
+                }
+                output.commit(entry);
+                if (entry.imagePath != null) currentImagePath = entry.imagePath;
+                filter.confirmFilterState(state);
+                applyCurrentEditMode(result, state);
+                if (valid.getAsBoolean()) {
+                    if (afterApply != null) afterApply.run();
+                    else switchToEditMode(EDIT_MODE_NONE);
+                }
+            };
+            if (!Utilities.themeQueue.postRunnable(() -> {
+                boolean saved = output.write(result);
+                AndroidUtilities.runOnUIThread(() -> complete.run(saved));
+            })) complete.run(false);
+        });
+    }
+
     private void applyCurrentEditMode() {
+        applyCurrentEditMode(null, null);
+    }
+
+    private void applyCurrentEditMode(Bitmap filtered, MediaController.SavedFilterState filters) {
         if (currentIndex < 0 || currentIndex >= imagesArrLocals.size()) {
             return;
         }
@@ -12249,9 +12627,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 orientation = new int[]{centerImage.getOrientation(), centerImage.getInvert()};
             }
         } else if (currentEditMode == EDIT_MODE_FILTER) {
-            bitmap = photoFilterView.getBitmap();
-            bitmap = stickerMakerView.cutSegmentInFilteredBitmap(bitmap, centerImage.getOrientation());
-            savedFilterState = photoFilterView.getSavedFilterState();
+            if (filtered == null || filters == null) return;
+            bitmap = filtered;
+            savedFilterState = filters;
         } else if (currentEditMode == EDIT_MODE_PAINT) {
             if (sendPhotoType == 0 || sendPhotoType == SELECT_TYPE_AVATAR || sendPhotoType == SELECT_TYPE_STICKER || sendPhotoType == 2) {
                 entities = new ArrayList<>();
@@ -12294,13 +12672,15 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             return;
         }
 
-        if (entry.thumbPath != null) {
-            new File(entry.thumbPath).delete();
-            entry.thumbPath = null;
-        }
-        if (entry.imagePath != null) {
-            new File(entry.imagePath).delete();
-            entry.imagePath = null;
+        if (currentEditMode != EDIT_MODE_FILTER) {
+            if (entry.thumbPath != null) {
+                new File(entry.thumbPath).delete();
+                entry.thumbPath = null;
+            }
+            if (entry.imagePath != null) {
+                new File(entry.imagePath).delete();
+                entry.imagePath = null;
+            }
         }
 
         if (currentEditMode == EDIT_MODE_CROP || currentEditMode == EDIT_MODE_NONE && sendPhotoType == SELECT_TYPE_AVATAR) {
@@ -12341,54 +12721,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     bitmap.recycle();
                     bitmap = croppedBitmap;
                 }
-            }
-        } else if (currentEditMode == EDIT_MODE_FILTER) {
-            if (entry.filterPath != null) {
-                new File(entry.filterPath).delete();
-            }
-            TLRPC.PhotoSize size = ImageLoader.scaleAndSaveImage(bitmap, getCompressFormat(), AndroidUtilities.getPhotoSize(true), AndroidUtilities.getPhotoSize(true), 87, false, 101, 101);
-            entry.filterPath = FileLoader.getInstance(currentAccount).getPathToAttach(size, true).toString();
-            Bitmap b = entry.cropState != null ? createCroppedBitmap(bitmap, entry.cropState, null, true) : bitmap;
-            if (entry.paintPath == null) {
-                if (!isCurrentVideo || entry.isLivePhoto()) {
-                    size = ImageLoader.scaleAndSaveImage(b, getCompressFormat(), AndroidUtilities.getPhotoSize(), AndroidUtilities.getPhotoSize(), 87, false, 101, 101);
-                    entry.imagePath = currentImagePath = FileLoader.getInstance(currentAccount).getPathToAttach(size, true).toString();
-                }
-                size = ImageLoader.scaleAndSaveImage(b, getCompressFormat(), thumbSize, thumbSize, 83, false, 101, 101);
-                entry.thumbPath = FileLoader.getInstance(currentAccount).getPathToAttach(size, true).toString();
-            } else {
-                String path = entry.fullPaintPath;
-                Bitmap fullPaintBitmap = entry.paintPath.equals(entry.fullPaintPath) ? paintingOverlay.getBitmap() : null;
-                Bitmap paintBitmap;
-                boolean recyclePaint;
-                if (entry.cropState != null) {
-                    if (fullPaintBitmap == null) {
-                        Bitmap b2 = BitmapFactory.decodeFile(entry.fullPaintPath);
-                        paintBitmap = createCroppedBitmap(b2, entry.cropState, null, false);
-                        b2.recycle();
-                    } else {
-                        paintBitmap = createCroppedBitmap(fullPaintBitmap, entry.cropState, null, false);
-                    }
-                    recyclePaint = true;
-                } else {
-                    paintBitmap = fullPaintBitmap;
-                    recyclePaint = false;
-                }
-                if (!isCurrentVideo || entry.isLivePhoto()) {
-                    if (hasAnimatedMediaEntities()) {
-                        size = ImageLoader.scaleAndSaveImage(b, getCompressFormat(), AndroidUtilities.getPhotoSize(), AndroidUtilities.getPhotoSize(), 87, false, 101, 101);
-                        entry.imagePath = currentImagePath = FileLoader.getInstance(currentAccount).getPathToAttach(size, true).toString();
-                    } else {
-                        mergeImages(entry.imagePath = getTempFileAbsolutePath(), path, paintBitmap, b, AndroidUtilities.getPhotoSize(), true);
-                    }
-                }
-                mergeImages(entry.thumbPath = getTempFileAbsolutePath(), path, paintBitmap, b, thumbSize, true);
-                if (recyclePaint) {
-                    paintBitmap.recycle();
-                }
-            }
-            if (entry.cropState != null) {
-                b.recycle();
             }
         } else if (currentEditMode == EDIT_MODE_PAINT) {
             if (entry.paintPath != null) {
@@ -13626,10 +13958,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 Bitmap bitmapMask = stickerMakerView.getSegmentedDarkMaskImage();
                 photoFilterView = new PhotoFilterView(parentActivity, filterVideo ? (VideoEditTextureView) videoTextureView : null, bitmap, bitmapMask, orientation, state, filterVideo ? null : paintingOverlay, hasFaces, !filterVideo && (editState.cropState != null && editState.cropState.mirrored || cropTransform.isMirrored()), true, null, resourcesProvider);
                 containerView.addView(photoFilterView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-                photoFilterView.getDoneTextView().setOnClickListener(v -> {
-                    applyCurrentEditMode();
-                    switchToEditMode(EDIT_MODE_NONE);
-                });
+                photoFilterView.getDoneTextView().setOnClickListener(v -> finishFilterEdit());
                 photoFilterView.getCancelTextView().setOnClickListener(v -> {
                     if (photoFilterView.hasChanges()) {
                         if (parentActivity == null) {
@@ -14454,12 +14783,27 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
     }
 
+    private int getViewerMenuMaxHeight() {
+        if (windowView == null || windowView.getMeasuredHeight() == 0 || !usesLandscapeMediaViewport()) return 0;
+        return Math.max(1, windowView.getMeasuredHeight() - insets.top - stableBottomInset - dp(8) - dp(16));
+    }
+
+    private boolean usesLandscapeMediaViewport() {
+        return windowView != null && windowView.getMeasuredWidth() > windowView.getMeasuredHeight()
+                && !inBubbleMode && currentEditMode == EDIT_MODE_NONE && sendPhotoType != SELECT_TYPE_AVATAR
+                && imagesArrLocals.isEmpty() && (centerImageIsVideo || imagesArr.size() > 1 || pageBlocksAdapter != null);
+    }
+
+    private boolean canHideNavigationBar() {
+        return containerView.getPaddingLeft() > 0 || containerView.getPaddingRight() > 0;
+    }
+
     private void updateContainerFlags(boolean actionBarVisible) {
         if (sendPhotoType != SELECT_TYPE_AVATAR && containerView != null) {
             int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
             if (!actionBarVisible) {
                 flags |= View.SYSTEM_UI_FLAG_FULLSCREEN;
-                if (containerView.getPaddingLeft() > 0 || containerView.getPaddingRight() > 0) {
+                if (canHideNavigationBar()) {
                     flags |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
                 }
             }
@@ -15791,43 +16135,23 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 menuItem.hideSubItem(gallery_menu_hide_translation);
             } else {
                 TranslateController translateController = MessagesController.getInstance(currentAccount).getTranslateController();
-                if (wasIndex != switchingToIndex) {
+                if (wasIndex != switchingToIndex || force && currentMessageObject != newMessageObject) {
                     captionTranslated = false;
                     captionDetectedLanguage = null;
                 }
                 if (translateController.isContextTranslateEnabled()) {
                     final MessageObject messageObject = newMessageObject;
+                    final int generation = openGeneration;
                     translateController.detectPhotoLanguage(messageObject, lng -> {
-                        if (index != switchingToIndex) {
-                            return;
-                        }
+                        if (generation != openGeneration || index != switchingToIndex || index < 0
+                                || index >= imagesArr.size() || imagesArr.get(index) != messageObject) return;
                         captionDetectedLanguage = lng;
-                        if (translateController.isContextTranslateEnabled() && translateController.canTranslatePhoto(messageObject, captionDetectedLanguage)) {
-                            if (captionTranslated) {
-                                menuItem.showSubItem(gallery_menu_hide_translation);
-                                menuItem.hideSubItem(gallery_menu_translate);
-                            } else {
-                                menuItem.showSubItem(gallery_menu_translate);
-                                menuItem.hideSubItem(gallery_menu_hide_translation);
-                            }
-                        } else {
-                            menuItem.hideSubItem(gallery_menu_translate);
-                            menuItem.hideSubItem(gallery_menu_hide_translation);
-                        }
+                        updateTranslationItems(translateController.isContextTranslateEnabled()
+                                && translateController.canTranslatePhoto(messageObject, captionDetectedLanguage));
                     });
                 }
-                if (translateController.isContextTranslateEnabled() && translateController.canTranslatePhoto(newMessageObject, captionDetectedLanguage)) {
-                    if (captionTranslated) {
-                        menuItem.showSubItem(gallery_menu_hide_translation);
-                        menuItem.hideSubItem(gallery_menu_translate);
-                    } else {
-                        menuItem.showSubItem(gallery_menu_translate);
-                        menuItem.hideSubItem(gallery_menu_hide_translation);
-                    }
-                } else {
-                    menuItem.hideSubItem(gallery_menu_translate);
-                    menuItem.hideSubItem(gallery_menu_hide_translation);
-                }
+                updateTranslationItems(translateController.isContextTranslateEnabled()
+                        && translateController.canTranslatePhoto(newMessageObject, captionDetectedLanguage));
                 allowShare = !noforwards;
                 if (newMessageObject.isNewGif() && allowShare && !DialogObject.isEncryptedDialog(newMessageObject.getDialogId())) {
                     menuItem.showSubItem(gallery_menu_savegif);
@@ -15864,11 +16188,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         setItemVisible(pipItem, true, !masksItemVisible && editItem.getAlpha() <= 0);
                     }
                     setItemVisible(editItem, false, false);
-                    if (newMessageObject.hasAttachedStickers() && !DialogObject.isEncryptedDialog(newMessageObject.getDialogId())) {
-                        menuItem.showSubItem(gallery_menu_masks2);
-                    } else {
-                        menuItem.hideSubItem(gallery_menu_masks2);
-                    }
+                    updateMessageMenuRow(gallery_menu_masks2, newMessageObject, newMessageObject.hasAttachedStickers()
+                            && !DialogObject.isEncryptedDialog(newMessageObject.getDialogId()));
                     menuItem.checkHideMenuItem();
                 } else {
                     speedItem.setVisibility(View.GONE);
@@ -16018,7 +16339,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 allowShare = true;
                 galleryButton.setVisibility(View.VISIBLE);
                 galleryGap.setVisibility(View.VISIBLE);
-                menuItem.showSubItem(gallery_menu_share);
+                updateMessageMenuRow(gallery_menu_share, newMessageObject, true);
             }
             groupedPhotosListView.fillList();
         } else if (!secureDocuments.isEmpty()) {
@@ -16993,7 +17314,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
         int prevIndex = currentIndex;
         currentIndex = index;
-        setIsAboutToSwitchToIndex(currentIndex, init, animateCaption);
+        setIsAboutToSwitchToIndex(currentIndex, init, animateCaption, force);
 
         boolean isVideo = false;
         boolean isLivePhoto = false;
@@ -17298,6 +17619,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
         centerImageIsVideo = isVideo;
         centerImageIsLivePhoto = isLivePhoto;
+        if (isVideo != prevIsVideo && imagesArr.size() <= 1 && windowView != null) windowView.requestLayout();
 
         if (prevIndex == -1 || force) {
             setImages();
@@ -19196,6 +19518,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 layoutParams.height = 100;
             }
 
+            final float sourceX = object.viewX + drawRegion.left * object.scale;
             for (int i = 0; i < animatingImageViews.length; i++) {
                 if (animatingImageViews.length > 1 || object.fadeIn) {
                     animatingImageViews[i].setAlpha(0.0f);
@@ -19206,7 +19529,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 animatingImageViews[i].setPivotY(0.0f);
                 animatingImageViews[i].setScaleX(object.scale);
                 animatingImageViews[i].setScaleY(object.scale);
-                animatingImageViews[i].setTranslationX(object.viewX + drawRegion.left * object.scale);
+                animatingImageViews[i].setTranslationX(sourceX);
                 animatingImageViews[i].setTranslationY(object.viewY + drawRegion.top * object.scale);
                 animatingImageViews[i].setLayoutParams(layoutParams);
             }
@@ -19223,7 +19546,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                         animatingImageViews[1].setAlpha(1.0f);
                         animatingImageViews[1].setAdditionalTranslationX(-getLeftInset());
                     }
-                    animatingImageViews[0].setTranslationX(animatingImageViews[0].getTranslationX() + getLeftInset());
+                    animatingImageViews[0].setTranslationX(sourceX);
                     float scaleX;
                     float scaleY;
                     float scale;
@@ -19643,6 +19966,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     public void injectVideoPlayerToMediaController() {
+        if (videoPlayer == null || currentMessageObject == null || !currentMessageObject.isVideo()) return;
         if (videoPlayer.isPlaying() && !videoPlayer.isWaitingForLocalTracks()) {
             if (playerLooping) {
                 videoPlayer.setLooping(false);
@@ -26176,11 +26500,15 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
             setMeasuredDimension(widthSize, heightSize);
 
-            int bottomInsets = insets.bottom;
-            heightSize -= bottomInsets;
+            final boolean media = usesLandscapeMediaViewport();
+            final int reserved = media ? (canHideNavigationBar() ? fullscreenBottomInset : stableBottomInset) : insets.bottom;
+            final int controlsInset = media ? Math.max(0, stableBottomInset - reserved) : 0;
+            if (containerView.controlsBottomInset != controlsInset) {
+                containerView.controlsBottomInset = controlsInset;
+                containerView.forceLayout();
+            }
             widthSize -= getPaddingLeft() + getPaddingRight();
-            heightSize -= getPaddingBottom();
-            // setMeasuredDimension(widthSize, heightSize);
+            heightSize = Math.max(0, heightSize - getPaddingBottom() - reserved);
             if (mediaGlowView != null) {
                 mediaGlowView.measure(
                         MeasureSpec.makeMeasureSpec(widthSize, MeasureSpec.EXACTLY),
@@ -26208,7 +26536,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             }
             animatingImageView.layout(getPaddingLeft(), 0, getPaddingLeft() + animatingImageView.getMeasuredWidth(), animatingImageView.getMeasuredHeight());
             containerView.layout(getPaddingLeft(), 0, getPaddingLeft() + containerView.getMeasuredWidth(), containerView.getMeasuredHeight());
-            navigationBar.layout(getPaddingLeft(), containerView.getMeasuredHeight(), navigationBar.getMeasuredWidth(), containerView.getMeasuredHeight() + navigationBar.getMeasuredHeight());
+            int navigationBottom = getMeasuredHeight() - getPaddingBottom();
+            navigationBar.layout(getPaddingLeft(), navigationBottom - navigationBar.getMeasuredHeight(),
+                    getPaddingLeft() + navigationBar.getMeasuredWidth(), navigationBottom);
             for (int i = 0; i < getChildCount(); i++) {
                 final View child = getChildAt(i);
                 if (child instanceof SimpleActionBarMenuOverlay && child.getVisibility() != GONE) {

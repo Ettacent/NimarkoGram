@@ -492,6 +492,8 @@ public class DraftsController {
         public String caption;
         public ArrayList<TLRPC.MessageEntity> captionEntities;
         public final ArrayList<TLRPC.InputPrivacyRule> privacyRules = new ArrayList<>();
+        private static final int AUDIENCE_VERSION_1 = 0x4e475031;
+        private StoryPrivacyBottomSheet.StoryPrivacy savedAudience;
 
         public String paintFilePath;
         public String paintEntitiesFilePath;
@@ -566,7 +568,15 @@ public class DraftsController {
             final CharSequence[] caption = new CharSequence[] { entry.caption };
             this.captionEntities = entry.captionEntitiesAllowed ? MediaDataController.getInstance(entry.currentAccount).getEntities(caption, true) : null;
             this.caption = caption[0] == null ? "" : caption[0].toString();
-            this.privacyRules.addAll(entry.privacyRules);
+            if (entry.privacy != null && !entry.privacy.isShare() && (!entry.privacy.matchesRules(entry.privacyRules)
+                    || !entry.privacy.selectedUserIdsByGroup.isEmpty())) {
+                savedAudience = entry.privacy.snapshot();
+            }
+            if (entry.privacy != null && !entry.privacy.matchesRules(entry.privacyRules)) {
+                this.privacyRules.add(new TLRPC.TL_inputPrivacyValueAllowUsers());
+            } else {
+                this.privacyRules.addAll(entry.privacyRules);
+            }
             this.paintFilePath = entry.paintFile == null ? "" : entry.paintFile.toString();
             this.paintEntitiesFilePath = entry.paintEntitiesFile == null ? "" : entry.paintEntitiesFile.toString();
             this.averageDuration = entry.averageDuration;
@@ -656,6 +666,11 @@ public class DraftsController {
             }
             entry.privacyRules.clear();
             entry.privacyRules.addAll(privacyRules);
+            if (savedAudience != null) {
+                entry.setPrivacy(savedAudience.snapshot());
+            } else if (!privacyRules.isEmpty()) {
+                entry.privacy = new StoryPrivacyBottomSheet.StoryPrivacy(entry.privacyRules);
+            }
             if (paintFilePath != null) {
                 entry.paintFile = new File(paintFilePath);
             }
@@ -863,6 +878,10 @@ public class DraftsController {
                 stream.writeInt32(TLRPC.TL_null.constructor);
             } else {
                 audioDocument.serializeToStream(stream);
+            }
+            if (savedAudience != null) {
+                stream.writeInt32(AUDIENCE_VERSION_1);
+                StoryPrivacySelector.write(stream, savedAudience);
             }
         }
 
@@ -1081,6 +1100,13 @@ public class DraftsController {
                 magic = stream.readInt32(exception);
                 if (magic == TLRPC.TL_inputDocument.constructor) {
                     audioDocument = TLRPC.InputDocument.TLdeserialize(stream, magic, exception);
+                }
+            }
+            if (stream.remaining() >= 4 && stream.readInt32(false) == AUDIENCE_VERSION_1) {
+                try {
+                    savedAudience = StoryPrivacySelector.read(stream);
+                } catch (RuntimeException error) {
+                    savedAudience = StoryPrivacySelector.requireSelection();
                 }
             }
         }

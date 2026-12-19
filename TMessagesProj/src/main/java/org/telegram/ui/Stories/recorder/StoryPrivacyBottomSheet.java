@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Stories.recorder;
 
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.translitSafe;
@@ -159,7 +160,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     private int commentsPrice = 0;
     private int storiesCount = 1;
 
-    private HashSet<Long> mergeUsers(ArrayList<Long> users, HashMap<Long, ArrayList<Long>> usersByGroup) {
+    private static HashSet<Long> mergeUsers(ArrayList<Long> users, HashMap<Long, ArrayList<Long>> usersByGroup) {
         HashSet<Long> set = new HashSet<>();
         if (users != null) {
             set.addAll(users);
@@ -178,6 +179,39 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     private boolean liveSettings;
     private int activePage = PAGE_TYPE_CLOSE_FRIENDS;
     private int selectedType = TYPE_EVERYONE;
+
+    private static HashMap<Long, Boolean> blocklistEdits(HashSet<Long> server, LongSparseArray<Boolean> changes, HashMap<Long, ArrayList<Long>> groups) {
+        HashMap<Long, Boolean> edits = new HashMap<>();
+        for (int i = 0; i < changes.size(); i++) {
+            long id = changes.keyAt(i);
+            boolean selected = changes.valueAt(i);
+            if (server.contains(id) != selected) edits.put(id, selected);
+        }
+        for (ArrayList<Long> members : groups.values()) {
+            for (long id : members) {
+                if (server.contains(id)) edits.remove(id);
+                else edits.put(id, true);
+            }
+        }
+        return edits;
+    }
+
+    private static void removeSelectedUser(ArrayList<Long> selected, HashMap<Long, ArrayList<Long>> groups, long id, LongSparseArray<Boolean> changes) {
+        HashSet<Long> remaining = new HashSet<>(selected);
+        Iterator<ArrayList<Long>> iterator = groups.values().iterator();
+        while (iterator.hasNext()) {
+            ArrayList<Long> members = iterator.next();
+            if (members.contains(id)) {
+                for (long member : members) {
+                    if (remaining.add(member) && member != id) changes.put(member, true);
+                }
+                iterator.remove();
+            }
+        }
+        remaining.remove(id);
+        selected.clear();
+        selected.addAll(remaining);
+    }
     private boolean startedFromSendAsMessage;
     private boolean sendAsMessageEnabled = false;
 
@@ -246,6 +280,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
             headerView = new HeaderCell(context, resourcesProvider);
             headerView.setOnCloseClickListener(() -> {
+                if (savingAudience || startingLive) return;
                 if (pageType == PAGE_TYPE_SHARE) {
                     dismiss();
                 } else {
@@ -276,12 +311,6 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     contentView.invalidate();
                     containerView.invalidate();
 
-                    if (pageType == PAGE_TYPE_BLOCKLIST && listView.getChildCount() > 0) {
-                        int position = listView.getChildAdapterPosition(listView.getChildAt(0));
-                        if (position >= MessagesController.getInstance(currentAccount).getStoriesController().blocklist.size()) {
-                            MessagesController.getInstance(currentAccount).getStoriesController().loadBlocklist(false);
-                        }
-                    }
                 }
 
                 @Override
@@ -297,6 +326,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 }
             });
             listView.setOnItemClickListener((view, position, x, y) -> {
+                if (busy() || !ownsAccount()) return;
                 if (position < 0 || position >= items.size()) {
                     return;
                 }
@@ -304,6 +334,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 if (item.viewType == VIEW_TYPE_USER) {
                     if (item.sendAs && canChangePeer) {
                         new ChoosePeerSheet(context, currentAccount, isLive, selectedPeer, peer -> {
+                            if (busy() || !ownsAccount()) return;
                             selectedPeer = peer;
                             selectedAlbums.clear();
                             if (isLive && isRtmpStream) {
@@ -323,6 +354,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     if (item.type == TYPE_CLOSE_FRIENDS) {
                         if (selectedType == TYPE_CLOSE_FRIENDS || getCloseFriends().isEmpty()) {
                             activePage = PAGE_TYPE_CLOSE_FRIENDS;
+                            requestContacts(true);
                             viewPager.scrollToPosition(1);
                         }
                         selectedType = TYPE_CLOSE_FRIENDS;
@@ -372,12 +404,6 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                                 .setPositiveButton(getString(R.string.OK), null)
                                 .show();
                         } else if (selectedUsersByGroup.containsKey(id)) {
-                            ArrayList<Long> userIds = selectedUsersByGroup.get(id);
-                            if (userIds != null) {
-                                for (long userId : userIds) {
-                                    changelog.put(userId, false);
-                                }
-                            }
                             selectedUsersByGroup.remove(id);
                             updateSpans(true);
                         } else {
@@ -447,37 +473,18 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                             selectedType = 0;
                         }
                         final long id = item.user.id;
-                        HashSet<Long> userIds = new HashSet<>(selectedUsers);
-                        if (selectedUsers.contains(id)) {
-                            Iterator<Map.Entry<Long, ArrayList<Long>>> iterator = selectedUsersByGroup.entrySet().iterator();
-                            while (iterator.hasNext()) {
-                                Map.Entry<Long, ArrayList<Long>> entry = iterator.next();
-                                if (entry.getValue().contains(id)) {
-                                    iterator.remove();
-                                    userIds.addAll(entry.getValue());
-                                }
-                            }
-                            userIds.remove(id);
-                            changelog.put(id, false);
+                        if (mergeUsers(selectedUsers, selectedUsersByGroup).contains(id)) {
+                            removeSelectedUser(selectedUsers, selectedUsersByGroup, id, changelog);
+                            trackChange(id, false);
                         } else {
-                            Iterator<Map.Entry<Long, ArrayList<Long>>> iterator = selectedUsersByGroup.entrySet().iterator();
-                            while (iterator.hasNext()) {
-                                Map.Entry<Long, ArrayList<Long>> entry = iterator.next();
-                                if (entry.getValue().contains(id)) {
-                                    iterator.remove();
-                                    userIds.addAll(entry.getValue());
-                                }
-                            }
-                            userIds.add(id);
+                            selectedUsers.add(id);
                             if (!TextUtils.isEmpty(query)) {
                                 searchField.setText("");
                                 query = null;
                                 updateItems(false);
                             }
-                            changelog.put(id, true);
+                            trackChange(id, true);
                         }
-                        selectedUsers.clear();
-                        selectedUsers.addAll(userIds);
                         updateSpans(true);
                     }
                     updateCheckboxes(true);
@@ -731,7 +738,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
         @Override
         public void didReceivedNotification(int id, int account, Object... args) {
-            if (id == NotificationCenter.chatInfoDidLoad) {
+            if (id == NotificationCenter.chatInfoDidLoad && account == currentAccount && ownsAccount()) {
                 TLRPC.ChatFull chatFull = (TLRPC.ChatFull) args[0];
                 if (chatFull == null || progressDialog == null || waitingForChatId != chatFull.id) {
                     return;
@@ -744,6 +751,39 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         }
 
         private void selectChat(long id, TLRPC.ChatParticipants participants) {
+            selectChat(id, participants, false);
+        }
+
+        private void selectChat(long id, TLRPC.ChatParticipants participants, boolean retried) {
+            if (!ownsAccount() || busy() || viewPager.getCurrentView() != this) return;
+            if (progressDialog != null && waitingForChatId == id) {
+                progressDialog.dismissUnless(350);
+                progressDialog = null;
+                waitingForChatId = -1;
+            }
+            if (participants == null || participants.participants == null || participants.participants.isEmpty()) {
+                showPrivacyError();
+                return;
+            }
+            ArrayList<Long> missing = new ArrayList<>();
+            for (TLRPC.ChatParticipant participant : participants.participants) {
+                if (participant == null || participant.user_id <= 0) {
+                    showPrivacyError();
+                    return;
+                }
+                if (participant.user_id != ownerId && MessagesController.getInstance(currentAccount).getUser(participant.user_id) == null) {
+                    missing.add(participant.user_id);
+                }
+            }
+            if (!missing.isEmpty()) {
+                if (retried) {
+                    showPrivacyError();
+                } else {
+                    resolveUsers(missing, () -> selectChat(id, participants, true));
+                }
+                return;
+            }
+            final int version = selectionVersion;
             ArrayList<Long> groupUsers = new ArrayList<>();
             ArrayList<Long> nonContactsUsers = new ArrayList<>();
             final boolean mustBeContacts = pageType == PAGE_TYPE_CLOSE_FRIENDS || pageType == PAGE_TYPE_EXCLUDE_CONTACTS;
@@ -757,7 +797,6 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         } else {
                             groupUsers.add(userId);
                         }
-                        selectedUsers.remove(userId);
                     }
                 }
             }
@@ -771,10 +810,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     new AlertDialog.Builder(getContext(), resourcesProvider)
                         .setMessage(LocaleController.formatPluralString("StoryPrivacyGroupNonContacts", nonContactsUsers.size()))
                         .setPositiveButton(LocaleController.formatPluralString("StoryPrivacyGroupAddContacts", groupUsers.size()), (di, a) -> {
+                            if (version != selectionVersion || !ownsAccount() || busy() || viewPager.getCurrentView() != this) return;
                             selectedUsersByGroup.put(id, groupUsers);
-                            for (long userId : groupUsers) {
-                                changelog.put(userId, true);
-                            }
                             updateSpans(true);
                             updateButton(true);
                             updateCheckboxes(true);
@@ -786,9 +823,6 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 }
             } else {
                 selectedUsersByGroup.put(id, groupUsers);
-                for (long userId : groupUsers) {
-                    changelog.put(userId, true);
-                }
                 updateSpans(true);
                 updateButton(true);
                 updateCheckboxes(true);
@@ -848,7 +882,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         }
 
         private void onButton1Click(View v) {
-            if (button.isLoading()) {
+            if (button.isLoading() || busy() || !ownsAccount()) {
                 return;
             }
             final MessagesController messagesController = MessagesController.getInstance(currentAccount);
@@ -858,33 +892,70 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 }
                 dismiss();
             } else if (pageType == PAGE_TYPE_CLOSE_FRIENDS) {
+                if (!contactsReady()) {
+                    requestContacts(true);
+                    updateButton(true);
+                    return;
+                }
+                applyCloseFriends();
+                final HashSet<Long> requested = mergeUsers(selectedUsers, selectedUsersByGroup);
                 TLRPC.TL_editCloseFriends req = new TLRPC.TL_editCloseFriends();
-                req.id.addAll(selectedUsers);
+                req.id.addAll(requested);
+                int revision = ++selectionVersion;
                 button.setLoading(true);
-                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                savingAudience = true;
+                Runnable timeout = () -> {
+                    if (revision != selectionVersion) return;
+                    selectionVersion++;
+                    savingAudience = false;
+                    reconcileCloseFriends();
+                    if (!ownsAccount()) return;
                     button.setLoading(false);
-                    if (res != null) {
-                        ArrayList<TLObject> users = getContacts();
-                        for (int i = 0; i < users.size(); ++i) {
-                            TLRPC.User u = (TLRPC.User) users.get(i);
-                            if (u == null) {
-                                continue;
-                            }
-                            boolean shouldBeCloseFriend = selectedUsers.contains(u.id);
-                            if (shouldBeCloseFriend != u.close_friend) {
-                                u.flags2 = (u.close_friend = shouldBeCloseFriend) ? (u.flags2 | 4) : (u.flags2 &~ 4);
-                                messagesController.putUser(u, false);
-                            }
-                        }
+                    updateButton(true);
+                    showPrivacyError();
+                };
+                AndroidUtilities.runOnUIThread(timeout, 20000);
+                int requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    AndroidUtilities.cancelRunOnUIThread(timeout);
+                    if (!InAppNotifications.isCurrent(currentAccount, ownerId, ownerSession)) return;
+                    boolean saved = err == null && res instanceof TLRPC.TL_boolTrue;
+                    if (revision != selectionVersion) {
+                        if (saved) reconcileCloseFriends();
+                        return;
                     }
+                    savingAudience = false;
+                    if (saved) {
+                        ArrayList<TLRPC.User> changed = new ArrayList<>();
+                        for (TLObject contact : getContacts()) {
+                            TLRPC.User user = (TLRPC.User) contact;
+                            boolean selected = requested.contains(user.id);
+                            if (selected == user.close_friend) continue;
+                            user.close_friend = selected;
+                            user.flags2 = selected ? user.flags2 | 4 : user.flags2 & ~4;
+                            messagesController.putUser(user, false);
+                            changed.add(user);
+                        }
+                        if (!changed.isEmpty()) MessagesStorage.getInstance(currentAccount).putUsersAndChats(changed, null, true, true);
+                    }
+                    if (!ownsAccount() || pageType != PAGE_TYPE_CLOSE_FRIENDS) return;
+                    button.setLoading(false);
+                    updateButton(true);
+                    if (!saved) {
+                        showPrivacyError();
+                        return;
+                    }
+                    changelog.clear();
                     closeKeyboard();
                     if (isEdit) {
                         done(new StoryPrivacy(TYPE_CLOSE_FRIENDS, currentAccount, null), StoryPrivacyBottomSheet.this::dismiss);
                     } else {
-                        closeKeyboard();
                         viewPager.scrollToPosition(0);
                     }
                 }));
+                if (requestId <= 0) {
+                    AndroidUtilities.cancelRunOnUIThread(timeout);
+                    timeout.run();
+                }
             } else if (pageType == PAGE_TYPE_SHARE) {
                 if (!applyWhenDismiss) {
                     StoryPrivacy privacy;
@@ -945,10 +1016,25 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     viewPager.scrollToPosition(0);
                 }
             } else if (pageType == PAGE_TYPE_BLOCKLIST) {
-                HashSet<Long> users = mergeUsers(selectedUsers, selectedUsersByGroup);
+                StoriesController stories = messagesController.getStoriesController();
+                if (!stories.isBlocklistReady()) {
+                    if (!stories.isBlocklistSaving()) stories.loadBlocklist(true);
+                    return;
+                }
+                HashMap<Long, Boolean> edits = blocklistEdits(stories.blocklist, changelog, selectedUsersByGroup);
+                int revision = selectionVersion;
                 button.setLoading(true);
-                MessagesController.getInstance(currentAccount).getStoriesController().updateBlockedUsers(users, () -> {
+                savingAudience = true;
+                stories.saveStoryBlocklistChanges(edits, saved -> {
+                    savingAudience = false;
+                    if (!ownsAccount() || revision != selectionVersion || pageType != PAGE_TYPE_BLOCKLIST) return;
                     button.setLoading(false);
+                    if (!saved) {
+                        showPrivacyError();
+                        updateButton(true);
+                        return;
+                    }
+                    changelog.clear();
                     closeKeyboard();
                     viewPager.scrollToPosition(0);
                 });
@@ -964,7 +1050,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 activePage = PAGE_TYPE_SEND_AS_MESSAGE;
                 viewPager.scrollToPosition(1);
             } else {
-                StoryPrivacyBottomSheet sheet = new StoryPrivacyBottomSheet(PAGE_TYPE_SEND_AS_MESSAGE, getContext(), resourcesProvider)
+                StoryPrivacyBottomSheet sheet = new StoryPrivacyBottomSheet(PAGE_TYPE_SEND_AS_MESSAGE, getContext(), resourcesProvider, currentAccount)
                     .whenSelectedShare(users -> {
                         done(new StoryPrivacy(TYPE_AS_MESSAGE, currentAccount, users), StoryPrivacyBottomSheet.this::dismiss);
                     });
@@ -998,6 +1084,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
         public void bind(int pageType) {
             this.pageType = pageType;
+            if (pageType != PAGE_TYPE_SHARE && !busy()) selectionVersion++;
+            if (!busy()) button.setLoading(false);
             changelog.clear();
             selectedUsers.clear();
             selectedUsersByGroup.clear();
@@ -1007,10 +1095,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             } else if (pageType == PAGE_TYPE_SEND_AS_MESSAGE) {
                 selectedUsers.addAll(messageUsers);
             } else if (pageType == PAGE_TYPE_CLOSE_FRIENDS) {
-                ArrayList<TLObject> closeFriends = getCloseFriends();
-                for (int i = 0; i < closeFriends.size(); ++i) {
-                    selectedUsers.add(((TLRPC.User) closeFriends.get(i)).id);
-                }
+                applyCloseFriends();
             } else if (pageType == PAGE_TYPE_EXCLUDE_CONTACTS) {
                 selectedUsers.addAll(excludedContacts);
             } else if (pageType == PAGE_TYPE_SELECT_CONTACTS) {
@@ -1033,27 +1118,40 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             lastSelectedType = -1;
         }
 
-        public void applyBlocklist(boolean notify) {
-            if (pageType != PAGE_TYPE_BLOCKLIST) {
-                return;
+        private void applyCloseFriends() {
+            HashSet<Long> users = new HashSet<>();
+            for (TLObject contact : getCloseFriends()) {
+                if (contact instanceof TLRPC.User) users.add(((TLRPC.User) contact).id);
             }
+            applyChanges(users);
+        }
 
-            selectedUsers.clear();
-            HashSet<Long> blocklist = MessagesController.getInstance(currentAccount).getStoriesController().blocklist;
-            selectedUsers.addAll(blocklist);
-            for (int i = 0; i < changelog.size(); ++i) {
+        private void trackChange(long id, boolean selected) {
+            if (pageType == PAGE_TYPE_BLOCKLIST
+                    && MessagesController.getInstance(currentAccount).getStoriesController().blocklist.contains(id) == selected) {
+                changelog.remove(id);
+            } else {
+                changelog.put(id, selected);
+            }
+        }
+
+        private void applyChanges(HashSet<Long> users) {
+            for (int i = 0; i < changelog.size(); i++) {
                 long id = changelog.keyAt(i);
-                boolean blocked = changelog.valueAt(i);
-                if (blocked) {
-                    if (!selectedUsers.contains(id)) {
-                        selectedUsers.add(id);
-                    }
-                } else {
-                    selectedUsers.remove(id);
-                }
+                if (changelog.valueAt(i)) users.add(id);
+                else users.remove(id);
             }
+            selectedUsers.clear();
+            selectedUsers.addAll(users);
+        }
 
+        public void applyBlocklist(boolean notify) {
+            if (pageType != PAGE_TYPE_BLOCKLIST) return;
+            StoriesController stories = MessagesController.getInstance(currentAccount).getStoriesController();
+            HashSet<Long> ids = new HashSet<>(stories.blocklist);
+            applyChanges(ids);
             if (notify) {
+                updateSpans(true);
                 updateItems(true);
                 updateButton(true);
                 updateCheckboxes(true);
@@ -1171,13 +1269,17 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                             }
                         }
                     }
-                    int blocklistCount = MessagesController.getInstance(currentAccount).getStoriesController().getBlocklistCount();
+                    StoriesController stories = MessagesController.getInstance(currentAccount).getStoriesController();
+                    int blocklistCount = stories.getBlocklistCount();
                     items.add(ItemInner.asShadow(AndroidUtilities.replaceSingleTag(
+                        stories.hasBlocklistError() ? getString(R.string.StoryPrivacyAlertBlocklistTitle) + " · **" + getString(R.string.Retry) + "**" :
+                        !stories.blocklistFull ? "**" + getString(R.string.StoryPrivacyAlertBlocklistTitle) + "** · " + getString(R.string.Loading) :
                         blocklistCount <= 0 ?
                             getString(isLive ? R.string.StoryLiveBlockListEmpty : R.string.StoryBlockListEmpty) :
                             LocaleController.formatPluralString(isLive ? "StoryLiveBlockList" : "StoryBlockList", blocklistCount),
                         Theme.key_chat_messageLinkIn, 0,
                         () -> {
+                            if (stories.hasBlocklistError()) stories.loadBlocklist(true);
                             activePage = PAGE_TYPE_BLOCKLIST;
                             viewPager.scrollToPosition(1);
                         },
@@ -1665,10 +1767,12 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 button2.setVisibility(sendAsMessageEnabled ? View.VISIBLE : View.GONE);
 //                button2.setText(LocaleController.getString(R.string.StoryPrivacyButtonMessage), animated);
             } else if (pageType == PAGE_TYPE_CLOSE_FRIENDS) {
+                boolean ready = contactsReady();
                 button.setShowZero(false);
-                button.setEnabled(true); // button.setEnabled(!selectedUsers.isEmpty());
-                button.setText(getString(R.string.StoryPrivacyButtonSaveCloseFriends), animated);
-                button.setCount(selectedUsers.size(), animated);
+                button.setEnabled(!savingAudience && (ready || !contactsPending));
+                button.setText(getString(ready ? R.string.StoryPrivacyButtonSaveCloseFriends
+                        : contactsPending ? R.string.Loading : R.string.Retry), animated);
+                button.setCount(ready ? selectedUsers.size() : 0, animated);
                 button2.setVisibility(View.GONE);
             } else if (pageType == PAGE_TYPE_SELECT_CONTACTS) {
                 int count = selectedContactsCount = mergeUsers(selectedUsers, selectedUsersByGroup).size();
@@ -1697,30 +1801,14 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 button.setCount(selectedUsers.size(), animated);
                 button2.setVisibility(View.GONE);
             } else if (pageType == PAGE_TYPE_BLOCKLIST) {
+                StoriesController stories = MessagesController.getInstance(currentAccount).getStoriesController();
+                boolean retry = stories.hasBlocklistError();
+                boolean ready = stories.isBlocklistReady();
                 button.setShowZero(false);
-                button.setEnabled(true); // button.setEnabled(!selectedUsers.isEmpty());
-                button.setText(getString(R.string.StoryPrivacyButtonSaveCloseFriends), animated);
-                StoriesController storiesController = MessagesController.getInstance(currentAccount).getStoriesController();
-                if (storiesController.blocklistFull) {
-                    button.setCount(selectedUsers.size(), animated);
-                } else {
-                    int count = storiesController.getBlocklistCount();
-                    for (int i = 0; i < changelog.size(); ++i) {
-                        long id = changelog.keyAt(i);
-                        boolean block = changelog.valueAt(i);
-                        if (storiesController.blocklist.contains(id)) {
-                            if (!block) {
-                                count--;
-                            }
-                        } else {
-                            if (block) {
-                                count++;
-                            } else {
-                                count--;
-                            }
-                        }
-                    }
-                }
+                button.setEnabled(!savingAudience && (ready || retry));
+                button.setText(getString(retry ? R.string.Retry : ready
+                        ? R.string.StoryPrivacyButtonSaveCloseFriends : R.string.Loading), animated);
+                button.setCount(ready ? mergeUsers(selectedUsers, selectedUsersByGroup).size() : 0, animated);
                 button2.setVisibility(View.GONE);
             } else if (pageType == PAGE_TYPE_EXCLUDE_EVERYONE) {
                 int count = excludedEveryoneCount = mergeUsers(excludedEveryone, excludedEveryoneByGroup).size();
@@ -1738,15 +1826,13 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             if (sectionCell == null) {
                 return;
             }
-            if (mergeUsers(selectedUsers, selectedUsersByGroup).size() > 0) {
+            boolean loaded = pageType == PAGE_TYPE_CLOSE_FRIENDS ? contactsReady()
+                    : pageType != PAGE_TYPE_BLOCKLIST || MessagesController.getInstance(currentAccount).getStoriesController().isBlocklistReady();
+            if (loaded && mergeUsers(selectedUsers, selectedUsersByGroup).size() > 0) {
                 sectionCell.setRightText(getString(R.string.UsersDeselectAll), true, v -> {
-                    for (long userId : selectedUsers) {
-                        changelog.put(userId, false);
-                    }
-                    for (ArrayList<Long> userIds : selectedUsersByGroup.values()) {
-                        for (long userId : userIds) {
-                            changelog.put(userId, false);
-                        }
+                    if (busy() || !ownsAccount()) return;
+                    for (long userId : mergeUsers(selectedUsers, selectedUsersByGroup)) {
+                        trackChange(userId, false);
                     }
                     selectedUsers.clear();
                     selectedUsersByGroup.clear();
@@ -1939,21 +2025,14 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             if (!searchField.allSpans.contains(v)) {
                 return;
             }
+            if (busy() || !ownsAccount()) return;
             GroupCreateSpan span = (GroupCreateSpan) v;
             if (span.isDeleting()) {
                 searchField.currentDeletingSpan = null;
                 searchField.spansContainer.removeSpan(span);
                 long id = span.getUid();
-                Iterator<Map.Entry<Long, ArrayList<Long>>> iterator = selectedUsersByGroup.entrySet().iterator();
-                while (iterator.hasNext()) {
-                    Map.Entry<Long, ArrayList<Long>> entry = iterator.next();
-                    if (entry.getValue().contains(id)) {
-                        iterator.remove();
-                        selectedUsers.addAll(entry.getValue());
-                        selectedUsers.remove(id);
-                    }
-                }
-                selectedUsers.remove(id);
+                removeSelectedUser(selectedUsers, selectedUsersByGroup, id, changelog);
+                trackChange(id, false);
                 updateCheckboxes(true);
                 updateButton(true);
             } else {
@@ -2160,8 +2239,50 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
     private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    private final long ownerId;
+    private final long ownerSession;
+    private boolean closed;
+    private boolean savingAudience;
+    private int selectionVersion;
+    private Object pendingSubmission;
+    private boolean startingLive;
+
+    boolean beginLive(TLRPC.InputPeer peer, StoryPrivacy privacy) {
+        if (startingLive || !isLive || liveSettings || !canSubmit(peer, privacy)) return false;
+        startingLive = true;
+        return true;
+    }
+    private boolean acceptedAudience;
+
+    boolean busy() {
+        return savingAudience || pendingSubmission != null;
+    }
+
+    boolean canSubmit(TLRPC.InputPeer peer, StoryPrivacy privacy) {
+        return pendingSubmission != null && ownsAccount() && selectedPeer == peer
+                && (!personalAudience() || privacy != null && privacy.hasCompleteRules());
+    }
+
+    private boolean ownsAccount() {
+        return !closed && !isDismissed()
+                && InAppNotifications.isCurrent(currentAccount, ownerId, ownerSession);
+    }
+
+    private void showPrivacyError() {
+        if (!ownsAccount() || container == null) return;
+        BulletinFactory.of(container, resourcesProvider)
+                .createSimpleBulletin(R.raw.error, getString(R.string.ErrorOccurred)).show();
+    }
+
     public StoryPrivacyBottomSheet(Context context, int period, Theme.ResourcesProvider resourcesProvider) {
+        this(context, period, resourcesProvider, UserConfig.selectedAccount);
+    }
+
+    public StoryPrivacyBottomSheet(Context context, int period, Theme.ResourcesProvider resourcesProvider, int account) {
         super(context, true, resourcesProvider);
+        currentAccount = account;
+        ownerSession = InAppNotifications.session(account);
+        ownerId = UserConfig.getInstance(account).getClientUserId();
         this.storyPeriod = period;
         pullSaved();
         init(context);
@@ -2201,7 +2322,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             });
         });
 
-        MessagesController.getInstance(currentAccount).getStoriesController().loadBlocklist(false);
+        MessagesController.getInstance(currentAccount).getStoriesController().loadBlocklist(true);
         MessagesController.getInstance(currentAccount).getStoriesController().loadSendAs();
     }
 
@@ -2218,6 +2339,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.contactsDidLoad);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.storiesBlocklistUpdate);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.storiesSendAsUpdate);
+        requestContacts(false);
 
         backgroundPaint.setColor(Theme.getColor(Theme.key_dialogBackground, resourcesProvider));
         fixNavigationBarKey(Theme.key_dialogBackground);
@@ -2232,6 +2354,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
             @Override
             protected boolean canScroll(MotionEvent e) {
+                if (busy()) return false;
                 View currentView = viewPager.getCurrentView();
                 if (currentView instanceof Page) {
                     if (getCurrentPosition() > 0) {
@@ -2289,14 +2412,19 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
     @Override
     public void dismissInternal() {
+        closed = true;
+        AndroidUtilities.cancelRunOnUIThread(contactsTimeout);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.contactsDidLoad);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesBlocklistUpdate);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesSendAsUpdate);
         super.dismissInternal();
     }
 
-    private StoryPrivacyBottomSheet(int singlePageType, Context context, Theme.ResourcesProvider resourcesProvider) {
+    private StoryPrivacyBottomSheet(int singlePageType, Context context, Theme.ResourcesProvider resourcesProvider, int account) {
         super(context, true, resourcesProvider);
+        currentAccount = account;
+        ownerSession = InAppNotifications.session(account);
+        ownerId = UserConfig.getInstance(account).getClientUserId();
         init(context);
         viewPager.setAdapter(new ViewPagerFixed.Adapter() {
             @Override
@@ -2333,7 +2461,71 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         done(privacy, loaded, false);
     }
 
+    private boolean personalAudience() {
+        return selectedPeer == null || DialogObject.getPeerDialogId(selectedPeer) >= 0;
+    }
+
+    private void loadMissingUsers(StoryPrivacy privacy, Runnable loaded, boolean ignoreRestriction) {
+        ArrayList<Long> missing = new ArrayList<>();
+        MessagesController controller = MessagesController.getInstance(currentAccount);
+        for (long id : privacy.intendedUsers()) {
+            if (id > 0 && controller.getUser(id) == null && !rememberedUsers.containsKey(id)) missing.add(id);
+        }
+        if (missing.isEmpty()) {
+            showPrivacyError();
+            return;
+        }
+        resolveUsers(missing, () -> {
+            if (!privacy.resolve(currentAccount, rememberedUsers)) {
+                showPrivacyError();
+                return;
+            }
+            done(privacy, loaded, ignoreRestriction);
+        });
+    }
+
+    private void resolveUsers(ArrayList<Long> missing, Runnable resume) {
+        final MessagesController controller = MessagesController.getInstance(currentAccount);
+        final int revision = ++selectionVersion;
+        final TLRPC.InputPeer peer = selectedPeer;
+        final View active = viewPager.getCurrentView();
+        final Page page = active instanceof Page ? (Page) active : null;
+        savingAudience = true;
+        if (page != null) page.button.setLoading(true);
+        final Runnable timeout = () -> {
+            if (revision != selectionVersion) return;
+            selectionVersion++;
+            savingAudience = false;
+            if (!ownsAccount()) return;
+            if (page != null) page.button.setLoading(false);
+            showPrivacyError();
+        };
+        AndroidUtilities.runOnUIThread(timeout, 15000);
+        MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
+        if (!storage.getStorageQueue().postRunnable(() -> {
+            ArrayList<TLRPC.User> users = storage.getUsers(missing);
+            AndroidUtilities.runOnUIThread(() -> {
+                AndroidUtilities.cancelRunOnUIThread(timeout);
+                if (revision != selectionVersion) return;
+                savingAudience = false;
+                if (!ownsAccount()) return;
+                if (page != null) page.button.setLoading(false);
+                if (peer != selectedPeer || viewPager.getCurrentView() != active) return;
+                controller.putUsers(users, true);
+                resume.run();
+            });
+        })) {
+            AndroidUtilities.cancelRunOnUIThread(timeout);
+            timeout.run();
+        }
+    }
+
     private void done(StoryPrivacy privacy, Runnable loaded, boolean ignoreRestriction) {
+        if (!ownsAccount() || busy() || privacy == null) return;
+        if (personalAudience() && !privacy.resolve(currentAccount, rememberedUsers)) {
+            loadMissingUsers(privacy, loaded, ignoreRestriction);
+            return;
+        }
         ArrayList<String> restrictedUsers = new ArrayList<>();
         if (warnUsers != null && privacy != null) {
             MessagesController messagesController = MessagesController.getInstance(currentAccount);
@@ -2379,17 +2571,22 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             button.setLoading(true);
         }
         if (onDone != null) {
-            onDone.done(privacy, allowComments, allowScreenshots, keepOnMyPage, isRtmpStream, selectedPeer, commentsPrice, loaded != null ? () -> {
-                if (button != null) {
-                    button.setLoading(false);
-                }
-                if (loaded != null) {
-                    loaded.run();
-                }
-            } : null, () -> {
-                if (button != null) {
-                    button.setLoading(false);
-                }
+            Object token = new Object();
+            pendingSubmission = token;
+            StoryPrivacy confirmed = privacy.snapshot();
+            onDone.done(confirmed, allowComments, allowScreenshots, keepOnMyPage, isRtmpStream, selectedPeer, commentsPrice, () -> {
+                if (pendingSubmission != token) return;
+                pendingSubmission = null;
+                startingLive = false;
+                acceptedAudience = true;
+                onDismiss = null;
+                if (button != null) button.setLoading(false);
+                if (loaded != null && ownsAccount()) loaded.run();
+            }, () -> {
+                if (pendingSubmission != token) return;
+                pendingSubmission = null;
+                startingLive = false;
+                if (button != null) button.setLoading(false);
             });
         } else if (loaded != null) {
             loaded.run();
@@ -2398,7 +2595,9 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
     @Override
     public void dismiss() {
-        if (onDismiss != null) {
+        boolean active = ownsAccount();
+        closed = true;
+        if (active && !busy() && !acceptedAudience && onDismiss != null) {
             StoryPrivacy privacy;
             if (selectedType == TYPE_SELECTED_CONTACTS) {
                 HashSet<Long> users = mergeUsers(selectedContacts, selectedContactsByGroup);
@@ -2419,11 +2618,12 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             } else {
                 privacy = new StoryPrivacy(selectedType, currentAccount, null);
             }
-            onDismiss.run(privacy);
+            privacy.resolve(currentAccount, rememberedUsers);
+            onDismiss.run(privacy.snapshot());
             onDismiss = null;
         }
         Bulletin.removeDelegate(container);
-        save();
+        if (active && !busy() && personalAudience() && !isEdit && !liveSettings) save();
         super.dismiss();
     }
 
@@ -2470,6 +2670,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
+            if (busy()) return true;
             if (event.getAction() == MotionEvent.ACTION_DOWN && event.getY() < top) {
                 dismiss();
                 return true;
@@ -2488,6 +2689,11 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
     @Override
     public void onBackPressed() {
+        if (savingAudience || startingLive) return;
+        if (pendingSubmission != null) {
+            dismiss();
+            return;
+        }
         if (viewPager.getCurrentPosition() > 0) {
             closeKeyboard();
             viewPager.scrollToPosition(viewPager.getCurrentPosition() - 1);
@@ -2497,7 +2703,13 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     }
 
     @Override
+    protected boolean canDismissWithTouchOutside() {
+        return !busy() && super.canDismissWithTouchOutside();
+    }
+
+    @Override
     protected boolean canDismissWithSwipe() {
+        if (busy()) return false;
         View currentView = viewPager.getCurrentView();
         if (currentView instanceof Page) {
             return ((Page) currentView).wasAtTop;
@@ -2671,14 +2883,20 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         return this;
     }
 
+    private final HashMap<Long, TLRPC.InputUser> rememberedUsers = new HashMap<>();
+
     public StoryPrivacyBottomSheet setValue(StoryPrivacy privacy) {
-        if (privacy == null) {
-            return this;
+        if (privacy == null) return this;
+        selectionVersion++;
+        rememberedUsers.clear();
+        for (TLRPC.InputUser user : privacy.selectedInputUsers) {
+            if (StoryPrivacy.isUsable(user)) rememberedUsers.put(user.user_id, user);
         }
         selectedType = privacy.type;
+        if (selectedType == TYPE_SELECTED_CONTACTS && privacy.intendedUsers().isEmpty()) preserveSavedLists = true;
         if (selectedType == TYPE_CONTACTS) {
             excludedContacts.clear();
-            excludedContacts.addAll(privacy.selectedUserIds);
+            excludedContacts.addAll(privacy.intendedUsers());
         } else if (selectedType == TYPE_SELECTED_CONTACTS) {
             selectedContacts.clear();
             selectedContacts.addAll(privacy.selectedUserIds);
@@ -2892,14 +3110,62 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         }
     }
 
-    private boolean loadedContacts;
+    private boolean contactsRequested;
+    private boolean contactsPending;
+    private final Runnable contactsTimeout = () -> {
+        if (!contactsPending) return;
+        contactsPending = false;
+        refreshContactsPages();
+    };
+
+    private boolean contactsReady() {
+        ContactsController controller = ContactsController.getInstance(currentAccount);
+        if (!controller.contactsLoaded || controller.contacts == null || controller.isLoadingContacts()) return false;
+        MessagesController users = MessagesController.getInstance(currentAccount);
+        for (TLRPC.TL_contact contact : controller.contacts) {
+            if (contact != null && contact.user_id != ownerId && users.getUser(contact.user_id) == null) return false;
+        }
+        return true;
+    }
+
+    private void requestContacts(boolean retry) {
+        if (contactsPending || !ownsAccount() || !retry && (contactsRequested || contactsReady())) return;
+        contactsRequested = true;
+        contactsPending = true;
+        ContactsController contacts = ContactsController.getInstance(currentAccount);
+        AndroidUtilities.runOnUIThread(contactsTimeout, 15000);
+        if (retry || !contacts.isLoadingContacts()) contacts.loadContacts(false, 0);
+    }
+
+    private void reconcileCloseFriends() {
+        if (!InAppNotifications.isCurrent(currentAccount, ownerId, ownerSession)) return;
+        if (ownsAccount()) {
+            AndroidUtilities.cancelRunOnUIThread(contactsTimeout);
+            contactsPending = false;
+            requestContacts(true);
+            refreshContactsPages();
+        } else {
+            ContactsController.getInstance(currentAccount).loadContacts(false, 0);
+        }
+    }
+
+    private void refreshContactsPages() {
+        if (viewPager == null || !ownsAccount()) return;
+        for (View view : viewPager.getViewPages()) {
+            if (!(view instanceof Page)) continue;
+            Page page = (Page) view;
+            if (page.pageType == PAGE_TYPE_CLOSE_FRIENDS && contactsReady()) {
+                page.applyCloseFriends();
+                page.updateSpans(true);
+            }
+            page.updateItems(true);
+            page.updateButton(true);
+        }
+    }
 
     private ArrayList<TLObject> getContacts() {
         final ArrayList<TLObject> chats = new ArrayList<>();
         final ArrayList<TLRPC.TL_contact> contacts = ContactsController.getInstance(currentAccount).contacts;
-        if (contacts == null || contacts.isEmpty()) {
-            ContactsController.getInstance(currentAccount).loadContacts(false, 0);
-        }
         final MessagesController messagesController = MessagesController.getInstance(currentAccount);
         if (contacts != null) {
             for (int i = 0; i < contacts.size(); ++i) {
@@ -2937,12 +3203,6 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         final ArrayList<TLObject> users = new ArrayList<>();
         final ArrayList<TLRPC.Dialog> dialogs = messagesController.getAllDialogs();
         final ConcurrentHashMap<Long, TLRPC.TL_contact> contacts = ContactsController.getInstance(currentAccount).contactsDict;
-        if (contacts == null || contacts.isEmpty()) {
-            if (!loadedContacts) {
-                ContactsController.getInstance(currentAccount).loadContacts(false, 0);
-            }
-            loadedContacts = true;
-        }
         for (int i = 0; i < dialogs.size(); ++i) {
             TLRPC.Dialog dialog = dialogs.get(i);
             if (DialogObject.isUserDialog(dialog.id)) {
@@ -4041,129 +4301,96 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         public final ArrayList<Long> sendToUsers = new ArrayList<>();
 
         public StoryPrivacy(int currentAccount, ArrayList<TLRPC.PrivacyRule> rules) {
-            TLRPC.TL_privacyValueAllowUsers allowUsers;
-            if (containsRule(rules, TLRPC.TL_privacyValueAllowAll.class) != null) {
-                type = TYPE_EVERYONE;
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowAll());
-
-                TLRPC.TL_privacyValueDisallowUsers disallowUsers = containsRule(rules, TLRPC.TL_privacyValueDisallowUsers.class);
-                if (disallowUsers != null) {
-                    final TLRPC.TL_inputPrivacyValueDisallowUsers rule = new TLRPC.TL_inputPrivacyValueDisallowUsers();
-                    final MessagesController messagesController = MessagesController.getInstance(currentAccount);
-                    for (int i = 0; i < disallowUsers.users.size(); ++i) {
-                        long userId = disallowUsers.users.get(i);
-                        TLRPC.InputUser inputUser = messagesController.getInputUser(userId);
-                        if (!(inputUser instanceof TLRPC.TL_inputUserEmpty)) {
-                            rule.users.add(inputUser);
-                            selectedUserIds.add(userId);
-                            selectedInputUsers.add(inputUser);
-                        }
-                    }
-                    this.rules.add(rule);
-                }
-            } else if (containsRule(rules, TLRPC.TL_privacyValueAllowCloseFriends.class) != null) {
-                type = TYPE_CLOSE_FRIENDS;
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowCloseFriends());
-            } else if ((allowUsers = containsRule(rules, TLRPC.TL_privacyValueAllowUsers.class)) != null) {
-                type = TYPE_SELECTED_CONTACTS;
-
-                final TLRPC.TL_inputPrivacyValueAllowUsers rule = new TLRPC.TL_inputPrivacyValueAllowUsers();
-                final MessagesController messagesController = MessagesController.getInstance(currentAccount);
-                for (int i = 0; i < allowUsers.users.size(); ++i) {
-                    long userId = allowUsers.users.get(i);
-                    TLRPC.InputUser inputUser = messagesController.getInputUser(userId);
-                    if (inputUser != null && !(inputUser instanceof TLRPC.TL_inputUserEmpty)) {
-                        rule.users.add(inputUser);
-                        selectedUserIds.add(userId);
-                        selectedInputUsers.add(inputUser);
-                    }
-                }
-                this.rules.add(rule);
-            } else if (containsRule(rules, TLRPC.TL_privacyValueAllowContacts.class) != null) {
-                type = TYPE_CONTACTS;
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowContacts());
-
-                TLRPC.TL_privacyValueDisallowUsers disallowUsers = containsRule(rules, TLRPC.TL_privacyValueDisallowUsers.class);
-                if (disallowUsers != null) {
-                    final TLRPC.TL_inputPrivacyValueDisallowUsers rule = new TLRPC.TL_inputPrivacyValueDisallowUsers();
-                    final MessagesController messagesController = MessagesController.getInstance(currentAccount);
-                    for (int i = 0; i < disallowUsers.users.size(); ++i) {
-                        long userId = disallowUsers.users.get(i);
-                        TLRPC.InputUser inputUser = messagesController.getInputUser(userId);
-                        if (!(inputUser instanceof TLRPC.TL_inputUserEmpty)) {
-                            rule.users.add(inputUser);
-                            selectedUserIds.add(userId);
-                            selectedInputUsers.add(inputUser);
-                        }
-                    }
-                    this.rules.add(rule);
-                }
-            } else {
-                type = TYPE_EVERYONE;
-            }
+            this(decode(rules, currentAccount));
         }
 
         public StoryPrivacy(ArrayList<TLRPC.InputPrivacyRule> rules) {
-            this.rules.addAll(rules);
-            TLRPC.TL_inputPrivacyValueAllowUsers allowUsers;
-            if (containsInputRule(rules, TLRPC.TL_inputPrivacyValueAllowAll.class) != null) {
-                type = TYPE_EVERYONE;
-                TLRPC.TL_inputPrivacyValueDisallowUsers disallowUsers = containsInputRule(rules, TLRPC.TL_inputPrivacyValueDisallowUsers.class);
-                if (disallowUsers != null) {
-                    for (int i = 0; i < disallowUsers.users.size(); ++i) {
-                        TLRPC.InputUser inputUser = disallowUsers.users.get(i);
-                        if (inputUser != null) {
-                            selectedUserIds.add(inputUser.user_id);
-                            selectedInputUsers.add(inputUser);
-                        }
+            this(decode(rules, -1));
+        }
+
+        private static final class Decoded {
+            int type;
+            boolean unsupported;
+            boolean exclusions;
+            boolean denyAll;
+            final java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
+            final HashMap<Long, TLRPC.InputUser> peers = new HashMap<>();
+
+            void choose(int value) {
+                if (type != 0 && type != value) unsupported = true;
+                type = value;
+            }
+
+            void addInputs(ArrayList<TLRPC.InputUser> source) {
+                for (TLRPC.InputUser user : source) {
+                    if (!isUsable(user)) {
+                        unsupported = true;
+                        continue;
                     }
+                    ids.add(user.user_id);
+                    peers.put(user.user_id, user);
                 }
-            } else if (containsInputRule(rules, TLRPC.TL_inputPrivacyValueAllowCloseFriends.class) != null) {
-                type = TYPE_CLOSE_FRIENDS;
-            } else if ((allowUsers = containsInputRule(rules, TLRPC.TL_inputPrivacyValueAllowUsers.class)) != null) {
-                type = TYPE_SELECTED_CONTACTS;
-                for (int i = 0; i < allowUsers.users.size(); ++i) {
-                    TLRPC.InputUser inputUser = allowUsers.users.get(i);
-                    if (inputUser != null) {
-                        selectedUserIds.add(inputUser.user_id);
-                        selectedInputUsers.add(inputUser);
-                    }
-                }
-            } else if (containsInputRule(rules, TLRPC.TL_inputPrivacyValueAllowContacts.class) != null) {
-                type = TYPE_CONTACTS;
-                TLRPC.TL_inputPrivacyValueDisallowUsers disallowUsers = containsInputRule(rules, TLRPC.TL_inputPrivacyValueDisallowUsers.class);
-                if (disallowUsers != null) {
-                    for (int i = 0; i < disallowUsers.users.size(); ++i) {
-                        TLRPC.InputUser inputUser = disallowUsers.users.get(i);
-                        if (inputUser != null) {
-                            selectedUserIds.add(inputUser.user_id);
-                            selectedInputUsers.add(inputUser);
-                        }
-                    }
-                }
-            } else {
-                type = TYPE_EVERYONE;
             }
         }
 
-        private <T> T containsRule(ArrayList<TLRPC.PrivacyRule> rules, Class<T> clazz) {
-            for (int i = 0; i < rules.size(); ++i) {
-                TLRPC.PrivacyRule rule = rules.get(i);
-                if (clazz.isInstance(rule)) {
-                    return (T) rule;
+        private static Decoded decode(ArrayList<? extends TLObject> source, int account) {
+            Decoded data = new Decoded();
+            if (source != null) {
+                for (TLObject rule : source) {
+                    if (rule instanceof TLRPC.TL_privacyValueAllowAll || rule instanceof TLRPC.TL_inputPrivacyValueAllowAll) {
+                        data.choose(TYPE_EVERYONE);
+                    } else if (rule instanceof TLRPC.TL_privacyValueAllowContacts || rule instanceof TLRPC.TL_inputPrivacyValueAllowContacts) {
+                        data.choose(TYPE_CONTACTS);
+                    } else if (rule instanceof TLRPC.TL_privacyValueAllowCloseFriends || rule instanceof TLRPC.TL_inputPrivacyValueAllowCloseFriends) {
+                        data.choose(TYPE_CLOSE_FRIENDS);
+                    } else if (rule instanceof TLRPC.TL_privacyValueDisallowAll || rule instanceof TLRPC.TL_inputPrivacyValueDisallowAll) {
+                        data.denyAll = true;
+                    } else if (rule instanceof TLRPC.TL_privacyValueAllowUsers) {
+                        data.choose(TYPE_SELECTED_CONTACTS);
+                        data.ids.addAll(((TLRPC.TL_privacyValueAllowUsers) rule).users);
+                    } else if (rule instanceof TLRPC.TL_privacyValueDisallowUsers) {
+                        data.exclusions = true;
+                        data.ids.addAll(((TLRPC.TL_privacyValueDisallowUsers) rule).users);
+                    } else if (rule instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
+                        data.choose(TYPE_SELECTED_CONTACTS);
+                        data.addInputs(((TLRPC.TL_inputPrivacyValueAllowUsers) rule).users);
+                    } else if (rule instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
+                        data.exclusions = true;
+                        data.addInputs(((TLRPC.TL_inputPrivacyValueDisallowUsers) rule).users);
+                    } else {
+                        data.unsupported = true;
+                    }
                 }
             }
-            return null;
+            if (data.unsupported || data.type == 0 || data.denyAll && data.type != TYPE_SELECTED_CONTACTS
+                    || data.exclusions && (data.ids.isEmpty() || data.type != TYPE_CONTACTS && data.type != TYPE_EVERYONE)
+                    || data.ids.contains(null)) return new Decoded();
+            for (long id : data.ids) {
+                if (id <= 0) return new Decoded();
+                if (account >= 0) {
+                    TLRPC.InputUser user = MessagesController.getInstance(account).getInputUser(id);
+                    if (isUsable(user) && user.user_id == id) data.peers.put(id, user);
+                }
+            }
+            return data;
         }
 
-        private <T> T containsInputRule(ArrayList<TLRPC.InputPrivacyRule> rules, Class<T> clazz) {
-            for (int i = 0; i < rules.size(); ++i) {
-                TLRPC.InputPrivacyRule rule = rules.get(i);
-                if (clazz.isInstance(rule)) {
-                    return (T) rule;
-                }
+        private StoryPrivacy(Decoded data) {
+            this(data.type == 0 ? TYPE_SELECTED_CONTACTS : data.type, new ArrayList<>(data.peers.values()), 0);
+            selectedUserIds.clear();
+            selectedUserIds.addAll(data.ids);
+        }
+
+        public StoryPrivacy snapshot() {
+            StoryPrivacy copy = new StoryPrivacy(type, new ArrayList<>(selectedInputUsers), 0);
+            copy.selectedUserIds.clear();
+            copy.selectedUserIds.addAll(selectedUserIds);
+            for (Map.Entry<Long, ArrayList<Long>> group : selectedUserIdsByGroup.entrySet()) {
+                copy.selectedUserIdsByGroup.put(group.getKey(), new ArrayList<>(group.getValue()));
             }
-            return null;
+            copy.sendToUsers.clear();
+            copy.sendToUsers.addAll(sendToUsers);
+            return copy;
         }
 
         public StoryPrivacy() {
@@ -4283,6 +4510,76 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             }
         }
 
+        static boolean isUsable(TLRPC.InputUser user) {
+            return user != null && user.user_id > 0 && !(user instanceof TLRPC.TL_inputUserEmpty)
+                    && !(user instanceof TLRPC.TL_inputUserSelf);
+        }
+
+        HashSet<Long> intendedUsers() {
+            return mergeUsers(selectedUserIds, selectedUserIdsByGroup);
+        }
+
+        public boolean hasCompleteRules() {
+            return matchesRules(rules);
+        }
+
+        public boolean matchesRules(ArrayList<TLRPC.InputPrivacyRule> candidate) {
+            if (candidate == null) return false;
+            if (isShare()) return !sendToUsers.isEmpty() && candidate.isEmpty();
+            HashSet<Long> expected = intendedUsers();
+            HashSet<Long> actual = new HashSet<>();
+            boolean base = false;
+            boolean users = false;
+            for (TLRPC.InputPrivacyRule item : candidate) {
+                if (type == TYPE_EVERYONE && item instanceof TLRPC.TL_inputPrivacyValueAllowAll
+                        || type == TYPE_CONTACTS && item instanceof TLRPC.TL_inputPrivacyValueAllowContacts
+                        || type == TYPE_CLOSE_FRIENDS && item instanceof TLRPC.TL_inputPrivacyValueAllowCloseFriends) {
+                    if (base) return false;
+                    base = true;
+                    continue;
+                }
+                if (users) return false;
+                ArrayList<TLRPC.InputUser> peers;
+                if (type == TYPE_SELECTED_CONTACTS && item instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
+                    peers = ((TLRPC.TL_inputPrivacyValueAllowUsers) item).users;
+                } else if ((type == TYPE_CONTACTS || type == TYPE_EVERYONE)
+                        && item instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
+                    peers = ((TLRPC.TL_inputPrivacyValueDisallowUsers) item).users;
+                } else {
+                    return false;
+                }
+                if (peers == null || peers.isEmpty()) return false;
+                for (TLRPC.InputUser peer : peers) {
+                    if (!isUsable(peer) || !actual.add(peer.user_id)) return false;
+                }
+                users = true;
+            }
+            if (!actual.equals(expected)) return false;
+            if (type == TYPE_SELECTED_CONTACTS) return users && !actual.isEmpty();
+            return base && (type != TYPE_CLOSE_FRIENDS || expected.isEmpty());
+        }
+
+        boolean resolve(int account, Map<Long, TLRPC.InputUser> remembered) {
+            if (hasCompleteRules()) return true;
+            if (type != TYPE_EVERYONE && type != TYPE_CONTACTS && type != TYPE_SELECTED_CONTACTS) return false;
+            HashSet<Long> intended = intendedUsers();
+            if (intended.isEmpty()) return false;
+            ArrayList<TLRPC.InputUser> peers = new ArrayList<>();
+            for (long id : intended) {
+                TLRPC.InputUser user = MessagesController.getInstance(account).getInputUser(id);
+                if (!isUsable(user)) user = remembered.get(id);
+                if (!isUsable(user) || user.user_id != id) return false;
+                peers.add(user);
+            }
+            StoryPrivacy built = new StoryPrivacy(type, peers, 0);
+            if (!matchesRules(built.rules)) return false;
+            rules.clear();
+            rules.addAll(built.rules);
+            selectedInputUsers.clear();
+            selectedInputUsers.addAll(peers);
+            return true;
+        }
+
         public boolean isShare() {
             return type == TYPE_AS_MESSAGE;
         }
@@ -4301,47 +4598,17 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             if (!sendToUsers.isEmpty()) {
                 return LocaleController.formatPluralString("StoryPrivacyRecipients", sendToUsers.size());
             }
-            if (rules.isEmpty()) {
-                return getString(R.string.StoryPrivacyNone);
-            }
-            TLRPC.InputPrivacyRule rule1 = rules.get(0);
+            if (rules.isEmpty()) return getString(R.string.StoryPrivacyNone);
+            if (type == TYPE_CLOSE_FRIENDS) return getString(R.string.StoryPrivacyCloseFriends);
+            int count = intendedUsers().size();
             if (type == TYPE_EVERYONE) {
-                TLRPC.InputPrivacyRule rule2 = rules.size() >= 2 ? rules.get(1) : null;
-                if (rule2 instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
-                    final int usersCount = ((TLRPC.TL_inputPrivacyValueDisallowUsers) rule2).users.size();
-                    if (usersCount > 0) {
-                        return LocaleController.formatPluralString("StoryPrivacyEveryoneExclude", usersCount);
-                    }
-                }
-                return getString(R.string.StoryPrivacyEveryone);
-            } else if (type == TYPE_CLOSE_FRIENDS) {
-                return getString(R.string.StoryPrivacyCloseFriends);
-            } else if (type == TYPE_SELECTED_CONTACTS && rule1 instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
-                final int usersCount = ((TLRPC.TL_inputPrivacyValueAllowUsers) rule1).users.size();
-                return LocaleController.formatPluralString("StoryPrivacyContacts", usersCount);
+                return count == 0 ? getString(R.string.StoryPrivacyEveryone)
+                        : LocaleController.formatPluralString("StoryPrivacyEveryoneExclude", count);
             } else if (type == TYPE_CONTACTS) {
-                TLRPC.InputPrivacyRule rule2 = rules.size() >= 2 ? rules.get(1) : null;
-                if (rule2 instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
-                    final int usersCount = ((TLRPC.TL_inputPrivacyValueDisallowUsers) rule2).users.size();
-                    if (usersCount > 0) {
-                        return LocaleController.formatPluralString("StoryPrivacyContactsExclude", usersCount);
-                    } else {
-                        return getString(R.string.StoryPrivacyAllContacts);
-                    }
-                } else {
-                    return getString(R.string.StoryPrivacyAllContacts);
-                }
-            } else if (type == 0) {
-                if (rule1 instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
-                    final int usersCount = ((TLRPC.TL_inputPrivacyValueAllowUsers) rule1).users.size();
-                    if (usersCount <= 0) {
-                        return getString(R.string.StoryPrivacyNone);
-                    } else {
-                        return LocaleController.formatPluralString("StoryPrivacyContacts", usersCount);
-                    }
-                } else {
-                    return getString(R.string.StoryPrivacyNone);
-                }
+                return count == 0 ? getString(R.string.StoryPrivacyAllContacts)
+                        : LocaleController.formatPluralString("StoryPrivacyContactsExclude", count);
+            } else if (type == TYPE_SELECTED_CONTACTS && count > 0) {
+                return LocaleController.formatPluralString("StoryPrivacyContacts", count);
             }
             return getString(R.string.StoryPrivacyNone);
         }
@@ -4376,42 +4643,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         }
 
         public static ArrayList<TLRPC.InputPrivacyRule> toInput(int currentAccount, ArrayList<TLRPC.PrivacyRule> rules) {
-            MessagesController messagesController = MessagesController.getInstance(currentAccount);
-            final ArrayList<TLRPC.InputPrivacyRule> arr = new ArrayList<>();
-            for (int i = 0; i < rules.size(); ++i) {
-                TLRPC.PrivacyRule rule = rules.get(i);
-                if (rule == null) {
-                    continue;
-                }
-                if (rule instanceof TLRPC.TL_privacyValueAllowAll) {
-                    arr.add(new TLRPC.TL_inputPrivacyValueAllowAll());
-                } else if (rule instanceof TLRPC.TL_privacyValueAllowCloseFriends) {
-                    arr.add(new TLRPC.TL_inputPrivacyValueAllowCloseFriends());
-                } else if (rule instanceof TLRPC.TL_privacyValueAllowContacts) {
-                    arr.add(new TLRPC.TL_inputPrivacyValueAllowContacts());
-                } else if (rule instanceof TLRPC.TL_privacyValueDisallowUsers) {
-                    TLRPC.TL_privacyValueDisallowUsers rule2 = (TLRPC.TL_privacyValueDisallowUsers) rule;
-                    TLRPC.TL_inputPrivacyValueDisallowUsers inputRule = new TLRPC.TL_inputPrivacyValueDisallowUsers();
-                    for (int j = 0; j < rule2.users.size(); ++j) {
-                        TLRPC.InputUser user = messagesController.getInputUser(rule2.users.get(j));
-                        if (!(user instanceof TLRPC.TL_inputUserEmpty)) {
-                            inputRule.users.add(user);
-                        }
-                    }
-                    arr.add(inputRule);
-                } else if (rule instanceof TLRPC.TL_privacyValueAllowUsers) {
-                    TLRPC.TL_privacyValueAllowUsers rule2 = (TLRPC.TL_privacyValueAllowUsers) rule;
-                    TLRPC.TL_inputPrivacyValueAllowUsers inputRule = new TLRPC.TL_inputPrivacyValueAllowUsers();
-                    for (int j = 0; j < rule2.users.size(); ++j) {
-                        TLRPC.InputUser user = messagesController.getInputUser(rule2.users.get(j));
-                        if (!(user instanceof TLRPC.TL_inputUserEmpty)) {
-                            inputRule.users.add(user);
-                        }
-                    }
-                    arr.add(inputRule);
-                }
-            }
-            return arr;
+            StoryPrivacy privacy = new StoryPrivacy(currentAccount, rules);
+            return privacy.hasCompleteRules() ? privacy.rules : StoryPrivacySelector.requireSelection().rules;
         }
 
         public static ArrayList<TLRPC.PrivacyRule> toOutput(ArrayList<TLRPC.InputPrivacyRule> rules) {
@@ -4450,39 +4683,29 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             if (user == null) {
                 return false;
             }
-            if (type == TYPE_EVERYONE) {
-                return !selectedUserIds.contains(user.id);
-            } else if (type == TYPE_CONTACTS) {
-                return !selectedUserIds.contains(user.id) && user.contact;
-            } else if (type == TYPE_CLOSE_FRIENDS) {
-                return user.close_friend;
-            } else if (type == TYPE_SELECTED_CONTACTS) {
-                if (selectedUserIds.contains(user.id)) {
-                    return true;
-                }
-                for (ArrayList<Long> userIds : selectedUserIdsByGroup.values()) {
-                    if (userIds.contains(user.id)) {
-                        return true;
+            if (type == TYPE_CLOSE_FRIENDS) return user.close_friend;
+            if (type == TYPE_CONTACTS && !user.contact) return false;
+            boolean selected = selectedUserIds.contains(user.id);
+            if (!selected) {
+                for (ArrayList<Long> group : selectedUserIdsByGroup.values()) {
+                    if (group.contains(user.id)) {
+                        selected = true;
+                        break;
                     }
                 }
             }
-            return false;
+            if (type == TYPE_EVERYONE || type == TYPE_CONTACTS) return !selected;
+            return type == TYPE_SELECTED_CONTACTS && selected;
         }
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (viewPager == null) {
-            return;
-        }
+        if (viewPager == null || currentAccount != account || !ownsAccount()) return;
         if (id == NotificationCenter.contactsDidLoad) {
-            View[] views = viewPager.getViewPages();
-            if (views[0] instanceof Page) {
-                ((Page) views[0]).updateItems(true);
-            }
-            if (views[1] instanceof Page) {
-                ((Page) views[1]).updateItems(true);
-            }
+            contactsPending = false;
+            AndroidUtilities.cancelRunOnUIThread(contactsTimeout);
+            refreshContactsPages();
         } else if (id == NotificationCenter.storiesBlocklistUpdate) {
             View[] views = viewPager.getViewPages();
             for (int i = 0; i < views.length; ++i) {
@@ -4508,100 +4731,95 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         }
     }
 
+    private boolean damagedSavedLists;
+    private boolean preserveSavedLists;
+
+    private String savedList(android.content.SharedPreferences prefs, String key) {
+        try {
+            return prefs.getString(key, null);
+        } catch (ClassCastException e) {
+            damagedSavedLists = true;
+            return null;
+        }
+    }
+
+    private long parseId(String text) {
+        try {
+            long id = Long.parseLong(text);
+            if (id > 0) return id;
+        } catch (NumberFormatException ignored) {
+        }
+        damagedSavedLists = true;
+        return 0;
+    }
+
+    private void readIds(String text, ArrayList<Long> ids) {
+        if (TextUtils.isEmpty(text)) return;
+        java.util.LinkedHashSet<Long> parsed = new java.util.LinkedHashSet<>();
+        for (String token : text.split(",", -1)) {
+            long id = parseId(token);
+            if (id > 0) parsed.add(id);
+        }
+        ids.addAll(parsed);
+    }
+
+    private void readGroups(String text, HashMap<Long, ArrayList<Long>> groups) {
+        if (TextUtils.isEmpty(text)) return;
+        for (String group : text.split(";", -1)) {
+            int comma = group.indexOf(',');
+            if (comma <= 0) {
+                damagedSavedLists = true;
+                continue;
+            }
+            long id = parseId(group.substring(0, comma));
+            if (id <= 0) continue;
+            ArrayList<Long> users = new ArrayList<>();
+            readIds(group.substring(comma + 1), users);
+            if (users.isEmpty()) continue;
+            if (groups.containsKey(id)) {
+                damagedSavedLists = true;
+                for (long user : users) {
+                    if (!groups.get(id).contains(user)) groups.get(id).add(user);
+                }
+            } else {
+                groups.put(id, users);
+            }
+        }
+    }
+
     private void pullSaved() {
-        String selectedContactsString = MessagesController.getInstance(currentAccount).getMainSettings().getString("story_prv_contacts", null);
-        if (selectedContactsString != null) {
-            String[] parts = selectedContactsString.split(",");
-            selectedContacts.clear();
-            for (int i = 0; i < parts.length; ++i) {
-                try {
-                    selectedContacts.add(Long.parseLong(parts[i]));
-                } catch (Exception ignore) {}
+        android.content.SharedPreferences prefs = MessagesController.getInstance(currentAccount).getMainSettings();
+        try {
+            if (!StoryPrivacySelector.ownsPreferences(currentAccount, prefs)) {
+                if (ownerId != 0) StoryPrivacySelector.clearPreferences(prefs);
+                selectedType = TYPE_SELECTED_CONTACTS;
+                return;
             }
+        } catch (ClassCastException e) {
+            damagedSavedLists = true;
+            allowScreenshots = false;
+            selectedType = TYPE_SELECTED_CONTACTS;
+            return;
         }
-
-        String selectedContactsGroupsString = MessagesController.getInstance(currentAccount).getMainSettings().getString("story_prv_grpcontacts", null);
-        if (selectedContactsGroupsString != null) {
-            String[] parts = selectedContactsGroupsString.split(";");
-            selectedContactsByGroup.clear();
-            for (int i = 0; i < parts.length; ++i) {
-                String[] parts2 = parts[i].split(",");
-                if (parts2.length <= 0) {
-                    continue;
-                }
-                long id;
-                try {
-                    id = Long.parseLong(parts2[0]);
-                } catch (Exception ignore) {
-                    continue;
-                }
-                ArrayList<Long> userIds = new ArrayList<>();
-                for (int j = 1; j < parts2.length; ++j) {
-                    userIds.add(Long.parseLong(parts2[j]));
-                }
-                selectedContactsByGroup.put(id, userIds);
-            }
+        readIds(savedList(prefs, "story_prv_contacts"), selectedContacts);
+        readGroups(savedList(prefs, "story_prv_grpcontacts"), selectedContactsByGroup);
+        readIds(savedList(prefs, "story_prv_everyoneexcept"), excludedEveryone);
+        readGroups(savedList(prefs, "story_prv_grpeveryoneexcept"), excludedEveryoneByGroup);
+        readIds(savedList(prefs, "story_prv_excluded"), excludedContacts);
+        try {
+            allowScreenshots = !prefs.getBoolean("story_noforwards", false);
+            keepOnMyPage = prefs.getBoolean("story_keep", true);
+        } catch (ClassCastException e) {
+            damagedSavedLists = true;
+            allowScreenshots = false;
         }
-
-        String excludedEveryoneString = MessagesController.getInstance(currentAccount).getMainSettings().getString("story_prv_everyoneexcept", null);
-        if (excludedEveryoneString != null) {
-            String[] parts = excludedEveryoneString.split(",");
-            excludedEveryone.clear();
-            for (int i = 0; i < parts.length; ++i) {
-                try {
-                    excludedEveryone.add(Long.parseLong(parts[i]));
-                } catch (Exception ignore) {}
-            }
-        }
-
-        String excludedEveryoneGroupsString = MessagesController.getInstance(currentAccount).getMainSettings().getString("story_prv_grpeveryoneexcept", null);
-        if (excludedEveryoneGroupsString != null) {
-            String[] parts = excludedEveryoneGroupsString.split(";");
-            excludedEveryoneByGroup.clear();
-            for (int i = 0; i < parts.length; ++i) {
-                String[] parts2 = parts[i].split(",");
-                if (parts2.length <= 0) {
-                    continue;
-                }
-                long id;
-                try {
-                    id = Long.parseLong(parts2[0]);
-                } catch (Exception ignore) {
-                    continue;
-                }
-                ArrayList<Long> userIds = new ArrayList<>();
-                for (int j = 1; j < parts2.length; ++j) {
-                    userIds.add(Long.parseLong(parts2[j]));
-                }
-                excludedEveryoneByGroup.put(id, userIds);
-            }
-        }
-
-        String excludedContactsString = MessagesController.getInstance(currentAccount).getMainSettings().getString("story_prv_excluded", null);
-        if (excludedContactsString != null) {
-            String[] parts = excludedContactsString.split(",");
-            excludedContacts.clear();
-            for (int i = 0; i < parts.length; ++i) {
-                try {
-                    excludedContacts.add(Long.parseLong(parts[i]));
-                } catch (Exception ignore) {}
-            }
-        }
-
+        if (damagedSavedLists) selectedType = TYPE_SELECTED_CONTACTS;
         selectedContactsCount = mergeUsers(selectedContacts, selectedContactsByGroup).size();
         excludedEveryoneCount = mergeUsers(excludedEveryone, excludedEveryoneByGroup).size();
-
-        allowScreenshots = !MessagesController.getInstance(currentAccount).getMainSettings().getBoolean("story_noforwards", false);
-        keepOnMyPage = MessagesController.getInstance(currentAccount).getMainSettings().getBoolean("story_keep", true);
-//
-//        long peerId = MessagesController.getInstance(currentAccount).getMainSettings().getLong("story_sendas", 0L);
-//        if (peerId != 0) {
-//            selectedPeer = new TLRPC.TL_inputPeerChannel();
-//            selectedPeer.channel_id = peerId;
-//        }
     }
 
     private void save() {
+        if ((damagedSavedLists || preserveSavedLists) && !acceptedAudience) return;
         StringBuilder stringBuilder = new StringBuilder();
         for (Map.Entry<Long, ArrayList<Long>> entry : selectedContactsByGroup.entrySet()) {
             if (stringBuilder.length() > 0) {
@@ -4617,6 +4835,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             stringBuilder2.append(entry.getKey()).append(",").append(TextUtils.join(",", entry.getValue()));
         }
         MessagesController.getInstance(currentAccount).getMainSettings().edit()
+            .putLong("story_privacy_owner", ownerId)
             .putString("story_prv_everyoneexcept", TextUtils.join(",", excludedEveryone))
             .putString("story_prv_grpeveryoneexcept", stringBuilder2.toString())
             .putString("story_prv_contacts", TextUtils.join(",", selectedContacts))

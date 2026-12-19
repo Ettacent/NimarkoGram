@@ -642,6 +642,8 @@ public final class ChannelFeedActivity extends FeedFragment implements MainTabsA
     }
 
     public void onFeedNavigationSettled() {
+        ChatActivity visibleChat = getVisibleNativeChat();
+        if (visibleChat != null) visibleChat.reattachCurrentFeedVideoTexture();
         if (newerPending && isSelectedMainTab()) scheduleNewerFeedRefresh();
     }
 

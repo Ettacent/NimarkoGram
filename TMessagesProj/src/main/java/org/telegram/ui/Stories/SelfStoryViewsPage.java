@@ -45,6 +45,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.NotificationsController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
@@ -147,6 +148,40 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
     private boolean checkAutoscroll;
     private boolean showServerErrorText;
     private long dialogId;
+
+    private void setViewerBlocked(MessagesController controller, long id, boolean blocked) {
+        final int account = currentAccount;
+        final long session = InAppNotifications.session(account);
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        controller.getStoriesController().setViewerBlocked(id, blocked, saved -> {
+            if (account != currentAccount || !InAppNotifications.isCurrent(account, owner, session)
+                    || !isAttachedToWindow()) return;
+            if (saved) {
+                BulletinFactory.of(this, resourcesProvider).createBanBulletin(blocked).show();
+            } else {
+                BulletinFactory.of(this, resourcesProvider)
+                        .createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.ErrorOccurred)).show();
+            }
+        });
+    }
+
+    private void setStoryVisibility(MessagesController controller, long id, boolean hidden, String name) {
+        final int account = currentAccount;
+        final long session = InAppNotifications.session(account);
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        controller.getStoriesController().setStoryBlocked(id, hidden, saved -> {
+            if (account != currentAccount || !InAppNotifications.isCurrent(account, owner, session)
+                    || !isAttachedToWindow()) return;
+            if (!saved) {
+                BulletinFactory.of(this, resourcesProvider)
+                        .createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.ErrorOccurred)).show();
+                return;
+            }
+            BulletinFactory.of(this, resourcesProvider).createSimpleBulletin(
+                    hidden ? R.raw.ic_ban : R.raw.contact_check,
+                    LocaleController.formatString(hidden ? R.string.StoryHidFromToast : R.string.StoryShownBackToToast, name)).show();
+        });
+    }
 
     private boolean isStoryShownToUser(TL_stories.StoryView view) {
         if (view == null) {
@@ -328,7 +363,8 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
                     return false;
                 }
 
-                final boolean isBlocked = messagesController.blockePeers.indexOfKey(user.id) >= 0;
+                final boolean isBlocked = messagesController.blockePeers.indexOfKey(user.id) >= 0
+                        || messagesController.getStoriesController().isViewerBlocked(viewUser);
                 final boolean isContact = user != null && (user.contact || ContactsController.getInstance(currentAccount).contactsDict.get(user.id) != null);
                 final boolean storiesShown = isStoryShownToUser(viewUser);
                 final boolean storiesBlocked = messagesController.getStoriesController().isBlocked(viewUser);
@@ -349,29 +385,16 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
                         .setScrimViewBackground(new ColorDrawable(Theme.getColor(Theme.key_dialogBackground, resourcesProvider)))
                         .setDimAlpha(0x85)
                         .addIf(storiesShown && !storiesBlocked && !isBlocked && !isSelf, R.drawable.msg_stories_myhide, LocaleController.formatString(R.string.StoryHideFrom, firstNameFinal), () -> {
-                            messagesController.getStoriesController().updateBlockUser(user.id, true);
-                            BulletinFactory.of(SelfStoryViewsPage.this, resourcesProvider)
-                                    .createSimpleBulletin(R.raw.ic_ban, LocaleController.formatString(R.string.StoryHidFromToast, firstNameFinal))
-                                    .show();
-                            cell.animateAlpha(isStoryShownToUser(viewUser) ? 1 : 0.5f, true);
+                            setStoryVisibility(messagesController, user.id, true, firstNameFinal);
                         }).makeMultiline(false).cutTextInFancyHalf()
                         .addIf(storiesBlocked && !isBlocked && !isSelf, R.drawable.msg_menu_stories, LocaleController.formatString(R.string.StoryShowBackTo, firstNameFinal), () -> {
-                            messagesController.getStoriesController().updateBlockUser(user.id, false);
-                            BulletinFactory.of(SelfStoryViewsPage.this, resourcesProvider)
-                                    .createSimpleBulletin(R.raw.contact_check, LocaleController.formatString(R.string.StoryShownBackToToast, firstNameFinal))
-                                    .show();
-                            cell.animateAlpha(isStoryShownToUser(viewUser) ? 1 : 0.5f, true);
+                            setStoryVisibility(messagesController, user.id, false, firstNameFinal);
                         }).makeMultiline(false).cutTextInFancyHalf()
                         .addIf(!isContact && !isBlocked && !isSelf, R.drawable.msg_user_remove, LocaleController.getString(R.string.BlockUser), true, () -> {
-                            messagesController.blockPeer(user.id);
-                            BulletinFactory.of(SelfStoryViewsPage.this, resourcesProvider).createBanBulletin(true).show();
-                            cell.animateAlpha(isStoryShownToUser(viewUser) ? 1 : 0.5f, true);
+                            setViewerBlocked(messagesController, user.id, true);
                         })
                         .addIf(!isContact && isBlocked && !isSelf, R.drawable.msg_block, LocaleController.getString(R.string.Unblock), () -> {
-                            messagesController.getStoriesController().updateBlockUser(user.id, false);
-                            messagesController.unblockPeer(user.id);
-                            BulletinFactory.of(SelfStoryViewsPage.this, resourcesProvider).createBanBulletin(false).show();
-                            cell.animateAlpha(isStoryShownToUser(viewUser) ? 1 : 0.5f, true);
+                            setViewerBlocked(messagesController, user.id, false);
                         })
                         .addIf(isContact && !isSelf, R.drawable.msg_user_remove, LocaleController.getString(R.string.StoryDeleteContact), true, () -> {
                             ArrayList<TLRPC.User> users = new ArrayList<>();
@@ -585,7 +608,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
             SparseArray<ViewsModel> models = MessagesController.getInstance(currentAccount).storiesController.selfViewsModel.get(serverItem.dialogId);
             defaultModel = models != null ? models.get(serverItem.id) : null;
             int totalCount = serverItem.views == null ? 0 : serverItem.views.views_count;
-            if (defaultModel == null || !defaultModel.isChannel && defaultModel.totalCount != totalCount) {
+            if (defaultModel == null || !defaultModel.currentSession() || !defaultModel.isChannel && defaultModel.totalCount != totalCount) {
                 if (defaultModel != null) {
                     defaultModel.release();
                 }
@@ -675,7 +698,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         SparseArray<ViewsModel> models = MessagesController.getInstance(currentAccount).storiesController.selfViewsModel.get(storyItem.dialogId);
         ViewsModel model = models == null ? null : models.get(storyItem.id);
         int totalCount = storyItem.views == null ? 0 : storyItem.views.views_count;
-        if (model == null || model.totalCount != totalCount) {
+        if (model == null || !model.currentSession() || model.totalCount != totalCount) {
             if (model != null) {
                 model.release();
             }
@@ -1196,8 +1219,17 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         ArrayList<SelfStoryViewsPage> listeners = new ArrayList<>();
         FiltersState state = new FiltersState();
 
+        private final long owner;
+        private final long session;
+
+        boolean currentSession() {
+            return InAppNotifications.isCurrent(currentAccount, owner, session);
+        }
+
         public ViewsModel(int currentAccount, long dialogId, TL_stories.StoryItem storyItem, boolean isDefault) {
             this.currentAccount = currentAccount;
+            session = InAppNotifications.session(currentAccount);
+            owner = UserConfig.getInstance(currentAccount).getClientUserId();
             this.storyItem = storyItem;
             isChannel = dialogId < 0;
             this.dialogId = dialogId;
@@ -1228,7 +1260,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         }
 
         public void loadNext() {
-            if (loading || !hasNext || isExpiredViews) {
+            if (loading || !hasNext || isExpiredViews || !currentSession()) {
                 return;
             }
             if (isChannel) {
@@ -1248,7 +1280,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
                 int[] localReqId = new int[1];
                 FileLog.d("SelfStoryViewsPage reactions load next " + storyItem.id + " " + initial + " offset=" + req.offset                                                                         );
                 localReqId[0] = reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (localReqId[0] != reqId) {
+                    if (!currentSession() || localReqId[0] != reqId) {
                         FileLog.d("SelfStoryViewsPage reactions " + storyItem.id + " localId != reqId");
                         return;
                     }
@@ -1328,7 +1360,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
                 int[] localReqId = new int[1];
                 FileLog.d("SelfStoryViewsPage load next " + storyItem.id + " " + initial + " offset=" + req.offset + " q" + req.q + " " + req.just_contacts + " " + req.reactions_first);
                 localReqId[0] = reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (localReqId[0] != reqId) {
+                    if (!currentSession() || localReqId[0] != reqId) {
                         FileLog.d("SelfStoryViewsPage " + storyItem.id + " localId != reqId");
                         return;
                     }
@@ -1460,13 +1492,14 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         }
 
         public void release() {
-            if (reqId >= 0) {
-                ConnectionsManager.getInstance(currentAccount).cancelRequest(reqId, false);
-            }
+            int id = reqId;
             reqId = -1;
+            loading = false;
+            if (id > 0) ConnectionsManager.getInstance(currentAccount).cancelRequest(id, false);
         }
 
         public void reloadIfNeed(FiltersState state, boolean showContactsFilter, boolean showReactionsSort) {
+            if (!currentSession()) return;
             FiltersState localState = new FiltersState();
             localState.set(state);
             if (!showContactsFilter) {

@@ -1520,16 +1520,18 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 AndroidUtilities.lockOrientation(baseFragment.getParentActivity());
                 final File recordingFile = outputFile;
                 final boolean recordingFrontFacing = cameraView.isFrontface();
+                final CameraView recordingOwner = cameraView instanceof CameraView ? (CameraView) cameraView : null;
                 org.telegram.messenger.camera.CameraController.VideoTakeCallback onVideoSaved = (thumbPath, duration) -> {
+                    File resultFile = recordingOwner == null ? recordingFile : recordingOwner.resolveRecordingFile(recordingFile);
                     if (parentAlert.destroyed) {
-                        if (recordingFile != null) recordingFile.delete();
+                        if (resultFile != null) resultFile.delete();
                         if (thumbPath != null) new File(thumbPath).delete();
                         return;
                     }
-                    boolean validVideo = recordingFile != null && recordingFile.isFile()
-                            && recordingFile.length() > 0 && duration > 0;
+                    boolean validVideo = resultFile != null && resultFile.isFile()
+                            && resultFile.length() > 0 && duration > 0;
                     if (!validVideo) {
-                        if (recordingFile != null) recordingFile.delete();
+                        if (resultFile != null) resultFile.delete();
                         if (thumbPath != null) new File(thumbPath).delete();
                         if (outputFile == recordingFile) {
                             outputFile = null;
@@ -1548,7 +1550,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                             height = options.outHeight;
                         }
                     } catch (Exception ignore) {}
-                    MediaController.PhotoEntry photoEntry = new MediaController.PhotoEntry(0, lastImageId--, 0, recordingFile.getAbsolutePath(), 0, true, width, height, 0);
+                    MediaController.PhotoEntry photoEntry = new MediaController.PhotoEntry(0, lastImageId--, 0, resultFile.getAbsolutePath(), 0, true, width, height, 0);
                     photoEntry.duration = (int) (duration / 1000f);
                     photoEntry.thumbPath = thumbPath;
                     if (parentAlert.avatarPicker != 0 && recordingFrontFacing) {

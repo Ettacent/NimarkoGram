@@ -22,7 +22,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.Locale;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGLConfig;
@@ -35,12 +37,15 @@ public class FilterGLThread extends DispatchQueue {
 
     private static final int EGL_CONTEXT_CLIENT_VERSION = 0x3098;
     private static final int EGL_OPENGL_ES2_BIT = 4;
+    private final Object outputLock = new Object();
     private SurfaceTexture surfaceTexture;
+    private boolean releaseOutput;
     private EGL10 egl10;
     private EGLDisplay eglDisplay;
     private EGLContext eglContext;
     private EGLSurface eglSurface;
-    private boolean initied;
+    private volatile boolean initied;
+    private volatile boolean shuttingDown;
     private boolean isVideo;
 
     private volatile int surfaceWidth;
@@ -57,7 +62,7 @@ public class FilterGLThread extends DispatchQueue {
 
     private boolean uiBlurEnabled;
     private final BlurringShader.BlurManager blurManager;
-    private BlurringShader uiBlur;
+    private volatile BlurringShader uiBlur;
 
     private FilterShaders filterShaders;
 
@@ -129,7 +134,7 @@ public class FilterGLThread extends DispatchQueue {
         textureBuffer.put(textureCoordinates);
         textureBuffer.position(0);
 
-        start();
+        start(this::initializeRenderer);
     }
 
     public FilterGLThread(SurfaceTexture surface, FilterGLThreadVideoDelegate filterGLThreadVideoDelegate, StoryEntry.HDRInfo hdrInfo, BlurringShader.BlurManager blurManager, int w, int h) {
@@ -145,12 +150,12 @@ public class FilterGLThread extends DispatchQueue {
             uiBlur.setBlurManager(blurManager);
         }
         filterShaders = new FilterShaders(isVideo = true, hdrInfo);
-        start();
+        start(this::initializeRenderer);
     }
 
     public void updateHDRInfo(StoryEntry.HDRInfo hdrInfo) {
         postRunnable(() -> {
-            makeCurrentContext();
+            if (!makeCurrentContext()) return;
             setupVideoShader(hdrInfo);
             filterShaders.updateHDRInfo(hdrInfo);
         });
@@ -212,11 +217,10 @@ public class FilterGLThread extends DispatchQueue {
         egl10 = (EGL10) EGLContext.getEGL();
 
         eglDisplay = egl10.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
-        if (eglDisplay == EGL10.EGL_NO_DISPLAY) {
+        if (eglDisplay == null || eglDisplay == EGL10.EGL_NO_DISPLAY) {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e("eglGetDisplay failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
             }
-            finish();
             return false;
         }
 
@@ -225,7 +229,6 @@ public class FilterGLThread extends DispatchQueue {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e("eglInitialize failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
             }
-            finish();
             return false;
         }
 
@@ -246,7 +249,6 @@ public class FilterGLThread extends DispatchQueue {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e("eglChooseConfig failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
             }
-            finish();
             return false;
         } else if (configsCount[0] > 0) {
             eglConfig = configs[0];
@@ -254,18 +256,16 @@ public class FilterGLThread extends DispatchQueue {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e("eglConfig not initialized");
             }
-            finish();
             return false;
         }
 
         int[] attrib_list = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL10.EGL_NONE };
         EGLContext parentContext = blurManager != null ? blurManager.getParentContext() : EGL10.EGL_NO_CONTEXT;
         eglContext = egl10.eglCreateContext(eglDisplay, eglConfig, parentContext, attrib_list);
-        if (eglContext == null) {
+        if (eglContext == null || eglContext == EGL10.EGL_NO_CONTEXT) {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e("eglCreateContext failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
             }
-            finish();
             return false;
         }
         if (blurManager != null) {
@@ -275,7 +275,6 @@ public class FilterGLThread extends DispatchQueue {
         if (surfaceTexture instanceof SurfaceTexture) {
             eglSurface = egl10.eglCreateWindowSurface(eglDisplay, eglConfig, surfaceTexture, null);
         } else {
-            finish();
             return false;
         }
 
@@ -283,14 +282,12 @@ public class FilterGLThread extends DispatchQueue {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e("createWindowSurface failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
             }
-            finish();
             return false;
         }
         if (!egl10.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e("eglMakeCurrent failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
             }
-            finish();
             return false;
         }
 
@@ -345,7 +342,6 @@ public class FilterGLThread extends DispatchQueue {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GL10.GL_TEXTURE_WRAP_S, GL10.GL_CLAMP_TO_EDGE);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GL10.GL_TEXTURE_WRAP_T, GL10.GL_CLAMP_TO_EDGE);
 
-            AndroidUtilities.runOnUIThread(() -> videoDelegate.onVideoSurfaceCreated(videoSurfaceTexture));
         }
 
         if (uiBlurEnabled && uiBlur != null) {
@@ -357,7 +353,6 @@ public class FilterGLThread extends DispatchQueue {
         }
 
         if (!filterShaders.create()) {
-            finish();
             return false;
         }
 
@@ -373,6 +368,7 @@ public class FilterGLThread extends DispatchQueue {
 
     public void setVideoSize(int width, int height) {
         postRunnable(() -> {
+            if (!makeCurrentContext() || width <= 0 || height <= 0) return;
             if (videoWidth == width && videoHeight == height) {
                 return;
             }
@@ -411,27 +407,47 @@ public class FilterGLThread extends DispatchQueue {
     }
 
     public void finish() {
+        initied = false;
         filterShaders.releaseEnhanceBuffers();
         currentBitmap = null;
-        if (eglSurface != null) {
+        boolean display = eglDisplay != null && eglDisplay != EGL10.EGL_NO_DISPLAY;
+        boolean context = display && eglContext != null && eglContext != EGL10.EGL_NO_CONTEXT;
+        if (videoSurfaceTexture != null) {
+            videoSurfaceTexture.setOnFrameAvailableListener(null);
+            videoSurfaceTexture.release();
+            videoSurfaceTexture = null;
+        }
+        if (context && eglContext.equals(egl10.eglGetCurrentContext())) {
             egl10.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+        }
+        if (display && eglSurface != null && eglSurface != EGL10.EGL_NO_SURFACE) {
             egl10.eglDestroySurface(eglDisplay, eglSurface);
-            eglSurface = null;
         }
-        if (eglContext != null) {
-            if (blurManager != null) {
-                blurManager.destroyedContext(eglContext);
-            }
+        if (context) {
+            if (blurManager != null) blurManager.destroyedContext(eglContext);
             egl10.eglDestroyContext(eglDisplay, eglContext);
-            eglContext = null;
         }
-        if (eglDisplay != null) {
-            egl10.eglTerminate(eglDisplay);
-            eglDisplay = null;
+        if (display) egl10.eglTerminate(eglDisplay);
+        eglSurface = null;
+        eglContext = null;
+        eglDisplay = null;
+        SurfaceTexture output;
+        synchronized (outputLock) {
+            output = releaseOutput ? surfaceTexture : null;
+            surfaceTexture = null;
         }
-        if (surfaceTexture != null) {
-            surfaceTexture.release();
+        if (output != null) output.release();
+    }
+
+    public boolean onOutputDestroyed(SurfaceTexture output) {
+        final boolean releaseByView;
+        synchronized (outputLock) {
+            if (surfaceTexture != null && surfaceTexture != output) return true;
+            releaseByView = surfaceTexture == null;
+            releaseOutput = !releaseByView;
         }
+        shutdown();
+        return releaseByView;
     }
 
     private void setRenderData() {
@@ -444,25 +460,24 @@ public class FilterGLThread extends DispatchQueue {
         renderBufferHeight = filterShaders.getRenderBufferHeight();
     }
 
-    private void makeCurrentContext() {
+    private boolean makeCurrentContext() {
+        if (!initied || shuttingDown || eglContext == null || eglSurface == null || eglDisplay == null) return false;
         if (!eglContext.equals(egl10.eglGetCurrentContext()) || !eglSurface.equals(egl10.eglGetCurrentSurface(EGL10.EGL_DRAW))) {
             if (!egl10.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglMakeCurrent failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
-                return;
+                return false;
             }
         }
+        return true;
     }
 
     private boolean filterTextureAvailable;
+    private boolean renderingSnapshot;
 
     private final Runnable drawRunnable = () -> {
-        if (!initied) {
-            return;
-        }
-
-        makeCurrentContext();
+        if (!makeCurrentContext()) return;
 
         if (updateSurface) {
             videoSurfaceTexture.updateTexImage();
@@ -477,7 +492,7 @@ public class FilterGLThread extends DispatchQueue {
             return;
         }
 
-        if (isVideo && filterShaders.drawOriginal()) {
+        if (isVideo && !renderingSnapshot && filterShaders.drawOriginal()) {
             GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight);
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
 
@@ -513,7 +528,7 @@ public class FilterGLThread extends DispatchQueue {
             filterTextureAvailable = true;
         }
 
-        if (filterTextureAvailable) {
+        if (filterTextureAvailable && !renderingSnapshot) {
             GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight);
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
 
@@ -538,77 +553,157 @@ public class FilterGLThread extends DispatchQueue {
     };
 
     private Bitmap getRenderBufferBitmap() {
-        if (renderBufferWidth == 0 || renderBufferHeight == 0) {
-            return null;
-        }
+        if (renderBufferWidth <= 0 || renderBufferHeight <= 0
+                || (long) renderBufferWidth * renderBufferHeight > Integer.MAX_VALUE / 4) return null;
         ByteBuffer buffer = ByteBuffer.allocateDirect(renderBufferWidth * renderBufferHeight * 4);
         GLES20.glReadPixels(0, 0, renderBufferWidth, renderBufferHeight, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer);
+        if (GLES20.glGetError() != GLES20.GL_NO_ERROR) return null;
         Bitmap bitmap = Bitmap.createBitmap(renderBufferWidth, renderBufferHeight, Bitmap.Config.ARGB_8888);
         bitmap.copyPixelsFromBuffer(buffer);
         return bitmap;
     }
 
     public Bitmap getUiBlurBitmap() {
-        if (uiBlur == null) {
-            return null;
-        }
-        return uiBlur.getBitmap();
+        BlurringShader shader = uiBlur;
+        return shader == null || shuttingDown ? null : shader.getBitmap();
     }
 
     public void updateUiBlurTransform(Matrix matrix, int w, int h) {
-        if (uiBlur == null) {
-            return;
-        }
-        uiBlur.updateTransform(matrix, w, h);
+        BlurringShader shader = uiBlur;
+        if (shader == null || shuttingDown || matrix == null || w <= 0 || h <= 0) return;
+        shader.updateTransform(matrix, w, h);
         requestRender(false);
     }
 
     public void updateUiBlurGradient(int top, int bottom) {
-        if (uiBlur == null) {
-            return;
-        }
+        BlurringShader shader = uiBlur;
+        if (shader == null || shuttingDown) return;
         postRunnable(() -> {
-            uiBlur.updateGradient(top, bottom);
+            if (initied && !shuttingDown && uiBlur == shader) shader.updateGradient(top, bottom);
         });
     }
 
     public void updateUiBlurManager(BlurringShader.BlurManager manager) {
-        if (uiBlur == null) {
+        BlurringShader shader = uiBlur;
+        if (shader != null && !shuttingDown) shader.setBlurManager(manager);
+    }
+
+    private Bitmap readTexture() {
+        if (!makeCurrentContext() || renderBufferWidth <= 0 || renderBufferHeight <= 0) return null;
+        int target = filterShaders.getRenderFrameBuffer();
+        int texture = filterShaders.getRenderTexture(blurred ? 0 : 1);
+        if (target == 0 || texture == 0) return null;
+        for (int i = 0; i < 8; i++) {
+            int error = GLES20.glGetError();
+            if (error == GLES20.GL_NO_ERROR) break;
+            if (error == android.opengl.GLES32.GL_CONTEXT_LOST || i == 7) return null;
+        }
+        int[] previous = new int[1];
+        GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, previous, 0);
+        try {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, target);
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
+                    GLES20.GL_TEXTURE_2D, texture, 0);
+            if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) return null;
+            return getRenderBufferBitmap();
+        } finally {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, previous[0]);
+        }
+    }
+
+    private Bitmap captureTexture(boolean latest) {
+        try {
+            if (latest) {
+                if (!initied || shuttingDown || !renderDataSet) return null;
+                renderingSnapshot = true;
+                try {
+                    filterTextureAvailable = false;
+                    filterShaders.requestUpdateBlurTexture();
+                    drawRunnable.run();
+                } finally {
+                    renderingSnapshot = false;
+                }
+                if (!filterTextureAvailable) return null;
+            }
+            return readTexture();
+        } catch (RuntimeException | OutOfMemoryError error) {
+            FileLog.e(error, false);
+            return null;
+        }
+    }
+
+    public void getTextureAsync(org.telegram.messenger.Utilities.Callback<Bitmap> callback) {
+        requestTexture(callback, false);
+    }
+
+    public void getFilteredTextureAsync(org.telegram.messenger.Utilities.Callback<Bitmap> callback) {
+        requestTexture(callback, true);
+    }
+
+    private void requestTexture(org.telegram.messenger.Utilities.Callback<Bitmap> callback, boolean latest) {
+        android.os.Handler main = new android.os.Handler(Looper.getMainLooper());
+        AtomicReference<org.telegram.messenger.Utilities.Callback<Bitmap>> pending = new AtomicReference<>(callback);
+        Runnable timeout = () -> {
+            org.telegram.messenger.Utilities.Callback<Bitmap> result = pending.getAndSet(null);
+            if (result != null) result.run(null);
+        };
+        if (shuttingDown || !isAlive()) {
+            main.post(timeout);
             return;
         }
-        uiBlur.setBlurManager(manager);
+        main.postDelayed(timeout, 3000);
+        if (!postRunnable(() -> {
+            if (pending.get() == null) return;
+            Bitmap bitmap = captureTexture(latest);
+            if (!main.post(() -> {
+                main.removeCallbacks(timeout);
+                org.telegram.messenger.Utilities.Callback<Bitmap> result = pending.getAndSet(null);
+                if (result != null && !shuttingDown) {
+                    result.run(bitmap);
+                } else {
+                    if (bitmap != null) bitmap.recycle();
+                    if (result != null) result.run(null);
+                }
+            }) && bitmap != null) bitmap.recycle();
+        })) {
+            main.removeCallbacks(timeout);
+            main.post(timeout);
+        }
     }
 
     public Bitmap getTexture() {
-        if (!initied || !isAlive()) {
-            return null;
-        }
-        final CountDownLatch countDownLatch = new CountDownLatch(1);
-        final Bitmap[] object = new Bitmap[1];
+        if (shuttingDown || !initied || !isAlive()) return null;
+        if (Thread.currentThread() == this) return captureTexture(false);
+        CompletableFuture<Bitmap> task = new CompletableFuture<>();
+        if (!postRunnable(() -> {
+            if (task.isDone()) return;
+            Bitmap bitmap = captureTexture(false);
+            if (!task.complete(bitmap) && bitmap != null) bitmap.recycle();
+        })) return null;
         try {
-            if (postRunnable(() -> {
-                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, filterShaders.getRenderFrameBuffer());
-                GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, filterShaders.getRenderTexture(blurred ? 0 : 1), 0);
-                GLES20.glClear(0);
-                object[0] = getRenderBufferBitmap();
-                countDownLatch.countDown();
-                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
-                GLES20.glClear(0);
-            })) {
-                countDownLatch.await();
-            }
-        } catch (Exception e) {
-            FileLog.e(e);
+            return task.get(Looper.myLooper() == Looper.getMainLooper() ? 750 : 3000, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException error) {
+            FileLog.e(error, false);
+        } catch (java.util.concurrent.TimeoutException ignored) {
         }
-        return object[0];
+        if (!task.cancel(false) && !task.isCompletedExceptionally()) {
+            Bitmap unused = task.getNow(null);
+            if (unused != null) unused.recycle();
+        }
+        return null;
     }
 
     public void shutdown() {
+        if (shuttingDown) return;
+        shuttingDown = true;
         postRunnable(() -> {
-            finish();
-            Looper looper = Looper.myLooper();
-            if (looper != null) {
-                looper.quit();
+            try {
+                finish();
+            } finally {
+                Looper looper = Looper.myLooper();
+                if (looper != null) looper.quitSafely();
             }
         });
     }
@@ -620,13 +715,31 @@ public class FilterGLThread extends DispatchQueue {
         });
     }
 
+    private void initializeRenderer() {
+        if (shuttingDown) return;
+        try {
+            initied = initGL();
+        } catch (RuntimeException | OutOfMemoryError error) {
+            FileLog.e(error, false);
+        }
+        if (!initied) {
+            finish();
+        } else if (videoDelegate != null && videoSurfaceTexture != null) {
+            final SurfaceTexture input = videoSurfaceTexture;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (!shuttingDown && initied && input == videoSurfaceTexture) {
+                    videoDelegate.onVideoSurfaceCreated(input);
+                }
+            });
+        }
+    }
+
     @Override
     public void run() {
         try {
-        initied = initGL();
-        super.run();
+            super.run();
         } finally {
-            filterShaders.releaseEnhanceBuffers();
+            finish();
         }
     }
 

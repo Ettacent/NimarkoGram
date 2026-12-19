@@ -55,6 +55,11 @@ public class PipTextureView extends TextureView implements TextureView.SurfaceTe
     }
 
     @Override
+    public @Nullable SurfaceTextureListener getSurfaceTextureListener() {
+        return externalListener;
+    }
+
+    @Override
     public void setSurfaceTextureListener(@Nullable SurfaceTextureListener listener) {
         externalListener = listener;
     }

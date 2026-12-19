@@ -2,11 +2,13 @@
 
 package org.telegram.ui.Stories.recorder;
 
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.text.TextUtils;
 import android.graphics.Canvas;
 import android.graphics.CornerPathEffect;
 import android.graphics.Paint;
@@ -171,7 +173,7 @@ public class StoryPrivacySelector extends View {
 
     public void open() {
         onPopupOpen(() -> {
-            StoryPrivacyBottomSheet sheet = new StoryPrivacyBottomSheet(getContext(), storyPeriod, resourcesProvider);
+            StoryPrivacyBottomSheet sheet = new StoryPrivacyBottomSheet(getContext(), storyPeriod, resourcesProvider, currentAccount);
             sheet.setValue(getStoryPrivacy());
             sheet.isEdit(false);
             sheet.whenSelectedRules((privacy, allowComments, a, b, isRtmpStream, sendAs, pricePerComment, whenDone, cancelled) -> {
@@ -183,7 +185,7 @@ public class StoryPrivacySelector extends View {
                 if (whenDone != null) {
                     whenDone.run();
                 }
-            }, true);
+            }, false);
             sheet.setOnDismissListener(d -> onPopupClose());
             sheet.show();
         });
@@ -366,13 +368,21 @@ public class StoryPrivacySelector extends View {
         }
     }
 
-    private static StoryPrivacyBottomSheet.StoryPrivacy read(AbstractSerializedData stream) {
+    private static int vectorSize(AbstractSerializedData stream, int minimumBytes) {
+        int count = stream.readInt32(true);
+        if (count < 0 || count > stream.remaining() / minimumBytes) {
+            throw new IllegalArgumentException("Invalid story audience size");
+        }
+        return count;
+    }
+
+    static StoryPrivacyBottomSheet.StoryPrivacy read(AbstractSerializedData stream) {
         final int type = stream.readInt32(true);
 
         if (stream.readInt32(true) != 0x1cb5c415) {
             throw new RuntimeException("wrong Vector magic in TL_StoryPrivacy");
         }
-        int count = stream.readInt32(true);
+        int count = vectorSize(stream, 4);
         final ArrayList<TLRPC.InputUser> inputUsers = new ArrayList<>(count);
         for (int i = 0; i < count; ++i) {
             inputUsers.add(TLRPC.InputUser.TLdeserialize(stream, stream.readInt32(true), true));
@@ -381,7 +391,7 @@ public class StoryPrivacySelector extends View {
         if (stream.readInt32(true) != 0x1cb5c415) {
             throw new RuntimeException("wrong Vector magic in TL_StoryPrivacy (2)");
         }
-        count = stream.readInt32(true);
+        count = vectorSize(stream, 8);
         final ArrayList<Long> userIds = new ArrayList<>(count);
         for (int i = 0; i < count; ++i) {
             userIds.add(stream.readInt64(true));
@@ -390,36 +400,38 @@ public class StoryPrivacySelector extends View {
         if (stream.readInt32(true) != 0x1cb5c415) {
             throw new RuntimeException("wrong Vector magic in TL_StoryPrivacy (3)");
         }
-        count = stream.readInt32(true);
+        count = vectorSize(stream, 16);
         final HashMap<Long, ArrayList<Long>> userIdsByGroup = new HashMap<>();
         for (int i = 0; i < count; ++i) {
             long key = stream.readInt64(true);
             if (stream.readInt32(true) != 0x1cb5c415) {
                 throw new RuntimeException("wrong Vector magic in TL_StoryPrivacy (4)");
             }
-            final int count2 = stream.readInt32(true);
+            final int count2 = vectorSize(stream, 8);
             final ArrayList<Long> groupUserIds = new ArrayList<>(count2);
             for (int j = 0; j < count2; ++j) {
                 groupUserIds.add(stream.readInt64(true));
             }
-            userIdsByGroup.put(key, groupUserIds);
+            if (key == 0 || userIdsByGroup.put(key, groupUserIds) != null) return requireSelection();
         }
 
-        HashSet<Long> allUserIds = new HashSet<>();
-        allUserIds.addAll(userIds);
-        for (ArrayList<Long> groupUserIds : userIdsByGroup.values()) {
-            allUserIds.addAll(groupUserIds);
-        }
-
+        if (stream.remaining() != 0) throw new IllegalArgumentException("Invalid story audience");
         StoryPrivacyBottomSheet.StoryPrivacy privacy = new StoryPrivacyBottomSheet.StoryPrivacy(type, inputUsers, 0);
         privacy.selectedUserIds.clear();
         privacy.selectedUserIds.addAll(userIds);
         privacy.selectedUserIdsByGroup.clear();
         privacy.selectedUserIdsByGroup.putAll(userIdsByGroup);
+        HashSet<Long> ids = privacy.intendedUsers();
+        if (type < StoryPrivacyBottomSheet.TYPE_CLOSE_FRIENDS || type > StoryPrivacyBottomSheet.TYPE_EVERYONE
+                || type == StoryPrivacyBottomSheet.TYPE_CLOSE_FRIENDS && !ids.isEmpty()) return requireSelection();
+        for (long id : ids) if (id <= 0) return requireSelection();
+        for (TLRPC.InputUser input : inputUsers) {
+            if (!StoryPrivacyBottomSheet.StoryPrivacy.isUsable(input) || !ids.contains(input.user_id)) return requireSelection();
+        }
         return privacy;
     }
 
-    private static void write(AbstractSerializedData stream, StoryPrivacyBottomSheet.StoryPrivacy privacy) {
+    static void write(AbstractSerializedData stream, StoryPrivacyBottomSheet.StoryPrivacy privacy) {
         stream.writeInt32(privacy.type);
         stream.writeInt32(0x1cb5c415);
         stream.writeInt32(privacy.selectedInputUsers.size());
@@ -448,40 +460,71 @@ public class StoryPrivacySelector extends View {
             MessagesController.getInstance(currentAccount).getMainSettings().edit().remove("story_privacy2").apply();
             return;
         }
+        if (privacy.isShare() || !privacy.hasCompleteRules()) return;
         SerializedData calc = new SerializedData(true);
         write(calc, privacy);
         SerializedData data = new SerializedData(calc.length());
         calc.cleanup();
         write(data, privacy);
         SharedPreferences prefs = MessagesController.getInstance(currentAccount).getMainSettings();
-        prefs.edit().putString("story_privacy2", Utilities.bytesToHex(data.toByteArray())).apply();
+        prefs.edit().putString("story_privacy2", Utilities.bytesToHex(data.toByteArray()))
+                .putLong("story_privacy_owner", UserConfig.getInstance(currentAccount).getClientUserId()).apply();
         data.cleanup();
+    }
+
+    static StoryPrivacyBottomSheet.StoryPrivacy requireSelection() {
+        return new StoryPrivacyBottomSheet.StoryPrivacy(StoryPrivacyBottomSheet.TYPE_SELECTED_CONTACTS, new ArrayList<>(), 0);
+    }
+
+    static boolean ownsPreferences(int account, SharedPreferences prefs) {
+        long userId = UserConfig.getInstance(account).getClientUserId();
+        return userId != 0 && prefs.getLong("story_privacy_owner", userId) == userId;
+    }
+
+    public static void clearPreferences(SharedPreferences prefs) {
+        prefs.edit().remove("story_privacy_owner").remove("story_privacy2")
+                .remove("story_prv_everyoneexcept").remove("story_prv_grpeveryoneexcept")
+                .remove("story_prv_contacts").remove("story_prv_grpcontacts")
+                .remove("story_prv_excluded").remove("story_keep").remove("story_noforwards")
+                .remove("story_period").apply();
     }
 
     private static StoryPrivacyBottomSheet.StoryPrivacy getSaved(int currentAccount) {
         try {
             SharedPreferences prefs = MessagesController.getInstance(currentAccount).getMainSettings();
+            if (!ownsPreferences(currentAccount, prefs)) {
+                if (UserConfig.getInstance(currentAccount).getClientUserId() != 0) clearPreferences(prefs);
+                return requireSelection();
+            }
             String hex = prefs.getString("story_privacy2", null);
             if (hex == null) {
+                if (!TextUtils.isEmpty(prefs.getString("story_prv_everyoneexcept", null))
+                        || !TextUtils.isEmpty(prefs.getString("story_prv_grpeveryoneexcept", null))
+                        || !TextUtils.isEmpty(prefs.getString("story_prv_excluded", null))
+                        || !TextUtils.isEmpty(prefs.getString("story_prv_contacts", null))
+                        || !TextUtils.isEmpty(prefs.getString("story_prv_grpcontacts", null))) return requireSelection();
                 return new StoryPrivacyBottomSheet.StoryPrivacy();
             }
+            if ((hex.length() & 1) != 0 || hex.length() > 4 * 1024 * 1024) return requireSelection();
             SerializedData data = new SerializedData(Utilities.hexToBytes(hex));
-            StoryPrivacyBottomSheet.StoryPrivacy privacy = read(data);
-            data.cleanup();
-            if (privacy.isNone()) {
-                return new StoryPrivacyBottomSheet.StoryPrivacy();
+            StoryPrivacyBottomSheet.StoryPrivacy privacy;
+            try {
+                privacy = read(data);
+            } finally {
+                data.cleanup();
             }
-            HashSet<Long> userIds = new HashSet<>();
-            userIds.addAll(privacy.selectedUserIds);
-            for (ArrayList<Long> groupUserIds : privacy.selectedUserIdsByGroup.values()) {
-                userIds.addAll(groupUserIds);
-            }
+            if (privacy.isNone() || privacy.isShare()) return requireSelection();
+            HashSet<Long> userIds = privacy.intendedUsers();
+            long session = InAppNotifications.session(currentAccount);
+            long owner = UserConfig.getInstance(currentAccount).getClientUserId();
             if (!userIds.isEmpty()) {
                 MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
                 storage.getStorageQueue().postRunnable(() -> {
                     ArrayList<TLRPC.User> users = storage.getUsers(new ArrayList<>(userIds));
                     AndroidUtilities.runOnUIThread(() -> {
-                        MessagesController.getInstance(currentAccount).putUsers(users, true);
+                        if (InAppNotifications.isCurrent(currentAccount, owner, session)) {
+                            MessagesController.getInstance(currentAccount).putUsers(users, true);
+                        }
                     });
                 });
             }
@@ -489,16 +532,31 @@ public class StoryPrivacySelector extends View {
         } catch (Exception e) {
             FileLog.e(e);
         }
-        return new StoryPrivacyBottomSheet.StoryPrivacy();
+        return requireSelection();
+    }
+
+    static StoryPrivacyBottomSheet.StoryPrivacy forEditor(int account, StoryEntry entry) {
+        if (entry.privacy == null) {
+            if (!entry.privacyRules.isEmpty()) {
+                entry.privacy = new StoryPrivacyBottomSheet.StoryPrivacy(entry.privacyRules);
+            } else if (entry.isDraft) {
+                entry.privacy = requireSelection();
+            } else {
+                entry.setPrivacy(getSaved(account));
+            }
+        }
+        return entry.privacy;
     }
 
     public static void applySaved(int currentAccount, StoryEntry entry) {
         if (entry == null) {
             return;
         }
-        entry.privacy = getSaved(currentAccount);
-        entry.privacyRules.clear();
-        entry.privacyRules.addAll(entry.privacy.rules);
+        if (entry.isDraft || entry.isEdit) {
+            forEditor(currentAccount, entry);
+            return;
+        }
+        entry.setPrivacy(getSaved(currentAccount));
         if (UserConfig.getInstance(currentAccount).isPremium()) {
             entry.period = MessagesController.getInstance(currentAccount).getMainSettings().getInt("story_period", 86400);
         } else {

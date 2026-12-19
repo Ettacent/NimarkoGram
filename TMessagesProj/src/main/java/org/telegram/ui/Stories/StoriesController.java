@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Stories;
 
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Intent;
@@ -143,6 +144,7 @@ public class StoriesController {
 
     public StoriesController(int currentAccount) {
         this.currentAccount = currentAccount;
+        storyBlocklist = new StoryBlocklist(currentAccount, blocklist, this::publishBlocklist);
         storiesStorage = new StoriesStorage(currentAccount);
         mainSettings = MessagesController.getInstance(currentAccount).getMainSettings();
         state = mainSettings.getString("last_stories_state", "");
@@ -1508,6 +1510,10 @@ public class StoriesController {
     }
 
     public void cleanup() {
+        clearStoryViewers();
+        privacyEdits.clear();
+        storyBlocklist.clear();
+        blocklistFull = false;
         allStoriesLoaded = false;
         allHiddenStoriesLoaded = false;
         storiesReadLoaded = false;
@@ -1934,6 +1940,33 @@ public class StoriesController {
         return null;
     }
 
+    private final HashMap<String, Object> privacyEdits = new HashMap<>();
+
+    Object beginPrivacyEdit(long peer, int storyId) {
+        String key = peer + ":" + storyId;
+        if (privacyEdits.containsKey(key)) return null;
+        Object token = new Object();
+        privacyEdits.put(key, token);
+        return token;
+    }
+
+    boolean finishPrivacyEdit(long peer, int storyId, Object token) {
+        String key = peer + ":" + storyId;
+        if (token == null || privacyEdits.get(key) != token) return false;
+        privacyEdits.remove(key);
+        return true;
+    }
+
+    private void clearStoryViewers() {
+        for (int i = 0; i < selfViewsModel.size(); i++) {
+            SparseArray<SelfStoryViewsPage.ViewsModel> models = selfViewsModel.valueAt(i);
+            for (int j = 0; j < models.size(); j++) {
+                models.valueAt(j).release();
+            }
+        }
+        selfViewsModel.clear();
+    }
+
     public void onPremiumChanged() {
         selfViewsModel.clear();
     }
@@ -1992,8 +2025,15 @@ public class StoriesController {
 
         public MessageObject sharedMessageObject;
 
+        private final long uploadOwner;
+        private final long uploadSession;
+        private final StoryPrivacyBottomSheet.StoryPrivacy uploadAudience;
+
         public UploadingStory(StoryEntry entry) {
             this.entry = entry;
+            uploadSession = InAppNotifications.session(currentAccount);
+            uploadOwner = UserConfig.getInstance(currentAccount).getClientUserId();
+            uploadAudience = entry.privacy == null ? new StoryPrivacyBottomSheet.StoryPrivacy(entry.privacyRules) : entry.privacy.snapshot();
             random_id = Utilities.random.nextLong();
             edit = entry.isEdit;
             if (entry.uploadThumbFile != null) {
@@ -2552,6 +2592,25 @@ public class StoriesController {
 
                 AndroidUtilities.runOnUIThread(this::cleanup);
             };
+
+            ArrayList<TLRPC.InputPrivacyRule> outgoing = null;
+            if (req instanceof TL_stories.TL_stories_sendStory) {
+                outgoing = ((TL_stories.TL_stories_sendStory) req).privacy_rules;
+            } else if (req instanceof TL_stories.TL_stories_editStory && (((TL_stories.TL_stories_editStory) req).flags & 4) != 0) {
+                outgoing = ((TL_stories.TL_stories_editStory) req).privacy_rules;
+            }
+            if (!InAppNotifications.isCurrent(currentAccount, uploadOwner, uploadSession)) {
+                cancel();
+                return;
+            }
+            if (dialogId > 0 && entry.botId == 0 && outgoing != null
+                    && (!entry.matchesPrivacy(outgoing) || !uploadAudience.matchesRules(outgoing))) {
+                TLRPC.TL_error invalid = new TLRPC.TL_error();
+                invalid.code = 400;
+                invalid.text = "PRIVACY_VALUE_INVALID";
+                requestDelegate.run(null, invalid);
+                return;
+            }
 
             if (BuildVars.DEBUG_PRIVATE_VERSION && !edit && entry.caption != null && entry.caption.toString().contains("#failtest") && !hadFailed) {
                 TLRPC.TL_error error = new TLRPC.TL_error();
@@ -4340,147 +4399,90 @@ public class StoriesController {
     }
 
 
-    public HashSet<Long> blocklist = new HashSet<>();
-    private LongSparseArray<Boolean> blockedOverride = new LongSparseArray<>();
+    public final HashSet<Long> blocklist = new HashSet<>();
+    public boolean blocklistFull;
+    private final StoryBlocklist storyBlocklist;
 
-    private int blocklistCount;
-    public boolean blocklistFull = false;
-    private boolean blocklistLoadingReset = false;
-    private boolean blocklistLoading = false;
-    private int blocklistReqId;
-    private long lastBlocklistRequested = 0;
+    private void publishBlocklist() {
+        blocklistFull = storyBlocklist.loaded();
+        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesBlocklistUpdate);
+    }
 
     public void loadBlocklistAtFirst() {
-        if (lastBlocklistRequested == 0)
-            loadBlocklist(false);
+        storyBlocklist.load(false);
     }
 
     public void loadBlocklist(boolean reset) {
-        if (blocklistLoading) {
-            if (reset && !blocklistLoadingReset) {
-                ConnectionsManager.getInstance(currentAccount).cancelRequest(blocklistReqId, true);
-                blocklistReqId = 0;
-                blocklistLoading = blocklistLoadingReset = false;
-            } else {
-                return;
-            }
-        }
+        storyBlocklist.load(reset);
+    }
 
-        if (reset && (System.currentTimeMillis() - lastBlocklistRequested) < 1000 * 60 * 30) {
-            return;
-        }
+    public boolean isBlocklistReady() {
+        return storyBlocklist.ready();
+    }
 
-        if (!reset && blocklistFull) {
-            return;
-        }
+    public boolean isBlocklistLoading() {
+        return storyBlocklist.loading();
+    }
 
-        blocklistLoading = true;
-        blocklistLoadingReset = reset;
-        TLRPC.TL_contacts_getBlocked req = new TLRPC.TL_contacts_getBlocked();
-        req.my_stories_from = true;
-        if (reset) {
-            req.offset = 0;
-            req.limit = 100;
-            blocklistFull = false;
-        } else {
-            req.offset = blocklist.size();
-            req.limit = 25;
-        }
-        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, err) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response instanceof TLRPC.TL_contacts_blocked) {
-                TLRPC.TL_contacts_blocked res = (TLRPC.TL_contacts_blocked) response;
-                MessagesController.getInstance(currentAccount).putUsers(res.users, false);
-                MessagesController.getInstance(currentAccount).putChats(res.chats, false);
+    public boolean isBlocklistSaving() {
+        return storyBlocklist.saving();
+    }
 
-                blocklist.clear();
-                for (TLRPC.TL_peerBlocked peer : res.blocked) {
-                    long id = DialogObject.getPeerDialogId(peer.peer_id);
-                    blocklist.add(id);
-                }
-                blocklistCount = Math.max(blocklist.size(), res.count);
-                blocklistFull = true;
-            } else if (response instanceof TLRPC.TL_contacts_blockedSlice) {
-                TLRPC.TL_contacts_blockedSlice res = (TLRPC.TL_contacts_blockedSlice) response;
-                MessagesController.getInstance(currentAccount).putUsers(res.users, false);
-                MessagesController.getInstance(currentAccount).putChats(res.chats, false);
-
-                for (TLRPC.TL_peerBlocked peer : res.blocked) {
-                    long id = DialogObject.getPeerDialogId(peer.peer_id);
-                    blocklist.add(id);
-                }
-                blocklistCount = res.count;
-                blocklistFull = blocklist.size() >= blocklistCount;
-            } else {
-                return;
-            }
-            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesBlocklistUpdate);
-            blocklistLoading = false;
-            lastBlocklistRequested = System.currentTimeMillis();
-        }));
+    public boolean hasBlocklistError() {
+        return storyBlocklist.hasError();
     }
 
     public int getBlocklistCount() {
-        return blocklistCount;
+        return blocklist.size();
     }
 
     public void updateBlockedUsers(HashSet<Long> ids, Runnable done) {
-        TLRPC.TL_contacts_setBlocked req = new TLRPC.TL_contacts_setBlocked();
-        req.my_stories_from = true;
-        req.limit = blocklist.size();
-        blocklistCount -= blocklist.size();
-        if (blocklistCount < 0) {
-            blocklistCount = 0;
-        }
-        blocklist.clear();
-        for (long id : ids) {
-            TLRPC.InputPeer inputPeer = MessagesController.getInstance(currentAccount).getInputPeer(id);
-            if (inputPeer == null || inputPeer instanceof TLRPC.TL_inputPeerEmpty) {
-                continue;
-            }
-            blocklist.add(id);
-            req.id.add(inputPeer);
-        }
-        blocklistCount += blocklist.size();
-        req.limit = Math.max(req.limit, blocklist.size());
-        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-            if (done != null) {
-                done.run();
-            }
-        }));
+        saveStoryBlocklist(ids, ok -> {
+            if (ok && done != null) done.run();
+        });
     }
 
-    public boolean isBlocked(TL_stories.StoryView storyView) {
-        if (storyView == null) {
-            return false;
-        }
-        if (blockedOverride.containsKey(storyView.user_id)) {
-            return blockedOverride.get(storyView.user_id);
-        }
-        if (lastBlocklistRequested == 0) {
-            return storyView.blocked_my_stories_from || storyView.blocked;
-        }
-        if (blocklist.contains(storyView.user_id)) {
-            return true;
-        }
-        return storyView.blocked_my_stories_from || storyView.blocked;
+    public void saveStoryBlocklist(Set<Long> ids, Utilities.Callback<Boolean> done) {
+        storyBlocklist.save(ids, done);
+    }
+
+    public void saveStoryBlocklistChanges(HashMap<Long, Boolean> edits, Utilities.Callback<Boolean> done) {
+        storyBlocklist.saveChanges(edits, done);
+    }
+
+    public void onMainBlocksLoaded(TLRPC.contacts_Blocked page, boolean reset) {
+        storyBlocklist.receivedMainPage(page, reset);
+    }
+
+    public void onMainBlockChanged(long id, boolean blocked) {
+        storyBlocklist.receivedMain(id, blocked);
+    }
+
+    public void onPeerBlocked(long id, boolean blocked, boolean hiddenFromStories) {
+        storyBlocklist.received(id, hiddenFromStories, blocked);
+    }
+
+    boolean isViewerBlocked(TL_stories.StoryView view) {
+        return view != null && storyBlocklist.mainBlocked(view.user_id, view.blocked);
+    }
+
+    void setViewerBlocked(long userId, boolean blocked, Utilities.Callback<Boolean> done) {
+        storyBlocklist.setMain(userId, blocked, done);
+    }
+
+    public boolean isBlocked(TL_stories.StoryView view) {
+        return view != null && (storyBlocklist.mainBlocked(view.user_id, view.blocked)
+                || storyBlocklist.blocked(view.user_id, view.blocked_my_stories_from));
     }
 
     public boolean isBlocked(long did) {
-        if (blockedOverride.containsKey(did)) {
-            return blockedOverride.get(did);
-        }
-        return blocklist.contains(did);
+        return storyBlocklist.blocked(did, false);
     }
 
     public void applyStoryViewsBlocked(TL_stories.StoryViewsList res) {
-        if (res == null || res.views == null) {
-            return;
-        }
-        for (int i = 0; i < res.views.size(); ++i) {
-            TL_stories.StoryView view = res.views.get(i);
-            if (blockedOverride.containsKey(view.user_id)) {
-                blockedOverride.put(view.user_id, view.blocked_my_stories_from);
-            }
+        if (res == null || res.views == null || !storyBlocklist.loaded()) return;
+        for (TL_stories.StoryView view : res.views) {
+            if (view != null) view.blocked_my_stories_from = blocklist.contains(view.user_id);
         }
     }
 
@@ -4489,39 +4491,12 @@ public class StoriesController {
     }
 
     public void updateBlockUser(long did, boolean block, boolean request) {
-        TLRPC.InputPeer inputPeer = MessagesController.getInstance(currentAccount).getInputPeer(did);
-        if (inputPeer == null || inputPeer instanceof TLRPC.TL_inputPeerEmpty) {
-            return;
-        }
+        if (request) storyBlocklist.set(did, block, ok -> {});
+        else storyBlocklist.received(did, block);
+    }
 
-        blockedOverride.put(did, block);
-        if (blocklist.contains(did) != block) {
-            if (block) {
-                blocklist.add(did);
-                blocklistCount++;
-            } else {
-                blocklist.remove(did);
-                blocklistCount--;
-            }
-        }
-
-        if (request) {
-            TLObject req;
-            if (block) {
-                TLRPC.TL_contacts_block blockReq = new TLRPC.TL_contacts_block();
-                blockReq.my_stories_from = true;
-                blockReq.id = inputPeer;
-                req = blockReq;
-            } else {
-                TLRPC.TL_contacts_unblock unblockReq = new TLRPC.TL_contacts_unblock();
-                unblockReq.my_stories_from = true;
-                unblockReq.id = inputPeer;
-                req = unblockReq;
-            }
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);
-        }
-
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesBlocklistUpdate);
+    public void setStoryBlocked(long did, boolean block, Utilities.Callback<Boolean> done) {
+        storyBlocklist.set(did, block, done);
     }
 
     private boolean storyLimitFetched;

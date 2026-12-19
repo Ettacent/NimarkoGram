@@ -299,6 +299,65 @@ public class ConnectionsManager extends BaseController {
         return localInstance;
     }
 
+    private static volatile String cachedInstaller;
+    private static volatile PackageVersion cachedPackageVersion;
+
+    private static final class PackageVersion {
+        final String name;
+        final int code;
+
+        PackageVersion(PackageInfo info) {
+            name = info.versionName;
+            code = info.versionCode;
+        }
+    }
+
+    public static void preloadPackageMetadata() {
+        if (cachedPackageVersion == null) {
+            try {
+                getProcessVersion();
+            } catch (Exception ignored) {
+            }
+        }
+        getProcessInstaller();
+    }
+
+    private static PackageVersion getProcessVersion() throws android.content.pm.PackageManager.NameNotFoundException {
+        PackageVersion version = cachedPackageVersion;
+        if (version == null) {
+            Context context = ApplicationLoader.applicationContext;
+            version = new PackageVersion(context.getPackageManager().getPackageInfo(context.getPackageName(), 0));
+            cachedPackageVersion = version;
+        }
+        return version;
+    }
+
+    private static String getProcessInstaller() {
+        String installer = cachedInstaller;
+        if (installer != null) return installer;
+        try {
+            Context context = ApplicationLoader.applicationContext;
+            if (Build.VERSION.SDK_INT >= 30) {
+                InstallSourceInfo installSourceInfo = context.getPackageManager().getInstallSourceInfo(context.getPackageName());
+                if (installSourceInfo != null) {
+                    installer = installSourceInfo.getInitiatingPackageName();
+                    if (installer == null) {
+                        installer = installSourceInfo.getInstallingPackageName();
+                    }
+                }
+            } else {
+                installer = context.getPackageManager().getInstallerPackageName(context.getPackageName());
+            }
+        } catch (Exception ignore) {
+            return "";
+        }
+        if (installer == null) {
+            installer = "";
+        }
+        cachedInstaller = installer;
+        return installer;
+    }
+
     public ConnectionsManager(int instance) {
         super(instance);
         connectionState = native_getConnectionState(currentAccount);
@@ -306,6 +365,7 @@ public class ConnectionsManager extends BaseController {
         String systemLangCode;
         String langCode;
         String appVersion;
+        int packageCode = 0;
         String systemVersion;
         File config = ApplicationLoader.getFilesDirFixed();
         if (instance != 0) {
@@ -318,8 +378,9 @@ public class ConnectionsManager extends BaseController {
             systemLangCode = LocaleController.getSystemLocaleStringIso639().toLowerCase();
             langCode = LocaleController.getLocaleStringIso639().toLowerCase();
             deviceModel = Build.MANUFACTURER + Build.MODEL;
-            PackageInfo pInfo = ApplicationLoader.applicationContext.getPackageManager().getPackageInfo(ApplicationLoader.applicationContext.getPackageName(), 0);
-            appVersion = pInfo.versionName + " (" + pInfo.versionCode + ")";
+            PackageVersion version = getProcessVersion();
+            packageCode = version.code;
+            appVersion = version.name + " (" + packageCode + ")";
             if (BuildVars.DEBUG_PRIVATE_VERSION) {
                 appVersion += " pbeta";
             } else if (BuildVars.DEBUG_VERSION) {
@@ -361,7 +422,8 @@ public class ConnectionsManager extends BaseController {
         if (getUserConfig().getCurrentUser() != null) {
             userPremium = getUserConfig().getCurrentUser().premium;
         }
-        init(protocolInitVersion(SharedConfig.buildVersion(), TLRPC.LAYER), TLRPC.LAYER, BuildVars.APP_ID, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
+        if (packageCode == 0) packageCode = SharedConfig.buildVersion();
+        init(protocolInitVersion(packageCode, TLRPC.LAYER), TLRPC.LAYER, BuildVars.APP_ID, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
     }
 
     private String getRegId() {
@@ -1015,26 +1077,7 @@ public class ConnectionsManager extends BaseController {
                         proxySettings.getUser(), proxySettings.getPassword(), proxySettings.getSecret());
             }
         }
-        String installer = "";
-        try {
-            Context context = ApplicationLoader.applicationContext;
-            if (Build.VERSION.SDK_INT >= 30) {
-                InstallSourceInfo installSourceInfo = context.getPackageManager().getInstallSourceInfo(context.getPackageName());
-                if (installSourceInfo != null) {
-                    installer = installSourceInfo.getInitiatingPackageName();
-                    if (installer == null) {
-                        installer = installSourceInfo.getInstallingPackageName();
-                    }
-                }
-            } else {
-                installer = context.getPackageManager().getInstallerPackageName(context.getPackageName());
-            }
-        } catch (Throwable ignore) {
-
-        }
-        if (installer == null) {
-            installer = "";
-        }
+        String installer = getProcessInstaller();
         String packageId = "";
         try {
             packageId = ApplicationLoader.applicationContext.getPackageName();

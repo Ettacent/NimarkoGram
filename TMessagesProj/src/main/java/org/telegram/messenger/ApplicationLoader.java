@@ -58,7 +58,12 @@ import java.io.File;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public class ApplicationLoader extends Application {
+public class ApplicationLoader extends Application implements androidx.work.Configuration.Provider {
+
+    @Override
+    public androidx.work.Configuration getWorkManagerConfiguration() {
+        return new androidx.work.Configuration.Builder().build();
+    }
 
     public static ApplicationLoader applicationLoaderInstance;
 
@@ -67,13 +72,28 @@ public class ApplicationLoader extends Application {
     public static volatile NetworkInfo currentNetworkInfo;
     public static volatile Handler applicationHandler;
 
-    private static ConnectivityManager connectivityManager;
+    private static volatile ConnectivityManager connectivityManager;
+    private static volatile boolean networkInfoChecked;
+    private static volatile long networkInfoCheckedAt;
+    private static final AtomicBoolean networkRefreshQueued = new AtomicBoolean();
+    private static final AtomicBoolean pendingNetworkChange = new AtomicBoolean();
     private static volatile boolean applicationInited = false;
     private static volatile  ConnectivityManager.NetworkCallback networkCallback;
     private static final AtomicBoolean networkCallbackRegistering = new AtomicBoolean();
     private static volatile long nextNetworkCallbackAttempt;
-    private static long lastNetworkCheckTypeTime;
-    private static volatile int lastKnownNetworkType = -1;
+    private static final java.util.concurrent.atomic.AtomicInteger networkRevision = new java.util.concurrent.atomic.AtomicInteger();
+    private static volatile long lastNetworkCheckTypeTime;
+    private static volatile DownloadNetwork lastDownloadNetwork;
+
+    private static final class DownloadNetwork {
+        final NetworkInfo network;
+        final int type;
+
+        DownloadNetwork(NetworkInfo network, int type) {
+            this.network = network;
+            this.type = type;
+        }
+    }
 
     public static long startTime;
 
@@ -130,6 +150,7 @@ public class ApplicationLoader extends Application {
                 requestPreferenceLoad(storage, "userconfing");
                 requestPreferenceLoad(storage, "mainconfig");
                 requestPreferenceLoad(storage, "systemConfig");
+                requestPreferenceLoad(storage, "nimarko_pine_runtime");
                 requestPreferenceLoad(storage, "Notifications");
                 requestPreferenceLoad(storage, "nimarkoconfig");
                 requestPreferenceLoad(storage, "langconfig");
@@ -284,6 +305,10 @@ public class ApplicationLoader extends Application {
         }
     }
 
+    private static boolean needsStartupControllers(int account) {
+        return account == 0 || account == UserConfig.selectedAccount || UserConfig.isValidAccount(account);
+    }
+
     public static void postInitApplication() {
         if (applicationInited || applicationContext == null) {
             return;
@@ -302,17 +327,7 @@ public class ApplicationLoader extends Application {
             BroadcastReceiver networkStateReceiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    try {
-                        currentNetworkInfo = connectivityManager.getActiveNetworkInfo();
-                    } catch (Throwable ignore) {
-
-                    }
-
-                    boolean isSlow = isConnectionSlow() || app.nimarkogram.messenger.AppConfig.slowNetworkMode;
-                    for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                        ConnectionsManager.getInstance(a).checkConnection();
-                        FileLoader.getInstance(a).onNetworkChanged(isSlow);
-                    }
+                    requestNetworkRefresh(true);
                 }
             };
             IntentFilter filter = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
@@ -363,6 +378,7 @@ public class ApplicationLoader extends Application {
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             UserConfig.getInstance(a).loadConfig();
             warmNextAccountPreferences(a + 1);
+            if (!needsStartupControllers(a)) continue;
             MessagesController.getInstance(a);
             if (a == 0) {
                 SharedConfig.pushStringStatus = "__FIREBASE_GENERATING_SINCE_" + ConnectionsManager.getInstance(a).getCurrentTime() + "__";
@@ -390,6 +406,7 @@ public class ApplicationLoader extends Application {
 
         MediaController.getInstance();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!needsStartupControllers(a)) continue;
             ContactsController.getInstance(a).checkAppAccount();
             DownloadController.getInstance(a);
         }
@@ -545,14 +562,20 @@ public class ApplicationLoader extends Application {
         } catch (Throwable ignored) {}
         try {
             new Thread(() -> {
+                BuildVars.configureLogging(applicationContext);
+                ConnectionsManager.preloadPackageMetadata();
                 try { org.telegram.messenger.FileLog.getInstance().init(); } catch (Throwable ignored) {}
             }, "ng-filelog-init").start();
         } catch (Throwable ignored) {}
 
         super.onCreate();
 
-        app.nimarkogram.messenger.utils.ui.SystemTextPaint.configure(
-                nmRawResources().getConfiguration(), app.nimarkogram.messenger.AppConfig.systemFonts);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && app.nimarkogram.messenger.AppConfig.systemFonts) {
+            Configuration configuration = nmRawResources().getConfiguration();
+            if (configuration.fontWeightAdjustment != 0 && configuration.fontWeightAdjustment != Integer.MAX_VALUE) {
+                app.nimarkogram.messenger.utils.ui.SystemTextPaint.configure(configuration, true);
+            }
+        }
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -623,7 +646,7 @@ public class ApplicationLoader extends Application {
                 boolean wasInBackground = isBackground();
                 super.onActivityStarted(activity);
                 if (wasInBackground) {
-                    ensureCurrentNetworkGet(true);
+                    requestNetworkRefresh(false);
                     SimBindController.onAppForeground();
                 }
             }
@@ -778,6 +801,37 @@ public class ApplicationLoader extends Application {
         return true;
     }
 
+    static void requestNetworkRefresh(boolean notifyAccounts) {
+        if (notifyAccounts) {
+            networkRevision.incrementAndGet();
+            pendingNetworkChange.set(true);
+        }
+        if (!networkRefreshQueued.compareAndSet(false, true)) return;
+        if (!Utilities.globalQueue.postRunnable(() -> {
+            networkRefreshQueued.set(false);
+            boolean changed = pendingNetworkChange.getAndSet(false);
+            int revision = networkRevision.get();
+            ensureCurrentNetworkGet(true);
+            if (!changed) return;
+            NetworkInfo snapshot = currentNetworkInfo;
+            lastNetworkCheckTypeTime = 0;
+            int networkType = autodownloadNetworkType(snapshot);
+            boolean slow = (snapshot != null && isConnectionSlow()) || app.nimarkogram.messenger.AppConfig.slowNetworkMode;
+            if (networkRevision.get() != revision) return;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (networkRevision.get() != revision) return;
+                DownloadController.applyNetworkType(networkType);
+            });
+            for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+                ConnectionsManager connections = ConnectionsManager.getInstanceIfInitialized(account);
+                if (connections != null) connections.checkConnection();
+                FileLoader.notifyNetworkIfInitialized(account, slow);
+            }
+        })) {
+            networkRefreshQueued.set(false);
+        }
+    }
+
     private static long lastNetworkCheck = -1;
     private static void ensureCurrentNetworkGet() {
         final long now = System.currentTimeMillis();
@@ -786,12 +840,19 @@ public class ApplicationLoader extends Application {
     }
 
     private static void ensureCurrentNetworkGet(boolean force) {
-        if (force || currentNetworkInfo == null) {
+        if (force || currentNetworkInfo == null && (!networkInfoChecked
+                || SystemClock.elapsedRealtime() - networkInfoCheckedAt >= 5000)) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                requestNetworkRefresh(true);
+                return;
+            }
             try {
                 if (connectivityManager == null) {
                     connectivityManager = (ConnectivityManager) ApplicationLoader.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE);
                 }
                 currentNetworkInfo = connectivityManager.getActiveNetworkInfo();
+                networkInfoCheckedAt = SystemClock.elapsedRealtime();
+                networkInfoChecked = true;
             } catch (Throwable ignore) {
 
             }
@@ -813,17 +874,17 @@ public class ApplicationLoader extends Application {
                     ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
                         @Override
                         public void onAvailable(@NonNull Network network) {
-                            lastKnownNetworkType = -1;
+                            lastNetworkCheckTypeTime = 0;
                         }
 
                         @Override
                         public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities capabilities) {
-                            lastKnownNetworkType = -1;
+                            lastNetworkCheckTypeTime = 0;
                         }
 
                         @Override
                         public void onLost(@NonNull Network network) {
-                            lastKnownNetworkType = -1;
+                            lastNetworkCheckTypeTime = 0;
                         }
                     };
                     manager.registerDefaultNetworkCallback(callback);
@@ -896,25 +957,44 @@ public class ApplicationLoader extends Application {
         return false;
     }
 
+    static boolean deferAutomaticDownload() {
+        NetworkInfo info = currentNetworkInfo;
+        DownloadNetwork known = lastDownloadNetwork;
+        boolean unknown = info == null ? !networkInfoChecked :
+                (info.getType() == ConnectivityManager.TYPE_WIFI || info.getType() == ConnectivityManager.TYPE_ETHERNET)
+                        && (known == null || known.network != info);
+        if (unknown) requestNetworkRefresh(true);
+        return unknown;
+    }
+
     public static int getAutodownloadNetworkType() {
+        ensureCurrentNetworkGet(false);
+        return autodownloadNetworkType(currentNetworkInfo);
+    }
+
+    private static int autodownloadNetworkType(NetworkInfo snapshot) {
         try {
-            ensureCurrentNetworkGet(false);
-            if (currentNetworkInfo == null) {
+            if (snapshot == null) {
                 return StatsController.TYPE_MOBILE;
             }
-            if (currentNetworkInfo.getType() == ConnectivityManager.TYPE_WIFI || currentNetworkInfo.getType() == ConnectivityManager.TYPE_ETHERNET) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && (lastKnownNetworkType == StatsController.TYPE_MOBILE || lastKnownNetworkType == StatsController.TYPE_WIFI) && System.currentTimeMillis() - lastNetworkCheckTypeTime < 5000) {
-                    return lastKnownNetworkType;
+            if (snapshot.getType() == ConnectivityManager.TYPE_WIFI || snapshot.getType() == ConnectivityManager.TYPE_ETHERNET) {
+                DownloadNetwork saved = lastDownloadNetwork;
+                boolean confirmed = saved != null && saved.network == snapshot;
+                long last = lastNetworkCheckTypeTime;
+                if (confirmed && last != 0 && SystemClock.elapsedRealtime() - last < 5000) return saved.type;
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    requestNetworkRefresh(true);
+                    return confirmed ? saved.type : StatsController.TYPE_MOBILE;
                 }
-                if (connectivityManager.isActiveNetworkMetered()) {
-                    lastKnownNetworkType = StatsController.TYPE_MOBILE;
-                } else {
-                    lastKnownNetworkType = StatsController.TYPE_WIFI;
+                int type = connectivityManager.isActiveNetworkMetered()
+                        ? StatsController.TYPE_MOBILE : StatsController.TYPE_WIFI;
+                if (snapshot == currentNetworkInfo) {
+                    lastDownloadNetwork = new DownloadNetwork(snapshot, type);
+                    lastNetworkCheckTypeTime = SystemClock.elapsedRealtime();
                 }
-                lastNetworkCheckTypeTime = System.currentTimeMillis();
-                return lastKnownNetworkType;
+                return type;
             }
-            if (currentNetworkInfo.isRoaming()) {
+            if (snapshot.isRoaming()) {
                 return StatsController.TYPE_ROAMING;
             }
         } catch (Exception e) {
@@ -941,6 +1021,7 @@ public class ApplicationLoader extends Application {
                 return true;
             }
 
+            if (Looper.myLooper() == Looper.getMainLooper()) return !networkInfoChecked;
             NetworkInfo netInfo = connectivityManager.getNetworkInfo(ConnectivityManager.TYPE_MOBILE);
             if (netInfo != null && netInfo.isConnectedOrConnecting()) {
                 return true;

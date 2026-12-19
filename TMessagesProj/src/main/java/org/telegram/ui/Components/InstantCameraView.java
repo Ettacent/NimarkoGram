@@ -133,8 +133,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Timer;
 import java.util.TimerTask;
-import java.util.concurrent.ArrayBlockingQueue;
+import org.telegram.messenger.camera.RecordingAudioInput;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGLConfig;
@@ -1891,16 +1892,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (textureView == null || !textureView.isAvailable()) {
             return;
         }
-        Bitmap bitmap = textureView.getBitmap(50, 50);
+        Bitmap bitmap = org.telegram.messenger.camera.CameraView.capturePreview(textureView, 50);
         if (bitmap != null && bitmap.getPixel(0, 0) != 0) {
             lastBitmap = bitmap;
             Utilities.blurBitmap(lastBitmap, 7);
-            try {
-                File file = new File(ApplicationLoader.getFilesDirFixed(), "icthumb.jpg");
-                FileOutputStream stream = new FileOutputStream(file);
+            try (FileOutputStream stream = new FileOutputStream(new File(ApplicationLoader.getFilesDirFixed(), "icthumb.jpg"))) {
                 lastBitmap.compress(Bitmap.CompressFormat.JPEG, 87, stream);
-                stream.close();
-            } catch (Throwable ignore) {
+            } catch (Exception ignore) {
             }
         } else if (bitmap != null) {
             bitmap.recycle();
@@ -3330,7 +3328,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             egl10 = (EGL10) EGLContext.getEGL();
 
             eglDisplay = egl10.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
-            if (eglDisplay == EGL10.EGL_NO_DISPLAY) {
+            if (eglDisplay == null || eglDisplay == EGL10.EGL_NO_DISPLAY) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("InstantCamera eglGetDisplay failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
@@ -3378,7 +3376,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
             int[] attrib_list = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL10.EGL_NONE};
             eglContext = egl10.eglCreateContext(eglDisplay, eglConfig, EGL10.EGL_NO_CONTEXT, attrib_list);
-            if (eglContext == null) {
+            if (eglContext == null || eglContext == EGL10.EGL_NO_CONTEXT) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("InstantCamera eglCreateContext failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
@@ -3600,10 +3598,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             cameraFrameAvailable[1] = false;
             cameraFrameLatched[0] = false;
             cameraFrameLatched[1] = false;
-            if (eglSurface != null && eglContext != null && eglDisplay != null) {
-                if (!eglContext.equals(egl10.eglGetCurrentContext()) || !eglSurface.equals(egl10.eglGetCurrentSurface(EGL10.EGL_DRAW))) {
-                    egl10.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext);
-                }
+            boolean hasDisplay = eglDisplay != null && eglDisplay != EGL10.EGL_NO_DISPLAY;
+            boolean hasContext = hasDisplay && eglContext != null && eglContext != EGL10.EGL_NO_CONTEXT;
+            boolean hasSurface = hasDisplay && eglSurface != null && eglSurface != EGL10.EGL_NO_SURFACE;
+            if (hasContext && hasSurface
+                    && ((eglContext.equals(egl10.eglGetCurrentContext())
+                    && eglSurface.equals(egl10.eglGetCurrentSurface(EGL10.EGL_DRAW)))
+                    || egl10.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext))) {
                 releasePreviousCamera(previousCamera);
                 if (cameraTexture != null && cameraTexture.length > 0
                         && cameraTexture[0] != Integer.MIN_VALUE) {
@@ -3622,19 +3623,15 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     snapshotProgram = 0;
                 }
             }
-            if (eglSurface != null) {
+            if (hasContext && eglContext.equals(egl10.eglGetCurrentContext())) {
                 egl10.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
-                egl10.eglDestroySurface(eglDisplay, eglSurface);
-                eglSurface = null;
             }
-            if (eglContext != null) {
-                egl10.eglDestroyContext(eglDisplay, eglContext);
-                eglContext = null;
-            }
-            if (eglDisplay != null) {
-                egl10.eglTerminate(eglDisplay);
-                eglDisplay = null;
-            }
+            if (hasSurface) egl10.eglDestroySurface(eglDisplay, eglSurface);
+            if (hasContext) egl10.eglDestroyContext(eglDisplay, eglContext);
+            if (hasDisplay) egl10.eglTerminate(eglDisplay);
+            eglSurface = null;
+            eglContext = null;
+            eglDisplay = null;
         }
 
         public void setCurrentSession(CameraSession session) {
@@ -4265,7 +4262,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         firstFrameThumb.recycle();
                         firstFrameThumb = null;
                     }
-                    firstFrameThumb = textureView.getBitmap(360, 360);
+                    firstFrameThumb = org.telegram.messenger.camera.CameraView.capturePreview(textureView, 360);
                 });
             }
         }
@@ -4825,26 +4822,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
-    public static class AudioBufferInfo {
+    public static class AudioBufferInfo extends RecordingAudioInput.Buffer {
         private AudioCapture capture;
-        public final static int MAX_SAMPLES = 10;
-        public ByteBuffer[] buffer = new ByteBuffer[MAX_SAMPLES];
-        public long[] offset = new long[MAX_SAMPLES];
-        public int[] read = new int[MAX_SAMPLES];
-        public int results;
-        public int lastWroteBuffer;
-        public boolean last;
-
-        public AudioBufferInfo() {
-            for (int i = 0; i < MAX_SAMPLES; i++) {
-                try {
-                    buffer[i] = ByteBuffer.allocateDirect(2048);
-                } catch (OutOfMemoryError nativeAllocationFailure) {
-                    buffer[i] = ByteBuffer.allocate(2048);
-                }
-                buffer[i].order(ByteOrder.nativeOrder());
-            }
-        }
     }
 
     private static class AudioCapture {
@@ -4874,11 +4853,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 AutoDeleteMediaTask.unlockFile(videoFile);
             }
             if (fileToWrite != null && fileToWrite != videoFile) fileToWrite.delete();
-            if (generateKeyframeThumbsQueue != null) {
-                generateKeyframeThumbsQueue.cleanupQueue();
-                generateKeyframeThumbsQueue.recycle();
-                generateKeyframeThumbsQueue = null;
-            }
             if (recordingDelivery == delivery) MediaController.getInstance().requestRecordAudioFocus(false);
         }
         private final CameraXFrameCrossfade rearCrossfade = new CameraXFrameCrossfade();
@@ -4911,7 +4885,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         private MediaCodec videoEncoder;
         private MediaCodec audioEncoder;
 
-        private boolean audioInputEndSignalled;
         private int prependHeaderSize;
         private boolean firstEncode;
         private volatile boolean hasWrittenVideoSample;
@@ -4920,12 +4893,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         private MediaCodec.BufferInfo videoBufferInfo;
         private MediaCodec.BufferInfo audioBufferInfo;
         private MP4Builder mediaMuxer;
-        private ArrayList<AudioBufferInfo> buffersToWrite = new ArrayList<>();
         private int videoTrackIndex = -5;
         private int audioTrackIndex = -5;
 
         private long lastCommittedFrameRealtimeNanos;
-        private long audioStartTime = -1;
         private boolean firstVideoFrameSincePause;
 
         private long currentTimestamp = 0;
@@ -4938,7 +4909,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         private volatile boolean encoderPrepared;
         private volatile boolean running;
         private boolean startMessageQueued;
-        private boolean stopRequested;
+        private volatile boolean stopRequested;
         private boolean stopMessageQueued;
         private boolean recorderTerminated;
         private boolean recorderOwnerExited;
@@ -4954,18 +4925,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         private long skippedTime;
         private boolean skippedFirst;
 
-        private long desyncTime;
         private long videoFirst = -1;
         private long videoLast;
+        private long lastFrameUs = -1;
         private long videoLastDt;
         private long videoDiff;
         private long prevVideoLast = -1;
-        private long audioFirst = -1;
-        private long audioLast = -1;
-        private long audioLastDt = 0;
-        private long prevAudioLast = -1;
         private long audioDiff;
-        private boolean audioStopedByTime;
 
         private int drawProgram;
         private int vertexMatrixHandle;
@@ -4995,14 +4961,17 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         private boolean wideMicrophoneCapture;
         private boolean audioChannelsLocked;
 
-        private ArrayBlockingQueue<AudioBufferInfo> buffers = new ArrayBlockingQueue<>(10);
-        private ArrayList<Bitmap> keyframeThumbs = new ArrayList<>();
-        private DispatchQueue generateKeyframeThumbsQueue;
+        private final RecordingAudioInput<AudioBufferInfo> audioInput =
+                new RecordingAudioInput<>(AudioBufferInfo::new, 60_000_000L);
+        private final ArrayList<Bitmap> keyframeThumbs = new ArrayList<>();
+        private final AtomicBoolean keyframePending = new AtomicBoolean();
         private int frameCount;
 
         DispatchQueue fileWriteQueue;
 
         private volatile boolean pauseRecorder;
+        private Object pendingPause;
+        private boolean segmentDrained;
         private Runnable createRecorderRunnable(final AudioCapture capture) {
             return new Runnable() {
 
@@ -5015,10 +4984,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     boolean done = false;
                     AudioTimestamp audioTimestamp = new AudioTimestamp();
                     boolean shouldUseTimestamp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N;
+                    java.util.function.BooleanSupplier active = () -> running && !capture.stopRequested && !stopRequested;
 
                     try {
-                        while (!done) {
-                            if (!running || capture.stopRequested) {
+                        while (!done && !Thread.currentThread().isInterrupted()) {
+                            if (!active.getAsBoolean()) {
                                 if (capture.recorder.getRecordingState() != AudioRecord.RECORDSTATE_STOPPED) {
                                     try {
                                         capture.recorder.stop();
@@ -5026,22 +4996,19 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                                         done = true;
                                     }
                                 }
-                                if (capture.stopRequested || sendWhenDone == 0) {
-                                    break;
-                                }
+                                break;
                             }
                             AudioBufferInfo buffer;
-                            if (buffers.isEmpty()) {
-                                try {
-                                    buffer = new AudioBufferInfo();
-                                } catch (OutOfMemoryError error) {
-                                    System.gc();
-                                    buffer = new AudioBufferInfo();
-                                }
-                            } else {
-                                buffer = buffers.poll();
+                            try {
+                                buffer = audioInput.acquire();
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                break;
                             }
-                            buffer.lastWroteBuffer = 0;
+                            if (buffer == null) {
+                                if (!active.getAsBoolean()) break;
+                                continue;
+                            }
                             buffer.capture = capture;
                             buffer.results = AudioBufferInfo.MAX_SAMPLES;
                             for (int a = 0; a < AudioBufferInfo.MAX_SAMPLES; a++) {
@@ -5050,12 +5017,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                                 }
 
                                 ByteBuffer byteBuffer = buffer.buffer[a];
-                                byteBuffer.clear();
-                                if (byteBuffer.isDirect()) {
-                                    readResult = capture.recorder.read(byteBuffer, 2048);
-                                } else {
-                                    readResult = capture.recorder.read(byteBuffer.array(), byteBuffer.arrayOffset(), 2048);
-                                }
+                                readResult = RecordingAudioInput.read(capture.recorder, byteBuffer, active);
                                 int capturedBytes = readResult;
                                 if (readResult > 0) {
                                     byteBuffer.limit(readResult);
@@ -5123,23 +5085,16 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                             if (capture.readError < 0) {
                                 break;
                             }
-                            if (buffer.results >= 0 || buffer.last) {
-                                if (!running && buffer.results < AudioBufferInfo.MAX_SAMPLES) {
-                                    done = true;
-                                }
-                                handler.sendMessage(handler.obtainMessage(MSG_AUDIOFRAME_AVAILABLE, buffer));
+                            if (!running && buffer.results < AudioBufferInfo.MAX_SAMPLES) done = true;
+                            if (buffer.results > 0) {
+                                if (!handler.sendMessage(handler.obtainMessage(MSG_AUDIOFRAME_AVAILABLE, buffer))) break;
                             } else {
-                                if (!running) {
-                                    done = true;
-                                } else {
-                                    try {
-                                        buffers.put(buffer);
-                                    } catch (Exception ignore) {
-
-                                    }
-                                }
+                                audioInput.release(buffer);
                             }
                         }
+                    } catch (RuntimeException error) {
+                        if (running && !capture.stopRequested) capture.readError = AudioRecord.ERROR;
+                        FileLog.e(error, false);
                     } finally {
                         try {
                             capture.recorder.release();
@@ -5180,9 +5135,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 resume = resumePreparationPending && !stopping;
                 resumePreparationPending = false;
             }
+            Object pause = pendingPause;
+            pendingPause = null;
             if (stopping) {
                 handleStopRecording(sendWhenDone, sendWhenDoneOptions, true);
-            } else if (resume) {
+                return;
+            }
+            if (pause != null && !finishPausedSegment(pause, !resume)) return;
+            if (resume) {
                 try {
                     prepareEncoder(true);
                 } catch (Exception e) {
@@ -5265,11 +5225,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
             keyframeThumbs.clear();
             frameCount = 0;
-            if (generateKeyframeThumbsQueue != null) {
-                generateKeyframeThumbsQueue.cleanupQueue();
-                generateKeyframeThumbsQueue.recycle();
-            }
-            generateKeyframeThumbsQueue = new DispatchQueue("keyframes_thumb_queue");
             synchronized (sync) {
                 if (!recorderTerminated) {
                     startMessageQueued = handler.sendMessage(handler.obtainMessage(MSG_START_RECORDING));
@@ -5357,7 +5312,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 if (encoderPrepared || audioRecorder != null) {
                     return true;
                 }
-                startupFailed = true;
+                if (!segmentDrained) startupFailed = true;
                 running = false;
             }
             handleStopRecording(requestedStopSend, requestedStopOptions, true);
@@ -5491,7 +5446,17 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 }
                 Looper.loop();
             } finally {
-                finishRecorderThread();
+                try {
+                    releaseEncoderSurface();
+                    releaseEncoder(videoEncoder);
+                    releaseEncoder(audioEncoder);
+                    if (fileWriteQueue != null) {
+                        fileWriteQueue.postRunnable(fileWriteQueue::recycle);
+                        fileWriteQueue = null;
+                    }
+                } finally {
+                    finishRecorderThread();
+                }
             }
         }
 
@@ -5539,134 +5504,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
 
         private void handleAudioFrameAvailable(AudioBufferInfo input) {
-            if (pauseRecorder) {
+            if (pauseRecorder && pendingPause == null || startupFailed) {
+                audioInput.release(input);
                 return;
             }
-            if (audioStopedByTime) {
-                return;
-            }
-            buffersToWrite.add(input);
-            if (audioFirst == -1) {
-                if (videoFirst == -1) {
-                    if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("InstantCamera video record not yet started");
-                    }
-                    return;
-                }
-                while (true) {
-                    boolean ok = false;
-                    for (int a = 0; a < input.results; a++) {
-                        if (a == 0 && Math.abs(videoFirst - input.offset[a]) > 10_000_000L) {
-                            desyncTime = videoFirst - input.offset[a];
-                            audioFirst = input.offset[a];
-                            ok = true;
-                            if (BuildVars.LOGS_ENABLED) {
-                                FileLog.d("InstantCamera detected desync between audio and video " + desyncTime);
-                            }
-                            break;
-                        }
-                        if (input.offset[a] >= videoFirst) {
-                            input.lastWroteBuffer = a;
-                            audioFirst = input.offset[a];
-                            ok = true;
-                            if (BuildVars.LOGS_ENABLED) {
-                                FileLog.d("InstantCamera found first audio frame at " + a + " timestamp = " + input.offset[a]);
-                            }
-                            break;
-                        } else {
-                            if (BuildVars.LOGS_ENABLED) {
-                                FileLog.d("InstantCamera ignore first audio frame at " + a + " timestamp = " + input.offset[a]);
-                            }
-                        }
-                    }
-                    if (!ok) {
-                        if (BuildVars.LOGS_ENABLED) {
-                            FileLog.d("InstantCamera first audio frame not found, removing buffers " + input.results);
-                        }
-                        buffersToWrite.remove(input);
-                    } else {
-                        break;
-                    }
-                    if (!buffersToWrite.isEmpty()) {
-                        input = buffersToWrite.get(0);
-                    } else {
-                        return;
-                    }
-                }
-            }
-
-            if (audioStartTime == -1) {
-                audioStartTime = input.offset[input.lastWroteBuffer];
-            }
-            if (buffersToWrite.size() > 1) {
-                input = buffersToWrite.get(0);
-            }
+            if (!audioInput.submit(input, videoFirst)) return;
             try {
                 drainEncoder(false);
             } catch (Exception e) {
-                FileLog.e(e);
-            }
-            try {
-                boolean isLast = false;
-                while (input != null) {
-                    int inputBufferIndex = audioEncoder.dequeueInputBuffer(0);
-                    if (inputBufferIndex >= 0) {
-                        ByteBuffer inputBuffer;
-                        inputBuffer = audioEncoder.getInputBuffer(inputBufferIndex);
-                        long startWriteTime = input.offset[input.lastWroteBuffer];
-                        for (int a = input.lastWroteBuffer; a <= input.results; a++) {
-                            if (a < input.results) {
-                                long totalTime = input.offset[a] - audioStartTime;
-                                if (!running && (input.offset[a] >= videoLast - desyncTime || totalTime >= 60_000000)) {
-                                    if (BuildVars.LOGS_ENABLED) {
-                                        if (totalTime >= 60_000000) {
-                                            FileLog.d("InstantCamera stop audio encoding because recorded time more than 60s");
-                                        } else {
-                                            FileLog.d("InstantCamera stop audio encoding because of stoped video recording at " + input.offset[a] + " last video " + videoLast);
-                                        }
-
-                                    }
-                                    audioStopedByTime = true;
-                                    isLast = true;
-                                    input = null;
-                                    buffersToWrite.clear();
-                                    break;
-                                }
-                                if (inputBuffer.remaining() < input.read[a]) {
-                                    input.lastWroteBuffer = a;
-                                    input = null;
-                                    break;
-                                }
-                                inputBuffer.put(input.buffer[a]);
-                            }
-                            if (a >= input.results - 1) {
-                                buffersToWrite.remove(input);
-                                if (running) {
-                                    buffers.put(input);
-                                }
-                                if (!buffersToWrite.isEmpty()) {
-                                    input = buffersToWrite.get(0);
-                                } else {
-                                    isLast = input.last;
-                                    input = null;
-                                    break;
-                                }
-                            }
-                        }
-                        long time = startWriteTime == 0 ? 0 : startWriteTime - audioStartTime;
-                        long realtime = time;
-                        if (prevAudioLast >= 0) {
-                            time += prevAudioLast;
-                        }
-                        audioLastDt = time - audioLast;
-                        audioLast = time;
-                        audioEncoder.queueInputBuffer(inputBufferIndex, 0, inputBuffer.position(), time, isLast ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
-                        if (isLast) {
-                            audioInputEndSignalled = true;
-                        }
-                    }
-                }
-            } catch (Throwable e) {
                 FileLog.e(e);
             }
         }
@@ -5709,7 +5554,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             } finally {
                 try {
 
-                    if (frameState.snapshot != null && eglContext != EGL14.EGL_NO_CONTEXT
+                    if (frameState.snapshot != null && !startupFailed && eglContext != null && eglContext != EGL14.EGL_NO_CONTEXT
                             && eglContext.equals(EGL14.eglGetCurrentContext())) {
                         GLES20.glFinish();
                     }
@@ -5723,10 +5568,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
 
         private void renderVideoFrame(long timestampNanos, CameraVideoFrameState frameState) {
-            if (pauseRecorder || ((!cameraTextureAvailable || !frameState.hasLiveSource())
+            if (!encoderPrepared || pauseRecorder || ((!cameraTextureAvailable || !frameState.hasLiveSource())
                     && !frameState.singleCameraXTransition)) {
                 return;
             }
+            long captureUs = timestampNanos / 1000;
             Integer cameraId = frameState.cameraId;
             try {
                 drainEncoder(false);
@@ -5734,6 +5580,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 FileLog.e(e);
             }
             if (!frameState.singleCameraXTransition && !frameState.ownsLiveTexture()) {
+                return;
+            }
+            if (!ownsEncoderSurface()) {
+                failEncoderSurface("inactive");
                 return;
             }
             long dt, alphaDt;
@@ -5780,12 +5630,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
             currentTimestamp += dt;
             if (videoFirst == -1) {
-                videoFirst = timestampNanos / 1000;
+                videoFirst = captureUs;
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("InstantCamera first video frame was at " + videoFirst);
                 }
             }
-            videoLastDt = timestampNanos - videoLast;
+            lastFrameUs = captureUs;
+            videoLastDt = videoLast < 0 ? 0 : timestampNanos - videoLast;
             videoLast = timestampNanos;
 
             FloatBuffer textureBuffer = frameState.liveTextureBuffer;
@@ -5955,8 +5806,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 }
             }
 
-            EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, currentTimestamp);
-            EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+            if (!EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, currentTimestamp)) {
+                failEncoderSurface("timestamp");
+                return;
+            }
+            if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+                failEncoderSurface("swap");
+                return;
+            }
 
             if (renderDualVideoSwitch && videoSwitchProgress >= 1f) {
 
@@ -5964,7 +5821,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 blendEnabled = false;
             }
 
-            createKeyframeThumb();
+            createKeyframeThumb(source);
             frameCount++;
 
             if (previous != null && source.previousCamera == previous && previous.alpha < 1.0f && !bothCameras
@@ -6001,42 +5858,67 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             });
         }
 
-        private void createKeyframeThumb() {
-            if (generateKeyframeThumbsQueue != null && SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_HIGH && frameCount % 33 == 0) {
-                GenerateKeyframeThumbTask task = new GenerateKeyframeThumbTask();
-                generateKeyframeThumbsQueue.postRunnable(task);
-            }
+        private boolean canCaptureKeyframe(CameraGLThread source) {
+            return encoderPrepared && !pauseRecorder && !isStopRequested()
+                    && InstantCameraView.this.videoEncoder == this && canDeliverRecording()
+                    && source.isCurrentGeneration();
         }
 
-        private class GenerateKeyframeThumbTask implements Runnable {
-            @Override
-            public void run() {
-                final TextureView textureView = InstantCameraView.this.textureView;
-                if (textureView != null) {
-                    try {
-                        final Bitmap bitmap = textureView.getBitmap(dp(56), dp(56));
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if ((bitmap == null || bitmap.getPixel(0, 0) == 0) && keyframeThumbs.size() > 1) {
-                                keyframeThumbs.add(keyframeThumbs.get(keyframeThumbs.size() - 1));
-                            } else {
-                                keyframeThumbs.add(bitmap);
-                            }
-                        });
-                    } catch (Exception e) {
-                        FileLog.e(e);
+        private void createKeyframeThumb(CameraGLThread source) {
+            if (frameCount % 33 != 0 || !canCaptureKeyframe(source)
+                    || SharedConfig.getDevicePerformanceClass() != SharedConfig.PERFORMANCE_CLASS_HIGH
+                    || !keyframePending.compareAndSet(false, true)) return;
+            if (!ApplicationLoader.applicationHandler.post(() -> {
+                try {
+                    TextureView view = InstantCameraView.this.textureView;
+                    if (!canCaptureKeyframe(source) || view == null || !view.isAvailable()
+                            || !view.isAttachedToWindow() || view.getSurfaceTexture() != source.surfaceTexture) return;
+                    Bitmap bitmap = org.telegram.messenger.camera.CameraView.capturePreview(view, dp(56));
+                    if (!canCaptureKeyframe(source)) {
+                        if (bitmap != null) bitmap.recycle();
+                        return;
                     }
-
+                    if (bitmap == null || bitmap.getPixel(0, 0) == 0 && !keyframeThumbs.isEmpty()) {
+                        if (bitmap != null) bitmap.recycle();
+                        if (!keyframeThumbs.isEmpty()) keyframeThumbs.add(keyframeThumbs.get(keyframeThumbs.size() - 1));
+                    } else {
+                        keyframeThumbs.add(bitmap);
+                    }
+                } catch (RuntimeException e) {
+                    FileLog.e(e);
+                } finally {
+                    keyframePending.set(false);
                 }
+            })) {
+                keyframePending.set(false);
             }
         }
 
         private void handlePauseRecording(final Object token) {
+            if (startupFailed || finalizationStarted || segmentDrained || pendingPause != null) return;
+            encoderPrepared = false;
             pauseRecorder = true;
             synchronized (sync) {
                 if (audioCapture != null) {
+                    pendingPause = token;
                     audioCapture.stopRequested = true;
+                    return;
                 }
             }
+            finishPausedSegment(token, true);
+        }
+
+        private boolean finishPausedSegment(Object token, boolean preview) {
+            try {
+                drainEncoder(true);
+                segmentDrained = true;
+            } catch (Exception e) {
+                FileLog.e(e);
+                handleStartRecordingError();
+                return false;
+            }
+            releaseEncoderSurface();
+            if (!preview) return true;
             if (previewFile != null) {
                 previewFile.delete();
                 previewFile = null;
@@ -6044,12 +5926,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             final File pausedVideoFile = videoFile;
             final File pausedPreviewFile = StoryEntry.makeCacheFile(currentAccount, true);
             previewFile = pausedPreviewFile;
-            try {
-                FileLog.d("InstantCamera handlePauseRecording drain encoders");
-                drainEncoder(false);
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
             if (mediaMuxer != null) {
                 if (WRITE_TO_FILE_IN_BACKGROUND) {
                     CountDownLatch countDownLatch = new CountDownLatch(1);
@@ -6074,7 +5950,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     }
                 }
             }
-            releaseEncoderSurface();
             AndroidUtilities.runOnUIThread(() -> {
                 if (pausePreviewToken != token || cancelled || textureView == null
                         || InstantCameraView.this.videoEncoder != VideoRecorder.this
@@ -6101,6 +5976,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 videoEditedInfo.estimatedDuration = recordedTime;
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.audioDidSent, recordingGuid, videoEditedInfo, pausedPreviewFile.getAbsolutePath(), keyframeThumbs);
             });
+            return true;
         }
 
         private void handleResumeRecording() {
@@ -6201,9 +6077,27 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         }
 
+        private boolean ownsEncoderSurface() {
+            return eglDisplay != null && eglDisplay != EGL14.EGL_NO_DISPLAY
+                    && eglContext != null && eglContext != EGL14.EGL_NO_CONTEXT
+                    && eglSurface != null && eglSurface != EGL14.EGL_NO_SURFACE
+                    && surface != null && surface.isValid()
+                    && eglContext.equals(EGL14.eglGetCurrentContext())
+                    && eglSurface.equals(EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW));
+        }
+
+        private void failEncoderSurface(String stage) {
+            if (startupFailed || finalizationStarted) return;
+            app.nimarkogram.messenger.CrashContext.event(
+                    "media", "encoder_surface_failed", "InstantCameraView",
+                    stage + " egl=" + EGL14.eglGetError());
+            handleStartRecordingError();
+        }
+
         private void releaseEncoderSurface() {
-            if (eglContext != null && eglContext != EGL14.EGL_NO_CONTEXT
-                    && eglContext.equals(EGL14.eglGetCurrentContext())) {
+            boolean current = eglContext != null && eglContext != EGL14.EGL_NO_CONTEXT
+                    && eglContext.equals(EGL14.eglGetCurrentContext());
+            if (current && !startupFailed) {
                 if (overlayHelper != null) {
                     try {
                         overlayHelper.destroy();
@@ -6215,11 +6109,13 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
             overlayHelper = null;
             if (eglDisplay != null && eglDisplay != EGL14.EGL_NO_DISPLAY) {
-                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                if (current) EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
                 if (eglSurface != null && eglSurface != EGL14.EGL_NO_SURFACE) {
                     EGL14.eglDestroySurface(eglDisplay, eglSurface);
                 }
-                EGL14.eglDestroyContext(eglDisplay, eglContext);
+                if (eglContext != null && eglContext != EGL14.EGL_NO_CONTEXT) {
+                    EGL14.eglDestroyContext(eglDisplay, eglContext);
+                }
                 EGL14.eglReleaseThread();
                 EGL14.eglTerminate(eglDisplay);
             }
@@ -6276,11 +6172,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             boolean drainSucceeded = !startupFailed;
             try {
                 FileLog.d("InstantCamera handleStopRecording drain encoders");
-                if (!startupFailed && send != ENCODER_SEND_CANCEL) drainEncoder(true);
+                if (!startupFailed && !segmentDrained && send != ENCODER_SEND_CANCEL) drainEncoder(true);
             } catch (Exception e) {
                 drainSucceeded = false;
                 FileLog.e(e);
             }
+            releaseEncoderSurface();
             releaseEncoder(videoEncoder);
             videoEncoder = null;
             releaseEncoder(audioEncoder);
@@ -6320,36 +6217,22 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     }
                 }
                 FileLog.d("InstantCamera handleStopRecording finish muxer");
-                if (writingToDifferentFile) {
-                    if (videoFile.exists()) {
-                        try {
-                            videoFile.delete();
-                        } catch (Exception e) {
-                            FileLog.e("InstantCamera copying fileToWrite to videoFile, deleting videoFile error " + videoFile);
-                            FileLog.e(e);
-                        }
-                    }
-                    if (!fileToWrite.renameTo(videoFile)) {
-                        FileLog.e("InstantCamera unable to rename file, try move file");
-                        try {
-                            AndroidUtilities.copyFile(fileToWrite, videoFile);
-                            fileToWrite.delete();
-                        } catch (IOException e) {
-                            FileLog.e(e);
-                            FileLog.e("InstantCamera unable to move file");
-                        }
-                    }
+                if (writingToDifferentFile && send != ENCODER_SEND_CANCEL && movieFinalized
+                        && drainSucceeded && videoTrackIndex >= 0 && hasWrittenVideoSample
+                        && !org.telegram.messenger.camera.CameraView.publishRecording(fileToWrite, videoFile)) {
+                    final File requested = videoFile;
+                    final File retained = fileToWrite;
+                    videoFile = retained;
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (cameraFile != requested || !canDeliverRecording()) return;
+                        AutoDeleteMediaTask.unlockFile(requested);
+                        cameraFile = retained;
+                        AutoDeleteMediaTask.lockFile(retained);
+                    });
                 }
             }
             final boolean validVideoOutput = drainSucceeded && videoTrackIndex >= 0 && hasWrittenVideoSample
                     && movieFinalized && videoFile != null && videoFile.exists() && videoFile.length() > 0;
-            if (send != ENCODER_SEND_PLAYER || !validVideoOutput) {
-                if (generateKeyframeThumbsQueue != null) {
-                    generateKeyframeThumbsQueue.cleanupQueue();
-                    generateKeyframeThumbsQueue.recycle();
-                    generateKeyframeThumbsQueue = null;
-                }
-            }
             FileLog.d("InstantCamera handleStopRecording send " + send);
             if (send == ENCODER_SEND_CANCEL || !validVideoOutput) {
                 if (videoFile != null) {
@@ -6487,7 +6370,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     if (recordingDelivery == delivery) MediaController.getInstance().requestRecordAudioFocus(false);
                 });
             }
-            releaseEncoderSurface();
             handler.exit();
             AndroidUtilities.runOnUIThread(() -> {
                 if (InstantCameraView.this.videoEncoder == this) {
@@ -6763,7 +6645,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
 
         private void startAudioEncoder() throws Exception {
-            audioInputEndSignalled = false;
             MediaFormat audioFormat = new MediaFormat();
             audioFormat.setString(MediaFormat.KEY_MIME, AUDIO_MIME_TYPE);
             audioFormat.setInteger(MediaFormat.KEY_SAMPLE_RATE, audioSampleRate);
@@ -6807,28 +6688,22 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 if (bufferSize < recordBufferSize) {
                     bufferSize = ((recordBufferSize / 2048) + 1) * 2048 * 2;
                 }
-                buffers.clear();
-                for (int a = 0; a < 3; a++) {
-                    buffers.add(new AudioBufferInfo());
-                }
+                segmentDrained = false;
+                audioInput.start(audioSampleRate, fromPause);
 
                 if (fromPause) {
                     prevVideoLast = videoLast + videoLastDt;
-                    prevAudioLast = audioLast + audioLastDt;
                     firstVideoFrameSincePause = true;
                 } else {
                     prevVideoLast = -1;
-                    prevAudioLast = -1;
                     currentTimestamp = 0;
                 }
                 lastTimestamp = -1;
                 lastCommittedFrameRealtimeNanos = 0;
-                audioStartTime = -1;
-                audioFirst = -1;
                 videoFirst = -1;
                 videoLast = -1;
+                lastFrameUs = -1;
                 videoDiff = -1;
-                audioLast = -1;
                 audioDiff = -1;
                 skippedFirst = false;
                 skippedTime = 0;
@@ -6864,10 +6739,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     fileToWrite = videoFile;
                     if (isSdCard) {
                         try {
-                            fileToWrite = new File(ApplicationLoader.getFilesDirFixed(), "camera_tmp.mp4");
-                            if (fileToWrite.exists()) {
-                                fileToWrite.delete();
-                            }
+                            fileToWrite = File.createTempFile("recording-", ".mp4", ApplicationLoader.applicationContext.getCacheDir());
                             writingToDifferentFile = true;
                         } catch (Throwable e) {
                             FileLog.e(e);
@@ -6892,7 +6764,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
 
             eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
-            if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
+            if (eglDisplay == null || eglDisplay == EGL14.EGL_NO_DISPLAY) {
                 throw new RuntimeException("unable to get EGL14 display");
             }
             int[] version = new int[2];
@@ -6915,7 +6787,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 };
                 android.opengl.EGLConfig[] configs = new android.opengl.EGLConfig[1];
                 int[] numConfigs = new int[1];
-                if (!EGL14.eglChooseConfig(eglDisplay, attribList, 0, configs, 0, configs.length, numConfigs, 0)) {
+                if (!EGL14.eglChooseConfig(eglDisplay, attribList, 0, configs, 0, configs.length, numConfigs, 0)
+                        || numConfigs[0] == 0 || configs[0] == null) {
                     throw new RuntimeException("Unable to find a suitable EGLConfig");
                 }
 
@@ -6924,11 +6797,15 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         EGL14.EGL_NONE
                 };
                 eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], sharedEglContext, attrib2_list, 0);
+                if (eglContext == null || eglContext == EGL14.EGL_NO_CONTEXT) {
+                    throw new RuntimeException("Unable to create encoder EGL context");
+                }
                 eglConfig = configs[0];
             }
 
-            int[] values = new int[1];
-            EGL14.eglQueryContext(eglDisplay, eglContext, EGL14.EGL_CONTEXT_CLIENT_VERSION, values, 0);
+            if (surface == null || !surface.isValid()) {
+                throw new IllegalStateException("Invalid encoder input surface");
+            }
 
             if (eglSurface != EGL14.EGL_NO_SURFACE) {
                 throw new IllegalStateException("surface already created");
@@ -6938,8 +6815,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     EGL14.EGL_NONE
             };
             eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, surface, surfaceAttribs, 0);
-            if (eglSurface == null) {
-                throw new RuntimeException("surface was null");
+            if (eglSurface == null || eglSurface == EGL14.EGL_NO_SURFACE) {
+                throw new RuntimeException("Unable to create encoder EGL surface");
             }
 
             if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
@@ -7070,16 +6947,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         }
 
-        private void queueAudioEndOfStream() {
-            if (audioInputEndSignalled || audioEncoder == null) {
-                return;
-            }
-            int input = audioEncoder.dequeueInputBuffer(0);
-            if (input >= 0) {
-                audioEncoder.queueInputBuffer(input, 0, 0, Math.max(0, audioLast), MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                audioInputEndSignalled = true;
-            }
-        }
         public void drainEncoder(boolean endOfStream) throws Exception {
             if (endOfStream) {
                 videoEncoder.signalEndOfInputStream();
@@ -7096,7 +6963,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 int encoderStatus = videoEncoder.dequeueOutputBuffer(
                         videoBufferInfo, dequeueTimeoutUs);
                 if (encoderStatus == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                    if (!endOfStream || pauseRecorder) {
+                    if (!endOfStream) {
                         break;
                     }
                 } else if (encoderStatus == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
@@ -7210,11 +7077,11 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                     if (SystemClock.elapsedRealtime() >= drainDeadline) {
                         throw new IllegalStateException("Timed out draining round audio encoder");
                     }
-                    queueAudioEndOfStream();
                 }
+                audioInput.feed(audioEncoder, running && !endOfStream ? -1 : lastFrameUs, endOfStream);
                 int encoderStatus = audioEncoder.dequeueOutputBuffer(audioBufferInfo, endOfStream ? 10000 : 0);
                 if (encoderStatus == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                    if (!endOfStream || !running && sendWhenDone == ENCODER_SEND_CANCEL || pauseRecorder) {
+                    if (!endOfStream) {
                         break;
                     }
                 } else if (encoderStatus == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
@@ -7269,31 +7136,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                         break;
                     }
                 }
-            }
-        }
-
-        @Override
-        protected void finalize() throws Throwable {
-            if (fileWriteQueue != null) {
-                fileWriteQueue.recycle();
-                fileWriteQueue = null;
-            }
-            if (overlayHelper != null) {
-                overlayHelper.destroy();
-                overlayHelper = null;
-            }
-            try {
-                if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
-                    EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
-                    EGL14.eglDestroyContext(eglDisplay, eglContext);
-                    EGL14.eglReleaseThread();
-                    EGL14.eglTerminate(eglDisplay);
-                    eglDisplay = EGL14.EGL_NO_DISPLAY;
-                    eglContext = EGL14.EGL_NO_CONTEXT;
-                    eglConfig = null;
-                }
-            } finally {
-                super.finalize();
             }
         }
     }

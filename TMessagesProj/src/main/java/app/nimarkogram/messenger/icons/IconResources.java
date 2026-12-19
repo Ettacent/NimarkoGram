@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.PorterDuff;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -124,9 +125,29 @@ public class IconResources extends Resources {
         public final Bitmap bitmap;
         public final boolean noTint;
 
-        private PreparedIcon(Bitmap bitmap, boolean noTint) {
+        private static final int MIN_CONTENT_ALPHA = 24;
+        final Rect contentBounds;
+
+        private PreparedIcon(Bitmap bitmap, boolean noTint, Rect contentBounds) {
             this.bitmap = bitmap;
             this.noTint = noTint;
+            this.contentBounds = contentBounds;
+        }
+
+        private static Rect measureContent(Bitmap bitmap, int[] pixels) {
+            int w = bitmap.getWidth(), h = bitmap.getHeight();
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h);
+            int left = w, top = h, right = 0, bottom = 0;
+            for (int y = 0, i = 0; y < h; y++) {
+                for (int x = 0; x < w; x++, i++) {
+                    if ((pixels[i] >>> 24) < MIN_CONTENT_ALPHA) continue;
+                    left = Math.min(left, x);
+                    right = Math.max(right, x + 1);
+                    top = Math.min(top, y);
+                    bottom = y + 1;
+                }
+            }
+            return left < right && top < bottom ? new Rect(left, top, right, bottom) : null;
         }
     }
 
@@ -394,6 +415,7 @@ public class IconResources extends Resources {
         SparseArray<PreparedIcon> icons = new SparseArray<>();
         Set<Integer> visited = new HashSet<>();
         Bitmap pending = null;
+        int[] pixels = null;
         boolean complete = false;
         try {
             for (int[] group : groups) {
@@ -402,7 +424,13 @@ public class IconResources extends Resources {
                     if (!visited.add(id)) continue;
                     pending = loadAnimatedIconBitmap(state, id);
                     if (pending != null) {
-                        icons.put(id, new PreparedIcon(pending, state.replacement.isNoTint(id)));
+                        Rect content = null;
+                        if (AnimatedCallIcons.needsContentBounds(id)) {
+                            int count = pending.getWidth() * pending.getHeight();
+                            if (pixels == null || pixels.length < count) pixels = new int[count];
+                            content = PreparedIcon.measureContent(pending, pixels);
+                        }
+                        icons.put(id, new PreparedIcon(pending, state.replacement.isNoTint(id), content));
                         pending = null;
                     }
                 }
@@ -436,12 +464,16 @@ public class IconResources extends Resources {
             if (wrappedId == stockId) {
                 return null;
             }
-            Drawable d = wrapped.getDrawableForDensity(wrappedId, state.densityDpi);
+            boolean microphone = AnimatedCallIcons.isMicrophone(stockId);
+            int density = microphone ? Math.max(DisplayMetrics.DENSITY_XXXHIGH, state.densityDpi) : state.densityDpi;
+            Drawable d = wrapped.getDrawableForDensity(wrappedId, density);
             if (d == null) {
                 return null;
             }
             d = d.mutate();
-            int size = Math.max(1, Math.min(256, (int) Math.ceil(24f * state.density)));
+            float sizeDp = 24f;
+            if (microphone) sizeDp = d instanceof BitmapDrawable ? 32f : 44f;
+            int size = Math.max(1, Math.min(256, (int) Math.ceil(sizeDp * state.density)));
             int w = d.getIntrinsicWidth(), h = d.getIntrinsicHeight();
             if (w <= 0 || h <= 0) {
                 w = h = size;

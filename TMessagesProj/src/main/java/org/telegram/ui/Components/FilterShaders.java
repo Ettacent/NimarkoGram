@@ -1407,7 +1407,10 @@ public class FilterShaders {
                 vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, simpleVertexShaderCode);
                 fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, String.format(Locale.US, rgbToHsvFragmentShaderCode, "", "sampler2D"));
             }
-            GLES20.glDeleteProgram(rgbToHsvShaderProgram[a]);
+            if (rgbToHsvShaderProgram[a] != 0) {
+                GLES20.glDeleteProgram(rgbToHsvShaderProgram[a]);
+                rgbToHsvShaderProgram[a] = 0;
+            }
             if (vertexShader != 0 && fragmentShader != 0) {
                 rgbToHsvShaderProgram[a] = GLES20.glCreateProgram();
                 GLES20.glAttachShader(rgbToHsvShaderProgram[a], vertexShader);
@@ -1449,7 +1452,10 @@ public class FilterShaders {
             vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, simpleVertexShaderCode);
             fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, String.format(Locale.US, greenAndBlueChannelOverlayFragmentShaderCode, extension, sampler2D));
         }
-        GLES20.glDeleteProgram(greenAndBlueChannelOverlayProgram);
+        if (greenAndBlueChannelOverlayProgram != 0) {
+            GLES20.glDeleteProgram(greenAndBlueChannelOverlayProgram);
+            greenAndBlueChannelOverlayProgram = 0;
+        }
         if (vertexShader != 0 && fragmentShader != 0) {
             greenAndBlueChannelOverlayProgram = GLES20.glCreateProgram();
             GLES20.glAttachShader(greenAndBlueChannelOverlayProgram, vertexShader);
@@ -1490,7 +1496,10 @@ public class FilterShaders {
             vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, simpleTwoTextureVertexShaderCode);
             fragmentShader = loadShader(GLES20.GL_FRAGMENT_SHADER, String.format(Locale.US, highpassSkinSmoothingCompositingFilterFragmentShaderString, extension, sampler2D));
         }
-        GLES20.glDeleteProgram(compositeProgram);
+        if (compositeProgram != 0) {
+            GLES20.glDeleteProgram(compositeProgram);
+            compositeProgram = 0;
+        }
         if (vertexShader != 0 && fragmentShader != 0) {
             compositeProgram = GLES20.glCreateProgram();
             GLES20.glAttachShader(compositeProgram, vertexShader);

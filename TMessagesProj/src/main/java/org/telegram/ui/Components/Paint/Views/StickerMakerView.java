@@ -711,77 +711,99 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
     }
 
     public Bitmap getSourceBitmap() {
-        return sourceBitmap;
+        return sourceBitmap != null && !sourceBitmap.isRecycled() ? sourceBitmap : null;
     }
 
     public Bitmap getSourceBitmap(boolean hasFilters) {
-        if (hasFilters && filteredBitmap != null) {
+        if (hasFilters && filteredBitmap != null && !filteredBitmap.isRecycled()) {
             return filteredBitmap;
         }
-        return sourceBitmap;
+        return getSourceBitmap();
     }
 
     public Bitmap getSegmentedImage(Bitmap filteredBitmap, boolean hasFilters, int orientation) {
-        if (selectedObject == null) {
-            return sourceBitmap;
-        }
+        if (selectedObject == null) return getSourceBitmap();
         if (hasFilters && filteredBitmap != null) {
             return cutSegmentInFilteredBitmap(filteredBitmap, orientation);
         }
-        return selectedObject.getImage();
+        Bitmap image = selectedObject.getImage();
+        return image != null && !image.isRecycled() ? image : null;
     }
 
     @Nullable
     public Bitmap getThanosImage(MediaController.PhotoEntry photoEntry, int orientation) {
-        Bitmap filteredBitmap = photoEntry.filterPath != null ? BitmapFactory.decodeFile(photoEntry.filterPath) : getSourceBitmap();
-        Bitmap paintedBitmap = BitmapFactory.decodeFile(photoEntry.paintPath);
-
-        Bitmap result = Bitmap.createBitmap(filteredBitmap.getWidth(), filteredBitmap.getHeight(), Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(result);
-        Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-        canvas.drawBitmap(filteredBitmap, 0, 0, bitmapPaint);
-
-        Rect dstRect = new Rect();
-        dstRect.set(0, 0, filteredBitmap.getWidth(), filteredBitmap.getHeight());
-
+        if (photoEntry == null) return null;
         SegmentedObject object = selectedObject;
-        if (object == null && objects.length > 0) {
-            object = objects[0];
-        }
-        if (object == null)
+        if (object == null && objects != null && objects.length > 0) object = objects[0];
+        if (object == null) return null;
+        Bitmap mask = object.getDarkMaskImage();
+        if (!canComposite(mask)) return null;
+        Bitmap decoded = null;
+        Bitmap painted = null;
+        try {
+            Bitmap source = getSourceBitmap();
+            if (photoEntry.filterPath != null) {
+                source = decoded = BitmapFactory.decodeFile(photoEntry.filterPath);
+            }
+            if (!canComposite(source)) return null;
+            if (photoEntry.paintPath != null) {
+                painted = BitmapFactory.decodeFile(photoEntry.paintPath);
+                if (!canComposite(painted)) return null;
+            }
+            return compositeSegment(source, mask, photoEntry.isFiltered ? object.orientation : 0,
+                    PorterDuff.Mode.DST_IN, painted, photoEntry.isFiltered ? 0 : -object.orientation);
+        } catch (OutOfMemoryError error) {
+            FileLog.e(error, false);
             return null;
-
-        if (object.orientation != 0 && photoEntry.isFiltered) {
-            Matrix matrix = new Matrix();
-            matrix.postRotate(object.orientation, object.getDarkMaskImage().getWidth() / 2f, object.getDarkMaskImage().getHeight() / 2f);
-            if (object.orientation / 90 % 2 != 0) {
-                float dxy = (object.getDarkMaskImage().getHeight() - object.getDarkMaskImage().getWidth()) / 2f;
-                matrix.postTranslate(dxy, -dxy);
-            }
-            matrix.postScale(filteredBitmap.getWidth() / (float) object.getDarkMaskImage().getHeight(), filteredBitmap.getHeight() / (float) object.getDarkMaskImage().getWidth());
-            canvas.drawBitmap(object.getDarkMaskImage(), matrix, maskPaint);
-        } else {
-            canvas.drawBitmap(object.getDarkMaskImage(), null, dstRect, maskPaint);
+        } finally {
+            if (decoded != null) decoded.recycle();
+            if (painted != null) painted.recycle();
         }
+    }
 
-        if (paintedBitmap != null) {
-            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
-            if (object.orientation != 0 && !photoEntry.isFiltered) {
-                Matrix matrix = new Matrix();
-                matrix.postRotate(-object.orientation, paintedBitmap.getWidth() / 2f, paintedBitmap.getHeight() / 2f);
-                if (object.orientation / 90 % 2 != 0) {
-                    float dxy = (paintedBitmap.getHeight() - paintedBitmap.getWidth()) / 2f;
-                    matrix.postTranslate(dxy, -dxy);
-                }
-                matrix.postScale(filteredBitmap.getWidth() / (float) paintedBitmap.getHeight(), filteredBitmap.getHeight() / (float) paintedBitmap.getWidth());
-                canvas.drawBitmap(paintedBitmap, matrix, maskPaint);
-            } else {
-                canvas.drawBitmap(paintedBitmap, null, dstRect, maskPaint);
-            }
+    private static boolean canComposite(Bitmap bitmap) {
+        return bitmap != null && !bitmap.isRecycled()
+                && (Build.VERSION.SDK_INT < 26 || bitmap.getConfig() != Bitmap.Config.HARDWARE);
+    }
+
+    private static boolean drawSegmentMask(Canvas canvas, Bitmap mask, int rotation, Paint paint) {
+        if (!canComposite(mask)) return false;
+        int w = mask.getWidth(), h = mask.getHeight();
+        Matrix transform = new Matrix();
+        transform.setRotate(rotation);
+        RectF bounds = new RectF(0, 0, w, h);
+        transform.mapRect(bounds);
+        transform.postTranslate(-bounds.left, -bounds.top);
+        transform.postScale(canvas.getWidth() / bounds.width(), canvas.getHeight() / bounds.height());
+        try {
+            canvas.drawBitmap(mask, transform, paint);
+            return true;
+        } catch (RuntimeException error) {
+            if (mask.isRecycled()) return false;
+            throw error;
         }
-        return result;
+    }
+
+    private static Bitmap compositeSegment(Bitmap source, Bitmap mask, int rotation,
+                                           PorterDuff.Mode mode, Bitmap painted, int paintRotation) {
+        if (!canComposite(source) || !canComposite(mask)) return null;
+        Bitmap result = Bitmap.createBitmap(source.getWidth(), source.getHeight(), Bitmap.Config.ARGB_8888);
+        boolean success = false;
+        try {
+            Canvas canvas = new Canvas(result);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            if (!drawBorrowedBitmap(canvas, source, 0, 0, paint)) return null;
+            paint.setXfermode(new PorterDuffXfermode(mode));
+            if (!drawSegmentMask(canvas, mask, rotation, paint)) return null;
+            if (painted != null) {
+                paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+                if (!drawSegmentMask(canvas, painted, paintRotation, paint)) return null;
+            }
+            success = true;
+            return result;
+        } finally {
+            if (!success) result.recycle();
+        }
     }
 
     @Override
@@ -1312,37 +1334,22 @@ public class StickerMakerView extends FrameLayout implements NotificationCenter.
     }
 
     public Bitmap cutSegmentInFilteredBitmap(Bitmap filteredBitmap, int orientation) {
-        if (filteredBitmap == null) {
+        if (filteredBitmap == null || filteredBitmap.isRecycled()) return null;
+        SegmentedObject object = selectedObject;
+        if (object == null) return filteredBitmap;
+        if (!isSegmentedState) {
+            this.filteredBitmap = filteredBitmap;
+            return filteredBitmap;
+        }
+        try {
+            Bitmap result = compositeSegment(filteredBitmap, object.getDarkMaskImage(), object.orientation,
+                    PorterDuff.Mode.DST_OUT, null, 0);
+            if (result != null) this.filteredBitmap = filteredBitmap;
+            return result;
+        } catch (OutOfMemoryError error) {
+            FileLog.e(error, false);
             return null;
         }
-        if (selectedObject == null) {
-            return filteredBitmap;
-        }
-        this.filteredBitmap = filteredBitmap;
-        if (selectedObject.darkMaskImage == null || !isSegmentedState) {
-            return filteredBitmap;
-        }
-        Bitmap result = Bitmap.createBitmap(filteredBitmap.getWidth(), filteredBitmap.getHeight(), Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(result);
-        Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
-        canvas.drawBitmap(filteredBitmap, 0, 0, bitmapPaint);
-        Rect dstRect = new Rect();
-        dstRect.set(0, 0, filteredBitmap.getWidth(), filteredBitmap.getHeight());
-        if (selectedObject.orientation != 0) {
-            Matrix matrix = new Matrix();
-            matrix.postRotate(selectedObject.orientation, selectedObject.getDarkMaskImage().getWidth() / 2f, selectedObject.getDarkMaskImage().getHeight() / 2f);
-            if (selectedObject.orientation / 90 % 2 != 0) {
-                float dxy = (selectedObject.getImage().getHeight() - selectedObject.getImage().getWidth()) / 2f;
-                matrix.postTranslate(dxy, -dxy);
-            }
-            matrix.postScale(filteredBitmap.getWidth() / (float) selectedObject.getDarkMaskImage().getHeight(), filteredBitmap.getHeight() / (float) selectedObject.getDarkMaskImage().getWidth());
-            canvas.drawBitmap(selectedObject.getDarkMaskImage(), matrix, maskPaint);
-        } else {
-            canvas.drawBitmap(selectedObject.getDarkMaskImage(), null, dstRect, maskPaint);
-        }
-        return result;
     }
 
     public void clean() {

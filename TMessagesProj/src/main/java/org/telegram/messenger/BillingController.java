@@ -45,6 +45,7 @@ import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Currency;
+import java.util.Locale;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -154,8 +155,28 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
         return formatCurrency(amount, currency, exp, false);
     }
 
-    private static NumberFormat currencyInstance;
-    private static NumberFormat currencyInstanceRounded;
+    private static final ThreadLocal<CurrencyFormat> currencyFormat = new ThreadLocal<>();
+
+    private static final class CurrencyFormat {
+        final Locale locale;
+        final NumberFormat formatter;
+
+        CurrencyFormat(Locale locale) {
+            this.locale = locale;
+            formatter = NumberFormat.getCurrencyInstance(locale);
+        }
+    }
+
+    private static NumberFormat localCurrencyFormat() {
+        Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+        CurrencyFormat current = currencyFormat.get();
+        if (current == null || !current.locale.equals(locale)) {
+            current = new CurrencyFormat(locale);
+            currencyFormat.set(current);
+        }
+        return current.formatter;
+    }
+
     public String formatCurrency(long amount, String currency, int exp, boolean rounded) {
         if (currency == null || currency.isEmpty()) {
             return String.valueOf(amount);
@@ -166,11 +187,16 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
         if ("XTR".equalsIgnoreCase(currency)) {
             return "XTR " + LocaleController.formatNumber(amount, ',');
         }
-        Currency cur = Currency.getInstance(currency);
+        Currency cur;
+        try {
+            cur = Currency.getInstance(currency);
+        } catch (IllegalArgumentException unknown) {
+            String value = exp >= 0 && exp <= 18
+                    ? java.math.BigDecimal.valueOf(amount, exp).toPlainString() : Long.toString(amount);
+            return value + " " + currency;
+        }
         if (cur != null) {
-            if (currencyInstance == null) {
-                currencyInstance = NumberFormat.getCurrencyInstance();
-            }
+            NumberFormat currencyInstance = localCurrencyFormat();
             currencyInstance.setCurrency(cur);
             if (rounded) {
                 currencyInstance.setMaximumFractionDigits(0);

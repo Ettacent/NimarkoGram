@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components.ListView;
 
 import android.util.Log;
@@ -11,6 +13,11 @@ import java.util.ArrayList;
 public abstract class AdapterWithDiffUtils extends RecyclerListView.SelectionAdapter {
 
     DiffUtilsCallback callback = new DiffUtilsCallback();
+    private boolean detectMoves = true;
+
+    public final void setDetectMoves(boolean enabled) {
+        detectMoves = enabled;
+    }
 
     public void setItems(ArrayList<? extends Item> oldItems, ArrayList<? extends Item> newItems) {
         if (oldItems == null) {
@@ -32,7 +39,7 @@ public abstract class AdapterWithDiffUtils extends RecyclerListView.SelectionAda
             return;
         }
         callback.setItems(oldItems, newItems);
-        final DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(callback);
+        final DiffUtil.DiffResult diffResult = DiffUtil.calculateDiff(callback, detectMoves);
         diffResult.dispatchUpdatesTo(this);
     }
 

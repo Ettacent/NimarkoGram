@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components;
 
 import android.content.Context;
@@ -16,6 +18,21 @@ public class VideoEditTextureView extends TextureView implements TextureView.Sur
     private VideoPlayer currentVideoPlayer;
 
     private FilterGLThread eglThread;
+    private SurfaceTexture output;
+    private Surface playerSurface;
+
+    private void detachPlayerSurface() {
+        Surface input = playerSurface;
+        if (input == null) return;
+        playerSurface = null;
+        try {
+            if (currentVideoPlayer != null) currentVideoPlayer.clearSurfaceIfCurrent(input);
+        } catch (IllegalStateException error) {
+            org.telegram.messenger.FileLog.e(error, false);
+        } finally {
+            input.release();
+        }
+    }
     private RectOld viewRect = new RectOld();
     private int videoWidth;
     private int videoHeight;
@@ -73,12 +90,17 @@ public class VideoEditTextureView extends TextureView implements TextureView.Sur
     @Override
     public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
         if (eglThread == null && surface != null && currentVideoPlayer != null) {
+            output = surface;
             eglThread = new FilterGLThread(surface, surfaceTexture -> {
-                if (currentVideoPlayer == null) {
-                    return;
+                if (output != surface || currentVideoPlayer == null) return;
+                detachPlayerSurface();
+                try {
+                    playerSurface = new Surface(surfaceTexture);
+                    currentVideoPlayer.setSurface(playerSurface);
+                } catch (IllegalStateException | IllegalArgumentException error) {
+                    detachPlayerSurface();
+                    org.telegram.messenger.FileLog.e(error, false);
                 }
-                Surface s = new Surface(surfaceTexture);
-                currentVideoPlayer.setSurface(s);
             }, hdrInfo, uiBlurManager, width, height);
             eglThread.updateUiBlurGradient(gradientTop, gradientBottom);
             eglThread.updateUiBlurManager(uiBlurManager);
@@ -107,11 +129,12 @@ public class VideoEditTextureView extends TextureView implements TextureView.Sur
 
     @Override
     public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
-        if (eglThread != null) {
-            eglThread.shutdown();
-            eglThread = null;
-        }
-        return true;
+        if (output != surface || eglThread == null) return true;
+        FilterGLThread owner = eglThread;
+        eglThread = null;
+        output = null;
+        detachPlayerSurface();
+        return owner.onOutputDestroyed(surface);
     }
 
     @Override
@@ -120,6 +143,7 @@ public class VideoEditTextureView extends TextureView implements TextureView.Sur
     }
 
     public void release() {
+        detachPlayerSurface();
         if (eglThread != null) {
             eglThread.shutdown();
         }

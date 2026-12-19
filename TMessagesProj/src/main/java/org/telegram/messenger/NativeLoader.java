@@ -65,22 +65,16 @@ public class NativeLoader {
         loadError = null;
         loadFailures.clear();
     }
-    private static File getNativeLibraryDir(Context context) {
-        File f = null;
-        if (context != null) {
-            try {
-                f = new File((String)ApplicationInfo.class.getField("nativeLibraryDir").get(context.getApplicationInfo()));
-            } catch (Throwable th) {
-                th.printStackTrace();
-            }
+    private static File getNativeLibraryDir(ApplicationInfo info) {
+        File directory;
+        if (info.nativeLibraryDir != null && !info.nativeLibraryDir.isEmpty()) {
+            directory = new File(info.nativeLibraryDir);
+        } else if (info.dataDir != null && !info.dataDir.isEmpty()) {
+            directory = new File(info.dataDir, "lib");
+        } else {
+            return null;
         }
-        if (f == null) {
-            f = new File(context.getApplicationInfo().dataDir, "lib");
-        }
-        if (f.isDirectory()) {
-            return f;
-        }
-        return null;
+        return directory.isAbsolute() && directory.isDirectory() ? directory : null;
     }
 
     private static boolean matchesLibrary(File file, ZipEntry entry) throws IOException {
@@ -97,9 +91,7 @@ public class NativeLoader {
         }
         return crc.getValue() == entry.getCrc();
     }
-    @SuppressLint({"UnsafeDynamicallyLoadedCode", "SetWorldReadable"})
-    private static boolean loadFromZip(Context context, String folder) {
-        ApplicationInfo info = context.getApplicationInfo();
+    private static Set<String> installedSources(ApplicationInfo info) {
         Set<String> sources = new LinkedHashSet<>();
         if (info.sourceDir != null) {
             sources.add(info.sourceDir);
@@ -111,12 +103,17 @@ public class NativeLoader {
                 }
             }
         }
+        return sources;
+    }
+
+    @SuppressLint({"UnsafeDynamicallyLoadedCode", "SetWorldReadable"})
+    private static boolean loadFromZip(Context context, String folder, Set<String> sources) {
         String libraryPath = "lib/" + folder + "/" + LIB_SO_NAME;
         boolean found = false;
         for (String source : sources) {
             try (ZipFile zipFile = new ZipFile(source)) {
                 ZipEntry entry = zipFile.getEntry(libraryPath);
-            if (entry == null) {
+                if (entry == null) {
                     continue;
                 }
                 found = true;
@@ -172,9 +169,8 @@ public class NativeLoader {
                         temporary.delete();
                     }
                 }
-
-            try {
-                System.load(destLocalFile.getAbsolutePath());
+                try {
+                    System.load(destLocalFile.getAbsolutePath());
                     markLoaded();
                     return true;
                 } catch (Error error) {
@@ -193,8 +189,7 @@ public class NativeLoader {
     }
 
     @SuppressLint("UnsafeDynamicallyLoadedCode")
-    private static boolean loadFromNativeLibraryDir(Context context) {
-        File nativeDir = getNativeLibraryDir(context);
+    private static boolean loadFromNativeLibraryDir(File nativeDir) {
         if (nativeDir == null) {
             return false;
         }
@@ -248,33 +243,53 @@ public class NativeLoader {
         return abi;
     }
 
-    @SuppressLint("UnsafeDynamicallyLoadedCode")
-    public static synchronized void initNativeLibs(Context context) {
-        if (nativeLoaded) {
-            return;
+    private static boolean loadInstalledLibrary(Context context) throws android.content.pm.PackageManager.NameNotFoundException {
+        ApplicationInfo info = context.getApplicationInfo();
+        File directory = getNativeLibraryDir(info);
+        boolean hadFile = directory != null && new File(directory, LIB_SO_NAME).isFile();
+        if (hadFile && loadFromNativeLibraryDir(directory)) return true;
+        Set<String> sources = installedSources(info);
+        ArrayList<String> folders = getAbiFolders();
+        for (String folder : folders) {
+            if (loadFromZip(context, folder, sources)) return true;
         }
 
+        String packageName = context.getPackageName();
+        ApplicationInfo installed = context.getPackageManager().getApplicationInfo(packageName, 0);
+        if (installed == null || !packageName.equals(installed.packageName) || installed.uid != info.uid
+                || info.sourceDir == null || !info.sourceDir.equals(installed.sourceDir)) {
+            return false;
+        }
+        File updatedDirectory = getNativeLibraryDir(installed);
+        if (updatedDirectory != null && (!hadFile || !updatedDirectory.equals(directory))
+                && loadFromNativeLibraryDir(updatedDirectory)) return true;
+        Set<String> additional = installedSources(installed);
+        additional.removeAll(sources);
+        if (!additional.isEmpty()) {
+            for (String folder : folders) {
+                if (loadFromZip(context, folder, additional)) return true;
+            }
+        }
+        return false;
+    }
+
+    @SuppressLint("UnsafeDynamicallyLoadedCode")
+    public static synchronized void initNativeLibs(Context context) {
+        if (nativeLoaded) return;
         loadError = null;
         loadFailures.clear();
         log.setLength(0);
-            try {
-                System.loadLibrary(LIB_NAME);
+        try {
+            System.loadLibrary(LIB_NAME);
             markLoaded();
-                return;
+            return;
         } catch (Error error) {
             recordLoadFailure("Default load", error);
             FileLog.e(error);
         }
         try {
-            if (loadFromNativeLibraryDir(context)) {
-                    return;
-            }
-            for (String folder : getAbiFolders()) {
-                if (loadFromZip(context, folder)) {
-                return;
-            }
-            }
-        } catch (Throwable error) {
+            if (loadInstalledLibrary(context)) return;
+        } catch (Exception | LinkageError error) {
             recordLoadFailure("Loader fallback", error);
             FileLog.e(error);
         }

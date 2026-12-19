@@ -3786,6 +3786,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
         FeedList(Context context, int page, Utilities.Callback2<ArrayList<UItem>, UniversalAdapter> fillItems, Utilities.Callback5<UItem, View, Integer, Float, Float> onClick, Utilities.Callback5Return<UItem, View, Integer, Float, Float, Boolean> onLongClick) {
             super(context, currentAccount, classGuid, fillItems, onClick, onLongClick, resourceProvider);
+            adapter.setDetectMoves(false);
             this.page = page;
             touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
             setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false) {

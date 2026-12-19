@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.RectF;
 
 import org.telegram.messenger.R;
@@ -78,11 +79,16 @@ public final class AnimatedIconRenderer {
             float pulseScale = spec.pulse && !spec.hasMotion() ? 1 - .035f * (float) Math.sin(Math.PI * phase) : 1;
             float slashStart = current < 0 && next >= 0 ? progress : 0;
             float slashEnd = current < 0 ? 1 : next < 0 ? progress : 0;
-            drawIcon(canvas, icons.getIcon(Math.abs(current)), bounds, source, layerColor, size * pulseScale, motion[5], 0, slashStart, slashEnd, sourceForeground);
+            drawIcon(canvas, icons.getIcon(Math.abs(current)), bounds, source, layerColor,
+                    size * pulseScale, spec.contentScale(segment), motion[5], 0, slashStart, slashEnd, sourceForeground);
         } else {
             float movement = spec.alignedTransition || spec.hasMotion() ? 0 : 1;
-            drawIcon(canvas, icons.getIcon(Math.abs(current)), bounds, source, layerColor, size * (1 - .06f * progress * movement), (1 - progress) * motion[5], 0, 0, current < 0 ? 1 : 0, sourceForeground);
-            drawIcon(canvas, icons.getIcon(Math.abs(next)), bounds, source, layerColor, size * (1 - .06f * (1 - progress) * movement), progress * motion[5], 0, 0, next < 0 ? 1 : 0, sourceForeground);
+            drawIcon(canvas, icons.getIcon(Math.abs(current)), bounds, source, layerColor,
+                    size * (1 - .06f * progress * movement), spec.contentScale(segment),
+                    (1 - progress) * motion[5], 0, 0, current < 0 ? 1 : 0, sourceForeground);
+            drawIcon(canvas, icons.getIcon(Math.abs(next)), bounds, source, layerColor,
+                    size * (1 - .06f * (1 - progress) * movement), spec.contentScale(segment + 1),
+                    progress * motion[5], 0, 0, next < 0 ? 1 : 0, sourceForeground);
         }
         canvas.restoreToCount(save);
         return true;
@@ -163,11 +169,15 @@ public final class AnimatedIconRenderer {
     }
 
     private void drawIcon(Canvas canvas, IconResources.PreparedIcon icon, RectF bounds, Paint source,
-                          long layerColor, float size, float alpha, float rotation, float slashStart, float slashEnd, boolean sourceForeground) {
+                          long layerColor, float size, float contentScale, float alpha, float rotation,
+                          float slashStart, float slashEnd, boolean sourceForeground) {
         if (alpha <= 0 || source.getAlpha() == 0) return;
         float cx = bounds.centerX(), cy = bounds.centerY();
-        float factor = size / Math.max(icon.bitmap.getWidth(), icon.bitmap.getHeight());
-        float w = icon.bitmap.getWidth() * factor / 2f, h = icon.bitmap.getHeight() * factor / 2f;
+        Rect content = contentScale > 0f ? icon.contentBounds : null;
+        int width = content == null ? icon.bitmap.getWidth() : content.width();
+        int height = content == null ? icon.bitmap.getHeight() : content.height();
+        float factor = (content == null ? size : size * contentScale) / Math.max(width, height);
+        float w = width * factor / 2f, h = height * factor / 2f;
         target.set(cx - w, cy - h, cx + w, cy + h);
         boolean preserveColor = icon.noTint && !sourceForeground;
         int opacity = Math.round(source.getAlpha() * alpha);
@@ -176,7 +186,7 @@ public final class AnimatedIconRenderer {
         int save = preserveColor && opacity == 255 ? canvas.save() : canvas.saveLayerAlpha(bounds, opacity);
         canvas.save();
         canvas.rotate(rotation, cx, cy);
-        canvas.drawBitmap(icon.bitmap, null, target, bitmapPaint);
+        canvas.drawBitmap(icon.bitmap, content, target, bitmapPaint);
         if (slashEnd > slashStart) {
             slashPaint.setStrokeWidth(size / 15f);
             slashPaint.setAlpha(255);

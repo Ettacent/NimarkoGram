@@ -45,10 +45,20 @@ public class TelegramMediaSession {
     private static volatile TelegramMediaSession instance;
 
     public static TelegramMediaSession getInstance(Context context) {
+        TelegramMediaSession holder = getOrCreate(context, false);
+        holder.bindAccount();
+        return holder;
+    }
+
+    static TelegramMediaSession forBrowser(Context context) {
+        return getOrCreate(context, true);
+    }
+
+    private static TelegramMediaSession getOrCreate(Context context, boolean deferAccount) {
         if (instance == null) {
             synchronized (TelegramMediaSession.class) {
                 if (instance == null) {
-                    instance = new TelegramMediaSession(context.getApplicationContext());
+                    instance = new TelegramMediaSession(context.getApplicationContext(), deferAccount);
                 }
             }
         }
@@ -101,10 +111,20 @@ public class TelegramMediaSession {
         }
     }
 
-    private TelegramMediaSession(Context appContext) {
+    private volatile boolean accountBound;
+
+    private void bindAccount() {
+        if (accountBound) return;
+        currentAccount = UserConfig.selectedAccount;
+        lastSelectedDialog = AndroidUtilities.getPrefIntOrLong(
+                MessagesController.getNotificationsSettings(currentAccount), "auto_lastSelectedDialog", 0);
+        accountBound = true;
+    }
+
+    private TelegramMediaSession(Context appContext, boolean deferAccount) {
         this.appContext = appContext;
         this.currentAccount = UserConfig.selectedAccount;
-        this.lastSelectedDialog = AndroidUtilities.getPrefIntOrLong(MessagesController.getNotificationsSettings(currentAccount), "auto_lastSelectedDialog", 0);
+        if (!deferAccount) bindAccount();
 
         session = new MediaSessionCompat(appContext, SESSION_TAG);
         session.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
@@ -126,7 +146,7 @@ public class TelegramMediaSession {
 
         PlaybackStateCompat.Builder pb = new PlaybackStateCompat.Builder()
                 .setState(PlaybackStateCompat.STATE_NONE, 0, 1f)
-                .setActions(getAvailableActions());
+                .setActions(deferAccount ? baseActions() : getAvailableActions());
         session.setPlaybackState(pb.build());
 
         updateRepeatMode();
@@ -141,6 +161,7 @@ public class TelegramMediaSession {
     }
 
     private void onAccountSwitched() {
+        if (!accountBound) return;
         currentAccount = UserConfig.selectedAccount;
         lastSelectedDialog = AndroidUtilities.getPrefIntOrLong(
                 MessagesController.getNotificationsSettings(currentAccount), "auto_lastSelectedDialog", 0);
@@ -567,8 +588,8 @@ public class TelegramMediaSession {
         session.setPlaybackState(state);
     }
 
-    public long getAvailableActions() {
-        long actions = PlaybackStateCompat.ACTION_PLAY
+    private static long baseActions() {
+        return PlaybackStateCompat.ACTION_PLAY
                 | PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID
                 | PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
                 | PlaybackStateCompat.ACTION_PREPARE
@@ -578,6 +599,10 @@ public class TelegramMediaSession {
                 | PlaybackStateCompat.ACTION_SEEK_TO
                 | PlaybackStateCompat.ACTION_SET_REPEAT_MODE
                 | PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE;
+    }
+
+    public long getAvailableActions() {
+        long actions = baseActions();
         MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
         if (playing != null) {
             if (!MediaController.getInstance().isMessagePaused()) {

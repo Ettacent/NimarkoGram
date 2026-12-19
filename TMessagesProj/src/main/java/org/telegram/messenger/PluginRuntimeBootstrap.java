@@ -122,6 +122,14 @@ final class PluginRuntimeBootstrap {
 
             return;
         }
+        if (!preferences.contains(NG_PINE_BLOCKED_SIGNATURE)
+                && !preferences.contains(NG_PINE_INIT_SIGNATURE)
+                && !preferences.contains(NG_PINE_INIT_STARTED_AT)
+                && !preferences.contains(NG_PINE_INIT_PID)) {
+            ngPineRecoveryPending = false;
+            ngPineRecoveryChecked = true;
+            return;
+        }
         String signature = pineRuntimeSignature();
         String blockedSignature = preferences.getString(NG_PINE_BLOCKED_SIGNATURE, null);
         SharedPreferences.Editor editor = preferences.edit()

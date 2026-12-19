@@ -7,7 +7,6 @@ import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.concurrent.futures.CallbackToFutureAdapter;
@@ -24,6 +23,8 @@ import org.telegram.ui.EditWidgetActivity;
 
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class WidgetUpdateWorker extends ListenableWorker {
@@ -33,6 +34,8 @@ public final class WidgetUpdateWorker extends ListenableWorker {
     private static final String ID = "widget_id";
     private static final String REMOVE = "widget_remove";
     private static final ConcurrentHashMap<String, UUID> requests = new ConcurrentHashMap<>();
+    private static final Executor submissions = Executors.newSingleThreadExecutor(
+            task -> new Thread(task, "widget-enqueue"));
 
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final AtomicBoolean finished = new AtomicBoolean();
@@ -64,12 +67,14 @@ public final class WidgetUpdateWorker extends ListenableWorker {
                     completer.set(true);
                     return;
                 }
-                OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(WidgetUpdateWorker.class)
-                        .setInputData(new Data.Builder().putInt(ID, id).putBoolean(REMOVE, remove).build())
-                        .build();
                 String key = workName(id, remove);
-                requests.put(key, request.getId());
+                UUID requestId = null;
                 try {
+                    OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(WidgetUpdateWorker.class)
+                            .setInputData(new Data.Builder().putInt(ID, id).putBoolean(REMOVE, remove).build())
+                            .build();
+                    requestId = request.getId();
+                    requests.put(key, requestId);
                     ListenableFuture<?> future = WorkManager.getInstance(application)
                             .enqueueUniqueWork(key, ExistingWorkPolicy.REPLACE, request).getResult();
                     future.addListener(() -> {
@@ -83,15 +88,15 @@ public final class WidgetUpdateWorker extends ListenableWorker {
                         }
                     }, Runnable::run);
                 } catch (Exception e) {
-                    requests.remove(key, request.getId());
+                    if (requestId != null) requests.remove(key, requestId);
                     FileLog.e(e);
                     completer.setException(e);
                 }
             };
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                submit.run();
-            } else {
-                AndroidUtilities.runOnUIThread(submit);
+            try {
+                submissions.execute(submit);
+            } catch (RuntimeException error) {
+                completer.setException(error);
             }
             return "widget-enqueue-" + id;
         });

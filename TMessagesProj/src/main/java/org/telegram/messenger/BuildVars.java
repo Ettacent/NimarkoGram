@@ -21,7 +21,7 @@ import java.util.Objects;
 public class BuildVars {
 
     public static boolean DEBUG_VERSION = BuildConfig.DEBUG_VERSION;
-    public static boolean LOGS_ENABLED = BuildConfig.DEBUG_VERSION;
+    public static volatile boolean LOGS_ENABLED = BuildConfig.DEBUG_VERSION;
     public static boolean DEBUG_PRIVATE_VERSION = BuildConfig.DEBUG_PRIVATE_VERSION;
     public static boolean USE_CLOUD_STRINGS = true;
     public static boolean CHECK_UPDATES = true;
@@ -43,10 +43,23 @@ public class BuildVars {
     public static boolean SUPPORTS_PASSKEYS = Build.VERSION.SDK_INT >= 28;
 
     public static boolean SUPPORTS_FPNV = true;
-    static {
-        if (ApplicationLoader.applicationContext != null) {
-            SharedPreferences sharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
-            LOGS_ENABLED = DEBUG_VERSION || sharedPreferences.getBoolean("logsEnabled", DEBUG_VERSION);
+    private static volatile boolean loggingConfigured;
+
+    static void configureLogging(Context context) {
+        if (context == null || loggingConfigured) return;
+        boolean enabled = DEBUG_VERSION;
+        if (!enabled) {
+            try {
+                SharedPreferences preferences = context.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
+                enabled = preferences.getBoolean("logsEnabled", false);
+            } catch (RuntimeException unavailable) {
+                return;
+            }
+        }
+        synchronized (BuildVars.class) {
+            if (loggingConfigured) return;
+            loggingConfigured = true;
+            if (LOGS_ENABLED == BuildConfig.DEBUG_VERSION) LOGS_ENABLED = enabled;
             if (LOGS_ENABLED) {
                 final Thread.UncaughtExceptionHandler pastHandler = Thread.getDefaultUncaughtExceptionHandler();
                 Thread.setDefaultUncaughtExceptionHandler((thread, exception) -> {

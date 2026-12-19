@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Stories.recorder;
 
 import android.graphics.Bitmap;
@@ -158,6 +160,31 @@ public class StoryEntry {
     public StoryPrivacyBottomSheet.StoryPrivacy privacy;
     public final ArrayList<TLRPC.InputPrivacyRule> privacyRules = new ArrayList<>();
 
+    public void setPrivacy(StoryPrivacyBottomSheet.StoryPrivacy value) {
+        privacy = value;
+        privacyRules.clear();
+        if (value != null) privacyRules.addAll(value.rules);
+    }
+
+    boolean requiresPrivacy() {
+        if (botId != 0 || shareUserIds != null || isEditingCover || isEdit && !editedPrivacy) return false;
+        return storyPeerId() >= 0;
+    }
+
+    long storyPeerId() {
+        return isEdit ? editStoryPeerId : org.telegram.messenger.DialogObject.getPeerDialogId(peer);
+    }
+
+    public boolean hasValidPrivacy() {
+        return !requiresPrivacy() || matchesPrivacy(privacyRules);
+    }
+
+    public boolean matchesPrivacy(ArrayList<TLRPC.InputPrivacyRule> rules) {
+        StoryPrivacyBottomSheet.StoryPrivacy selected = privacy != null
+                ? privacy : new StoryPrivacyBottomSheet.StoryPrivacy(privacyRules);
+        return !selected.isShare() && selected.matchesRules(rules);
+    }
+
     public boolean pinned = true;
     public boolean allowScreenshots;
 
@@ -187,6 +214,7 @@ public class StoryEntry {
     public File backgroundFile;
 
     public File filterFile;
+    private int filterGeneration;
     public MediaController.SavedFilterState filterState;
 
     public Bitmap thumbBitmap;
@@ -407,20 +435,37 @@ public class StoryEntry {
     }
 
     public void buildPhoto(File dest) {
-        final Bitmap finalBitmap = buildBitmap(1f, null);
-        if (thumbBitmap != null) {
-            thumbBitmap.recycle();
-            thumbBitmap = null;
-        }
-        thumbBitmap = Bitmap.createScaledBitmap(finalBitmap, 40, 22, true);
+        writePhoto(dest, true);
+    }
+
+    boolean buildExportPhoto(File dest) {
+        return writePhoto(dest, false);
+    }
+
+    private boolean writePhoto(File dest, boolean updateThumbnail) {
+        Bitmap bitmap = null;
+        Bitmap thumbnail = null;
         try {
-            FileOutputStream stream = new FileOutputStream(dest);
-            finalBitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream);
-            stream.close();
-        } catch (Exception e) {
-            FileLog.e(e);
+            bitmap = buildBitmap(1f, null);
+            if (bitmap == null || bitmap.isRecycled()) return false;
+            if (updateThumbnail) thumbnail = Bitmap.createScaledBitmap(bitmap, 40, 22, true);
+            try (FileOutputStream stream = new FileOutputStream(dest)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)) return false;
+            }
+            if (dest.length() == 0) return false;
+            if (updateThumbnail) {
+                Bitmap old = thumbBitmap;
+                thumbBitmap = thumbnail;
+                if (old != null && old != thumbnail && old != bitmap) old.recycle();
+            }
+            return true;
+        } catch (Exception | OutOfMemoryError error) {
+            FileLog.e(error, false);
+            return false;
+        } finally {
+            if (thumbnail != null && thumbnail != bitmap && thumbnail != thumbBitmap) thumbnail.recycle();
+            if (bitmap != null && bitmap != thumbBitmap) bitmap.recycle();
         }
-        finalBitmap.recycle();
     }
 
     public static interface DecodeBitmap {
@@ -502,79 +547,111 @@ public class StoryEntry {
     }
 
     public void updateFilter(PhotoFilterView filterView, Runnable whenDone) {
-        clearFilter();
+        updateFilter(filterView, whenDone, whenDone);
+    }
 
-        filterState = filterView.getSavedFilterState();
-        if (!isVideo) {
-            if (filterState.isEmpty()) {
-                if (whenDone != null) {
-                    whenDone.run();
-                }
+    void updateFilter(PhotoFilterView filterView, Runnable whenDone, Runnable onFailure) {
+        final MediaController.SavedFilterState state = filterView.getSavedFilterState();
+        if (isVideo || state.isEmpty() && (state.curvesToolValue == null || state.curvesToolValue.shouldBeSkipped())) {
+            clearFilter();
+            filterState = state;
+            filterView.confirmFilterState(state);
+            if (whenDone != null) whenDone.run();
+            return;
+        }
+        final int generation = ++filterGeneration;
+        final Matrix transform = new Matrix();
+        transform.postScale(invert == 1 ? -1.0f : 1.0f, invert == 2 ? -1.0f : 1.0f, width / 2f, height / 2f);
+        transform.postRotate(-orientation);
+        final String extension = ext(file);
+        final boolean transparent = "png".equalsIgnoreCase(extension) || "webp".equalsIgnoreCase(extension);
+        final Utilities.Callback<Bitmap> captured = bitmap -> {
+            if (generation != filterGeneration) {
+                if (bitmap != null) bitmap.recycle();
                 return;
             }
-
-            Bitmap bitmap = filterView.getBitmap();
             if (bitmap == null) {
-                if (whenDone != null) {
-                    whenDone.run();
-                }
+                if (onFailure != null) onFailure.run();
                 return;
             }
-
-            final Matrix matrix = new Matrix();
-            matrix.postScale(invert == 1 ? -1.0f : 1.0f, invert == 2 ? -1.0f : 1.0f,  width / 2f, height / 2f);
-            matrix.postRotate(-orientation);
-            final Bitmap rotatedBitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
-            this.matrix.preScale((float) width / rotatedBitmap.getWidth(), (float) height / rotatedBitmap.getHeight());
-            width = rotatedBitmap.getWidth();
-            height = rotatedBitmap.getHeight();
-
-            bitmap.recycle();
-
-            if (filterFile != null && filterFile.exists()) {
-                filterFile.delete();
-            }
-            String ext = ext(file);
-            final boolean supportTransparent = "png".equals(ext) || "webp".equals(ext);
-            filterFile = makeCacheFile(currentAccount, supportTransparent ? "webp" : "jpg");
-            if (whenDone == null) {
-                try {
-                    FileOutputStream stream = new FileOutputStream(filterFile);
-                    rotatedBitmap.compress(supportTransparent ? Bitmap.CompressFormat.WEBP : Bitmap.CompressFormat.JPEG, 90, stream);
-                } catch (Exception e) {
-                    FileLog.e(e);
+            final File candidate;
+            try {
+                candidate = makeCacheFile(currentAccount, transparent ? "webp" : "jpg");
+                if (candidate == null || candidate.equals(filterFile) || candidate.equals(file)) {
+                    throw new IllegalStateException("Invalid filter output");
                 }
-                rotatedBitmap.recycle();
-            } else {
-                Utilities.themeQueue.postRunnable(() -> {
-                    try {
-                        FileOutputStream stream = new FileOutputStream(filterFile);
-                        rotatedBitmap.compress(supportTransparent ? Bitmap.CompressFormat.WEBP : Bitmap.CompressFormat.JPEG, 90, stream);
-                    } catch (Exception e) {
-                        FileLog.e(e, false);
-                        if (supportTransparent) {
-                            try {
-                                FileOutputStream stream = new FileOutputStream(filterFile);
-                                rotatedBitmap.compress(Bitmap.CompressFormat.PNG, 90, stream);
-                            } catch (Exception e2) {
-                                FileLog.e(e2, false);
-                            }
-                        }
+            } catch (RuntimeException error) {
+                bitmap.recycle();
+                FileLog.e(error, false);
+                if (onFailure != null) onFailure.run();
+                return;
+            }
+            Runnable save = () -> {
+                Bitmap rotated = null;
+                boolean saved = false;
+                int w = 0, h = 0;
+                try {
+                    rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), transform, true);
+                    if (bitmap != rotated) bitmap.recycle();
+                    w = rotated.getWidth();
+                    h = rotated.getHeight();
+                    saved = writeFilter(rotated, candidate, transparent ? Bitmap.CompressFormat.WEBP : Bitmap.CompressFormat.JPEG);
+                    if (!saved && transparent) saved = writeFilter(rotated, candidate, Bitmap.CompressFormat.PNG);
+                } catch (RuntimeException | OutOfMemoryError error) {
+                    FileLog.e(error, false);
+                } finally {
+                    if (rotated != null) rotated.recycle();
+                    if (rotated == null) bitmap.recycle();
+                }
+                final boolean complete = saved;
+                final int newWidth = w, newHeight = h;
+                Runnable publish = () -> {
+                    if (generation != filterGeneration || !complete) {
+                        candidate.delete();
+                        if (generation == filterGeneration && onFailure != null) onFailure.run();
+                        return;
                     }
-                    rotatedBitmap.recycle();
-                    AndroidUtilities.runOnUIThread(whenDone);
-                });
+                    File old = filterFile;
+                    matrix.preScale((float) width / newWidth, (float) height / newHeight);
+                    width = newWidth;
+                    height = newHeight;
+                    filterState = state;
+                    filterFile = candidate;
+                    filterView.confirmFilterState(state);
+                    if (old != null && !old.equals(file)) old.delete();
+                    if (whenDone != null) whenDone.run();
+                };
+                if (whenDone == null) publish.run();
+                else AndroidUtilities.runOnUIThread(publish);
+            };
+            if (whenDone == null) {
+                save.run();
+            } else if (!Utilities.themeQueue.postRunnable(save)) {
+                bitmap.recycle();
+                if (onFailure != null) onFailure.run();
             }
-        } else {
-            if (whenDone != null) {
-                whenDone.run();
-            }
+        };
+        if (whenDone == null) captured.run(filterView.getBitmap());
+        else filterView.requestFilteredBitmap(captured);
+    }
+
+    private static boolean writeFilter(Bitmap bitmap, File destination, Bitmap.CompressFormat format) {
+        try (FileOutputStream stream = new FileOutputStream(destination)) {
+            return bitmap.compress(format, 90, stream) && destination.length() > 0;
+        } catch (Exception error) {
+            FileLog.e(error, false);
+            return false;
         }
     }
 
+    void cancelFilterUpdate() {
+        filterGeneration++;
+    }
+
     public void clearFilter() {
+        cancelFilterUpdate();
         if (filterFile != null) {
-            filterFile.delete();
+            if (!filterFile.equals(file)) filterFile.delete();
             filterFile = null;
         }
     }
@@ -603,6 +680,7 @@ public class StoryEntry {
     }
 
     public void destroy(boolean draft) {
+        cancelFilterUpdate();
         if (blurredVideoThumb != null) {
             blurredVideoThumb = null;
         }
@@ -864,8 +942,7 @@ public class StoryEntry {
                 }
             }
         }
-        entry.privacyRules.clear();
-        entry.privacyRules.addAll(StoryPrivacyBottomSheet.StoryPrivacy.toInput(entry.currentAccount, storyItem.privacy));
+        entry.setPrivacy(new StoryPrivacyBottomSheet.StoryPrivacy(entry.currentAccount, storyItem.privacy));
         entry.period = storyItem.expire_date - storyItem.date;
         try {
             CharSequence caption = new SpannableString(storyItem.caption);

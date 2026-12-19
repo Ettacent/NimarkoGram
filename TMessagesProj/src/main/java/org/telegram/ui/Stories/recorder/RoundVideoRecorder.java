@@ -89,7 +89,8 @@ public class RoundVideoRecorder extends FrameLayout {
                 if (duration > 1000) {
                     cameraView.destroy(true, null);
                     if (onDoneCallback != null) {
-                        onDoneCallback.run(file, thumbPath, duration);
+                        delivered = true;
+                        onDoneCallback.run(cameraView.resolveRecordingFile(file), thumbPath, duration);
                     }
                 } else {
                     destroy(false);
@@ -287,10 +288,10 @@ public class RoundVideoRecorder extends FrameLayout {
 
     private boolean cancelled = false;
     private boolean recordingPending;
+    private boolean delivered;
     public void cancel() {
         cancelled = true;
         AndroidUtilities.cancelRunOnUIThread(stopRunnable);
-        CameraController.getInstance().stopVideoRecording(cameraView.getCameraSessionRecording(), false, false);
         destroy(false);
     }
 
@@ -298,19 +299,21 @@ public class RoundVideoRecorder extends FrameLayout {
     private float destroyT;
     public void destroy(boolean instant) {
         cancelled = true;
-        if (recordingPending) {
-            recordingPending = false;
-            CameraController.getInstance().stopVideoRecording(cameraView.getCameraSessionObject(), true, false);
-        }
+        recordingPending = false;
+        if (!delivered) CameraController.getInstance().stopViewRecording(file, true);
         if (onDestroyCallback != null) {
             onDestroyCallback.run();
             onDestroyCallback = null;
         }
         AndroidUtilities.cancelRunOnUIThread(stopRunnable);
         cameraView.destroy(true, null);
-        try {
-            file.delete();
-        } catch (Exception ignore) {}
+        if (!delivered) {
+            try {
+                File actual = cameraView.resolveRecordingFile(file);
+                if (actual != null && actual != file) actual.delete();
+                file.delete();
+            } catch (Exception ignore) {}
+        }
         if (instant) {
             if (getParent() instanceof ViewGroup) {
                 ((ViewGroup) getParent()).removeView(this);

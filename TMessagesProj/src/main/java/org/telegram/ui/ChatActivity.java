@@ -17422,7 +17422,10 @@ public class ChatActivity extends BaseFragment implements
     public void onRemoveFromParent() {
         removingFromParent = true;
         MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
-        if (messageObject != null && messageObject.isVideo()) {
+        if (messageObject != null && messageObject.isVideo()
+                && (getMediaController().ownsVideoTexture(videoTextureView)
+                    || !getMediaController().hasVideoOutput() && messageObject.currentAccount == currentAccount
+                    && messageObject.getDialogId() == dialog_id)) {
             MediaController.getInstance().cleanupPlayer(true, true);
         } else {
             MediaController.getInstance().setTextureView(videoTextureView, null, null, false);
@@ -19879,6 +19882,7 @@ public class ChatActivity extends BaseFragment implements
                 ChatMessageCell messageCell = (ChatMessageCell) view;
                 MessageObject messageObject = messageCell.getMessageObject();
                 if (videoPlayerContainer != null && (messageObject.isRoundVideo() || messageObject.isVideo()) && !messageObject.isVoiceTranscriptionOpen() && MediaController.getInstance().isPlayingMessage(messageObject)) {
+                    if (feed && !isFeedVideoInBounds(messageCell)) continue;
                     ImageReceiver imageReceiver = messageCell.getPhotoImage();
                     videoPlayerContainer.setTranslationX(imageReceiver.getImageX() + messageCell.getX());
                     float translationY = messageCell.getY() + messageCell.getPaddingTop() + imageReceiver.getImageY() + chatListView.getY() - videoPlayerContainer.getTop();
@@ -19925,7 +19929,8 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
         }
-        if (needVisibleUpdate && videoPlayerContainer != null) {
+        if (needVisibleUpdate && videoPlayerContainer != null && (!feed || feedViewportActive)
+                && getMediaController().ownsVideoTexture(videoTextureView)) {
             MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
             if (messageObject != null && messageObject.eventId == 0) {
                 if (!foundTextureViewMessage) {
@@ -20038,6 +20043,8 @@ public class ChatActivity extends BaseFragment implements
         int minPositionHolder = Integer.MAX_VALUE;
         final boolean trackFloatingDate = floatingDateView != null;
         final boolean inlineFeedDates = isFeedSearch();
+        final boolean recoverFeedVideo = inlineFeedDates && feedViewportActive && !paused
+                && getMediaController().isPiPShown() && !getMediaController().ownsVideoTexture(videoTextureView);
         int minPositionDateHolder = Integer.MAX_VALUE;
         int minPositionTopicHolder = Integer.MAX_VALUE;
         int minTopicPositionHolder = Integer.MAX_VALUE;
@@ -20204,6 +20211,10 @@ public class ChatActivity extends BaseFragment implements
                 if (!threadMessageVisible && messageStarter != null && (messageObject == messageStarter || isTopic && messageObject != null && messageObject.getId() == messageStarter.getId()) && messageCell.getBottom() > chatListViewPaddingTop) {
                     threadMessageVisible = true;
                 }
+                if (recoverFeedVideo && messageObject.isRoundVideo() && getMediaController().isPlayingMessage(messageObject)
+                        && isFeedVideoInBounds(messageCell)) {
+                    reattachCurrentFeedVideoTexture();
+                }
                 if (videoPlayerContainer != null
                         && (messageObject.isVideo()
                                 || messageObject.isRoundVideo())
@@ -20211,7 +20222,7 @@ public class ChatActivity extends BaseFragment implements
                         && MediaController.getInstance()
                                 .isPlayingMessage(messageObject)) {
                     ImageReceiver imageReceiver = messageCell.getPhotoImage();
-                    if (top + imageReceiver.getImageY2() < 0) {
+                    if (inlineFeedDates ? !isFeedVideoInBounds(messageCell) : top + imageReceiver.getImageY2() < 0) {
                         foundTextureViewMessage = false;
                     } else {
                         videoPlayerContainer.setTranslationX(imageReceiver.getImageX() + messageCell.getX());
@@ -20470,7 +20481,8 @@ public class ChatActivity extends BaseFragment implements
             getMessagesController().addToPollsQueue(dialog_id, pollsToCheck);
             chatMessagesMetadataController.checkMessages(chatAdapter, maxAdapterPosition, minAdapterPosition, currentTime);
         }
-        if (videoPlayerContainer != null) {
+        if (videoPlayerContainer != null && (!inlineFeedDates || feedViewportActive && !paused)
+                && getMediaController().ownsVideoTexture(videoTextureView)) {
             if (!foundTextureViewMessage) {
                 MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
                 if (messageObject != null) {
@@ -24695,15 +24707,36 @@ public class ChatActivity extends BaseFragment implements
         return feedIntegration;
     }
 
+    private boolean hasVisibleFeedVideoList() {
+        return feedViewportActive && !paused && !isFinished && isFeedSearch()
+                && feedStackOwner instanceof ChannelFeedActivity owner && owner.getVisibleNativeChat() == this
+                && chatListView != null && chatListView.isShown() && chatListView.getAlpha() > 0f;
+    }
+
+    public boolean isFeedVideoVisible(MessageObject row) {
+        if (row == null || row.currentAccount != currentAccount || row.eventId != 0 || row.scheduled
+                || !hasVisibleFeedVideoList()) return false;
+        MessageObject displayed = findDisplayedFeedPost(row.getDialogId(), row.getFeedRealId());
+        if (displayed != row && !MediaController.matchesFeedVideo(row, displayed)) return false;
+        return !displayed.isVoiceTranscriptionOpen()
+                && findMessageCell(displayed.getId(), true) instanceof ChatMessageCell cell
+                && cell.getMessageObject() == displayed && cell.isShown() && cell.getAlpha() > 0f
+                && isFeedVideoInBounds(cell) && TimelinePosts.isCurrentPost(currentAccount, displayed);
+    }
+
+    private boolean isFeedVideoInBounds(ChatMessageCell cell) {
+        ImageReceiver image = cell.getPhotoImage();
+        float top = cell.getY() + cell.getPaddingTop() + image.getImageY();
+        return image.getImageHeight() > 0 && top < chatListView.getHeight() - blurredViewBottomOffset
+                && top + image.getImageHeight() > Math.max(0, chatListViewPaddingTop - chatListViewPaddingVisibleOffset);
+    }
+
     public void reattachCurrentFeedVideoTexture() {
-        if (!isFeedSearch() || fragmentView == null || fragmentView.getParent() == null || chatListView == null) {
-            return;
-        }
         MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
-        if (!feedViewportActive || paused || messageObject == null || messageObject.currentAccount != currentAccount
-                || !(messageObject.isRoundVideo() || messageObject.isVideo())
-                || messageObject.eventId != 0
-                || !TimelinePosts.isCurrentPost(currentAccount, findDisplayedFeedPost(messageObject.getDialogId(), messageObject.getRealId()))) {
+        if (messageObject == null || messageObject.currentAccount != currentAccount || messageObject.eventId != 0
+                || !(messageObject.isRoundVideo() || messageObject.isVideo()) || !hasVisibleFeedVideoList()) return;
+        MessageObject row = findDisplayedFeedPost(messageObject.getDialogId(), messageObject.getFeedRealId());
+        if (!getMediaController().isPlayingMessage(row) || !isFeedVideoVisible(row)) {
             return;
         }
         TextureView textureView = createTextureView(false);
@@ -24849,6 +24882,7 @@ public class ChatActivity extends BaseFragment implements
     public void setFeedViewportActive(boolean active) {
         if (feedViewportActive && !active) saveFeedScrollPosition();
         feedViewportActive = active;
+        getMediaController().setFeedVideoHost(this, active && !isFinished);
         if (hashtagSearchEmptyView instanceof FeedSearchEmptyView empty) {
             empty.setViewportActive(active && !isFinished);
         }
@@ -29477,13 +29511,19 @@ public class ChatActivity extends BaseFragment implements
             if (messageObject.eventId != 0) {
                 return;
             }
-            if (isFeedSearch() && (!feedViewportActive || paused || messageObject.currentAccount != currentAccount
-                    || !TimelinePosts.isCurrentPost(currentAccount, findDisplayedFeedPost(messageObject.getDialogId(), messageObject.getFeedRealId())))) {
-                return;
+            if (isFeedSearch()) {
+                if (!feedViewportActive || paused || messageObject.currentAccount != currentAccount
+                        || getMediaController().getPlayingMessageObject() != messageObject) return;
+                MessageObject row = findDisplayedFeedPost(messageObject.getDialogId(), messageObject.getFeedRealId());
+                if (!TimelinePosts.isCurrentPost(currentAccount, row)
+                        || (messageObject.isRoundVideo() || messageObject.isVideo()) && !getMediaController().isPlayingMessage(row)) return;
             }
             sendSecretMessageRead(messageObject, true);
 
-            if ((messageObject.isRoundVideo() || messageObject.isVideo()) && fragmentView != null && fragmentView.getParent() != null) {
+            if ((messageObject.isRoundVideo() || messageObject.isVideo()) && !isFinished
+                    && fragmentView != null && fragmentView.getParent() != null
+                    && (!isFeedSearch() || hasVisibleFeedVideoList())
+                    && getMediaController().canAttachVideo(this, messageObject)) {
                 if (!messageObject.isVoiceTranscriptionOpen()) {
                     MediaController.getInstance().setTextureView(createTextureView(true), aspectRatioFrameLayout, videoPlayerContainer, true);
                     boolean needScroll = false;
@@ -29573,6 +29613,8 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
         } else if (id == NotificationCenter.messagePlayingGoingToStop) {
+            if (getMediaController().ownsVideoTexture(videoTextureView)
+                    && getMediaController().getPlayingMessageObject() != args[0]) return;
             boolean injecting = (Boolean) args[1];
             if (injecting) {
                 contentView.removeView(videoPlayerContainer);
@@ -29588,7 +29630,7 @@ public class ChatActivity extends BaseFragment implements
                         if (view instanceof ChatMessageCell) {
                             ChatMessageCell cell = (ChatMessageCell) view;
                             MessageObject messageObject1 = cell.getMessageObject();
-                            if (messageObject == messageObject1) {
+                            if (messageObject == messageObject1 || MediaController.matchesFeedVideo(messageObject, messageObject1)) {
                                 AnimatedFileDrawable animation = cell.getPhotoImage().getAnimation();
                                 if (animation != null) {
                                     Bitmap bitmap = animation.getAnimatedBitmap();
@@ -38287,7 +38329,7 @@ public class ChatActivity extends BaseFragment implements
             }
         }
         if (visibleMessage != null) {
-            if (isFeedSearch() && !TimelinePosts.isCurrentPost(currentAccount, visibleMessage)) return false;
+            if (isFeedSearch() && !isFeedVideoVisible(visibleMessage)) return false;
             if (MediaController.getInstance().isPlayingMessage(visibleMessage)) {
                 return false;
             }
@@ -38333,7 +38375,7 @@ public class ChatActivity extends BaseFragment implements
                     if (isFeedSearch()) {
                         if (message.currentAccount != currentAccount) return;
                         MessageObject row = findDisplayedFeedPost(message.getDialogId(), message.getRealId());
-                        if (!TimelinePosts.isCurrentPost(currentAccount, row)) return;
+                        if (!TimelinePosts.isCurrentPost(currentAccount, row) || !getMediaController().isPlayingMessage(row)) return;
                         message = row;
                     }
                     PhotoViewer.getInstance().setParentActivity(ChatActivity.this, themeDelegate);
@@ -45899,7 +45941,10 @@ public class ChatActivity extends BaseFragment implements
         MessageObject playingObject = MediaController.getInstance().getPlayingMessageObject();
         if (cell != null && playingObject != null && playingObject.isVideo()) {
             getFileLoader().setLoadingVideoForPlayer(playingObject.getDocument(), false);
-            if (playingObject.equals(message)) {
+            boolean sameVideo = isFeedSearch()
+                    ? getMediaController().isPlayingMessage(message) && MediaController.matchesFeedVideo(playingObject, message)
+                    : playingObject.equals(message);
+            if (sameVideo) {
                 AnimatedFileDrawable animation = cell.getPhotoImage().getAnimation();
                 if (animation != null && videoTextureView != null && videoPlayerContainer.getTag() != null) {
                     Bitmap bitmap = animation.getAnimatedBitmap();
@@ -45915,7 +45960,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
             }
-            MediaController.getInstance().cleanupPlayer(true, true, false, playingObject.equals(message));
+            MediaController.getInstance().cleanupPlayer(true, true, false, sameVideo);
         }
         boolean opened;
         if (chatMode == MODE_SCHEDULED && (message.isVideo() || message.type == MessageObject.TYPE_PHOTO)) {
@@ -56357,7 +56402,9 @@ public class ChatActivity extends BaseFragment implements
 
     private void checkUi_chatListViewVisible() {
         final boolean visible = animatorSearchResultAsListVisibility.getFloatValue() < 1;
+        boolean restoreFeedVideo = visible && isFeedSearch() && chatListView.getVisibility() != View.VISIBLE;
         chatListView.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+        if (restoreFeedVideo) reattachCurrentFeedVideoTexture();
     }
 
     private void checkUi_avatarContainerVisibility() {

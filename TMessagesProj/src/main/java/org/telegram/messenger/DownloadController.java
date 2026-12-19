@@ -10,13 +10,7 @@
 
 package org.telegram.messenger;
 
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.net.ConnectivityManager;
-import android.os.Build;
 import android.util.Pair;
 import android.util.SparseArray;
 
@@ -67,6 +61,7 @@ public class DownloadController extends BaseController implements NotificationCe
     public static final int PRESET_SIZE_NUM_AUDIO = 3;
 
     private int lastCheckMask = 0;
+    private int deferredDownloadMask;
     private ArrayList<DownloadObject> photoDownloadQueue = new ArrayList<>();
     private ArrayList<DownloadObject> audioDownloadQueue = new ArrayList<>();
     private ArrayList<DownloadObject> documentDownloadQueue = new ArrayList<>();
@@ -362,30 +357,24 @@ public class DownloadController extends BaseController implements NotificationCe
             loadAutoDownloadConfig(false);
         });
 
-        Utilities.globalQueue.postRunnable(() -> {
-            BroadcastReceiver networkStateReceiver = new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context context, Intent intent) {
-                    if (getUserConfig().isClientActivated()) {
-                        checkAutodownloadSettings();
-                    }
-                }
-            };
-            IntentFilter filter = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
-            if (Build.VERSION.SDK_INT >= 33) {
-                ApplicationLoader.applicationContext.registerReceiver(networkStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                ApplicationLoader.applicationContext.registerReceiver(networkStateReceiver, filter);
-            }
-            AndroidUtilities.runOnUIThread(() -> {
-                if (getUserConfig().isClientActivated()) {
-                    checkAutodownloadSettings();
-                }
-            });
-        });
-
         if (getUserConfig().isClientActivated()) {
-            checkAutodownloadSettings();
+            ApplicationLoader.requestNetworkRefresh(true);
+        }
+    }
+
+    static void applyNetworkType(int networkType) {
+        for (int account = 0; account < Instance.length; account++) {
+            DownloadController controller = Instance[account];
+            if (controller != null && UserConfig.isValidAccount(account)) {
+                int mask = controller.downloadMaskForNetwork(networkType);
+                int pending = controller.deferredDownloadMask;
+                controller.deferredDownloadMask = 0;
+                if (pending != 0 && mask == controller.lastCheckMask) {
+                    controller.newDownloadObjectsAvailable(pending, mask);
+                } else {
+                    controller.applyDownloadMask(mask);
+                }
+            }
         }
     }
 
@@ -577,14 +566,18 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     public void checkAutodownloadSettings() {
-        int currentMask = getCurrentDownloadMask();
+        if (ApplicationLoader.deferAutomaticDownload()) return;
+        applyDownloadMask(getCurrentDownloadMask());
+    }
+
+    private void applyDownloadMask(int currentMask) {
         if (currentMask == lastCheckMask) {
             return;
         }
         lastCheckMask = currentMask;
         if ((currentMask & AUTODOWNLOAD_TYPE_PHOTO) != 0) {
             if (photoDownloadQueue.isEmpty()) {
-                newDownloadObjectsAvailable(AUTODOWNLOAD_TYPE_PHOTO);
+                newDownloadObjectsAvailable(AUTODOWNLOAD_TYPE_PHOTO, currentMask);
             }
         } else {
             for (int a = 0; a < photoDownloadQueue.size(); a++) {
@@ -601,7 +594,7 @@ public class DownloadController extends BaseController implements NotificationCe
         }
         if ((currentMask & AUTODOWNLOAD_TYPE_AUDIO) != 0) {
             if (audioDownloadQueue.isEmpty()) {
-                newDownloadObjectsAvailable(AUTODOWNLOAD_TYPE_AUDIO);
+                newDownloadObjectsAvailable(AUTODOWNLOAD_TYPE_AUDIO, currentMask);
             }
         } else {
             for (int a = 0; a < audioDownloadQueue.size(); a++) {
@@ -612,7 +605,7 @@ public class DownloadController extends BaseController implements NotificationCe
         }
         if ((currentMask & AUTODOWNLOAD_TYPE_DOCUMENT) != 0) {
             if (documentDownloadQueue.isEmpty()) {
-                newDownloadObjectsAvailable(AUTODOWNLOAD_TYPE_DOCUMENT);
+                newDownloadObjectsAvailable(AUTODOWNLOAD_TYPE_DOCUMENT, currentMask);
             }
         } else {
             for (int a = 0; a < documentDownloadQueue.size(); a++) {
@@ -624,7 +617,7 @@ public class DownloadController extends BaseController implements NotificationCe
         }
         if ((currentMask & AUTODOWNLOAD_TYPE_VIDEO) != 0) {
             if (videoDownloadQueue.isEmpty()) {
-                newDownloadObjectsAvailable(AUTODOWNLOAD_TYPE_VIDEO);
+                newDownloadObjectsAvailable(AUTODOWNLOAD_TYPE_VIDEO, currentMask);
             }
         } else {
             for (int a = 0; a < videoDownloadQueue.size(); a++) {
@@ -1085,7 +1078,10 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     public int getCurrentDownloadMask() {
-        int networkType = ApplicationLoader.getAutodownloadNetworkType();
+        return downloadMaskForNetwork(ApplicationLoader.getAutodownloadNetworkType());
+    }
+
+    private int downloadMaskForNetwork(int networkType) {
         if (networkType == StatsController.TYPE_WIFI) {
             if (!wifiPreset.enabled) {
                 return 0;
@@ -1182,7 +1178,12 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     protected void processDownloadObjects(int type, ArrayList<DownloadObject> objects) {
-        if (objects.isEmpty() || (getCurrentDownloadMask() & type) == 0) {
+        if (objects.isEmpty()) return;
+        if (ApplicationLoader.deferAutomaticDownload()) {
+            deferredDownloadMask |= type;
+            return;
+        }
+        if ((getCurrentDownloadMask() & type) == 0) {
             return;
         }
         ArrayList<DownloadObject> queue;
@@ -1239,7 +1240,14 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     protected void newDownloadObjectsAvailable(int downloadMask) {
-        int mask = getCurrentDownloadMask();
+        if (ApplicationLoader.deferAutomaticDownload()) {
+            deferredDownloadMask |= downloadMask;
+            return;
+        }
+        newDownloadObjectsAvailable(downloadMask, getCurrentDownloadMask());
+    }
+
+    private void newDownloadObjectsAvailable(int downloadMask, int mask) {
         if ((mask & AUTODOWNLOAD_TYPE_PHOTO) != 0 && (downloadMask & AUTODOWNLOAD_TYPE_PHOTO) != 0 && photoDownloadQueue.isEmpty()) {
             getMessagesStorage().getDownloadQueue(AUTODOWNLOAD_TYPE_PHOTO);
         }
@@ -1260,7 +1268,7 @@ public class DownloadController extends BaseController implements NotificationCe
             downloadQueueKeys.remove(fileName);
             downloadQueuePairs.remove(new Pair<>(downloadObject.id, downloadObject.type));
             if (state == 0 || state == 2) {
-                getMessagesStorage().removeFromDownloadQueue(downloadObject.id, downloadObject.type, false  );
+                getMessagesStorage().removeFromDownloadQueue(downloadObject.id, downloadObject.type, false );
             }
             if (downloadObject.type == AUTODOWNLOAD_TYPE_PHOTO) {
                 photoDownloadQueue.remove(downloadObject);

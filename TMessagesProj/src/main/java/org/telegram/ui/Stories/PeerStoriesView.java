@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Stories;
 
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import org.telegram.utils.recorder.round.RoundVideoSession.CameraFacing;
 import app.nimarkogram.messenger.distribution.ClientUpdates;
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -1972,7 +1973,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                                 if (popupMenu != null) {
                                     popupMenu.dismiss();
                                 }
-                                StoryPrivacyBottomSheet sheet = new StoryPrivacyBottomSheet(getContext(), 86400, resourcesProvider)
+                                StoryPrivacyBottomSheet sheet = new StoryPrivacyBottomSheet(getContext(), 86400, resourcesProvider, currentAccount)
                                     .setLive(true)
                                     .setPeer(MessagesController.getInstance(currentAccount).getInputPeer(dialogId))
                                     .setLiveSettings(true)
@@ -1981,33 +1982,40 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                                     .isEdit(false)
                                     .set(storyViewer.livePlayer != null && storyViewer.livePlayer.areMessagesEnabled(), currentStory.allowScreenshots(), currentStory.storyItem != null && currentStory.storyItem.pinned, storyViewer.livePlayer == null ? 0 : (int) storyViewer.livePlayer.getSendPaidMessagesStars());
                                 sheet.whenSelectedRules((privacy, allowComments, allowScreenshots, keepInProfile, isRtmpStream, sendAs, pricePerComment, whenDone, cancelled) -> {
-                                    if (!hasCurrentOwner()) {
-                                        if (whenDone != null) whenDone.run();
-                                        sheet.dismiss();
+                                    final TL_stories.StoryItem item = currentStory.storyItem;
+                                    if (!hasCurrentOwner() || item == null || !(item.media instanceof TLRPC.TL_messageMediaVideoStream)) {
+                                        if (cancelled != null) cancelled.run();
                                         return;
                                     }
-                                    if ((currentStory.storyItem != null && currentStory.storyItem.pinned) != keepInProfile) {
-                                        MessagesController.getInstance(currentAccount).getStoriesController().updateStoriesPinned(dialogId, storyItems, keepInProfile, null);
+                                    final TLRPC.InputGroupCall call = ((TLRPC.TL_messageMediaVideoStream) item.media).call;
+                                    if (call == null) {
+                                        if (cancelled != null) cancelled.run();
+                                        return;
                                     }
-
-                                    final TLRPC.InputGroupCall call;
-                                    if (currentStory.storyItem != null && currentStory.storyItem.media instanceof TLRPC.TL_messageMediaVideoStream) {
-                                        call = ((TLRPC.TL_messageMediaVideoStream) currentStory.storyItem.media).call;
-                                    } else return;
+                                    final int account = currentAccount;
+                                    final long session = InAppNotifications.session(account);
+                                    final long owner = UserConfig.getInstance(account).getClientUserId();
+                                    if (item.pinned != keepInProfile) {
+                                        MessagesController.getInstance(account).getStoriesController().updateStoriesPinned(dialogId, storyItems, keepInProfile, null);
+                                    }
 
                                     final TL_phone.toggleGroupCallSettings req = new TL_phone.toggleGroupCallSettings();
                                     req.call = call;
                                     req.messages_enabled = allowComments;
                                     req.send_paid_messages_stars = (long) pricePerComment;
-                                    ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> {
-                                        if (!hasCurrentAccount()) return;
-                                        if (res instanceof TLRPC.Updates) {
-                                            MessagesController.getInstance(currentAccount).processUpdates((TLRPC.Updates) res, false);
+                                    int requestId = ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                                        if (!InAppNotifications.isCurrent(account, owner, session)) return;
+                                        if (err == null && res instanceof TLRPC.Updates) {
+                                            MessagesController.getInstance(account).processUpdates((TLRPC.Updates) res, false);
+                                            if (whenDone != null) whenDone.run();
+                                        } else {
+                                            if (cancelled != null) cancelled.run();
+                                            if (hasCurrentOwner() && !sheet.isDismissed()) {
+                                                BulletinFactory.of(sheet.container, resourcesProvider).createSimpleBulletin(R.raw.error, getString(R.string.ErrorOccurred)).show();
+                                            }
                                         }
-                                        AndroidUtilities.runOnUIThread(() -> {
-                                            sheet.dismiss();
-                                        });
-                                    });
+                                    }));
+                                    if (requestId <= 0 && cancelled != null) cancelled.run();
                                 }, false);
                                 sheet.show();
                             });
@@ -8612,34 +8620,54 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
     private boolean editedPrivacy;
     private void editPrivacy(StoryPrivacyBottomSheet.StoryPrivacy currentPrivacy, TL_stories.StoryItem storyItem) {
-        delegate.showDialog(new StoryPrivacyBottomSheet(getContext(), storyItem.pinned ? Integer.MAX_VALUE : storyItem.expire_date - storyItem.date, resourcesProvider)
+        final int account = currentAccount;
+        final long session = InAppNotifications.session(account);
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        final long peerId = storyItem.dialogId;
+        final int storyId = storyItem.id;
+        delegate.showDialog(new StoryPrivacyBottomSheet(getContext(), storyItem.pinned ? Integer.MAX_VALUE : storyItem.expire_date - storyItem.date, resourcesProvider, account)
             .setValue(currentPrivacy)
             .enableSharing(false)
 //            .allowSmallChats(false)
             .isEdit(true)
             .whenSelectedRules((privacy, allowComments, a, b, isRtmpStream, sendAs, pricePerComment, whenDone, cancelled) -> {
-                if (!hasCurrentOwner()) {
-                    if (whenDone != null) whenDone.run();
+                if (!hasCurrentOwner() || account != currentAccount
+                        || !InAppNotifications.isCurrent(account, owner, session)
+                        || storyItem.id != storyId || storyItem.dialogId != peerId || !privacy.hasCompleteRules()) {
+                    if (cancelled != null) cancelled.run();
                     return;
                 }
                 TL_stories.TL_stories_editStory editStory = new TL_stories.TL_stories_editStory();
                 editStory.peer = MessagesController.getInstance(currentAccount).getInputPeer(storyItem.dialogId);
                 editStory.id = storyItem.id;
                 editStory.flags |= 4;
-                editStory.privacy_rules = privacy.rules;
-                ConnectionsManager.getInstance(currentAccount).sendRequest(editStory, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (whenDone != null) {
-                        whenDone.run();
+                editStory.privacy_rules = new ArrayList<>(privacy.rules);
+                StoriesController stories = MessagesController.getInstance(account).getStoriesController();
+                final Object edit = stories.beginPrivacyEdit(peerId, storyId);
+                if (edit == null) {
+                    if (cancelled != null) cancelled.run();
+                    BulletinFactory.of(storyContainer, resourcesProvider).createSimpleBulletin(R.raw.contact_check, getString(R.string.Updating)).show();
+                    return;
+                }
+                int requestId = ConnectionsManager.getInstance(account).sendRequest(editStory, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (!stories.finishPrivacyEdit(peerId, storyId, edit)
+                            || !InAppNotifications.isCurrent(account, owner, session)
+                            || storyItem.id != storyId || storyItem.dialogId != peerId) {
+                        if (cancelled != null) cancelled.run();
+                        return;
                     }
-                    if (!hasCurrentAccount()) return;
-                    if (error == null || "STORY_NOT_MODIFIED".equals(error.text)) {
+                    boolean saved = error == null && response instanceof TLRPC.Updates
+                            || error != null && "STORY_NOT_MODIFIED".equals(error.text);
+                    if (saved) {
+                        if (whenDone != null) whenDone.run();
 
                         storyItem.parsedPrivacy = privacy;
                         storyItem.privacy = privacy.toValue();
                         storyItem.close_friends = privacy.type == StoryPrivacyBottomSheet.TYPE_CLOSE_FRIENDS;
                         storyItem.contacts = privacy.type == StoryPrivacyBottomSheet.TYPE_CONTACTS;
                         storyItem.selected_contacts = privacy.type == StoryPrivacyBottomSheet.TYPE_SELECTED_CONTACTS;
-                        MessagesController.getInstance(currentAccount).getStoriesController().updateStoryItem(storyItem.dialogId, storyItem, true, true);
+                        stories.updateStoryItem(peerId, storyItem, true, true);
+                        if (currentAccount != account || !hasCurrentOwner()) return;
                         editedPrivacy = true;
 
                         if (privacy.type == StoryPrivacyBottomSheet.TYPE_EVERYONE) {
@@ -8661,11 +8689,14 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                             BulletinFactory.of(storyContainer, resourcesProvider).createSimpleBulletin(R.raw.contact_check, LocaleController.formatPluralString("StorySharedToContacts", userIds.size())).show();
                         }
                     } else {
+                        if (cancelled != null) cancelled.run();
+                        if (currentAccount != account || !hasCurrentOwner()) return;
                         BulletinFactory.of(storyContainer, resourcesProvider).createSimpleBulletin(R.raw.error, getString(R.string.UnknownError)).show();
                     }
 
                     updatePosition();
                 }));
+                if (requestId <= 0 && stories.finishPrivacyEdit(peerId, storyId, edit) && cancelled != null) cancelled.run();
             }, false));
     }
 

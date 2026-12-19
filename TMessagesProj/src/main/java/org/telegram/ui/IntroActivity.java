@@ -121,7 +121,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     private Drawable logoDrawable;
     private CharSequence[] titles;
     private String[] messages;
-    private int currentViewPagerPage;
+    private volatile int currentViewPagerPage;
+    private volatile float introScroll;
     private volatile EGLThread eglThread;
     private long currentDate;
     private boolean justEndDragging;
@@ -246,20 +247,10 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             @Override
             public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
                 if (eglThread == null && surface != null) {
-                    eglThread = new EGLThread(surface, textureView.getResources());
-                    eglThread.setSurfaceTextureSize(width, height);
-                    eglThread.postRunnable(()->{
-                        float time = (System.currentTimeMillis() - currentDate) / 1000.0f;
-                        Intro.setPage(currentViewPagerPage);
-                        Intro.setDate(time);
-                        Intro.onDrawFrame(0);
-                        if (eglThread != null && eglThread.isAlive() && eglThread.eglDisplay != null && eglThread.eglSurface != null) {
-                            try {
-                                eglThread.egl10.eglSwapBuffers(eglThread.eglDisplay, eglThread.eglSurface);
-                            } catch (Exception ignored) {}
-                        }
-                    });
-                    eglThread.postRunnable(eglThread.drawRunnable);
+                    EGLThread owner = new EGLThread(surface, textureView.getResources());
+                    eglThread = owner;
+                    owner.setSurfaceTextureSize(width, height);
+                    owner.postRunnable(owner.drawRunnable);
                 }
             }
 
@@ -272,11 +263,11 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
             @Override
             public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
-                if (eglThread != null) {
-                    eglThread.shutdown();
-                    eglThread = null;
-                }
-                return true;
+                EGLThread owner = eglThread;
+                if (owner == null || owner.surfaceTexture != surface) return true;
+                eglThread = null;
+                owner.shutdown();
+                return false;
             }
 
             @Override
@@ -300,7 +291,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                     return;
                 }
                 float offset = (position * width + positionOffsetPixels - currentViewPagerPage * width) / width;
-                Intro.setScrollOffset(offset);
+                introScroll = offset;
             }
 
             @Override
@@ -695,6 +686,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         private EGLContext eglContext;
         private EGLSurface eglSurface;
         private boolean initied;
+        private volatile boolean retiring;
         private final int[] textures = new int[24];
 
         private float maxRefreshRate;
@@ -705,16 +697,25 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         }
 
         private EGLThread(SurfaceTexture surface, Resources resources) {
-            super("EGLThread");
+            super("EGLThread", false);
             surfaceTexture = surface;
             introResources = resources;
+            start(() -> {
+                if (retiring) return;
+                try {
+                    initied = initGL();
+                } catch (RuntimeException | OutOfMemoryError error) {
+                    FileLog.e(error, false);
+                    finish();
+                }
+            });
         }
 
         private boolean initGL() {
             egl10 = (EGL10) EGLContext.getEGL();
 
             eglDisplay = egl10.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
-            if (eglDisplay == EGL10.EGL_NO_DISPLAY) {
+            if (eglDisplay == null || eglDisplay == EGL10.EGL_NO_DISPLAY) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglGetDisplay failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
@@ -775,7 +776,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
             int[] attrib_list = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL10.EGL_NONE };
             eglContext = egl10.eglCreateContext(eglDisplay, eglConfig, EGL10.EGL_NO_CONTEXT, attrib_list);
-            if (eglContext == null) {
+            if (eglContext == null || eglContext == EGL10.EGL_NO_CONTEXT) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglCreateContext failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
@@ -857,25 +858,25 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         }
 
         public void finish() {
-            if (eglSurface != null) {
-                egl10.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
-                egl10.eglDestroySurface(eglDisplay, eglSurface);
-                eglSurface = null;
-            }
-            if (eglContext != null) {
-                egl10.eglDestroyContext(eglDisplay, eglContext);
-                eglContext = null;
-            }
-            if (eglDisplay != null) {
+            initied = false;
+            if (eglDisplay != null && eglDisplay != EGL10.EGL_NO_DISPLAY) {
+                boolean context = eglContext != null && eglContext != EGL10.EGL_NO_CONTEXT;
+                if (context && eglContext.equals(egl10.eglGetCurrentContext())) {
+                    egl10.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+                }
+                if (eglSurface != null && eglSurface != EGL10.EGL_NO_SURFACE) egl10.eglDestroySurface(eglDisplay, eglSurface);
+                if (context) egl10.eglDestroyContext(eglDisplay, eglContext);
                 egl10.eglTerminate(eglDisplay);
-                eglDisplay = null;
             }
+            eglDisplay = null;
+            eglSurface = null;
+            eglContext = null;
         }
 
         private Runnable drawRunnable = new Runnable() {
             @Override
             public void run() {
-                if (!initied) {
+                if (!initied || retiring || eglThread != EGLThread.this) {
                     return;
                 }
 
@@ -888,12 +889,13 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                         return;
                     }
                 }
-                int deltaDrawMs = (int) Math.min(current - lastDrawFrame, 16);
+                int deltaDrawMs = lastDrawFrame == 0 ? 0 : (int) Math.min(current - lastDrawFrame, 16);
+                Intro.setScrollOffset(introScroll);
                 float time = (current - currentDate) / 1000.0f;
                 Intro.setPage(currentViewPagerPage);
                 Intro.setDate(time);
                 Intro.onDrawFrame(deltaDrawMs);
-                egl10.eglSwapBuffers(eglDisplay, eglSurface);
+                if (!egl10.eglSwapBuffers(eglDisplay, eglSurface)) return;
                 lastDrawFrame = current;
 
                 if (maxRefreshRate == 0) {
@@ -906,7 +908,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                             maxRate = rate;
                         }
                     }
-                    maxRefreshRate = maxRate;
+                    maxRefreshRate = maxRate > 0 ? maxRate : 60;
                 }
 
                 long drawMs = System.currentTimeMillis() - current;
@@ -967,23 +969,28 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         }
 
         public void shutdown() {
+            if (retiring) return;
+            retiring = true;
             postRunnable(() -> {
-                finish();
-                Looper looper = Looper.myLooper();
-                if (looper != null) {
-                    looper.quit();
+                try {
+                    finish();
+                } finally {
+                    if (surfaceTexture != null) {
+                        surfaceTexture.release();
+                        surfaceTexture = null;
+                    }
+                    Looper.myLooper().quit();
                 }
             });
         }
 
         public void setSurfaceTextureSize(int width, int height) {
-            Intro.onSurfaceChanged(width, height, Math.min(width / 150.0f, height / 150.0f), 0);
-        }
-
-        @Override
-        public void run() {
-            initied = initGL();
-            super.run();
+            if (width <= 0 || height <= 0 || retiring) return;
+            postRunnable(() -> {
+                if (initied && !retiring && eglThread == this) {
+                    Intro.onSurfaceChanged(width, height, Math.min(width / 150.0f, height / 150.0f), 0);
+                }
+            });
         }
     }
 
@@ -1109,7 +1116,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
     private void postGlTextureUpdate(EGLThread owner, int color) {
         owner.postRunnable(() -> {
-            if (eglThread != owner || glTexturesColor != color) {
+            if (eglThread != owner || owner.retiring || !owner.initied || glTexturesColor != color) {
                 return;
             }
             owner.loadBackgroundTextures(color, true);

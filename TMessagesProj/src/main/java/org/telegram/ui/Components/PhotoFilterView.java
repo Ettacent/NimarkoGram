@@ -120,6 +120,7 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
     private boolean ownsTextureView;
     private boolean ownLayout;
     private FilterGLThread eglThread;
+    private boolean applyingFilter;
     private RecyclerListView recyclerListView;
     private FrameLayout blurLayout;
     private PhotoFilterBlurControl blurControl;
@@ -161,6 +162,22 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
         public float previousMidtonesLevel = 50.0f;
         public float previousHighlightsLevel = 75.0f;
         public float previousWhitesLevel = 100.0f;
+
+        private void copyLevels(CurvesValue original) {
+            blacksLevel = original.blacksLevel;
+            shadowsLevel = original.shadowsLevel;
+            midtonesLevel = original.midtonesLevel;
+            highlightsLevel = original.highlightsLevel;
+            whitesLevel = original.whitesLevel;
+            cachedDataPoints = null;
+            saveValues();
+        }
+
+        private boolean sameLevels(CurvesValue other) {
+            return blacksLevel == other.blacksLevel && shadowsLevel == other.shadowsLevel
+                    && midtonesLevel == other.midtonesLevel && highlightsLevel == other.highlightsLevel
+                    && whitesLevel == other.whitesLevel;
+        }
 
         public float[] cachedDataPoints;
 
@@ -308,6 +325,21 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
             curveBuffer.position(0);
         }
 
+        private void copyFrom(CurvesToolValue other) {
+            if (other == null) return;
+            luminanceCurve.copyLevels(other.luminanceCurve);
+            redCurve.copyLevels(other.redCurve);
+            greenCurve.copyLevels(other.greenCurve);
+            blueCurve.copyLevels(other.blueCurve);
+            activeType = other.activeType;
+        }
+
+        private boolean sameLevels(CurvesToolValue other) {
+            if (other == null) return shouldBeSkipped();
+            return luminanceCurve.sameLevels(other.luminanceCurve) && redCurve.sameLevels(other.redCurve)
+                    && greenCurve.sameLevels(other.greenCurve) && blueCurve.sameLevels(other.blueCurve);
+        }
+
         public boolean shouldBeSkipped() {
             return luminanceCurve.isDefault() && redCurve.isDefault() && greenCurve.isDefault() && blueCurve.isDefault();
         }
@@ -383,11 +415,13 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
             grainValue = state.grainValue;
             blurType = state.blurType;
             sharpenValue = state.sharpenValue;
-            curvesToolValue = state.curvesToolValue;
+            curvesToolValue = new CurvesToolValue();
+            curvesToolValue.copyFrom(state.curvesToolValue);
             blurExcludeSize = state.blurExcludeSize;
-            blurExcludePoint = state.blurExcludePoint;
+            blurExcludePoint = state.blurExcludePoint == null ? new PointF(0.5f, 0.5f)
+                    : new PointF(state.blurExcludePoint.x, state.blurExcludePoint.y);
             blurExcludeBlurSize = state.blurExcludeBlurSize;
-            filtersEmpty = state.isEmpty();
+            filtersEmpty = state.isEmpty() && curvesToolValue.shouldBeSkipped();
             blurAngle = state.blurAngle;
             lastState = state;
         } else {
@@ -430,10 +464,15 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
             }
             textureView.setVisibility(INVISIBLE);
             textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+                private FilterGLThread outputOwner;
+                private SurfaceTexture output;
+
                 @Override
                 public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
                     if (eglThread == null && surface != null) {
                         eglThread = new FilterGLThread(surface, bitmapToEdit, orientation, isMirrored, null, ownLayout, blurManager, width, height);
+                        outputOwner = eglThread;
+                        output = surface;
                         if (!ownLayout) {
                             eglThread.updateUiBlurGradient(gradientTop, gradientBottom);
                             eglThread.updateUiBlurTransform(textureView.getTransform(null), textureView.getWidth(), textureView.getHeight());
@@ -459,11 +498,12 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
 
                 @Override
                 public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
-                    if (eglThread != null) {
-                        eglThread.shutdown();
-                        eglThread = null;
-                    }
-                    return true;
+                    if (surface != output || outputOwner == null) return true;
+                    FilterGLThread owner = outputOwner;
+                    outputOwner = null;
+                    output = null;
+                    if (eglThread == owner) eglThread = null;
+                    return owner.onOutputDestroyed(surface);
                 }
 
                 @Override
@@ -767,12 +807,16 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
         state.grainValue = grainValue;
         state.blurType = blurType;
         state.sharpenValue = sharpenValue;
-        state.curvesToolValue = curvesToolValue;
+        state.curvesToolValue.copyFrom(curvesToolValue);
         state.blurExcludeSize = blurExcludeSize;
-        state.blurExcludePoint = blurExcludePoint;
+        state.blurExcludePoint = blurExcludePoint == null ? null : new PointF(blurExcludePoint.x, blurExcludePoint.y);
         state.blurExcludeBlurSize = blurExcludeBlurSize;
         state.blurAngle = blurAngle;
-        return lastState = state;
+        return state;
+    }
+
+    public void confirmFilterState(MediaController.SavedFilterState state) {
+        lastState = state;
     }
 
     public boolean hasChanges() {
@@ -791,10 +835,14 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
                     softenSkinValue != lastState.softenSkinValue ||
                     tintHighlightsColor != lastState.tintHighlightsColor ||
                     tintShadowsColor != lastState.tintShadowsColor ||
-                    !curvesToolValue.shouldBeSkipped();
+                    blurType != lastState.blurType || blurType != 0 && (
+                            blurExcludeSize != lastState.blurExcludeSize || blurAngle != lastState.blurAngle ||
+                            blurExcludeBlurSize != lastState.blurExcludeBlurSize ||
+                            !java.util.Objects.equals(blurExcludePoint, lastState.blurExcludePoint)) ||
+                    !curvesToolValue.sameLevels(lastState.curvesToolValue);
         } else {
             return enhanceValue != 0 || contrastValue != 0 || highlightsValue != 0 || exposureValue != 0 || warmthValue != 0 || saturationValue != 0 || vignetteValue != 0 ||
-                    shadowsValue != 0 || grainValue != 0 || sharpenValue != 0 || fadeValue != 0 || softenSkinValue != 0 || tintHighlightsColor != 0 || tintShadowsColor != 0 || !curvesToolValue.shouldBeSkipped();
+                    shadowsValue != 0 || grainValue != 0 || sharpenValue != 0 || fadeValue != 0 || softenSkinValue != 0 || tintHighlightsColor != 0 || tintShadowsColor != 0 || blurType != 0 || !curvesToolValue.shouldBeSkipped();
         }
     }
 
@@ -846,6 +894,7 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
     }
 
     public boolean onTouch(MotionEvent event) {
+        if (applyingFilter) return true;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN || event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
             if (textureView instanceof VideoEditTextureView) {
                 if (((VideoEditTextureView) textureView).containsPoint(event.getX(), event.getY())) {
@@ -935,9 +984,11 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
             VideoEditTextureView videoEditTextureView = (VideoEditTextureView) textureView;
             if (lastState == null) {
                 videoEditTextureView.setDelegate(null);
-            } else if (eglThread != null) {
-                eglThread.setFilterGLThreadDelegate(FilterShaders.getFilterShadersDelegate(lastState));
+            } else {
+                FilterShaders.FilterShadersDelegate saved = FilterShaders.getFilterShadersDelegate(lastState);
+                videoEditTextureView.setDelegate(thread -> thread.setFilterGLThreadDelegate(saved));
             }
+            eglThread = null;
         }
     }
 
@@ -954,6 +1005,36 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
 
     public Bitmap getBitmap() {
         return eglThread != null ? eglThread.getTexture() : null;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        return applyingFilter || super.dispatchTouchEvent(event);
+    }
+
+    public void setApplyingFilter(boolean applying) {
+        applyingFilter = applying;
+        doneTextView.setEnabled(!applying);
+    }
+
+    public void requestFilteredBitmap(Utilities.Callback<Bitmap> callback) {
+        if (applyingFilter) return;
+        FilterGLThread thread = eglThread;
+        if (thread == null) {
+            callback.run(null);
+            return;
+        }
+        setApplyingFilter(true);
+        showOriginal = false;
+        thread.getFilteredTextureAsync(bitmap -> {
+            setApplyingFilter(false);
+            if (thread == eglThread) {
+                callback.run(bitmap);
+            } else {
+                if (bitmap != null) bitmap.recycle();
+                callback.run(null);
+            }
+        });
     }
 
     private void fixLayout(int viewWidth, int viewHeight) {

@@ -100,6 +100,10 @@ public class CameraController implements MediaRecorder.OnInfoListener {
         }
     }
     public interface ICameraView {
+        default File resolveRecordingFile(File requested) {
+            return requested;
+        }
+
         void stopRecording();
         boolean startRecording(File file, Runnable runnable);
     }
@@ -728,8 +732,9 @@ public class CameraController implements MediaRecorder.OnInfoListener {
             if (viewRecordingRequest != request || request.completed) {
                 return;
             }
+            File resultFile = request.view.resolveRecordingFile(request.path);
             if (request.abandoned) {
-                if (request.path != null) request.path.delete();
+                if (resultFile != null) resultFile.delete();
                 AndroidUtilities.runOnUIThread(() -> {
                     request.completed = true;
                     if (viewRecordingRequest == request) {
@@ -738,14 +743,14 @@ public class CameraController implements MediaRecorder.OnInfoListener {
                 });
                 return;
             }
-            finishRecordingVideo(request.path.getAbsolutePath(), request.mirror, request.createThumbnail, (thumb, duration) -> {
+            finishRecordingVideo(resultFile.getAbsolutePath(), request.mirror, request.createThumbnail, (thumb, duration) -> {
                 if (viewRecordingRequest != request || request.completed) {
                     return;
                 }
                 request.completed = true;
                 viewRecordingRequest = null;
                 if (request.abandoned) {
-                    request.path.delete();
+                    resultFile.delete();
                     if (thumb != null) new File(thumb).delete();
                 } else if (request.onFinished != null) {
                     request.onFinished.onFinishVideoRecording(thumb, duration);
@@ -795,10 +800,10 @@ public class CameraController implements MediaRecorder.OnInfoListener {
                             AndroidUtilities.runOnUIThread(() -> rejectViewRecording(request));
                             return;
                         }
-                                Camera.Parameters params = camera.getParameters();
-                                params.setFlashMode(session.getCurrentFlashMode().equals(Camera.Parameters.FLASH_MODE_ON) ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
-                                camera.setParameters(params);
-                                session.onStartRecord();
+                        Camera.Parameters params = camera.getParameters();
+                        params.setFlashMode(session.getCurrentFlashMode().equals(Camera.Parameters.FLASH_MODE_ON) ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
+                        camera.setParameters(params);
+                        session.onStartRecord();
                     } else if (sessionObject instanceof Camera2Session) {
                         Camera2Session session = (Camera2Session) sessionObject;
                         session.setRecordingVideo(true);

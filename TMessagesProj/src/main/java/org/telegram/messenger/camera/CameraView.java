@@ -88,8 +88,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.CountDownLatch;
+
 import java.util.concurrent.TimeUnit;
 
 import javax.microedition.khronos.egl.EGL10;
@@ -326,6 +325,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         if (thread == null || cameraSession[0] == null || recordingCameraThread != null) {
             return false;
         }
+        retainedRecording = null;
         final long generation = ++recordingGeneration;
         final CameraSessionWrapper[] sessions = cameraSession.clone();
         final Runnable completion = () -> {
@@ -385,13 +385,66 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
     private int fpsLimit = -1;
     long nextFrameTimeNs;
 
+    private static final class RetainedRecording {
+        final File requested;
+        final File file;
+
+        RetainedRecording(File requested, File file) {
+            this.requested = requested;
+            this.file = file;
+        }
+    }
+
+    private volatile RetainedRecording retainedRecording;
+
+    @Override
+    public File resolveRecordingFile(File requested) {
+        RetainedRecording result = retainedRecording;
+        return result != null && requested != null && result.requested == requested ? result.file : requested;
+    }
+
+    public static boolean publishRecording(File source, File destination) {
+        if (source == null || destination == null) return false;
+        File staging = null;
+        try {
+            long length = source.length();
+            if (!source.isFile() || length <= 0) return false;
+            if (source.equals(destination)) return true;
+            if (source.renameTo(destination)) return true;
+            File directory = destination.getParentFile();
+            if (directory == null || !directory.isDirectory()) return false;
+            staging = File.createTempFile(".recording-", ".tmp", directory);
+            if (!AndroidUtilities.copyFile(source, staging) || staging.length() != length
+                    || source.length() != length || !staging.renameTo(destination)) return false;
+            staging = null;
+            if (destination.length() != length) return false;
+            source.delete();
+            return true;
+        } catch (IOException | SecurityException error) {
+            FileLog.e(error, false);
+            return false;
+        } finally {
+            if (staging != null) staging.delete();
+        }
+    }
+
+    public static Bitmap capturePreview(TextureView view, int size) {
+        if (view == null || size <= 0 || !view.isAvailable() || !view.isAttachedToWindow()
+                || Looper.myLooper() != Looper.getMainLooper()) return null;
+        try {
+            return view.getBitmap(size, size);
+        } catch (IllegalStateException | IllegalArgumentException | OutOfMemoryError unavailable) {
+            return null;
+        }
+    }
+
     public void startSwitchingAnimation() {
         if (flipAnimator != null) {
             flipAnimator.cancel();
         }
         blurredStubView.animate().setListener(null).cancel();
         if (firstFrameRendered) {
-            Bitmap bitmap = textureView.getBitmap(100, 100);
+            Bitmap bitmap = capturePreview(textureView, 100);
             if (bitmap != null) {
                 Utilities.blurBitmap(bitmap, 3);
                 Drawable drawable = new BitmapDrawable(bitmap);
@@ -1586,7 +1639,6 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
     }
 
     private final int[][] cameraTexture = new int[2][1];
-    private VideoRecorder videoEncoder;
 
     private volatile float pixelW, pixelH;
     private volatile float pixelDualW, pixelDualH;
@@ -1624,7 +1676,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         private final SurfaceTexture[] cameraSurface = new SurfaceTexture[2];
 
         private final int DO_RENDER_MESSAGE = 0;
-        private final int DO_SHUTDOWN_MESSAGE = 1;
+        private VideoRecorder videoEncoder;
         private final int DO_REINIT_MESSAGE = 2;
         private final int DO_SETSESSION_MESSAGE = 3;
         private final int DO_START_RECORDING = 4;
@@ -1672,11 +1724,12 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         };
 
         public CameraGLThread(SurfaceTexture surface) {
-            super("CameraGLThread");
+            super("CameraGLThread", false);
             surfaceTexture = surface;
             initDual = dual;
             initDualReverse = !isFrontface;
-            initDualMatrix = dualMatrix;
+            initDualMatrix = dualMatrix == null ? null : new Matrix(dualMatrix);
+            start(this::initializeCamera);
         }
 
         private boolean initGL() {
@@ -1686,7 +1739,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
             egl10 = (EGL10) EGLContext.getEGL();
 
             eglDisplay = egl10.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY);
-            if (eglDisplay == EGL10.EGL_NO_DISPLAY) {
+            if (eglDisplay == null || eglDisplay == EGL10.EGL_NO_DISPLAY) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e("eglGetDisplay failed " + GLUtils.getEGLErrorString(egl10.eglGetError()));
                 }
@@ -1974,31 +2027,30 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 }
             }
             finishBlur();
-            if (eglSurface != null) {
-                egl10.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
-                egl10.eglDestroySurface(eglDisplay, eglSurface);
-                eglSurface = null;
-            }
-            if (eglContext != null) {
-                egl10.eglDestroyContext(eglDisplay, eglContext);
-                eglContext = null;
-            }
-            if (eglDisplay != null) {
+            if (eglDisplay != null && eglDisplay != EGL10.EGL_NO_DISPLAY) {
+                releaseWindow(eglContext, eglSurface);
                 egl10.eglTerminate(eglDisplay);
-                eglDisplay = null;
             }
+            eglDisplay = null;
+            eglContext = null;
+            eglSurface = null;
+        }
+
+        private void releaseWindow(EGLContext context, EGLSurface surface) {
+            boolean valid = context != null && context != EGL10.EGL_NO_CONTEXT;
+            if (valid && context.equals(egl10.eglGetCurrentContext())) {
+                egl10.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
+            }
+            if (surface != null && surface != EGL10.EGL_NO_SURFACE) egl10.eglDestroySurface(eglDisplay, surface);
+            if (valid) egl10.eglDestroyContext(eglDisplay, context);
         }
 
         public void finishBlur() {
-            if (eglBlurSurface != null) {
-                egl10.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
-                egl10.eglDestroySurface(eglDisplay, eglBlurSurface);
-                eglBlurSurface = null;
+            if (eglDisplay != null && eglDisplay != EGL10.EGL_NO_DISPLAY) {
+                releaseWindow(eglBlurContext, eglBlurSurface);
             }
-            if (eglBlurContext != null) {
-                egl10.eglDestroyContext(eglDisplay, eglBlurContext);
-                eglBlurContext = null;
-            }
+            eglBlurSurface = null;
+            eglBlurContext = null;
             blurInited = false;
         }
 
@@ -2241,7 +2293,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 GLES20.glUseProgram(0);
             }
 
-            egl10.eglSwapBuffers(eglDisplay, eglSurface);
+            if (shutdownRequested || !egl10.eglSwapBuffers(eglDisplay, eglSurface)) return;
 
             if (blurSurfaceTexture != null && blurInited) {
                 boolean drawBlur = true;
@@ -2283,25 +2335,30 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 if (!firstFrameRendered && !waitingForCamera1) {
                     firstFrameRendered = true;
                     AndroidUtilities.runOnUIThread(() -> {
-                        onFirstFrameRendered(0);
+                        if (cameraThread == this && !shutdownRequested) onFirstFrameRendered(0);
                     });
                 }
                 if (!firstFrame2Rendered && dualAppeared) {
                     firstFrame2Rendered = true;
                     AndroidUtilities.runOnUIThread(() -> {
-                        onFirstFrameRendered(1);
+                        if (cameraThread == this && !shutdownRequested) onFirstFrameRendered(1);
                     });
                 }
             }
         }
 
-        @Override
-        public void run() {
-            initied = initGL();
-            if (blurSurfaceTexture != null) {
-                blurInited = initBlurGL();
+        private void initializeCamera() {
+            if (shutdownRequested) return;
+            try {
+                initied = initGL();
+                if (initied && !shutdownRequested && blurSurfaceTexture != null) {
+                    blurInited = initBlurGL();
+                }
+            } catch (RuntimeException error) {
+                initied = false;
+                FileLog.e(error, false);
+                finish();
             }
-            super.run();
         }
 
         @Override
@@ -2312,27 +2369,6 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 case DO_RENDER_MESSAGE:
                     onDraw(inputMessage.arg1, inputMessage.arg2, inputMessage.obj == updateTexBoth || inputMessage.obj == updateTex1, inputMessage.obj == updateTexBoth || inputMessage.obj == updateTex2);
                     break;
-                case DO_SHUTDOWN_MESSAGE: {
-                    finishBlur();
-                    finish();
-                    SurfaceTexture outputSurface = surfaceTexture;
-                    surfaceTexture = null;
-                    if (outputSurface != null) {
-                        try {
-                            outputSurface.release();
-                        } catch (Throwable error) {
-                            FileLog.e(error);
-                        }
-                    }
-                    if (recording) {
-                        videoEncoder.stopRecording(inputMessage.arg1);
-                    }
-                    Looper looper = Looper.myLooper();
-                    if (looper != null) {
-                        looper.quit();
-                    }
-                    break;
-                }
                 case DO_DUAL_START:
                 case DO_REINIT_MESSAGE: {
                     final int i = what == DO_REINIT_MESSAGE ? 0 : 1;
@@ -2433,12 +2469,13 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                     break;
                 }
                 case DO_START_RECORDING: {
-                    if (!initied) {
+                    RecordingStart start = (RecordingStart) inputMessage.obj;
+                    if (!initied || shutdownRequested) {
+                        if (start.onFinished != null) AndroidUtilities.runOnUIThread(start.onFinished);
                         return;
                     }
-                    RecordingStart start = (RecordingStart) inputMessage.obj;
                     recordFile = start.path;
-                    videoEncoder = new VideoRecorder(start.onFinished);
+                    videoEncoder = new VideoRecorder(start.onFinished, this);
                     recording = true;
                     videoEncoder.startRecording(recordFile, EGL14.eglGetCurrentContext(), start.pictureSize, start.worldAngle);
                     break;
@@ -2602,14 +2639,24 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         }
 
         public synchronized void shutdown(int send) {
-            if (shutdownRequested) {
-                return;
-            }
+            if (shutdownRequested) return;
             shutdownRequested = true;
-            Handler handler = getHandler();
-            if (handler != null) {
-                sendMessage(handler.obtainMessage(DO_SHUTDOWN_MESSAGE, send, 0), 0);
-            }
+            postRunnable(() -> {
+                initied = false;
+                try {
+                    if (videoEncoder != null) videoEncoder.stopRecording(send);
+                    recording = false;
+                    finish();
+                } finally {
+                    SurfaceTexture output = surfaceTexture;
+                    surfaceTexture = null;
+                    try {
+                        if (output != null) output.release();
+                    } finally {
+                        Looper.myLooper().quit();
+                    }
+                }
+            });
         }
 
         private long pausedTime;
@@ -2974,29 +3021,22 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
             this.worldAngle = worldAngle;
         }
     }
-    private static class AudioBufferInfo {
-        final static int MAX_SAMPLES = 10;
-        ByteBuffer[] buffer = new ByteBuffer[MAX_SAMPLES];
-        long[] offset = new long[MAX_SAMPLES];
-        int[] read = new int[MAX_SAMPLES];
-        int results;
-        int lastWroteBuffer;
-        boolean last;
-
-        AudioBufferInfo() {
-            for (int i = 0; i < MAX_SAMPLES; i++) {
-                buffer[i] = ByteBuffer.allocateDirect(2048);
-                buffer[i].order(ByteOrder.nativeOrder());
-            }
-        }
+    private static class AudioBufferInfo extends RecordingAudioInput.Buffer {
     }
 
     private class VideoRecorder implements Runnable {
 
         private final Runnable onFinished;
 
-        VideoRecorder(Runnable onFinished) {
+        private final CameraGLThread source;
+        private boolean audioStarted;
+        private boolean encoderPrepared;
+        private boolean finalized;
+        private boolean terminated;
+
+        VideoRecorder(Runnable onFinished, CameraGLThread source) {
             this.onFinished = onFinished;
+            this.source = source;
         }
         private static final String VIDEO_MIME_TYPE = "video/hevc";
         private static final String AUDIO_MIME_TYPE = "audio/mp4a-latm";
@@ -3027,12 +3067,10 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         private MediaCodec.BufferInfo videoBufferInfo;
         private MediaCodec.BufferInfo audioBufferInfo;
         private MP4Builder mediaMuxer;
-        private ArrayList<AudioBufferInfo> buffersToWrite = new ArrayList<>();
         private int videoTrackIndex = -5;
         private int audioTrackIndex = -5;
 
         private long lastCommitedFrameTime;
-        private long audioStartTime = -1;
 
         private long currentTimestamp = 0;
         private long lastTimestamp = -1;
@@ -3046,11 +3084,8 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         private long skippedTime;
         private boolean skippedFirst;
 
-        private long desyncTime;
         private long videoFirst = -1;
         private long videoLast;
-        private long audioFirst = -1;
-        private boolean audioStopedByTime;
 
         private int drawProgram;
         private int vertexMatrixHandle;
@@ -3073,7 +3108,8 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         private AudioRecord audioRecorder;
         private FloatBuffer textureBuffer;
 
-        private ArrayBlockingQueue<AudioBufferInfo> buffers = new ArrayBlockingQueue<>(10);
+        private final RecordingAudioInput<AudioBufferInfo> audioInput =
+                new RecordingAudioInput<>(AudioBufferInfo::new, Long.MAX_VALUE);
         private ArrayList<Bitmap> keyframeThumbs = new ArrayList<>();
 
         DispatchQueue fileWriteQueue;
@@ -3082,10 +3118,26 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
 
             @Override
             public void run() {
+                try {
+                    recordAudio();
+                } catch (RuntimeException error) {
+                    FileLog.e(error, false);
+                } finally {
+                    try {
+                        audioRecorder.release();
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                    handler.sendMessage(handler.obtainMessage(MSG_STOP_RECORDING, sendWhenDone, 1));
+                }
+            }
+
+            private void recordAudio() {
                 long audioPresentationTimeUs = -1;
                 int readResult;
                 boolean done = false;
-                while (!done) {
+                java.util.function.BooleanSupplier active = () -> running;
+                while (!done && !Thread.currentThread().isInterrupted()) {
                     if (!running && audioRecorder.getRecordingState() != AudioRecord.RECORDSTATE_STOPPED) {
                         try {
                             audioRecorder.stop();
@@ -3097,23 +3149,24 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                         }
                     }
                     AudioBufferInfo buffer;
-                    if (buffers.isEmpty()) {
-                        buffer = new AudioBufferInfo();
-                    } else {
-                        buffer = buffers.poll();
+                    try {
+                        buffer = audioInput.acquire();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        break;
                     }
-                    buffer.lastWroteBuffer = 0;
-                    buffer.results = AudioBufferInfo.MAX_SAMPLES;
+                    if (buffer == null) {
+                        if (!running) break;
+                        continue;
+                    }
                     for (int a = 0; a < AudioBufferInfo.MAX_SAMPLES; a++) {
                         if (audioPresentationTimeUs == -1) {
                             audioPresentationTimeUs = System.nanoTime() / 1000;
                         }
 
                         ByteBuffer byteBuffer = buffer.buffer[a];
-                        byteBuffer.rewind();
-                        readResult = audioRecorder.read(byteBuffer, 2048);
+                        readResult = RecordingAudioInput.read(audioRecorder, byteBuffer, active);
                         if (readResult > 0 && a % 2 == 0) {
-                            byteBuffer.limit(readResult);
                             double s = 0;
                             for (int i = 0; i < readResult / 2; i++) {
                                 short p = byteBuffer.getShort();
@@ -3124,6 +3177,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                             byteBuffer.position(0);
                         }
                         if (readResult <= 0) {
+                            if (readResult < 0) done = true;
                             buffer.results = a;
                             if (!running) {
                                 buffer.last = true;
@@ -3135,29 +3189,13 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                         int bufferDurationUs = 1000000 * readResult / audioSampleRate / 2;
                         audioPresentationTimeUs += bufferDurationUs;
                     }
-                    if (buffer.results >= 0 || buffer.last) {
-                        if (!running && buffer.results < AudioBufferInfo.MAX_SAMPLES) {
-                            done = true;
-                        }
-                        handler.sendMessage(handler.obtainMessage(MSG_AUDIOFRAME_AVAILABLE, buffer));
+                    if (!running && buffer.results < AudioBufferInfo.MAX_SAMPLES) done = true;
+                    if (buffer.results > 0) {
+                        if (!handler.sendMessage(handler.obtainMessage(MSG_AUDIOFRAME_AVAILABLE, buffer))) break;
                     } else {
-                        if (!running) {
-                            done = true;
-                        } else {
-                            try {
-                                buffers.put(buffer);
-                            } catch (Exception ignore) {
-
-                            }
-                        }
+                        audioInput.release(buffer);
                     }
                 }
-                try {
-                    audioRecorder.release();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-                handler.sendMessage(handler.obtainMessage(MSG_STOP_RECORDING, sendWhenDone, 0));
             }
         };
         private String outputMimeType;
@@ -3204,14 +3242,24 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 running = true;
                 Thread thread = new Thread(this, "TextureMovieEncoder");
                 thread.setPriority(Thread.MAX_PRIORITY);
-                thread.start();
-                while (!ready) {
+                try {
+                    thread.start();
+                } catch (RuntimeException error) {
+                    running = false;
+                    FileLog.e(error, false);
+                    finishOutput();
+                    return;
+                }
+                boolean interrupted = false;
+                while (!ready && !terminated) {
                     try {
                         sync.wait();
                     } catch (InterruptedException ie) {
-
+                        interrupted = true;
                     }
                 }
+                if (interrupted) Thread.currentThread().interrupt();
+                if (terminated) return;
             }
             fileWriteQueue = new DispatchQueue("VR_FileWriteQueue");
             fileWriteQueue.setPriority(Thread.MAX_PRIORITY);
@@ -3221,12 +3269,13 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         }
 
         public void stopRecording(int send) {
-            handler.sendMessage(handler.obtainMessage(MSG_STOP_RECORDING, send, 0));
+            EncoderHandler target = handler;
+            if (target != null && running) target.sendMessage(target.obtainMessage(MSG_STOP_RECORDING, send, 0));
         }
 
         public void frameAvailable(SurfaceTexture st, Integer cameraId, long timestampInternal) {
             synchronized (sync) {
-                if (!ready) {
+                if (!ready || !running || st == null) {
                     return;
                 }
             }
@@ -3251,138 +3300,48 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
 
         @Override
         public void run() {
-            Looper.prepare();
-            synchronized (sync) {
-                handler = new EncoderHandler(this);
-                ready = true;
-                sync.notify();
-            }
-            Looper.loop();
-
-            synchronized (sync) {
-                ready = false;
+            try {
+                Looper.prepare();
+                synchronized (sync) {
+                    handler = new EncoderHandler(this);
+                    ready = true;
+                    sync.notifyAll();
+                }
+                Looper.loop();
+            } finally {
+                synchronized (sync) {
+                    running = false;
+                    ready = false;
+                    terminated = true;
+                    sync.notifyAll();
+                }
+                releaseRecorder();
             }
         }
 
         private void handleAudioFrameAvailable(AudioBufferInfo input) {
-            if (audioStopedByTime) {
-                return;
-            }
-            buffersToWrite.add(input);
-            if (audioFirst == -1) {
-                if (videoFirst == -1) {
-                    if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("CameraView " + "video record not yet started");
-                    }
-                    return;
-                }
-                while (true) {
-                    boolean ok = false;
-                    for (int a = 0; a < input.results; a++) {
-                        if (a == 0 && Math.abs(videoFirst - input.offset[a]) > 10000000L) {
-                            desyncTime = videoFirst - input.offset[a];
-                            audioFirst = input.offset[a];
-                            ok = true;
-                            if (BuildVars.LOGS_ENABLED) {
-                                FileLog.d("CameraView " + "detected desync between audio and video " + desyncTime);
-                            }
-                            break;
-                        }
-                        if (input.offset[a] >= videoFirst) {
-                            input.lastWroteBuffer = a;
-                            audioFirst = input.offset[a];
-                            ok = true;
-                            if (BuildVars.LOGS_ENABLED) {
-                                FileLog.d("CameraView " + "found first audio frame at " + a + " timestamp = " + input.offset[a]);
-                            }
-                            break;
-                        } else {
-                            if (BuildVars.LOGS_ENABLED) {
-                                FileLog.d("CameraView " + "ignore first audio frame at " + a + " timestamp = " + input.offset[a]);
-                            }
-                        }
-                    }
-                    if (!ok) {
-                        if (BuildVars.LOGS_ENABLED) {
-                            FileLog.d("CameraView " + "first audio frame not found, removing buffers " + input.results);
-                        }
-                        buffersToWrite.remove(input);
-                    } else {
-                        break;
-                    }
-                    if (!buffersToWrite.isEmpty()) {
-                        input = buffersToWrite.get(0);
-                    } else {
-                        return;
-                    }
-                }
-            }
-
-            if (audioStartTime == -1) {
-                audioStartTime = input.offset[input.lastWroteBuffer];
-            }
-            if (buffersToWrite.size() > 1) {
-                input = buffersToWrite.get(0);
-            }
+            if (!audioInput.submit(input, videoFirst)) return;
             try {
                 drainEncoder(false);
             } catch (Exception e) {
-                FileLog.e(e);
-            }
-            try {
-                boolean isLast = false;
-                while (input != null) {
-                    int inputBufferIndex = audioEncoder.dequeueInputBuffer(0);
-                    if (inputBufferIndex >= 0) {
-                        ByteBuffer inputBuffer;
-                        inputBuffer = audioEncoder.getInputBuffer(inputBufferIndex);
-                        long startWriteTime = input.offset[input.lastWroteBuffer];
-                        for (int a = input.lastWroteBuffer; a <= input.results; a++) {
-                            if (a < input.results) {
-                                if (!running && input.offset[a] >= videoLast - desyncTime) {
-                                    if (BuildVars.LOGS_ENABLED) {
-                                        FileLog.d("CameraView " + "stop audio encoding because of stoped video recording at " + input.offset[a] + " last video " + videoLast);
-                                    }
-                                    audioStopedByTime = true;
-                                    isLast = true;
-                                    input = null;
-                                    buffersToWrite.clear();
-                                    break;
-                                }
-                                if (inputBuffer.remaining() < input.read[a]) {
-                                    input.lastWroteBuffer = a;
-                                    input = null;
-                                    break;
-                                }
-                                inputBuffer.put(input.buffer[a]);
-                            }
-                            if (a >= input.results - 1) {
-                                buffersToWrite.remove(input);
-                                if (running) {
-                                    buffers.put(input);
-                                }
-                                if (!buffersToWrite.isEmpty()) {
-                                    input = buffersToWrite.get(0);
-                                } else {
-                                    isLast = input.last;
-                                    input = null;
-                                    break;
-                                }
-                            }
-                        }
-                        audioEncoder.queueInputBuffer(inputBufferIndex, 0, inputBuffer.position(), startWriteTime == 0 ? 0 : startWriteTime - audioStartTime, isLast ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
-                    }
-                }
-            } catch (Throwable e) {
                 FileLog.e(e);
             }
         }
 
         private void handleVideoFrameAvailable(long timestampNanos, Integer cameraId) {
+            if (!running || !encoderPrepared) return;
             try {
                 drainEncoder(false);
             } catch (Exception e) {
                 FileLog.e(e);
+                handleStopRecording(0, false);
+                return;
+            }
+            if (surface == null || !surface.isValid()
+                    || !eglContext.equals(EGL14.eglGetCurrentContext())
+                    || !eglSurface.equals(EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW))) {
+                handleStopRecording(0, false);
+                return;
             }
             long dt;
             long currentTime = System.currentTimeMillis();
@@ -3416,7 +3375,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                     FileLog.d("CameraView " + "first video frame was at " + videoFirst);
                 }
             }
-            videoLast = timestampNanos;
+            videoLast = timestampNanos / 1000;
 
             if (cameraTexture[1][0] != 0 && !blendEnabled) {
                 GLES20.glEnable(GLES20.GL_BLEND);
@@ -3528,89 +3487,117 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 GLES20.glUseProgram(0);
             }
 
-            EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, currentTimestamp);
-            EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+            if (!EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, currentTimestamp)
+                    || !EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+                handleStopRecording(0, false);
+            }
         }
 
-        private void handleStopRecording(final int send) {
+        private void handleStopRecording(int send, boolean audioStopped) {
+            if (finalized) return;
             if (running) {
                 sendWhenDone = send;
                 running = false;
-                return;
             }
+            if (audioStarted && !audioStopped) return;
+            if (encoderPrepared) {
+                try {
+                    drainEncoder(true);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+            handler.exit();
+        }
+
+        private void releaseCodec(MediaCodec codec) {
+            if (codec == null) return;
             try {
-                drainEncoder(true);
-            } catch (Exception e) {
+                codec.stop();
+            } catch (RuntimeException e) {
                 FileLog.e(e);
             }
-            if (videoEncoder != null) {
-                try {
-                    videoEncoder.stop();
-                    videoEncoder.release();
-                    videoEncoder = null;
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }
-            if (audioEncoder != null) {
-                try {
-                    audioEncoder.stop();
-                    audioEncoder.release();
-                    audioEncoder = null;
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }
-            CountDownLatch countDownLatch = new CountDownLatch(1);
-            fileWriteQueue.postRunnable(() -> {
-                try {
-                    mediaMuxer.finishMovie();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-                countDownLatch.countDown();
-            });
             try {
-                countDownLatch.await();
-            } catch (InterruptedException e) {
-                e.printStackTrace();
+                codec.release();
+            } catch (RuntimeException e) {
+                FileLog.e(e);
             }
+        }
 
-            if (writingToDifferentFile) {
-                if (!fileToWrite.renameTo(videoFile)) {
-                    FileLog.e("unable to rename file, try move file");
-                    try {
-                        AndroidUtilities.copyFile(fileToWrite, videoFile);
-                        fileToWrite.delete();
-                    } catch (IOException e) {
-                        FileLog.e(e);
-                        FileLog.e("unable to move file");
-                    }
+        private void releaseRecorder() {
+            if (finalized) return;
+            finalized = true;
+            encoderPrepared = false;
+            if (audioRecorder != null && !audioStarted) {
+                try {
+                    audioRecorder.release();
+                } catch (RuntimeException e) {
+                    FileLog.e(e);
                 }
             }
-
-            EGL14.eglDestroySurface(eglDisplay, eglSurface);
-            eglSurface = EGL14.EGL_NO_SURFACE;
-            if (surface != null) {
-                surface.release();
-                surface = null;
-            }
-            if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
-                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
-                EGL14.eglDestroyContext(eglDisplay, eglContext);
+            if (eglDisplay != null && eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                boolean context = eglContext != null && eglContext != EGL14.EGL_NO_CONTEXT;
+                if (context && eglContext.equals(EGL14.eglGetCurrentContext())) {
+                    EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                }
+                if (eglSurface != null && eglSurface != EGL14.EGL_NO_SURFACE) {
+                    EGL14.eglDestroySurface(eglDisplay, eglSurface);
+                }
+                if (context) EGL14.eglDestroyContext(eglDisplay, eglContext);
                 EGL14.eglReleaseThread();
                 EGL14.eglTerminate(eglDisplay);
             }
             eglDisplay = EGL14.EGL_NO_DISPLAY;
             eglContext = EGL14.EGL_NO_CONTEXT;
+            eglSurface = EGL14.EGL_NO_SURFACE;
             eglConfig = null;
-            handler.exit();
-
-            AndroidUtilities.runOnUIThread(() -> {
-                if (onFinished != null) {
-                    onFinished.run();
+            if (surface != null) {
+                surface.release();
+                surface = null;
+            }
+            releaseCodec(videoEncoder);
+            videoEncoder = null;
+            releaseCodec(audioEncoder);
+            audioEncoder = null;
+            DispatchQueue writer = fileWriteQueue;
+            fileWriteQueue = null;
+            if (writer != null && writer.postRunnable(() -> {
+                try {
+                    finishOutput();
+                } finally {
+                    writer.recycle();
                 }
-            });
+            })) return;
+            finishOutput();
+        }
+
+        private void finishOutput() {
+            try {
+                if (mediaMuxer != null) {
+                    mediaMuxer.finishMovie();
+                    if (writingToDifferentFile && !publishRecording(fileToWrite, videoFile)) {
+                        if (fileToWrite.isFile() && fileToWrite.length() > 0) {
+                            retainedRecording = new RetainedRecording(videoFile, fileToWrite);
+                        } else {
+                            FileLog.e("Unable to publish camera recording");
+                            AndroidUtilities.runOnUIThread(() -> android.widget.Toast.makeText(
+                                    getContext(), org.telegram.messenger.LocaleController.getString(R.string.ErrorOccurred),
+                                    android.widget.Toast.LENGTH_SHORT).show());
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            } finally {
+                Handler owner = source.getHandler();
+                if (owner != null) owner.post(() -> {
+                    if (source.videoEncoder == this) {
+                        source.videoEncoder = null;
+                        source.recording = false;
+                    }
+                });
+                if (onFinished != null) AndroidUtilities.runOnUIThread(onFinished);
+            }
         }
 
         private void prepareEncoder() {
@@ -3623,18 +3610,8 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 if (bufferSize < recordBufferSize) {
                     bufferSize = ((recordBufferSize / 2048) + 1) * 2048 * 2;
                 }
-                for (int a = 0; a < 3; a++) {
-                    buffers.add(new AudioBufferInfo());
-                }
+                audioInput.start(audioSampleRate, false);
                 audioRecorder = new AudioRecord(MediaRecorder.AudioSource.DEFAULT, audioSampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize);
-                audioRecorder.startRecording();
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.d("CameraView " + "initied audio record with channels " + audioRecorder.getChannelCount() + " sample rate = " + audioRecorder.getSampleRate() + " bufferSize = " + bufferSize);
-                }
-                Thread thread = new Thread(recorderRunnable);
-                thread.setPriority(Thread.MAX_PRIORITY);
-                thread.start();
-
                 audioBufferInfo = new MediaCodec.BufferInfo();
                 videoBufferInfo = new MediaCodec.BufferInfo();
 
@@ -3691,10 +3668,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 fileToWrite = videoFile;
                 if (isSdCard) {
                     try {
-                        fileToWrite = new File(ApplicationLoader.getFilesDirFixed(), "camera_tmp.mp4");
-                        if (fileToWrite.exists()) {
-                            fileToWrite.delete();
-                        }
+                        fileToWrite = File.createTempFile("recording-", ".mp4", ApplicationLoader.applicationContext.getCacheDir());
                         writingToDifferentFile = true;
                     } catch (Throwable e) {
                         FileLog.e(e);
@@ -3719,7 +3693,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
             }
 
             eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
-            if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
+            if (eglDisplay == null || eglDisplay == EGL14.EGL_NO_DISPLAY) {
                 throw new RuntimeException("unable to get EGL14 display");
             }
             int[] version = new int[2];
@@ -3742,7 +3716,8 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 };
                 android.opengl.EGLConfig[] configs = new android.opengl.EGLConfig[1];
                 int[] numConfigs = new int[1];
-                if (!EGL14.eglChooseConfig(eglDisplay, attribList, 0, configs, 0, configs.length, numConfigs, 0)) {
+                if (!EGL14.eglChooseConfig(eglDisplay, attribList, 0, configs, 0, configs.length, numConfigs, 0)
+                        || numConfigs[0] == 0 || configs[0] == null) {
                     throw new RuntimeException("Unable to find a suitable EGLConfig");
                 }
 
@@ -3751,11 +3726,14 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                     EGL14.EGL_NONE
                 };
                 eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], sharedEglContext, attrib2_list, 0);
+                if (eglContext == null || eglContext == EGL14.EGL_NO_CONTEXT) {
+                    throw new RuntimeException("Unable to create encoder EGL context");
+                }
                 eglConfig = configs[0];
             }
-
-            int[] values = new int[1];
-            EGL14.eglQueryContext(eglDisplay, eglContext, EGL14.EGL_CONTEXT_CLIENT_VERSION, values, 0);
+            if (surface == null || !surface.isValid()) {
+                throw new IllegalStateException("Invalid encoder input surface");
+            }
 
             if (eglSurface != EGL14.EGL_NO_SURFACE) {
                 throw new IllegalStateException("surface already created");
@@ -3765,8 +3743,8 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 EGL14.EGL_NONE
             };
             eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, eglConfig, surface, surfaceAttribs, 0);
-            if (eglSurface == null) {
-                throw new RuntimeException("surface was null");
+            if (eglSurface == null || eglSurface == EGL14.EGL_NO_SURFACE) {
+                throw new RuntimeException("Unable to create encoder EGL surface");
             }
 
             if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
@@ -3820,6 +3798,19 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                     shapeHandle = GLES20.glGetUniformLocation(drawProgram, "shapeT");
                 }
             }
+            if (drawProgram == 0) throw new IllegalStateException("Camera video shader failed");
+            audioRecorder.startRecording();
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.d("CameraView " + "initied audio record with channels " + audioRecorder.getChannelCount() + " sample rate = " + audioRecorder.getSampleRate());
+            }
+            if (audioRecorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                throw new IllegalStateException("Camera recorder not ready");
+            }
+            Thread thread = new Thread(recorderRunnable, "CameraAudioCapture");
+            thread.setPriority(Thread.MAX_PRIORITY);
+            thread.start();
+            audioStarted = true;
+            encoderPrepared = true;
         }
 
         public Surface getInputSurface() {
@@ -3832,7 +3823,11 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
             }
 
             ByteBuffer[] encoderOutputBuffers = null;
+            long deadline = android.os.SystemClock.elapsedRealtime() + 2000;
             while (true) {
+                if (endOfStream && android.os.SystemClock.elapsedRealtime() >= deadline) {
+                    throw new IllegalStateException("Timed out draining camera video encoder");
+                }
                 int encoderStatus = videoEncoder.dequeueOutputBuffer(videoBufferInfo, 10000);
                 if (encoderStatus == MediaCodec.INFO_TRY_AGAIN_LATER) {
                     if (!endOfStream) {
@@ -3917,11 +3912,15 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                 }
             }
 
-            boolean encoderOutputAvailable = true;
+            deadline = android.os.SystemClock.elapsedRealtime() + 2000;
             while (true) {
-                int encoderStatus = audioEncoder.dequeueOutputBuffer(audioBufferInfo, 0);
+                if (endOfStream && android.os.SystemClock.elapsedRealtime() >= deadline) {
+                    throw new IllegalStateException("Timed out draining camera audio encoder");
+                }
+                audioInput.feed(audioEncoder, running ? -1 : videoLast, endOfStream);
+                int encoderStatus = audioEncoder.dequeueOutputBuffer(audioBufferInfo, endOfStream ? 10000 : 0);
                 if (encoderStatus == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                    if (!endOfStream || !running && sendWhenDone == 0) {
+                    if (!endOfStream) {
                         break;
                     }
                 } else if (encoderStatus == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
@@ -3962,26 +3961,6 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
             }
         }
 
-        @Override
-        protected void finalize() throws Throwable {
-            if (fileWriteQueue != null) {
-                fileWriteQueue.recycle();
-                fileWriteQueue = null;
-            }
-            try {
-                if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
-                    EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
-                    EGL14.eglDestroyContext(eglDisplay, eglContext);
-                    EGL14.eglReleaseThread();
-                    EGL14.eglTerminate(eglDisplay);
-                    eglDisplay = EGL14.EGL_NO_DISPLAY;
-                    eglContext = EGL14.EGL_NO_CONTEXT;
-                    eglConfig = null;
-                }
-            } finally {
-                super.finalize();
-            }
-        }
     }
 
     private static final int MSG_START_RECORDING = 0;
@@ -4015,8 +3994,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                         encoder.prepareEncoder();
                     } catch (Exception e) {
                         FileLog.e(e);
-                        encoder.handleStopRecording(0);
-                        Looper.myLooper().quit();
+                        encoder.handleStopRecording(0, true);
                     }
                     break;
                 }
@@ -4024,7 +4002,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.e("stop encoder");
                     }
-                    encoder.handleStopRecording(inputMessage.arg1);
+                    encoder.handleStopRecording(inputMessage.arg1, inputMessage.arg2 == 1);
                     break;
                 }
                 case MSG_VIDEOFRAME_AVAILABLE: {

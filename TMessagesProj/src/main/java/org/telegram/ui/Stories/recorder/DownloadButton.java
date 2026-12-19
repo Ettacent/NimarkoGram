@@ -59,7 +59,7 @@ public class DownloadButton extends ImageView {
     private FrameLayout container;
     private Theme.ResourcesProvider resourcesProvider;
 
-    private boolean downloading;
+    private volatile boolean downloading;
     private boolean downloadingVideo;
     private boolean preparing;
     private CircularProgressDrawable progressDrawable;
@@ -88,11 +88,26 @@ public class DownloadButton extends ImageView {
         updateImage();
     }
 
-    private StoryEntry currentEntry;
+    private volatile StoryEntry currentEntry;
+    private volatile int downloadGeneration;
     private BuildingVideo buildingVideo;
     private Uri savedToGalleryUri;
 
+    void cancelPreparation(StoryEntry entry) {
+        if (preparing && currentEntry == entry) {
+            downloadGeneration++;
+            preparing = false;
+            downloading = false;
+            updateImage();
+        }
+    }
+
     public void setEntry(StoryEntry entry) {
+        if (currentEntry == entry && downloading) return;
+        downloadGeneration++;
+        preparing = false;
+        downloading = false;
+        downloadingVideo = false;
         savedToGalleryUri = null;
         currentEntry = entry;
         if (buildingVideo != null) {
@@ -103,11 +118,11 @@ public class DownloadButton extends ImageView {
             toast.hide();
             toast = null;
         }
-        if (entry == null) {
-            downloading = false;
-            updateImage();
-            return;
-        }
+        updateImage();
+    }
+
+    private boolean isCurrentExport(StoryEntry entry, int generation) {
+        return entry != null && downloading && currentEntry == entry && generation == downloadGeneration;
     }
 
     private void onClick() {
@@ -121,20 +136,8 @@ public class DownloadButton extends ImageView {
         if (downloading || currentEntry == null) {
             return;
         }
-        if (savedToGalleryUri != null) {
-            if (Build.VERSION.SDK_INT >= 30) {
-                getContext().getContentResolver().delete(savedToGalleryUri, null);
-                savedToGalleryUri = null;
-            } else if (Build.VERSION.SDK_INT < 29) {
-                try {
-                    new File(savedToGalleryUri.toString()).delete();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-                savedToGalleryUri = null;
-            }
-        }
-
+        final int generation = ++downloadGeneration;
+        final StoryEntry entry = currentEntry;
         downloading = true;
         if (toast != null) {
             toast.hide();
@@ -144,97 +147,100 @@ public class DownloadButton extends ImageView {
             buildingVideo.stop(true);
             buildingVideo = null;
         }
-        if (prepare != null) {
-            preparing = true;
-            prepare.run(this::onClickInternal);
-        }
+        preparing = true;
         updateImage();
-        if (prepare == null) {
-            onClickInternal();
+        if (prepare != null) {
+            prepare.run(() -> onClickInternal(entry, generation));
+        } else {
+            onClickInternal(entry, generation);
         }
     }
 
-    private void onClickInternal() {
-        if (!preparing || currentEntry == null) {
+    private void exportFailed(StoryEntry entry, int generation) {
+        if (!isCurrentExport(entry, generation)) return;
+        downloading = false;
+        preparing = false;
+        if (downloadingVideo) showFailedVideo();
+        else showToast(R.raw.error, LocaleController.getString("UnknownError"));
+        updateImage();
+    }
+
+    private void exported(StoryEntry entry, int generation, Uri uri) {
+        if (!isCurrentExport(entry, generation)) return;
+        if (uri == null) {
+            exportFailed(entry, generation);
             return;
         }
+        Uri previous = savedToGalleryUri;
+        savedToGalleryUri = uri;
+        downloading = false;
+        buildingVideo = null;
+        if (previous != null && !previous.equals(uri)) {
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    getContext().getContentResolver().delete(previous, null, null);
+                } else if (Build.VERSION.SDK_INT < 29 && "file".equals(previous.getScheme()) && previous.getPath() != null) {
+                    new File(previous.getPath()).delete();
+                }
+            } catch (RuntimeException error) {
+                FileLog.e(error, false);
+            }
+        }
+        showToast(R.raw.ic_save_to_gallery, LocaleController.getString(downloadingVideo ? "VideoSavedHint" : "PhotoSavedHint"));
+        updateImage();
+    }
+
+    private void onClickInternal(StoryEntry entry, int generation) {
+        if (!preparing || !isCurrentExport(entry, generation)) return;
         preparing = false;
-        if (currentEntry.wouldBeVideo()) {
-            downloadingVideo = true;
-            toast = new PreparingVideoToast(getContext());
-            toast.setOnCancelListener(() -> {
-                preparing = false;
+        downloadingVideo = entry.wouldBeVideo();
+        final File file = downloadingVideo ? AndroidUtilities.generateVideoPath()
+                : AndroidUtilities.generatePicturePath(false, "png");
+        if (file == null) {
+            exportFailed(entry, generation);
+            return;
+        }
+        updateImage();
+        if (downloadingVideo) {
+            final PreparingVideoToast progressView = new PreparingVideoToast(getContext());
+            toast = progressView;
+            progressView.setOnCancelListener(() -> {
+                if (!isCurrentExport(entry, generation) || toast != progressView) return;
+                downloadGeneration++;
+                downloading = false;
                 if (buildingVideo != null) {
                     buildingVideo.stop(true);
                     buildingVideo = null;
                 }
-                if (toast != null) {
-                    toast.hide();
-                }
-                downloading = false;
+                progressView.hide();
+                toast = null;
                 updateImage();
             });
-            container.addView(toast);
-
-            final File file = AndroidUtilities.generateVideoPath();
-            buildingVideo = new BuildingVideo(currentAccount, currentEntry, file, () -> {
-                if (!downloading || currentEntry == null) {
-                    return;
-                }
-                MediaController.saveFile(file.getAbsolutePath(), getContext(), 1, null, null, uri -> {
-                    if (!downloading || currentEntry == null) {
-                        return;
-                    }
-                    toast.setDone(R.raw.ic_save_to_gallery, LocaleController.getString("VideoSavedHint"), 3500);
-                    downloading = false;
-                    updateImage();
-
-                    savedToGalleryUri = uri;
-                }, false);
+            container.addView(progressView);
+            buildingVideo = new BuildingVideo(currentAccount, entry, file, () -> {
+                if (!isCurrentExport(entry, generation)) return;
+                MediaController.saveFile(file.getAbsolutePath(), getContext(), 1, null, null,
+                        uri -> exported(entry, generation, uri), false);
             }, progress -> {
-                if (toast != null) {
-                    toast.setProgress(progress);
+                if (isCurrentExport(entry, generation) && toast == progressView) progressView.setProgress(progress);
+            }, () -> exportFailed(entry, generation));
+        } else if (!Utilities.themeQueue.postRunnable(() -> {
+            if (!isCurrentExport(entry, generation)) return;
+            boolean ready = entry.buildExportPhoto(file);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (!isCurrentExport(entry, generation)) {
+                    file.delete();
+                } else if (!ready) {
+                    file.delete();
+                    exportFailed(entry, generation);
+                } else {
+                    MediaController.saveFile(file.getAbsolutePath(), getContext(), 0, null, null,
+                            uri -> exported(entry, generation, uri), false);
                 }
-            }, () -> {
-                if (!downloading || currentEntry == null) {
-                    return;
-                }
-                toast.setDone(R.raw.error, LocaleController.getString("VideoConvertFail"), 3500);
-                downloading = false;
-                updateImage();
             });
-        } else {
-            downloadingVideo = false;
-            final File file = AndroidUtilities.generatePicturePath(false, "png");
-            if (file == null) {
-                toast.setDone(R.raw.error, LocaleController.getString("UnknownError"), 3500);
-                downloading = false;
-                updateImage();
-                return;
-            }
-            Utilities.themeQueue.postRunnable(() -> {
-                currentEntry.buildPhoto(file);
-                if (!downloading || currentEntry == null) {
-                    return;
-                }
-                AndroidUtilities.runOnUIThread(() -> {
-                    MediaController.saveFile(file.getAbsolutePath(), getContext(), 0, null, null, uri -> {
-                        downloading = false;
-                        updateImage();
-                        if (toast != null) {
-                            toast.hide();
-                            toast = null;
-                        }
-                        toast = new PreparingVideoToast(getContext());
-                        toast.setDone(R.raw.ic_save_to_gallery, LocaleController.getString("PhotoSavedHint"), 2500);
-                        container.addView(toast);
-
-                        savedToGalleryUri = uri;
-                    }, false);
-                });
-            });
+        })) {
+            exportFailed(entry, generation);
         }
-        updateImage();
     }
 
     private boolean wasImageDownloading = true;

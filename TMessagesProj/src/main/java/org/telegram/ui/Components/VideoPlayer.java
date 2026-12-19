@@ -1900,6 +1900,12 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         player.setVideoSurfaceView(surfaceView);
     }
 
+    void clearSurfaceIfCurrent(Surface expected) {
+        if (expected == null || surface != expected) return;
+        surface = null;
+        if (!released && player != null) player.clearVideoSurface(expected);
+    }
+
     public void setSurface(Surface s) {
         if (released || surface == s) {
             return;

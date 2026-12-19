@@ -7,9 +7,25 @@ import org.telegram.messenger.R;
 public final class AnimatedCallIcons {
     private AnimatedCallIcons() {}
 
+    private static final float GROUP_MIC = 33.5f / 60f;
+    private static final float GROUP_HAND = 41f / 60f;
+    private static final float MEMBER_MIC = 22f / 32f;
+    private static final float MEMBER_HAND = 23f / 32f;
+
+    static boolean isMicrophone(int id) {
+        return id == R.drawable.calls_unmute || id == R.drawable.calls_mute_mini;
+    }
+
+    static boolean needsContentBounds(int id) {
+        return isMicrophone(id) || id == R.drawable.msg_handdown
+                || id == R.drawable.input_notify_on || id == R.drawable.input_notify_off || id == R.drawable.ic_action_play;
+    }
+
     public static AnimatedIconSpec get(int rawRes) {
         if (rawRes == R.raw.call_mute) {
-            return AnimatedIconSpec.pair(R.drawable.calls_unmute, R.drawable.calls_mute_mini, 3, 17).withAlignedTransition().withScale(.5f).withMotion(CallIconMotion.TOGGLE);
+            return AnimatedIconSpec.pair(R.drawable.calls_unmute, R.drawable.calls_mute_mini, 3, 17)
+                    .withAlignedTransition().withScale(25f / 53.5f).withMotion(CallIconMotion.TOGGLE)
+                    .fitContent(1f);
         }
         if (rawRes == R.raw.video_stop) {
             return AnimatedIconSpec.pair(R.drawable.calls_video, R.drawable.calls_camera_mini, 3, 17).withAlignedTransition().withScale(.5f).withMotion(CallIconMotion.TOGGLE);
@@ -46,7 +62,8 @@ public final class AnimatedCallIcons {
             return AnimatedIconSpec.frames(new int[]{
                     R.drawable.msg_handdown, R.drawable.calls_mute_mini, R.drawable.calls_mute_mini,
                     R.drawable.calls_unmute, R.drawable.calls_unmute, R.drawable.calls_mute_mini, R.drawable.msg_handdown
-            }, new float[]{0, 20, 21, 41, 43, 63, 83}).withAlignedTransition();
+            }, new float[]{0, 20, 21, 41, 43, 63, 83}).withAlignedTransition()
+                    .fitContent(MEMBER_MIC, R.drawable.msg_handdown, MEMBER_HAND);
         }
         if (rawRes == R.raw.voice_mini) {
             return AnimatedIconSpec.frames(new int[]{
@@ -55,7 +72,8 @@ public final class AnimatedCallIcons {
                     R.drawable.calls_unmute, R.drawable.calls_mute_mini,
                     R.drawable.calls_mute_mini, R.drawable.msg_handdown,
                     R.drawable.calls_unmute, R.drawable.msg_handdown
-            }, new float[]{0, 35, 36, 68, 69, 98, 99, 135, 136, 171}).withAlignedTransition();
+            }, new float[]{0, 35, 36, 68, 69, 98, 99, 135, 136, 171}).withAlignedTransition()
+                    .fitContent(GROUP_MIC, R.drawable.msg_handdown, GROUP_HAND);
         }
         if (rawRes == R.raw.voip_filled) {
             return AnimatedIconSpec.frames(new int[]{
@@ -72,15 +90,16 @@ public final class AnimatedCallIcons {
                     R.drawable.input_notify_off, R.drawable.calls_mute_mini,
                     R.drawable.ic_action_play, R.drawable.calls_mute_mini
             }, new float[]{0, 35, 36, 68, 69, 98, 99, 135, 136, 172, 173, 201,
-                    202, 236, 237, 273, 274, 310, 311, 343, 344, 375, 376, 403}).withAlignedTransition();
+                    202, 236, 237, 273, 274, 310, 311, 343, 344, 375, 376, 403}).withAlignedTransition()
+                    .fitContent(GROUP_MIC, R.drawable.msg_handdown, GROUP_HAND);
         }
         if (rawRes == R.raw.hand_1) {
             return AnimatedIconSpec.pulse(R.drawable.msg_handdown)
-                    .withPulseFrames(0, 119, 120, 239, 240, 419, 420, 539, 540, 719);
+                    .withPulseFrames(0, 119, 120, 239, 240, 419, 420, 539, 540, 719).fitContent(MEMBER_HAND);
         }
         if (rawRes == R.raw.hand_2) {
             return AnimatedIconSpec.pulse(R.drawable.msg_handdown)
-                    .withPulseFrames(0, 119, 120, 239, 240, 419, 420, 539);
+                    .withPulseFrames(0, 119, 120, 239, 240, 419, 420, 539).fitContent(GROUP_HAND);
         }
         if (rawRes == R.raw.call_accept) {
             return AnimatedIconSpec.pulse(R.drawable.msg_calls).withPulseFrames(0, 45).withScale(.5f).withMotion(CallIconMotion.ACCEPT);

@@ -6903,6 +6903,42 @@ public class MessagesController extends BaseController implements NotificationCe
         }
     }
 
+    private void applyPeerBlockUpdate(TL_update.TL_updatePeerBlocked update, long owner, long session) {
+        if (!InAppNotifications.isCurrent(currentAccount, owner, session)) return;
+        long id = MessageObject.getPeerId(update.peer_id);
+        if (update.blocked) blockePeers.put(id, 1);
+        else blockePeers.delete(id);
+        if (loadingBlockedPeers) refreshViewerBlocks();
+        getStoriesController().onPeerBlocked(id, update.blocked, update.blocked_my_stories_from);
+        getNotificationCenter().postNotificationName(NotificationCenter.blockedUsersDidLoad);
+    }
+
+    public void refreshViewerBlocks() {
+        ++blockedPeersLoadGeneration;
+        loadingBlockedPeers = false;
+        getBlockedPeers(true);
+    }
+
+    public void applyStoryViewerBlock(long id, boolean blocked) {
+        if (id <= 0) return;
+        boolean known = blockePeers.indexOfKey(id) >= 0;
+        TLRPC.UserFull info = getUserFull(id);
+        if (info != null) info.blocked = blocked;
+        if (blocked) {
+            blockePeers.put(id, 1);
+            TLRPC.User user = getUser(id);
+            if (user != null && user.bot) getMediaDataController().removeInline(id);
+            else getMediaDataController().removePeer(id);
+        } else {
+            blockePeers.delete(id);
+        }
+        if (known != blocked && totalBlockedCount >= 0) {
+            totalBlockedCount = Math.max(0, totalBlockedCount + (blocked ? 1 : -1));
+        }
+        if (loadingBlockedPeers) refreshViewerBlocks();
+        getNotificationCenter().postNotificationName(NotificationCenter.blockedUsersDidLoad);
+    }
+
     public void blockPeer(long id) {
         TLRPC.User user = null;
         TLRPC.Chat chat = null;
@@ -7099,6 +7135,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void unblockPeer(long id, Runnable callback) {
+        final long peerSession = InAppNotifications.session(currentAccount);
+        final long peerOwner = getUserConfig().getClientUserId();
         TLRPC.TL_contacts_unblock req = new TLRPC.TL_contacts_unblock();
         TLRPC.User user = null;
         TLRPC.Chat chat = null;
@@ -7122,6 +7160,11 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         getNotificationCenter().postNotificationName(NotificationCenter.blockedUsersDidLoad);
         getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (error == null && response instanceof TLRPC.TL_boolTrue && storiesController != null
+                    && InAppNotifications.isCurrent(currentAccount, peerOwner, peerSession)
+                    && blockePeers.indexOfKey(id) < 0) {
+                storiesController.onMainBlockChanged(id, false);
+            }
             if (callback != null) {
                 callback.run();
             }
@@ -7134,13 +7177,14 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         loadingBlockedPeers = true;
         final int generation = ++blockedPeersLoadGeneration;
+        final long blockedSession = InAppNotifications.session(currentAccount);
         final long ownerUserId = getUserConfig().getClientUserId();
         TLRPC.TL_contacts_getBlocked req = new TLRPC.TL_contacts_getBlocked();
         req.offset = reset ? 0 : blockePeers.size();
         req.limit = reset ? 20 : 100;
         getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (generation != blockedPeersLoadGeneration || ownerUserId != getUserConfig().getClientUserId()
-                    || !getUserConfig().isClientActivated()) return;
+            if (generation != blockedPeersLoadGeneration
+                    || !InAppNotifications.isCurrent(currentAccount, ownerUserId, blockedSession)) return;
             loadingBlockedPeers = false;
             if (error == null && response instanceof TLRPC.contacts_Blocked) {
                 TLRPC.contacts_Blocked res = (TLRPC.contacts_Blocked) response;
@@ -7156,6 +7200,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     TLRPC.TL_peerBlocked blocked = res.blocked.get(a);
                     blockePeers.put(MessageObject.getPeerId(blocked.peer_id), 1);
                 }
+                if (storiesController != null) storiesController.onMainBlocksLoaded(res, reset);
             }
             getNotificationCenter().postNotificationName(NotificationCenter.blockedUsersDidLoad);
         }));
@@ -14765,6 +14810,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void performLogout(int type) {
+        org.telegram.ui.Stories.recorder.StoryPrivacySelector.clearPreferences(mainPreferences);
         getMessagesStorage().invalidateWidgetState();
         if (type == 1) {
             GramWalletStorage.wipeForUser(ApplicationLoader.applicationContext, currentAccount, getUserConfig().getClientUserId());
@@ -18025,18 +18071,10 @@ public class MessagesController extends BaseController implements NotificationCe
                 getSecretChatHelper().processUpdateEncryption((TL_update.TL_updateEncryption) baseUpdate, usersDict);
             } else if (baseUpdate instanceof TL_update.TL_updatePeerBlocked) {
                 TL_update.TL_updatePeerBlocked finalUpdate = (TL_update.TL_updatePeerBlocked) baseUpdate;
-                getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
-                    long id = MessageObject.getPeerId(finalUpdate.peer_id);
-                    if (finalUpdate.blocked) {
-                        if (blockePeers.indexOfKey(id) < 0) {
-                            blockePeers.put(id, 1);
-                        }
-                    } else {
-                        blockePeers.delete(id);
-                    }
-                    getNotificationCenter().postNotificationName(NotificationCenter.blockedUsersDidLoad);
-                    getStoriesController().updateBlockUser(id, finalUpdate.blocked_my_stories_from, false);
-                }));
+                final long peerSession = InAppNotifications.session(currentAccount);
+                final long peerOwner = getUserConfig().getClientUserId();
+                getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(
+                        () -> applyPeerBlockUpdate(finalUpdate, peerOwner, peerSession)));
             } else if (baseUpdate instanceof TL_update.TL_updateServiceNotification) {
                 TL_update.TL_updateServiceNotification update = (TL_update.TL_updateServiceNotification) baseUpdate;
                 if (update.popup && update.message != null && update.message.length() > 0) {
