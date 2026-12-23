@@ -1,9 +1,12 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 // [VOICE-LIVE] On by default (where the device and the server allow it), with a switch in the speech settings. While a voice recording is
 // locked, the speech is also recognised live and shown over the blurred chat, with Edit / Send to turn it into text.
 // `adb logcat -s VoiceLive Dictation` shows the tap, the recogniser sessions and the overlay's lifecycle.
 package org.telegram.ui.VoiceLive;
 
 import org.telegram.messenger.MessagesController;
+import org.telegram.ui.Dictation.DictationAsr;
 
 public final class VoiceLive {
 
@@ -39,6 +42,6 @@ public final class VoiceLive {
 
     /** On, and the server has speech models: tinyasr (as dictation) needs nothing more. */
     public static boolean isAvailable(long dialogId) {
-        return isEnabled() && org.telegram.ui.Dictation.DictationAsr.isUsable();
+        return isEnabled() && DictationAsr.recordingAccess().isUsable();
     }
 }

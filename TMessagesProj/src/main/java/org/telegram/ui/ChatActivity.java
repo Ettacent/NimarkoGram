@@ -71,7 +71,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.os.Vibrator;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.telephony.TelephonyManager;
@@ -4064,6 +4063,7 @@ public class ChatActivity extends BaseFragment implements
             .addGlobal(NotificationCenter.goingToPreviewTheme)
             .addGlobal(NotificationCenter.pluginMenuItemsUpdated)
 
+            .addGlobal(NotificationCenter.selectionReactionsSettingChanged)
             .addGlobal(NotificationCenter.nmUpdateBubbleShape)
             .addGlobal(NotificationCenter.nmUpdateOnlineIndicator);
 
@@ -4896,32 +4896,7 @@ public class ChatActivity extends BaseFragment implements
             scrimBlur3Factory = parentChatActivity.scrimBlur3Factory;
         }
 
-        blurredBackgroundColorProvider = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_chat_messagePanelBackground) {
-            @Override
-            public int getBackgroundColor() {
-                if (!BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, themeDelegate)) {
-                    return ColorUtils.setAlphaComponent(getThemedColor(Theme.key_chat_messagePanelBackground), 255);
-                }
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                        && SharedConfig.chatBlurEnabled() && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS)) {
-                    return readableBackgroundColor(Theme.multAlpha(getThemedColor(Theme.key_chat_messagePanelBackground),
-                            isDark() ? 0.46f : 0.62f));
-                }
-                final boolean isThemeLight = themeDelegate != null && !themeDelegate.isDark();
-                if (isThemeLight) {
-                    return readableBackgroundColor(ColorUtils.setAlphaComponent(getRawBackgroundColor(), 216));
-                }
-                return super.getBackgroundColor();
-            }
-
-            @Override
-            public int getStrokeColorTop() {
-                final int c = super.getStrokeColorTop();
-                return c != 0 && themeDelegate != null && themeDelegate.isDark() ? 0x16FFFFFF : c;
-            }
-        }.setReadableTextColors(Theme.key_chat_messagePanelText, Theme.key_chat_messagePanelHint);
-        blurredBackgroundColorProvider.setCompactOutlineKey(Theme.key_chat_compact_inputGlassOutline);
+        blurredBackgroundColorProvider = inputPanelColors(currentAccount, themeDelegate);
         blurredBackgroundButtonsColorProvider = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_chat_messagePanelBackground) {
             @Override
             public int getBackgroundColor() {
@@ -6521,6 +6496,7 @@ public class ChatActivity extends BaseFragment implements
                             return;
                         }
                         startedTrackingPointerId = e.getPointerId(0);
+                        wasTrackingVibrate = false;
                         maybeStartTrackingSlidingView = true;
                         startedTrackingX = (int) e.getX();
                         startedTrackingY = (int) e.getY();
@@ -8634,10 +8610,8 @@ public class ChatActivity extends BaseFragment implements
         chatActivityFadeView.setFadeHeightTop(dp(48));
         contentView.addView(chatActivityFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
-        if (shouldCreateSelectionReactionsOverlay()) {
-            selectionReactionsOverlay = new ChatSelectionReactionMenuOverlay(this, context);
-            contentView.addView(selectionReactionsOverlay, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        }
+        selectionReactionsOverlay = null;
+        refreshSelectionReactionsOverlay();
 
         animatingImageView = new ClippingImageView(context);
         animatingImageView.setVisibility(View.GONE);
@@ -9708,12 +9682,8 @@ public class ChatActivity extends BaseFragment implements
         actionsButtonsLayout = new ChatActivityActionsButtonsLayout(context, resourceProvider,
                 blurredBackgroundButtonsColorProvider, glassBackgroundDrawableFactory, isFeedSearch());
 
-        actionsButtonsLayout.setNoForwards(isPeerNoForwards());
-        actionsButtonsLayout.updateReplyButtonUI(
-            app.nimarkogram.messenger.AppResourcesHelper.getLeftActionButtonText(isPeerNoForwards()),
-            app.nimarkogram.messenger.AppResourcesHelper.getLeftActionButtonDrawable(isPeerNoForwards()),
-            app.nimarkogram.messenger.AppConfig.actionsBarLeftButton != app.nimarkogram.messenger.AppConfig.ACTIONS_LEFT_REPLY
-        );
+        displayedLeftAction = -1;
+        refreshSelectedActionButtons();
         actionsButtonsLayout.setForwardButtonOnClickListener(v -> {
             if (isFeedSearch() && (actionBar == null || !actionBar.isActionModeShowed() || !hasSelectedMessages())) {
                 return;
@@ -9739,7 +9709,7 @@ public class ChatActivity extends BaseFragment implements
             actionsButtonsLayout.setReplyButtonOnLongClickListener(v -> {
 
                 if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
                 }
                 app.nimarkogram.messenger.utils.chats.ChatHelper2.makeReplyButtonLongClick(
                         ChatActivity.this, isPeerNoForwards(), getResourceProvider()
@@ -16739,7 +16709,7 @@ public class ChatActivity extends BaseFragment implements
         }
 
         try {
-            fragmentView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(fragmentView, HapticFeedbackConstants.KEYBOARD_TAP);
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -23893,10 +23863,9 @@ public class ChatActivity extends BaseFragment implements
             } else {
                 if (selectedMessagesIds[0].size() + selectedMessagesIds[1].size() >= 100) {
                     AndroidUtilities.shakeView(selectedMessagesCountTextView);
-                    Vibrator vibrator = (Vibrator) ApplicationLoader.applicationContext.getSystemService(Context.VIBRATOR_SERVICE);
-                    if (vibrator != null) {
-                        vibrator.vibrate(200);
-                    }
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(fragmentView,
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                                    ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS);
                     return;
                 }
                 selectedMessagesIds[index].put(messageObject.getId(), messageObject);
@@ -24108,12 +24077,56 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    private int displayedLeftAction = -1;
+    private boolean displayedNoForwards;
+
+    private void refreshSelectedActionButtons() {
+        if (actionsButtonsLayout == null) return;
+        int action = app.nimarkogram.messenger.AppConfig.actionsBarLeftButton;
+        boolean noForwards = isPeerNoForwards();
+        if (displayedLeftAction == action && noForwards == displayedNoForwards) return;
+        displayedLeftAction = action;
+        displayedNoForwards = noForwards;
+        boolean reply = noForwards || action == app.nimarkogram.messenger.AppConfig.ACTIONS_LEFT_REPLY;
+        actionsButtonsLayout.setNoForwards(noForwards);
+        actionsButtonsLayout.updateReplyButtonUI(
+                app.nimarkogram.messenger.AppResourcesHelper.getLeftActionButtonText(noForwards),
+                app.nimarkogram.messenger.AppResourcesHelper.getLeftActionButtonDrawable(noForwards), !reply);
+        actionsButtonsLayout.updateForwardButtonUI(getString(R.string.Forward), R.drawable.input_forward, reply);
+    }
+
     private boolean shouldCreateSelectionReactionsOverlay() {
         return !isFeedSearch() && getDialogId() != getUserConfig().getClientUserId()
                 && !app.nimarkogram.messenger.AppConfig.disableReactionsOverlay;
     }
 
+    private void refreshSelectionReactionsOverlay() {
+        if (contentView == null || fragmentView != contentView || chatListView == null) return;
+        boolean enabled = shouldCreateSelectionReactionsOverlay();
+        if (enabled == (selectionReactionsOverlay != null)) return;
+        if (!enabled) {
+            contentView.removeView(selectionReactionsOverlay);
+            selectionReactionsOverlay = null;
+            return;
+        }
+        int index = contentView.indexOfChild(chatActivityFadeView);
+        if (index < 0) return;
+        selectionReactionsOverlay = new ChatSelectionReactionMenuOverlay(this, contentView.getContext());
+        contentView.addView(selectionReactionsOverlay, index + 1,
+                LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+    }
+
+    private void applySelectionReactionsSetting() {
+        boolean missing = selectionReactionsOverlay == null;
+        refreshSelectionReactionsOverlay();
+        if (missing && selectionReactionsOverlay != null
+                && (selectedMessagesIds[0].size() != 0 || selectedMessagesIds[1].size() != 0)) {
+            updateSelectedMessageReactions();
+        }
+    }
+
     private void updateSelectedMessageReactions() {
+        refreshSelectionReactionsOverlay();
         if (getDialogId() == getUserConfig().getClientUserId()) {
             ArrayList<MessageObject> messageObjects = new ArrayList<>();
             for (int a = 0; a < selectedMessagesIds.length; ++a) {
@@ -29803,7 +29816,7 @@ public class ChatActivity extends BaseFragment implements
 
                             if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
                                 try {
-                                    pollView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(pollView, HapticFeedbackConstants.KEYBOARD_TAP);
                                 } catch (Exception ignored) {
                                 }
                             }
@@ -30745,6 +30758,8 @@ public class ChatActivity extends BaseFragment implements
                 }
                 chatListView.invalidateViews();
             }
+        } else if (id == NotificationCenter.selectionReactionsSettingChanged) {
+            applySelectionReactionsSetting();
         } else if (id == NotificationCenter.nmUpdateBubbleShape) {
 
             if (chatListView != null) {
@@ -35979,7 +35994,7 @@ public class ChatActivity extends BaseFragment implements
                         if (buttonTypeUrl != null) {
                             openClickableLink(null, buttonTypeUrl.url, true, null, buttonMessage, false);
                             try {
-                                buttonTextView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(buttonTextView, HapticFeedbackConstants.LONG_PRESS);
                             } catch (Exception ignore) {}
                             return true;
                         }
@@ -37408,6 +37423,8 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        refreshSelectedActionButtons();
+        applySelectionReactionsSetting();
         if (scopedSearch != null) scopedSearch.refresh();
         updateSearchDateHint();
         final boolean deferResumeUi = wasPaused && !isFullyVisible;
@@ -38994,6 +39011,7 @@ public class ChatActivity extends BaseFragment implements
             }
 
             final AtomicBoolean waitForLangDetection = new AtomicBoolean(false);
+            final AtomicReference<Runnable> onMenuRowsChanged = new AtomicReference<>();
             final AtomicReference<Runnable> onLangDetectionDone = new AtomicReference(null);
 
             Rect rect = new Rect();
@@ -39058,9 +39076,6 @@ public class ChatActivity extends BaseFragment implements
             int flags = 0;
             if (isReactionsViewAvailable || showMessageSeen || showSponsorInfo) {
                 flags |= ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_USE_SWIPEBACK;
-            }
-            if (telegramPlusMessageMenu) {
-                flags |= ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_DONT_USE_SCROLLVIEW;
             }
             ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getParentActivity(), R.drawable.popup_fixed_alert4, themeDelegate, flags);
             popupLayout.setMinimumWidth(AndroidUtilities.dp(200));
@@ -40008,6 +40023,8 @@ public class ChatActivity extends BaseFragment implements
                                         (currentChat != null && (currentChat.has_link || ChatObject.isPublic(currentChat)) || translationForwarded) && ("uk".equals(fromLang[0]) || "ru".equals(fromLang[0]))
                                     )) {
                                         cell.setVisibility(View.VISIBLE);
+                                        Runnable updateGroups = onMenuRowsChanged.get();
+                                        if (updateGroups != null) updateGroups.run();
                                     }
                                     waitForLangDetection.set(false);
                                     if (onLangDetectionDone.get() != null) {
@@ -40169,19 +40186,14 @@ public class ChatActivity extends BaseFragment implements
                 popupLayout.addView(tapAndHoldView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             }
 
-            app.nimarkogram.messenger.ui.MessageMenuTweaks.applyAfterRowsAdded(
-                    popupLayout,
-                    getDialogId(),
-                    scrimPopupWindowItems,
-                    options,
-                    themeDelegate
-            );
+            final int paneWidth = chatListView.getMeasuredWidth();
+            final int menuWidthLimit = Math.max(1, (paneWidth > 0 ? paneWidth : AndroidUtilities.displaySize.x) - dp(12));
+            final boolean compactPanel = app.nimarkogram.messenger.ui.MessageMenuTweaks.applyAfterRowsAdded(
+                    popupLayout, getDialogId(), scrimPopupWindowItems, options, themeDelegate,
+                    menuWidthLimit - (isReactionsAvailable ? dp(52) : 0));
             if (telegramPlusMessageMenu) {
-                app.nimarkogram.messenger.ui.MessageMenuTelegramPlus.apply(
-                        popupLayout,
-                        scrimPopupWindowItems,
-                        options,
-                        themeDelegate);
+                onMenuRowsChanged.set(MessageMenuTelegramPlus.applyAndGetRowUpdate(
+                        popupLayout, scrimPopupWindowItems, options, themeDelegate));
             }
 
             ChatScrimPopupContainerLayout scrimPopupContainerLayout = new ChatScrimPopupContainerLayout(contentView.getContext()) {
@@ -40534,12 +40546,11 @@ public class ChatActivity extends BaseFragment implements
             final boolean telegramPlusAnchorRight = primaryMessage != null && primaryMessage.isOutOwner();
             final int[] telegramPlusAnchorLocation = new int[2];
             v.getLocationInWindow(telegramPlusAnchorLocation);
+            if (compactPanel || telegramPlusMessageMenu) {
+                scrimPopupContainerLayout.setMenuWidthLimit(menuWidthLimit);
+            }
             final int popupWidthMeasureSpec = View.MeasureSpec.makeMeasureSpec(
-                    telegramPlusMessageMenu
-                            ? Math.max(AndroidUtilities.dp(180),
-                            chatListView.getMeasuredWidth() - AndroidUtilities.dp(12))
-                            : AndroidUtilities.dp(1000),
-                    View.MeasureSpec.AT_MOST);
+                    compactPanel || telegramPlusMessageMenu ? menuWidthLimit : dp(1000), View.MeasureSpec.AT_MOST);
             final int popupHeightMeasureSpec = View.MeasureSpec.makeMeasureSpec(
                     AndroidUtilities.dp(1000), View.MeasureSpec.AT_MOST);
             scrimPopupContainerLayout.setDynamicHeight(telegramPlusMessageMenu);
@@ -40645,6 +40656,7 @@ public class ChatActivity extends BaseFragment implements
                     if (scrimPopupWindow != popupForShow || !popupForShow.isShowing()) {
                         return;
                     }
+                    if (scrimPopupContainerLayout.hasMenuInteraction()) return;
                     View focusTarget = app.nimarkogram.messenger.ui.MessageMenuCompactView
                             .findInitialFocusTarget(popupLayout, scrimPopupWindowItems);
                     if (focusTarget != null) {
@@ -41155,7 +41167,7 @@ public class ChatActivity extends BaseFragment implements
             if (bigEmoji) {
                 if (cell != null) {
                     try {
-                        cell.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(cell, HapticFeedbackConstants.LONG_PRESS);
                     } catch (Exception ignored) {}
                 }
                 ArrayList<TLRPC.MessageReactor> reactors = null;
@@ -41177,7 +41189,7 @@ public class ChatActivity extends BaseFragment implements
             }
             if (fragmentView != null) {
                 try {
-                    fragmentView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(fragmentView, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignore) {}
             }
             final long chatId = -StarsController.MessageId.from(primaryMessage).did;
@@ -43003,7 +43015,7 @@ public class ChatActivity extends BaseFragment implements
             View view = bulletin.getLayout();
             view.postDelayed(() -> {
                 try {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(view, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignored) {}
             }, 550);
         });
@@ -49628,7 +49640,7 @@ public class ChatActivity extends BaseFragment implements
                     getMessagesController().pressTranscribeButton();
                 });
                 try {
-                    topUndoView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(topUndoView, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignored) {}
             } else if (type == 1) {
                 String until = LocaleController.formatDateTime(getMessagesController().transcribeAudioTrialCooldownUntil, true);
@@ -49637,7 +49649,7 @@ public class ChatActivity extends BaseFragment implements
                     AndroidUtilities.replaceTags(LocaleController.formatPluralString("TranscriptionTrialLeft", TranscribeButton.getTranscribeTrialCount(currentAccount)));
                 BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.transcribe, text, 6).show(true);
                 try {
-                    fragmentView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(fragmentView, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignored) {}
             } else if (type == 2 || type == 3) {
                 String until = LocaleController.formatDateTime(getMessagesController().transcribeAudioTrialCooldownUntil, true);
@@ -49697,7 +49709,7 @@ public class ChatActivity extends BaseFragment implements
             if (buttonTypeUrl != null) {
                 openClickableLink(null, buttonTypeUrl.url, true, cell, cell.getMessageObject(), false);
                 try {
-                    cell.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(cell, HapticFeedbackConstants.LONG_PRESS);
                 } catch (Exception ignore) {}
             } else {
 
@@ -49730,7 +49742,7 @@ public class ChatActivity extends BaseFragment implements
                 });
                 showDialog(builder.create());
                 try {
-                    cell.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(cell, HapticFeedbackConstants.LONG_PRESS);
                 } catch (Exception ignore) {}
             }
         }
@@ -49768,6 +49780,7 @@ public class ChatActivity extends BaseFragment implements
                 ArrayList<CharSequence> items = new ArrayList<>();
                 final ArrayList<Integer> options = new ArrayList<>();
                 fillMessageMenu(messageObject, icons, items, options);
+                app.nimarkogram.messenger.ui.MessageMenuTweaks.filterSecondaryMenu(items, options, icons);
                 menu.setupMessageOptions(ChatActivity.this, icons, items, options, ChatActivity.this::processSelectedOption);
                 menu.setOnDismissListener(() -> {
                     selectedObject = null;
@@ -50072,6 +50085,7 @@ public class ChatActivity extends BaseFragment implements
             ArrayList<CharSequence> items = new ArrayList<>();
             final ArrayList<Integer> options = new ArrayList<>();
             fillMessageMenu(messageObject, icons, items, options);
+            app.nimarkogram.messenger.ui.MessageMenuTweaks.filterSecondaryMenu(items, options, icons);
             menu.setupMessageOptions(ChatActivity.this, icons, items, options, ChatActivity.this::processSelectedOption);
             menu.setOnDismissListener(() -> {
                 selectedObject = null;
@@ -50526,7 +50540,7 @@ public class ChatActivity extends BaseFragment implements
             org.telegram.ui.Components.Bulletin bulletin = BulletinFactory.of(ChatActivity.this).createReplyContainsEmojiBulletin(document, mo);
             if (bulletin != null) bulletin.show();
 
-            cell.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(cell, android.view.HapticFeedbackConstants.LONG_PRESS);
         }
 
         @Override
@@ -56044,6 +56058,36 @@ public class ChatActivity extends BaseFragment implements
                 + bottomViewsVisibilityController.getVisibility(MESSAGE_ACTION_CONTAINER));
     }
 
+    public static BlurredBackgroundColorProviderThemed inputPanelColors(int currentAccount, Theme.ResourcesProvider themeDelegate) {
+        BlurredBackgroundColorProviderThemed material = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_chat_messagePanelBackground) {
+            @Override
+            public int getBackgroundColor() {
+                if (!BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, themeDelegate)) {
+                    return ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_chat_messagePanelBackground, themeDelegate), 255);
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && SharedConfig.chatBlurEnabled() && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS)) {
+                    return readableBackgroundColor(Theme.multAlpha(Theme.getColor(Theme.key_chat_messagePanelBackground, themeDelegate),
+                            isDark() ? 0.46f : 0.62f));
+                }
+                final boolean isThemeLight = themeDelegate != null ? !themeDelegate.isDark() : !Theme.isCurrentThemeDark();
+                if (isThemeLight) {
+                    return readableBackgroundColor(ColorUtils.setAlphaComponent(getRawBackgroundColor(), 216));
+                }
+                return super.getBackgroundColor();
+            }
+
+            @Override
+            public int getStrokeColorTop() {
+                final int c = super.getStrokeColorTop();
+                return c != 0 && (themeDelegate != null ? themeDelegate.isDark() : Theme.isCurrentThemeDark()) ? 0x16FFFFFF : c;
+            }
+        }.setReadableTextColors(Theme.key_chat_messagePanelText, Theme.key_chat_messagePanelHint);
+        material.setCompactOutlineKey(Theme.key_chat_compact_inputGlassOutline);
+        return material;
+    }
+
     private float calculateInputIslandHeight(boolean target) {
         final float defaultIslandHeight = dp(INPUT_ISLAND_HEIGHT_DP);
         if (isFeedSearch()) {
@@ -56992,7 +57036,7 @@ public class ChatActivity extends BaseFragment implements
 
         if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
             try {
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(view, HapticFeedbackConstants.LONG_PRESS);
             } catch (Exception ignored) {}
         }
         return true;
@@ -57184,7 +57228,7 @@ public class ChatActivity extends BaseFragment implements
 
         if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
             try {
-                fireworksOverlay.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(fireworksOverlay, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignored) {};
         }
     }

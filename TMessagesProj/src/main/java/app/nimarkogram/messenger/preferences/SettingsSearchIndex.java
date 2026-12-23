@@ -11,6 +11,7 @@ import app.nimarkogram.messenger.utils.VibrateUtils;
 import app.nimarkogram.messenger.distribution.ClientRelays;
 
 import android.os.Build;
+import android.util.SparseArray;
 import android.text.TextUtils;
 
 import org.telegram.messenger.LocaleController;
@@ -143,8 +144,42 @@ final class SettingsSearchIndex {
             String extra = null;
             if (screen == SCREEN_CHATS && itemId == 0) {
                 extra = LocaleController.getString(R.string.NM_Cat_Chats);
+            } else if (screen == SCREEN_CHATS && itemId == ChatsPreferencesActivity.localPremiumEmojisRow) {
+                extra = LocaleController.getString(R.string.NM_SettingsSectionGiftsEmoji);
+            } else if (screen == SCREEN_ROUND_VIDEO && titleRes == R.string.RoundVideoOutputResolution) {
+                extra = LocaleController.getString(R.string.NM_CAM_RoundVideoSize);
+            } else if (screen == SCREEN_ROUND_VIDEO && titleRes == R.string.RoundVideoBitrate) {
+                extra = LocaleController.getString(R.string.NM_CAM_RoundVideoBitrate);
+            } else if (titleRes == R.string.NM_PV_MediaTitle) {
+                extra = LocaleController.getString(R.string.NM_Messages_Size);
+            } else if (titleRes == R.string.NM_PV_ChannelTitle) {
+                extra = LocaleController.getString(R.string.NM_HideMuteUnmuteButton);
+            } else if (titleRes == R.string.NM_ProfileReplyBackground) {
+                extra = LocaleController.getString(R.string.NM_CP_Appearance) + " " + LocaleController.getString(R.string.NM_CP_AppearanceHint);
+            } else if (titleRes == R.string.NM_CP_Pencil) {
+                extra = LocaleController.getString(R.string.AP_ShowPencilIcon);
+            } else if (titleRes == R.string.NM_CP_Original) {
+                extra = LocaleController.getString(R.string.NM_ForwardMsgDate);
+            } else if (titleRes == R.string.NM_CP_Seconds) {
+                extra = LocaleController.getString(R.string.NM_MP_ShowSeconds);
+            } else if (titleRes == R.string.NM_CP_Premium) {
+                extra = LocaleController.getString(R.string.NM_MP_DisablePremiumStatuses);
+            } else if (titleRes == R.string.NM_CP_Colors) {
+                extra = LocaleController.getString(R.string.NM_MP_ReplyCustomColors);
+            } else if (titleRes == R.string.NM_CP_Pattern) {
+                extra = LocaleController.getString(R.string.NM_MP_ReplyBackgroundEmoji);
+            } else if (titleRes == R.string.NM_CP_Modern) {
+                extra = LocaleController.getString(R.string.NM_Menu_TelegramPlus);
+            } else if (titleRes == R.string.NM_CP_Compact) {
+                extra = LocaleController.getString(R.string.NM_MessageMenuCompactLayout);
+            } else if (titleRes == R.string.NM_MM_MessageMenuItems) {
+                extra = LocaleController.getString(R.string.NM_MessageMenuItems);
             } else if (titleRes == R.string.NimarkoDisableVMAutoplay) {
                 extra = LocaleController.getString(R.string.NM_DisableVoiceAutoNext_SearchTerms);
+            }
+            if (screen == SCREEN_MESSAGES_PROFILES && itemId > 0) {
+                String alias = LocaleController.getString(R.string.NM_CP_Appearance);
+                extra = extra == null ? alias : extra + " " + alias;
             }
             if (normalizedSearchText != null && transliteratedSearchText != null
                     && TextUtils.equals(indexedTitle, label) && TextUtils.equals(indexedSummary, description)
@@ -154,11 +189,10 @@ final class SettingsSearchIndex {
             }
             StringBuilder text = new StringBuilder(label);
             if (screen == ACTION_CHANNEL) text.append(" @").append(SettingsLinks.CHANNEL);
-            if (extra != null && screen == SCREEN_CHATS && itemId == 0) text.append(' ').append(extra);
             if (description != null) text.append(' ').append(description);
             if (first != null) text.append(' ').append(first);
             if (second != null) text.append(' ').append(second);
-            if (extra != null && titleRes == R.string.NimarkoDisableVMAutoplay) text.append(' ').append(extra);
+            if (extra != null) text.append(' ').append(extra);
             normalizedSearchText = normalizeForMatching(text.toString());
             transliteratedSearchText = normalizeForMatching(
                     LocaleController.getInstance().getTranslitString(normalizedSearchText));
@@ -171,6 +205,15 @@ final class SettingsSearchIndex {
     }
 
     private static final List<Entry> ENTRIES = createEntries();
+    private static final SparseArray<SparseArray<Entry>> ROWS = new SparseArray<>();
+    static {
+        for (Entry entry : ENTRIES) {
+            if (entry.itemId <= 0) continue;
+            SparseArray<Entry> screen = ROWS.get(entry.screen);
+            if (screen == null) ROWS.put(entry.screen, screen = new SparseArray<>());
+            screen.put(entry.itemId, entry);
+        }
+    }
 
     private static List<Entry> createEntries() {
         ArrayList<Entry> entries = new ArrayList<>();
@@ -227,9 +270,6 @@ final class SettingsSearchIndex {
                 13, R.string.NM_GE_UploadSpeedBoost,
                 14, R.string.EP_SlowNetworkMode);
         rows(entries, guid, SCREEN_GENERAL, R.drawable.msg_settings_solar,
-                R.string.NM_Cat_General, R.string.NM_SettingsSectionGiftsEmoji,
-                16, R.string.NM_GEN_LocalPremiumEmoji);
-        rows(entries, guid, SCREEN_GENERAL, R.drawable.msg_settings_solar,
                 R.string.NM_Cat_General, R.string.NM_SettingsSectionDataBackup,
                 19, R.string.NM_Config_Export,
                 20, R.string.NM_Config_Import);
@@ -243,7 +283,7 @@ final class SettingsSearchIndex {
                 R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionNavigationHeader,
                 1, R.string.AP_CenterTitle,
                 2, R.string.AP_HideSearchBar,
-                14, R.string.NM_HideActionBarStatus,
+                3, R.string.NM_SnowInHeader,
                 15, R.string.NM_CustomTitle);
         row(entries, guid, SCREEN_APPEARANCE, 21, R.string.NM_IOSStyleComposer, R.string.NM_IOSStyleComposer_Desc,
                 R.drawable.msg_theme_solar, R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionChatAppearance);
@@ -255,9 +295,7 @@ final class SettingsSearchIndex {
                 R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionInterfaceEffects,
                 13, R.string.NM_ForceBlur,
                 10, R.string.AP_GlareOnElements,
-                16, R.string.NM_MediaGlow,
-                3, R.string.NM_SnowInHeader,
-                28, R.string.NM_SnowflakesInChat);
+                16, R.string.NM_MediaGlow);
         row(entries, guid, SCREEN_APPEARANCE, 31, R.string.NM_EnhancedGlassBlur,
                 R.string.NM_EnhancedGlassBlur_Desc, R.drawable.msg_theme_solar,
                 R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionInterfaceEffects);
@@ -275,18 +313,20 @@ final class SettingsSearchIndex {
                 R.drawable.msg_theme_solar, R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionAvatarsStickers);
         rows(entries, guid, SCREEN_APPEARANCE, R.drawable.msg_theme_solar,
                 R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionChatAppearance,
-                24, R.string.NM_Messages_Size,
+                14, R.string.NM_HideActionBarStatus,
+                24, R.string.NM_PV_MediaTitle,
                 25, R.string.NM_CenterTitleInChat,
                 26, R.string.NM_UnreadBadgeOnBackButton,
                 27, R.string.NM_CustomWallpapers,
-                29, R.string.NM_HideMuteUnmuteButton,
+                28, R.string.NM_SnowflakesInChat,
+                29, R.string.NM_PV_ChannelTitle,
                 30, R.string.NM_WeekdayNearDate);
         pageRow(entries, guid, SCREEN_FOLDERS, R.string.NM_Filters_Header, R.drawable.msg_folders,
                 R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionNavigationHeader);
         pageRow(entries, guid, SCREEN_BOTTOM_TABS, R.string.NM_MainTabs_Header, R.drawable.tabs_reorder,
                 R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionNavigationHeader);
-        pageRow(entries, guid, SCREEN_MESSAGES_PROFILES, R.string.NM_ProfileReplyBackground, R.drawable.msg_customize,
-                R.string.NM_Cat_Appearance, R.string.NM_SettingsSectionChatAppearance);
+        pageRow(entries, guid, SCREEN_MESSAGES_PROFILES, R.string.NM_ProfileReplyBackground, R.drawable.msg_msgbubble3,
+                R.string.NM_ChatsMedia, R.string.NM_MessagesGroup);
 
         rows(entries, guid, SCREEN_CHATS, R.drawable.msg_msgbubble3_solar,
                 R.string.NM_ChatsMedia, R.string.NM_SettingsSectionChatList,
@@ -296,8 +336,7 @@ final class SettingsSearchIndex {
         rows(entries, guid, SCREEN_CHATS, R.drawable.msg_msgbubble3_solar,
                 R.string.NM_ChatsMedia, R.string.NM_SettingsSectionInputText,
                 5, R.string.NM_Slider_RecentEmojisAndStickers,
-                14, R.string.AP_ShowPencilIcon,
-                15, R.string.NM_ForwardMsgDate,
+                ChatsPreferencesActivity.localPremiumEmojisRow, R.string.NM_GEN_LocalPremiumEmoji,
                 17, R.string.NM_HideSendAsChannel,
                 33, R.string.NM_AutoQuoteReplies,
                 39, R.string.NM_PreReformRussian,
@@ -339,7 +378,7 @@ final class SettingsSearchIndex {
         row(entries, guid, SCREEN_CHATS, 38, R.string.NM_HideKbdOnScroll, 0,
                 R.drawable.msg_msgbubble3_solar, R.string.NM_ChatsMedia, R.string.NM_SettingsSectionInputText);
         pageRow(entries, guid, SCREEN_MESSAGE_MENU, R.string.NM_MessageMenu, R.drawable.msg_list,
-                R.string.NM_ChatsMedia, R.string.NM_SettingsSectionTools);
+                R.string.NM_ChatsMedia, R.string.NM_MessagesGroup);
         pageRow(entries, guid, SCREEN_MESSAGE_FILTERS, R.string.NM_Message_Filtering, R.drawable.msg_notspam,
                 R.string.NM_ChatsMedia, R.string.NM_SettingsSectionTools);
 
@@ -360,13 +399,21 @@ final class SettingsSearchIndex {
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Category_Camera);
         row(entries, guid, SCREEN_ROUND_VIDEO, 0, R.string.NM_CAM_RecorderSettings, R.string.NM_SettingsSummaryRoundVideo,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
+        row(entries, guid, SCREEN_ROUND_VIDEO, 101, R.string.NM_CAM_Recorder, R.string.NM_PV_Recorder,
+                R.drawable.camera_solar, R.string.NM_CAM_RecorderSettings, R.string.NM_CAM_RecordingOptions);
+        rows(entries, guid, SCREEN_ROUND_VIDEO, R.drawable.camera_solar,
+                R.string.NM_CAM_RecorderSettings, R.string.NM_CAM_VideoQuality,
+                102, R.string.RoundVideoOutputResolution,
+                103, R.string.RoundVideoCameraResolution,
+                104, R.string.RoundVideoFrameRate,
+                105, R.string.RoundVideoBitrate);
         row(entries, guid, SCREEN_ROUND_VIDEO, 20, R.string.NM_CAM_SmoothModules, R.string.NM_CAM_SmoothModulesDesc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
         row(entries, guid, SCREEN_ROUND_VIDEO, 22, R.string.NM_CAM_RoundZoomScale, R.string.NM_CAM_RoundZoomScaleDesc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
         row(entries, guid, SCREEN_ROUND_VIDEO, 24, R.string.NM_CAM_RoundVideoTapFocus, R.string.NM_CAM_RoundVideoTapFocusDesc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
-        row(entries, guid, SCREEN_ROUND_VIDEO, 4, R.string.NM_CAM_StartingCamera, 0,
+        row(entries, guid, SCREEN_ROUND_VIDEO, 4, R.string.NM_CAM_StartingCamera, R.string.NM_CAM_RoundCameraDesc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
         row(entries, guid, SCREEN_ROUND_VIDEO, 3, R.string.NM_CameraDualCamera, R.string.NM_CameraDualCamera_Desc,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
@@ -374,8 +421,8 @@ final class SettingsSearchIndex {
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
         rows(entries, guid, SCREEN_ROUND_VIDEO, R.drawable.camera_solar,
                 R.string.NM_CAM_RecorderSettings, R.string.NM_CAM_VideoQuality,
-                17, R.string.NM_CAM_RoundVideoSize,
-                18, R.string.NM_CAM_RoundVideoBitrate);
+                17, R.string.RoundVideoOutputResolution,
+                18, R.string.RoundVideoBitrate);
         rows(entries, guid, SCREEN_CAMERA, R.drawable.camera_solar,
                 R.string.NM_Cat_Camera, R.string.NM_CAM_VideoQuality,
                 7, R.string.NM_CameraQuality,
@@ -403,6 +450,8 @@ final class SettingsSearchIndex {
                 R.drawable.msg_secret_solar, R.string.NM_Cat_Privacy, R.string.NM_SettingsSectionHiddenItems);
         row(entries, guid, SCREEN_PRIVACY, 2, R.string.NM_PR_DeleteAccount, 0,
                 R.drawable.msg_secret_solar, R.string.NM_Cat_Privacy, R.string.NM_SettingsSectionAccount);
+        row(entries, guid, SCREEN_PRIVACY, 16, R.string.NM_PrivacyPolicyTitle, R.string.NM_PrivacyPolicySummary,
+                R.drawable.msg2_policy, R.string.NM_Cat_Privacy, R.string.NM_SettingsSectionAccount);
         rows(entries, guid, SCREEN_PRIVACY, R.drawable.msg_secret_solar,
                 R.string.NM_Cat_Privacy, R.string.NM_SettingsSectionHiddenItems,
                 3, R.string.NM_PR_HideArchivedStories,
@@ -438,7 +487,7 @@ final class SettingsSearchIndex {
                 5, R.string.NM_BT_ShowSearchInTabs,
                 6, R.string.Reset);
         row(entries, guid, SCREEN_BOTTOM_TABS, BottomTabsPreferencesActivity.ID_SHOW_SOURCE,
-                R.string.NM_BT_SourceNavigation, 0, R.drawable.tabs_reorder,
+                R.string.NM_BT_SourceNavigation, R.string.NM_CP_Sources, R.drawable.tabs_reorder,
                 R.string.NM_Cat_Appearance, R.string.NM_MainTabs_Header);
         row(entries, guid, SCREEN_BOTTOM_TABS, BottomTabsPreferencesActivity.ID_SHOW_FEED,
                 R.string.NM_Feed_Title, R.string.NM_BT_Feed_Desc, R.drawable.news_chats,
@@ -448,7 +497,7 @@ final class SettingsSearchIndex {
                 1, R.string.Emoji,
                 2, R.string.AccDescrStickers);
 
-        row(entries, guid, SCREEN_PLUGINS, 2, R.string.PluginsEngine, 0,
+        row(entries, guid, SCREEN_PLUGINS, 2, R.string.PluginsEngine, R.string.NM_CP_PluginsEngine,
                 R.drawable.msg_plugins, R.string.Plugins, 0);
         rows(entries, guid, SCREEN_PLUGIN_SETTINGS, R.drawable.msg_plugins,
                 R.string.Plugins, R.string.PluginsEngine,
@@ -457,18 +506,20 @@ final class SettingsSearchIndex {
                 ClientPlugins.artId(), R.string.PluginsDisableArt);
 
         rows(entries, guid, SCREEN_MESSAGES_PROFILES, R.drawable.msg_customize,
-                R.string.NM_ProfileReplyBackground, R.string.NM_MP_CustomizeMessage,
-                MessagesAndProfilesPreferencesActivity.SETTING_SHOW_SECONDS, R.string.NM_MP_ShowSeconds,
-                MessagesAndProfilesPreferencesActivity.SETTING_PREMIUM_STATUSES, R.string.NM_MP_DisablePremiumStatuses,
+                R.string.NM_ProfileReplyBackground, R.string.Message,
+                MessagesAndProfilesPreferencesActivity.SETTING_SHOW_SECONDS, R.string.NM_CP_Seconds,
+                MessagesAndProfilesPreferencesActivity.SETTING_EDITED, R.string.NM_CP_Pencil,
+                MessagesAndProfilesPreferencesActivity.SETTING_FORWARD_DATE, R.string.NM_CP_Original,
                 MessagesAndProfilesPreferencesActivity.SETTING_REPLY_BACKGROUND, R.string.NM_MP_ReplyBackground,
-                MessagesAndProfilesPreferencesActivity.SETTING_REPLY_COLORS, R.string.NM_MP_ReplyCustomColors,
-                MessagesAndProfilesPreferencesActivity.SETTING_REPLY_EMOJI, R.string.NM_MP_ReplyBackgroundEmoji);
+                MessagesAndProfilesPreferencesActivity.SETTING_REPLY_COLORS, R.string.NM_CP_Colors,
+                MessagesAndProfilesPreferencesActivity.SETTING_REPLY_EMOJI, R.string.NM_CP_Pattern);
         rows(entries, guid, SCREEN_MESSAGES_PROFILES, R.drawable.msg_customize,
                 R.string.NM_ProfileReplyBackground, R.string.NM_MP_CustomizeProfile,
                 MessagesAndProfilesPreferencesActivity.SETTING_PROFILE_CHANNEL, R.string.NM_MP_ProfileChannelPreview,
                 MessagesAndProfilesPreferencesActivity.SETTING_PROFILE_ID_DC, R.string.NM_MP_ShowIdDc,
                 MessagesAndProfilesPreferencesActivity.SETTING_PROFILE_BIRTHDAY, R.string.NM_MP_ProfileBirthDatePreview,
                 MessagesAndProfilesPreferencesActivity.SETTING_PROFILE_BUSINESS, R.string.NM_MP_ProfileBusinessPreview,
+                MessagesAndProfilesPreferencesActivity.SETTING_PROFILE_PREMIUM, R.string.NM_CP_Premium,
                 MessagesAndProfilesPreferencesActivity.SETTING_PROFILE_COLOR, R.string.NM_MP_ProfileBackgroundColor,
                 MessagesAndProfilesPreferencesActivity.SETTING_PROFILE_EMOJI, R.string.NM_MP_ProfileBackgroundEmoji);
 
@@ -533,6 +584,7 @@ final class SettingsSearchIndex {
                 103, R.string.NM_CARDS_Side);
         rows(entries, guid, SCREEN_INFO_CARDS, R.drawable.msg_search_solar,
                 R.string.NM_CARDS_Title, R.string.NM_SettingsSectionContent,
+                104, R.string.NM_CardsCustom_Create,
                 1001, R.string.NM_CARDS_NameWeather,
                 1002, R.string.NM_CARDS_NameGram,
                 1004, R.string.NM_CARDS_NameUsd,
@@ -554,37 +606,37 @@ final class SettingsSearchIndex {
                 1, R.string.NM_DBG_ShowRPCErrors,
                 3, R.string.NM_DBG_JacksonJSONProvider);
 
-        pageRow(entries, guid, SCREEN_MESSAGE_MENU_ITEMS, R.string.NM_MessageMenuItems, R.drawable.msg_settings,
+        pageRow(entries, guid, SCREEN_MESSAGE_MENU_ITEMS, R.string.NM_MM_MessageMenuItems, R.drawable.msg_settings,
                 R.string.NM_ChatsMedia, R.string.NM_MessageMenu);
         pageRow(entries, guid, SCREEN_MESSAGE_MENU_ORDER, R.string.NM_Menu_Reorder, R.drawable.msg_reorder,
                 R.string.NM_ChatsMedia, R.string.NM_MessageMenu);
         row(entries, guid, SCREEN_MESSAGE_MENU, MessageMenuPreferencesActivity.SETTING_MODERN_MENU,
-                R.string.NM_Menu_TelegramPlus, R.string.NM_Menu_TelegramPlus_Desc,
+                R.string.NM_CP_Modern, R.string.NM_CP_ModernHint,
                 R.drawable.msg_list, R.string.NM_ChatsMedia, R.string.NM_MessageMenu);
         row(entries, guid, SCREEN_MESSAGE_MENU, MessageMenuPreferencesActivity.SETTING_COMPACT_LAYOUT,
-                R.string.NM_MessageMenuCompactLayout, R.string.NM_MessageMenuCompactLayout_Desc,
+                R.string.NM_CP_Compact, R.string.NM_CP_CompactHint,
                 R.drawable.msg_list, R.string.NM_ChatsMedia, R.string.NM_MessageMenu);
         row(entries, guid, SCREEN_MESSAGE_MENU, MessageMenuPreferencesActivity.SETTING_HAPTIC,
-                R.string.NM_Menu_Haptic, R.string.NM_Menu_Haptic_Desc,
+                R.string.NM_Menu_Haptic, R.string.NM_CP_VibrationHint,
                 R.drawable.msg_list, R.string.NM_ChatsMedia, R.string.NM_MessageMenu);
         rows(entries, guid, SCREEN_MESSAGE_FILTERS, R.drawable.msg_notspam,
                 R.string.NM_ChatsMedia, R.string.NM_Message_Filtering,
-                0, R.string.NM_MF_Filter,
-                0, R.string.NM_MF_Field,
-                0, R.string.NM_MF_Translit,
-                0, R.string.NM_MF_Exact_Words,
-                0, R.string.NM_MF_Exclusions,
-                0, R.string.NM_MF_Entities,
-                0, R.string.NM_MF_HideAll,
-                0, R.string.NM_Message_Filtering_Collapse,
-                0, R.string.NM_MF_Transparent,
-                0, R.string.NM_MF_UseRegex,
-                0, R.string.NM_MF_RegexPatterns,
-                0, R.string.NM_MF_LogicMode,
-                0, R.string.NM_MF_ChatWhitelist,
-                0, R.string.NM_MF_ChatBlacklist);
+                1, R.string.NM_MF_Filter,
+                2, R.string.NM_MF_Field,
+                3, R.string.NM_MF_Translit,
+                4, R.string.NM_MF_Exact_Words,
+                5, R.string.NM_MF_Exclusions,
+                6, R.string.NM_MF_Entities,
+                7, R.string.NM_MF_HideAll,
+                8, R.string.NM_Message_Filtering_Collapse,
+                9, R.string.NM_MF_Transparent,
+                10, R.string.NM_MF_UseRegex,
+                11, R.string.NM_MF_RegexPatterns,
+                12, R.string.NM_MF_LogicMode,
+                13, R.string.NM_MF_ChatWhitelist,
+                14, R.string.NM_MF_ChatBlacklist);
         rows(entries, guid, SCREEN_MESSAGE_MENU_ITEMS, R.drawable.msg_list,
-                R.string.NM_MessageMenu, R.string.NM_MessageMenuItems,
+                R.string.NM_MessageMenu, R.string.NM_MM_MessageMenuItems,
                 1, R.string.SaveForNotifications,
                 2, R.string.Reply,
                 3, R.string.SaveToGallery,
@@ -605,7 +657,7 @@ final class SettingsSearchIndex {
                 18, R.string.NM_MI_Details);
 
         entries.add(new Entry(guid[0]++, SCREEN_GENERAL, GeneralPreferencesActivity.openSystemRow,
-                R.string.NM_SettingsSectionSystemAnimations, R.string.NM_SettingsSummaryGeneralInterface,
+                R.string.NM_SettingsSectionSystemAnimations, R.string.NM_PV_System,
                 R.drawable.msg_speed, R.string.NM_Cat_General, 0, false, true));
         entries.add(new Entry(guid[0]++, SCREEN_GENERAL, GeneralPreferencesActivity.openNotificationsRow,
                 R.string.NM_SettingsSectionNotificationsStories, R.string.NM_SettingsSummaryNotificationsStories,
@@ -613,14 +665,11 @@ final class SettingsSearchIndex {
         entries.add(new Entry(guid[0]++, SCREEN_GENERAL, GeneralPreferencesActivity.openConnectionRow,
                 R.string.NM_SettingsSectionConnection, R.string.NM_SettingsSummaryConnection,
                 R.drawable.msg_satellite, R.string.NM_Cat_General, 0, false, true));
-        entries.add(new Entry(guid[0]++, SCREEN_GENERAL, GeneralPreferencesActivity.openContentRow,
-                R.string.NM_SettingsSectionGiftsEmoji, R.string.NM_SettingsSummaryContent,
-                R.drawable.msg_emoji_gem, R.string.NM_Cat_General, 0, false, true));
         entries.add(new Entry(guid[0]++, SCREEN_GENERAL, GeneralPreferencesActivity.openBackupRow,
                 R.string.NM_SettingsSectionDataBackup, R.string.NM_SettingsSummaryDataBackup,
                 R.drawable.files_storage, R.string.NM_Cat_General, 0, false, true));
         entries.add(new Entry(guid[0]++, SCREEN_APPEARANCE, AppearancePreferencesActivity.openNavigationRow,
-                R.string.NM_SettingsSectionNavigationHeader, R.string.NM_SettingsSummaryNavigationHeader,
+                R.string.NM_SettingsSectionNavigationHeader, R.string.NM_PV_Home,
                 R.drawable.msg_folders, R.string.NM_Cat_Appearance, 0, false, true));
         entries.add(new Entry(guid[0]++, SCREEN_APPEARANCE, AppearancePreferencesActivity.openInterfaceRow,
                 R.string.NM_SettingsSectionInterfaceEffects, R.string.NM_SettingsSummaryInterfaceEffects,
@@ -650,7 +699,7 @@ final class SettingsSearchIndex {
                 R.string.Notifications, R.string.NM_SettingsSummaryChatNotifications,
                 R.drawable.msg_notifications, R.string.NM_ChatsMedia, 0, false, true));
         entries.add(new Entry(guid[0]++, SCREEN_CHATS, ChatsPreferencesActivity.openToolsRow,
-                R.string.NM_SettingsSectionTools, R.string.NM_SettingsSummaryChatTools,
+                R.string.NM_SettingsSectionTools, R.string.NM_CP_ToolsHint,
                 R.drawable.msg_settings, R.string.NM_ChatsMedia, 0, false, true));
         return Collections.unmodifiableList(entries);
     }
@@ -687,7 +736,8 @@ final class SettingsSearchIndex {
 
     static Entry indexedRow(Object owner, UItem item) {
         int screen = screenFor(owner);
-        if (screen == 0 || item.id <= 0 || TextUtils.isEmpty(item.text)) return null;
+        if (screen == 0 || item.id <= 0) return null;
+        if (TextUtils.isEmpty(item.text) && !(screen == SCREEN_CAMERA && item.id == CameraPreferencesActivity.cameraImprovementsRow)) return null;
         Entry entry = findEntry(screen, item);
         return entry != null && entry.itemId == item.id ? entry : null;
     }
@@ -722,7 +772,10 @@ final class SettingsSearchIndex {
                 break;
             case SCREEN_ROUND_VIDEO:
                 if (id == 4) return true;
-                if (InstantCameraViewBase.isUsingCamera2Implementation()) return false;
+                if (id == 101) return InstantCameraViewBase.hasTelegramRecorderSettings();
+                boolean telegram = InstantCameraViewBase.isCamera2Enabled(account);
+                if (id >= 102 && id <= 105) return telegram;
+                if (telegram) return false;
                 if (id == 3) return CameraXUtils.isCurrentCameraCameraX() || AppConfig.cameraType == AppConfig.CAMERA_2;
                 if (id == 17 || id == 18) return true;
                 return CameraXUtils.isCurrentCameraCameraX();
@@ -735,6 +788,7 @@ final class SettingsSearchIndex {
                 if (id == 23) return !AppConfig.centerCameraControlButtons;
                 break;
             case SCREEN_PRIVACY:
+                if (id == 16) return org.telegram.messenger.BuildConfig.NIMARKO_PLAY;
                 if (id == 6 || id == 11) return AppConfig.askBiometricsToOpenChat;
                 if (id == 14) return AppConfig.hideArchiveFromChatsList;
                 break;
@@ -764,8 +818,12 @@ final class SettingsSearchIndex {
                     return !"approved".equals(status) && path != null && new File(path).exists();
                 }
                 break;
+            case SCREEN_WHITELIST:
+                if (id == 302) return true;
+                var subscription = app.nimarkogram.messenger.wsbypass.WlAccess.subscription(account);
+                return subscription == null || !"maintenance".equals(subscription.status);
             case SCREEN_INFO_CARDS:
-                if (id != 100 && id != 103) return InfoCardsConfig.isEnabled();
+                if (id != 100 && id != 103 && id != 104) return InfoCardsConfig.isEnabled();
                 break;
             case SCREEN_ADVANCED:
                 if (id == 2) return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
@@ -782,7 +840,14 @@ final class SettingsSearchIndex {
         if (screen == 0 || items == null) {
             return;
         }
+        if (owner instanceof org.telegram.ui.ActionBar.BaseFragment fragment && (screen == SCREEN_CHATS
+                || screen == SCREEN_RECENT || screen == SCREEN_CAMERA)) {
+            SettingsLinks.bindControlTitles(fragment, screen, items);
+        }
         for (UItem item : items) {
+            if (item != null && !TextUtils.isEmpty(item.textValue) && item.instanceOf(SettingsActivity.SettingCell.Factory.class)) {
+                SettingsActivity.SettingCell.Factory.allowValueBelowDescription(item);
+            }
             if (item == null || TextUtils.isEmpty(item.text) || !TextUtils.isEmpty(item.subtext)) {
                 continue;
             }
@@ -808,24 +873,23 @@ final class SettingsSearchIndex {
     }
 
     private static Entry findEntry(int screen, UItem item) {
-        Entry titleMatch = null;
-        for (Entry entry : ENTRIES) {
-            if (entry.screen != screen || entry.itemId == 0) {
-                continue;
-            }
-            boolean sameTitle = TextUtils.equals(entry.title(), item.text);
-            if (entry.itemId == item.id && sameTitle) {
-                return entry;
-            }
-            if (sameTitle) {
-                titleMatch = entry;
-            }
+        SparseArray<Entry> rows = ROWS.get(screen);
+        if (rows == null) return null;
+        Entry direct = rows.get(item.id);
+        if (direct != null && (screen == SCREEN_BOTTOM_TABS && item.id == BottomTabsPreferencesActivity.ID_SHOW_SOURCE
+                || screen == SCREEN_CAMERA && item.id == CameraPreferencesActivity.cameraImprovementsRow
+                || TextUtils.equals(direct.title(), item.text))) return direct;
+        if (TextUtils.isEmpty(item.text)) return null;
+        for (int i = 0; i < rows.size(); i++) {
+            Entry entry = rows.valueAt(i);
+            if (TextUtils.equals(entry.title(), item.text)) return entry;
         }
-        return titleMatch;
+        return null;
     }
 
     private static int screenFor(Object owner) {
         if (owner instanceof org.telegram.ui.RoundVideoSettingsActivity) return SCREEN_ROUND_VIDEO;
+        if (owner instanceof CameraPreferencesActivity) return SCREEN_CAMERA;
         if (owner instanceof GeneralPreferencesActivity) return SCREEN_GENERAL;
         if (owner instanceof AppearancePreferencesActivity) return SCREEN_APPEARANCE;
         if (owner instanceof ChatsPreferencesActivity || owner instanceof MessagesPreferencesActivity) return SCREEN_CHATS;
@@ -877,7 +941,7 @@ final class SettingsSearchIndex {
         if (titleRes == R.string.NM_SnowInHeader) return R.string.NM_SnowInHeader_Desc;
         if (titleRes == R.string.NM_SnowflakesInChat) return R.string.NM_SnowflakesInChat_Desc;
         if (titleRes == R.string.NM_TimeOnStick) return R.string.NM_SettingsDesc_StickerTime;
-        if (titleRes == R.string.NM_Messages_Size) return R.string.NM_SettingsDesc_MessageSize;
+        if (titleRes == R.string.NM_PV_MediaTitle) return R.string.NM_PV_Sizes;
         if (titleRes == R.string.NM_CenterTitleInChat) return R.string.NM_SettingsDesc_CenterChatTitle;
         if (titleRes == R.string.NM_IOSStyleComposer) return R.string.NM_IOSStyleComposer_Desc;
         if (titleRes == R.string.NM_HideBubbleTail) return R.string.NM_HideBubbleTail_Desc;
@@ -886,7 +950,7 @@ final class SettingsSearchIndex {
         if (titleRes == R.string.NM_UnreadBadgeOnBackButton) return R.string.NM_UnreadBadgeOnBackButton_Desc;
         if (titleRes == R.string.NM_CustomWallpapers) return R.string.NM_CustomWallpapers_Desc;
         if (titleRes == R.string.NM_WeekdayNearDate) return R.string.NM_WeekdayNearDate_Desc;
-        if (titleRes == R.string.NM_HideMuteUnmuteButton) return R.string.NM_SettingsDesc_HideMuteButton;
+        if (titleRes == R.string.NM_PV_ChannelTitle) return R.string.NM_PV_ChannelHint;
         if (titleRes == R.string.NM_SortByUnread) return R.string.NM_SettingsDesc_SortUnread;
         if (titleRes == R.string.NM_UnarchiveOnSwipe) return R.string.NM_SettingsDesc_UnarchiveSwipe;
         if (titleRes == R.string.EP_CustomChat) return R.string.EP_CustomChat_Desc;
@@ -898,9 +962,9 @@ final class SettingsSearchIndex {
         if (titleRes == R.string.NM_PreReformRussian) return R.string.NM_PreReformRussian_Desc;
         if (titleRes == R.string.NM_LatexRendering) return R.string.NM_LatexRendering_Desc;
         if (titleRes == R.string.NM_DisableSendHints) return R.string.NM_DisableSendHints_Desc;
-        if (titleRes == R.string.NM_DoubleTapAction) return R.string.NM_SettingsDesc_DoubleTap;
-        if (titleRes == R.string.NM_MsgSlideAction) return R.string.NM_SettingsDesc_MessageSwipe;
-        if (titleRes == R.string.NM_LeftBottomButtonAction) return R.string.NM_SettingsDesc_LeftButton;
+        if (titleRes == R.string.NM_DoubleTapAction) return R.string.NM_PV_TapHint;
+        if (titleRes == R.string.NM_MsgSlideAction) return R.string.NM_PV_SwipeHint;
+        if (titleRes == R.string.NM_LeftBottomButtonAction) return R.string.NM_PV_LeftAction;
         if (titleRes == R.string.ForwardWithoutAuthor) return R.string.NM_SettingsDesc_ForwardWithoutAuthor;
         if (titleRes == R.string.NM_DisableSwipeToNext) return R.string.NM_DisableSwipeToNext_Desc;
         if (titleRes == R.string.NM_DeleteForAll) return R.string.NM_DeleteForAll_Desc;
@@ -913,7 +977,7 @@ final class SettingsSearchIndex {
         if (titleRes == R.string.NM_VideoSeekDuration) return R.string.NM_SettingsDesc_VideoSeek;
         if (titleRes == R.string.NM_DisableReactionsOverlay) return R.string.NM_DisableReactionsOverlay_Desc;
         if (titleRes == R.string.NM_DisableReactionAnim) return R.string.NM_DisableReactionAnim_Desc;
-        if (titleRes == R.string.NM_DisablePremStickAnim) return R.string.NM_DisablePremStickAnim_Desc;
+        if (titleRes == R.string.NM_DisablePremStickAnim) return R.string.NM_PV_EffectHint;
         if (titleRes == R.string.NM_DisablePremStickAutoPlay) return R.string.NM_DisablePremStickAutoPlay_Desc;
         if (titleRes == R.string.NotificationsSound) return R.string.NM_SettingsDesc_NotificationSound;
         if (titleRes == R.string.NM_VibrateInChats) return R.string.NM_SettingsDesc_ChatVibration;
@@ -932,9 +996,9 @@ final class SettingsSearchIndex {
         if (titleRes == R.string.NM_PR_RequireBiometricsToDelete) return R.string.NM_PR_RequireBiometricsToDelete_Desc;
         if (titleRes == R.string.NM_PR_AllowSystemPasscode) return R.string.NM_PR_AllowSystemPasscode_Desc;
         if (titleRes == R.string.NM_PR_TestFingerprint) return R.string.NM_PR_TestFingerprint_Desc;
-        if (titleRes == R.string.NM_FO_TabsHideAllChats) return R.string.NM_SettingsDesc_HideAllChatsTab;
-        if (titleRes == R.string.NM_FO_TabsNoCounter) return R.string.NM_SettingsDesc_FolderCounter;
-        if (titleRes == R.string.NM_FO_TabStyle) return R.string.NM_SettingsDesc_FolderTabStyle;
+        if (titleRes == R.string.NM_FO_TabsHideAllChats) return R.string.NM_PV_FolderStart;
+        if (titleRes == R.string.NM_FO_TabsNoCounter) return R.string.NM_PV_FolderCount;
+        if (titleRes == R.string.NM_FO_TabStyle) return R.string.NM_PV_FolderStyle;
         if (titleRes == R.string.NM_FO_TabStyleStroke) return R.string.NM_FO_TabStyleStroke_Desc;
         if (titleRes == R.string.NM_FO_FolderNameInHeader) return R.string.NM_SettingsDesc_FolderNameHeader;
         if (titleRes == R.string.NM_FO_FoldersAtBottom) return R.string.NM_FO_FoldersAtBottom_Desc;
@@ -945,6 +1009,14 @@ final class SettingsSearchIndex {
         if (titleRes == R.string.Reset) return R.string.NM_SettingsDesc_ResetTabs;
         if (titleRes == R.string.Emoji) return R.string.NM_SettingsDesc_RecentEmoji;
         if (titleRes == R.string.AccDescrStickers) return R.string.NM_SettingsDesc_RecentStickers;
+        if (titleRes == R.string.NM_CP_Appearance) return R.string.NM_CP_AppearanceHint;
+        if (titleRes == R.string.NM_CP_Pencil) return R.string.NM_CP_PencilHint;
+        if (titleRes == R.string.NM_CP_Original) return R.string.NM_CP_OriginalHint;
+        if (titleRes == R.string.NM_CP_Seconds) return R.string.NM_CP_SecondsHint;
+        if (titleRes == R.string.NM_CP_Premium) return R.string.NM_CP_PremiumHint;
+        if (titleRes == R.string.NM_CP_Colors) return R.string.NM_CP_ColorsHint;
+        if (titleRes == R.string.NM_CP_Pattern) return R.string.NM_CP_PatternHint;
+        if (titleRes == R.string.NM_MM_MessageMenuItems) return R.string.NM_SettingsDesc_MenuItems;
         if (titleRes == R.string.NM_MP_ShowSeconds) return R.string.NM_MP_ShowSeconds_Desc;
         if (titleRes == R.string.NM_MP_DisablePremiumStatuses) return R.string.NM_MP_DisablePremiumStatuses_Desc;
         if (titleRes == R.string.NM_MP_ReplyBackground) return R.string.NM_MP_ReplyBackground_Desc;
@@ -957,6 +1029,31 @@ final class SettingsSearchIndex {
         if (titleRes == R.string.NM_MP_ProfileBackgroundColor) return R.string.NM_MP_ProfileBackgroundColor_Desc;
         if (titleRes == R.string.NM_MP_ProfileBackgroundEmoji) return R.string.NM_MP_ProfileBackgroundEmoji_Desc;
         if (titleRes == R.string.NM_NM_AutoDownload) return R.string.NM_NM_AutoDownload_Desc;
+        if (titleRes == R.string.NM_CAM_ControlsSide) return R.string.NM_PV_Controls;
+        if (titleRes == R.string.NM_CameraQuality) return R.string.NM_PV_Capture;
+        if (titleRes == R.string.NM_CAM_FpsRange) return R.string.NM_PV_Fps;
+        if (titleRes == R.string.RoundVideoCameraResolution) return R.string.NM_PV_Capture;
+        if (titleRes == R.string.RoundVideoOutputResolution) return R.string.NM_PV_Output;
+        if (titleRes == R.string.RoundVideoBitrate) return R.string.NM_PV_Bitrate;
+        if (titleRes == R.string.RoundVideoFrameRate) return R.string.NM_PV_Fps;
+        if (titleRes == R.string.NM_MF_Exclusions) return R.string.NM_PV_Exclusions;
+        if (titleRes == R.string.NM_MF_LogicMode) return R.string.NM_PV_Logic;
+        if (titleRes == R.string.NM_MF_ChatWhitelist) return R.string.NM_PV_Only;
+        if (titleRes == R.string.NM_MF_ChatBlacklist) return R.string.NM_PV_Never;
+        if (titleRes == R.string.NM_CardsCustom_Create) return R.string.NM_PV_CardNew;
+        if (titleRes == R.string.NM_CameraStabilisation) return R.string.NM_CP_Stabilize;
+        if (titleRes == R.string.NM_NM_YtAsk) return R.string.NM_CP_AskFormat;
+        if (titleRes == R.string.PluginsCompactView) return R.string.NM_CP_PluginsCompact;
+        if (titleRes == R.string.NM_MF_Filter) return R.string.NM_MF_Filter_Desc;
+        if (titleRes == R.string.NM_MF_Field) return R.string.NM_MF_Field_Desc;
+        if (titleRes == R.string.NM_MF_Translit) return R.string.NM_MF_Translit_Desc;
+        if (titleRes == R.string.NM_MF_Exact_Words) return R.string.NM_MF_Exact_Words_Desc;
+        if (titleRes == R.string.NM_Message_Filtering_Collapse) return R.string.NM_Message_Filtering_Collapse_Desc;
+        if (titleRes == R.string.NM_MF_Transparent) return R.string.NM_MF_Transparent_Desc;
+        if (titleRes == R.string.NM_MF_UseRegex) return R.string.NM_MF_UseRegex_Desc;
+        if (titleRes == R.string.NM_MF_Entities) return R.string.NM_MF_EntitiesDesc;
+        if (titleRes == R.string.NM_MF_HideAll) return R.string.NM_MF_HideAllDesc;
+        if (titleRes == R.string.NM_MF_RegexPatterns) return R.string.NM_MF_Regex_Desc;
         if (titleRes == R.string.PluginsSafeMode) return R.string.PluginsSafeModeInfo2;
         if (titleRes == R.string.PluginsDisableArt) return R.string.PluginsDisableArtInfo;
         if (titleRes == R.string.NM_TA_Appear) return R.string.NM_TA_Appear_Desc;
@@ -989,19 +1086,26 @@ final class SettingsSearchIndex {
         if (titleRes == R.string.NM_DBG_JacksonJSONProvider) return R.string.NM_SettingsDesc_JsonProvider;
         if (titleRes == R.string.NM_MessageMenuItems) return R.string.NM_SettingsDesc_MenuItems;
         if (titleRes == R.string.NM_Menu_Reorder) return R.string.NM_SettingsDesc_MenuOrder;
-        if (titleRes == R.string.NM_MessageMenu) return R.string.NM_SettingsSummaryMessageMenu;
+        if (titleRes == R.string.NM_MessageMenu) return R.string.NM_CP_MenuHint;
         if (titleRes == R.string.NM_Message_Filtering) return R.string.NM_SettingsSummaryMessageFilters;
-        if (titleRes == R.string.SaveForNotifications || titleRes == R.string.Reply
-                || titleRes == R.string.SaveToGallery || titleRes == R.string.NM_MI_CopyPhoto
-                || titleRes == R.string.NM_MI_CopyPhotoAsSticker || titleRes == R.string.SaveToDownloads
-                || titleRes == R.string.ShareFile || titleRes == R.string.NM_MI_ClearFromCache
-                || titleRes == R.string.Forward || titleRes == R.string.NM_MI_ForwardWoAuthorship
-                || titleRes == R.string.AvatarPreviewSearchMessages || titleRes == R.string.NM_MI_SaveToSaved
-                || titleRes == R.string.ReportChat || titleRes == R.string.NM_MI_JSON
-                || titleRes == R.string.NM_MI_ForwardWoCaption || titleRes == R.string.NM_MI_DownloadSticker
-                || titleRes == R.string.AccDescrCustomEmoji || titleRes == R.string.NM_MI_Details) {
-            return R.string.NM_SettingsDesc_MenuItemVisibility;
-        }
+        if (titleRes == R.string.SaveForNotifications) return R.string.NM_PV_Ringtone;
+        if (titleRes == R.string.Reply) return R.string.NM_PV_Reply;
+        if (titleRes == R.string.SaveToGallery) return R.string.NM_PV_Gallery;
+        if (titleRes == R.string.NM_MI_CopyPhoto) return R.string.NM_PV_CopyPhoto;
+        if (titleRes == R.string.NM_MI_CopyPhotoAsSticker) return R.string.NM_PV_AsSticker;
+        if (titleRes == R.string.SaveToDownloads) return R.string.NM_PV_Download;
+        if (titleRes == R.string.ShareFile) return R.string.NM_PV_Share;
+        if (titleRes == R.string.NM_MI_ClearFromCache) return R.string.NM_PV_Clear;
+        if (titleRes == R.string.Forward) return R.string.NM_PV_Forward;
+        if (titleRes == R.string.NM_MI_ForwardWoAuthorship) return R.string.NM_PV_WithoutName;
+        if (titleRes == R.string.AvatarPreviewSearchMessages) return R.string.NM_PV_History;
+        if (titleRes == R.string.NM_MI_SaveToSaved) return R.string.NM_PV_Saved;
+        if (titleRes == R.string.ReportChat) return R.string.NM_PV_Report;
+        if (titleRes == R.string.NM_MI_JSON) return R.string.NM_PV_Json;
+        if (titleRes == R.string.NM_MI_ForwardWoCaption) return R.string.NM_PV_NoCaption;
+        if (titleRes == R.string.NM_MI_DownloadSticker) return R.string.NM_PV_StickerFile;
+        if (titleRes == R.string.AccDescrCustomEmoji) return R.string.NM_PV_CustomEmoji;
+        if (titleRes == R.string.NM_MI_Details) return R.string.NM_PV_Details;
         return 0;
     }
 

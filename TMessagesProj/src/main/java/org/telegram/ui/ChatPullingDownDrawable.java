@@ -748,7 +748,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             if (time - lastHapticTime > 100) {
                 if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
                     try {
-                        parent.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                        app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(parent, HapticFeedbackConstants.KEYBOARD_TAP);
                     } catch (Exception ignored) {}
                 }
                 lastHapticTime = time;

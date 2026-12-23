@@ -352,7 +352,7 @@
     <string name="NM_DocText">टेक्स्ट</string>
     <string name="NM_DocTextTooLarge">यह फ़ाइल बिल्ट-इन टेक्स्ट व्यूअर के लिए बहुत बड़ी है।</string>
     <string name="NM_DocTimeout">इस दस्तावेज़ को प्रोसेस करने में बहुत ज़्यादा समय लगा।</string>
-    <string name="NM_DocViewerDescription">NimarkoGram में PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) और टेक्स्ट फ़ाइलें खोलें।</string>
+    <string name="NM_DocViewerDescription">PDF, DOCX, XLSX, PPTX और टेक्स्ट फ़ाइलें खोलें</string>
     <string name="NM_DocViewerTitle">बिल्ट-इन दस्तावेज़ व्यूअर</string>
     <string name="NM_DocZoomIn">ज़ूम इन करें</string>
     <string name="NM_DocZoomOut">ज़ूम आउट करें</string>
@@ -488,7 +488,7 @@
     <string name="NM_MF_RegexPatterns">रेगुलर एक्सप्रेशन</string>
     <string name="NM_MF_Regex_Desc">हर लाइन में एक पैटर्न लिखें। अमान्य पैटर्न छोड़ दिए जाएँगे।</string>
     <string name="NM_MF_RevealFiltered">फ़िल्टर किया गया मैसेज दिखाएँ</string>
-    <string name="NM_MF_Title">मैसेज फ़िल्टर करना</string>
+    <string name="NM_MF_Title">मैसेज फ़िल्टर</string>
     <string name="NM_MF_Translit">लिप्यंतरण पहचानें</string>
     <string name="NM_MF_Translit_Desc">लैटिन अक्षरों में लिखे सिरिलिक शब्द भी मिलाएँ। इससे CPU का थोड़ा ज़्यादा इस्तेमाल होगा।</string>
     <string name="NM_MF_Transparent">फ़िल्टर किए मैसेज हल्के दिखाएँ</string>
@@ -543,10 +543,10 @@
     <string name="NM_MediaGlow_Blur">ब्लर</string>
     <string name="NM_MediaGlow_Desc">मीडिया के किनारों को हल्के ब्लर वाले बैकग्राउंड से भरें।</string>
     <string name="NM_MediaSendChoiceAudio">ऑडियो</string>
-    <string name="NM_MediaSendChoiceDescription">चुनें कि मीडिया कैसे भेजा जाए।</string>
+    <string name="NM_MediaSendChoiceDescription">वीडियो, ऑडियो या लिंक चुनने दें</string>
     <string name="NM_MediaSendChoiceLink">लिंक के तौर पर</string>
     <string name="NM_MediaSendChoiceMedia">मीडिया</string>
-    <string name="NM_MediaSendChoiceSetting">भेजने से पहले चुनें</string>
+    <string name="NM_MediaSendChoiceSetting">भेजने से पहले पूछें</string>
     <string name="NM_MediaSendChoiceTitle">भेजने का फ़ॉर्मैट</string>
     <string name="NM_MediaSendChoiceVideo">वीडियो</string>
     <string name="NM_Menu_Haptic">हैप्टिक फ़ीडबैक</string>
@@ -576,8 +576,8 @@
     <string name="NM_MsgSlideAction">मैसेज स्वाइप करने की कार्रवाई</string>
     <string name="NM_NM_AlreadyDownloading">⏳ डाउनलोड पहले से चल रहा है। थोड़ा इंतज़ार करें।</string>
     <string name="NM_NM_AuthFailed">पुष्टि नहीं हो सकी। बाद में फिर कोशिश करें।</string>
-    <string name="NM_NM_AutoDownload">लिंक भेजने पर डाउनलोड करें</string>
-    <string name="NM_NM_AutoDownload_Desc">मैसेज में सिर्फ़ समर्थित लिंक होने पर डाउनलोड अपने-आप शुरू होगा।</string>
+    <string name="NM_NM_AutoDownload">अपने आप डाउनलोड करें</string>
+    <string name="NM_NM_AutoDownload_Desc">जब आप बिना टेक्स्ट के एक लिंक भेजें तो मीडिया डाउनलोड करें</string>
     <string name="NM_NM_Download">डाउनलोड करें</string>
     <string name="NM_NM_Downloading">⏳ डाउनलोड हो रहा है…</string>
     <string name="NM_NM_FormatAudio">ऑडियो</string>
@@ -845,6 +845,7 @@
     <string name="NM_SettingsSectionMediaPlayback">मीडिया और प्लेबैक</string>
     <string name="NM_SettingsSectionMediaRecording">मीडिया और रिकॉर्डिंग</string>
     <string name="NM_SettingsSectionNavigation">नेविगेशन</string>
+    <string name="NM_AP_Header">हेडर</string>
     <string name="NM_SettingsSectionNavigationHeader">नेविगेशन और हेडर</string>
     <string name="NM_SettingsSectionNavigationLayout">नेविगेशन और लेआउट</string>
     <string name="NM_SettingsSectionNotificationsStories">सूचनाएँ और स्टोरीज़</string>
@@ -926,7 +927,7 @@
     <string name="NM_StickerSavedHint">स्टिकर डाउनलोड फ़ोल्डर में सेव हुआ</string>
     <string name="NM_StickerSize">स्टिकर का आकार</string>
     <string name="NM_StickerSizeBig">बड़ा</string>
-    <string name="NM_StickerSizePreviewReply">चाँद की ओर 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">हाहा 😂</string>
     <string name="NM_StickerSizeSmall">छोटा</string>
     <string name="NM_SwitchStyle">स्विच की शैली</string>

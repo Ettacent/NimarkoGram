@@ -42,6 +42,7 @@ public abstract class UniversalPreferencesActivity extends UniversalFragment {
         cancelPendingListWork();
         View view = super.createView(context);
         prepareListCallbacks();
+        listView.setAccessibleItemClicks(true);
         listView.setTranslateSelector(true);
         ViewCompat.setOnApplyWindowInsetsListener(view, this::onInsetsInternal);
         ViewCompat.requestApplyInsets(view);

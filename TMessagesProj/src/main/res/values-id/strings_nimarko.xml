@@ -349,7 +349,7 @@
     <string name="NM_DocText">Teks</string>
     <string name="NM_DocTextTooLarge">Berkas ini terlalu besar untuk penampil teks bawaan.</string>
     <string name="NM_DocTimeout">Dokumen ini terlalu lama diproses.</string>
-    <string name="NM_DocViewerDescription">Buka PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), dan berkas teks di NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">Buka berkas PDF, DOCX, XLSX, PPTX, dan teks</string>
     <string name="NM_DocViewerTitle">Penampil dokumen bawaan</string>
     <string name="NM_DocZoomIn">Perbesar</string>
     <string name="NM_DocZoomOut">Perkecil</string>
@@ -485,7 +485,7 @@
     <string name="NM_MF_RegexPatterns">Ekspresi reguler</string>
     <string name="NM_MF_Regex_Desc">Satu pola per baris. Pola yang tidak valid dilewati.</string>
     <string name="NM_MF_RevealFiltered">Tampilkan pesan tersaring</string>
-    <string name="NM_MF_Title">Penyaringan pesan</string>
+    <string name="NM_MF_Title">Filter pesan</string>
     <string name="NM_MF_Translit">Deteksi transliterasi</string>
     <string name="NM_MF_Translit_Desc">Cocokkan juga kata Kiril yang ditulis dengan huruf Latin. Sedikit menambah beban CPU.</string>
     <string name="NM_MF_Transparent">Redupkan pesan tersaring</string>
@@ -540,10 +540,10 @@
     <string name="NM_MediaGlow_Blur">Efek buram</string>
     <string name="NM_MediaGlow_Desc">Isi tepi media dengan latar buram lembut.</string>
     <string name="NM_MediaSendChoiceAudio">Audio</string>
-    <string name="NM_MediaSendChoiceDescription">Pilih cara mengirim media.</string>
+    <string name="NM_MediaSendChoiceDescription">Tawarkan pilihan video, audio, atau tautan</string>
     <string name="NM_MediaSendChoiceLink">Sebagai tautan</string>
     <string name="NM_MediaSendChoiceMedia">Media</string>
-    <string name="NM_MediaSendChoiceSetting">Pilih sebelum mengirim</string>
+    <string name="NM_MediaSendChoiceSetting">Tanya sebelum mengirim</string>
     <string name="NM_MediaSendChoiceTitle">Format pengiriman</string>
     <string name="NM_MediaSendChoiceVideo">Video</string>
     <string name="NM_Menu_Haptic">Umpan balik haptik</string>
@@ -571,8 +571,8 @@
     <string name="NM_MsgSlideAction">Tindakan saat menggeser pesan</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Unduhan sudah berjalan. Harap tunggu.</string>
     <string name="NM_NM_AuthFailed">Verifikasi gagal. Coba lagi nanti.</string>
-    <string name="NM_NM_AutoDownload">Unduh saat mengirim tautan</string>
-    <string name="NM_NM_AutoDownload_Desc">Jika pesan hanya berisi tautan yang didukung, unduhan dimulai secara otomatis.</string>
+    <string name="NM_NM_AutoDownload">Unduh otomatis</string>
+    <string name="NM_NM_AutoDownload_Desc">Unduh media saat Anda mengirim satu tautan tanpa teks</string>
     <string name="NM_NM_Download">Unduh</string>
     <string name="NM_NM_Downloading">⏳ Mengunduh…</string>
     <string name="NM_NM_FormatAudio">Audio</string>
@@ -819,6 +819,7 @@
     <string name="NM_SettingsSectionMediaPlayback">Media dan pemutaran</string>
     <string name="NM_SettingsSectionMediaRecording">Media dan perekaman</string>
     <string name="NM_SettingsSectionNavigation">Navigasi</string>
+    <string name="NM_AP_Header">Bilah atas</string>
     <string name="NM_SettingsSectionNavigationHeader">Navigasi dan bilah atas</string>
     <string name="NM_SettingsSectionNavigationLayout">Navigasi dan tata letak</string>
     <string name="NM_SettingsSectionNotificationsStories">Notifikasi dan cerita</string>
@@ -900,7 +901,7 @@
     <string name="NM_StickerSavedHint">Stiker disimpan di folder Unduhan</string>
     <string name="NM_StickerSize">Ukuran stiker</string>
     <string name="NM_StickerSizeBig">Besar</string>
-    <string name="NM_StickerSizePreviewReply">Ke bulan 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">hahaha 😂</string>
     <string name="NM_StickerSizeSmall">Kecil</string>
     <string name="NM_SwitchStyle">Gaya sakelar</string>

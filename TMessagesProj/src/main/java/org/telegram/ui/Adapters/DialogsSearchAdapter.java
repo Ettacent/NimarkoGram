@@ -112,12 +112,46 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
 
     private volatile Filter currentMessagesFilter = Filter.All;
     private boolean forceLoadingMessages;
+    private int queryRevision;
+    private int filterRevision;
+
+    protected RecyclerView searchResultsList() {
+        return null;
+    }
+
+    public int getFilterRevision() {
+        return filterRevision;
+    }
+
+    private boolean showMessagePlaceholder() {
+        return lastSearchId != 0 && searchForumDialogId == 0 && searchResultMessages.isEmpty()
+                && (currentMessagesFilter != Filter.All || forceLoadingMessages);
+    }
+
     public void resetFilter() {
-        if (currentMessagesFilter != Filter.All) {
-            currentMessagesFilter = Filter.All;
-            loadMoreSearchMessages();
-            notifyDataSetChanged();
+        changeMessagesFilter(Filter.All, false);
+    }
+
+    private void changeMessagesFilter(Filter filter, boolean showProgress) {
+        final int request = ++filterRevision;
+        if (filter == currentMessagesFilter) return;
+        final RecyclerView list = searchResultsList();
+        if (list != null && list.isComputingLayout()) {
+            final int generation = searchGeneration;
+            list.postOnAnimation(() -> {
+                if (list.getAdapter() == this && request == filterRevision && generation == searchGeneration) {
+                    changeMessagesFilter(filter, showProgress);
+                }
+            });
+            return;
         }
+        currentMessagesFilter = filter;
+        searchResultMessages.clear();
+        nextSearchRate = 0;
+        lastMessagesSearchFilterFlags = -1;
+        forceLoadingMessages = showProgress;
+        loadMoreSearchMessages();
+        notifyDataSetChanged();
     }
 
     private final Context mContext;
@@ -355,6 +389,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                 }
                 if (lastMessagesSearchId != searchId) {
                     searchResultMessages.clear();
+                    searchForumResultMessages.clear();
                 }
                 searchWas = true;
                 if (delegate != null) {
@@ -615,9 +650,6 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         req.filter = new TLRPC.TL_inputMessagesFilterEmpty();
         req.flags |= 1;
         req.folder_id = folderId;
-        if (!query.equals(lastMessagesSearchString)) {
-            forceLoadingMessages = false;
-        }
         if (query.equals(lastMessagesSearchString) && lastMessagesSearchFilterFlags == filterFlags && !searchResultMessages.isEmpty() && lastMessagesSearchId == searchId) {
             MessageObject lastMessage = searchResultMessages.get(searchResultMessages.size() - 1);
             req.offset_id = lastMessage.getId();
@@ -734,8 +766,10 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                             delegate.runResultsEnterAnimation();
                         }
                         if (!isCurrentMessagesRequest(searchId, currentReqId, filterFlags)) return;
-                        globalSearchCollapsed = true;
-                        phoneCollapsed = true;
+                        if (req.offset_id == 0) {
+                            globalSearchCollapsed = true;
+                            phoneCollapsed = true;
+                        }
                         forceLoadingMessages = false;
                         if (messagesEmptyLayout != null) {
                             messagesEmptyLayout.setQuery(lastMessagesSearchString);
@@ -773,9 +807,11 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             reqId = networkRequestId;
             if (networkRequestId == 0) {
                 messagesRequestPending = false;
+                final boolean removePlaceholders = forceLoadingMessages;
                 forceLoadingMessages = false;
                 setSearchPending(SEARCH_MESSAGES, false);
                 if (delegate != null) delegate.searchStateChanged(waitingResponseCount > 0, true);
+                if (removePlaceholders && isCurrentMessagesRequest(searchId, currentReqId, filterFlags)) notifyDataSetChanged();
             }
         }
     }
@@ -1089,6 +1125,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             }
             if (lastMessagesSearchId != searchId) {
                 searchResultMessages.clear();
+                searchForumResultMessages.clear();
             }
             searchWas = true;
             for (int i = 0; i < result.size(); ++i) {
@@ -1189,6 +1226,14 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     int waitingResponseCount;
 
     public void searchDialogs(String text, int folderId, boolean allowPublicPosts) {
+        final int request = ++queryRevision;
+        final RecyclerView list = searchResultsList();
+        if (list != null && list.isComputingLayout()) {
+            list.postOnAnimation(() -> {
+                if (request == queryRevision && list.getAdapter() == this) searchDialogs(text, folderId, allowPublicPosts);
+            });
+            return;
+        }
         final long forumDialogId = delegate != null ? delegate.getSearchForumDialogId() : 0;
         if (text != null && text.equals(lastSearchText) && (folderId == this.folderId || TextUtils.isEmpty(text))
                 && forumDialogId == searchForumDialogId && allowPublicPosts == lastAllowPublicPosts) {
@@ -1197,6 +1242,12 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         final String query = text == null ? null : text.trim();
         final int searchId = ++searchGeneration;
         lastSearchId = TextUtils.isEmpty(query) ? 0 : searchId;
+        forceLoadingMessages = lastSearchId != 0 && forumDialogId == 0 && currentMessagesFilter != Filter.All
+                && needMessagesSearch != 0 && dialogsType != DialogsActivity.DIALOGS_TYPE_BOT_REQUEST_PEER;
+        if (needMessagesSearch == 2 || forumDialogId != 0 || searchForumDialogId != 0) {
+            searchForumResultMessages.clear();
+            searchResultMessages.clear();
+        }
         lastSearchText = text;
         this.folderId = folderId;
         searchForumDialogId = forumDialogId;
@@ -1271,7 +1322,6 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             lastMessagesSearchFilterFlags = 0;
             currentMessagesQuery = null;
             nextSearchRate = 0;
-            forceLoadingMessages = false;
             messagesSearchEndReached = true;
             localMessagesSearchEndReached = true;
             publicPostsTotalCount = 0;
@@ -1480,18 +1530,19 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
 
     @Override
     public int getItemCount() {
+        localMessagesLoadingRow = -1;
         int count = 0;
         if (!publicPosts.isEmpty()) {
             count += publicPosts.size() + 1;
         }
         if (!searchResultHashtags.isEmpty()) {
             count += searchResultHashtags.size() + 1;
-            return count;
+            return currentItemCount = count;
         }
         if (isRecentSearchDisplayed()) {
             count += getRecentItemsCount();
             if (!searchWas) {
-                return count;
+                return currentItemCount = count;
             }
         }
         if (!searchTopics.isEmpty()) {
@@ -1527,13 +1578,13 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         }
         int localMessagesCount = searchForumResultMessages.size();
         if (localMessagesCount != 0) {
-            count += 1 + localMessagesCount + (localMessagesSearchEndReached ? 0 : 1);
-        }
-        if (!localMessagesSearchEndReached) {
-            localMessagesLoadingRow = count;
+            count += 1 + localMessagesCount;
+            if (!localMessagesSearchEndReached) {
+                localMessagesLoadingRow = count++;
+            }
         }
         int messagesCount = searchResultMessages.size();
-        if ((currentMessagesFilter != Filter.All || forceLoadingMessages) && searchResultMessages.isEmpty()) {
+        if (showMessagePlaceholder()) {
             messagesCount = forceLoadingMessages ? 3 : 1;
         }
         if (!searchForumResultMessages.isEmpty() && !localMessagesSearchEndReached) {
@@ -1541,9 +1592,6 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         }
         if (messagesCount != 0) {
             count += 1 + messagesCount + (messagesSearchEndReached ? 0 : 1);
-        }
-        if (localMessagesSearchEndReached) {
-            localMessagesLoadingRow = count;
         }
         return currentItemCount = count;
     }
@@ -1719,7 +1767,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         }
         i -= localMessagesCount;
         int messagesCount = searchResultMessages.isEmpty() ? 0 : searchResultMessages.size() + 1;
-        if ((currentMessagesFilter != Filter.All || forceLoadingMessages) && searchResultMessages.isEmpty()) {
+        if (showMessagePlaceholder()) {
             messagesCount = forceLoadingMessages ? 4 : 2;
         }
         if (i > 0 && i < messagesCount) {
@@ -2145,7 +2193,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                     int globalCount = globalSearch.isEmpty() && sponsoredPeers.isEmpty() ? 0 : globalSearchCount + sponsoredPeers.size() + 1;
                     int localMessagesCount = searchForumResultMessages.isEmpty() ? 0 : searchForumResultMessages.size() + 1;
                     int messagesCount = searchResultMessages.isEmpty() ? 0 : searchResultMessages.size() + 1;
-                    if ((currentMessagesFilter != Filter.All || forceLoadingMessages) && searchResultMessages.isEmpty()) {
+                    if (showMessagePlaceholder()) {
                         messagesCount = forceLoadingMessages ? 4 : 2;
                     }
                     String title = null;
@@ -2266,13 +2314,8 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                                     for (Filter f : Filter.values()) {
                                         final boolean isCurrent = f.flags == currentMessagesFilter.flags;
                                         o.addChecked(isCurrent, LocaleController.getString(f.strResId), () -> {
-                                            if (isCurrent) return;
-                                            cell.setRightText(getFilterFromString(currentMessagesFilter = f));
-                                            cell.setRightTextMargin(6);
-                                            searchResultMessages.clear();
-                                            forceLoadingMessages = true;
-                                            loadMoreSearchMessages();
-                                            notifyDataSetChanged();
+                                            if (isCurrent || generation != searchGeneration) return;
+                                            changeMessagesFilter(f, true);
                                         });
                                     }
                                     o
@@ -2424,7 +2467,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         }
         int globalCount = sponsoredPeers.isEmpty() && globalSearch.isEmpty() ? 0 : globalSearchCount + sponsoredPeers.size() + 1;
         int messagesCount = searchResultMessages.isEmpty() ? 0 : searchResultMessages.size() + 1;
-        if ((currentMessagesFilter != Filter.All || forceLoadingMessages) && searchResultMessages.isEmpty()) {
+        if (showMessagePlaceholder()) {
             messagesCount = forceLoadingMessages ? 4 : 2;
         }
         if (!searchForumResultMessages.isEmpty() && !localMessagesSearchEndReached) {

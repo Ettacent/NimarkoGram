@@ -31,6 +31,15 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
 
+import app.nimarkogram.messenger.ui.MessageMenuTelegramPlus;
+import app.nimarkogram.messenger.preferences.components.PremiumEffectPreview;
+import app.nimarkogram.messenger.preferences.components.DialogOrderPreview;
+import app.nimarkogram.messenger.preferences.components.ReactionsPreview;
+import app.nimarkogram.messenger.preferences.components.InputExamples;
+import app.nimarkogram.messenger.preferences.components.GifSpoilerPreview;
+import app.nimarkogram.messenger.preferences.components.MediaFramePreview;
+import app.nimarkogram.messenger.preferences.components.GesturePreview;
+import app.nimarkogram.messenger.preferences.components.PreviewLayout;
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.utils.chats.ChatHelper2;
 import app.nimarkogram.messenger.utils.VibrateUtils;
@@ -49,7 +58,16 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
     private static final int PAGE_NOTIFICATIONS = 6;
     private static final int PAGE_TOOLS = 7;
 
+    private PremiumEffectPreview effectPreview;
+    private DialogOrderPreview orderPreview;
+    private InputExamples inputExamples;
+    private GifSpoilerPreview gifPreview;
+    private MediaFramePreview seekPreview;
+    private GesturePreview gesturePreview;
+    private ReactionsPreview reactionsPreview;
+
     static final int openChatListRow = 1_001;
+    static final int localPremiumEmojisRow = 43;
     static final int openInputRow = 1_002;
     static final int openGesturesRow = 1_003;
     static final int openMediaRow = 1_004;
@@ -62,8 +80,7 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
     private static final int sortByUnreadRow = 1, unarchiveOnSwipeRow = 2, forwardWithoutAuthorRow = 3,
             customChatRow = 4, recentEmojisStickersRow = 5;
 
-    private static final int pencilIconRow = 14, forwardDateRow = 15,
-            sendAsChannelButtonRow = 17, chatMenuShortcutsRow = 19;
+    private static final int sendAsChannelButtonRow = 17, chatMenuShortcutsRow = 19;
 
     private static final int doubleTapRow = 30, slideActionRow = 31, leftBottomBtnRow = 32, autoQuoteRow = 33,
             disableSwipeToNextRow = 34, deleteForAllRow = 35, directShareRow = 36, disableVibrationRow = 37,
@@ -79,7 +96,9 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
 
     private static final int notificationSoundRow = 70, vibrateInChatsRow = 71;
 
-    private static final int messageMenuRow = 80, messageFilterRow = 81;
+    static final int messageMenuRow = 80, messageAppearanceRow = 82;
+    static final int chatAppearanceRow = 83;
+    static final int messageFilterRow = 81;
 
     public ChatsPreferencesActivity() {
         this(PAGE_OVERVIEW);
@@ -99,9 +118,9 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             case openNotificationsRow -> PAGE_NOTIFICATIONS;
             case openToolsRow -> PAGE_TOOLS;
             case sortByUnreadRow, unarchiveOnSwipeRow, customChatRow -> PAGE_CHAT_LIST;
-            case recentEmojisStickersRow, pencilIconRow, forwardDateRow, sendAsChannelButtonRow,
+            case recentEmojisStickersRow, sendAsChannelButtonRow,
                     autoQuoteRow, hideKbdSliderRow, preReformRussianRow, latexRenderingRow,
-                    disableSendHintsRow, dictationInsteadOfVoiceRow -> PAGE_INPUT;
+                    disableSendHintsRow, dictationInsteadOfVoiceRow, localPremiumEmojisRow -> PAGE_INPUT;
             case doubleTapRow, slideActionRow, leftBottomBtnRow, forwardWithoutAuthorRow,
                     disableSwipeToNextRow, deleteForAllRow, disableVibrationRow -> PAGE_GESTURES;
             case largePhotosRow, playVideoOnVolumeBtnRow, autoPauseVideoRow,
@@ -109,7 +128,7 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             case reactionsOverlayRow, reactionAnimationRow, premStickAnimRow,
                     premStickAutoplayRow -> PAGE_REACTIONS;
             case notificationSoundRow, vibrateInChatsRow -> PAGE_NOTIFICATIONS;
-            case chatMenuShortcutsRow, directShareRow, messageMenuRow, messageFilterRow -> PAGE_TOOLS;
+            case chatMenuShortcutsRow, directShareRow, messageFilterRow -> PAGE_TOOLS;
             default -> PAGE_OVERVIEW;
         };
         return new ChatsPreferencesActivity(targetPage);
@@ -131,14 +150,52 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
 
     @Override
     public View createView(Context context) {
+        effectPreview = null;
+        orderPreview = null;
+        reactionsPreview = null;
+        inputExamples = null;
+        gifPreview = null;
+        seekPreview = null;
+        gesturePreview = null;
         setMD3(true);
-        return super.createView(context);
+        android.widget.FrameLayout root = (android.widget.FrameLayout) super.createView(context);
+        if (page == PAGE_GESTURES) {
+            gesturePreview = new GesturePreview(context, this, getDoubleTapActionValue(), getSlideActionValue());
+            gesturePreview.setChooseLeftAction(() -> showLeftBottomButtonSelector(this::refreshGestures));
+            PreviewLayout.attach(root, listView, gesturePreview);
+        }
+        return root;
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (inputExamples != null) inputExamples.refresh(false);
+        if (gifPreview != null) gifPreview.refresh(false);
+        if (seekPreview != null) seekPreview.refresh(false);
+        if (effectPreview != null) effectPreview.refresh(true);
+        if (orderPreview != null) orderPreview.refresh(false);
+        if (gesturePreview != null) {
+            gesturePreview.refresh(getDoubleTapActionValue(), getSlideActionValue(), false);
+            if (listView != null && listView.adapter != null) listView.adapter.update(false);
+        }
+        if (reactionsPreview != null) reactionsPreview.refresh(false);
+    }
+
+    @Override public void onPause() {
+        if (effectPreview != null) effectPreview.refresh(false);
+        if (seekPreview != null) seekPreview.refresh(false);
+        if (gesturePreview != null) gesturePreview.onPause();
+        if (reactionsPreview != null) reactionsPreview.stopEffects();
+        super.onPause();
     }
 
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         switch (page) {
             case PAGE_CHAT_LIST -> {
+                if (orderPreview == null) orderPreview = new DialogOrderPreview(getContext(), this);
+                items.add(UItem.asCustom(orderPreview));
+                items.add(UItem.asShadow(null));
                 items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionDisplay)));
                 fillChatList(items);
                 items.add(UItem.asShadow(getString(R.string.NM_SettingsSummaryChatList)));
@@ -148,12 +205,14 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             case PAGE_MEDIA -> {
                 items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionMediaPlayback)));
                 fillMedia(items);
-                items.add(UItem.asShadow(null));
             }
             case PAGE_REACTIONS -> {
-                items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionReactionsEffects)));
+                if (reactionsPreview == null) reactionsPreview = new ReactionsPreview(getContext(), this);
+                items.add(UItem.asCustom(reactionsPreview));
+                items.add(UItem.asHeader(getString(R.string.Reactions)));
                 fillReactions(items);
-                items.add(UItem.asShadow(getString(R.string.NM_SettingsSummaryReactionsEffects)));
+                items.add(UItem.asShadow(!AppConfig.disablePremStickAnim && AppConfig.disablePremStickAutoPlay
+                        && MessageMenuTelegramPlus.shouldAnimate() ? getString(R.string.NM_PV_StickerHint) : null));
             }
             case PAGE_NOTIFICATIONS -> {
                 items.add(UItem.asHeader(getString(R.string.Notifications)));
@@ -172,6 +231,16 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
     public static final int DOWNLOAD_LINK = 1102;
 
     private void fillOverview(ArrayList<UItem> items) {
+        items.add(UItem.asHeader(getString(R.string.NM_MessagesGroup)));
+        items.add(asSettingsLink(messageAppearanceRow, IconBackgroundColors.BLUE,
+                R.drawable.msg_msgbubble3, getString(R.string.NM_ProfileReplyBackground),
+                getString(R.string.NM_SettingsSummaryMessagesProfiles)));
+        items.add(asSettingsLink(messageMenuRow, IconBackgroundColors.PURPLE,
+                R.drawable.msg_list, getString(R.string.NM_MessageMenu),
+                getString(R.string.NM_CP_MenuHint)));
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.NM_Cat_Chats)));
         items.add(asSettingsLink(openChatListRow, IconBackgroundColors.BLUE,
                 R.drawable.msg_folders, getString(R.string.NM_SettingsSectionChatList),
                 getString(R.string.NM_SettingsSummaryChatList)));
@@ -200,7 +269,7 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                 getString(R.string.NM_SettingsSummaryChatNotifications)));
         items.add(asSettingsLink(openToolsRow, IconBackgroundColors.ORANGE_DEEP,
                 R.drawable.msg_settings, getString(R.string.NM_SettingsSectionTools),
-                getString(R.string.NM_SettingsSummaryChatTools)));
+                getString(R.string.NM_CP_ToolsHint)));
         items.add(UItem.asShadow(null));
     }
 
@@ -209,6 +278,10 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         items.add(asSettingsLink(recentEmojisStickersRow, IconBackgroundColors.PURPLE,
                 R.drawable.msg_recent, getString(R.string.NM_Slider_RecentEmojisAndStickers),
                 getString(R.string.NM_CH_RecentEmojisStickers_Desc)));
+        items.add(SettingsHelper.asSwitchCG(localPremiumEmojisRow,
+                        getString(R.string.NM_GEN_LocalPremiumEmoji),
+                        getString(R.string.NM_GEN_LocalPremiumEmoji_Desc))
+                .setChecked(AppConfig.localPremiumEmojis));
         items.add(SettingsHelper.asSwitchCG(sendAsChannelButtonRow,
                         getString(R.string.NM_HideSendAsChannel),
                         getString(R.string.NM_HideSendAsChannelDesc))
@@ -227,11 +300,9 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                 AppConfig::setHideKeyboardOnScrollIntensity).setId(hideKbdSliderRow));
         items.add(UItem.asShadow(getString(R.string.NM_SettingsDesc_HideKeyboardOnScroll)));
 
+        if (inputExamples == null) inputExamples = new InputExamples(getContext(), this);
+        items.add(UItem.asCustom(inputExamples));
         items.add(UItem.asHeader(getString(R.string.NM_MessagesGroup)));
-        items.add(SettingsHelper.asSwitchCG(pencilIconRow, getString(R.string.AP_ShowPencilIcon))
-                .setChecked(AppConfig.showPencilIcon));
-        items.add(SettingsHelper.asSwitchCG(forwardDateRow, getString(R.string.NM_ForwardMsgDate))
-                .setChecked(AppConfig.msgForwardDate));
         items.add(SettingsHelper.asSwitchCG(autoQuoteRow,
                         getString(R.string.NM_AutoQuoteReplies),
                         getString(R.string.NM_AutoQuoteReplies_Desc))
@@ -310,13 +381,55 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                         getString(R.string.NM_AutoPauseVideo),
                         getString(R.string.NM_AutoPauseVideo_Desc))
                 .setChecked(AppConfig.autoPauseVideo));
+        items.add(UItem.asShadow(null));
+        if (gifPreview == null) gifPreview = new GifSpoilerPreview(getContext(), this, this::updateItemsAfterToggle);
+        items.add(UItem.asCustom(gifPreview));
         items.add(SettingsHelper.asSwitchCG(gifSpoilersRow, getString(R.string.NM_MSG_GifSpoilers))
                 .setChecked(AppConfig.gifSpoilers));
+        items.add(UItem.asShadow(gifPreview.isClickable() ? getString(R.string.NM_PV_TapSpoiler) : null));
+        if (seekPreview == null) seekPreview = new MediaFramePreview(getContext(), this, true);
+        items.add(UItem.asCustom(seekPreview));
         items.add(UItem.asHeader(getString(R.string.NM_VideoSeekDuration)));
-        items.add(UItem.asIntSlideView(1, 0, AppConfig.videoSeekDuration, 25,
-                val -> val == 0 ? getString(R.string.NM_WSB_Status_Off) : String.valueOf(val),
-                AppConfig::setVideoSeekDuration).setId(videoSeekSliderRow));
-        items.add(UItem.asShadow(getString(R.string.NM_SettingsDesc_VideoSeek)));
+        UItem step = UItem.asIntSlideView(1, 0, AppConfig.videoSeekDuration, 25,
+                val -> val == 0 ? getString(R.string.NM_WSB_Status_Off) : String.valueOf(val), null)
+                .setId(videoSeekSliderRow);
+        boolean[] dragging = {false};
+        MediaFramePreview sample = seekPreview;
+        step.intCallback = value -> {
+            step.intValue = value;
+            AppConfig.setVideoSeekDuration(value);
+            sample.refresh(true);
+            if (listView != null && listView.adapter != null) {
+                UItem current = listView.adapter.findItem(videoSeekSliderRow);
+                if (current != null) current.intValue = value;
+            }
+            if (!dragging[0]) updateSeekHint();
+        };
+        ((org.telegram.ui.Cells.SlideIntChooseView.Options) step.object).onPressed = pressed -> {
+            dragging[0] = pressed;
+            sample.setSeeking(pressed);
+            if (!pressed) updateSeekHint();
+        };
+        items.add(step);
+        items.add(UItem.asShadow(seekHint()));
+    }
+
+    private CharSequence seekHint() {
+        return AppConfig.videoSeekDuration > 0 ? getString(R.string.NM_PV_Seek) : null;
+    }
+
+    private void updateSeekHint() {
+        if (listView == null || listView.adapter == null) return;
+        for (int i = 0; i + 1 < listView.adapter.getItemCount(); i++) {
+            if (listView.adapter.getItem(i).id != videoSeekSliderRow) continue;
+            UItem hint = listView.adapter.getItem(i + 1);
+            CharSequence next = seekHint();
+            if (hint.viewType == UniversalAdapter.VIEW_TYPE_SHADOW && !android.text.TextUtils.equals(next, hint.text)) {
+                hint.text = next;
+                listView.adapter.notifyItemChanged(i + 1);
+            }
+            return;
+        }
     }
 
     private void fillReactions(ArrayList<UItem> items) {
@@ -328,9 +441,14 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                         getString(R.string.NM_DisableReactionAnim),
                         getString(R.string.NM_DisableReactionAnim_Desc))
                 .setChecked(AppConfig.disableReactionAnim));
+        items.add(UItem.asShadow(!AppConfig.disableReactionAnim && MessageMenuTelegramPlus.shouldAnimate()
+                ? getString(R.string.NM_PV_ReactionHint) : null));
+        if (effectPreview == null) effectPreview = new PremiumEffectPreview(getContext(), this);
+        items.add(UItem.asCustom(effectPreview));
+        items.add(UItem.asHeader(getString(R.string.PremiumPreviewStickers)));
         items.add(SettingsHelper.asSwitchCG(premStickAnimRow,
                         getString(R.string.NM_DisablePremStickAnim),
-                        getString(R.string.NM_DisablePremStickAnim_Desc))
+                        getString(R.string.NM_PV_EffectHint))
                 .setChecked(AppConfig.disablePremStickAnim));
         items.add(SettingsHelper.asSwitchCG(premStickAutoplayRow,
                         getString(R.string.NM_DisablePremStickAutoPlay),
@@ -352,9 +470,6 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                 R.drawable.msg_work, getString(R.string.NM_ChatMenuShortcuts)));
         items.add(asSettingsLink(directShareRow, IconBackgroundColors.GREEN,
                 R.drawable.msg_share, getString(R.string.DirectShare), getString(R.string.DirectShareInfo)));
-        items.add(asSettingsLink(messageMenuRow, IconBackgroundColors.BLUE_DEEP,
-                R.drawable.msg_settings, getString(R.string.NM_MessageMenu),
-                getString(R.string.NM_SettingsSummaryMessageMenu)));
         items.add(asSettingsLink(messageFilterRow, IconBackgroundColors.RED,
                 R.drawable.msg_search, getString(R.string.NM_Message_Filtering),
                 getString(R.string.NM_SettingsSummaryMessageFilters)));
@@ -397,6 +512,7 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         if (id == sortByUnreadRow) {
             AppConfig.toggleSortByUnread();
             SettingsHelper.updateCheckState(item, view, AppConfig.sortByUnread);
+            if (orderPreview != null) orderPreview.refresh(true);
             MessagesController.getInstance(currentAccount).sortDialogs(null);
             getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
         } else if (id == unarchiveOnSwipeRow) {
@@ -411,6 +527,9 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             updateItemsAfterToggle();
         } else if (id == recentEmojisStickersRow) {
             AlertDialogSwitchers.showRecentEmojisAndStickers(this);
+        } else if (id == localPremiumEmojisRow) {
+            AppConfig.toggleLocalPremiumEmojis();
+            SettingsHelper.updateCheckState(item, view, AppConfig.localPremiumEmojis);
         } else if (id == dictationInsteadOfVoiceRow) {
             AppConfig.toggleDictationInsteadOfVoice();
             SettingsHelper.updateCheckState(item, view, AppConfig.dictationInsteadOfVoice);
@@ -418,12 +537,6 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             AppConfig.toggleDisableSendHints();
             SettingsHelper.updateCheckState(item, view, AppConfig.disableSendHints);
 
-        } else if (id == pencilIconRow) {
-            AppConfig.toggleShowPencilIcon();
-            SettingsHelper.updateCheckState(item, view, AppConfig.showPencilIcon);
-        } else if (id == forwardDateRow) {
-            AppConfig.toggleMsgForwardDate();
-            SettingsHelper.updateCheckState(item, view, AppConfig.msgForwardDate);
         } else if (id == sendAsChannelButtonRow) {
             AppConfig.toggleHideSendAsChannel();
             SettingsHelper.updateCheckState(item, view, AppConfig.hideSendAsChannel);
@@ -431,20 +544,23 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             showChatMenuItemsConfigurator(this);
 
         } else if (id == doubleTapRow) {
-            showDoubleTapSelector(this::updateItemsAfterToggle);
+            showDoubleTapSelector(this::refreshGestures);
         } else if (id == slideActionRow) {
-            showSlideActionSelector(this::updateItemsAfterToggle);
+            showSlideActionSelector(this::refreshGestures);
         } else if (id == leftBottomBtnRow) {
-            showLeftBottomButtonSelector(this::updateItemsAfterToggle);
+            showLeftBottomButtonSelector(this::refreshGestures);
         } else if (id == autoQuoteRow) {
             AppConfig.toggleAutoQuoteReplies();
             SettingsHelper.updateCheckState(item, view, AppConfig.autoQuoteReplies);
+            if (inputExamples != null) inputExamples.refresh(true);
         } else if (id == preReformRussianRow) {
             AppConfig.togglePreReformRussian();
             SettingsHelper.updateCheckState(item, view, AppConfig.preReformRussian);
+            if (inputExamples != null) inputExamples.refresh(true);
         } else if (id == latexRenderingRow) {
             AppConfig.toggleLatexRendering();
             SettingsHelper.updateCheckState(item, view, AppConfig.latexRenderingEnabled);
+            if (inputExamples != null) inputExamples.refresh(true);
             if (getParentLayout() != null) {
                 getParentLayout().rebuildAllFragmentViews(false, false);
             }
@@ -458,8 +574,8 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             showDirectShareConfigurator(this);
         } else if (id == disableVibrationRow) {
             AppConfig.toggleDisableVibration();
+            VibrateUtils.refreshHaptics(view);
             SettingsHelper.updateCheckState(item, view, AppConfig.disableVibration);
-            showRestartBulletin();
 
         } else if (id == documentViewerRow) {
             AppConfig.toggleDocumentViewer();
@@ -473,7 +589,6 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         } else if (id == largePhotosRow) {
             AppConfig.toggleLargePhotos();
             SettingsHelper.updateCheckState(item, view, AppConfig.largePhotos);
-            showRestartBulletin();
         } else if (id == playVideoOnVolumeBtnRow) {
             AppConfig.togglePlayVideoOnVolume();
             SettingsHelper.updateCheckState(item, view, AppConfig.playVideoOnVolume);
@@ -483,23 +598,29 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         } else if (id == gifSpoilersRow) {
             AppConfig.toggleGifSpoilers();
             SettingsHelper.updateCheckState(item, view, AppConfig.gifSpoilers);
+            if (gifPreview != null) gifPreview.refresh(true);
+            updateItemsAfterToggle();
 
         } else if (id == reactionsOverlayRow) {
             AppConfig.toggleDisableReactionsOverlay();
             SettingsHelper.updateCheckState(item, view, AppConfig.disableReactionsOverlay);
-            showRestartBulletin();
+            if (reactionsPreview != null) reactionsPreview.refresh(true);
+            updateItemsAfterToggle();
         } else if (id == reactionAnimationRow) {
             AppConfig.toggleDisableReactionAnim();
             SettingsHelper.updateCheckState(item, view, AppConfig.disableReactionAnim);
-            showRestartBulletin();
+            if (reactionsPreview != null) reactionsPreview.refresh(true);
+            updateItemsAfterToggle();
         } else if (id == premStickAnimRow) {
             AppConfig.toggleDisablePremStickAnim();
             SettingsHelper.updateCheckState(item, view, AppConfig.disablePremStickAnim);
-            showRestartBulletin();
+            if (effectPreview != null) effectPreview.refresh(true);
+            updateItemsAfterToggle();
         } else if (id == premStickAutoplayRow) {
             AppConfig.toggleDisablePremStickAutoPlay();
             SettingsHelper.updateCheckState(item, view, AppConfig.disablePremStickAutoPlay);
-            showRestartBulletin();
+            if (effectPreview != null) effectPreview.refresh(true);
+            updateItemsAfterToggle();
 
         } else if (id == notificationSoundRow) {
             showNotificationSoundSelector(() -> {
@@ -515,7 +636,6 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                         }
                     } catch (Exception ignored) {}
                 }
-                showRestartBulletin();
             });
         } else if (id == vibrateInChatsRow) {
             showVibrationSelector(() -> {
@@ -525,6 +645,8 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                 updateItemsAfterToggle();
             });
 
+        } else if (id == messageAppearanceRow) {
+            presentFragment(new MessagesAndProfilesPreferencesActivity());
         } else if (id == messageMenuRow) {
             presentFragment(new MessageMenuPreferencesActivity());
         } else if (id == messageFilterRow) {
@@ -591,6 +713,11 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             userCell.setData(user, UserObject.getUserName(user), status, 0);
         }
         return userCell;
+    }
+
+    private void refreshGestures() {
+        if (gesturePreview != null) gesturePreview.refresh(getDoubleTapActionValue(), getSlideActionValue(), true);
+        updateItemsAfterToggle();
     }
 
     private String getDoubleTapActionValue() {

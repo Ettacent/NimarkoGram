@@ -46,6 +46,7 @@ import org.telegram.ui.ActionBar.ContentPageMotion;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.glass.GlassTabView;
+import org.telegram.ui.MainTabsLayout;
 import org.telegram.ui.DialogsActivity;
 
 import app.nimarkogram.messenger.AppConfig;
@@ -63,10 +64,12 @@ public class MainTabsPreviewCell extends ViewGroup {
     private final EnumMap<MainTabsManager.TabType, GlassTabView> editorTabs =
             new EnumMap<>(MainTabsManager.TabType.class);
     private final IdentityHashMap<GlassTabView, ObjectAnimator> slotAnimations = new IdentityHashMap<>();
+    private int[] slotWidths = new int[0];
+    private int[] slotStarts = new int[0];
     private boolean hasExtraTitleHeight;
     private final BoolAnimator titles = new BoolAnimator(0, (id, factor, fraction, animation) -> {
         updateLabelProgress();
-        if (hasExtraTitleHeight) requestLayout();
+        if (hasExtraTitleHeight || factor == 0f) requestLayout();
     }, CubicBezierInterpolator.EASE_OUT, PREVIEW_DURATION);
     private final BoolAnimator newsLabel = new BoolAnimator(0, (id, factor, fraction, animation) ->
             updateLabelProgress(), CubicBezierInterpolator.EASE_OUT, PREVIEW_DURATION);
@@ -150,25 +153,53 @@ public class MainTabsPreviewCell extends ViewGroup {
         int height = dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
 
         if (tabs != null && tabs.length > 0) {
-            final int hPad = dp(DialogsActivity.MAIN_TABS_MARGIN + 4) * 2;
-            final int vPad = dp(DialogsActivity.MAIN_TABS_MARGIN + 4) * 2;
-            final int available = Math.max(0, width - hPad);
-            final int tabWidth = available / tabs.length;
-            if (editMode && sourceTabs != null) {
-                int heightWithTitles = height;
-                for (GlassTabView tab : tabs) {
-                    heightWithTitles = Math.max(heightWithTitles, vPad + tab.measureOrganizerTitleBottom(tabWidth));
-                }
-                hasExtraTitleHeight = heightWithTitles > height;
-                height += Math.round((heightWithTitles - height) * titles.getFloatValue());
+            int count = tabs.length;
+            if (slotWidths.length != count) {
+                slotWidths = new int[count];
+                slotStarts = new int[count];
             }
-            final int tabHeight = Math.max(0, height - vPad);
-            final int childWSpec = MeasureSpec.makeMeasureSpec(tabWidth, MeasureSpec.EXACTLY);
-            final int childHSpec = MeasureSpec.makeMeasureSpec(tabHeight, MeasureSpec.EXACTLY);
-            for (GlassTabView tab : tabs) {
-                if (tab != null) {
-                    tab.measure(childWSpec, childHSpec);
+            boolean search = tabTypes[count - 1] == MainTabsManager.TabType.SEARCH;
+            int mainCount = search ? count - 1 : count;
+            int searchWidth = search ? Math.min(width, dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS)) : 0;
+            int overlap = search ? dp(DialogsActivity.MAIN_TABS_MARGIN) : 0;
+            int inset = dp(DialogsActivity.MAIN_TABS_MARGIN + 4);
+            int mainWidth = Math.min(MainTabsLayout.navigationMaxWidth(),
+                    Math.max(0, width - searchWidth + overlap - (search ? dp(2) * 2 : 0)));
+            int left = (width - mainWidth - searchWidth + overlap) / 2;
+            int available = Math.max(0, mainWidth - 2 * inset);
+            boolean organizer = editMode && sourceTabs != null;
+            float size = organizer ? MainTabsLayout.fitOrganizer(tabs, mainCount, available, slotWidths)
+                    : MainTabsLayout.fitNavigation(tabs, mainCount, available, slotWidths);
+            if (!AppConfig.showMainTabsTitle && (!organizer || titles.getFloatValue() <= 0f)) {
+                int remaining = available;
+                for (int i = 0; i < mainCount; i++) {
+                    slotWidths[i] = remaining / (mainCount - i);
+                    remaining -= slotWidths[i];
                 }
+            }
+            int next = left + inset;
+            int heightWithTitles = height;
+            for (int i = 0; i < mainCount; i++) {
+                GlassTabView tab = tabs[i];
+                slotStarts[i] = next;
+                next += slotWidths[i];
+                if (organizer) {
+                    tab.setOrganizerTextSize(size);
+                    heightWithTitles = Math.max(heightWithTitles, inset * 2 + tab.measureOrganizerTitleBottom(slotWidths[i]));
+                } else {
+                    tab.setTextSizeDp(size);
+                }
+            }
+            hasExtraTitleHeight = heightWithTitles > height;
+            height += Math.round((heightWithTitles - height) * titles.getFloatValue());
+            if (search) {
+                slotStarts[mainCount] = left + mainWidth - overlap;
+                slotWidths[mainCount] = searchWidth;
+            }
+            for (int i = 0; i < count; i++) {
+                int h = i == mainCount ? searchWidth : Math.max(0, height - 2 * inset);
+                tabs[i].measure(MeasureSpec.makeMeasureSpec(slotWidths[i], MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
             }
         }
 
@@ -178,15 +209,13 @@ public class MainTabsPreviewCell extends ViewGroup {
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         if (tabs == null || tabs.length == 0) return;
-        final int hPad = dp(DialogsActivity.MAIN_TABS_MARGIN + 4);
-        final int vPad = dp(DialogsActivity.MAIN_TABS_MARGIN + 4);
-        final int available = Math.max(0, (r - l) - hPad * 2);
-        final int tabWidth = available / tabs.length;
+        if (slotWidths.length != tabs.length) return;
         final boolean animate = canAnimatePreview();
         for (int i = 0; i < tabs.length; i++) {
             GlassTabView tab = tabs[i];
-            int slot = LocaleController.isRTL ? tabs.length - 1 - i : i;
-            int x = hPad + slot * tabWidth;
+            int tabWidth = slotWidths[i];
+            int x = LocaleController.isRTL ? r - l - slotStarts[i] - tabWidth : slotStarts[i];
+            int vPad = (b - t - tab.getMeasuredHeight()) / 2;
             final float oldCenter = tab.getLeft() + tab.getWidth() / 2f;
             final float newCenter = x + tabWidth / 2f;
             final float oldVisualCenter = oldCenter + tab.getTranslationX();
@@ -312,7 +341,7 @@ public class MainTabsPreviewCell extends ViewGroup {
                     ? enabled.get(i).getType() : MainTabsManager.TabType.SEARCH;
             GlassTabView tab = MainTabsManager.INSTANCE.createTabView(
                     boundContext, boundResourceProvider, boundCurrentAccount, type, boundFromSettings, boundShowSearch);
-            tab.setTitleVisible(AppConfig.showMainTabsTitle);
+            tab.setTitleVisible(type != MainTabsManager.TabType.SEARCH && AppConfig.showMainTabsTitle);
             tab.setClickable(false);
             tab.setFocusable(false);
             tabs[i] = tab;
@@ -348,6 +377,7 @@ public class MainTabsPreviewCell extends ViewGroup {
             tabTypes = nextTypes;
         }
 
+        if (titles.getValue() != AppConfig.showMainTabsTitle) requestLayout();
         titles.setValue(AppConfig.showMainTabsTitle, animate);
         newsLabel.setValue(MainTabsManager.INSTANCE.isNewsModeSelected(boundCurrentAccount), animate);
         for (int i = 0; i < visible.size(); i++) {
@@ -365,12 +395,12 @@ public class MainTabsPreviewCell extends ViewGroup {
             tabs[i] = tab;
             if (entering) configureInput(tab, type, true);
             if (editMode) {
-                tab.setOrganizerLabelProgress(titles.getFloatValue(), newsLabel.getFloatValue());
+                if (type != MainTabsManager.TabType.SEARCH) tab.setOrganizerLabelProgress(titles.getFloatValue(), newsLabel.getFloatValue());
             } else {
                 if (type == MainTabsManager.TabType.NEWS || type == MainTabsManager.TabType.FEED) {
                     tab.setText(LocaleController.getString(newsLabel.getValue() ? R.string.NM_BT_News : R.string.NM_BT_Feed));
                 }
-                tab.setTitleVisible(AppConfig.showMainTabsTitle);
+                tab.setTitleVisible(type != MainTabsManager.TabType.SEARCH && AppConfig.showMainTabsTitle);
             }
             tab.updateColors();
             final boolean enabled = isFixed(type) || entry.enabled;
@@ -400,12 +430,12 @@ public class MainTabsPreviewCell extends ViewGroup {
                 boundContext, boundResourceProvider, boundCurrentAccount, type, boundFromSettings, boundShowSearch);
         editorTabs.put(type, tab);
         if (editMode) {
-            if (type == MainTabsManager.TabType.SEARCH) tab.setText(LocaleController.getString(R.string.Search));
+            if (type == MainTabsManager.TabType.SEARCH) tab.setTitleVisible(false);
             if (type == MainTabsManager.TabType.NEWS || type == MainTabsManager.TabType.FEED) {
                 tab.setSourceLabels(LocaleController.getString(R.string.NM_BT_Feed),
                         LocaleController.getString(R.string.NM_BT_News));
             }
-            tab.configureOrganizerTitle();
+            if (type != MainTabsManager.TabType.SEARCH) tab.configureOrganizerTitle();
         }
         bindEditorListeners(tab, type);
         addView(tab, new ViewGroup.LayoutParams(0, 0));
@@ -414,7 +444,9 @@ public class MainTabsPreviewCell extends ViewGroup {
 
     private void updateLabelProgress() {
         if (!editMode) return;
+        GlassTabView search = editorTabs.get(MainTabsManager.TabType.SEARCH);
         for (GlassTabView tab : editorTabs.values()) {
+            if (tab == search) continue;
             tab.setOrganizerLabelProgress(titles.getFloatValue(), newsLabel.getFloatValue());
         }
     }
@@ -739,6 +771,7 @@ public class MainTabsPreviewCell extends ViewGroup {
         float distance = Float.MAX_VALUE;
         for (int i = 0; i < tabs.length; i++) {
             View child = tabs[i];
+            if (x >= child.getLeft() && x < child.getRight()) return i;
             float d = Math.abs(x - (child.getLeft() + child.getRight()) / 2f);
             if (d < distance) { distance = d; nearest = i; }
         }

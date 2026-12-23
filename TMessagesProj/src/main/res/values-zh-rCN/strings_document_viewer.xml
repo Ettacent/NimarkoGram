@@ -2,7 +2,7 @@
 <!-- Modifications Copyright (C) 2026 Ettacent -->
 <resources>
     <string name="NM_DocViewerTitle">内置文档查看器</string>
-    <string name="NM_DocViewerDescription">在 NimarkoGram 内打开 PDF、Word（DOCX）、Excel（XLSX）、PowerPoint（PPTX）和文本文件。</string>
+    <string name="NM_DocViewerDescription">打开 PDF、DOCX、XLSX、PPTX 和文本文件</string>
     <string name="NM_DocChooseSheet">选择工作表</string>
     <string name="NM_DocOfficeTooLarge">此文档过大或过于复杂，无法使用内置 Office 查看器打开。</string>
     <string name="NM_DocOfficeWebView">Office 查看器需要兼容的 Android System WebView。请更新后重试。</string>

@@ -112,7 +112,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 ? ((ActionBar) getParent()).getScheduledHeaderContentWidth(this) : -1;
     }
 
-    private boolean resolveCenterChatTitle() {
+    protected boolean resolveCenterChatTitle() {
         if (hasHostedFeedHeader()) return false;
         if (!app.nimarkogram.messenger.AppConfig.centerChatTitle) {
             return false;
@@ -249,12 +249,16 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
 
     private int nmLastCenteredAvatarGlobalCx = Integer.MIN_VALUE;
 
+    protected View centeredAvatarAnchor() {
+        return parentFragment != null ? parentFragment.getHeaderItem() : null;
+    }
+
     private int resolveCenteredAvatarCx() {
         if (!(getParent() instanceof ActionBar)) {
             return (getWidth() - leftPadding) - dp(24);
         }
         ActionBar parentActionBar = (ActionBar) getParent();
-        View headerItem = parentFragment != null ? parentFragment.getHeaderItem() : null;
+        View headerItem = centeredAvatarAnchor();
         if (headerItem != null && headerItem.getVisibility() == VISIBLE
                 && headerItem.getWidth() > 0 && headerItem.getParent() instanceof View) {
             View menuView = (View) headerItem.getParent();
@@ -2566,6 +2570,16 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     private Drawable verifiedCheck;
     private Drawable verifiedDrawable;
 
+    private static int subtitleColorKey(boolean online) {
+        return online ? Theme.key_chat_status : Theme.key_actionBarDefaultSubtitle;
+    }
+
+    public void setSubtitle(CharSequence value, boolean online) {
+        lastSubtitleColorKey = subtitleColorKey(online);
+        setSubtitle(value);
+        if (!subtitleTransitionRunning) applySubtitleColor();
+    }
+
     public void setSubtitle(CharSequence value) {
         if (app.nimarkogram.messenger.AppConfig.hideActionBarStatus) {
             subtitleHiddenByPreference = true;
@@ -3016,7 +3030,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 subtitle.setAlpha(1f);
             }
         }
-        lastSubtitleColorKey = useOnlineColor ? Theme.key_chat_status : Theme.key_actionBarDefaultSubtitle;
+        lastSubtitleColorKey = subtitleColorKey(useOnlineColor);
         if (lastSubtitle == null) {
             if (subtitleTextView != null) {
                 setSubtitleTextSmooth(newSubtitle);

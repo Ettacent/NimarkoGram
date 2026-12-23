@@ -472,6 +472,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     }
 
     public static class CustomDialog {
+        public boolean settingsPreview;
         public String name;
         public String message;
         public int id;
@@ -4159,7 +4160,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (!isTopic && (getMeasuredWidth() != 0 || getMeasuredHeight() != 0)) {
             rebuildLayout = true;
         }
-        if (!invalidate) {
+        if (!invalidate && (customDialog == null || !customDialog.settingsPreview)) {
             boolean currentStoriesIsEmpty = storyParams.currentState == StoriesUtilities.STATE_EMPTY;
             boolean newStateStoriesIsEmpty = StoriesUtilities.getPredictiveUnreadState(MessagesController.getInstance(currentAccount).getStoriesController(), getDialogId()) == StoriesUtilities.STATE_EMPTY;
             if (!newStateStoriesIsEmpty || (!currentStoriesIsEmpty && newStateStoriesIsEmpty)) {
@@ -5264,6 +5265,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     dp(48), dp(48), Gravity.CENTER);
                 DrawableUtils.drawCommunityCardDrawable(canvas, Theme.dialogs_communityCardsDrawable,
                     avatarImage.getCenterX(), avatarImage.getCenterY(), dp(48));
+                avatarImage.draw(canvas);
+            } else if (customDialog != null && customDialog.settingsPreview) {
+                avatarImage.setImageCoords(storyParams.originalAvatarRect);
                 avatarImage.draw(canvas);
             } else {
                 storyParams.drawHiddenStoriesAsSegments = (isShareToStoryCell || currentDialogFolderId != 0)
@@ -6703,6 +6707,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (customDialog != null && customDialog.settingsPreview) return false;
         if (rightFragmentOpenedProgress == 0 && !isTopic && !isShareToStoryCell && storyParams.checkOnTouchEvent(event, this)) {
             return true;
         }

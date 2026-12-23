@@ -277,10 +277,11 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         enableReactionsCell.setTypeface(AndroidUtilities.bold());
         enableReactionsCell.setColors(Theme.key_windowBackgroundCheckText, Theme.key_switchTrackBlue, Theme.key_switchTrackBlueChecked, Theme.key_switchTrackBlueThumb, Theme.key_switchTrackBlueThumbChecked);
         enableReactionsCell.setOnClickListener(v -> {
-            if (enableReactionsCell.isChecked() && paidCheckCell != null && paidCheckCell.isChecked()) {
+            boolean disable = enableReactionsCell.isChecked();
+            if (disable && paid) {
                 toggleStarsEnabled();
             }
-            setCheckedEnableReactionCell(enableReactionsCell.isChecked() ? SELECT_TYPE_NONE : SELECT_TYPE_SOME, enableReactionsCell.isChecked() ? false : paid, true);
+            setCheckedEnableReactionCell(disable ? SELECT_TYPE_NONE : SELECT_TYPE_SOME, paid, true);
         });
         reactionsInfoCell = new TextInfoPrivacyCell(context, 12, resourceProvider);
         ThemeBind.textColor(reactionsInfoCell.getTextView(), Theme.key_windowBackgroundWhiteGrayText4);
@@ -453,6 +454,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
 
         updateBottomInsets();
         updateListViewParams();
+        paid = info.paid_media_allowed && info.paid_reactions_available;
         int i = 0;
         if (info.available_reactions instanceof TLRPC.TL_chatReactionsAll) {
             SpannableStringBuilder editable = new SpannableStringBuilder();
@@ -463,7 +465,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                     break;
                 }
             }
-            editText.append(editable);
+            appendSelectedReactions(editable);
             setCheckedEnableReactionCell(SELECT_TYPE_ALL, paid, false);
         } else if (info.available_reactions instanceof TLRPC.TL_chatReactionsSome) {
             TLRPC.TL_chatReactionsSome reactionsSome = (TLRPC.TL_chatReactionsSome) info.available_reactions;
@@ -485,7 +487,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                     break;
                 }
             }
-            editText.append(editable);
+            appendSelectedReactions(editable);
             setCheckedEnableReactionCell(SELECT_TYPE_SOME, paid, false);
         } else if (info.available_reactions instanceof TLRPC.TL_chatReactionsNone && (info != null && info.paid_media_allowed && info.paid_reactions_available)) {
             setCheckedEnableReactionCell(SELECT_TYPE_NONE, paid, false);
@@ -498,16 +500,15 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                     break;
                 }
             }
-            editText.append(editable);
+            appendSelectedReactions(editable);
             setCheckedEnableReactionCell(SELECT_TYPE_NONE, paid, false);
         }
 
         enableReactionsCell.setTextAndCheck(LocaleController.getString(R.string.EnableReactions), selectedType != SELECT_TYPE_NONE || paid, false);
-        editText.addReactionsSpan();
-
-        if (info.paid_media_allowed && info.paid_reactions_available) {
-            toggleStarsEnabled();
+        if (paid) {
+            bindStar(false);
         }
+        editText.addReactionsSpan();
         initialSelectedEmojis.putAll(selectedEmojisMap);
         initialPaid = paid;
 
@@ -526,6 +527,21 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         } catch (Exception e) {
             FileLog.e(e);
         }
+    }
+
+    private void appendSelectedReactions(SpannableStringBuilder text) {
+        editText.setMaxLength(Math.max(maxReactionsCount, editText.length() + text.length()));
+        editText.append(text);
+    }
+
+    private int selectionIndex(int cursor) {
+        Editable editable = editText.getText();
+        int index = 0;
+        for (Long id : selectedEmojisIds) {
+            int start = editable.getSpanStart(selectedEmojisMap.get(id));
+            if (start >= 0 && start < cursor) index++;
+        }
+        return index;
     }
 
     private void initSelectAnimatedEmojiDialog() {
@@ -551,6 +567,11 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             }
 
             protected void onEmojiSelected(View view, Long documentId, TLRPC.Document document, TL_stars.TL_starGiftUnique gift, Integer until) {
+                if (documentId != null && documentId == -1L) {
+                    if (paidCheckCell != null) toggleStarsEnabled();
+                    return;
+                }
+                finishStarRemoval();
                 if (selectedEmojisMap.containsKey(documentId)) {
                     selectedEmojisIds.remove(documentId);
                     AnimatedEmojiSpan removedSpan = selectedEmojisMap.remove(documentId);
@@ -583,10 +604,13 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                         AnimatedEmojiSpan span = createAnimatedEmojiSpan(document, documentId, editText.getFontMetricsInt());
                         span.cacheType = AnimatedEmojiDrawable.getCacheTypeForEnterView();
                         span.setAdded();
-                        selectedEmojisIds.add(MathUtils.clamp(selectionEnd, 0, selectedEmojisIds.size()), documentId);
-                        selectedEmojisMap.put(documentId, span);
+                        int index = selectionIndex(selectionEnd);
                         spannable.setSpan(span, 0, spannable.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        editText.setMaxLength(Math.max(maxReactionsCount + (paid ? 1 : 0), editText.length() + spannable.length()));
                         editText.getText().insert(selectionEnd, spannable);
+                        if (editText.getText().getSpanStart(span) < 0) return;
+                        selectedEmojisIds.add(index, documentId);
+                        selectedEmojisMap.put(documentId, span);
                         editText.setSelection(selectionEnd + spannable.length());
                         selectAnimatedEmojiDialog.setMultiSelected(documentId, true);
                         checkMaxCustomReactions(true);
@@ -614,13 +638,14 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             for (AnimatedEmojiSpan span : spans) {
                 int removedSpanEnd = spanned.getSpanEnd(span);
                 if (removedSpanEnd == selectionEnd) {
+                    if (span == starSpan) {
+                        if (paid) removeStar(!isFast);
+                        else finishStarRemoval();
+                        return;
+                    }
                     selectedEmojisMap.remove(span.documentId);
                     selectedEmojisIds.remove(span.documentId);
                     selectAnimatedEmojiDialog.unselect(span.documentId);
-                    if (span.documentId == -1 && paidCheckCell != null) {
-                        paidCheckCell.setChecked(false);
-                        editText.setMaxLength(maxReactionsCount);
-                    }
                     if (isFast) {
                         editText.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
                         AndroidUtilities.cancelRunOnUIThread(checkAfterFastDeleteRunnable);
@@ -653,7 +678,9 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
     private void animateChangesInNextRows(AnimatedEmojiSpan actionSpan) {
         Editable editable = editText.getText();
         Layout layout = editText.getLayout();
-        int deleteLine = layout.getLineForOffset(editable.getSpanStart(actionSpan));
+        int start = editable.getSpanStart(actionSpan);
+        if (layout == null || start < 0) return;
+        int deleteLine = layout.getLineForOffset(start);
         int nextLine = deleteLine + 1;
         if (nextLine < layout.getLineCount()) {
             int newLineStart = layout.getLineStart(nextLine);
@@ -669,14 +696,21 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         int selectionStart = editText.getEditTextSelectionStart();
         SpannableStringBuilder spanned = new SpannableStringBuilder(editText.getText());
         if (editText.hasSelection()) {
-            AnimatedEmojiSpan[] spans = spanned.getSpans(selectionStart, selectionEnd, AnimatedEmojiSpan.class);
+            int from = Math.min(selectionStart, selectionEnd), to = Math.max(selectionStart, selectionEnd);
+            AnimatedEmojiSpan[] spans = spanned.getSpans(from, to, AnimatedEmojiSpan.class);
+            boolean removePaid = false;
             for (AnimatedEmojiSpan span : spans) {
+                if (span == starSpan) {
+                    removePaid = true;
+                    continue;
+                }
                 selectedEmojisMap.remove(span.documentId);
                 selectedEmojisIds.remove(span.documentId);
-                selectAnimatedEmojiDialog.unselect(span.documentId);
+                if (selectAnimatedEmojiDialog != null) selectAnimatedEmojiDialog.unselect(span.documentId);
             }
-            editText.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
-            checkMaxCustomReactions(false);
+            editText.getText().delete(from, to);
+            if (removePaid) removeStar(false);
+            if (spans.length > (removePaid ? 1 : 0)) checkMaxCustomReactions(false);
             return true;
         }
         return false;
@@ -693,7 +727,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
     @Override
     public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
         super.onTransitionAnimationEnd(isOpen, backward);
-        if (isOpen && selectedType != SELECT_TYPE_NONE) {
+        if (isOpen && (selectedType != SELECT_TYPE_NONE || paid)) {
             fragmentView.setFocusableInTouchMode(true);
             fragmentView.requestFocus();
             editText.setFocusableInTouchMode(true);
@@ -711,6 +745,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         if (selectedType == selectType && this.paid == paid) {
             return;
         }
+        boolean enabling = selectedType == SELECT_TYPE_NONE && !this.paid;
         this.paid = paid;
 
         boolean checked = selectType == SELECT_TYPE_SOME || selectType == SELECT_TYPE_ALL || paid;
@@ -735,8 +770,9 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                 actionButtonContainer.animate().setListener(null).cancel();
                 actionButtonContainer.animate().alpha(1f).setDuration(350).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
                 scrollView.post(() -> editText.setFocusableInTouchMode(true));
-                if (selectedEmojisMap.isEmpty()) {
-                    selectAnimatedEmojiDialog.clearSelectedDocuments();
+                if (enabling && selectedEmojisMap.isEmpty()) {
+                    finishStarRemoval();
+                    if (selectAnimatedEmojiDialog != null) selectAnimatedEmojiDialog.clearSelectedDocuments();
                     editText.setText("");
                     int i = 0;
                     SpannableStringBuilder editable = new SpannableStringBuilder();
@@ -747,9 +783,9 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                             break;
                         }
                     }
-                    editText.append(editable);
+                    appendSelectedReactions(editable);
                     editText.addReactionsSpan();
-                    selectAnimatedEmojiDialog.notifyDataSetChanged();
+                    if (selectAnimatedEmojiDialog != null) selectAnimatedEmojiDialog.notifyDataSetChanged();
                     checkMaxCustomReactions(false);
                 }
             }
@@ -777,6 +813,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
     public void onFragmentDestroy() {
         AndroidUtilities.cancelRunOnUIThread(restoreEmojiKeyboardFocus);
         finishEmojiKeyboardAnimation();
+        if (starAnimator != null) starAnimator.end();
         super.onFragmentDestroy();
         AndroidUtilities.cancelRunOnUIThread(checkAfterFastDeleteRunnable);
         if (selectedType == SELECT_TYPE_NONE && (reactionsCount != currentReactionsCount || initialSelectedType != SELECT_TYPE_NONE && !initialPaid && !paid)) {
@@ -844,12 +881,12 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
     }
 
     private void checkMaxCustomReactions(boolean withToast) {
-        if (boostsStatus == null) {
-            return;
-        }
-        if (selectedType == SELECT_TYPE_ALL) {
+        if (paid && selectedEmojisMap.size() == 1 && selectedEmojisMap.containsKey(-1L)) {
+            selectedType = SELECT_TYPE_NONE;
+        } else if (selectedType == SELECT_TYPE_ALL || selectedType == SELECT_TYPE_NONE && paid) {
             selectedType = SELECT_TYPE_SOME;
         }
+        if (boostsStatus == null) return;
         selectedCustomReactions = grabReactions(true).size();
         if (boostsStatus.level < selectedCustomReactions) {
             if (withToast) {
@@ -1061,73 +1098,110 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         }
     }
 
+    private AnimatedEmojiSpan starSpan;
+    private ValueAnimator starAnimator;
+
     public void toggleStarsEnabled() {
-        if (paidCheckCell.isChecked()) {
-            paidCheckCell.setChecked(false);
-            selectedEmojisIds.remove(-1L);
-            AnimatedEmojiSpan removedSpan = selectedEmojisMap.remove(-1L);
-            if (removedSpan != null) {
-                removedSpan.setRemoved(() -> {
-                    SpannableStringBuilder spanned = new SpannableStringBuilder(editText.getText());
-                    AnimatedEmojiSpan[] spans = spanned.getSpans(0, spanned.length(), AnimatedEmojiSpan.class);
-                    for (AnimatedEmojiSpan span : spans) {
-                        if (span == removedSpan) {
-                            int selectionEnd = editText.getEditTextSelectionEnd();
-                            int spanEnd = spanned.getSpanEnd(span);
-                            int spanStart = spanned.getSpanStart(span);
-                            editText.getText().delete(spanStart, spanEnd);
-                            int spanDiff = spanEnd - spanStart;
-                            editText.setSelection(spanEnd <= selectionEnd ? selectionEnd - spanDiff : selectionEnd);
-                            break;
-                        }
-                    }
-                });
-            }
-            animateChangesInNextRows(removedSpan);
-            selectAnimatedEmojiDialog.setMultiSelected(-1L, true);
-            checkMaxCustomReactions(false);
-            editText.setMaxLength(maxReactionsCount);
-            setCheckedEnableReactionCell(selectedType, paid, true);
+        if (paidCheckCell == null) return;
+        if (paid) {
+            removeStar(true);
         } else {
-            paidCheckCell.setChecked(true);
-            try {
-                editText.setMaxLength(maxReactionsCount + 1);
-                SpannableString spannable = new SpannableString("b");
-                AnimatedEmojiSpan span = new AnimatedEmojiSpan(-1, null) {
-                    private final Bitmap bitmap = Bitmap.createBitmap(dp(24), dp(24), Bitmap.Config.ARGB_8888);
-                    {
-                        final Drawable drawable = getContext().getResources().getDrawable(R.drawable.star_small_inner).mutate();
-                        drawable.setBounds(0, 0, dp(24), dp(24));
-                        drawable.draw(new Canvas(bitmap));
-                    }
-                    @Override
-                    public void draw(@NonNull Canvas canvas, CharSequence charSequence, int start, int end, float x, int top, int y, int bottom, @NonNull Paint paint) {
-                        super.draw(canvas, charSequence, start, end, x, top, y, bottom, paint);
-                        canvas.save();
-                        canvas.translate(x, (top + bottom) / 2f - dp(12));
-                        canvas.scale(extraScale, extraScale, x + dp(12), dp(12));
-                        canvas.drawBitmap(bitmap, 0, 0, null);
-                        canvas.restore();
-                    }
-                    @Override
-                    public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
-                        return super.getSize(paint, text, start, end, fm) + dp(5);
-                    }
-                };
-                span.cacheType = AnimatedEmojiDrawable.getCacheTypeForEnterView();
-                span.setAdded();
-                selectedEmojisIds.add(0, -1L);
-                selectedEmojisMap.put(-1L, span);
-                spannable.setSpan(span, 0, spannable.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                editText.getText().insert(0, spannable);
-                selectAnimatedEmojiDialog.setMultiSelected(-1L, true);
-                checkMaxCustomReactions(true);
-                animateChangesInNextRows(span);
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
+            bindStar(true);
             setCheckedEnableReactionCell(selectedType, true, true);
         }
+    }
+
+    private void bindStar(boolean animated) {
+        editText.setMaxLength(Math.max(maxReactionsCount + 1, editText.length() + 1));
+        if (starSpan == null || editText.getText().getSpanStart(starSpan) < 0) {
+            starSpan = new AnimatedEmojiSpan(-1, null) {
+                private final Bitmap bitmap = Bitmap.createBitmap(dp(24), dp(24), Bitmap.Config.ARGB_8888);
+                {
+                    final Drawable drawable = getContext().getResources().getDrawable(R.drawable.star_small_inner).mutate();
+                    drawable.setBounds(0, 0, dp(24), dp(24));
+                    drawable.draw(new Canvas(bitmap));
+                }
+                @Override
+                public void draw(@NonNull Canvas canvas, CharSequence charSequence, int start, int end, float x, int top, int y, int bottom, @NonNull Paint paint) {
+                    super.draw(canvas, charSequence, start, end, x, top, y, bottom, paint);
+                    canvas.save();
+                    canvas.translate(x, (top + bottom) / 2f - dp(12));
+                    canvas.scale(extraScale, extraScale, dp(12), dp(12));
+                    canvas.drawBitmap(bitmap, 0, 0, null);
+                    canvas.restore();
+                }
+                @Override
+                public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+                    return super.getSize(paint, text, start, end, fm) + dp(5);
+                }
+            };
+            starSpan.cacheType = AnimatedEmojiDrawable.getCacheTypeForEnterView();
+            starSpan.extraScale = animated ? 0f : 1f;
+            SpannableString text = new SpannableString("b");
+            text.setSpan(starSpan, 0, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            editText.getText().insert(0, text);
+        }
+        paidCheckCell.setChecked(true);
+        selectedEmojisIds.add(0, -1L);
+        selectedEmojisMap.put(-1L, starSpan);
+        if (selectAnimatedEmojiDialog != null) selectAnimatedEmojiDialog.setMultiSelected(-1L, animated);
+        if (animated) animateChangesInNextRows(starSpan);
+        setStarVisible(true, animated);
+        editText.updateAnimatedEmoji(true);
+    }
+
+    private void removeStar(boolean animated) {
+        selectedEmojisIds.remove(-1L);
+        selectedEmojisMap.remove(-1L);
+        paidCheckCell.setChecked(false);
+        if (selectAnimatedEmojiDialog != null) selectAnimatedEmojiDialog.unselect(-1L);
+        if (animated) animateChangesInNextRows(starSpan);
+        setStarVisible(false, animated);
+        setCheckedEnableReactionCell(selectedType == SELECT_TYPE_NONE ? SELECT_TYPE_SOME : selectedType, false, true);
+    }
+
+    private void finishStarRemoval() {
+        if (!paid && starAnimator != null) starAnimator.end();
+    }
+
+    private void setStarVisible(boolean visible, boolean animated) {
+        if (starAnimator != null) {
+            starAnimator.removeAllListeners();
+            starAnimator.cancel();
+            starAnimator = null;
+        }
+        final AnimatedEmojiSpan span = starSpan;
+        final float target = visible ? 1f : 0f;
+        if (!animated || span.extraScale == target || !editText.isShown()
+                || !app.nimarkogram.messenger.ui.MessageMenuTelegramPlus.shouldAnimate()) {
+            span.extraScale = target;
+            if (!visible) deleteStarSpan();
+            editText.invalidate();
+            return;
+        }
+        starAnimator = ValueAnimator.ofFloat(span.extraScale, target);
+        starAnimator.setDuration(130);
+        starAnimator.setInterpolator(CubicBezierInterpolator.DEFAULT);
+        starAnimator.addUpdateListener(a -> {
+            span.extraScale = (float) a.getAnimatedValue();
+            editText.invalidate();
+        });
+        starAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                starAnimator = null;
+                if (!visible) deleteStarSpan();
+            }
+        });
+        starAnimator.start();
+    }
+
+    private void deleteStarSpan() {
+        Editable editable = editText.getText();
+        int start = editable.getSpanStart(starSpan), end = editable.getSpanEnd(starSpan);
+        if (start >= 0 && end > start) editable.delete(start, end);
+        starSpan = null;
+        editText.setMaxLength(Math.max(maxReactionsCount, editable.length()));
         editText.updateAnimatedEmoji(true);
     }
 }

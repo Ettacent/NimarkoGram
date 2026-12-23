@@ -176,6 +176,10 @@ public class SettingsRegistry {
             }
             Class<?> fragmentClass = activity != null ? activity.getClass() : null;
             RegistryState current = registryState;
+            Entry registered = current.aliases.get(alias);
+            if (registered != null && registered.explicitAlias && registered.fragmentClass == fragmentClass
+                    && registered.itemId == item.id && TextUtils.equals(registered.title, item.text)
+                    && TextUtils.equals(registered.subtext, item.subtext)) return;
             LinkedHashMap<String, Entry> aliases = new LinkedHashMap<>(current.aliases);
             HashMap<Integer, Entry> prepared = new HashMap<>(current.prepared);
             Iterator<Map.Entry<String, Entry>> iterator = aliases.entrySet().iterator();

@@ -157,7 +157,7 @@ public class PrivacyPreferencesActivity extends BasePreferencesActivity {
         } else if (id == ID_HIDE_ARCHIVED_STORIES) {
             AppConfig.toggleHideArchivedStories();
             applyCheck(item, view, AppConfig.hideArchivedStories);
-            showRestartBulletin();
+            GeneralPreferencesActivity.notifyStoriesVisibilityChanged(false);
         } else if (id == ID_HIDE_ARCHIVE_LIST) {
             AppConfig.toggleHideArchiveFromChatsList();
             applyCheck(item, view, AppConfig.hideArchiveFromChatsList);

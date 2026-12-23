@@ -491,7 +491,9 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                                 && resultsList.getChildAdapterPosition(view) == position) {
                             MainPreferencesActivity.this.onClick(item, view, position, x, y);
                         }
-                    }, null);
+                    }, (item, view, position, x, y) -> resultsList != null && resultsList.canOpen(view)
+                            && resultsList.getChildAdapterPosition(view) == position
+                            && SettingsLinks.share(MainPreferencesActivity.this, item, view));
             layoutManager = new LinearLayoutManager(getContext()) {
                 @Override
                 public boolean supportsPredictiveItemAnimations() {
@@ -501,6 +503,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             setLayoutManager(layoutManager);
             setItemAnimator(rowAnimator);
             setSections(true);
+            setAccessibleItemClicks(true);
             setTranslateSelector(true);
             adapter.setApplyBackground(false);
             setClipToPadding(false);

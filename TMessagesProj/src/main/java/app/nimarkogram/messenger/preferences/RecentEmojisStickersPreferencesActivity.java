@@ -74,7 +74,13 @@ public class RecentEmojisStickersPreferencesActivity extends BasePreferencesActi
         super.onFragmentDestroy();
     }
 
+    private int appliedEmojis = AppConfig.recentEmojisAmplifier;
+    private int appliedStickers = AppConfig.recentStickersAmplifier;
+
     private void notifyReload() {
+        if (appliedEmojis == AppConfig.recentEmojisAmplifier && appliedStickers == AppConfig.recentStickersAmplifier) return;
+        appliedEmojis = AppConfig.recentEmojisAmplifier;
+        appliedStickers = AppConfig.recentStickersAmplifier;
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiLoaded);
         getNotificationCenter().postNotificationName(
                 NotificationCenter.recentDocumentsDidLoad, false, MediaDataController.TYPE_IMAGE);

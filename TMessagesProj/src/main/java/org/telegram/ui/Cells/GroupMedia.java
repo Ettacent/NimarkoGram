@@ -71,7 +71,6 @@ public class GroupMedia {
 
     public GroupMedia(@NonNull ChatMessageCell cell) {
         this.cell = cell;
-        this.spoilerEffect = SpoilerEffect2.getInstance(cell);
         this.animatedHidden = new AnimatedFloat(cell, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
         this.bounce = new ButtonBounce(cell);
     }
@@ -633,7 +632,13 @@ public class GroupMedia {
             h.radialProgress.draw(canvas);
             canvas.restore();
         }
-        if (hiddenAlpha > 0 && withSpoilers) {
+        if (hiddenAlpha <= 0 && spoilerEffect != null) {
+            spoilerEffect.detach(cell);
+            spoilerEffect = null;
+        } else if (hiddenAlpha > 0 && withSpoilers && (spoilerEffect == null || spoilerEffect.destroyed) && cell.isAttachedToWindow()) {
+            spoilerEffect = cell.makeSpoilerEffect();
+        }
+        if (hiddenAlpha > 0 && withSpoilers && spoilerEffect != null && !spoilerEffect.destroyed) {
             canvas.save();
             canvas.clipPath(clipPath2);
             canvas.translate(l, t);
@@ -889,20 +894,18 @@ public class GroupMedia {
     public void onAttachedToWindow() {
         if (attached) return;
         attached = true;
-        if (spoilerEffect != null) {
-            spoilerEffect.detach(cell);
-        }
         for (int i = 0; i < holders.size(); ++i) {
             holders.get(i).attach();
         }
     }
 
     public void onDetachedFromWindow() {
+        if (spoilerEffect != null) {
+            spoilerEffect.detach(cell);
+            spoilerEffect = null;
+        }
         if (!attached) return;
         attached = false;
-        if (spoilerEffect != null) {
-            spoilerEffect.attach(cell);
-        }
         for (int i = 0; i < holders.size(); ++i) {
             holders.get(i).detach();
         }

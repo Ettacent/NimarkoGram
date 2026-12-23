@@ -729,7 +729,7 @@
     <string name="NM_StickerSize">貼圖大小</string>
     <string name="NM_StickerSizeSmall">小</string>
     <string name="NM_StickerSizeBig">大</string>
-    <string name="NM_StickerSizePreviewReply">飛向月球 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">哈哈哈 😂</string>
     <string name="NM_ForceBlur">強制模糊</string>
     <string name="NM_MotionBlur">動態模糊</string>
@@ -869,8 +869,8 @@
     <string name="NM_NM_GenericError">下載發生錯誤</string>
     <string name="NM_NM_FormatVideo">影片</string>
     <string name="NM_NM_FormatAudio">音訊</string>
-    <string name="NM_NM_AutoDownload">傳送 URL 時自動下載</string>
-    <string name="NM_NM_AutoDownload_Desc">傳送僅包含一個支援 URL 的聊天訊息時，將自動觸發下載。</string>
+    <string name="NM_NM_AutoDownload">自動下載</string>
+    <string name="NM_NM_AutoDownload_Desc">只傳送一個連結時自動下載媒體</string>
     <string name="NM_NM_YtFormat">YouTube 預設格式</string>
     <string name="NM_NM_YtAsk">詢問 YouTube 格式</string>
     <string name="NM_NM_HeaderSettings">選項</string>

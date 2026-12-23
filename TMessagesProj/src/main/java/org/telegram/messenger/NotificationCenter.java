@@ -432,6 +432,8 @@ public class NotificationCenter {
     public static final int feedChannelAccessChanged = totalEvents++;
     public static final int playbackCallStateChanged = totalEvents++;
     public static final int didApplyDayNightTheme = totalEvents++;
+    public static final int folderPlacementChanged = totalEvents++;
+    public static final int selectionReactionsSettingChanged = totalEvents++;
 
     public static boolean alreadyLogged;
 

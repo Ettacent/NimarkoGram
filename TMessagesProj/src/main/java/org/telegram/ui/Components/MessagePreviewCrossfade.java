@@ -31,6 +31,8 @@ public final class MessagePreviewCrossfade {
     private final Paint incomingPaint = new Paint();
     private Bitmap outgoing;
     private ValueAnimator animator;
+    private int startAlpha = 255;
+    private boolean fadeThrough;
     private float progress = 1f;
     private final Runnable onFrame;
 
@@ -50,6 +52,10 @@ public final class MessagePreviewCrossfade {
         incomingPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
     }
 
+    public void setFadeThrough(boolean enabled) {
+        fadeThrough = enabled;
+    }
+
     public void capture(Content content) {
         capture(content, true);
     }
@@ -67,7 +73,11 @@ public final class MessagePreviewCrossfade {
                 : Math.max(0f, Math.min(1f, snapshotProgress));
         Bitmap snapshot;
         try {
-            if (outgoing != null && capturedProgress == 0f) {
+            if (fadeThrough) {
+                int alpha = fadeThroughAlpha(capturedProgress);
+                startAlpha = capturedProgress < FADE_THROUGH_SWITCH ? Math.min(startAlpha, alpha) : alpha;
+            }
+            if (outgoing != null && (capturedProgress == 0f || fadeThrough && capturedProgress < FADE_THROUGH_SWITCH)) {
                 snapshot = outgoing;
             } else {
                 snapshot = Bitmap.createBitmap(contentWidth(), contentHeight(), Bitmap.Config.ARGB_8888);
@@ -76,7 +86,8 @@ public final class MessagePreviewCrossfade {
                 final float savedProgress = progress;
                 progress = capturedProgress;
                 try {
-                    draw(canvas, content);
+                    if (fadeThrough) content.draw(canvas);
+                    else draw(canvas, content);
                 } finally {
                     progress = savedProgress;
                 }
@@ -97,10 +108,21 @@ public final class MessagePreviewCrossfade {
 
     public void start() {
         if (outgoing == null || animator != null) return;
+        startClock();
+    }
+
+    public void startLive() {
+        finish();
+        progress = 0f;
+        startClock();
+    }
+
+    private void startClock() {
         ValueAnimator next = ValueAnimator.ofFloat(0f, 1f);
         animator = next;
-        next.setDuration(300);
-        next.setInterpolator(CubicBezierInterpolator.EASE_OUT);
+        next.setDuration(fadeThrough ? FADE_THROUGH_DURATION_MS : 300);
+        next.setInterpolator(fadeThrough ? null : outgoing == null
+                ? CubicBezierInterpolator.EASE_BOTH : CubicBezierInterpolator.EASE_OUT);
         next.addUpdateListener(value -> {
             progress = (float) value.getAnimatedValue();
             owner.invalidate();
@@ -117,7 +139,9 @@ public final class MessagePreviewCrossfade {
     }
 
     public boolean isRunning() { return animator != null; }
-    public float getProgress() { return progress; }
+    public float getProgress() {
+        return fadeThrough ? CubicBezierInterpolator.EASE_OUT.getInterpolation(progress) : progress;
+    }
     public int getOutgoingWidth() { return outgoing == null ? 0 : outgoing.getWidth(); }
     private int contentWidth() { return Math.max(owner.getWidth(), outgoing == null ? 0 : outgoing.getWidth()); }
     private int contentHeight() { return Math.max(owner.getHeight(), outgoing == null ? 0 : outgoing.getHeight()); }
@@ -140,6 +164,17 @@ public final class MessagePreviewCrossfade {
     public void draw(Canvas canvas, Content content) {
         if (outgoing == null || progress >= 1f) {
             content.draw(canvas);
+            return;
+        }
+        if (fadeThrough) {
+            int alpha = fadeThroughAlpha(progress);
+            if (progress < FADE_THROUGH_SWITCH) {
+                outgoingPaint.setAlpha(Math.min(alpha, startAlpha));
+                canvas.drawBitmap(outgoing, horizontalOffset(owner.getWidth(), outgoing.getWidth()), 0, outgoingPaint);
+            } else {
+                int save = canvas.saveLayerAlpha(0, 0, contentWidth(), contentHeight(), alpha);
+                try { content.draw(canvas); } finally { canvas.restoreToCount(save); }
+            }
             return;
         }
         int alpha = Math.round(255 * progress);

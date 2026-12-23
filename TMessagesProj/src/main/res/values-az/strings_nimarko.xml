@@ -321,7 +321,7 @@
     <string name="NM_DocText">Mətn</string>
     <string name="NM_DocTextTooLarge">Fayl daxili mətn oxuyucusu üçün həddən artıq böyükdür.</string>
     <string name="NM_DocTimeout">Sənədin emalı çox uzun çəkdi.</string>
-    <string name="NM_DocViewerDescription">NimarkoGram daxilində PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) və mətn fayllarını açın.</string>
+    <string name="NM_DocViewerDescription">PDF, DOCX, XLSX, PPTX və mətn fayllarını aç</string>
     <string name="NM_DocViewerTitle">Daxili sənəd oxuyucusu</string>
     <string name="NM_DocZoomIn">Böyüt</string>
     <string name="NM_DocZoomOut">Kiçilt</string>
@@ -499,10 +499,10 @@
     <string name="NM_MediaGlow">Media parıltısı</string>
     <string name="NM_MediaGlow_Desc">Medianın kənarlarını yumşaq bulanıq fonla doldurur.</string>
     <string name="NM_MediaSendChoiceAudio">Səs</string>
-    <string name="NM_MediaSendChoiceDescription">Medianı necə göndərəcəyinizi seçin.</string>
+    <string name="NM_MediaSendChoiceDescription">Video, audio və ya keçid seçimini təklif et</string>
     <string name="NM_MediaSendChoiceLink">Keçid kimi</string>
     <string name="NM_MediaSendChoiceMedia">Media</string>
-    <string name="NM_MediaSendChoiceSetting">Göndərməzdən əvvəl seç</string>
+    <string name="NM_MediaSendChoiceSetting">Göndərməzdən əvvəl soruş</string>
     <string name="NM_MediaSendChoiceTitle">Göndərmə formatı</string>
     <string name="NM_MediaSendChoiceVideo">Video</string>
     <string name="NM_Menu_Haptic">Toxunma reaksiyası</string>
@@ -530,8 +530,8 @@
     <string name="NM_MsgSlideAction">Mesajı sürüşdürəndə əməliyyat</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Endirmə artıq gedir. Gözləyin.</string>
     <string name="NM_NM_AuthFailed">Yoxlama alınmadı. Sonra yenidən cəhd edin.</string>
-    <string name="NM_NM_AutoDownload">Keçid göndərəndə avtomatik endir</string>
-    <string name="NM_NM_AutoDownload_Desc">Mesajda yalnız dəstəklənən keçid varsa, endirmə avtomatik başlayır.</string>
+    <string name="NM_NM_AutoDownload">Avtomatik endirmə</string>
+    <string name="NM_NM_AutoDownload_Desc">Mətnsiz bir keçid göndərdikdə medianı endir</string>
     <string name="NM_NM_Download">Endir</string>
     <string name="NM_NM_Downloading">⏳ Endirilir…</string>
     <string name="NM_NM_FormatAudio">Səs</string>
@@ -776,6 +776,7 @@
     <string name="NM_SettingsSectionMain">Əsas</string>
     <string name="NM_SettingsSectionMediaPlayback">Media və oxutma</string>
     <string name="NM_SettingsSectionMediaRecording">Media və yazı</string>
+    <string name="NM_AP_Header">Başlıq</string>
     <string name="NM_SettingsSectionNavigationHeader">Keçidlər və başlıq</string>
     <string name="NM_SettingsSectionNavigationLayout">Keçidlər və düzüm</string>
     <string name="NM_SettingsSectionNotificationsStories">Bildirişlər və hekayələr</string>
@@ -852,7 +853,7 @@
     <string name="NM_StickerSavedHint">Stiker Endirmələr qovluğunda saxlandı</string>
     <string name="NM_StickerSize">Stiker ölçüsü</string>
     <string name="NM_StickerSizeBig">Böyük</string>
-    <string name="NM_StickerSizePreviewReply">Aya doğru 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">ahaha 😂</string>
     <string name="NM_StickerSizeSmall">Kiçik</string>
     <string name="NM_SwitchStyle">Keçid düymələrinin üslubu</string>

@@ -178,7 +178,21 @@ public class SnowflakesEffect {
         onDraw(parent, canvas, 1f);
     }
 
-    void onDraw(View parent, Canvas canvas, float opacity) {
+    public void onDraw(View parent, Canvas canvas, float opacity) {
+        draw(parent, canvas, opacity, maxCount);
+    }
+
+    public void drawPreview(View parent, Canvas canvas, float opacity) {
+        if (parent == null) return;
+        int width = Math.max(1, AndroidUtilities.displaySize.x);
+        int height = viewType == 0 ? parent.getMeasuredHeight() : AndroidUtilities.displaySize.y;
+        long reference = (long) width * Math.max(1, height);
+        long area = (long) parent.getMeasuredWidth() * parent.getMeasuredHeight();
+        int budget = Math.max(1, Math.round(maxCount * Math.min(1f, (float) area / reference)));
+        draw(parent, canvas, opacity, budget);
+    }
+
+    private void draw(View parent, Canvas canvas, float opacity, int budget) {
         if (opacity <= 0f || parent == null || canvas == null || !parent.isShown() || parent.getWindowVisibility() != View.VISIBLE
                 || parent.getMeasuredWidth() <= 0 || parent.getMeasuredHeight() <= 0
                 || !bypassLiteMode && !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)) {
@@ -216,13 +230,14 @@ public class SnowflakesEffect {
         lastAnimationTime = now;
         int dt = elapsed < 0 || elapsed > 250 ? 0 : (int) Math.min(50, elapsed);
         if (dt > 0) updateParticles(dt);
-        emissionRemainder += dt * 60 * (viewType == 0 ? 1 : 10);
-        int attempts = emissionRemainder / 1000;
-        emissionRemainder %= 1000;
-        if (particles.size() < maxCount) {
+        emissionRemainder += dt * 60 * (viewType == 0 ? 1 : 10) * budget;
+        int attempts = emissionRemainder / (1000 * maxCount);
+        emissionRemainder %= 1000 * maxCount;
+        if (particles.size() < budget) {
             for (int i = 0; i < attempts; i++) {
-                if (particles.size() < maxCount && random.nextFloat() > 0.7f) {
-                    int statusBarHeight = AndroidUtilities.statusBarHeight;
+                if (particles.size() < budget && random.nextFloat() > 0.7f) {
+                    int statusBarHeight = parent instanceof org.telegram.ui.ActionBar.ActionBar bar && !bar.getOccupyStatusBar()
+                            ? 0 : AndroidUtilities.statusBarHeight;
                     float cx = random.nextFloat() * parent.getMeasuredWidth();
                     float cy;
                     if (viewType == 0) {

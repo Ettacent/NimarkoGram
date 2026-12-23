@@ -68,50 +68,81 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
         requestLayout();
     }
 
-    private void measureNavigation(int width, int height, int tabHeight) {
-        final int count = getChildCount();
-        final int available = Math.max(0, width - getPaddingLeft() - getPaddingRight());
-        final int padding = dp(9);
+    public static int navigationMaxWidth() {
+        return dp(328 + DialogsActivity.MAIN_TABS_MARGIN * 2);
+    }
+
+    private Tab[] navigationTabs;
+    private static final Tab EMPTY_TAB = () -> 0f;
+
+    public static float fitNavigation(Tab[] tabs, int count, int available, int[] widths) {
+        return fitNavigation(tabs, count, available, widths, false);
+    }
+
+    public static float fitOrganizer(GlassTabView[] tabs, int count, int available, int[] widths) {
+        fitNavigation(tabs, count, available, widths);
+        for (int i = 0; i < count; i++) {
+            if (tabs[i].measureOrganizerTextWidth(NAVIGATION_SIZES[0], false) + dp(4) > widths[i]) {
+                return fitNavigation(tabs, count, available, widths, true);
+            }
+        }
+        return NAVIGATION_SIZES[0];
+    }
+
+    private static float fitNavigation(Tab[] tabs, int count, int available, int[] widths, boolean organizer) {
+        final int padding = dp(organizer ? 2 : 9);
         float size = NAVIGATION_SIZES[0];
-        int total = 0;
+        int total = 0, visible = 0;
         for (float candidate : NAVIGATION_SIZES) {
             size = candidate;
-            measureTabTexts(size);
-            total = 0;
+            total = visible = 0;
             for (int i = 0; i < count; i++) {
-                if (!isViewVisible(getChildAt(i))) continue;
-                int desired = Math.max(dp(44), (int) Math.ceil(tabsTextWidth[i]) + padding * 2);
-                tabsTextWidthWithMargin[i] = desired;
+                if (tabs[i] == null) {
+                    widths[i] = 0;
+                    continue;
+                }
+                float label = organizer && tabs[i] instanceof GlassTabView tab
+                        ? tab.measureOrganizerTextWidth(size, true) : tabs[i].measureTextWidth(size);
+                int desired = Math.max(dp(44), (int) Math.ceil(label) + padding * 2);
+                widths[i] = desired;
                 total += desired;
+                visible++;
             }
             if (total <= available) break;
         }
+        final int minimum = Math.min(dp(44), available / Math.max(1, visible));
+        int extra = available - minimum * visible;
+        int weight = total - minimum * visible;
+        for (int i = 0; i < count; i++) {
+            if (tabs[i] == null) continue;
+            int demand = widths[i] - minimum;
+            int share;
+            if (visible == 1) share = extra;
+            else if (extra >= weight) share = demand + (extra - weight) / visible;
+            else share = Math.round((float) extra * demand / weight);
+            widths[i] = minimum + share;
+            extra -= share;
+            weight -= demand;
+            visible--;
+        }
+        return size;
+    }
 
-        final int minimum = Math.min(dp(44), available / Math.max(1, visibleChildCount));
-        int extra = available - minimum * visibleChildCount;
-        int weight = total - minimum * visibleChildCount;
-        int left = 0;
-        int remaining = visibleChildCount;
+    private void measureNavigation(int width, int height, int tabHeight) {
+        int count = getChildCount();
+        int available = Math.max(0, width - getPaddingLeft() - getPaddingRight());
+        if (navigationTabs == null || navigationTabs.length != count) navigationTabs = new Tab[count];
+        if (tabsWidth == null || tabsWidth.length < count) tabsWidth = new int[count];
         for (int i = 0; i < count; i++) {
             View tab = getChildAt(i);
-            tabsLeftPos[i] = left;
-            int slot = 0;
-            if (isViewVisible(tab)) {
-                if (tab instanceof Tab label) label.setTextSizeDp(size);
-                int demand = (int) tabsTextWidthWithMargin[i] - minimum;
-                int share;
-                if (remaining == 1) share = extra;
-                else if (extra >= weight) share = demand + (extra - weight) / remaining;
-                else share = Math.round((float) extra * demand / weight);
-                slot = minimum + share;
-                extra -= share;
-                weight -= demand;
-                remaining--;
-            }
-            tabsWidth[i] = slot;
-            left += slot;
-            tab.measure(MeasureSpec.makeMeasureSpec(slot, MeasureSpec.EXACTLY),
+            navigationTabs[i] = !isViewVisible(tab) ? null : tab instanceof Tab label ? label : EMPTY_TAB;
+        }
+        float size = fitNavigation(navigationTabs, count, available, tabsWidth);
+        for (int i = 0; i < count; i++) {
+            if (navigationTabs[i] != null) navigationTabs[i].setTextSizeDp(size);
+            getChildAt(i).measure(MeasureSpec.makeMeasureSpec(tabsWidth[i], MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(Math.max(0, tabHeight), MeasureSpec.EXACTLY));
+            navigationTabs[i] = null;
         }
         setMeasuredDimension(width, height);
         calculateTotalSizesAfterMeasure();

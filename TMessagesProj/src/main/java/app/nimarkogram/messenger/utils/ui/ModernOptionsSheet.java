@@ -499,7 +499,9 @@ public final class ModernOptionsSheet {
         ScrollView scrollView = new ScrollView(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(contentHeight, MeasureSpec.EXACTLY));
+                int available = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED
+                        ? contentHeight : Math.min(contentHeight, MeasureSpec.getSize(heightMeasureSpec));
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY));
             }
         };
         scrollView.setFillViewport(false);

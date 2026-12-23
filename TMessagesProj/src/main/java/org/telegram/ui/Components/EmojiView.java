@@ -80,6 +80,7 @@ import androidx.core.math.MathUtils;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ListUpdateCallback;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.LinearSmoothScroller;
@@ -2700,7 +2701,7 @@ public class EmojiView extends FrameLayout implements
                     if (!backspaceOnce) {
                         if (delegate != null && delegate.onBackspace() && !app.nimarkogram.messenger.AppConfig.disableVibration) {
                             try {
-                                backspaceButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(backspaceButton, HapticFeedbackConstants.KEYBOARD_TAP);
                             } catch (Exception ignore) {}
                         }
                     }
@@ -2709,7 +2710,7 @@ public class EmojiView extends FrameLayout implements
                 return true;
             }
         };
-        backspaceButton.setHapticFeedbackEnabled(!app.nimarkogram.messenger.AppConfig.disableVibration);
+        app.nimarkogram.messenger.utils.VibrateUtils.applyPreference(backspaceButton);
         backspaceButton.setImageResource(R.drawable.smiles_tab_clear);
         backspaceButton.setColorFilter(new PorterDuffColorFilter(glassDesign ? getGlassIconColor(0.6f) : getThemedColor(Theme.key_chat_emojiPanelBackspace), PorterDuff.Mode.MULTIPLY));
         backspaceButton.setScaleType(ImageView.ScaleType.CENTER);
@@ -3133,7 +3134,7 @@ public class EmojiView extends FrameLayout implements
                             emojiTouchedView.setImageDrawable(Emoji.getEmojiBigDrawable(code), emojiTouchedView.isRecent);
                             sendEmoji(emojiTouchedView, null);
                             try {
-                                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(this, HapticFeedbackConstants.KEYBOARD_TAP);
                             } catch (Exception ignore) {}
 
                             Emoji.saveEmojiColors();
@@ -3658,13 +3659,13 @@ public class EmojiView extends FrameLayout implements
                             ImageViewEmoji viewEmoji = (ImageViewEmoji) view;
                             sendEmoji(viewEmoji, null);
                             try {
-                                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(this, HapticFeedbackConstants.KEYBOARD_TAP);
                             } catch (Exception ignore) {}
                         } else if (view instanceof EmojiPackExpand) {
                             EmojiPackExpand button = (EmojiPackExpand) view;
                             emojiAdapter.expand(position, button);
                             try {
-                                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
+                                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(this, HapticFeedbackConstants.KEYBOARD_TAP);
                             } catch (Exception ignore) {}
                         } else if (view != null) {
                             view.callOnClick();
@@ -5694,7 +5695,7 @@ public class EmojiView extends FrameLayout implements
             }
             if (delegate != null && delegate.onBackspace() && !app.nimarkogram.messenger.AppConfig.disableVibration) {
                 try {
-                    backspaceButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(backspaceButton, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignore) {}
             }
             backspaceOnce = true;
@@ -7498,7 +7499,8 @@ public class EmojiView extends FrameLayout implements
         private int recentlyUsedHeaderRow = -1;
 
         private ArrayList<TLRPC.TL_messages_stickerSet> frozenEmojiPacks;
-        private ArrayList<Integer> rowHashCodes = new ArrayList<>();
+        private static final int MAX_DIFF_ROWS = 512;
+        private final ArrayList<Integer> rowHashCodes = new ArrayList<>();
         private SparseIntArray positionToSection = new SparseIntArray();
         private SparseIntArray sectionToPosition = new SparseIntArray();
         private SparseIntArray positionToUnlock = new SparseIntArray();
@@ -8064,7 +8066,7 @@ public class EmojiView extends FrameLayout implements
                     if (!pack.expanded && pack.documents.size() > maxlen) {
                         count--;
                     }
-                    rowHashCodes.add(Objects.hash(pack.featured ? 56345 : -495231, (pack.set == null ? b : pack.set.id), pack.forGroup));
+                    rowHashCodes.add(Objects.hash(pack.featured ? 56345 : -495231, (pack.set == null ? b : pack.set.id), pack.forGroup, pack.free));
                     for (int i = 1; i < count; ++i) {
                         rowHashCodes.add(Objects.hash(pack.featured ? 3442 : -9964, pack.documents.get(i - 1).id));
                     }
@@ -8104,29 +8106,85 @@ public class EmojiView extends FrameLayout implements
             if (trendingEmojiAdapter != null) {
                 trendingEmojiAdapter.notifyDataSetChanged();
             }
-//            super.notifyDataSetChanged();
+            dispatchEmojiChanges(prevRowHashCodes);
+        }
 
+        private boolean uniqueRows(ArrayList<Integer> rows, int start, int end) {
+            final HashSet<Integer> keys = new HashSet<>();
+            for (int i = start; i < end; i++) {
+                if (!keys.add(rows.get(i))) return false;
+            }
+            return true;
+        }
+
+        private void dispatchEmojiChanges(ArrayList<Integer> previous) {
+            int oldEnd = previous.size();
+            int newEnd = rowHashCodes.size();
+            int first = 0;
+            while (first < oldEnd && first < newEnd && previous.get(first).equals(rowHashCodes.get(first))) {
+                first++;
+            }
+            while (oldEnd > first && newEnd > first && previous.get(oldEnd - 1).equals(rowHashCodes.get(newEnd - 1))) {
+                oldEnd--;
+                newEnd--;
+            }
+            final int offset = first;
+            final int removed = oldEnd - offset;
+            final int added = newEnd - offset;
+            if (removed == 0) {
+                if (added != 0) notifyItemRangeInserted(offset, added);
+                return;
+            }
+            if (added == 0) {
+                notifyItemRangeRemoved(offset, removed);
+                return;
+            }
+            if (removed + added > MAX_DIFF_ROWS
+                    || !uniqueRows(previous, offset, oldEnd) || !uniqueRows(rowHashCodes, offset, newEnd)) {
+                super.notifyDataSetChanged();
+                return;
+            }
             DiffUtil.calculateDiff(new DiffUtil.Callback() {
                 @Override
                 public int getOldListSize() {
-                    return prevRowHashCodes.size();
+                    return removed;
                 }
 
                 @Override
                 public int getNewListSize() {
-                    return rowHashCodes.size();
+                    return added;
                 }
 
                 @Override
                 public boolean areItemsTheSame(int oldItemPosition, int newItemPosition) {
-                    return prevRowHashCodes.get(oldItemPosition).equals(rowHashCodes.get(newItemPosition));
+                    return previous.get(offset + oldItemPosition).equals(rowHashCodes.get(offset + newItemPosition));
                 }
 
                 @Override
                 public boolean areContentsTheSame(int oldItemPosition, int newItemPosition) {
                     return true;
                 }
-            }, false).dispatchUpdatesTo(this);
+            }, false).dispatchUpdatesTo(new ListUpdateCallback() {
+                @Override
+                public void onInserted(int position, int count) {
+                    notifyItemRangeInserted(offset + position, count);
+                }
+
+                @Override
+                public void onRemoved(int position, int count) {
+                    notifyItemRangeRemoved(offset + position, count);
+                }
+
+                @Override
+                public void onMoved(int fromPosition, int toPosition) {
+                    notifyItemMoved(offset + fromPosition, offset + toPosition);
+                }
+
+                @Override
+                public void onChanged(int position, int count, Object payload) {
+                    notifyItemRangeChanged(offset + position, count, payload);
+                }
+            });
         }
     }
 

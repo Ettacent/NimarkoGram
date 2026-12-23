@@ -22,6 +22,10 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.icu.text.RelativeDateTimeFormatter;
 import android.os.Build;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
 import android.os.SystemClock;
 import android.telephony.TelephonyManager;
 import android.text.Spannable;
@@ -436,6 +440,52 @@ public class LocaleController {
     private String languageOverride;
     private boolean changingConfiguration = false;
     private boolean reloadLastFile;
+    private AppliedPack appliedPack;
+
+    private static final class AppliedPack {
+        final String key, baseCode;
+        final int version, baseVersion;
+        final File file, baseFile;
+        final StructStat stat, baseStat;
+
+        AppliedPack(LocaleInfo info, File file, File baseFile) {
+            key = info.getKey();
+            baseCode = info.baseLangCode;
+            version = info.version;
+            baseVersion = info.baseVersion;
+            this.file = file;
+            this.baseFile = baseFile;
+            stat = inspect(file);
+            baseStat = inspect(baseFile);
+        }
+
+        private static StructStat inspect(File file) {
+            if (file == null) return null;
+            try {
+                return Os.stat(file.getAbsolutePath());
+            } catch (ErrnoException | SecurityException ignored) {
+                return null;
+            }
+        }
+
+        private static boolean unchanged(File file, StructStat before) {
+            if (before == null || before.st_size <= 0 || !OsConstants.S_ISREG(before.st_mode)) return false;
+            final StructStat after = inspect(file);
+            if (after == null || before.st_dev != after.st_dev || before.st_ino != after.st_ino
+                    || before.st_mode != after.st_mode || before.st_size != after.st_size) return false;
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1
+                    && before.st_mtim != null && before.st_mtim.equals(after.st_mtim)
+                    && before.st_ctim != null && before.st_ctim.equals(after.st_ctim);
+        }
+
+        boolean matches(LocaleInfo info) {
+            return info != null && version == info.version && baseVersion == info.baseVersion
+                    && Objects.equals(key, info.getKey()) && Objects.equals(baseCode, info.baseLangCode)
+                    && file.equals(info.getPathToFile()) && unchanged(file, stat)
+                    && Objects.equals(baseFile, info.hasBaseLang() ? info.getPathToBaseFile() : null)
+                    && (baseFile == null || unchanged(baseFile, baseStat));
+        }
+    }
     private final ArrayDeque<Runnable> remoteLocaleUpdates = new ArrayDeque<>();
     private final HashMap<String, Integer> remoteLocaleVersions = new HashMap<>();
     private DispatchQueue remoteLocaleQueue;
@@ -1181,6 +1231,7 @@ public class LocaleController {
                     saveOtherLanguages();
                 }
 
+                appliedPack = null;
                 localizationExternal = new Localization.Builder()
                     .addLocalization(stringMap)
                     .build();
@@ -1539,9 +1590,13 @@ public class LocaleController {
                 }
             }
             if (pathToFile == null) {
+                appliedPack = null;
                 localizationExternal = Localization.EMPTY;
                 localizationExternalSize = 0;
             } else if (!fromFile) {
+                appliedPack = null;
+                final AppliedPack files = isLoadingRemote || Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1
+                        ? null : new AppliedPack(localeInfo, pathToFile, hasBase ? pathToBaseFile : null);
                 HashMap<String, String> localeValues;
                 reloadLastFile = false;
                 localeValues = getLocaleFileStrings(hasBase ? pathToBaseFile : pathToFile);
@@ -1552,6 +1607,7 @@ public class LocaleController {
                     .addLocalization(localeValues)
                     .build();
                 localizationExternalSize = calculateTranslatedCount(localeValues);
+                if (!reloadLastFile && files != null && files.matches(localeInfo)) appliedPack = files;
             }
             currentLocale = newLocale;
             currentLocaleInfo = localeInfo;
@@ -1584,6 +1640,7 @@ public class LocaleController {
                 reloadLastFile = true;
             }
             if (reloadLastFile || !isLoadingRemote && !force && shouldReinstallLangpack(localeInfo, currentAccount, init)) {
+                appliedPack = null;
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("reload locale because one of file is corrupted " + pathToFile + " " + pathToBaseFile + " reloadLastFile=" + reloadLastFile + " isLoadingRemote=" + isLoadingRemote + " force=" + force);
                 }
@@ -2299,8 +2356,9 @@ public class LocaleController {
         systemDefaultLocale = newConfig.locale;
         if (languageOverride != null) {
             LocaleInfo toSet = currentLocaleInfo;
+            boolean reuse = appliedPack != null && !reloadLastFile && appliedPack.matches(toSet);
             currentLocaleInfo = null;
-            applyLanguage(toSet, false, false, UserConfig.selectedAccount);
+            applyLanguage(toSet, false, false, reuse, false, UserConfig.selectedAccount, null);
         } else {
             LocaleInfo next = getLanguageForSystemLocale(systemDefaultLocale);
             if (systemDefaultLocale != null
@@ -3569,6 +3627,7 @@ public class LocaleController {
                                 editor.putString("language", localeInfo.getKey());
                                 editor.apply();
 
+                                appliedPack = null;
                                 localizationExternal = preparedLocalization;
                                 localizationExternalSize = translatedCount;
 

@@ -62,14 +62,14 @@ public class ChatSelectionReactionMenuOverlay extends FrameLayout {
 
         setClipToPadding(false);
         setClipChildren(false);
-
-        fragment.getChatListView().addOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                invalidatePosition();
-            }
-        });
     }
+
+    private RecyclerView observedList;
+    private final RecyclerView.OnScrollListener onScroll = new RecyclerView.OnScrollListener() {
+        @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+            invalidatePosition();
+        }
+    };
 
     private void checkCreateReactionsLayout() {
         if (reactionsContainerLayout == null) {
@@ -370,6 +370,8 @@ public class ChatSelectionReactionMenuOverlay extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        observedList = parentFragment.getChatListView();
+        if (observedList != null) observedList.addOnScrollListener(onScroll);
         if (isVisible && !hiddenByScroll) {
             animateVisible(true);
         }
@@ -377,8 +379,13 @@ public class ChatSelectionReactionMenuOverlay extends FrameLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        if (observedList != null) {
+            observedList.removeOnScrollListener(onScroll);
+            observedList = null;
+        }
         cancelVisibilityAnimation();
         if (reactionsContainerLayout != null) {
+            reactionsContainerLayout.dismissParent(false);
             removeView(reactionsContainerLayout);
             reactionsContainerLayout = null;
         }

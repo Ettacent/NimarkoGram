@@ -228,7 +228,7 @@
     <string name="NimarkoVoiceEnhancements">Улучшение голоса</string>
     <string name="NimarkoWalMode">Режим SQLite WAL</string>
 
-    <string name="NM_MF_Title">Фильтрация сообщений</string>
+    <string name="NM_MF_Title">Фильтр сообщений</string>
     <string name="NM_MF_Subtitle">Скрывать нежелательные сообщения по ключевым словам</string>
     <string name="NM_MF_Miscellaneous">Отображение фильтра</string>
     <string name="NM_MF_Filter">Включить фильтр</string>
@@ -242,18 +242,18 @@
     <string name="NM_MF_Exclusions">Исключения</string>
     <string name="NM_MF_Entities">Фильтр по ссылкам</string>
     <string name="NM_MF_EntitiesDesc">Проверять ссылки и скрывать всё сообщение при совпадении.</string>
-    <string name="NM_MF_HideAll">Спойлер на все сообщение</string>
+    <string name="NM_MF_HideAll">Спойлер на всё сообщение</string>
     <string name="NM_MF_HideAllDesc">Скрывать текст и медиа под одним спойлером.</string>
     <string name="NM_MF_Collapse">Сворачивать сообщения</string>
     <string name="NM_MF_Collapse_Desc">Сообщения будут сворачиваться автоматически. Развернуть сообщение можно, нажав на него.</string>
     <string name="NM_MF_Transparent">Прозрачность сообщения</string>
     <string name="NM_MF_Transparent_Desc">Приглушать отфильтрованные сообщения.</string>
     <string name="NM_MF_Advanced">Дополнительно</string>
-    <string name="NM_MF_UseRegex">Regex-шаблоны</string>
-    <string name="NM_MF_UseRegex_Desc">Использовать регекс Java без учёта регистра.</string>
-    <string name="NM_MF_RegexPatterns">Регекс-шаблоны</string>
-    <string name="NM_MF_Regex_Desc">Один шаблон на строку. Ошибочные шаблоны пропускаются.</string>
-    <string name="NM_MF_LogicMode">Цепочка правил</string>
+    <string name="NM_MF_UseRegex">Регулярные выражения</string>
+    <string name="NM_MF_UseRegex_Desc">Искать по шаблонам Java Regex без учёта регистра.</string>
+    <string name="NM_MF_RegexPatterns">Шаблоны поиска</string>
+    <string name="NM_MF_Regex_Desc">По одному шаблону на строку. Шаблоны с ошибками пропускаются.</string>
+    <string name="NM_MF_LogicMode">Условия фильтрации</string>
     <string name="NM_MF_LogicOr">ИЛИ (срабатывает любое правило)</string>
     <string name="NM_MF_LogicAnd">И (срабатывают все типы правил)</string>
     <string name="NM_MF_ChatWhitelist">Фильтровать только в этих чатах</string>
@@ -430,7 +430,7 @@
     <string name="NM_SettingsDesc_HideHeaderStatus">Скрыть статус под названием чата</string>
     <string name="NM_SettingsDesc_CustomTitle">Задать название на главном экране</string>
     <string name="NM_SettingsDesc_ForceBlur">Использовать блюр даже в режиме экономии ресурсов</string>
-    <string name="NM_SettingsDesc_StickerTime">Скрыть время рядом со стикерами</string>
+    <string name="NM_SettingsDesc_StickerTime">Не показывать время отправки на стикерах</string>
     <string name="NM_SettingsDesc_MessageSize">Настроить максимальную ширину облачков сообщений</string>
     <string name="NM_SettingsDesc_CenterChatTitle">Расположить название чата по центру</string>
     <string name="NM_SettingsDesc_HideMuteButton">Скрыть кнопку звука в верхней панели чата</string>

@@ -8,7 +8,6 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -92,6 +91,37 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
         } else {
             addView(replyButton.button, LayoutHelper.createLinear(0, 56, 1f, 1, 0, -1, 0));
             addView(forwardButton.button, LayoutHelper.createLinear(0, 56, 1f, -1, 0, 1, 0));
+        }
+    }
+
+    public void prepareForSettingsPreview() {
+        for (ButtonHolder holder : new ButtonHolder[] {replyButton, forwardButton}) {
+            TextView label = holder.textView;
+            holder.button.setContentDescription(label.getText());
+            if (holder == replyButton) {
+                switch (AppConfig.actionsBarLeftButton) {
+                    case AppConfig.ACTIONS_LEFT_SAVE_MESSAGE -> label.setText(LocaleController.getString(R.string.NM_ToSaved));
+                    case AppConfig.ACTIONS_LEFT_DIRECT_SHARE -> label.setText(LocaleController.getString(R.string.ShareFile));
+                    case AppConfig.ACTIONS_LEFT_FORWARD_WO_AUTHORSHIP -> {
+                        String shortName = LocaleController.getString(R.string.NM_Without_Authorship);
+                        if (!shortName.isEmpty()) label.setText(Character.toUpperCase(shortName.charAt(0)) + shortName.substring(1));
+                    }
+                }
+            }
+            label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            label.setSelected(false);
+            label.setFocusable(false);
+            label.setSingleLine(false);
+            label.setHorizontallyScrolling(false);
+            label.setGravity(Gravity.CENTER);
+            label.setIncludeFontPadding(false);
+            label.setMaxLines(2);
+            label.setEllipsize(TextUtils.TruncateAt.END);
+            label.setPadding(dp(16), 0, dp(16), 0);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                label.setAutoSizeTextTypeUniformWithConfiguration(11, 13, 1, TypedValue.COMPLEX_UNIT_DIP);
+            }
         }
     }
 
@@ -233,7 +263,7 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
         holder.textView.setText(text);
 
         Drawable image = getContext().getResources().getDrawable(iconRes).mutate();
-        image.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_glass_defaultIcon, resourcesProvider), PorterDuff.Mode.MULTIPLY));
+        ThemeBind.drawableColorFilter(this, image, Theme.key_glass_defaultIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         holder.textView.setCompoundDrawablesWithIntrinsicBounds(iconLeft ? image : null, null, iconLeft ? null : image, null);
 
         holder.textView.invalidate();

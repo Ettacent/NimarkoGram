@@ -5956,7 +5956,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (bottomButtonContainer[0] != null) {
                         final float x = sharedMediaLayout.getTabTranslationX(SharedMediaLayout.TAB_STORIES, true);
                         bottomButtonContainer[0].setTranslationX(x);
-                        bottomButtonContainer[0].setVisibility(sharedMediaLayout.getTabVisibility(SharedMediaLayout.TAB_STORIES, true) > 0 ? VISIBLE : INVISIBLE);
+                        bottomButtonContainer[0].setVisibility(bottomButtonContainer[0].getAlpha() > 0
+                                && sharedMediaLayout.getTabVisibility(SharedMediaLayout.TAB_STORIES, true) > 0 ? VISIBLE : INVISIBLE);
                     }
                     if (bottomButtonContainer[1] != null) {
                         final float x = sharedMediaLayout.getTabTranslationX(SharedMediaLayout.TAB_ARCHIVED_STORIES, false);
@@ -5972,7 +5973,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             protected void onBottomButtonVisibilityChange() {
                 super.onBottomButtonVisibilityChange();
                 if (myProfile && bottomButtonContainer[0] != null && sharedMediaLayout != null) {
-                    setBottomButtonHidden(bottomButtonContainer[0], 1f - sharedMediaLayout.getBottomButtonStoriesVisibility());
+                    updateStoriesButtonVisibility();
                 }
             }
 
@@ -7280,7 +7281,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     return participant != null && onMemberClick(participant, true, view);
                 } else if (position == birthdayRow) {
                     if (editRow(view, position)) return true;
-                    if (userInfo == null) return false;
+                    if (userInfo == null || userInfo.birthday == null) return false;
                     try {
                         AndroidUtilities.addToClipboard(UserInfoActivity.birthdayString(userInfo.birthday));
                         BulletinFactory.of(ProfileActivity.this).createCopyBulletin(getString(R.string.BirthdayCopied)).show();
@@ -8144,6 +8145,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         });
         updateRowsIds();
+        alignInitialProfileHeader();
 
         updateSelectedMediaTabText();
 
@@ -8553,6 +8555,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         updateHeaderBlur();
     }
 
+    private void alignInitialProfileHeader() {
+        if (!firstLayout || fragmentOpened || openAnimationInProgress || transitionAnimationInProress
+                || openingAvatar || isPulledDown || openSimilar || openGifts || searchMode
+                || savedScrollPosition >= 0 || savedScrollToSharedMedia || listView == null) return;
+        int target = getHeaderExtraHeight();
+        extraHeight = initialAnimationExtraHeight = target;
+        if (listView.getPaddingTop() != target) {
+            listView.setPadding(listView.getPaddingLeft(), target, listView.getPaddingRight(), listView.getPaddingBottom());
+        }
+    }
+
     private int getHeaderOnlyExtraHeight() {
         if (getActionsExtraHeight() == 0) {
             return dp(168f);
@@ -8593,8 +8606,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             musicHeaderProgress = musicHeaderTargetProgress = target;
             return;
         }
+        boolean batchHeight = updatingProfileInfoRows && (profileInfoReveal != null
+                || !fragmentOpened || !isFragmentOpened || isPaused || !ProfileAppearanceMotion.isEnabled()
+                || isPulledDown || openingAvatar || collapsePagerPending || searchMode
+                || listView == null || !listView.isAttachedToWindow() || !listView.isShown());
         if (musicHeaderAnimator != null) {
-            if (!updatingProfileInfoRows && Math.abs(musicHeaderTargetProgress - target) < 0.001f) {
+            if (!batchHeight && Math.abs(musicHeaderTargetProgress - target) < 0.001f) {
                 return;
             }
             musicHeaderAnimator.removeAllListeners();
@@ -8603,7 +8620,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             musicHeaderAnimator = null;
         }
         musicHeaderTargetProgress = target;
-        if (updatingProfileInfoRows) {
+        if (batchHeight) {
             if (musicHeaderAnimationRunnable != null && listView != null) {
                 listView.removeCallbacks(musicHeaderAnimationRunnable);
                 musicHeaderAnimationRunnable = null;
@@ -11128,6 +11145,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 && itemAnimator != null && itemAnimator.isRunning()) {
             return;
         }
+        if (adapterPosition == RecyclerView.NO_POSITION && extraHeight > 0
+                && listView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
+                && listView.hasPendingAdapterUpdates() && !searchMode && !savedScrollToSharedMedia) {
+            return;
+        }
         if (top >= 0 && adapterPosition == 0) {
             newOffset = top;
         }
@@ -11148,6 +11170,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         if (extraHeight != newOffset && !transitionAnimationInProress) {
             extraHeight = newOffset;
+            if (profileInfoReveal != null && profileInfoReveal.started && !listView.isComputingLayout()) {
+                profileInfoReveal.updateLayoutTargets();
+            }
             topView.invalidate();
             if (app.nimarkogram.messenger.banners.BannerConfig.enabled) {
                 try {
@@ -12777,6 +12802,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else if (id == NotificationCenter.reloadDialogPhotos) {
             updateProfileData(false);
         } else if (id == NotificationCenter.storiesUpdated || id == NotificationCenter.storiesReadUpdated) {
+            refreshProfileStoriesVisibility();
             if (storyView != null) {
                 if (userInfo != null) {
                     storyView.setStories(userInfo.stories);
@@ -13029,6 +13055,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        refreshProfileStoriesVisibility();
         syncProfileDesign();
         observeProfileHeaderSearchProgress();
         if (!profileNotificationNativeTransition) profileNotificationPresentation = 1f;
@@ -15416,6 +15443,26 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return chatId != 0;
     }
 
+    private boolean previousStoriesHidden = app.nimarkogram.messenger.AppConfig.hideStories;
+
+    private void refreshProfileStoriesVisibility() {
+        boolean hidden = app.nimarkogram.messenger.AppConfig.hideStories;
+        if (hidden == previousStoriesHidden) return;
+        previousStoriesHidden = hidden;
+        if (myProfile) {
+            if (sharedMediaLayout != null && bottomButtonContainer[0] != null && bottomButton[0] != null) {
+                checkStoriesButtonText(lastStoriesSelectedCount, false);
+                updateStoriesButtonVisibility();
+                updateBottomButtonY();
+            }
+            return;
+        }
+        if (userInfo != null && userInfo.stories_pinned_available
+                || chatInfo != null && chatInfo.stories_pinned_available) {
+            requestProfileRowsUpdate(false, true);
+        }
+    }
+
     private boolean hasProfileMedia() {
         if (openGifts || shouldShowGroupUsersTab()) return true;
         if (sharedMediaPreloader != null) {
@@ -15424,9 +15471,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (count > 0) return true;
             }
         }
-        if (userInfo != null && (userInfo.stories_pinned_available || userInfo.stargifts_count > 0
+        boolean storiesVisible = myProfile || !app.nimarkogram.messenger.AppConfig.hideStories;
+        if (userInfo != null && (storiesVisible && userInfo.stories_pinned_available || userInfo.stargifts_count > 0
                 || userInfo.bot_info != null && userInfo.bot_info.has_preview_medias)) return true;
-        if (chatInfo != null && (chatInfo.stories_pinned_available || chatInfo.stargifts_count > 0)) return true;
+        if (chatInfo != null && (storiesVisible && chatInfo.stories_pinned_available || chatInfo.stargifts_count > 0)) return true;
         StarsController stars = StarsController.getInstance(currentAccount);
         if (stars.hasProfileGifts(getDialogId())) return true;
         if (userInfo == null && chatInfo == null) {
@@ -19099,17 +19147,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         TLRPC.UserFull userFull = userInfo;
                         if (userFull != null && userFull.birthday != null) {
                             final boolean today = BirthdayController.isToday(userFull);
-                            final boolean withYear = (userFull.birthday.flags & 1) != 0;
-                            final int age = withYear ? Period.between(LocalDate.of(userFull.birthday.year, userFull.birthday.month, userFull.birthday.day), LocalDate.now()).getYears() : -1;
-
-                            String text = UserInfoActivity.birthdayString(userFull.birthday);
-
-                            if (withYear) {
-                                text = LocaleController.formatPluralString(today ? "ProfileBirthdayTodayValueYear" : "ProfileBirthdayValueYear", age, text);
-                            } else {
-                                text = LocaleController.formatString(today ? R.string.ProfileBirthdayTodayValue : R.string.ProfileBirthdayValue, text);
-                            }
-
+                            String text = UserInfoActivity.profileBirthdayString(userFull.birthday, today);
                             detailCell.setTextAndValue(
                                     Emoji.replaceWithRestrictedEmoji(text, detailCell.textView, () -> {
                                         if (holder.getAdapterPosition() == position && birthdayRow == position && holder.getItemViewType() == VIEW_TYPE_TEXT_DETAIL) {
@@ -22709,7 +22747,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         final boolean hadMusic = musicView != null && musicView.getVisibility() == View.VISIBLE;
         final boolean hadBalance = balanceView != null && balanceView.getVisibility() == View.VISIBLE;
         final float oldHeaderBottom = currentHeaderBottom();
-        final float oldHeaderExtraHeight = extraHeight;
+        float headerFrom = oldHeaderBottom;
+        float lastBannerBottom = oldHeaderBottom;
+        float headerExtraFrom = extraHeight;
         final long capturedAt = android.os.SystemClock.uptimeMillis();
         float newHeaderBottom;
         float newHeaderExtraHeight;
@@ -22841,11 +22881,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         float headerBottom() {
-            float requested = AndroidUtilities.lerp(oldHeaderBottom, newHeaderBottom, progress);
+            float requested = AndroidUtilities.lerp(headerFrom, newHeaderBottom, layoutProgress());
             if (bannerViewportOwned && !nimarkoBannerExitTransition) {
                 int admitted = app.nimarkogram.messenger.banners.BannerRenderer.getInstance()
                         .updateProfileInfoViewport(topView, currentAccount, getDialogId(), this, (int) requested);
-                if (admitted >= 0) return admitted;
+                if (admitted >= 0) return lastBannerBottom = admitted;
                 bannerViewportOwned = false;
             }
             return !bannerViewportOwned && topView != null && topView.hasBannerVideoLayers()
@@ -22853,7 +22893,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         float headerExtraHeight() {
-            return AndroidUtilities.lerp(oldHeaderExtraHeight, newHeaderExtraHeight, progress);
+            return AndroidUtilities.lerp(headerExtraFrom, newHeaderExtraHeight, layoutProgress());
         }
 
         boolean hasGeometryChanges() {
@@ -22901,7 +22941,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return;
             }
             if (layoutFraction() >= 1f || listView.hasPendingAdapterUpdates()) return;
-            float delta = 0f;
+            float targetBottom = currentHeaderBottom();
+            float delta = Math.max(Math.abs(targetBottom - newHeaderBottom),
+                    Math.abs(extraHeight - newHeaderExtraHeight));
             for (int i = 0; i < listView.getChildCount(); i++) {
                 View child = listView.getChildAt(i);
                 Row row = rows.get(postRows.get(listView.getChildAdapterPosition(child), -1));
@@ -22910,6 +22952,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 delta = Math.max(delta, Math.abs(row.height - child.getHeight()));
             }
             if (delta == 0f) return;
+            headerFrom = bannerViewportOwned ? lastBannerBottom
+                    : AndroidUtilities.lerp(headerFrom, newHeaderBottom, layoutProgress());
+            headerExtraFrom = headerExtraHeight();
+            if (bannerViewportOwned && (int) targetBottom != (int) newHeaderBottom) {
+                bannerViewportOwned = app.nimarkogram.messenger.banners.BannerRenderer.getInstance()
+                        .retargetProfileInfoViewport(topView, currentAccount, getDialogId(), this,
+                                (int) headerFrom, (int) targetBottom);
+            }
+            newHeaderBottom = targetBottom;
+            newHeaderExtraHeight = extraHeight;
             for (int i = 0; i < sections.size(); i++) {
                 Section section = sections.get(i);
                 section.from.set(section.bounds());
@@ -23105,7 +23157,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         void drawHeader(Canvas canvas, View child) {
             if (!started || child != musicView && child != balanceView) return;
-            canvas.translate(0, (oldHeaderBottom - newHeaderBottom) * (1f - progress));
+            canvas.translate(0, (headerFrom - newHeaderBottom) * (1f - layoutProgress()));
             if (child == musicView && !hadMusic || child == balanceView && !hadBalance) {
                 canvas.saveLayerAlpha(child.getX(), child.getY() - dp(16), child.getRight(), child.getY() + dp(74),
                         Math.round(255f * progress));
@@ -23133,7 +23185,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         profileInfoLayoutListener = () -> {
             if (listView == view && (view.isComputingLayout() || view.isLayoutRequested()
-                    || view.hasPendingAdapterUpdates())) return true;
+                    || view.hasPendingAdapterUpdates())) {
+                if (profileInfoReveal != null && canRevealProfileInfo()
+                        && android.os.SystemClock.uptimeMillis() - profileInfoReveal.capturedAt < 100) {
+                    view.postInvalidateOnAnimation();
+                    return false;
+                }
+                finishProfileInfoLayout();
+                return true;
+            }
             finishProfileInfoLayout(true);
             return true;
         };
@@ -23584,7 +23644,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean editRow(View view, int position) {
-        if (!myProfile) return false;
+        if (!myProfile || position < 0) return false;
 
         final View cell = view;
         if (view instanceof ProfileChannelCell) {
@@ -23595,6 +23655,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (user == null) return false;
         TLRPC.UserFull userFull = userInfo == null ? getMessagesController().getUserFull(user.id) : userInfo;
         if (userFull == null) return false;
+        if (position == bizLocationRow && userFull.business_location == null
+                || position == bizHoursRow && userFull.business_work_hours == null
+                || position == birthdayRow && userFull.birthday == null) {
+            return false;
+        }
 
         String copyButton = getString(R.string.Copy);
         String textToCopy = null;
@@ -23619,7 +23684,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             textToCopy = user.phone;
             copiedText = getString(R.string.PhoneCopied);
         } else if (position == birthdayRow) {
-            textToCopy = UserInfoActivity.birthdayString(userInfo.birthday);
+            textToCopy = UserInfoActivity.birthdayString(userFull.birthday);
             copiedText = getString(R.string.BirthdayCopied);
         }
 
@@ -23941,14 +24006,28 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void updateStoriesButtonVisibility() {
+        boolean posting = getMessagesController().storiesEnabled();
+        boolean enabled = posting || lastStoriesSelectedCount > 0
+                || SharedMediaLayout.isStoryAlbumPageType(sharedMediaLayout.getClosestTab());
+        setBottomButtonHidden(bottomButtonContainer[0], enabled
+                ? 1f - sharedMediaLayout.getBottomButtonStoriesVisibility() : 1f);
+        if (sharedMediaLayout.getTabVisibility(SharedMediaLayout.TAB_STORIES, true) == 0) {
+            bottomButtonContainer[0].setVisibility(View.INVISIBLE);
+        }
+    }
+
+    private boolean lastStoriesPosting;
     private int lastStoriesSelectedCount;
     private boolean lastStoriesIsInAlbum;
     private void checkStoriesButtonText(int count, boolean animated) {
         final boolean inAlbum = SharedMediaLayout.isStoryAlbumPageType(sharedMediaLayout.getClosestTab());
-        if (count == lastStoriesSelectedCount && inAlbum == lastStoriesIsInAlbum) {
+        boolean posting = getMessagesController().storiesEnabled();
+        if (count == lastStoriesSelectedCount && inAlbum == lastStoriesIsInAlbum && lastStoriesPosting == posting) {
             return;
         }
 
+        lastStoriesPosting = posting;
         lastStoriesSelectedCount = count;
         lastStoriesIsInAlbum = inAlbum;
         if (inAlbum) {
@@ -23958,7 +24037,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 bottomButton[0].setText(bottomButtonPostTextAlbum, animated);
             }
         } else {
-            if (count > 0 || !MessagesController.getInstance(currentAccount).storiesEnabled()) {
+            if (count > 0 || !posting) {
                 bottomButton[0].setText(formatPluralString("ArchiveStories", count), animated);
             } else {
                 bottomButton[0].setText(bottomButtonPostText, animated);

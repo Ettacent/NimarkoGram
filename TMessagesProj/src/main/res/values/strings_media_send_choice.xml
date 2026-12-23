@@ -7,6 +7,6 @@
     <string name="NM_MediaSendChoiceLink">As a link</string>
     <string name="NM_MediaSendChoiceVideo">Video</string>
     <string name="NM_MediaSendChoiceAudio">Audio</string>
-    <string name="NM_MediaSendChoiceSetting">Choose before sending</string>
-    <string name="NM_MediaSendChoiceDescription">Choose how to send media.</string>
+    <string name="NM_MediaSendChoiceSetting">Ask before sending</string>
+    <string name="NM_MediaSendChoiceDescription">Offer video, audio or a link</string>
 </resources>

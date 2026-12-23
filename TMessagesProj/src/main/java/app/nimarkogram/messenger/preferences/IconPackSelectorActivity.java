@@ -214,7 +214,7 @@ public class IconPackSelectorActivity extends BaseFragment implements Notificati
             }
         });
         FrameLayout centered = new FrameLayout(context);
-        centered.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        centered.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
 
         scrollView = new ScrollView(context);
         scrollView.setFillViewport(true);

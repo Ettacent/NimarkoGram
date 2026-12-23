@@ -437,10 +437,14 @@ public final class ConfigBackup {
     }
 
     public static boolean importJson(String json) {
+        return importJson(json, null);
+    }
+
+    public static boolean importJson(String json, Runnable restartFailed) {
         try {
             return ClientPlugins
                     .withPortablePluginSettingsTransaction(() ->
-                            AppConfig.withSettingsTransaction(() -> importJsonLocked(json)));
+                            AppConfig.withSettingsTransaction(() -> importJsonLocked(json, restartFailed)));
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -449,7 +453,7 @@ public final class ConfigBackup {
         }
     }
 
-    private static boolean importJsonLocked(String json) {
+    private static boolean importJsonLocked(String json, Runnable restartFailed) {
         if (json == null || json.length() == 0 || !withinSizeLimit(json)) return false;
         Map<String, Map<String, Object>> snapshots = null;
         PreparedPythonReplacement preparedPython = null;
@@ -559,6 +563,7 @@ public final class ConfigBackup {
         } catch (Throwable t) {
 
             FileLog.e("Nimarko config import committed but restart failed", t);
+            if (restartFailed != null) org.telegram.messenger.AndroidUtilities.runOnUIThread(restartFailed);
         }
         return true;
     }

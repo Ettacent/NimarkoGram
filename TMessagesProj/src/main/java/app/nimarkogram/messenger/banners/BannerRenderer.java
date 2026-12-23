@@ -385,7 +385,8 @@ public final class BannerRenderer {
 
     private static final class ProfileInfoViewport {
         final ViewGroup host;
-        final int account, generation, fromHeight, toHeight;
+        final int account, generation;
+        int fromHeight, toHeight;
         final long eid;
         Object owner;
         int logicalHeight, layoutHeight;
@@ -1135,6 +1136,22 @@ public final class BannerRenderer {
         profileInfoViewport = new ProfileInfoViewport(host, account, accountGeneration, eid,
                 owner, fromHeight, toHeight);
         host.addOnAttachStateChangeListener(viewportAttachListener);
+        syncVideoViewport(toHeight);
+        return true;
+    }
+
+    public boolean retargetProfileInfoViewport(ViewGroup host, int account, long eid, Object owner,
+                                               int fromHeight, int toHeight) {
+        if (Looper.myLooper() != Looper.getMainLooper()
+                || !ownsProfileInfoViewport(host, account, eid, owner)) return false;
+        if (fromHeight <= 0 || toHeight <= 0) {
+            clearProfileInfoViewport();
+            return false;
+        }
+        ProfileInfoViewport viewport = profileInfoViewport;
+        viewport.fromHeight = fromHeight;
+        viewport.toHeight = toHeight;
+        viewport.layoutHeight = Math.max(viewport.layoutHeight, Math.max(fromHeight, toHeight));
         syncVideoViewport(toHeight);
         return true;
     }

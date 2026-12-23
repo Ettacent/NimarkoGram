@@ -204,6 +204,8 @@ import org.telegram.ui.Components.chat.layouts.ChatActivitySideControlsButtonsLa
 import org.telegram.ui.Components.inset.WindowInsetsInAppController;
 import org.telegram.ui.ContentPreviewViewer;
 import org.telegram.ui.DialogsActivity;
+import org.telegram.ui.Dictation.DictationAsr;
+import org.telegram.ui.VoiceLive.VoiceLive;
 import org.telegram.ui.Gifts.GiftSheet;
 import org.telegram.ui.GroupStickersActivity;
 import org.telegram.ui.LaunchActivity;
@@ -690,6 +692,9 @@ public class ChatActivityEnterView extends FrameLayout implements
     private boolean voiceLiveMenuOpen;
     private float dictDownX, dictDownY, dictAim;
     private boolean dictAiming, dictHover;
+    private DictationAsr.RecordingAccess dictSlideAccess = DictationAsr.RecordingAccess.UNAVAILABLE;
+    private boolean dictLiveField;
+    private long nextDictSlideCheck;
     private float dictationButtonsHidden, sendButtonContainerBaseAlpha = 1f;
     private float dictationEmojiShown;
     private int dictEmojiTint;
@@ -1299,7 +1304,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         if (!AppConfig.disableVibration) {
             try {
-                anchor.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(anchor, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignore) {}
         }
     }
@@ -1314,7 +1319,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         nmSetChooserItemHighlighted(nmChooserRear, hover == 1);
         if (hover != -1 && !AppConfig.disableVibration) {
             try {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatActivityEnterView.this, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignore) {}
         }
     }
@@ -1499,7 +1504,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
 
                 delegate.needStartRecordAudio(1);
-                if (org.telegram.ui.Dictation.DictationAsr.isUsable()) {
+                if (DictationAsr.recordingAccess().isUsable()) {
                     final java.util.ArrayList<String> dictationLanguages = org.telegram.ui.Dictation.DictationLanguages.collect(getContext(), currentAccount, dialog_id);
                     final org.telegram.ui.Dictation.DictationAsr.Route asrRoute = org.telegram.ui.Dictation.DictationAsr.route(dictationLanguages);
                     if (asrRoute != null) {
@@ -2657,7 +2662,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
 
         private void drawDictationTarget(Canvas canvas, float cx, float offset, float s, float dy) {
-            final boolean avail = dictationSlideAvailable() && !canceledByGesture && transformToSeekbar == 0 && recordingAudioVideo && !sendButtonVisible;
+            final boolean avail = recordingAudioVideo && !sendButtonVisible && !canceledByGesture
+                    && transformToSeekbar == 0 && dictationSlideAvailable();
             final float shown = dictShownT.set(avail);
             final float vis = Math.max(0f, s) * shown;
             if (vis <= 0.01f) {
@@ -3100,7 +3106,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             setVoiceTextMode(!voiceTextMode, true);
                             if (!AppConfig.disableVibration) {
                                 try {
-                                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(this, HapticFeedbackConstants.KEYBOARD_TAP);
                                 } catch (Exception ignore) {}
                             }
                         }
@@ -4403,9 +4409,47 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     @SuppressLint("ClickableViewAccessibility")
     public ChatActivityEnterView(Activity context, SizeNotifierFrameLayout parent, ChatActivity fragment, final boolean isChat, Theme.ResourcesProvider resourcesProvider) {
+        this(context, parent, fragment, isChat, resourcesProvider, false);
+    }
+
+    private final boolean settingsPreview;
+
+    public static ChatActivityEnterView forSettings(Activity activity, Theme.ResourcesProvider colors,
+                                                     ChatInputViewsContainer container) {
+        ChatActivityEnterView field = new ChatActivityEnterView(activity,
+                new SizeNotifierFrameLayout(activity), null, true, colors, true) {
+            @Override protected void onChangedIslandTotalHeight(float height) {
+                container.setInputBubbleHeight(Math.max(dp(DEFAULT_HEIGHT), height));
+            }
+        };
+        field.setUseFieldHeightForText(true);
+        field.setMinimumHeight(dp(51));
+        field.stickersEnabled = true;
+        field.setAllowStickersAndGifs(true, true, true);
+        field.shouldDrawBackground = false;
+        field.setFocusableInTouchMode(false);
+        field.setFocusable(false);
+        field.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        field.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        field.messageEditText.setFocusableInTouchMode(false);
+        field.messageEditText.setFocusable(false);
+        field.setSaveEnabled(false);
+        field.setSaveFromParentEnabled(false);
+        field.messageEditText.setSaveEnabled(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            field.setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        }
+        field.messageEditText.setCursorVisible(false);
+        field.messageEditText.setShowSoftInputOnFocus(false);
+        return field;
+    }
+
+    private ChatActivityEnterView(Activity context, SizeNotifierFrameLayout parent, ChatActivity fragment,
+                                  boolean isChat, Theme.ResourcesProvider resourcesProvider, boolean settingsPreview) {
         super(context);
         this.resourcesProvider = resourcesProvider;
         this.isChat = isChat;
+        this.settingsPreview = settingsPreview;
 
         smoothKeyboard = isChat && !AndroidUtilities.isInMultiwindow && (fragment == null || !fragment.isInBubbleMode());
         dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -4415,26 +4459,28 @@ public class ChatActivityEnterView extends FrameLayout implements
         setWillNotDraw(false);
         setClipChildren(false);
 
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordStarted);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordPaused);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordResumed);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordStartError);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.aiChatStyleUpdated);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordStopped);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordProgressChanged);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.closeChats);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.audioDidSent);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.audioRouteChanged);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingProgressDidChanged);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.featuredStickersDidLoad);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messageReceivedByServer2);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.sendingMessagesChanged);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.audioRecordTooShort);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateBotMenuButton);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.didUpdatePremiumGiftFieldIcon);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
-        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.appConfigUpdated);
-        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
+        if (!settingsPreview) {
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordStarted);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordPaused);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordResumed);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordStartError);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.aiChatStyleUpdated);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordStopped);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.recordProgressChanged);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.closeChats);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.audioDidSent);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.audioRouteChanged);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingProgressDidChanged);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.featuredStickersDidLoad);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messageReceivedByServer2);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.sendingMessagesChanged);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.audioRecordTooShort);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateBotMenuButton);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.didUpdatePremiumGiftFieldIcon);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.appConfigUpdated);
+            NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
+        }
 
         parentActivity = context;
         parentFragment = fragment;
@@ -4443,7 +4489,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
         sizeNotifierLayout = parent;
         viewParentForEmojiView = parent;
-        sizeNotifierLayout.setDelegate(this);
+        if (!settingsPreview) sizeNotifierLayout.setDelegate(this);
         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
         sendByEnter = preferences.getBoolean("send_by_enter", false);
 
@@ -4728,7 +4774,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             };
             attachButton.setScaleType(ImageView.ScaleType.CENTER);
             ThemeBind.colorFilter(attachButton, Theme.key_glass_defaultIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
-            attachButton.setImageDrawable(ChatActivityEnterViewAnimatedIconView.wrapComposerIcon(context, R.drawable.msg_input_attach2, ChatActivityEnterViewAnimatedIconView.loadComposerIcon(context, R.drawable.msg_input_attach2, resourcesProvider)));
+            bindAttachIcon();
             ThemeBind.selectorBackground(attachButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
             messageEditTextContainer.addView(attachButton, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.BOTTOM | Gravity.RIGHT));
             attachButton.setOnClickListener(v -> {
@@ -5071,7 +5117,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                                 delegate.needShowMediaBanHint();
                             }
                             if (!AppConfig.disableVibration) {
-                                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(this, HapticFeedbackConstants.KEYBOARD_TAP);
                             }
                             sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
                         } else if (!hasRecordVideo || calledRecordRunnable) {
@@ -5494,7 +5540,10 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
         });
 
-        sendButtonContainer.addView(sendButtonBlockedByTypingView, LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.RIGHT | Gravity.BOTTOM));
+        if (!settingsPreview) {
+            sendButtonContainer.addView(sendButtonBlockedByTypingView,
+                    LayoutHelper.createFrame(DEFAULT_HEIGHT, DEFAULT_HEIGHT, Gravity.RIGHT | Gravity.BOTTOM));
+        }
 
         slowModeButton = new SlowModeBtn(context);
         slowModeButton.setTextSize(16);
@@ -5527,11 +5576,30 @@ public class ChatActivityEnterView extends FrameLayout implements
         keyboardHeight = sharedPreferences.getInt("kbd_height", dp(200));
         keyboardHeightLand = sharedPreferences.getInt("kbd_height_land3", dp(200));
 
-        setRecordVideoButtonVisible(false, false);
-        checkSendButton(false);
-        checkChannelRights();
+        if (settingsPreview) {
+            overrideHint = getString(R.string.TypeMessage);
+            setRecordVideoButtonVisible(SharedConfig.inappCamera && preferences.getBoolean("currentModeVideo", false), false);
+        } else {
+            setRecordVideoButtonVisible(false, false);
+            checkSendButton(false);
+            checkChannelRights();
+        }
 
         createMessageEditText();
+    }
+
+    private void bindAttachIcon() {
+        attachButton.setImageDrawable(ChatActivityEnterViewAnimatedIconView.wrapComposerIcon(
+                getContext(), R.drawable.msg_input_attach2, ChatActivityEnterViewAnimatedIconView.loadComposerIcon(
+                        getContext(), R.drawable.msg_input_attach2, resourcesProvider)));
+    }
+
+    public void refreshSettingsIcons() {
+        if (!settingsPreview) return;
+        bindAttachIcon();
+        setEmojiButtonImage(false, false);
+        setRecordVideoButtonVisible(SharedConfig.inappCamera && MessagesController.getGlobalMainSettings()
+                .getBoolean("currentModeVideo", false), false);
     }
 
     public void setViewParentForEmoji(ViewGroup viewParent) {
@@ -6228,6 +6296,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         checkIosIconVibrant();
+        if (settingsPreview) return;
         post(this::reconcileVoiceSend);
         scheduleMediaSendChoiceUpdate();
     }
@@ -7127,7 +7196,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         }, 100);
         if (!AppConfig.disableVibration) {
             try {
-                recordDeleteImageView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(recordDeleteImageView, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignore) {}
         }
         if (controlsView != null) controlsView.invalidate();
@@ -7445,7 +7514,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             if (delegate.getSendAsPeers() != null) {
                 try {
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(v, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignored) {
                 }
                 if (senderSelectPopupWindow != null) {
@@ -7638,7 +7707,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                                                 if (!performedHapticFeedback && value >= endY) {
                                                     performedHapticFeedback = true;
                                                     try {
-                                                        avatar.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                                                        app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(avatar, HapticFeedbackConstants.KEYBOARD_TAP);
                                                     } catch (Exception ignored) {
                                                     }
                                                 }
@@ -7755,7 +7824,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             boolean open = !botCommandsMenuButton.isOpened();
             botCommandsMenuButton.setOpened(open);
             try {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatActivityEnterView.this, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignore) {}
             if (hasBotWebView()) {
                 if (open) {
@@ -7956,7 +8025,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         AnimatorSet animatorSet = new AnimatorSet();
         if (!AppConfig.disableVibration) {
             try {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatActivityEnterView.this, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignored) {}
         }
 
@@ -8174,7 +8243,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             sendPopupWindow.dismiss();
                         }
                         if (!AppConfig.disableVibration) {
-                            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                            app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatActivityEnterView.this, android.view.HapticFeedbackConstants.KEYBOARD_TAP);
                         }
                         app.nimarkogram.messenger.utils.text.Translator.showTranslationTargetSelector(getContext(), true, () -> {
                             String language = app.nimarkogram.messenger.utils.text.Translator.getCurrentTranslator().getCurrentTargetKeyboardLanguage().toUpperCase();
@@ -8234,7 +8303,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             sendButton.invalidate();
             if (!AppConfig.disableVibration) {
                 try {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(view, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignore) {}
             }
 
@@ -8519,7 +8588,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         if (!AppConfig.disableVibration) {
             try {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(view, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignore) {}
         }
 
@@ -8746,6 +8815,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         @Override
         public InputConnection onCreateInputConnection(EditorInfo editorInfo) {
+            if (settingsPreview) return null;
             final InputConnection ic = super.onCreateInputConnection(editorInfo);
             if (ic == null) {
                 return null;
@@ -9117,7 +9187,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     canvas.drawRect(-dp(4), getScrollY() - dp(48), getWidth() + dp(4), top + h, dictFadePaint);
                     canvas.restoreToCount(sc);
                 }
-                if (getLayout() != null && firstDraw) {
+                if (!settingsPreview && getLayout() != null && firstDraw) {
                     firstDraw = false;
                     checkSendButton(true);
                 }
@@ -9184,6 +9254,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             @Override
             protected void onAttachedToWindow() {
                 super.onAttachedToWindow();
+                if (settingsPreview) return;
                 if (mCustomWindowView != null) {
                     setWindowView(mCustomWindowView);
                 } else if (parentFragment != null && parentFragment.getParentLayout() != null && parentFragment.getParentLayout().isSheet()) {
@@ -9213,10 +9284,12 @@ public class ChatActivityEnterView extends FrameLayout implements
                 delegate.onTextSpansChanged(messageEditText.getTextToUse());
             }
         });
-        if (parentFragment != null && parentFragment.getParentLayout() != null && parentFragment.getParentLayout().isSheet()) {
-            messageEditText.setWindowView(parentFragment.getParentLayout().getWindow().getDecorView());
-        } else {
-            messageEditText.setWindowView(parentActivity.getWindow().getDecorView());
+        if (!settingsPreview) {
+            if (parentFragment != null && parentFragment.getParentLayout() != null && parentFragment.getParentLayout().isSheet()) {
+                messageEditText.setWindowView(parentFragment.getParentLayout().getWindow().getDecorView());
+            } else {
+                messageEditText.setWindowView(parentActivity.getWindow().getDecorView());
+            }
         }
         TLRPC.EncryptedChat encryptedChat = parentFragment != null ? parentFragment.getCurrentEncryptedChat() : null;
         messageEditText.setAllowTextEntitiesIntersection(supportsSendingNewEntities());
@@ -9227,7 +9300,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         messageEditText.setIncludeFontPadding(false);
         messageEditText.setImeOptions(flags);
         messageEditText.setInputType(commonInputType = (messageEditText.getInputType() | EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES | EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE));
-        updateFieldHint(false);
+        if (!settingsPreview) updateFieldHint(false);
         messageEditText.setSingleLine(false);
         messageEditText.setMaxLines(6);
         messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
@@ -9242,6 +9315,12 @@ public class ChatActivityEnterView extends FrameLayout implements
         ThemeBind.cursorColor(messageEditText, Theme.key_chat_messagePanelCursor, resourcesProvider);
         ThemeBind.editHandlesColor(messageEditText, Theme.key_chat_TextSelectionCursor, resourcesProvider);
         messageEditTextContainer.addView(messageEditText, 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM, 52, 0, isChat ? 50 : 2, 1.5f));
+
+        if (settingsPreview) {
+            updateFieldHint(false);
+            updateFieldRight(lastAttachVisible);
+            return;
+        }
 
         richDraftPreview = new RichMessageLayout.PreviewView(getContext(), currentAccount, resourcesProvider);
         richDraftPreview.setAllowActions(false);
@@ -9530,7 +9609,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 checkIsEphemeralMessage(true);
             }
         });
-        if (AppConfig.editTextSuggestionsFix) messageEditText.addTextChangedListener(new EditTextSuggestionsFix());
+        messageEditText.addTextChangedListener(new EditTextSuggestionsFix());
         messageEditText.setEnabled(messageEditTextEnabled);
         if (messageEditTextWatchers != null) {
             for (TextWatcher textWatcher : messageEditTextWatchers) {
@@ -10233,12 +10312,25 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private boolean dictationTargetAvailable() {
-        return org.telegram.ui.Dictation.Dictation.isEnabled() && parentFragment != null && messageEditText != null
+        return !destroyed && !isPaused && currentAccount == UserConfig.selectedAccount
+            && parentFragment != null && messageEditText != null && !dictHoldMode
             && !(hasRecordVideo && isInVideoMode()) && sendVoiceEnabled;
     }
 
+    private void prepareDictationSlide() {
+        nextDictSlideCheck = SystemClock.elapsedRealtime() + 250;
+        final DictationAsr.RecordingAccess access = dictationTargetAvailable()
+                ? DictationAsr.recordingAccess() : DictationAsr.RecordingAccess.UNAVAILABLE;
+        final boolean field = access != DictationAsr.RecordingAccess.UNAVAILABLE && VoiceLive.isEnabled() && VoiceLive.isFieldMode();
+        if (dictSlideAccess != access || dictLiveField != field) {
+            dictSlideAccess = access;
+            dictLiveField = field;
+            if (controlsView != null) controlsView.invalidate();
+        }
+    }
+
     private boolean dictationSlideAvailable() {
-        return dictationTargetAvailable() && !dictHoldMode && !(org.telegram.ui.VoiceLive.VoiceLive.isAvailable(dialog_id) && org.telegram.ui.VoiceLive.VoiceLive.isFieldMode());
+        return dictationTargetAvailable() && (dictAiming || dictSlideAccess.canSlide(dictLiveField));
     }
 
     private boolean updateDictationAim(float x, float y) {
@@ -10269,6 +10361,14 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private void commitDictationGesture() {
+        if (!org.telegram.ui.Dictation.Dictation.isEnabled()) {
+            dictAiming = dictHover = false;
+            dictSlideAccess = DictationAsr.RecordingAccess.UNAVAILABLE;
+            dictAim = 0f;
+            recordPressCancelled = true;
+            if (recordCircle != null) recordCircle.nmLockImmediately();
+            return;
+        }
         dictGestureCommitted = true;
         if (controlsView != null) controlsView.dictCommitFlash();
         startDictationFromRecording();
@@ -10304,7 +10404,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         ensureDictation().setMorphCircle(circle, getThemedColor(Theme.key_chat_messagePanelVoiceBackground));
         if (!AppConfig.disableVibration) {
             try {
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatActivityEnterView.this, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignore) {}
         }
         ensureDictation().start();
@@ -11516,7 +11616,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             ensureDictation().startEmbedded();
         }
         try {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatActivityEnterView.this, HapticFeedbackConstants.KEYBOARD_TAP);
         } catch (Exception ignore) {}
     }
 
@@ -12613,6 +12713,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     public void onResume(boolean restoreKeyboard) {
         isPaused = false;
         dictRefreshHoldMode();
+        if (recordingAudioVideo && !sendButtonVisible) prepareDictationSlide();
         scheduleMediaSendChoiceUpdate();
         reconcileVoiceSend();
         post(this::reconcileVoiceSend);
@@ -12696,6 +12797,9 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     public void setDialogId(long id, int account) {
         if (dialog_id != id || currentAccount != account) {
+            dictSlideAccess = DictationAsr.RecordingAccess.UNAVAILABLE;
+            dictAiming = dictHover = false;
+            dictAim = 0f;
             cancelPendingRecordPress();
             aiAlwaysCancel(false);
             if (aiRebuild != null) aiRebuild.cancel();
@@ -13854,7 +13958,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (captionLimitView != null) {
                 AndroidUtilities.shakeViewSpring(captionLimitView, 3.5f);
                 try {
-                    captionLimitView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(captionLimitView, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignored) {
                 }
             }
@@ -13921,7 +14025,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (captionLimitView != null) {
                 AndroidUtilities.shakeViewSpring(captionLimitView, 3.5f);
                 try {
-                    captionLimitView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(captionLimitView, HapticFeedbackConstants.KEYBOARD_TAP);
                 } catch (Exception ignored) {}
             }
 
@@ -13950,7 +14054,9 @@ public class ChatActivityEnterView extends FrameLayout implements
         CharSequence[] message = new CharSequence[]{text};
         if (TextUtils.isEmpty(message[0]) && (editingMessageObject.messageOwner.media instanceof TLRPC.TL_messageMediaWebPage || editingMessageObject.messageOwner.media instanceof TLRPC.TL_messageMediaEmpty || editingMessageObject.messageOwner.media == null)) {
             AndroidUtilities.shakeViewSpring(messageEditText, -3);
-            BotWebViewVibrationEffect.APP_ERROR.vibrate();
+            app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(messageEditText,
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                            ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS);
             return;
         }
         ArrayList<TLRPC.MessageEntity> entities = MediaDataController.getInstance(currentAccount).getEntities(message, supportsSendingNewEntities());
@@ -15232,6 +15338,11 @@ public class ChatActivityEnterView extends FrameLayout implements
             cancelRestoredVoicePreviewReveal();
         }
         sendAppearSuppressUntil = SystemClock.uptimeMillis() + 1500;
+        if (recordState == RECORD_STATE_ENTER && recordingAudioVideo) {
+            prepareDictationSlide();
+        } else {
+            dictSlideAccess = DictationAsr.RecordingAccess.UNAVAILABLE;
+        }
         voiceLiveOnRecordState(recordState);
         if (moveToSendStateRunnable != null) {
             AndroidUtilities.cancelRunOnUIThread(moveToSendStateRunnable);
@@ -20136,7 +20247,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
 
         emojiButton.setState(nextIcon, animated);
-        onEmojiIconChanged(nextIcon);
+        if (!settingsPreview) onEmojiIconChanged(nextIcon);
     }
 
     protected void onEmojiIconChanged(ChatActivityEnterViewAnimatedIconView.State currentIcon) {
@@ -20577,6 +20688,11 @@ public class ChatActivityEnterView extends FrameLayout implements
                 return;
             }
 
+            if (recordingAudioVideo && !sendButtonVisible && !dictGestureCommitted
+                    && SystemClock.elapsedRealtime() >= nextDictSlideCheck) {
+                prepareDictationSlide();
+            }
+
             if (recordInterfaceState != 0 && !wasSendTyping && !isInScheduleMode()) {
                 wasSendTyping = true;
                 accountInstance.getMessagesController().sendTyping(dialog_id, getThreadMessageId(), isInVideoMode() ? 7 : 1, 0);
@@ -20863,11 +20979,13 @@ public class ChatActivityEnterView extends FrameLayout implements
         } else if (id == NotificationCenter.didUpdatePremiumGiftFieldIcon) {
             updateGiftButton(true);
         } else if (id == NotificationCenter.currentUserPremiumStatusChanged) {
+            if (recordingAudioVideo && !sendButtonVisible) prepareDictationSlide();
             if (richDraftActive && sendButton != null) {
                 sendButton.setLocked(!UserConfig.getInstance(currentAccount).isPremium());
             }
             dictRefreshHoldMode();
         } else if (id == NotificationCenter.appConfigUpdated) {
+            if (recordingAudioVideo && !sendButtonVisible) prepareDictationSlide();
             dictRefreshHoldMode();
         }
     }

@@ -8,7 +8,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.ui.Cells.TextCheckCell;
+import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
@@ -42,25 +42,21 @@ public class PluginsInfoActivity extends BasePreferencesActivity {
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(LocaleController.getString(R.string.Settings)));
 
-        items.add(UItem.asCheck(PreferenceItem.COMPACT_VIEW.getId(),
-                        LocaleController.getString(R.string.PluginsCompactView), R.drawable.msg_topics)
+        items.add(SettingsHelper.asSwitchCG(PreferenceItem.COMPACT_VIEW.getId(),
+                        LocaleController.getString(R.string.PluginsCompactView),
+                        LocaleController.getString(R.string.NM_CP_PluginsCompact))
                 .setChecked(AppConfig.pluginsCompactView)
                 .setEnabled(AppConfig.pluginsEngine));
-
-        UItem disableArt = UItem.asCheck(PreferenceItem.PLUGINS_DISABLE_ART_OPTS.getId(),
+        items.add(SettingsHelper.asSwitchCG(PreferenceItem.PLUGINS_DISABLE_ART_OPTS.getId(),
                         LocaleController.getString(R.string.PluginsDisableArt),
-                        LocaleController.getString(R.string.PluginsDisableArtInfo),
-                        true)
+                        LocaleController.getString(R.string.PluginsDisableArtInfo))
                 .setChecked(AppConfig.pluginsDisableArtOpts)
-                .setEnabled(AppConfig.pluginsEngine);
-        items.add(disableArt);
-
-        items.add(UItem.asCheck(PreferenceItem.SAFE_MODE.getId(),
-                        LocaleController.getString(R.string.PluginsSafeMode), R.drawable.msg_secret)
+                .setEnabled(AppConfig.pluginsEngine));
+        items.add(SettingsHelper.asSwitchCG(PreferenceItem.SAFE_MODE.getId(),
+                        LocaleController.getString(R.string.PluginsSafeMode),
+                        LocaleController.getString(R.string.PluginsSafeModeInfo2))
                 .setChecked(AppConfig.pluginsSafeMode));
-        items.add(UItem.asShadow(AppConfig.pluginsSafeMode
-                ? PluginCrashReports.safeModeExplanation()
-                : LocaleController.getString(R.string.PluginsSafeModeInfo2)));
+        items.add(UItem.asShadow(AppConfig.pluginsSafeMode ? PluginCrashReports.safeModeExplanation() : null));
 
         items.add(UItem.asHeader(LocaleController.getString(R.string.Links)));
 
@@ -85,37 +81,27 @@ public class PluginsInfoActivity extends BasePreferencesActivity {
             return;
         }
 
-        if (view instanceof TextCheckCell) {
-            TextCheckCell checkCell = (TextCheckCell) view;
-            if (AppConfig.pluginsEngine || preferenceItem == PreferenceItem.SAFE_MODE) {
-                switch (preferenceItem) {
-                    case COMPACT_VIEW:
-                        AppConfig.togglePluginsCompactView();
-                        checkCell.setChecked(AppConfig.pluginsCompactView);
-                        uItem.checked = AppConfig.pluginsCompactView;
-                        NotificationCenter.getGlobalInstance()
-                                .postNotificationName(NotificationCenter.reloadInterface);
-                        break;
-                    case PLUGINS_DISABLE_ART_OPTS:
-                        AppConfig.setPluginsDisableArtOpts(!AppConfig.pluginsDisableArtOpts);
-                        checkCell.setChecked(AppConfig.pluginsDisableArtOpts);
-                        uItem.checked = AppConfig.pluginsDisableArtOpts;
-                        BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check,
-                                LocaleController.getString(R.string.RestartRequired)).show();
-                        break;
-                    case SAFE_MODE:
-                        AppConfig.togglePluginsSafeMode();
-                        checkCell.setChecked(AppConfig.pluginsSafeMode);
-                        uItem.checked = AppConfig.pluginsSafeMode;
-                        PluginsController.getInstance().restart();
-                        break;
-                    default:
-                        break;
-                }
-                this.listView.adapter.update(true);
+        if (!AppConfig.pluginsEngine && preferenceItem != PreferenceItem.SAFE_MODE) return;
+        switch (preferenceItem) {
+            case COMPACT_VIEW:
+                AppConfig.togglePluginsCompactView();
+                SettingsHelper.updateCheckState(uItem, view, AppConfig.pluginsCompactView);
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface);
+                break;
+            case PLUGINS_DISABLE_ART_OPTS:
+                AppConfig.setPluginsDisableArtOpts(!AppConfig.pluginsDisableArtOpts);
+                SettingsHelper.updateCheckState(uItem, view, AppConfig.pluginsDisableArtOpts);
+                BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check,
+                        LocaleController.getString(R.string.RestartRequired)).show();
+                break;
+            case SAFE_MODE:
+                AppConfig.togglePluginsSafeMode();
+                SettingsHelper.updateCheckState(uItem, view, AppConfig.pluginsSafeMode);
+                PluginsController.getInstance().restart();
+                break;
+            default:
                 return;
-            }
         }
-
-        }
+        if (listView != null && listView.adapter != null) listView.adapter.update(true);
     }
+}

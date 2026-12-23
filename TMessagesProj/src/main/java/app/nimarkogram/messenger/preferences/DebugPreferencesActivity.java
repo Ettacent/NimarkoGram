@@ -86,7 +86,6 @@ public class DebugPreferencesActivity extends BasePreferencesActivity {
         if (id == ID_SHOW_RPC_ERRORS) {
             AppConfig.toggleShowRPCErrors();
             applyCheck(item, view, AppConfig.showRPCErrors);
-            showRestartBulletin();
         } else if (id == ID_OLD_TIME_STYLE) {
             AppConfig.toggleOldTimeStyle();
             applyCheck(item, view, AppConfig.oldTimeStyle);
@@ -103,22 +102,18 @@ public class DebugPreferencesActivity extends BasePreferencesActivity {
         } else if (id == ID_JACKSON_JSON) {
             AppConfig.toggleJacksonJSON_Provider();
             applyCheck(item, view, AppConfig.jacksonJSON_Provider);
-            showRestartBulletin();
         } else if (id == ID_HIDE_VIDEO_TS) {
             AppConfig.toggleHideVideoTimestamp();
             applyCheck(item, view, AppConfig.hideVideoTimestamp);
         } else if (id == ID_REPLACE_PUNCT) {
             AppConfig.toggleReplacePunctuationMarks();
             applyCheck(item, view, AppConfig.replacePunctuationMarks);
-            showRestartBulletin();
         } else if (id == ID_EDIT_TEXT_FIX) {
             AppConfig.toggleEditTextSuggestionsFix();
             applyCheck(item, view, AppConfig.editTextSuggestionsFix);
-            showRestartBulletin();
         } else if (id == ID_SHOW_ACCOUNTS) {
             AppConfig.toggleShowAccounts();
             applyCheck(item, view, AppConfig.showAccounts);
-            showRestartBulletin();
         } else if (id == ID_SEND_MAX_QUALITY) {
             AppConfig.toggleSendVideosAtMaxQuality();
             applyCheck(item, view, AppConfig.sendVideosAtMaxQuality);

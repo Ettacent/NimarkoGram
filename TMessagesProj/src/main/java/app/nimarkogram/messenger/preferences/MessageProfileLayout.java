@@ -11,6 +11,7 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.text.Layout;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -29,10 +30,14 @@ final class MessageProfileLayout extends LinearLayout {
     private final FrameLayout header;
     private final FrameLayout controls;
     private final View divider;
+    private final Tabs tabs;
+    private final View back;
     private int topInset;
 
-    MessageProfileLayout(Context context, View background, FrameLayout controls, View pager) {
+    MessageProfileLayout(Context context, View background, FrameLayout controls, Tabs tabs, View back, View pager) {
         super(context);
+        this.tabs = tabs;
+        this.back = back;
         this.controls = controls;
         setOrientation(VERTICAL);
         header = new FrameLayout(context);
@@ -59,9 +64,22 @@ final class MessageProfileLayout extends LinearLayout {
 
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
-        int toolbarHeight = ActionBar.getCurrentActionBarHeight();
-        header.getLayoutParams().height = topInset + toolbarHeight;
-        controls.getLayoutParams().height = toolbarHeight;
+        int width = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+        int toolbarHeight = Math.max(dp(48), ActionBar.getCurrentActionBarHeight());
+        int needed = tabs.fit(width);
+        boolean stack = needed + dp(60) > width;
+        int target = Math.min(needed, Math.max(0, width - dp(stack ? 12 : 60)));
+        int left = stack ? (width - target) / 2 : Math.max(dp(54), (width - target) / 2);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) tabs.getLayoutParams();
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        lp.width = target;
+        lp.height = toolbarHeight;
+        lp.topMargin = stack ? dp(48) : 0;
+        lp.leftMargin = LocaleController.isRTL ? width - left - target : left;
+        lp.rightMargin = 0;
+        back.getLayoutParams().height = stack ? dp(48) : toolbarHeight;
+        header.getLayoutParams().height = topInset + toolbarHeight + lp.topMargin;
+        controls.getLayoutParams().height = toolbarHeight + lp.topMargin;
         super.onMeasure(widthSpec, heightSpec);
     }
 
@@ -75,6 +93,10 @@ final class MessageProfileLayout extends LinearLayout {
 
     static final class Tabs extends LinearLayout {
         interface Listener { void select(int page); }
+        private final TextPaint sizingPaint = new TextPaint();
+        private int lastWidth = -1;
+        private float lastTextSize;
+        private int targetWidth;
         private final TextView[] labels = new TextView[2];
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path indicator = new Path();
@@ -86,7 +108,7 @@ final class MessageProfileLayout extends LinearLayout {
         Tabs(Context context, CharSequence message, CharSequence profile, Listener listener) {
             super(context);
             setOrientation(HORIZONTAL);
-            setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+            setLayoutDirection(LAYOUT_DIRECTION_LTR);
             setWillNotDraw(false);
             setPadding(dp(4), 0, dp(4), 0);
             for (int i = 0; i < labels.length; i++) {
@@ -115,7 +137,7 @@ final class MessageProfileLayout extends LinearLayout {
                 label.setPadding(dp(12), 0, dp(12), 0);
                 label.setFocusable(true);
                 label.setOnClickListener(v -> listener.select(page));
-                addView(label, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
+                addView(label, LocaleController.isRTL ? 0 : -1, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
             }
             updateLabels();
         }
@@ -133,9 +155,35 @@ final class MessageProfileLayout extends LinearLayout {
             super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
         }
 
+        int fit(int width) {
+            float preferred = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14, getResources().getDisplayMetrics());
+            if (width == lastWidth && preferred == lastTextSize) return targetWidth;
+            lastWidth = width;
+            lastTextSize = preferred;
+            sizingPaint.set(labels[0].getPaint());
+            float size = preferred;
+            int textWidth;
+            while (true) {
+                sizingPaint.setTextSize(size);
+                textWidth = 0;
+                for (TextView label : labels) {
+                    textWidth += (int) Math.ceil(Layout.getDesiredWidth(label.getText(), sizingPaint)) + 1;
+                }
+                if (textWidth + dp(48) <= width || size <= dp(12)) break;
+                size = Math.max(dp(12), size - AndroidUtilities.dpf2(.5f));
+            }
+            int padding = textWidth + dp(116) <= width ? dp(12) : textWidth + dp(52) <= width ? dp(8) : dp(7);
+            for (TextView label : labels) {
+                if (label.getTextSize() != size) label.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+                if (label.getPaddingLeft() != padding) label.setPadding(padding, 0, padding, 0);
+            }
+            targetWidth = desiredWidth(labels[0]) + desiredWidth(labels[1]) + getPaddingLeft() + getPaddingRight();
+            return targetWidth;
+        }
+
         private static int desiredWidth(TextView label) {
             return Math.max(dp(48), (int) Math.ceil(Layout.getDesiredWidth(label.getText(), label.getPaint()))
-                    + label.getPaddingLeft() + label.getPaddingRight());
+                    + 1 + label.getPaddingLeft() + label.getPaddingRight());
         }
 
         void setPosition(float value) {

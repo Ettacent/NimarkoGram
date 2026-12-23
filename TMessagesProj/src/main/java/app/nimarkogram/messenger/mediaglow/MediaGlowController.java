@@ -106,17 +106,36 @@ public final class MediaGlowController {
     private final Rect srcRect = new Rect();
     private final RectF dstRect = new RectF();
 
+    private static int photoScrim(int background, boolean dark) {
+        return dark ? ColorUtils.setAlphaComponent(ColorUtils.blendARGB(background, Color.BLACK, .85f), 110)
+                : Color.argb(70, 0, 0, 0);
+    }
+
+    public static void prepareSettingsPreview(android.content.res.Resources resources, int background,
+                                              Utilities.Callback<Bitmap> ready) {
+        int tint = photoScrim(background, ColorUtils.calculateLuminance(background) < .5);
+        queue.postRunnable(() -> {
+            android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+            options.inMutable = true;
+            options.inScaled = false;
+            options.inSampleSize = 8;
+            Bitmap image = android.graphics.BitmapFactory.decodeResource(resources,
+                    org.telegram.messenger.R.drawable.nm_preview_photo, options);
+            Bitmap glow = image == null ? null : makeGlow(image, blurRadius(), tint);
+            mainHandler.post(() -> ready.run(glow));
+        });
+    }
+
     private void refreshTheme() {
         try {
             int bg = Theme.getColor(Theme.key_windowBackgroundWhite);
             boolean dark = ColorUtils.calculateLuminance(bg) < 0.5;
             darkTheme = dark;
+            scrimColorPhoto = photoScrim(bg, dark);
             if (dark) {
                 int tint = ColorUtils.blendARGB(bg, Color.BLACK, 0.85f);
-                scrimColorPhoto = ColorUtils.setAlphaComponent(tint, 110);
                 scrimColorVideo = ColorUtils.setAlphaComponent(tint, 135);
             } else {
-                scrimColorPhoto = Color.argb(70, 0, 0, 0);
                 scrimColorVideo = Color.argb(90, 0, 0, 0);
             }
         } catch (Throwable t) {

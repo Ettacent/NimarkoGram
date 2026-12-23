@@ -18,6 +18,9 @@ import app.nimarkogram.messenger.AppConfig;
 
 public final class VibrateUtils {
 
+    private static final java.util.Set<View> mutedViews =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
     private static volatile Vibrator vibrator;
 
     private VibrateUtils() {}
@@ -39,13 +42,42 @@ public final class VibrateUtils {
         }
     }
 
+    public static boolean performHaptic(View target, int effect) {
+        if (target == null || AppConfig.disableVibration || !target.isHapticFeedbackEnabled()) return false;
+        try {
+            return target.performHapticFeedback(effect);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    public static void applyPreference(View view) {
+        if (!AppConfig.disableVibration || view == null || !view.isHapticFeedbackEnabled()) return;
+        synchronized (mutedViews) {
+            if (!AppConfig.disableVibration) return;
+            mutedViews.add(view);
+            view.setHapticFeedbackEnabled(false);
+        }
+    }
+
     public static void disableHapticFeedback(View view) {
-        view.setHapticFeedbackEnabled(false);
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
+        if (view == null || !AppConfig.disableVibration) return;
+        applyPreference(view);
+        if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
                 disableHapticFeedback(group.getChildAt(i));
             }
+        }
+    }
+
+    public static void refreshHaptics(View source) {
+        if (AppConfig.disableVibration) {
+            if (source != null) disableHapticFeedback(source.getRootView());
+            return;
+        }
+        synchronized (mutedViews) {
+            for (View view : mutedViews) view.setHapticFeedbackEnabled(true);
+            mutedViews.clear();
         }
     }
 

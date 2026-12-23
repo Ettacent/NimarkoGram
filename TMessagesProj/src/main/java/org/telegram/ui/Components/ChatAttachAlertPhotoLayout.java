@@ -200,7 +200,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
     private FrameLayout cameraPanel;
     public android.widget.FrameLayout cameraIcon;
     private static final boolean HIDE_CAMERA_TILE = false;
-    private final boolean disableAttachCamera = app.nimarkogram.messenger.AppConfig.disableAttachCamera;
     private Drawable nimarkoCameraGlyph;
     private Drawable getNimarkoCameraGlyph() {
         if (nimarkoCameraGlyph == null) {
@@ -967,7 +966,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         gridView.getFastScroll().setOutlineProvider(ViewOutlineProvider.BOUNDS);
         gridView.getFastScroll().setClipToOutline(true);
         gridView.getFastScroll().topOffset = parentAlert.getHeaderRowHeight();
-        gridView.setAdapter(adapter = new PhotoAttachAdapter(context, !HIDE_CAMERA_TILE && needCamera && !disableAttachCamera));
+        gridView.setAdapter(adapter = new PhotoAttachAdapter(context, !HIDE_CAMERA_TILE && needCamera && !app.nimarkogram.messenger.AppConfig.disableAttachCamera));
         gridView.getRecycledViewPool().setMaxRecycledViews(0, 64);
         gridView.addItemDecoration(new GridBackgroundDecoration());
         gridView.addItemDecoration(cameraViewItemDecoration = new CameraViewItemDecoration(gridView));
@@ -3170,7 +3169,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         if (parentAlert.paused || !mediaEnabled || !CameraView.isCameraAllowed()) {
             return;
         }
-        if (disableAttachCamera && !force) {
+        if (app.nimarkogram.messenger.AppConfig.disableAttachCamera && !force) {
             return;
         }
         if (cameraView == null) {

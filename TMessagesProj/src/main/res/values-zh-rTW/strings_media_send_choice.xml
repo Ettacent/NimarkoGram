@@ -7,6 +7,6 @@
     <string name="NM_MediaSendChoiceLink">連結</string>
     <string name="NM_MediaSendChoiceVideo">影片</string>
     <string name="NM_MediaSendChoiceAudio">音訊</string>
-    <string name="NM_MediaSendChoiceSetting">傳送前選擇</string>
-    <string name="NM_MediaSendChoiceDescription">選擇媒體傳送方式。</string>
+    <string name="NM_MediaSendChoiceSetting">傳送前詢問</string>
+    <string name="NM_MediaSendChoiceDescription">可選擇傳送影片、音訊或連結</string>
 </resources>

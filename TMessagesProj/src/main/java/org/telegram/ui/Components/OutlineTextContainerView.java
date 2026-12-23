@@ -210,6 +210,13 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
                 .start();
     }
 
+    private boolean centerEmptyHint;
+
+    public void setCenterEmptyHint(boolean center) {
+        centerEmptyHint = center;
+        invalidate();
+    }
+
     private float leftPadding;
     public void setLeftPadding(float padding) {
         this.leftPadding = padding;
@@ -224,14 +231,28 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
         float textOffset = textPaint.getTextSize() / 2f - AndroidUtilities.dp(1.75f);
         float topY = getPaddingTop() + textOffset;
         float centerY = getHeight() / 2f + textPaint.getTextSize() / 2f;
+        if (centerEmptyHint) {
+            centerY = (getPaddingTop() + getHeight() - getPaddingBottom()
+                    - textPaint.ascent() - textPaint.descent()) * .5f;
+        }
         boolean useCenter = attachedEditText != null && attachedEditText.length() == 0 && TextUtils.isEmpty(attachedEditText.getHint()) || forceUseCenter || forceUseCenter2;
         float textY = useCenter ? topY + (centerY - topY) * (1f - titleProgress) : topY;
         float textX = useCenter ? leftPadding * (1f - titleProgress) : 0;
         float stroke = outlinePaint.getStrokeWidth();
 
         float scaleX = useCenter ? 0.75f + 0.25f * (1f - titleProgress) : 0.75f;
-        float textWidth = textPaint.measureText(mText) * scaleX;
+        float naturalWidth = textPaint.measureText(mText);
+        boolean rtl = centerEmptyHint && org.telegram.messenger.LocaleController.isRTL;
+        if (centerEmptyHint && naturalWidth > 0) {
+            int room = getWidth() - getPaddingLeft() - getPaddingRight() - 2 * AndroidUtilities.dp(PADDING_LEFT);
+            scaleX = Math.min(scaleX, Math.max(0, room) / naturalWidth);
+        }
+        float textWidth = naturalWidth * scaleX;
 
+        if (rtl) {
+            canvas.save();
+            canvas.scale(-1f, 1f, getWidth() * .5f, 0);
+        }
         canvas.save();
         rect.set(getPaddingLeft() + AndroidUtilities.dp(PADDING_LEFT - PADDING_TEXT), getPaddingTop(), getWidth() - AndroidUtilities.dp(PADDING_LEFT + PADDING_TEXT) - getPaddingRight(), getPaddingTop() + stroke * 2);
         canvas.clipRect(rect, Region.Op.DIFFERENCE);
@@ -249,7 +270,19 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
         float fromRight = left + textWidth / 2f + AndroidUtilities.dp(PADDING_TEXT);
         canvas.drawLine(left, lineY, fromRight + (left - fromRight) * (useCenter ? titleProgress : 1f), lineY, outlinePaint);
 
+        if (rtl) canvas.restore();
         canvas.save();
+        if (centerEmptyHint) {
+            float edge = rtl ? getWidth() - getPaddingRight() - AndroidUtilities.dp(PADDING_LEFT) - textWidth
+                    : getPaddingLeft() + AndroidUtilities.dp(PADDING_LEFT);
+            float center = (getWidth() + getPaddingLeft() - getPaddingRight() - textWidth) * .5f;
+            float x = useCenter ? AndroidUtilities.lerp(center, edge, titleProgress) : edge;
+            canvas.translate(x, textY);
+            canvas.scale(scaleX, scaleX);
+            canvas.drawText(mText, 0, 0, textPaint);
+            canvas.restore();
+            return;
+        }
         canvas.scale(scaleX, scaleX, getPaddingLeft() + AndroidUtilities.dp(PADDING_LEFT + PADDING_TEXT), textY);
         canvas.drawText(mText, getPaddingLeft() + AndroidUtilities.dp(PADDING_LEFT) + textX, textY, textPaint);
         canvas.restore();

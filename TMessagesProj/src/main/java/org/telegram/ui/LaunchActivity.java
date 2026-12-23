@@ -849,7 +849,49 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         BackupAgent.requestBackup();
 
         RestrictedLanguagesSelectActivity.checkRestrictedLanguages(false);
-        if (Build.VERSION.SDK_INT >= 34 && app.nimarkogram.messenger.AppConfig.predictiveBack) {
+        refreshPredictiveBack();
+
+        //if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        //    refreshRateController = new RefreshRateController(this);
+        //}
+        checkFrameMetrics();
+    }
+
+    public void checkFrameMetrics() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            if (frameMetricsOverlayView == null && SharedConfig.frameMetricsEnabled) {
+                frameMetricsOverlayView = FrameMetricsOverlayView.attachToActivityCorner(this,
+                        Gravity.CENTER_VERTICAL | Gravity.START, 12, frameLayout);
+            }
+            if (frameMetricsOverlayView != null && !SharedConfig.frameMetricsEnabled) {
+                frameMetricsOverlayView.detach();
+                frameMetricsOverlayView = null;
+            }
+        }
+    }
+
+    private Object registeredBackCallback;
+    private boolean backRefreshPending;
+
+    private void unregisterBackCallback() {
+        if (Build.VERSION.SDK_INT >= 33 && registeredBackCallback instanceof OnBackInvokedCallback callback) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(callback);
+            registeredBackCallback = null;
+        }
+    }
+
+    public void refreshPredictiveBack() {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing() || isDestroyed()) return;
+        if (nmIconBackInProgress) {
+            backRefreshPending = true;
+            return;
+        }
+        backRefreshPending = false;
+        boolean animated = Build.VERSION.SDK_INT >= 34 && app.nimarkogram.messenger.AppConfig.predictiveBack;
+        if (registeredBackCallback != null && registeredBackCallback ==
+                (animated ? onBackAnimationCallback : onBackInvokedCallback)) return;
+        unregisterBackCallback();
+        if (animated) {
             if (onBackAnimationCallback == null) {
                 onBackAnimationCallback =  new OnBackAnimationCallback() {
                     private AnimationNotificationsLocker locker = new AnimationNotificationsLocker();
@@ -862,6 +904,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     @Override
                     public void onBackInvoked() {
                         nmIconBackInProgress = false;
+                        if (backRefreshPending) AndroidUtilities.runOnUIThread(LaunchActivity.this::refreshPredictiveBack);
                         if (appResumeFade != null) appResumeFade.onUserInteraction();
                         invoked = true;
                         if (locked) {
@@ -954,6 +997,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     @Override
                     public void onBackCancelled() {
                         nmIconBackInProgress = false;
+                        if (backRefreshPending) AndroidUtilities.runOnUIThread(LaunchActivity.this::refreshPredictiveBack);
                         started = false;
                         invoked = false;
                         if (locked) {
@@ -978,7 +1022,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 (OnBackAnimationCallback) onBackAnimationCallback
             );
-        } else if (Build.VERSION.SDK_INT >= 33) {
+            registeredBackCallback = onBackAnimationCallback;
+        } else {
             if (onBackInvokedCallback == null) {
                 onBackInvokedCallback = new OnBackInvokedCallback() {
                     @Override
@@ -1002,24 +1047,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 (OnBackInvokedCallback) onBackInvokedCallback
             );
-        }
-
-        //if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        //    refreshRateController = new RefreshRateController(this);
-        //}
-        checkFrameMetrics();
-    }
-
-    public void checkFrameMetrics() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            if (frameMetricsOverlayView == null && SharedConfig.frameMetricsEnabled) {
-                frameMetricsOverlayView = FrameMetricsOverlayView.attachToActivityCorner(this,
-                        Gravity.CENTER_VERTICAL | Gravity.START, 12, frameLayout);
-            }
-            if (frameMetricsOverlayView != null && !SharedConfig.frameMetricsEnabled) {
-                frameMetricsOverlayView.detach();
-                frameMetricsOverlayView = null;
-            }
+            registeredBackCallback = onBackInvokedCallback;
         }
     }
 
@@ -8264,15 +8292,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         } catch (Exception e) {
             FileLog.e(e);
         }
-        if (Build.VERSION.SDK_INT >= 34) {
-            if (onBackAnimationCallback instanceof OnBackAnimationCallback) {
-                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackAnimationCallback) onBackAnimationCallback);
-            }
-        } else if (Build.VERSION.SDK_INT >= 33) {
-            if (onBackAnimationCallback instanceof OnBackInvokedCallback) {
-                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackInvokedCallback) onBackInvokedCallback);
-            }
-        }
+        backRefreshPending = false;
+        unregisterBackCallback();
         Bulletin.removeDelegate(frameLayout);
         VideoAds.dropCache();
 
@@ -8349,6 +8370,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onResume() {
         super.onResume();
+        if (backRefreshPending) refreshPredictiveBack();
         if (frameLayout != null) {
             frameLayout.animate().cancel();
             frameLayout.setAlpha(1f);
@@ -9394,12 +9416,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private void openThemeAccentPreview(TLRPC.TL_theme t, TLRPC.TL_wallPaper wallPaper, Theme.ThemeInfo info) {
-        int lastId = info.lastAccentId;
-        Theme.ThemeAccent accent = info.createNewAccent(t, currentAccount);
-        info.prevAccentId = info.currentAccentId;
-        info.setCurrentAccentId(accent.id);
-        accent.pattern = wallPaper;
-        presentFragment(new ThemePreviewActivity(info, lastId != info.lastAccentId, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
+        presentFragment(new ThemePreviewActivity(info, t, wallPaper, currentAccount));
     }
 
     private void onThemeLoadFinish() {

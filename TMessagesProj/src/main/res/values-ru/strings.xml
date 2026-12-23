@@ -300,7 +300,7 @@
     <string name="PluginsInfo">Движок плагинов позволяет загружать Python-скрипты, расширяющие приложение.</string>
     <string name="PluginsCompactView">Компактный вид</string>
     <string name="PluginsDisableArt">Отключить оптимизации запуска</string>
-    <string name="PluginsDisableArtInfo">Пропустить AOT-компиляцию Python при старте. Быстрее загрузка, но плагины работают чуть медленнее.</string>
+    <string name="PluginsDisableArtInfo">Ускоряет запуск приложения, но плагины могут работать медленнее. Потребуется перезапуск.</string>
     <string name="PluginsSafeMode">Безопасный режим</string>
     <string name="PluginsSafeModeInfo">Выполнение плагинов приостановлено в безопасном режиме.</string>
     <string name="PluginsSafeModeInfo2">В безопасном режиме плагины не запускаются. Сохранённые отчёты плагинов остаются доступны.</string>
@@ -724,10 +724,10 @@
     <string name="NM_BAN_Enable">Система баннеров</string>
     <string name="NM_BAN_Enable_Desc">Видео- и фото-баннеры в профилях. По умолчанию выключено.</string>
     <string name="NM_AvatarCorners_Header">Аватарки</string>
-    <string name="NM_AvatarCorners">Закругление аватарок</string>
+    <string name="NM_AvatarCorners">Скругление аватаров</string>
     <string name="NM_AvatarCornersSquare">Квадрат</string>
     <string name="NM_AvatarCornersCircle">Круг</string>
-    <string name="NM_ForumAvatarsLikeChats">Форма аватаров в форумах</string>
+    <string name="NM_ForumAvatarsLikeChats">Форма аватаров на форумах</string>
     <string name="NM_ForumAvatarsLikeChats_Desc">Использовать те же углы, что у аватаров чатов.</string>
     <string name="NM_SwitchStyle">Стиль переключателей</string>
     <string name="NM_Chat_Section">Чаты</string>
@@ -735,7 +735,7 @@
     <string name="NM_StickerSize">Размер стикеров</string>
     <string name="NM_StickerSizeSmall">Маленький</string>
     <string name="NM_StickerSizeBig">Большой</string>
-    <string name="NM_StickerSizePreviewReply">на Марс 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">ахаха 😂</string>
     <string name="NM_ForceBlur">Блюр интерфейса</string>
     <string name="NM_MotionBlur">Размытие в движении</string>
@@ -875,8 +875,8 @@
     <string name="NM_NM_GenericError">Ошибка загрузки</string>
     <string name="NM_NM_FormatVideo">Видео</string>
     <string name="NM_NM_FormatAudio">Аудио</string>
-    <string name="NM_NM_AutoDownload">Авто-загрузка при отправке ссылки</string>
-    <string name="NM_NM_AutoDownload_Desc">Если включено, отправка сообщения, состоящего из одной поддерживаемой ссылки, запускает загрузку автоматически.</string>
+    <string name="NM_NM_AutoDownload">Автозагрузка по ссылке</string>
+    <string name="NM_NM_AutoDownload_Desc">Загружать медиа, если отправлена одна ссылка без текста</string>
     <string name="NM_NM_YtFormat">Формат YouTube по умолчанию</string>
     <string name="NM_NM_YtAsk">Спрашивать формат YouTube</string>
     <string name="NM_NM_HeaderSettings">Опции</string>
@@ -1034,7 +1034,7 @@
     <string name="NM_DisableReactionAnim_Desc">Ставить реакции без большой анимации.</string>
     <string name="NM_DisablePremStickAnim">Отключить эффекты премиум-стикеров</string>
     <string name="NM_DisablePremStickAnim_Desc">Не запускать эффект при нажатии на стикер.</string>
-    <string name="NM_DisablePremStickAutoPlay">Отключить автовоспроизведение премиум-стикеров</string>
+    <string name="NM_DisablePremStickAutoPlay">Без автозапуска Premium-стикеров</string>
     <string name="NM_DisablePremStickAutoPlay_Desc">Не запускать анимацию Premium-стикеров автоматически.</string>
     <string name="NM_ToSaved">Сохранить</string>
     <string name="NM_Without_Authorship">без авторства</string>

@@ -7,6 +7,7 @@ package app.nimarkogram.messenger.preferences;
 import android.content.res.AssetFileDescriptor;
 import app.nimarkogram.messenger.notifications.InAppNotifications;
 import java.io.IOException;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -28,6 +29,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.NotificationsService;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
@@ -70,13 +72,11 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
     private static final int PAGE_SYSTEM = 1;
     private static final int PAGE_NOTIFICATIONS = 2;
     private static final int PAGE_CONNECTION = 3;
-    private static final int PAGE_CONTENT = 4;
     private static final int PAGE_BACKUP = 5;
 
     static final int openSystemRow = 1_001;
     static final int openNotificationsRow = 1_002;
     static final int openConnectionRow = 1_003;
-    static final int openContentRow = 1_004;
     static final int openBackupRow = 1_005;
 
     private final int page;
@@ -106,7 +106,6 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
     private static final int uploadSpeedBoostRow = 13;
     private static final int slowNetworkMode = 14;
 
-    private static final int localPremiumEmojisRow = 16;
 
     private boolean uiAlive;
     private int uiGeneration;
@@ -125,7 +124,6 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             case openSystemRow -> PAGE_SYSTEM;
             case openNotificationsRow -> PAGE_NOTIFICATIONS;
             case openConnectionRow -> PAGE_CONNECTION;
-            case openContentRow -> PAGE_CONTENT;
             case openBackupRow -> PAGE_BACKUP;
             case springAnimationRow, predictiveBackRow,
                     useSystemEmojiRow, tabledModeRow -> PAGE_SYSTEM;
@@ -133,7 +131,6 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
                     notificationReactionEmojiRow, hideStoriesRow, archiveStoriesRow,
                     inAppNotificationsRow, inAppNotificationsPreviewRow -> PAGE_NOTIFICATIONS;
             case downloadSpeedBoostRow, uploadSpeedBoostRow, slowNetworkMode -> PAGE_CONNECTION;
-            case localPremiumEmojisRow -> PAGE_CONTENT;
             case exportConfigRow, importConfigRow -> PAGE_BACKUP;
             default -> PAGE_OVERVIEW;
         };
@@ -171,7 +168,6 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             case PAGE_SYSTEM -> getString(R.string.NM_SettingsSectionSystemAnimations);
             case PAGE_NOTIFICATIONS -> getString(R.string.NM_SettingsSectionNotificationsStories);
             case PAGE_CONNECTION -> getString(R.string.NM_SettingsSectionConnection);
-            case PAGE_CONTENT -> getString(R.string.NM_SettingsSectionGiftsEmoji);
             case PAGE_BACKUP -> getString(R.string.NM_SettingsSectionDataBackup);
             default -> getString(R.string.NM_Cat_General);
         };
@@ -189,7 +185,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             case PAGE_SYSTEM -> {
                 items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionSystemAnimations)));
                 fillInterface(items);
-                items.add(UItem.asShadow(getString(R.string.NM_SettingsSummaryGeneralInterface)));
+                items.add(UItem.asShadow(getString(R.string.NM_PV_System)));
             }
             case PAGE_NOTIFICATIONS -> {
                 fillNotifications(items);
@@ -199,11 +195,6 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
                 items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionConnection)));
                 fillConnection(items);
                 items.add(UItem.asShadow(getString(R.string.NM_SettingsSummaryConnection)));
-            }
-            case PAGE_CONTENT -> {
-                items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionGiftsEmoji)));
-                fillContent(items);
-                items.add(UItem.asShadow(getString(R.string.NM_SettingsSummaryContent)));
             }
             case PAGE_BACKUP -> {
                 items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionDataBackup)));
@@ -217,7 +208,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionInterface)));
         items.add(asSettingsLink(openSystemRow, IconBackgroundColors.BLUE,
                 R.drawable.msg_speed, getString(R.string.NM_SettingsSectionSystemAnimations),
-                getString(R.string.NM_SettingsSummaryGeneralInterface)));
+                getString(R.string.NM_PV_System)));
         items.add(asSettingsLink(openNotificationsRow, IconBackgroundColors.PURPLE,
                 R.drawable.msg_notifications, getString(R.string.NM_SettingsSectionNotificationsStories),
                 getString(R.string.NM_SettingsSummaryNotificationsStories)));
@@ -227,13 +218,19 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.NM_SettingsSectionDataContent)));
-        items.add(asSettingsLink(openContentRow, IconBackgroundColors.ORANGE,
-                R.drawable.msg_emoji_gem, getString(R.string.NM_SettingsSectionGiftsEmoji),
-                getString(R.string.NM_SettingsSummaryContent)));
         items.add(asSettingsLink(openBackupRow, IconBackgroundColors.GREEN,
                 R.drawable.files_storage, getString(R.string.NM_SettingsSectionDataBackup),
                 getString(R.string.NM_SettingsSummaryDataBackup)));
         items.add(UItem.asShadow(null));
+    }
+
+    static void notifyStoriesVisibilityChanged(boolean posting) {
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            if (!UserConfig.getInstance(account).isClientActivated()) continue;
+            NotificationCenter center = NotificationCenter.getInstance(account);
+            center.postNotificationName(NotificationCenter.storiesUpdated);
+            if (posting) center.postNotificationName(NotificationCenter.storiesEnabledUpdate);
+        }
     }
 
     private void fillInterface(ArrayList<UItem> items) {
@@ -309,14 +306,6 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         );
     }
 
-    private void fillContent(ArrayList<UItem> items) {
-        items.add(SettingsHelper.asSwitchCG(localPremiumEmojisRow,
-                        getString(R.string.NM_GEN_LocalPremiumEmoji),
-                        getString(R.string.NM_GEN_LocalPremiumEmoji_Desc))
-                .setChecked(AppConfig.localPremiumEmojis)
-        );
-    }
-
     private void fillData(ArrayList<UItem> items) {
         items.add(asSettingsLink(exportConfigRow, IconBackgroundColors.ORANGE,
                 R.drawable.msg_share, getString(R.string.NM_Config_Export),
@@ -335,8 +324,6 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             presentFragment(new GeneralPreferencesActivity(PAGE_NOTIFICATIONS));
         } else if (item.id == openConnectionRow) {
             presentFragment(new GeneralPreferencesActivity(PAGE_CONNECTION));
-        } else if (item.id == openContentRow) {
-            presentFragment(new GeneralPreferencesActivity(PAGE_CONTENT));
         } else if (item.id == openBackupRow) {
             presentFragment(new GeneralPreferencesActivity(PAGE_BACKUP));
         } else if (item.id == springAnimationRow) {
@@ -355,13 +342,11 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             PopupHelper.show(configStringKeys, getString(R.string.EP_NavigationAnimation), configValues.indexOf(AppConfig.springAnimation), getContext(), i -> {
                 AppConfig.setSpringAnimation(configValues.get(i));
                 updateItemsAfterToggle();
-
-                showRestartBulletin();
             });
         } else if (item.id == predictiveBackRow) {
             AppConfig.togglePredictiveBack();
             SettingsHelper.updateCheckState(item, view, AppConfig.predictiveBack);
-            showRestartBulletin();
+            if (getParentActivity() instanceof LaunchActivity launch) launch.refreshPredictiveBack();
         } else if (item.id == inAppNotificationsRow) {
             AppConfig.toggleInAppNotifications();
             SettingsHelper.updateCheckState(item, view, AppConfig.inAppNotifications);
@@ -378,8 +363,6 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
             ApplicationLoader.applicationContext.stopService(new Intent(ApplicationLoader.applicationContext, NotificationsService.class));
             ApplicationLoader.startPushService();
-
-            showRestartBulletin();
         } else if (item.id == notificationReactionsRow) {
             AppConfig.toggleNotificationReactions();
             SettingsHelper.updateCheckState(item, view, AppConfig.notificationReactions);
@@ -391,7 +374,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             AppConfig.toggleHideStories();
             SettingsHelper.updateCheckState(item, view, AppConfig.hideStories);
 
-            showRestartBulletin();
+            notifyStoriesVisibilityChanged(true);
         } else if (item.id == archiveStoriesRow) {
             showStoriesArchiveConfigurator();
         } else if (item.id == useSystemEmojiRow) {
@@ -429,16 +412,11 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         } else if (item.id == uploadSpeedBoostRow) {
             AppConfig.toggleUploadSpeedBoost();
             SettingsHelper.updateCheckState(item, view, AppConfig.uploadSpeedBoost);
-
-            showRestartBulletin();
         } else if (item.id == slowNetworkMode) {
             AppConfig.toggleSlowNetworkMode();
             SettingsHelper.updateCheckState(item, view, AppConfig.slowNetworkMode);
 
-            showRestartBulletin();
-        } else if (item.id == localPremiumEmojisRow) {
-            AppConfig.toggleLocalPremiumEmojis();
-            SettingsHelper.updateCheckState(item, view, AppConfig.localPremiumEmojis);
+            ApplicationLoader.refreshConnectionPolicy();
         } else if (item.id == exportConfigRow) {
             exportConfig();
         } else if (item.id == importConfigRow) {
@@ -685,9 +663,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
                     total += n;
                 }
                 String json = new String(bos.toByteArray(), StandardCharsets.UTF_8);
-                if (ConfigBackup.looksLikeBackup(json) && ConfigBackup.importJson(json)) {
-                    showRestartBulletin();
-                } else {
+                if (!ConfigBackup.looksLikeBackup(json) || !ConfigBackup.importJson(json, this::showRestartBulletin)) {
                     Toast.makeText(context, getString(R.string.NM_Config_ImportEmpty), Toast.LENGTH_SHORT).show();
                 }
             } catch (Throwable t) {
@@ -696,7 +672,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         }
     }
 
-    private class NotificationReactionCell extends FrameLayout {
+    private class NotificationReactionCell extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
         private final TextView textView;
         private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable imageDrawable;
 
@@ -707,7 +683,12 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
             textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             textView.setText(getString(R.string.NM_NotificationReactionEmoji));
-            addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL, 21, 0, 56, 0));
+            textView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+            addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                    Gravity.CENTER_VERTICAL, LocaleController.isRTL ? 56 : 21, 10, LocaleController.isRTL ? 21 : 56, 10));
+            setMinimumHeight(AndroidUtilities.dp(50));
+            setOnLongClickListener(v -> SettingsLinks.shareSetting(GeneralPreferencesActivity.this, v,
+                    SettingsSearchIndex.SCREEN_GENERAL, notificationReactionEmojiRow));
             imageDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, AndroidUtilities.dp(24));
             setOnClickListener(v -> showNotificationReactionDialog(NotificationReactionCell.this));
         }
@@ -725,8 +706,12 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
             }
             if (r != null) {
                 TLRPC.TL_availableReaction reaction = getMediaDataController().getReactionsMap().get(r);
-                if (reaction != null) {
+                if (reaction != null && reaction.static_icon != null) {
                     imageDrawable.set(reaction.static_icon, animated);
+                    return;
+                }
+                if (!r.isEmpty() && !r.startsWith("animated_")) {
+                    imageDrawable.set(org.telegram.messenger.Emoji.getEmojiDrawable(r), animated);
                     return;
                 }
             }
@@ -734,12 +719,10 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         }
 
         private void updateImageBounds() {
-            imageDrawable.setBounds(
-                    getWidth() - imageDrawable.getIntrinsicWidth() - AndroidUtilities.dp(21),
-                    (getHeight() - imageDrawable.getIntrinsicHeight()) / 2,
-                    getWidth() - AndroidUtilities.dp(21),
-                    (getHeight() + imageDrawable.getIntrinsicHeight()) / 2
-            );
+            int side = imageDrawable.getIntrinsicWidth();
+            int left = LocaleController.isRTL ? AndroidUtilities.dp(21) : getWidth() - side - AndroidUtilities.dp(21);
+            int top = (getHeight() - imageDrawable.getIntrinsicHeight()) / 2;
+            imageDrawable.setBounds(left, top, left + side, top + imageDrawable.getIntrinsicHeight());
         }
 
         @Override
@@ -753,12 +736,20 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             super.onMeasure(
                     MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(50), MeasureSpec.EXACTLY)
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             );
         }
 
         @Override
+        public void didReceivedNotification(int id, int account, Object... args) {
+            if (id == NotificationCenter.reactionsDidLoad && isAttachedToWindow()) {
+                update(app.nimarkogram.messenger.ui.MessageMenuTelegramPlus.shouldAnimate());
+            }
+        }
+
+        @Override
         protected void onDetachedFromWindow() {
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.reactionsDidLoad);
             super.onDetachedFromWindow();
             imageDrawable.detach();
         }
@@ -767,6 +758,8 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             imageDrawable.attach();
+            NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.reactionsDidLoad);
+            update(false);
         }
     }
 

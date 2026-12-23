@@ -9,7 +9,6 @@ import android.view.View;
 
 import app.nimarkogram.messenger.utils.AppRestartHelper;
 import android.widget.FrameLayout;
-import android.view.HapticFeedbackConstants;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.core.view.ViewCompat;
 import app.nimarkogram.messenger.utils.ui.PopupUtils;
@@ -86,6 +85,7 @@ public abstract class BasePreferencesActivity extends BaseFragment {
                 (UItem item, View v, Integer pos, Float fx, Float fy) -> self.onLongClick(item, v, pos, fx, fy));
         this.listView = universalRecyclerView;
         prepareListCallbacks();
+        universalRecyclerView.setAccessibleItemClicks(true);
         universalRecyclerView.setTranslateSelector(true);
         universalRecyclerView.setSections(true);
         this.listView.adapter.setApplyBackground(false);
@@ -244,7 +244,6 @@ public abstract class BasePreferencesActivity extends BaseFragment {
     }
 
     static void showCopyLinkOptions(BaseFragment owner, View view, String str) {
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, 1);
         ItemOptions.makeOptions(owner, view)
                 .add(R.drawable.msg_copy, LocaleController.getString(R.string.CopyLink), () -> {
                     if (AndroidUtilities.addToClipboard(str)) {
@@ -254,6 +253,7 @@ public abstract class BasePreferencesActivity extends BaseFragment {
                 .add(R.drawable.msg_share, LocaleController.getString(R.string.ShareLink), () -> {
                     owner.showDialog(new ShareAlert(owner.getContext(), null, str, false, str, false, owner.getResourceProvider()));
                 })
+                .setLongPressSelectionEnabled(!(view.getParent() instanceof RecyclerListView))
                 .setDrawScrim(false)
                 .show();
     }

@@ -310,7 +310,7 @@
     <string name="NM_DocText">Tekst</string>
     <string name="NM_DocTextTooLarge">Dit bestand is te groot voor de ingebouwde tekstviewer.</string>
     <string name="NM_DocTimeout">De verwerking van dit document duurde te lang.</string>
-    <string name="NM_DocViewerDescription">Open PDF-, Word- (DOCX), Excel- (XLSX), PowerPoint- (PPTX) en tekstbestanden in NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">PDF-, DOCX-, XLSX-, PPTX- en tekstbestanden openen</string>
     <string name="NM_DocViewerTitle">Ingebouwde documentviewer</string>
     <string name="NM_DocZoomIn">Inzoomen</string>
     <string name="NM_DocZoomOut">Uitzoomen</string>
@@ -488,10 +488,10 @@
     <string name="NM_MediaGlow">Gloed rond media</string>
     <string name="NM_MediaGlow_Desc">Vult de randen van media met een zacht vervaagde achtergrond.</string>
     <string name="NM_MediaSendChoiceAudio">Audio</string>
-    <string name="NM_MediaSendChoiceDescription">Kies hoe je media verstuurt.</string>
+    <string name="NM_MediaSendChoiceDescription">Kiezen tussen video, audio of een link</string>
     <string name="NM_MediaSendChoiceLink">Als link</string>
     <string name="NM_MediaSendChoiceMedia">Media</string>
-    <string name="NM_MediaSendChoiceSetting">Kiezen voor verzending</string>
+    <string name="NM_MediaSendChoiceSetting">Vragen voor het versturen</string>
     <string name="NM_MediaSendChoiceTitle">Verzendindeling</string>
     <string name="NM_MediaSendChoiceVideo">Video</string>
     <string name="NM_Menu_Haptic">Trilfeedback</string>
@@ -519,8 +519,8 @@
     <string name="NM_MsgSlideAction">Actie bij vegen over een bericht</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Download loopt al. Even geduld.</string>
     <string name="NM_NM_AuthFailed">Verificatie mislukt. Probeer het later opnieuw.</string>
-    <string name="NM_NM_AutoDownload">Automatisch downloaden als je een link verstuurt</string>
-    <string name="NM_NM_AutoDownload_Desc">De download start automatisch als je een bericht verstuurt dat alleen een ondersteunde link bevat.</string>
+    <string name="NM_NM_AutoDownload">Automatisch downloaden</string>
+    <string name="NM_NM_AutoDownload_Desc">Media downloaden als je alleen een link verstuurt</string>
     <string name="NM_NM_Download">Downloaden</string>
     <string name="NM_NM_Downloading">⏳ Bezig met downloaden…</string>
     <string name="NM_NM_FormatAudio">Audio</string>
@@ -759,6 +759,7 @@
     <string name="NM_SettingsSectionMain">Hoofdinstellingen</string>
     <string name="NM_SettingsSectionMediaPlayback">Media en afspelen</string>
     <string name="NM_SettingsSectionMediaRecording">Media en opnemen</string>
+    <string name="NM_AP_Header">Koptekst</string>
     <string name="NM_SettingsSectionNavigationHeader">Navigatie en kop</string>
     <string name="NM_SettingsSectionNavigationLayout">Navigatie en indeling</string>
     <string name="NM_SettingsSectionNotificationsStories">Meldingen en verhalen</string>
@@ -837,7 +838,7 @@
     <string name="NM_StickerSavedHint">Sticker opgeslagen in Downloads</string>
     <string name="NM_StickerSize">Stickergrootte</string>
     <string name="NM_StickerSizeBig">Groot</string>
-    <string name="NM_StickerSizePreviewReply">Naar de maan 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">hahaha 😂</string>
     <string name="NM_StickerSizeSmall">Klein</string>
     <string name="NM_SwitchStyle">Schakelaarstijl</string>

@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 // [DICTATION] tinyasr: on-device speech recognition (Zipformer2 models, int4, with punctuation, capitalization and their
 // own end-of-turn head; Silero VAD beside them), linked into the native library. The models (one per set of languages:
 // English / Russian / Ukrainian, English / Persian…) and so the languages are the server's list (DictationModels), plus
@@ -130,28 +132,47 @@ public final class DictationAsr {
 
     private static volatile Model[] modelArray = new Model[0];
     private static volatile String[] languageArray = new String[0];
-    private static boolean modelsBuilt;
+    private static volatile boolean modelsBuilt;
+
+    private static final class RecordingModels {
+        final boolean offered;
+        final boolean downloaded;
+        final boolean languages;
+
+        RecordingModels(boolean offered, boolean downloaded, boolean languages) {
+            this.offered = offered;
+            this.downloaded = downloaded;
+            this.languages = languages;
+        }
+    }
+
+    private static volatile RecordingModels recordingModels;
+    private static int recordingRevision;
 
     /** The models, in the server's order (downloaded ones it no longer lists after them). */
     public static Model[] models() {
-        if (!modelsBuilt) rebuildModels();
+        if (!modelsBuilt) ensureModels();
         return modelArray;
     }
 
     /** The settings' language rows: each model's languages the ones before it don't have (English and the like
      *  belong to the first model with them). */
     public static String[] languages() {
-        if (!modelsBuilt) rebuildModels();
+        if (!modelsBuilt) ensureModels();
         return languageArray;
+    }
+
+    private static synchronized void ensureModels() {
+        if (!modelsBuilt) rebuildModels();
     }
 
     /** The server's list (or the downloaded files) changed: the models again, the ones there kept (loaded, downloading). */
     static synchronized void rebuildModels() {
-        modelsBuilt = true;
         final Model[] old = modelArray;
         final ArrayList<Model> out = new ArrayList<>();
         final ArrayList<String[]> local = new ArrayList<>(); // downloaded files' codes, by their names
-        final File[] files = dir().listFiles();
+        final File modelDirectory = dir();
+        final File[] files = modelDirectory.listFiles();
         if (files != null) {
             for (File f : files) {
                 final String n = f.getName();
@@ -159,9 +180,11 @@ public final class DictationAsr {
             }
         }
         final ArrayList<TLRPC.TL_transcriptionModel> list = DictationModels.cachedList();
+        boolean offered = false;
         if (list != null) {
             for (TLRPC.TL_transcriptionModel e : list) {
                 if (!DictationModels.isModel(e)) continue;
+                offered = true;
                 final String[] tags = e.languages.toArray(new String[0]);
                 String[] name = tags; // a downloaded file with these codes keeps its name (order)
                 for (String[] l : local) {
@@ -214,6 +237,46 @@ public final class DictationAsr {
         for (Model m : out) java.util.Collections.addAll(langs, m.langs);
         modelArray = out.toArray(new Model[0]);
         languageArray = langs.toArray(new String[0]);
+        recordingRevision++;
+        recordingModels = new RecordingModels(offered, hasRecordingModel(modelDirectory, files), !langs.isEmpty());
+        modelsBuilt = true;
+    }
+
+    private static boolean hasRecordingModel(File directory, File[] files) {
+        if (files == null) {
+            if (modelArray.length == 0 || !new File(directory, VAD_FILE).exists()) return false;
+            for (Model model : modelArray) {
+                if (new File(directory, model.file()).exists()) return true;
+            }
+            return false;
+        }
+        final java.util.HashSet<String> names = new java.util.HashSet<>();
+        for (File file : files) names.add(file.getName());
+        if (!names.contains(VAD_FILE)) return false;
+        for (Model model : modelArray) {
+            if (names.contains(model.file())) return true;
+        }
+        return false;
+    }
+
+    private static void refreshRecordingModels() {
+        final int revision;
+        synchronized (DictationAsr.class) {
+            revision = ++recordingRevision;
+        }
+        final boolean downloaded;
+        try {
+            downloaded = anyDownloaded();
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+            return;
+        }
+        synchronized (DictationAsr.class) {
+            final RecordingModels current = recordingModels;
+            if (revision == recordingRevision && current != null && downloaded != current.downloaded) {
+                recordingModels = new RecordingModels(current.offered, downloaded, current.languages);
+            }
+        }
     }
 
     private static void addModel(ArrayList<Model> out, Model[] old, String[] nameCodes, String[] tags, long bytes) {
@@ -392,6 +455,36 @@ public final class DictationAsr {
      *  settings stay with {@link #isSupported} (a language can be downloaded there by hand). */
     public static boolean isUsable() {
         return isSupported() && (anyDownloaded() || DictationModels.canAutoDownload());
+    }
+
+    public enum RecordingAccess {
+        UNAVAILABLE, ON_DEVICE, AUTOMATIC;
+
+        private boolean usable(RecordingModels models) {
+            return this != UNAVAILABLE && models != null && models.offered && (models.downloaded || this == AUTOMATIC);
+        }
+
+        public boolean isUsable() {
+            return usable(recordingModels);
+        }
+
+        public boolean hasLanguages() {
+            final RecordingModels models = recordingModels;
+            return usable(models) && models.languages;
+        }
+
+        public boolean canSlide(boolean liveField) {
+            final RecordingModels models = recordingModels;
+            return this != UNAVAILABLE && models != null && models.offered && (!liveField || !usable(models));
+        }
+    }
+
+    public static RecordingAccess recordingAccess() {
+        if (!isSupported()) return RecordingAccess.UNAVAILABLE;
+        if (recordingModels == null) models();
+        final RecordingModels current = recordingModels;
+        if (current == null || !current.offered) return RecordingAccess.UNAVAILABLE;
+        return DictationModels.canAutoDownload() ? RecordingAccess.AUTOMATIC : RecordingAccess.ON_DEVICE;
     }
 
     /** On-device transcription decodes a voice message whole into 16 kHz float samples (and the library copies them):
@@ -998,6 +1091,7 @@ public final class DictationAsr {
                 FileLog.e("Dictation: tinyasr: " + m.name + " rejected (" + asr.length() + " + " + vad.length() + " bytes)");
                 // corrupt or from an incompatible version: downloaded again next time
                 asr.delete();
+                refreshRecordingModels();
                 DictationModels.forget(asr);
                 prefs().edit().remove("tinyasr_checked_" + m.name).apply();
                 m.loadStarted = false;
@@ -1092,6 +1186,7 @@ public final class DictationAsr {
                 }
             });
         } finally {
+            refreshRecordingModels();
             missingEnd(file);
         }
     }

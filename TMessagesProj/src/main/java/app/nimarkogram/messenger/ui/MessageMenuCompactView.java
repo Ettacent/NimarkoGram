@@ -11,8 +11,6 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.ViewParent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -42,8 +40,19 @@ public class MessageMenuCompactView extends LinearLayout {
 
     private static final int MAX_ACTIONS = 4;
     private static final int MIN_PANEL_WIDTH_DP = 224;
-    private static final int TARGET_PANEL_WIDTH_DP = 256;
+    private static final int TARGET_PANEL_WIDTH_DP = 296;
     private static final int ACTION_HEIGHT_DP = 60;
+
+    private final ActionBarMenuSubItem[] promoted = new ActionBarMenuSubItem[MAX_ACTIONS];
+    private ActionBarMenuSubItem[] rows;
+    private final boolean rtl = LocaleController.isRTL;
+    private Runnable rowsChanged;
+    private Runnable previewRowsChanged;
+    private int widthBudget = -1;
+    private int activeMask = -1;
+    private int requestedWidth;
+
+    private final int[] buttonWidths = new int[MAX_ACTIONS];
 
     public LinearLayout linearLayout;
 
@@ -72,15 +81,7 @@ public class MessageMenuCompactView extends LinearLayout {
                 AndroidUtilities.dp(4),
                 AndroidUtilities.dp(4)
         );
-        int availableWidth = getResources().getDisplayMetrics().widthPixels - AndroidUtilities.dp(40);
-        int adaptiveWidth = Math.min(
-                AndroidUtilities.dp(TARGET_PANEL_WIDTH_DP),
-                availableWidth
-        );
-        setMinimumWidth(Math.max(
-                AndroidUtilities.dp(MIN_PANEL_WIDTH_DP),
-                adaptiveWidth
-        ));
+        setMinimumWidth(AndroidUtilities.dp(MIN_PANEL_WIDTH_DP));
         setMinimumHeight(AndroidUtilities.dp(ACTION_HEIGHT_DP + 8));
 
         int foreground = Theme.getColor(Theme.key_actionBarDefaultSubmenuItem, resourcesProvider);
@@ -107,7 +108,26 @@ public class MessageMenuCompactView extends LinearLayout {
             List<Integer> options,
             Theme.ResourcesProvider resourcesProvider
     ) {
-        if (popupLayout == null || rows == null || options == null || !allowCompactStyle(dialogId)) {
+        return install(popupLayout, allowCompactStyle(dialogId), rows, options, resourcesProvider,
+                AndroidUtilities.displaySize.x - AndroidUtilities.dp(12));
+    }
+
+    public static boolean install(
+            ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout,
+            boolean compact,
+            ActionBarMenuSubItem[] rows,
+            List<Integer> options,
+            Theme.ResourcesProvider resourcesProvider, int availableWidth
+    ) {
+        return install(popupLayout, compact, rows, options, resourcesProvider, availableWidth, AppConfig.messageMenuOrder);
+    }
+
+    public static boolean install(
+            ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout,
+            boolean compact, ActionBarMenuSubItem[] rows, List<Integer> options,
+            Theme.ResourcesProvider resourcesProvider, int availableWidth, List<Integer> order
+    ) {
+        if (popupLayout == null || rows == null || options == null || !compact) {
             return false;
         }
         for (int i = 0; i < popupLayout.getItemsCount(); i++) {
@@ -129,9 +149,7 @@ public class MessageMenuCompactView extends LinearLayout {
 
         ArrayList<Action> selected = new ArrayList<>(MAX_ACTIONS);
 
-        if (!addFirst(selected, available, ChatActivity.OPTION_REPLY)) {
-            addFirst(selected, available, ChatActivity.OPTION_DELETE);
-        }
+        addFirst(selected, available, ChatActivity.OPTION_REPLY);
         addFirst(
                 selected,
                 available,
@@ -156,17 +174,10 @@ public class MessageMenuCompactView extends LinearLayout {
         addFirst(selected, available, ChatActivity.OPTION_SHARE);
         addFirst(selected, available, ChatActivity.OPTION_SAVE_TO_GALLERY, ChatActivity.OPTION_SAVE_TO_GALLERY2);
 
-        if (selected.size() < 2) {
-            return false;
-        }
-
-        MessageMenuCompactView panel = new MessageMenuCompactView(
-                popupLayout.getContext(),
-                resourcesProvider
-        );
-        for (Action action : selected) {
-            panel.addAction(action);
-        }
+        applyOrder(selected, available, order);
+        if (selected.size() < 2) return false;
+        MessageMenuCompactView panel = new MessageMenuCompactView(popupLayout.getContext(), resourcesProvider);
+        for (Action action : selected) panel.addAction(action);
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LayoutHelper.MATCH_PARENT,
@@ -175,15 +186,84 @@ public class MessageMenuCompactView extends LinearLayout {
         int margin = AndroidUtilities.dp(4);
         params.setMargins(margin, margin, margin, margin);
         popupLayout.addView(panel, params);
-        for (Action action : selected) {
-            ViewParent parent = action.source.getParent();
-            if (parent instanceof ViewGroup) {
-                ((ViewGroup) parent).removeView(action.source);
-            }
-        }
-        updateRemainingRowCorners(rows);
+        panel.rows = rows;
+        for (int i = 0; i < selected.size(); i++) panel.promoted[i] = selected.get(i).source;
+        panel.fitToWidth(availableWidth);
         popupLayout.requestLayout();
         return true;
+    }
+
+    private static int buttonRoom(int popupWidth) {
+        return popupWidth - 2 * AndroidUtilities.dp(8) - 4 * AndroidUtilities.dp(4);
+    }
+
+    private View buttonAt(int index) {
+        return getChildAt(rtl ? getChildCount() - 1 - index : index);
+    }
+
+    void setOnRowsChanged(Runnable listener) {
+        rowsChanged = listener;
+    }
+
+    public void fitToWidth(int popupWidth) {
+        if (rows == null) return;
+        widthBudget = popupWidth;
+        fitActions(buttonRoom(popupWidth));
+    }
+
+    private void fitActions(int room) {
+        int mask = 0, used = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (used + buttonWidths[i] <= room) {
+                mask |= 1 << i;
+                used += buttonWidths[i];
+            }
+        }
+        if (Integer.bitCount(mask) < 2) mask = 0;
+        if (activeMask == mask) return;
+        activeMask = mask;
+        requestedWidth = used + getPaddingLeft() + getPaddingRight();
+        initialFocusView = null;
+        for (int i = 0; i < getChildCount(); i++) {
+            boolean compact = (mask & (1 << i)) != 0;
+            View button = buttonAt(i);
+            button.setVisibility(compact ? VISIBLE : GONE);
+            promoted[i].setVisibility(compact ? GONE : VISIBLE);
+            if (compact && initialFocusView == null) initialFocusView = button;
+        }
+        setVisibility(mask == 0 ? GONE : VISIBLE);
+        if (previewRowsChanged != null) previewRowsChanged.run();
+        if (rowsChanged != null) rowsChanged.run();
+        else updateRemainingRowCorners(rows);
+    }
+
+    public boolean fitMeasuredPanel() {
+        if (activeMask <= 0 || getMeasuredWidth() <= 0 || getMeasuredWidth() >= requestedWidth || widthBudget < 0) return false;
+        int before = activeMask;
+        fitActions(getMeasuredWidth() - getPaddingLeft() - getPaddingRight());
+        return activeMask != before;
+    }
+
+    public int getButtonContentWidth(View button) {
+        for (int i = 0; i < getChildCount(); i++) {
+            if (buttonAt(i) == button) return buttonWidths[i] - AndroidUtilities.dp(10);
+        }
+        return button.getWidth();
+    }
+
+    public boolean containsSource(View row) {
+        return buttonForSource(row) != null;
+    }
+
+    public View buttonForSource(View row) {
+        for (int i = 0; i < promoted.length; i++) {
+            if (promoted[i] == row && (activeMask & 1 << i) != 0) return buttonAt(i);
+        }
+        return null;
+    }
+
+    public void setPreviewRowsChanged(Runnable callback) {
+        previewRowsChanged = callback;
     }
 
     public static View findInitialFocusTarget(
@@ -252,6 +332,64 @@ public class MessageMenuCompactView extends LinearLayout {
         }
     }
 
+    private static void applyOrder(ArrayList<Action> selected, ArrayList<Action> available, List<Integer> order) {
+        if (order == null || order.isEmpty()) return;
+        if (!MessageMenuTweaks.hasCustomOrder(order, MessageMenuTweaks.DEFAULT_ORDER)) return;
+
+        ArrayList<Action> ranked = new ArrayList<>(MAX_ACTIONS);
+        for (Integer key : order) {
+            if (ranked.size() == MAX_ACTIONS) break;
+            Integer id = MessageMenuTweaks.normalizeOption(key);
+            if (id == null || !canPromote(id) || contains(ranked, id)) continue;
+            boolean include = contains(selected, id);
+            if (!include) {
+                int slot = MessageMenuTweaks.DEFAULT_ORDER.indexOf(id);
+                for (Action member : selected) {
+                    int prior = MessageMenuTweaks.DEFAULT_ORDER.indexOf(MessageMenuTweaks.normalizeOption(member.option));
+                    if (prior >= 0 && prior < slot && !contains(ranked, member.option)) {
+                        include = true;
+                        break;
+                    }
+                }
+            }
+            if (!include) continue;
+            if (id == ChatActivity.OPTION_SAVE_TO_GALLERY) {
+                addFirst(ranked, available, id, ChatActivity.OPTION_SAVE_TO_GALLERY2);
+            } else {
+                addFirst(ranked, available, id);
+            }
+        }
+        for (Action fallback : selected) {
+            if (ranked.size() == MAX_ACTIONS) break;
+            if (!canPromote(fallback.option) && !contains(ranked, fallback.option)) {
+                ranked.add(Math.min(selected.indexOf(fallback), ranked.size()), fallback);
+            }
+        }
+        for (Action action : selected) {
+            if (ranked.size() == MAX_ACTIONS) break;
+            if (!contains(ranked, action.option)) ranked.add(action);
+        }
+        selected.clear();
+        selected.addAll(ranked);
+    }
+
+    private static boolean canPromote(int id) {
+        return id == ChatActivity.OPTION_REPLY || id == ChatActivity.OPTION_COPY || id == ChatActivity.OPTION_FORWARD
+                || id == ChatActivity.OPTION_EDIT || id == ChatActivity.OPTION_PIN || id == ChatActivity.OPTION_DELETE
+                || id == ChatActivity.OPTION_SAVE_TO_GALLERY || id == ChatActivity.OPTION_SAVE_TO_GALLERY2
+                || id == ChatActivity.OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC || id == ChatActivity.OPTION_SHARE;
+    }
+
+    private static boolean contains(ArrayList<Action> selected, int id) {
+        for (Action chosen : selected) {
+            if (chosen.option == id || (id == ChatActivity.OPTION_SAVE_TO_GALLERY || id == ChatActivity.OPTION_SAVE_TO_GALLERY2)
+                    && (chosen.option == ChatActivity.OPTION_SAVE_TO_GALLERY || chosen.option == ChatActivity.OPTION_SAVE_TO_GALLERY2)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean addFirst(
             ArrayList<Action> selected,
             ArrayList<Action> available,
@@ -261,8 +399,9 @@ public class MessageMenuCompactView extends LinearLayout {
             return false;
         }
         for (int optionId : optionIds) {
+            if (contains(selected, optionId)) continue;
             for (Action action : available) {
-                if (action.option == optionId && !selected.contains(action)) {
+                if (action.option == optionId) {
                     selected.add(action);
                     return true;
                 }
@@ -274,6 +413,10 @@ public class MessageMenuCompactView extends LinearLayout {
     private void addAction(Action action) {
         ActionBarMenuSubItem source = action.source;
         CharSequence title = source.getTextView().getText();
+        TextView label = new TextView(getContext());
+        label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
+        int width = Math.max(AndroidUtilities.dp(48),
+                (int) Math.ceil(label.getPaint().measureText(title.toString())) + AndroidUtilities.dp(10));
         int normalText = source.getTextView().getCurrentTextColor();
         int normalIcon = Theme.getColor(
                 Theme.key_actionBarDefaultSubmenuItemIcon,
@@ -300,7 +443,7 @@ public class MessageMenuCompactView extends LinearLayout {
                 AndroidUtilities.dp(2),
                 AndroidUtilities.dp(3)
         );
-        tile.setMinimumWidth(AndroidUtilities.dp(52));
+        tile.setMinimumWidth(AndroidUtilities.dp(48));
         tile.setMinimumHeight(AndroidUtilities.dp(ACTION_HEIGHT_DP));
         tile.setClickable(true);
         tile.setFocusable(true);
@@ -343,10 +486,8 @@ public class MessageMenuCompactView extends LinearLayout {
             tile.setOnLongClickListener(v -> source.performLongClick());
         }
 
-        TextView label = new TextView(getContext());
         label.setText(title);
         label.setTextColor(textColor);
-        label.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
         label.setGravity(Gravity.CENTER);
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
@@ -369,17 +510,18 @@ public class MessageMenuCompactView extends LinearLayout {
             }
         });
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0,
-                AndroidUtilities.dp(ACTION_HEIGHT_DP),
-                1f
-        );
-        int spacing = AndroidUtilities.dp(2);
-        params.setMargins(spacing, 0, spacing, 0);
-        addView(tile, params);
-        if (initialFocusView == null) {
-            initialFocusView = tile;
+        buttonWidths[getChildCount()] = width;
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, AndroidUtilities.dp(ACTION_HEIGHT_DP), 1f);
+        addView(tile, rtl ? 0 : -1, params);
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        if (activeMask > 0) {
+            int preferred = Math.max(AndroidUtilities.dp(TARGET_PANEL_WIDTH_DP), requestedWidth);
+            widthSpec = MeasureSpec.makeMeasureSpec(resolveSize(preferred, widthSpec), MeasureSpec.EXACTLY);
         }
+        super.onMeasure(widthSpec, heightSpec);
     }
 
     private Drawable copyIcon(ActionBarMenuSubItem source) {

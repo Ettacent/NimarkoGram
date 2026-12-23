@@ -3,6 +3,7 @@
 package app.nimarkogram.messenger.preferences;
 
 import android.content.Context;
+import android.widget.FrameLayout;
 import android.view.View;
 
 import java.util.ArrayList;
@@ -10,19 +11,18 @@ import java.util.ArrayList;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.SettingsActivity;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 
+import app.nimarkogram.messenger.preferences.components.PreviewLayout;
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.preferences.folders.cells.FoldersPreviewCell;
 import app.nimarkogram.messenger.preferences.helpers.PopupHelper;
 import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 
 public class FoldersPreferencesActivity extends BasePreferencesActivity {
-    private static final int ID_PREVIEW = 0;
     private static final int ID_HIDE_ALL_CHATS = 1;
     private static final int ID_HIDE_COUNTER = 2;
     private static final int ID_TAB_ICON_TYPE = 3;
@@ -38,32 +38,26 @@ public class FoldersPreferencesActivity extends BasePreferencesActivity {
         return LocaleController.getString(R.string.NM_AP_Folders);
     }
 
-    private FoldersPreviewCell ensurePreviewCell(Context context) {
-        if (previewCell == null) {
-            previewCell = new FoldersPreviewCell(context);
-            previewCell.setBackgroundColor(org.telegram.ui.ActionBar.Theme.getColor(
-                    org.telegram.ui.ActionBar.Theme.key_windowBackgroundWhite));
-        }
-        return previewCell;
+    @Override public View createView(Context context) {
+        FrameLayout root = (FrameLayout) super.createView(context);
+        previewCell = new FoldersPreviewCell(context, this);
+        PreviewLayout.attach(root, listView, previewCell);
+        return root;
     }
 
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        Context ctx = getContext();
-        if (ctx != null) {
-            items.add(UItem.asCustom(ID_PREVIEW, ensurePreviewCell(ctx)));
-            items.add(UItem.asShadow(null));
-        }
-
         items.add(UItem.asHeader(LocaleController.getString(R.string.NM_SettingsSectionFolderTabs)));
         items.add(UItem.asCheck(ID_HIDE_ALL_CHATS, LocaleController.getString(R.string.NM_FO_TabsHideAllChats))
                 .setChecked(AppConfig.tabsHideAllChats));
         items.add(UItem.asCheck(ID_HIDE_COUNTER, LocaleController.getString(R.string.NM_FO_TabsNoCounter))
                 .setChecked(AppConfig.tabsNoUnread));
-        items.add(asSettingsValue(ID_TAB_ICON_TYPE, IconBackgroundColors.BLUE,
+        UItem tabStyle = asSettingsValue(ID_TAB_ICON_TYPE, IconBackgroundColors.BLUE,
                 R.drawable.msg_customize,
                 LocaleController.getString(R.string.NM_FO_TabStyle),
-                safeAt(tabModeOptions(), AppConfig.tabMode)));
+                safeAt(tabModeOptions(), AppConfig.tabMode));
+        SettingsActivity.SettingCell.Factory.keepValueBelowDescription(tabStyle);
+        items.add(tabStyle);
         items.add(SettingsHelper.asSwitchCG(ID_ADD_STROKE,
                         LocaleController.getString(R.string.NM_FO_TabStyleStroke),
                         LocaleController.getString(R.string.NM_FO_TabStyleStroke_Desc))
@@ -84,17 +78,18 @@ public class FoldersPreferencesActivity extends BasePreferencesActivity {
     @Override
     public void onClick(UItem item, View view, int position, float x, float y) {
         int id = item.id;
+        if (id != ID_TAB_ICON_TYPE && previewCell != null) previewCell.prepareChange();
         if (id == ID_HIDE_ALL_CHATS) {
             AppConfig.toggleTabsHideAllChats();
             applyCheck(item, view, AppConfig.tabsHideAllChats);
-            if (previewCell != null) previewCell.updateAllChatsTabName(true);
+            if (previewCell != null) previewCell.refresh();
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
             getNotificationCenter().postNotificationName(NotificationCenter.dialogFiltersUpdated);
             getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
         } else if (id == ID_HIDE_COUNTER) {
             AppConfig.toggleTabsNoUnread();
             applyCheck(item, view, AppConfig.tabsNoUnread);
-            if (previewCell != null) previewCell.updateTabCounter(true);
+            if (previewCell != null) previewCell.refresh();
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
             getNotificationCenter().postNotificationName(NotificationCenter.dialogFiltersUpdated);
         } else if (id == ID_TAB_ICON_TYPE) {
@@ -103,30 +98,30 @@ public class FoldersPreferencesActivity extends BasePreferencesActivity {
                     tabModeOptions(),
                     AppConfig.tabMode,
                     sel -> {
+                        if (sel == AppConfig.tabMode) return;
+                        if (previewCell != null) previewCell.prepareChange();
                         AppConfig.setTabMode(sel);
-                        refreshValueCell(view, safeAt(tabModeOptions(), sel));
-                        if (previewCell != null) {
-                            previewCell.updateTabIcons(true);
-                            previewCell.updateTabTitle(true);
-                        }
+                        refreshValueCell(safeAt(tabModeOptions(), sel));
+                        if (previewCell != null) previewCell.refresh();
                         if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
                         getNotificationCenter().postNotificationName(NotificationCenter.dialogFiltersUpdated);
                     });
         } else if (id == ID_ADD_STROKE) {
             AppConfig.toggleTabStyleStroke();
             applyCheck(item, view, AppConfig.tabStyleStroke);
-            if (previewCell != null) previewCell.invalidate();
+            if (previewCell != null) previewCell.refresh();
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (id == ID_FOLDER_NAME_HEADER) {
             AppConfig.toggleFolderNameInHeader();
             applyCheck(item, view, AppConfig.folderNameInHeader);
+            if (previewCell != null) previewCell.refresh();
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
             getNotificationCenter().postNotificationName(NotificationCenter.dialogFiltersUpdated);
         } else if (id == ID_FOLDERS_AT_BOTTOM) {
             AppConfig.toggleFoldersAtBottom();
             applyCheck(item, view, AppConfig.foldersAtBottom);
-            if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
-            showRestartBulletin();
+            if (previewCell != null) previewCell.refresh();
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.folderPlacementChanged);
         }
     }
 
@@ -135,13 +130,12 @@ public class FoldersPreferencesActivity extends BasePreferencesActivity {
         updateCheckState(view, value);
     }
 
-    private void refreshValueCell(View view, String newValue) {
-        if (view instanceof TextCell) {
-            ((TextCell) view).setValue(newValue, true);
-        } else if (view instanceof SettingsActivity.SettingCell) {
-            ((SettingsActivity.SettingCell) view).setValue(newValue);
-        }
-        if (listView != null && listView.adapter != null) listView.adapter.update(true);
+    private void refreshValueCell(String newValue) {
+        if (listView == null || listView.adapter == null) return;
+        UItem item = listView.findItemByItemId(ID_TAB_ICON_TYPE);
+        if (item != null) item.textValue = newValue;
+        View current = listView.findViewByItemId(ID_TAB_ICON_TYPE);
+        if (current instanceof SettingsActivity.SettingCell cell) cell.setValue(newValue);
     }
 
     private String[] tabModeOptions() {

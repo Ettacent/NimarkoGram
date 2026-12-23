@@ -341,7 +341,7 @@
     <string name="NM_DocText">نص</string>
     <string name="NM_DocTextTooLarge">هذا الملف أكبر مما يدعمه عارض النصوص المدمج.</string>
     <string name="NM_DocTimeout">استغرقت معالجة هذا المستند وقتًا طويلًا.</string>
-    <string name="NM_DocViewerDescription">افتح ملفات PDF وWord ‏(DOCX) وExcel ‏(XLSX) وPowerPoint ‏(PPTX) والملفات النصية داخل NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">فتح ملفات PDF وDOCX وXLSX وPPTX والملفات النصية</string>
     <string name="NM_DocViewerTitle">عارض المستندات المدمج</string>
     <string name="NM_DocZoomIn">تكبير</string>
     <string name="NM_DocZoomOut">تصغير</string>
@@ -534,10 +534,10 @@
     <string name="NM_MediaGlow_Blur">تمويه</string>
     <string name="NM_MediaGlow_Desc">يملأ حواف الوسائط بخلفية مموّهة ناعمة.</string>
     <string name="NM_MediaSendChoiceAudio">صوت</string>
-    <string name="NM_MediaSendChoiceDescription">اختر طريقة إرسال الوسائط.</string>
+    <string name="NM_MediaSendChoiceDescription">الاختيار بين فيديو أو صوت أو رابط</string>
     <string name="NM_MediaSendChoiceLink">كرابط</string>
     <string name="NM_MediaSendChoiceMedia">وسائط</string>
-    <string name="NM_MediaSendChoiceSetting">الاختيار قبل الإرسال</string>
+    <string name="NM_MediaSendChoiceSetting">السؤال قبل الإرسال</string>
     <string name="NM_MediaSendChoiceTitle">صيغة الإرسال</string>
     <string name="NM_MediaSendChoiceVideo">فيديو</string>
     <string name="NM_Menu_Haptic">الاستجابة اللمسية</string>
@@ -565,8 +565,8 @@
     <string name="NM_MsgSlideAction">إجراء السحب على رسالة</string>
     <string name="NM_NM_AlreadyDownloading">⏳ التنزيل جارٍ بالفعل. يُرجى الانتظار.</string>
     <string name="NM_NM_AuthFailed">فشل التحقق. أعد المحاولة لاحقًا.</string>
-    <string name="NM_NM_AutoDownload">التنزيل عند إرسال رابط</string>
-    <string name="NM_NM_AutoDownload_Desc">إذا احتوت الرسالة على رابط مدعوم فقط، فسيبدأ التنزيل تلقائيًا.</string>
+    <string name="NM_NM_AutoDownload">التنزيل التلقائي</string>
+    <string name="NM_NM_AutoDownload_Desc">تنزيل الوسائط عند إرسال رابط واحد دون نص</string>
     <string name="NM_NM_Download">تنزيل</string>
     <string name="NM_NM_Downloading">⏳ جارٍ التنزيل…</string>
     <string name="NM_NM_FormatAudio">صوت</string>
@@ -813,6 +813,7 @@
     <string name="NM_SettingsSectionMediaPlayback">الوسائط والتشغيل</string>
     <string name="NM_SettingsSectionMediaRecording">الوسائط والتسجيل</string>
     <string name="NM_SettingsSectionNavigation">التنقل</string>
+    <string name="NM_AP_Header">الترويسة</string>
     <string name="NM_SettingsSectionNavigationHeader">التنقل والترويسة</string>
     <string name="NM_SettingsSectionNavigationLayout">التنقل والتخطيط</string>
     <string name="NM_SettingsSectionNotificationsStories">الإشعارات والقصص</string>
@@ -894,7 +895,7 @@
     <string name="NM_StickerSavedHint">حُفظ الملصق في التنزيلات</string>
     <string name="NM_StickerSize">حجم الملصقات</string>
     <string name="NM_StickerSizeBig">كبير</string>
-    <string name="NM_StickerSizePreviewReply">إلى القمر 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">هههه 😂</string>
     <string name="NM_StickerSizeSmall">صغير</string>
     <string name="NM_SwitchStyle">نمط مفاتيح التبديل</string>

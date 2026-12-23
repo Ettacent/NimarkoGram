@@ -53,6 +53,7 @@ public class ThanosEffect extends TextureView {
 
     private static Boolean nothanos = null;
     public static boolean supports() {
+        if (!AndroidUtilities.supportsTransformFeedback()) return false;
         if (nothanos == null) {
             nothanos = MessagesController.getGlobalMainSettings().getBoolean("nothanos", false);
         }

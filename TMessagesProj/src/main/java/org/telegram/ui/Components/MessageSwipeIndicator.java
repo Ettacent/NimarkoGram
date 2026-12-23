@@ -86,11 +86,7 @@ public final class MessageSwipeIndicator {
     }
 
     public static void thresholdHaptic(View view) {
-        if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
-            try {
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-            } catch (Exception ignored) {}
-        }
+        app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(view, HapticFeedbackConstants.KEYBOARD_TAP);
     }
 
     public void cancel() {

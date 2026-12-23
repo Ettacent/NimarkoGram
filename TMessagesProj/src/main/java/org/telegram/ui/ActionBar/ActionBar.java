@@ -823,8 +823,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             canvas.clipRect(0, -getTranslationY() + (occupyStatusBar ? getStatusBarInset() : 0), getMeasuredWidth(), getMeasuredHeight());
         }
         boolean result = super.drawChild(canvas, child, drawingTime);
-        if (supportsHolidayImage && !titleOverlayShown && !LocaleController.isRTL && (child == titleTextView[0] || child == titleTextView[1] || child == titlesContainer && useContainerForTitles)) {
-            Drawable drawable = Theme.getCurrentHolidayDrawable();
+        if (supportsHolidayImage && !titleOverlayShown && (child == titleTextView[0] || child == titleTextView[1] || child == titlesContainer && useContainerForTitles)) {
+            Drawable drawable = LocaleController.isRTL ? null : Theme.getCurrentHolidayDrawable();
             if (drawable != null) {
                 SimpleTextView titleView = child == titlesContainer ? titleTextView[0] : (SimpleTextView) child;
                 if (titleView != null && titleView.getVisibility() == View.VISIBLE && titleView.getText() instanceof String
@@ -845,7 +845,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
 
             boolean nimarkoSnow = app.nimarkogram.messenger.AppConfig.drawSnowInActionBar;
-            boolean wantSnow = Theme.canStartHolidayAnimation() || nimarkoSnow;
+            boolean wantSnow = nimarkoSnow || !LocaleController.isRTL && Theme.canStartHolidayAnimation();
             if (wantSnow) {
                 if (snowflakesEffect == null) {
                     snowflakesEffect = new SnowflakesEffect(0);
@@ -858,7 +858,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
             if (snowflakesEffect != null) {
                 if (!snowPaused) snowflakesEffect.onDraw(this, canvas);
-            } else if (fireworksEffect != null) {
+            } else if (!LocaleController.isRTL && fireworksEffect != null) {
                 fireworksEffect.onDraw(this, canvas);
             }
         }
@@ -988,6 +988,26 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private boolean centerTitleInitialized;
     private boolean adaptiveCenterTitle;
     private boolean allowWideSettingsTitle;
+
+    private android.text.TextPaint settingsTitleMeasure;
+
+    public void setFitSettingsTitle(boolean fit) {
+        settingsTitleMeasure = fit ? new android.text.TextPaint() : null;
+        requestLayout();
+    }
+
+    private void measureSettingsTitle(SimpleTextView title, int size, int width) {
+        if (settingsTitleMeasure == null || width <= 0) {
+            title.setTextSize(size);
+            return;
+        }
+        int pixels = dp(size);
+        settingsTitleMeasure.set(title.getTextPaint());
+        settingsTitleMeasure.setTextSize(pixels);
+        float desired = android.text.Layout.getDesiredWidth(title.getText(), settingsTitleMeasure);
+        if (desired > width) pixels = Math.max(dp(16), (int) (pixels * (width - dp(1)) / desired));
+        title.setTextSizePx(pixels);
+    }
 
     public void setAllowWideSettingsTitle(boolean allow) {
         if (allowWideSettingsTitle != allow) {
@@ -2171,7 +2191,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                         }
                     } else {
                         if (titleTextView[i] != null && titleTextView[i].getVisibility() != GONE) {
-                            titleTextView[i].setTextSize(glassMode ? 17 : !AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20);
+                            measureSettingsTitle(titleTextView[i], glassMode ? 17 : !AndroidUtilities.isTablet()
+                                    && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 18 : 20, availableWidth);
                         }
                         if (subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
                             subtitleTextView.setTextSize(!AndroidUtilities.isTablet() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE ? 14 : 16);

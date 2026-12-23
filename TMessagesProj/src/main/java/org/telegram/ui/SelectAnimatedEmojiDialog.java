@@ -1171,7 +1171,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
 
         bigReactionImageReceiver.setLayerNum(7);
 
-        if (isAnimatedShow()) {
+        if (isAnimatedShow() && !isReactionPreview()) {
             HwEmojis.beforePreparing();
         }
         updateRows(true, false);
@@ -3633,7 +3633,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
     }
 
     private void incrementHintUse() {
-        if (type == TYPE_SET_DEFAULT_REACTION) {
+        if (isReactionPreview() || type == TYPE_SET_DEFAULT_REACTION) {
             return;
         }
         final String key = "emoji" + (type == TYPE_EMOJI_STATUS || type == TYPE_EMOJI_STATUS_TOP || type == TYPE_EMOJI_STATUS_CHANNEL || type == TYPE_EMOJI_STATUS_CHANNEL_TOP ? "status" : "reaction") + "usehint";
@@ -3642,6 +3642,8 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
             MessagesController.getGlobalMainSettings().edit().putInt(key, value + 1).apply();
         }
     }
+
+    protected boolean isReactionPreview() { return false; }
 
     protected boolean canActivateEmojiGrid() { return true; }
 
@@ -4178,7 +4180,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                     }
                 }
 
-                if (!pack.installed && type != TYPE_AVATAR_CONSTRUCTOR && type != TYPE_SET_REPLY_ICON && type != TYPE_SET_REPLY_ICON_BOTTOM && type != TYPE_CHAT_REACTIONS) {
+                if (!isReactionPreview() && !pack.installed && type != TYPE_AVATAR_CONSTRUCTOR && type != TYPE_SET_REPLY_ICON && type != TYPE_SET_REPLY_ICON_BOTTOM && type != TYPE_CHAT_REACTIONS) {
                     positionToButton.put(totalCount, packs.size());
                     totalCount++;
                     rowHashCodes.add(3321 + 13L * set.id);

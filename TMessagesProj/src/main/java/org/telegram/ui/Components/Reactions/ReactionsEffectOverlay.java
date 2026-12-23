@@ -89,6 +89,9 @@ public class ReactionsEffectOverlay {
     private final long dialogId;
     private final boolean targetsMessageCell;
     private final boolean hasMessageTarget;
+    private final MessageObject previewMessage;
+    private boolean removalPosted;
+    private boolean previewPositioned;
     private final boolean startsAtButton;
     private static final long MAX_ANCHOR_WAIT_MS = 1000L;
     private long firstAnchorWait = -1L;
@@ -135,6 +138,7 @@ public class ReactionsEffectOverlay {
             this.messageId = 0;
             this.groupId = 0;
         }
+        previewMessage = messageObject != null && messageObject.isSettingsPreview() ? messageObject : null;
         this.hasMessageTarget = messageObject != null;
         startsAtButton = incoming;
         this.dialogId = messageObject == null ? 0 : messageObject.getDialogId();
@@ -266,6 +270,12 @@ public class ReactionsEffectOverlay {
             fromHeight = holderView.loopImageView.getWidth() * holderView.getScaleX();
         } else if (startsAtButton) {
             fromX = fromY = fromHeight = 0;
+        } else if (cell instanceof ChatMessageCell preview && messageObject != null && messageObject.isSettingsPreview()
+                && resolvePreviewTarget(preview, reaction, visibleListBounds, candidateAnchor)) {
+            cell.getLocationInWindow(loc);
+            fromX = loc[0] + candidateAnchor.left;
+            fromY = loc[1] + candidateAnchor.top;
+            fromHeight = candidateAnchor.height();
         } else if (reactionButton != null) {
             cell.getLocationInWindow(loc);
             fromX = loc[0] + reactionButton.drawingImageRect.left;
@@ -315,17 +325,21 @@ public class ReactionsEffectOverlay {
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
-                if (viewRemoved) return;
+                if (viewRemoved || removalPosted) return;
                 if (dismissIfChatCovered()) return;
                 if (startsAtButton && !dismissed && lastButtonHeight == 0f
                         && (animationType == SHORT_ANIMATION ? currentShortOverlay : currentOverlay) != ReactionsEffectOverlay.this) {
                     discardUnanchored();
                     return;
                 }
+                if (previewMessage != null && dismissed && !previewPositioned) {
+                    discardUnanchored();
+                    return;
+                }
                 if (dismissed) {
                     if (dismissProgress != 1f) {
                         dismissProgress += AndroidUtilities.screenRefreshTime / 150f;
-                        if (dismissProgress > 1f) {
+                        if (dismissProgress >= 1f) {
                             dismissProgress = 1f;
                             AndroidUtilities.runOnUIThread(() -> {
                                 removeCurrentView();
@@ -359,7 +373,7 @@ public class ReactionsEffectOverlay {
                     toH = AndroidUtilities.dp(14);
                 }
                 if (startsAtButton) {
-                if (drawingCell != null) {
+                    if (drawingCell != null) {
                         if (lastButtonHeight == 0f) {
                             startTime = System.currentTimeMillis();
                             performStartHaptic();
@@ -382,6 +396,16 @@ public class ReactionsEffectOverlay {
                         else postInvalidateOnAnimation();
                         return;
                     }
+                } else if (messageObject != null && messageObject.isSettingsPreview()) {
+                    if (!(drawingCell instanceof ChatMessageCell preview) || preview.getMessageObject() != previewMessage
+                            || !resolvePreviewTarget(preview, reaction, visibleListBounds, candidateAnchor)) {
+                        discardUnanchored();
+                        return;
+                    }
+                    drawingCell.getLocationInWindow(loc);
+                    toX = loc[0] + candidateAnchor.left;
+                    toY = loc[1] + candidateAnchor.top;
+                    toH = candidateAnchor.height();
                 } else if (drawingCell != null) {
                     drawingCell.getLocationInWindow(loc);
 
@@ -514,6 +538,7 @@ public class ReactionsEffectOverlay {
                 container.setScaleX(scale);
                 container.setScaleY(scale);
 
+                if (previewMessage != null) previewPositioned = true;
                 super.dispatchDraw(canvas);
 
                 if ((animationType == SHORT_ANIMATION || emojiImageView.wasPlaying) && animateInProgress != 1f) {
@@ -557,9 +582,11 @@ public class ReactionsEffectOverlay {
                                         }
                                     });
                                 }
-                            } else if (startsAtButton && nextReactionOverlay != null) {
-                                if (nextReactionOverlay == currentShortOverlay) nextReactionOverlay.beginAnimation();
-                                else if (!nextReactionOverlay.started && !nextReactionOverlay.dismissed) nextReactionOverlay.discardUnanchored();
+                            } else if (previewMessage != null || startsAtButton && nextReactionOverlay != null) {
+                                if (nextReactionOverlay != null) {
+                                    if (nextReactionOverlay == currentShortOverlay) nextReactionOverlay.beginAnimation();
+                                    else if (!nextReactionOverlay.started && !nextReactionOverlay.dismissed) nextReactionOverlay.discardUnanchored();
+                                }
                             } else {
                                 startShortAnimation();
                             }
@@ -894,7 +921,7 @@ public class ReactionsEffectOverlay {
             return;
         }
         viewRemoved = true;
-        if (startsAtButton) {
+        if (startsAtButton || previewMessage != null) {
             if (currentOverlay == this) currentOverlay = null;
             if (currentShortOverlay == this) currentShortOverlay = null;
             if (nextReactionOverlay != null && !nextReactionOverlay.started && !nextReactionOverlay.viewRemoved) {
@@ -913,6 +940,8 @@ public class ReactionsEffectOverlay {
     }
 
     private void discardUnanchored() {
+        if (removalPosted || viewRemoved) return;
+        removalPosted = true;
         dismissed = true;
         if (currentOverlay == this) currentOverlay = null;
         if (currentShortOverlay == this) currentShortOverlay = null;
@@ -947,6 +976,40 @@ public class ReactionsEffectOverlay {
         create(baseFragment, reactionsLayout, cell, fromAnimationView, x, y, visibleReaction, currentAccount, animationType, false);
     }
 
+    public static boolean hasPreviewTarget(ChatMessageCell cell, ReactionsLayoutInBubble.VisibleReaction reaction) {
+        return resolvePreviewTarget(cell, reaction, new Rect(), null);
+    }
+
+    private static boolean resolvePreviewTarget(ChatMessageCell cell, ReactionsLayoutInBubble.VisibleReaction reaction,
+                                                Rect visible, RectF result) {
+        if (!cell.isShown() || cell.getAlpha() <= 0f || cell.getMessageObject() == null
+                || !cell.getMessageObject().isSettingsPreview() || !cell.getLocalVisibleRect(visible)) return false;
+        ReactionsLayoutInBubble.ReactionButton chip = cell.getReactionsLayout().getDrawnEffectButton(reaction);
+        if (chip == null) return false;
+        RectF image = chip.effectBounds;
+        int offset = cell.getPaddingTop() + (cell.drawPinnedBottom && !cell.shouldDrawTimeOnMedia() ? AndroidUtilities.dp(2) : 0);
+        if (!image.intersects(visible.left, visible.top - offset, visible.right, visible.bottom - offset)) return false;
+        if (result != null) {
+            result.set(image);
+            result.offset(0, offset);
+        }
+        return true;
+    }
+
+    public static void playSettingsPreview(BaseFragment owner, ReactionsContainerLayout strip, ChatMessageCell cell,
+                                           View source, ReactionsLayoutInBubble.VisibleReaction reaction, boolean large) {
+        if (owner == null || owner.isPaused() || cell.getMessageObject() == null
+                || !cell.getMessageObject().isSettingsPreview() || !cell.isShown()
+                || currentOverlay != null || currentShortOverlay != null) return;
+        int type = strip == null ? SHORT_ANIMATION : large ? LONG_ANIMATION : ONLY_MOVE_ANIMATION;
+        ReactionsEffectOverlay preview = create(owner, strip, cell, source, 0, 0, reaction,
+                owner.getCurrentAccount(), type, false);
+        if (preview != null) {
+            preview.beginAnimation();
+            if (type == SHORT_ANIMATION) preview.animateTargetReaction();
+        }
+    }
+
     public static void playIncoming(ChatActivity chat, View cell, ReactionsLayoutInBubble.VisibleReaction reaction, int currentAccount, int animationType) {
         if (!(cell instanceof ChatMessageCell || cell instanceof ChatActionCell)
                 || animationType != SHORT_ANIMATION && animationType != LONG_ANIMATION) return;
@@ -957,8 +1020,7 @@ public class ReactionsEffectOverlay {
     }
 
     private static ReactionsEffectOverlay create(BaseFragment baseFragment, ReactionsContainerLayout reactionsLayout, View cell, View fromAnimationView, float x, float y, ReactionsLayoutInBubble.VisibleReaction visibleReaction, int currentAccount, int animationType, boolean incoming) {
-        if (app.nimarkogram.messenger.AppConfig.disableReactionAnim
-                || app.nimarkogram.messenger.AppConfig.disableReactionsOverlay) {
+        if (app.nimarkogram.messenger.AppConfig.disableReactionAnim) {
             return null;
         }
         if (cell == null || visibleReaction == null || baseFragment == null || baseFragment.getParentActivity() == null) {
@@ -972,6 +1034,9 @@ public class ReactionsEffectOverlay {
             return null;
         }
         final boolean standard = visibleReaction.emojicon != null && !visibleReaction.isStar && !visibleReaction.isEffect;
+        if (standard && animationType == SHORT_ANIMATION && !LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_CHAT)
+                && cell instanceof ChatMessageCell preview && preview.getMessageObject() != null
+                && preview.getMessageObject().isSettingsPreview()) return null;
         TLRPC.TL_availableReaction available = standard ? MediaDataController.getInstance(currentAccount).getReactionsMap().get(visibleReaction.emojicon) : null;
         if (standard && (available == null || !ReactionsUtils.hasReactionMedia(animationType == SHORT_ANIMATION
                 ? available.around_animation : animationType == ONLY_MOVE_ANIMATION ? available.appear_animation : available.activate_animation))) return null;
@@ -1022,8 +1087,7 @@ public class ReactionsEffectOverlay {
     }
 
     public static void startAnimation() {
-        if (app.nimarkogram.messenger.AppConfig.disableReactionAnim
-                || app.nimarkogram.messenger.AppConfig.disableReactionsOverlay) {
+        if (app.nimarkogram.messenger.AppConfig.disableReactionAnim) {
             return;
         }
         if (currentOverlay != null) {
@@ -1053,9 +1117,20 @@ public class ReactionsEffectOverlay {
 
     private void performStartHaptic() {
         long now = System.currentTimeMillis();
-        if (cell != null && animationType != ONLY_MOVE_ANIMATION && now - lastHapticTime > 200) {
+        if (cell != null && animationType != ONLY_MOVE_ANIMATION && now - lastHapticTime > 200
+                && app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(cell, HapticFeedbackConstants.KEYBOARD_TAP)) {
             lastHapticTime = now;
-            cell.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        }
+    }
+
+    private void dismiss(boolean instant) {
+        if (previewMessage != null && (instant || !previewPositioned)) {
+            discardUnanchored();
+        } else if (instant) {
+            removeCurrentView();
+        } else {
+            dismissed = true;
+            windowView.invalidate();
         }
     }
 
@@ -1065,19 +1140,11 @@ public class ReactionsEffectOverlay {
 
     public static void removeCurrent(BaseFragment ownerFragment, boolean instant) {
         if (currentOverlay != null && (ownerFragment == null || currentOverlay.ownerFragment == ownerFragment)) {
-            if (instant) {
-                currentOverlay.removeCurrentView();
-            } else {
-                currentOverlay.dismissed = true;
-            }
+            currentOverlay.dismiss(instant);
             currentOverlay = null;
         }
         if (currentShortOverlay != null && (ownerFragment == null || currentShortOverlay.ownerFragment == ownerFragment)) {
-            if (instant) {
-                currentShortOverlay.removeCurrentView();
-            } else {
-                currentShortOverlay.dismissed = true;
-            }
+            currentShortOverlay.dismiss(instant);
             currentShortOverlay = null;
         }
     }

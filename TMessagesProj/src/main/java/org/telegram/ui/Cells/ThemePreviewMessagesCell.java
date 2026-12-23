@@ -49,6 +49,7 @@ import org.telegram.ui.Stories.recorder.StoryEntry;
 
 public class ThemePreviewMessagesCell extends LinearLayout {
 
+    private static final int TYPE_LOCAL = -1;
     public final static int TYPE_REACTIONS_DOUBLE_TAP = 2;
     public final static int TYPE_PEER_COLOR = 3;
     public final static int TYPE_GROUP_PEER_COLOR = 4;
@@ -60,6 +61,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
     private Drawable backgroundDrawable;
     private Drawable oldBackgroundDrawable;
+    private ColorDrawable waitingBackground;
     private ColorDrawable compactBackground;
     private boolean wasCompact;
     private boolean compactAnimation;
@@ -88,11 +90,9 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         this(context, layout, type, dialogId, null);
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    public ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider) {
+    private ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.type = type;
-        int currentAccount = UserConfig.selectedAccount;
         parentLayout = layout;
 
         setWillNotDraw(false);
@@ -100,7 +100,23 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         setPadding(0, AndroidUtilities.dp(11), 0, AndroidUtilities.dp(11));
 
         shadowDrawable = Theme.getThemedDrawableByKey(context, R.drawable.greydivider_bottom, Theme.key_windowBackgroundGrayShadow, resourcesProvider);
+    }
 
+    protected ThemePreviewMessagesCell(Context context, INavigationLayout layout, Theme.ResourcesProvider provider, ChatMessageCell[] localCells) {
+        this(context, layout, TYPE_LOCAL, provider);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        cells = localCells;
+        for (ChatMessageCell cell : cells) {
+            cell.setFullyDraw(true);
+            addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    public ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider) {
+        this(context, layout, type, resourcesProvider);
+        int currentAccount = UserConfig.selectedAccount;
         int date = (int) (System.currentTimeMillis() / 1000) - 60 * 60;
 
         MessageObject message1 = null;
@@ -448,24 +464,42 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         return cells;
     }
 
+    protected final void invalidateWallpaperFrame() {
+        super.invalidate();
+    }
+
     @Override
     public void invalidate() {
         super.invalidate();
         for (int a = 0; a < cells.length; a++) {
-            cells[a].invalidate();
+            if (cells[a] != null) cells[a].invalidate();
         }
     }
 
     private Drawable overrideDrawable;
-    public void setOverrideBackground(Drawable drawable) {
-        overrideDrawable = drawable;
-        if (overrideDrawable != null) {
-            overrideDrawable.setCallback(this);
+    private Drawable outgoingOverride;
+
+    private void releaseOverride(Drawable drawable) {
+        if (drawable instanceof ChatBackgroundDrawable chatBackground && isAttachedToWindow()) {
+            chatBackground.onDetachedFromWindow(this);
         }
-        if (overrideDrawable instanceof ChatBackgroundDrawable) {
-            if (isAttachedToWindow()) {
-                ((ChatBackgroundDrawable) overrideDrawable).onAttachedToWindow(this);
-            }
+        if (drawable != null && drawable.getCallback() == this) drawable.setCallback(null);
+    }
+
+    public void setOverrideBackground(Drawable drawable) {
+        if (overrideDrawable == drawable) return;
+        boolean reuse = drawable != null && drawable == outgoingOverride;
+        if (reuse) outgoingOverride = null;
+        if (overrideDrawable != null && overrideDrawable == backgroundDrawable && isAttachedToWindow()) {
+            releaseOverride(outgoingOverride);
+            outgoingOverride = overrideDrawable;
+        } else {
+            releaseOverride(overrideDrawable);
+        }
+        overrideDrawable = drawable;
+        if (drawable != null) drawable.setCallback(this);
+        if (!reuse && drawable instanceof ChatBackgroundDrawable chatBackground && isAttachedToWindow()) {
+            chatBackground.onAttachedToWindow(this);
         }
         invalidate();
     }
@@ -500,6 +534,13 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             invalidate();
         }
         final boolean compact = overrideDrawable == null && SharedConfig.compactMode;
+        if (type == TYPE_LOCAL && !compact && newDrawable == null) {
+            int color = Theme.getColor(Theme.key_chat_wallpaper);
+            if (waitingBackground == null || waitingBackground.getColor() != color) {
+                waitingBackground = new ColorDrawable(color);
+            }
+            newDrawable = waitingBackground;
+        }
         if (compact) {
             newDrawable = getCompactBackground();
         }
@@ -508,17 +549,24 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             compactAnimation = backgroundDrawable != null;
         }
         if (newDrawable != backgroundDrawable && newDrawable != null) {
+            if (oldBackgroundGradientDisposable != null && oldBackgroundGradientDisposable != backgroundGradientDisposable) {
+                oldBackgroundGradientDisposable.dispose();
+            }
+            oldBackgroundGradientDisposable = null;
+            oldBackgroundDrawable = null;
             if (Theme.isAnimatingColor() || customAnimation || compactAnimation) {
                 oldBackgroundDrawable = backgroundDrawable;
                 oldBackgroundGradientDisposable = backgroundGradientDisposable;
+                backgroundGradientDisposable = null;
             } else if (backgroundGradientDisposable != null) {
                 backgroundGradientDisposable.dispose();
                 backgroundGradientDisposable = null;
             }
+            onPreviewBackgroundChanged(newDrawable);
             backgroundDrawable = newDrawable;
             overrideDrawableUpdate.set(0, true);
         }
-        float themeAnimationValue = customAnimation || compactAnimation ? overrideDrawableUpdate.set(1) : parentLayout.getThemeAnimationValue();
+        float themeAnimationValue = customAnimation || compactAnimation ? overrideDrawableUpdate.set(1) : parentLayout == null ? 1f : parentLayout.getThemeAnimationValue();
         for (int a = 0; a < 2; a++) {
             Drawable drawable = a == 0 ? oldBackgroundDrawable : backgroundDrawable;
             if (drawable == null) {
@@ -533,41 +581,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             if (alpha <= 0) {
                 continue;
             }
-            drawable.setAlpha(alpha);
-            if (drawable instanceof ColorDrawable || drawable instanceof GradientDrawable || drawable instanceof MotionBackgroundDrawable) {
-                drawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
-                if (drawable instanceof BackgroundGradientDrawable) {
-                    final BackgroundGradientDrawable backgroundGradientDrawable = (BackgroundGradientDrawable) drawable;
-                    backgroundGradientDisposable = backgroundGradientDrawable.drawExactBoundsSize(canvas, this);
-                } else {
-                    drawable.draw(canvas);
-                }
-            } else if (drawable instanceof BitmapDrawable) {
-                BitmapDrawable bitmapDrawable = (BitmapDrawable) drawable;
-                bitmapDrawable.setFilterBitmap(true);
-                if (bitmapDrawable.getTileModeX() == Shader.TileMode.REPEAT) {
-                    canvas.save();
-                    float scale = 2.0f / AndroidUtilities.density;
-                    canvas.scale(scale, scale);
-                    drawable.setBounds(0, 0, (int) Math.ceil(getMeasuredWidth() / scale), (int) Math.ceil(getMeasuredHeight() / scale));
-                } else {
-                    int viewHeight = getMeasuredHeight();
-                    float scaleX = (float) getMeasuredWidth() / (float) drawable.getIntrinsicWidth();
-                    float scaleY = (float) (viewHeight) / (float) drawable.getIntrinsicHeight();
-                    float scale = Math.max(scaleX, scaleY);
-                    int width = (int) Math.ceil(drawable.getIntrinsicWidth() * scale);
-                    int height = (int) Math.ceil(drawable.getIntrinsicHeight() * scale);
-                    int x = (getMeasuredWidth() - width) / 2;
-                    int y = (viewHeight - height) / 2;
-                    canvas.save();
-                    canvas.clipRect(0, 0, width, getMeasuredHeight());
-                    drawable.setBounds(x, y, x + width, y + height);
-                }
-                drawable.draw(canvas);
-                canvas.restore();
-            } else {
-                StoryEntry.drawBackgroundDrawable(canvas, drawable, getWidth(), getHeight());
-            }
+            drawWallpaper(canvas, drawable, alpha, a == 0);
             if (a == 0 && oldBackgroundDrawable != null && themeAnimationValue >= 1.0f) {
                 if (oldBackgroundGradientDisposable != null) {
                     oldBackgroundGradientDisposable.dispose();
@@ -578,10 +592,74 @@ public class ThemePreviewMessagesCell extends LinearLayout {
                 invalidate();
             }
         }
-        if (!(getParent() instanceof RecyclerListView && ((RecyclerListView) getParent()).hasSections())) {
+        if (outgoingOverride != null && outgoingOverride != oldBackgroundDrawable && outgoingOverride != backgroundDrawable) {
+            releaseOverride(outgoingOverride);
+            outgoingOverride = null;
+        }
+        if (type != TYPE_LOCAL && !(getParent() instanceof RecyclerListView && ((RecyclerListView) getParent()).hasSections())) {
         shadowDrawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
         shadowDrawable.draw(canvas);
         }
+    }
+
+    protected int wallpaperReferenceHeight() {
+        return getMeasuredHeight();
+    }
+
+    private void drawWallpaper(Canvas canvas, Drawable drawable, int alpha, boolean previous) {
+        android.graphics.Rect bounds = drawable.getBounds();
+        final int left = bounds.left, top = bounds.top, right = bounds.right, bottom = bounds.bottom;
+        final boolean filtered = drawable instanceof BitmapDrawable bitmap && bitmap.getPaint().isFilterBitmap();
+        final int save = alpha < 255 ? canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), alpha) : canvas.save();
+        try {
+            if (drawable instanceof ColorDrawable || drawable instanceof GradientDrawable || drawable instanceof MotionBackgroundDrawable) {
+                drawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
+                if (drawable instanceof BackgroundGradientDrawable) {
+                    final BackgroundGradientDrawable backgroundGradientDrawable = (BackgroundGradientDrawable) drawable;
+                    BackgroundGradientDrawable.Disposable handle = backgroundGradientDrawable.drawExactBoundsSize(canvas, this);
+                    if (previous) oldBackgroundGradientDisposable = handle;
+                    else backgroundGradientDisposable = handle;
+                } else {
+                    drawable.draw(canvas);
+                }
+            } else if (drawable instanceof BitmapDrawable) {
+                if (drawable.getIntrinsicWidth() <= 0 || drawable.getIntrinsicHeight() <= 0) return;
+                BitmapDrawable bitmapDrawable = (BitmapDrawable) drawable;
+                if (!filtered) bitmapDrawable.setFilterBitmap(true);
+                if (bitmapDrawable.getTileModeX() == Shader.TileMode.REPEAT) {
+                    float scale = 2.0f / AndroidUtilities.density;
+                    canvas.scale(scale, scale);
+                    drawable.setBounds(0, 0, (int) Math.ceil(getMeasuredWidth() / scale), (int) Math.ceil(getMeasuredHeight() / scale));
+                } else {
+                    int referenceHeight = wallpaperReferenceHeight();
+                    int viewHeight = Math.max(referenceHeight, getMeasuredHeight());
+                    float scaleX = (float) getMeasuredWidth() / (float) drawable.getIntrinsicWidth();
+                    float scaleY = (float) (viewHeight) / (float) drawable.getIntrinsicHeight();
+                    float scale = Math.max(scaleX, scaleY);
+                    int width = (int) Math.ceil(drawable.getIntrinsicWidth() * scale);
+                    int height = (int) Math.ceil(drawable.getIntrinsicHeight() * scale);
+                    int x = (getMeasuredWidth() - width) / 2;
+                    int y = Math.max(getMeasuredHeight() - height, (referenceHeight - height) / 2);
+                    canvas.clipRect(0, 0, width, getMeasuredHeight());
+                    drawable.setBounds(x, y, x + width, y + height);
+                }
+                drawable.draw(canvas);
+            } else {
+                StoryEntry.drawBackgroundDrawable(canvas, drawable, getWidth(), getHeight());
+            }
+        } finally {
+            canvas.restoreToCount(save);
+            if ((drawable != overrideDrawable && drawable != outgoingOverride) || drawable.getCallback() != this) {
+                if (drawable instanceof BitmapDrawable bitmap && !filtered) bitmap.setFilterBitmap(false);
+                drawable.setBounds(left, top, right, bottom);
+            }
+        }
+    }
+
+    protected void onPreviewBackgroundChanged(Drawable drawable) {}
+
+    protected boolean allowLocalPreviewTouches() {
+        return false;
     }
 
     private boolean allowLoadingOnTouch() {
@@ -590,6 +668,10 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
     @Override
     protected void onDetachedFromWindow() {
+        releaseOverride(outgoingOverride);
+        outgoingOverride = null;
+        oldBackgroundDrawable = null;
+        compactAnimation = false;
         super.onDetachedFromWindow();
         if (backgroundGradientDisposable != null) {
             backgroundGradientDisposable.dispose();
@@ -606,7 +688,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if (type == TYPE_REACTIONS_DOUBLE_TAP || allowLoadingOnTouch()) {
+        if (type == TYPE_REACTIONS_DOUBLE_TAP || allowLoadingOnTouch() || type == TYPE_LOCAL && allowLocalPreviewTouches()) {
             return super.onInterceptTouchEvent(ev);
         }
         return false;
@@ -614,7 +696,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (type == TYPE_REACTIONS_DOUBLE_TAP || allowLoadingOnTouch()) {
+        if (type == TYPE_REACTIONS_DOUBLE_TAP || allowLoadingOnTouch() || type == TYPE_LOCAL && allowLocalPreviewTouches()) {
             return super.dispatchTouchEvent(ev);
         }
         return false;
@@ -627,7 +709,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (type == TYPE_REACTIONS_DOUBLE_TAP || allowLoadingOnTouch()) {
+        if (type == TYPE_REACTIONS_DOUBLE_TAP || allowLoadingOnTouch() || type == TYPE_LOCAL && allowLocalPreviewTouches()) {
             return super.onTouchEvent(event);
         }
         return false;

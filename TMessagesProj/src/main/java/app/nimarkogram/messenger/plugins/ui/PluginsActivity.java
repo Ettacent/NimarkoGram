@@ -37,7 +37,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Cells.TextCheckCell;
+import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
@@ -770,7 +770,9 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
     public void fillItems(ArrayList<UItem> arrayList, UniversalAdapter universalAdapter) {
         Plugin plugin;
         if (!this.searching) {
-            arrayList.add(UItem.asCheck(2, LocaleController.getString(R.string.PluginsEngine))
+            arrayList.add(SettingsHelper.asSwitchCG(2, LocaleController.getString(R.string.PluginsEngine),
+                            LocaleController.getString(R.string.NM_CP_PluginsEngine))
+                    .setLinkAlias("nimarko_plugins.2", this)
                     .setChecked(AppConfig.pluginsEngine));
             arrayList.add(UItem.asShadow(null));
         }
@@ -1029,9 +1031,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
         AppConfig.togglePluginsEngine();
         boolean z = AppConfig.pluginsEngine;
 
-        TextCheckCell textCheckCell = (TextCheckCell) view;
-        uItem.checked = z;
-        textCheckCell.setChecked(z);
+        SettingsHelper.updateCheckState(uItem, view, z);
 
         BulletinFactory.of(this).createSimpleBulletin(R.drawable.msg_retry,
                 LocaleController.getString(R.string.NM_PluginsRestarting)).show();

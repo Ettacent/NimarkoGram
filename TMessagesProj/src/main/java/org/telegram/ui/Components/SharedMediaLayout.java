@@ -6825,6 +6825,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 delegate.updateSelectedMediaTabText();
             }
         } else if (id == NotificationCenter.storiesUpdated) {
+            refreshStoryTabs();
             for (MediaPage mediaPage : mediaPages) {
                 if (mediaPage != null && mediaPage.listView != null && isAnyStoryPageType(mediaPage.selectedType)) {
                     if (isBot() && mediaPage.listView.getAdapter() != null) {
@@ -7149,7 +7150,27 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         });
     }
 
+    private boolean lastStoriesHidden = app.nimarkogram.messenger.AppConfig.hideStories;
+    private boolean lastArchiveHidden = app.nimarkogram.messenger.AppConfig.hideArchivedStories;
+
+    private void refreshStoryTabs() {
+        boolean storiesHidden = app.nimarkogram.messenger.AppConfig.hideStories;
+        boolean archiveHidden = app.nimarkogram.messenger.AppConfig.hideArchivedStories;
+        if (storiesHidden == lastStoriesHidden && archiveHidden == lastArchiveHidden) return;
+        lastStoriesHidden = storiesHidden;
+        lastArchiveHidden = archiveHidden;
+        if (isArchivedOnlyStoriesView() || destroyed || scrollSlidingTextTabStrip == null || mediaPages[0] == null) return;
+        int tab = mediaPages[0].selectedType;
+        if (tab == TAB_ARCHIVED_STORIES && archiveHidden
+                || (tab == TAB_STORIES || isStoryAlbumPageType(tab)) && !includeStories() && !isBot()) {
+            closeActionMode(false);
+        }
+        updateTabs(false);
+        if (isStoriesView()) onTabProgress(getTabProgress());
+    }
+
     public void onResume() {
+        refreshStoryTabs();
         storyViewPollingPaused = false;
         if (scrollSlidingTextTabStrip != null) scrollSlidingTextTabStrip.invalidate();
         for (MediaPage page : mediaPages) {
@@ -8237,6 +8258,13 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     }
                 }
             }
+            if (tab == TAB_GROUPUSERS && sections) {
+                if (currentAdapter != groupUsersSearchAdapter || !mediaPages[a].listView.hasConfiguredSections()) {
+                    configurePageSections(mediaPages[a], true);
+                }
+            } else {
+                mediaPages[a].listView.clipMemberContent = false;
+            }
         } else {
             if (mediaPages[a].viewPool == null) {
                 mediaPages[a].viewPool = new RecyclerView.RecycledViewPool();
@@ -8392,12 +8420,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 }
             }
             updateLoadingViewLayout(mediaPages[a]);
-            if (sections) {
-                mediaPages[a].listView.setSections(false);
-            } else {
-                mediaPages[a].listView.disableSections();
-            }
-            updatePageBackground(mediaPages[a]);
+            configurePageSections(mediaPages[a], sections);
             if (mediaPages[a].selectedType == TAB_SAVED_DIALOGS) {
                 mediaPages[a].listView.setItemAnimator(mediaPages[a].itemAnimator);
             } else {
@@ -8406,7 +8429,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     savedDialogsAdapter.itemTouchHelper.attachToRecyclerView(savedDialogsAdapter.attachedToRecyclerView = null);
                 }
             }
-            mediaPages[a].listView.clipMemberContent = mediaPages[a].selectedType == TAB_GROUPUSERS;
             if (savedMessagesContainer != null && mediaPages[a].selectedType != TAB_SAVED_MESSAGES && savedMessagesContainer.getParent() == mediaPages[a]) {
                 savedMessagesContainer.chatActivity.onRemoveFromParent();
                 mediaPages[a].removeView(savedMessagesContainer);
@@ -12607,7 +12629,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             ManageChatUserCell view = new ManageChatUserCell(mContext, 9, 5, true, resourcesProvider);
-            ThemeBind.backgroundColor(view, Theme.key_windowBackgroundWhite, SharedMediaLayout.this.resourcesProvider);
             view.setDelegate((cell, click) -> {
                 TLObject object = getItem((Integer) cell.getTag());
                 if (object instanceof TLRPC.ChannelParticipant) {
@@ -13836,6 +13857,16 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     public void addPagesOverlay(View view, int height) {
         addView(view, Math.max(indexOfChild(mediaPages[0]), hasSecondaryPage() ? indexOfChild(mediaPages[1]) : -1) + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
         view.getLayoutParams().height = height;
+    }
+
+    private void configurePageSections(MediaPage page, boolean sections) {
+        if (sections) {
+            page.listView.setSections(false);
+        } else {
+            page.listView.disableSections();
+        }
+        page.listView.clipMemberContent = page.selectedType == TAB_GROUPUSERS;
+        updatePageBackground(page);
     }
 
     private void updatePageBackground(MediaPage page) {

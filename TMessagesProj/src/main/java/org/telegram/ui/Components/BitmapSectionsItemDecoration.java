@@ -154,7 +154,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         if (holder == null || adapter == null) return;
         final int position = holder.getAdapterPosition();
         if (position == RecyclerView.NO_POSITION) return;
-        if (position == 0) outRect.top = enableTopPadding ? padding : AndroidUtilities.dp(4);
+        if (position == 0) outRect.top = parent.firstSectionInset(enableTopPadding, padding);
         if (position == adapter.getItemCount() - 1) outRect.bottom = padding;
     }
 

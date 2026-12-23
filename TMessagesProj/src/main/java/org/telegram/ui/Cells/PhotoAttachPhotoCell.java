@@ -188,7 +188,9 @@ public class PhotoAttachPhotoCell extends FrameLayout {
                         canvas.clipPath(path, Region.Op.DIFFERENCE);
                     }
 
-                    blurImageReceiver.draw(canvas);
+                    if (!blurImageReceiver.draw(canvas) && imageReceiver.getVisible() && imageReceiver.getAlpha() > 0) {
+                        canvas.drawColor(opaqueBackground());
+                    }
                     if (spoilerEffect2 == null) {
                         if (spoilerEffect == null) {
                             spoilerEffect = new SpoilerEffect();
@@ -249,7 +251,7 @@ public class PhotoAttachPhotoCell extends FrameLayout {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                updateSpoilers2(photoEntry != null && photoEntry.hasSpoiler);
+                updateSpoilers2(hasSpoiler);
             }
         };
         imageView.setBlurAllowed(true);
@@ -389,9 +391,7 @@ public class PhotoAttachPhotoCell extends FrameLayout {
             this.crossfadeDuration = crossfadeDuration;
             imageView.setHasBlur(hasSpoiler);
             imageView.invalidate();
-            if (hasSpoiler) {
-                updateSpoilers2(hasSpoiler);
-            }
+            updateSpoilers2(hasSpoiler);
         }
     }
 
@@ -430,39 +430,26 @@ public class PhotoAttachPhotoCell extends FrameLayout {
     }
 
     private void updateSpoilers2(boolean hasSpoiler) {
-        if (container == null || imageView == null || imageView.getMeasuredHeight() <= 0 || imageView.getMeasuredWidth() <= 0) {
-            return;
-        }
-        if (hasSpoiler && SpoilerEffect2.supports()) {
-            if (spoilerEffect2 == null) {
+        if (hasSpoiler && SpoilerEffect2.supports() && isAttachedToWindow()) {
+            if (spoilerEffect2 == null || spoilerEffect2.destroyed) {
                 spoilerEffect2 = SpoilerEffect2.getInstance(container);
             }
-        } else {
-            if (spoilerEffect2 != null) {
-                spoilerEffect2.detach(this);
-                spoilerEffect2 = null;
-            }
+        } else if (spoilerEffect2 != null) {
+            spoilerEffect2.detach(container);
+            spoilerEffect2 = null;
         }
     }
 
     @Override
     protected void onDetachedFromWindow() {
+        updateSpoilers2(false);
         super.onDetachedFromWindow();
-        if (spoilerEffect2 != null) {
-            spoilerEffect2.detach(this);
-        }
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (spoilerEffect2 != null) {
-            if (spoilerEffect2.destroyed) {
-                spoilerEffect2 = SpoilerEffect2.getInstance(this);
-            } else {
-                spoilerEffect2.attach(this);
-            }
-        }
+        updateSpoilers2(hasSpoiler);
     }
 
     public void setIsVertical(boolean value) {

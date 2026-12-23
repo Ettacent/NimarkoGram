@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components;
 
 import android.text.Editable;
@@ -25,19 +27,27 @@ public class EditTextSuggestionsFix implements TextWatcher {
     @Override
     public void beforeTextChanged(CharSequence charSequence, int start, int count, int after) {
         if (ignore) return;
+        if (!app.nimarkogram.messenger.AppConfig.editTextSuggestionsFix) {
+            beforeSpans = null;
+            return;
+        }
         beforeSpans = saveSpans(charSequence);
         beforeSuggestionsCount = charSequence instanceof Spannable ? ((Spannable) charSequence).getSpans(0, charSequence.length(), SuggestionSpan.class).length : 0;
     }
 
     @Override
     public void onTextChanged(CharSequence charSequence, int startIndex, int beforeCount, int afterCount) {
-        if (ignore) return;
+        if (ignore || beforeSpans == null) return;
         final int suggestionsCount = charSequence instanceof Spannable ? ((Spannable) charSequence).getSpans(0, charSequence.length(), SuggestionSpan.class).length : 0;
         if (beforeSpans != null && (suggestionsCount > 0 || beforeSuggestionsCount > 0) && startIndex == 0 && beforeCount == afterCount) {
             ignore = true;
-            applySpans(charSequence, beforeSpans);
-            ignore = false;
+            try {
+                applySpans(charSequence, beforeSpans);
+            } finally {
+                ignore = false;
+            }
         }
+        beforeSpans = null;
     }
 
     @Override

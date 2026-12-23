@@ -807,6 +807,38 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         }
     }
 
+    private float organizerTextSize(float sp) {
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, getResources().getDisplayMetrics());
+    }
+
+    public void setOrganizerTextSize(float sp) {
+        float px = organizerTextSize(sp);
+        if (textView.getTextSize() == px && (newsLabel == null || newsLabel.getTextSize() == px)) return;
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+        if (newsLabel != null) newsLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+    }
+
+    public float measureOrganizerTextWidth(float sp, boolean allowWrap) {
+        if (scaledTextPaint == null) scaledTextPaint = new TextPaint();
+        scaledTextPaint.set(textView.getPaint());
+        scaledTextPaint.setTextSize(organizerTextSize(sp));
+        if (!allowWrap) return measureLabelWidth(scaledTextPaint);
+        float width = longestWord(textView.getText());
+        return newsLabel == null ? width : Math.max(width, longestWord(newsLabel.getText()));
+    }
+
+    private float longestWord(CharSequence label) {
+        float width = 0f;
+        int start = 0;
+        for (int i = 0; i <= label.length(); i++) {
+            if (i == label.length() || Character.isWhitespace(label.charAt(i))) {
+                if (start < i) width = Math.max(width, scaledTextPaint.measureText(label, start, i));
+                start = i + 1;
+            }
+        }
+        return width;
+    }
+
     public int measureOrganizerTitleBottom(int width) {
         final int primaryBottom = measureOrganizerLabelBottom(textView, width);
         return newsLabel == null ? primaryBottom : Math.max(primaryBottom, measureOrganizerLabelBottom(newsLabel, width));

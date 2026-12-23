@@ -340,7 +340,7 @@
     <string name="NM_DocText">Texto</string>
     <string name="NM_DocTextTooLarge">Este archivo es demasiado grande para el visor de texto integrado.</string>
     <string name="NM_DocTimeout">El procesamiento de este documento tardó demasiado.</string>
-    <string name="NM_DocViewerDescription">Abre archivos PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) y de texto en NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">Abrir archivos PDF, DOCX, XLSX, PPTX y de texto</string>
     <string name="NM_DocViewerTitle">Visor de documentos integrado</string>
     <string name="NM_DocZoomIn">Acercar</string>
     <string name="NM_DocZoomOut">Alejar</string>
@@ -476,7 +476,7 @@
     <string name="NM_MF_RegexPatterns">Expresiones regulares</string>
     <string name="NM_MF_Regex_Desc">Una expresión por línea. Se omiten las expresiones no válidas.</string>
     <string name="NM_MF_RevealFiltered">Mostrar mensaje filtrado</string>
-    <string name="NM_MF_Title">Filtrado de mensajes</string>
+    <string name="NM_MF_Title">Filtro de mensajes</string>
     <string name="NM_MF_Translit">Detectar transliteración</string>
     <string name="NM_MF_Translit_Desc">También detecta palabras cirílicas escritas con letras latinas. Usa algo más de procesador.</string>
     <string name="NM_MF_Transparent">Atenuar mensajes filtrados</string>
@@ -531,10 +531,10 @@
     <string name="NM_MediaGlow_Blur">Desenfoque</string>
     <string name="NM_MediaGlow_Desc">Rellena los bordes de la foto o el vídeo con un fondo desenfocado.</string>
     <string name="NM_MediaSendChoiceAudio">Audio</string>
-    <string name="NM_MediaSendChoiceDescription">Elige cómo enviar el contenido multimedia.</string>
+    <string name="NM_MediaSendChoiceDescription">Elegir entre vídeo, audio o enlace</string>
     <string name="NM_MediaSendChoiceLink">Como enlace</string>
     <string name="NM_MediaSendChoiceMedia">Multimedia</string>
-    <string name="NM_MediaSendChoiceSetting">Elegir antes de enviar</string>
+    <string name="NM_MediaSendChoiceSetting">Preguntar antes de enviar</string>
     <string name="NM_MediaSendChoiceTitle">Formato de envío</string>
     <string name="NM_MediaSendChoiceVideo">Vídeo</string>
     <string name="NM_Menu_Haptic">Respuesta háptica</string>
@@ -562,8 +562,8 @@
     <string name="NM_MsgSlideAction">Acción al deslizar un mensaje</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Ya se está descargando. Espera un momento.</string>
     <string name="NM_NM_AuthFailed">No se pudo verificar. Inténtalo más tarde.</string>
-    <string name="NM_NM_AutoDownload">Descargar al enviar un enlace</string>
-    <string name="NM_NM_AutoDownload_Desc">Si un mensaje solo contiene un enlace compatible, la descarga se inicia automáticamente.</string>
+    <string name="NM_NM_AutoDownload">Descarga automática</string>
+    <string name="NM_NM_AutoDownload_Desc">Descargar el contenido al enviar un enlace sin texto</string>
     <string name="NM_NM_Download">Descargar</string>
     <string name="NM_NM_Downloading">⏳ Descargando…</string>
     <string name="NM_NM_FormatAudio">Audio</string>
@@ -810,6 +810,7 @@
     <string name="NM_SettingsSectionMediaPlayback">Multimedia y reproducción</string>
     <string name="NM_SettingsSectionMediaRecording">Multimedia y grabación</string>
     <string name="NM_SettingsSectionNavigation">Navegación</string>
+    <string name="NM_AP_Header">Cabecera</string>
     <string name="NM_SettingsSectionNavigationHeader">Navegación y cabecera</string>
     <string name="NM_SettingsSectionNavigationLayout">Navegación y diseño</string>
     <string name="NM_SettingsSectionNotificationsStories">Notificaciones e historias</string>
@@ -891,7 +892,7 @@
     <string name="NM_StickerSavedHint">Sticker guardado en Descargas</string>
     <string name="NM_StickerSize">Tamaño de stickers</string>
     <string name="NM_StickerSizeBig">Grande</string>
-    <string name="NM_StickerSizePreviewReply">¡A la luna! 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">jajaja 😂</string>
     <string name="NM_StickerSizeSmall">Pequeño</string>
     <string name="NM_SwitchStyle">Estilo de interruptores</string>

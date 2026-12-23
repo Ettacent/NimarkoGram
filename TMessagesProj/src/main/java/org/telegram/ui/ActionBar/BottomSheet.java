@@ -774,6 +774,12 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             }
             isPortrait = width < height;
 
+            int sheetHeight = height;
+            if (containerView != null && titleView != null && customView instanceof android.widget.ScrollView
+                    && !isFullscreen && !useSmoothKeyboard) {
+                int reserved = Math.max(0, getStatusBarHeight() - containerView.getPaddingTop());
+                sheetHeight = Math.max(0, height - reserved);
+            }
             if (containerView != null) {
                 if (!fullWidth) {
                     int widthSpec;
@@ -784,9 +790,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     } else {
                         widthSpec = MeasureSpec.makeMeasureSpec((getBottomSheetWidth(isPortrait, width, height)) + backgroundPaddingLeft * 2, MeasureSpec.EXACTLY);
                     }
-                    containerView.measure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+                    containerView.measure(widthSpec, MeasureSpec.makeMeasureSpec(sheetHeight, MeasureSpec.AT_MOST));
                 } else {
-                    containerView.measure(MeasureSpec.makeMeasureSpec(width + backgroundPaddingLeft * 2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+                    containerView.measure(MeasureSpec.makeMeasureSpec(width + backgroundPaddingLeft * 2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(sheetHeight, MeasureSpec.AT_MOST));
                 }
             }
             int childCount = getChildCount();

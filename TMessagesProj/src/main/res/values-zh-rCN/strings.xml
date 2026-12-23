@@ -733,7 +733,7 @@
     <string name="NM_StickerSize">贴纸大小</string>
     <string name="NM_StickerSizeSmall">小</string>
     <string name="NM_StickerSizeBig">大</string>
-    <string name="NM_StickerSizePreviewReply">飞向月球 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">哈哈哈 😂</string>
     <string name="NM_ForceBlur">界面模糊</string>
     <string name="NM_MotionBlur">动态模糊</string>
@@ -873,8 +873,8 @@
     <string name="NM_NM_GenericError">下载出错</string>
     <string name="NM_NM_FormatVideo">视频</string>
     <string name="NM_NM_FormatAudio">音频</string>
-    <string name="NM_NM_AutoDownload">发送链接时自动下载</string>
-    <string name="NM_NM_AutoDownload_Desc">发送仅包含一个受支持链接的聊天消息时，将自动触发下载。</string>
+    <string name="NM_NM_AutoDownload">自动下载</string>
+    <string name="NM_NM_AutoDownload_Desc">单独发送一个链接时自动下载媒体</string>
     <string name="NM_NM_YtFormat">YouTube 默认格式</string>
     <string name="NM_NM_YtAsk">询问 YouTube 格式</string>
     <string name="NM_NM_HeaderSettings">选项</string>

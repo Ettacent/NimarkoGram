@@ -112,8 +112,13 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
             defaultTab = SharedMediaLayout.TAB_STORIES;
         }
         initialTab = getArguments().getInt("start_from", defaultTab);
+        if (type == TYPE_STORIES && app.nimarkogram.messenger.AppConfig.hideArchivedStories
+                && initialTab == SharedMediaLayout.TAB_ARCHIVED_STORIES) {
+            initialTab = SharedMediaLayout.TAB_STORIES;
+        }
         getNotificationCenter().addWeakObserver(this, NotificationCenter.userInfoDidLoad);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
+        if (type == TYPE_STORIES) getNotificationCenter().addWeakObserver(this, NotificationCenter.storiesUpdated);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.storiesEnabledUpdate);
         if (DialogObject.isUserDialog(dialogId) && topicId == 0) {
             TLRPC.User user = getMessagesController().getUser(dialogId);
@@ -134,6 +139,7 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
         super.onFragmentDestroy();
         getNotificationCenter().removeObserver(this, NotificationCenter.userInfoDidLoad);
         getNotificationCenter().removeObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
+        if (type == TYPE_STORIES) getNotificationCenter().removeObserver(this, NotificationCenter.storiesUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.storiesEnabledUpdate);
         if (applyBulletin != null) {
             Runnable runnable = applyBulletin;
@@ -188,6 +194,7 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
         super.onResume();
         if (sharedMediaLayout != null) {
             sharedMediaLayout.onResume();
+            refreshArchiveButton();
         }
     }
 
@@ -201,7 +208,9 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.userInfoDidLoad) {
+        if (id == NotificationCenter.storiesUpdated) {
+            refreshArchiveButton();
+        } else if (id == NotificationCenter.userInfoDidLoad) {
             long uid = (long) args[0];
             if (uid == dialogId) {
                 currentUserInfo = (TLRPC.UserFull) args[1];
@@ -297,6 +306,8 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
         applyInsets();
         updateMediaCount();
         if (type == TYPE_STORIES) {
+            archiveButtonHidden = false;
+            refreshArchiveButton();
             updateStoriesTabs(initialTab == SharedMediaLayout.TAB_ARCHIVED_STORIES ? 1 : 0, false);
         }
         if (isPaused()) {
@@ -412,7 +423,19 @@ public class MediaActivity extends BaseFragment implements SharedMediaLayout.Sha
         buttonContainer.setVisibility(factor > 0f ? View.VISIBLE : View.INVISIBLE);
     }
 
+    private boolean archiveButtonHidden;
+
+    private void refreshArchiveButton() {
+        if (storiesTabsView == null || type != TYPE_STORIES) return;
+        boolean hidden = app.nimarkogram.messenger.AppConfig.hideArchivedStories;
+        if (archiveButtonHidden == hidden) return;
+        archiveButtonHidden = hidden;
+        if (hidden && storiesTabsSelected == 1) updateStoriesTabs(0, false);
+        storiesTabsView.setViewVisible(storiesTabs[1], !hidden, false);
+    }
+
     private void updateStoriesTabs(int selected, boolean animated) {
+        if (archiveButtonHidden) selected = 0;
         if (storiesTabsView == null || storiesTabsSelected == selected) {
             return;
         }

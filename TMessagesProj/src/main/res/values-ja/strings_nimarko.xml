@@ -347,7 +347,7 @@
     <string name="NM_DocText">テキスト</string>
     <string name="NM_DocTextTooLarge">このファイルは内蔵テキストビューアーで開くには大きすぎます。</string>
     <string name="NM_DocTimeout">このドキュメントの処理がタイムアウトしました。</string>
-    <string name="NM_DocViewerDescription">PDF、Word（DOCX）、Excel（XLSX）、PowerPoint（PPTX）、テキストファイルをNimarkoGram内で開きます。</string>
+    <string name="NM_DocViewerDescription">PDF、DOCX、XLSX、PPTX、テキストファイルを開きます</string>
     <string name="NM_DocViewerTitle">内蔵ドキュメントビューアー</string>
     <string name="NM_DocZoomIn">拡大</string>
     <string name="NM_DocZoomOut">縮小</string>
@@ -483,7 +483,7 @@
     <string name="NM_MF_RegexPatterns">正規表現</string>
     <string name="NM_MF_Regex_Desc">1行に1つのパターンを入力します。無効なパターンは無視されます。</string>
     <string name="NM_MF_RevealFiltered">フィルターされたメッセージを表示</string>
-    <string name="NM_MF_Title">メッセージのフィルタリング</string>
+    <string name="NM_MF_Title">メッセージフィルター</string>
     <string name="NM_MF_Translit">ラテン文字表記も検出</string>
     <string name="NM_MF_Translit_Desc">ラテン文字で書かれたキリル文字の単語にも一致します。CPU使用量が少し増えます。</string>
     <string name="NM_MF_Transparent">対象メッセージを薄く表示</string>
@@ -538,10 +538,10 @@
     <string name="NM_MediaGlow_Blur">ぼかし</string>
     <string name="NM_MediaGlow_Desc">メディアの端をやわらかいぼかし背景で埋めます。</string>
     <string name="NM_MediaSendChoiceAudio">音声</string>
-    <string name="NM_MediaSendChoiceDescription">メディアの送信方法を選びます。</string>
+    <string name="NM_MediaSendChoiceDescription">動画、音声、リンクから選択できます</string>
     <string name="NM_MediaSendChoiceLink">リンクとして送信</string>
     <string name="NM_MediaSendChoiceMedia">メディア</string>
-    <string name="NM_MediaSendChoiceSetting">送信前に選択</string>
+    <string name="NM_MediaSendChoiceSetting">送信前に確認</string>
     <string name="NM_MediaSendChoiceTitle">送信形式</string>
     <string name="NM_MediaSendChoiceVideo">動画</string>
     <string name="NM_Menu_Haptic">触覚フィードバック</string>
@@ -569,8 +569,8 @@
     <string name="NM_MsgSlideAction">メッセージをスワイプしたときの操作</string>
     <string name="NM_NM_AlreadyDownloading">⏳ ダウンロード中です。しばらくお待ちください。</string>
     <string name="NM_NM_AuthFailed">認証できませんでした。後でもう一度お試しください。</string>
-    <string name="NM_NM_AutoDownload">リンク送信時にダウンロード</string>
-    <string name="NM_NM_AutoDownload_Desc">対応リンクだけを含むメッセージを送ると、自動でダウンロードが始まります。</string>
+    <string name="NM_NM_AutoDownload">自動ダウンロード</string>
+    <string name="NM_NM_AutoDownload_Desc">リンクを1件だけ送信するとメディアをダウンロードします</string>
     <string name="NM_NM_Download">ダウンロード</string>
     <string name="NM_NM_Downloading">⏳ ダウンロード中…</string>
     <string name="NM_NM_FormatAudio">音声</string>
@@ -817,6 +817,7 @@
     <string name="NM_SettingsSectionMediaPlayback">メディアと再生</string>
     <string name="NM_SettingsSectionMediaRecording">メディアと録音・録画</string>
     <string name="NM_SettingsSectionNavigation">ナビゲーション</string>
+    <string name="NM_AP_Header">ヘッダー</string>
     <string name="NM_SettingsSectionNavigationHeader">ナビゲーションとヘッダー</string>
     <string name="NM_SettingsSectionNavigationLayout">ナビゲーションとレイアウト</string>
     <string name="NM_SettingsSectionNotificationsStories">通知とストーリー</string>
@@ -898,7 +899,7 @@
     <string name="NM_StickerSavedHint">ステッカーをダウンロードフォルダーに保存しました</string>
     <string name="NM_StickerSize">ステッカーのサイズ</string>
     <string name="NM_StickerSizeBig">大</string>
-    <string name="NM_StickerSizePreviewReply">月まで行こう 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">あはは 😂</string>
     <string name="NM_StickerSizeSmall">小</string>
     <string name="NM_SwitchStyle">スイッチのスタイル</string>

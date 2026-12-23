@@ -165,7 +165,26 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
     public static final int MSG_OUT_COLOR_BLACK = 0xff212121;
     public static final int MSG_OUT_COLOR_WHITE = 0xffffffff;
     public static final int default_shadow_color = ColorUtils.setAlphaComponent(Color.BLACK, 27);
-    public static boolean disallowChangeServiceMessageColor;
+    public static volatile boolean disallowChangeServiceMessageColor;
+    private static final HashSet<Object> serviceColorPreviews = new HashSet<>();
+
+    public static void beginServiceColorPreview(Object token) {
+        serviceColorPreviews.add(token);
+        disallowChangeServiceMessageColor = true;
+    }
+
+    public static void endServiceColorPreview(Object token) {
+        if (!serviceColorPreviews.remove(token) || !serviceColorPreviews.isEmpty()) return;
+        disallowChangeServiceMessageColor = false;
+        final Drawable active;
+        synchronized (wallpaperLoadLock) {
+            active = wallpaper;
+        }
+        if (active == null) return;
+        applyChatServiceMessageColor(null, null, active);
+        applyChatMessageSelectedBackgroundColor(null, active);
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewWallpapper);
+    }
 
     public static void applyDefaultShadow(Paint paint) {
         paint.setShadowLayer(dpf2(1), 0, dpf2(0.33f), default_shadow_color);
@@ -2003,6 +2022,7 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
     private static ThemeInfo currentDayTheme;
     private static ThemeInfo defaultTheme;
     private static ThemeInfo previousTheme;
+    private static ThemeInfo previousActiveTheme;
     private static boolean changingWallpaper;
     private static boolean hasPreviousTheme;
     private static boolean isApplyingAccent;
@@ -4374,12 +4394,14 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         return eventType;
     }
 
+    private static boolean forcedHolidayDrawable;
+
     public static Drawable getCurrentHolidayDrawable() {
         boolean nimarkoForce = AppConfig.drawSnowInActionBar;
-        if (nimarkoForce && dialogs_holidayDrawable == null) {
-            dialogs_holidayDrawable = ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.newyear);
-            dialogs_holidayDrawableOffsetX = -dp(3);
-            dialogs_holidayDrawableOffsetY = -dp(-7);
+        if (nimarkoForce != forcedHolidayDrawable) {
+            forcedHolidayDrawable = nimarkoForce;
+            dialogs_holidayDrawable = null;
+            lastHolidayCheckTime = 0;
         }
         if ((System.currentTimeMillis() - lastHolidayCheckTime) >= 60 * 1000) {
             lastHolidayCheckTime = System.currentTimeMillis();
@@ -5335,13 +5357,14 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         if (previousTheme == null) {
             return;
         }
+        ThemeInfo restore = previousActiveTheme != null ? previousActiveTheme : previousTheme;
+        boolean sameBaseAccent = isApplyingAccent && currentTheme == restore;
         hasPreviousTheme = false;
-        if (isInNigthMode && currentNightTheme != null) {
-            applyTheme(currentNightTheme, true, false, true);
-        } else if (!isApplyingAccent) {
-            applyTheme(previousTheme, true, false, false);
-        }
         isApplyingAccent = false;
+        if (!sameBaseAccent) {
+            applyTheme(restore, false, false, restore == currentNightTheme);
+        }
+        previousActiveTheme = null;
         previousTheme = null;
         checkAutoNightThemeConditions();
     }
@@ -5352,6 +5375,7 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
         }
         hasPreviousTheme = false;
         isApplyingAccent = false;
+        previousActiveTheme = null;
         previousTheme = null;
     }
 
@@ -5367,6 +5391,7 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
     }
 
     public static void applyThemeTemporary(ThemeInfo themeInfo, boolean accent) {
+        if (previousTheme == null) previousActiveTheme = getActiveTheme();
         previousTheme = getCurrentTheme();
         hasPreviousTheme = true;
         isApplyingAccent = accent;
@@ -5477,13 +5502,11 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
                 themeName += ".attheme";
             }
             if (temporary) {
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.goingToPreviewTheme);
                 ThemeInfo themeInfo = new ThemeInfo();
                 themeInfo.name = themeName;
                 themeInfo.info = theme;
                 themeInfo.pathToFile = file.getAbsolutePath();
                 themeInfo.account = UserConfig.selectedAccount;
-                applyThemeTemporary(themeInfo, false);
                 return themeInfo;
             } else {
                 String key;
@@ -5500,9 +5523,7 @@ public class Theme extends com.exteragram.messenger.utils.ui.LegacyThemeFields {
                     return null;
                 }
 
-                previousTheme = null;
-                hasPreviousTheme = false;
-                isApplyingAccent = false;
+                clearPreviousTheme();
 
                 ThemeInfo themeInfo = themesDict.get(key);
                 if (themeInfo == null) {

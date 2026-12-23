@@ -23,9 +23,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import app.nimarkogram.messenger.preferences.SettingsLinks;
 import app.nimarkogram.messenger.preferences.UniversalPreferencesActivity;
 import app.nimarkogram.messenger.preferences.helpers.PopupHelper;
 import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
+
+import app.nimarkogram.messenger.preferences.components.RoundZoomPreview;
 
 public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
     private static final int RECORDER = 101;
@@ -41,6 +44,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
     private static final int roundVideoSizeRow = 17;
     private static final int roundVideoBitrateRow = 18;
     private static final int smoothCameraModuleTransitionsRow = 20;
+    private RoundZoomPreview zoomPreview;
     private static final int roundZoomScaleRow = 22;
     private static final int roundVideoTapFocusRow = 24;
 
@@ -55,6 +59,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
 
     @Override
     public View createView(Context context) {
+        zoomPreview = null;
         setMD3(true);
         return super.createView(context);
     }
@@ -70,10 +75,11 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
         boolean telegram = InstantCameraViewBase.isCamera2Enabled(currentAccount);
         items.add(UItem.asHeader(-1, getString(R.string.NM_CAM_RecordingOptions)));
         if (InstantCameraViewBase.hasTelegramRecorderSettings()) {
-            items.add(UItem.asButton(RECORDER, getString(R.string.NM_CAM_Recorder), telegram ? "Telegram" : "NimarkoGram"));
+            items.add(SettingsActivity.SettingCell.Factory.of(RECORDER, 0, 0, 0,
+                getString(R.string.NM_CAM_Recorder), getString(R.string.NM_PV_Recorder), telegram ? "Telegram" : "NimarkoGram"));
         }
         items.add(SettingsActivity.SettingCell.Factory.of(rearCamRow, 0, 0, 0,
-                getString(R.string.NM_Category_Camera), null,
+                getString(R.string.NM_CAM_StartingCamera), getString(R.string.NM_CAM_RoundCameraDesc),
                 telegram ? startCameraLabel(SharedSettings.roundVideoStartCamera.get()) : getRoundCameraText()));
         if (!telegram) {
             fillClassicRecorderItems(items);
@@ -81,20 +87,25 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
         }
         items.add(UItem.asShadow(-7, null));
         items.add(UItem.asHeader(-2, getString(R.string.NM_CAM_VideoQuality)));
-        items.add(UItem.asButton(OUTPUT_RESOLUTION, getString(R.string.RoundVideoOutputResolution),
+        items.add(SettingsActivity.SettingCell.Factory.of(OUTPUT_RESOLUTION, 0, 0, 0,
+                getString(R.string.RoundVideoOutputResolution), getString(R.string.NM_PV_Output),
                 SharedSettings.roundVideoOutputResolution.get().getSize() + "p"));
-        items.add(UItem.asButton(CAMERA_RESOLUTION, getString(R.string.RoundVideoCameraResolution),
+        items.add(SettingsActivity.SettingCell.Factory.of(CAMERA_RESOLUTION, 0, 0, 0,
+                getString(R.string.RoundVideoCameraResolution), getString(R.string.NM_PV_Capture),
                 cameraResolutionLabel(SharedSettings.roundVideoCameraResolution.get())));
-        items.add(UItem.asButton(FRAME_RATE, getString(R.string.RoundVideoFrameRate),
+        items.add(SettingsActivity.SettingCell.Factory.of(FRAME_RATE, 0, 0, 0,
+                getString(R.string.RoundVideoFrameRate), getString(R.string.NM_PV_Fps),
                 formatFrameRate(SharedSettings.roundVideoFrameRate.get())));
-        items.add(UItem.asButton(BITRATE, getString(R.string.RoundVideoBitrate),
+        items.add(SettingsActivity.SettingCell.Factory.of(BITRATE, 0, 0, 0,
+                getString(R.string.RoundVideoBitrate), getString(R.string.NM_PV_Bitrate),
                 formatBitrate(SharedSettings.roundVideoVideoBitrate.get())));
         items.add(UItem.asShadow(-3, null));
         if (BuildConfig.DEBUG_PRIVATE_VERSION) {
             items.add(UItem.asHeader(-4, getString(R.string.RoundVideoComposition)));
-            items.add(SettingsHelper.asSwitchCG(COMPOSITION, getString(R.string.RoundVideoCompositionEnabled))
+            items.add(SettingsHelper.asSwitchCG(COMPOSITION, getString(R.string.RoundVideoCompositionEnabled),
+                            getString(R.string.RoundVideoCompositionInfo))
                     .setChecked(SharedSettings.roundVideoComposition.get()));
-            items.add(UItem.asShadow(-5, getString(R.string.RoundVideoCompositionInfo)));
+            items.add(UItem.asShadow(-5, null));
         }
     }
 
@@ -106,8 +117,13 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
             );
         }
         if (cameraX) {
+            if (AppConfig.roundZoomScale && getContext() != null) {
+                if (zoomPreview == null) zoomPreview = new RoundZoomPreview(getContext(), this);
+                items.add(UItem.asCustom(zoomPreview));
+            }
             items.add(SettingsHelper.asSwitchCG(roundZoomScaleRow,
-                        getString(R.string.NM_CAM_RoundZoomScale), getString(R.string.NM_CAM_RoundZoomScaleDesc))
+                        getString(R.string.NM_CAM_RoundZoomScale), getString(AppConfig.roundZoomScale
+                                ? R.string.NM_PV_ZoomHint : R.string.NM_CAM_RoundZoomScaleDesc))
                         .setChecked(AppConfig.roundZoomScale));
             items.add(SettingsHelper.asSwitchCG(smoothCameraModuleTransitionsRow,
                     getString(R.string.NM_CAM_SmoothModules), getString(R.string.NM_CAM_SmoothModulesDesc))
@@ -121,8 +137,10 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
         }
         items.add(UItem.asShadow(-7, null));
         items.add(UItem.asHeader(-8, getString(R.string.NM_CAM_VideoQuality)));
-        items.add(UItem.asButton(roundVideoSizeRow, getString(R.string.RoundVideoOutputResolution), getRoundVideoSizeText()));
-        items.add(UItem.asButton(roundVideoBitrateRow, getString(R.string.RoundVideoBitrate), getRoundVideoBitrateText()));
+        items.add(SettingsActivity.SettingCell.Factory.of(roundVideoSizeRow, 0, 0, 0,
+                getString(R.string.RoundVideoOutputResolution), getString(R.string.NM_PV_Output), getRoundVideoSizeText()));
+        items.add(SettingsActivity.SettingCell.Factory.of(roundVideoBitrateRow, 0, 0, 0,
+                getString(R.string.RoundVideoBitrate), getString(R.string.NM_PV_Bitrate), getRoundVideoBitrateText()));
         items.add(UItem.asShadow(-9, null));
     }
 
@@ -191,6 +209,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
         } else if (item.id == roundZoomScaleRow) {
             AppConfig.toggleRoundZoomScale();
             SettingsHelper.updateCheckState(item, view, AppConfig.roundZoomScale);
+            updateItemsAfterToggle();
         } else if (item.id == smoothCameraModuleTransitionsRow) {
             AppConfig.toggleSmoothCameraModuleTransitions();
             SettingsHelper.updateCheckState(item, view, AppConfig.smoothCameraModuleTransitions);
@@ -275,7 +294,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
 
     @Override
     protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
-        return false;
+        return SettingsLinks.share(this, item, view);
     }
 
     private String getRoundCameraText() {

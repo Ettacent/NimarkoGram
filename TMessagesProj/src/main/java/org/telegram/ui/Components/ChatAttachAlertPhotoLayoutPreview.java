@@ -41,6 +41,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.math.MathUtils;
 import androidx.exifinterface.media.ExifInterface;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -1019,6 +1020,20 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
     private class PreviewGroupsView extends ViewGroup {
 
         private ChatActionCell hintView;
+        private SpoilerEffect2 spoilerEffect;
+
+        private void releaseSpoilerEffect() {
+            if (spoilerEffect != null) {
+                spoilerEffect.detach(this);
+                spoilerEffect = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            releaseSpoilerEffect();
+            super.onDetachedFromWindow();
+        }
 
         public PreviewGroupsView(Context context) {
             super(context);
@@ -1059,9 +1074,7 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
         }
 
         void resetForOpen() {
-            for (int i = 0; i < groupCells.size(); ++i) {
-                groupCells.get(i).detach();
-            }
+            releaseSpoilerEffect();
             groupCells.clear();
             deletedPhotos.clear();
             photosOrder = new ArrayList<>();
@@ -1076,9 +1089,7 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
         }
 
         public void fromPhotoArrays() {
-            for (int i = 0; i < groupCells.size(); ++i) {
-                groupCells.get(i).detach();
-            }
+            releaseSpoilerEffect();
             groupCells.clear();
             ArrayList<MediaController.PhotoEntry> photos = new ArrayList<>();
             final int photosOrderSize = photosOrder.size(),
@@ -2043,12 +2054,6 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
             public ArrayList<MediaCell> media = new ArrayList<>();
             public long stars;
 
-            public void detach() {
-                for (int i = 0; i < media.size(); ++i) {
-                    media.get(i).detach();
-                }
-            }
-
             private class MediaCell {
                 public PreviewGroupCell groupCell = PreviewGroupCell.this;
 
@@ -2074,7 +2079,6 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
 
                 private String videoDurationText = null;
 
-                private SpoilerEffect2 spoilerEffect;
                 private Path path = new Path();
                 private float[] radii = new float[8];
 
@@ -2099,13 +2103,6 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
                     spoilerCrossfadeBitmap = bitmap;
                     spoilerCrossfadeProgress = 0f;
                     invalidate();
-                }
-
-                public void detach() {
-                    if (spoilerEffect != null) {
-                        spoilerEffect.detach(PreviewGroupsView.this);
-                        spoilerEffect = null;
-                    }
                 }
 
                 private void setImage(MediaController.PhotoEntry photoEntry) {
@@ -2507,12 +2504,16 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
                         blurredImage.setRoundRadius((int) tl, (int) tr, (int) br, (int) bl);
                         blurredImage.setImageCoords(drawingRect.left, drawingRect.top, drawingRect.width(), drawingRect.height());
                         blurredImage.setAlpha(scale);
-                        blurredImage.draw(canvas);
+                        if (!blurredImage.draw(canvas) && image.getVisible() && scale > 0) {
+                            canvas.drawColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_chat_attachPhotoBackground), Math.round(255 * Math.min(1f, scale))));
+                        }
 
-                        if (spoilerEffect == null) {
+                        if ((spoilerEffect == null || spoilerEffect.destroyed) && PreviewGroupsView.this.isAttachedToWindow()) {
                             spoilerEffect = SpoilerEffect2.getInstance(PreviewGroupsView.this);
                         }
-                        spoilerEffect.draw(canvas, PreviewGroupsView.this, getWidth(), getHeight());
+                        if (spoilerEffect != null && !spoilerEffect.destroyed) {
+                            spoilerEffect.draw(canvas, PreviewGroupsView.this, getWidth(), getHeight());
+                        }
                         canvas.restore();
 
                         invalidate();
@@ -2624,7 +2625,6 @@ public class ChatAttachAlertPhotoLayoutPreview extends ChatAttachAlert.AttachAle
                     if (!group.positions.containsKey(cell.photoEntry)) {
                         // old cell, remove it
                         if (cell.scale <= 0 && cell.lastUpdate + cell.updateDuration <= now) {
-                            cell.detach();
                             media.remove(i);
                             i--;
                             mediaCount--;

@@ -3583,6 +3583,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             observersGroup
                 .add(NotificationCenter.dialogsNeedReload)
+                .addGlobal(NotificationCenter.folderPlacementChanged)
                 .add(NotificationCenter.dialogFiltersUpdated)
                 .add(NotificationCenter.dialogFiltersUnreadOnlyChanged)
                 .add(NotificationCenter.dialogsReadKeptReleased)
@@ -6181,14 +6182,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     filterOptions.add(R.drawable.msg_stories_add, LocaleController.getString(R.string.AddStory), Theme.key_actionBarDefaultSubmenuItemIcon, Theme.key_actionBarDefaultSubmenuItem, () -> {
                         dialogStoriesCell.openStoryRecorder();
                     });
-                    filterOptions.add(R.drawable.msg_stories_archive, LocaleController.getString(R.string.ArchivedStories), Theme.key_actionBarDefaultSubmenuItemIcon, Theme.key_actionBarDefaultSubmenuItem, () -> {
-                        Bundle args = new Bundle();
-                        args.putLong("dialog_id", UserConfig.getInstance(currentAccount).getClientUserId());
-                        args.putInt("type", MediaActivity.TYPE_STORIES);
-                        args.putInt("start_from", SharedMediaLayout.TAB_ARCHIVED_STORIES);
-                        MediaActivity mediaActivity = new MediaActivity(args, null);
-                        presentFragment(mediaActivity);
-                    });
+                    if (!app.nimarkogram.messenger.AppConfig.hideArchivedStories) {
+                        filterOptions.add(R.drawable.msg_stories_archive, LocaleController.getString(R.string.ArchivedStories), Theme.key_actionBarDefaultSubmenuItemIcon, Theme.key_actionBarDefaultSubmenuItem, () -> {
+                            Bundle args = new Bundle();
+                            args.putLong("dialog_id", UserConfig.getInstance(currentAccount).getClientUserId());
+                            args.putInt("type", MediaActivity.TYPE_STORIES);
+                            args.putInt("start_from", SharedMediaLayout.TAB_ARCHIVED_STORIES);
+                            MediaActivity mediaActivity = new MediaActivity(args, null);
+                            presentFragment(mediaActivity);
+                        });
+                    }
                     filterOptions.add(R.drawable.msg_stories_saved, LocaleController.getString(R.string.SavedStories), Theme.key_actionBarDefaultSubmenuItemIcon, Theme.key_actionBarDefaultSubmenuItem, () -> {
                         Bundle args = new Bundle();
                         args.putLong("dialog_id", UserConfig.getInstance(currentAccount).getClientUserId());
@@ -8288,6 +8291,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        updateFolderPlacement();
         refreshArchivePrivacyLayout();
         if (foldersAtBottom() && !filterTabsBootstrapPending) {
             updateFilterTabsVisibility(true);
@@ -12641,6 +12645,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     removeSelfFromStack();
                 }
             }
+        } else if (id == NotificationCenter.folderPlacementChanged) {
+            updateFolderPlacement();
         } else if (id == NotificationCenter.dialogFiltersUpdated) {
             updateFilterTabs(true, true);
             if (filterTabsUpdatePending) {
@@ -12777,6 +12783,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             updateVisibleRows(0);
         } else if (id == NotificationCenter.storiesEnabledUpdate) {
             updateStoriesPosting();
+            updateFloatingButtonVisibility(wasDrawn);
         } else if (id == NotificationCenter.unconfirmedAuthUpdate) {
             updateDialogsHint();
         } else if (id == NotificationCenter.premiumPromoUpdated) {
@@ -16403,6 +16410,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     + (dp(16) + chatInputViewsContainer.getInputBubbleHeight()) * animatorForwardButtonVisible.getFloatValue());
         }
         return navigationBarHeight + additionNavigationBarHeight;
+    }
+
+    private void updateFolderPlacement() {
+        if (filterTabsView == null || fragmentView == null || filterTabsView.getParent() != fragmentView
+                || !(filterTabsView.getLayoutParams() instanceof FrameLayout.LayoutParams params)) return;
+        int gravity = foldersAtBottom() ? Gravity.BOTTOM : Gravity.TOP;
+        if ((params.gravity & Gravity.VERTICAL_GRAVITY_MASK) == gravity) return;
+        params.gravity = (params.gravity & ~Gravity.VERTICAL_GRAVITY_MASK) | gravity;
+        params.bottomMargin = foldersAtBottom() ? getBottomFolderMargin() : 0;
+        filterTabsView.setLayoutParams(params);
+        filterTabsView.setTranslationY(0);
+        updateFilterTabsVisibility(false);
     }
 
     private void updateBottomFolderMargin() {

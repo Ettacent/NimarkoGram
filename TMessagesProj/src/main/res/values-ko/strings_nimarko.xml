@@ -342,7 +342,7 @@
     <string name="NM_DocText">텍스트</string>
     <string name="NM_DocTextTooLarge">이 파일은 내장 텍스트 뷰어로 열기에는 너무 큽니다.</string>
     <string name="NM_DocTimeout">이 문서를 처리하는 데 시간이 너무 오래 걸렸습니다.</string>
-    <string name="NM_DocViewerDescription">PDF, Word(DOCX), Excel(XLSX), PowerPoint(PPTX), 텍스트 파일을 NimarkoGram에서 엽니다.</string>
+    <string name="NM_DocViewerDescription">PDF, DOCX, XLSX, PPTX 및 텍스트 파일 열기</string>
     <string name="NM_DocViewerTitle">내장 문서 뷰어</string>
     <string name="NM_DocZoomIn">확대</string>
     <string name="NM_DocZoomOut">축소</string>
@@ -533,10 +533,10 @@
     <string name="NM_MediaGlow_Blur">흐림</string>
     <string name="NM_MediaGlow_Desc">미디어 가장자리를 부드럽게 흐린 배경으로 채웁니다.</string>
     <string name="NM_MediaSendChoiceAudio">오디오</string>
-    <string name="NM_MediaSendChoiceDescription">미디어를 어떻게 보낼지 선택하세요.</string>
+    <string name="NM_MediaSendChoiceDescription">동영상, 오디오 또는 링크 중에서 선택합니다</string>
     <string name="NM_MediaSendChoiceLink">링크로 보내기</string>
     <string name="NM_MediaSendChoiceMedia">미디어</string>
-    <string name="NM_MediaSendChoiceSetting">보내기 전에 선택</string>
+    <string name="NM_MediaSendChoiceSetting">보내기 전에 묻기</string>
     <string name="NM_MediaSendChoiceTitle">전송 형식</string>
     <string name="NM_MediaSendChoiceVideo">동영상</string>
     <string name="NM_Menu_Haptic">햅틱 피드백</string>
@@ -564,8 +564,8 @@
     <string name="NM_MsgSlideAction">메시지 밀기 동작</string>
     <string name="NM_NM_AlreadyDownloading">⏳ 이미 다운로드 중입니다. 잠시 기다려 주세요.</string>
     <string name="NM_NM_AuthFailed">인증하지 못했습니다. 나중에 다시 시도하세요.</string>
-    <string name="NM_NM_AutoDownload">링크 전송 시 다운로드</string>
-    <string name="NM_NM_AutoDownload_Desc">지원되는 링크만 담긴 메시지를 보내면 자동으로 다운로드합니다.</string>
+    <string name="NM_NM_AutoDownload">자동 다운로드</string>
+    <string name="NM_NM_AutoDownload_Desc">링크 하나만 보내면 미디어를 다운로드합니다</string>
     <string name="NM_NM_Download">다운로드</string>
     <string name="NM_NM_Downloading">⏳ 다운로드 중…</string>
     <string name="NM_NM_FormatAudio">오디오</string>
@@ -812,6 +812,7 @@
     <string name="NM_SettingsSectionMediaPlayback">미디어 및 재생</string>
     <string name="NM_SettingsSectionMediaRecording">미디어 및 녹음·녹화</string>
     <string name="NM_SettingsSectionNavigation">탐색</string>
+    <string name="NM_AP_Header">헤더</string>
     <string name="NM_SettingsSectionNavigationHeader">탐색 및 헤더</string>
     <string name="NM_SettingsSectionNavigationLayout">탐색 및 레이아웃</string>
     <string name="NM_SettingsSectionNotificationsStories">알림 및 스토리</string>
@@ -893,7 +894,7 @@
     <string name="NM_StickerSavedHint">스티커를 다운로드 폴더에 저장했습니다</string>
     <string name="NM_StickerSize">스티커 크기</string>
     <string name="NM_StickerSizeBig">크게</string>
-    <string name="NM_StickerSizePreviewReply">달까지 가자 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">ㅋㅋㅋ 😂</string>
     <string name="NM_StickerSizeSmall">작게</string>
     <string name="NM_SwitchStyle">스위치 스타일</string>

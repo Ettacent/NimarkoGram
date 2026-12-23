@@ -10,6 +10,8 @@ import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.MotionEvent;
@@ -33,7 +35,7 @@ import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Cells.TextCell;
+import org.telegram.ui.SettingsActivity;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.LayoutHelper;
@@ -48,6 +50,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import app.nimarkogram.messenger.ui.MessageMenuTweaks;
+import app.nimarkogram.messenger.ui.MessageMenuTelegramPlus;
+import app.nimarkogram.messenger.preferences.components.MessageMenuPreview;
+import app.nimarkogram.messenger.preferences.components.PreviewLayout;
 import app.nimarkogram.messenger.AppConfig;
 
 public class MessageMenuOrderPreferencesActivity extends BaseFragment {
@@ -59,24 +65,100 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
             IconBackgroundColors.CYAN
     };
 
+    private final Map<Integer, Integer> labels = labelByOption();
+    private final Map<Integer, Integer> icons = iconByOption();
+    private PreviewLayout previewLayout;
+    private boolean moving;
     private RecyclerListView listView;
     private ListAdapter adapter;
+    private MessageMenuPreview preview;
+    private boolean dirty;
+    private boolean pendingUpdate;
+    private final ArrayList<Integer> workingOrder = new ArrayList<>();
+    private int focusOption = ChatActivity.OPTION_REPLY;
+    private final Runnable rebindPositions = () -> {
+        if (listView == null || adapter == null || listView.getAdapter() != adapter) return;
+        if (moving) return;
+        int off = 0;
+        for (int i = 0; i < listView.getChildCount(); ++i) {
+            View view = listView.getChildAt(i);
+            if (!(view instanceof MenuOrderCell cell)) continue;
+            RecyclerView.ViewHolder holder = listView.getChildViewHolder(view);
+            int position = holder.getAdapterPosition();
+            if (position >= 0 && position < workingOrder.size()) {
+                if (workingOrder.get(position) == focusOption && !isPaused()) {
+                    off = view.getTop() < listView.getPaddingTop() ? view.getTop() - listView.getPaddingTop()
+                            : Math.max(0, view.getBottom() - listView.getHeight() + listView.getPaddingBottom());
+                }
+                adapter.bindPosition(holder, cell, position, MessageMenuTweaks.isEnabled(workingOrder.get(position)));
+            }
+        }
+        if (off != 0 && !listView.isComputingLayout()) {
+            if (MessageMenuTelegramPlus.shouldAnimate()) listView.smoothScrollBy(0, off);
+            else listView.scrollBy(0, off);
+        }
+    };
+    private final Runnable previewFrame = () -> {
+        pendingUpdate = false;
+        updatePreview(true);
+    };
+
+    private void updatePreview(boolean animated) {
+        if (preview == null) return;
+        MessageMenuPreview.Actions sample = new MessageMenuPreview.Actions();
+        boolean media = MessageMenuTweaks.isEnabled(focusOption) && isMediaAction(focusOption);
+        for (int option : workingOrder) {
+            if (!MessageMenuTweaks.isEnabled(option)) continue;
+            if (!media && isMediaAction(option)) continue;
+            if (option == ChatActivity.OPTION_TRANSLATE && focusOption != option) continue;
+            Integer label = labels.get(option);
+            Integer icon = icons.get(option);
+            if (label != null && icon != null) sample.add(option, label, icon);
+        }
+        preview.showActions(sample, focusOption, animated, matchesCatalogue(workingOrder) ? null : workingOrder);
+    }
+
+    private static boolean isMediaAction(int option) {
+        return option == ChatActivity.OPTION_SAVE_TO_GALLERY
+                || option == ChatActivity.OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC
+                || option == ChatActivity.OPTION_SHARE;
+    }
+
+    private boolean moveItem(int from, int to, boolean immediate) {
+        if (from < 0 || to < 0 || from == to || from >= workingOrder.size() || to >= workingOrder.size()) return false;
+        View destination = listView.getLayoutManager().findViewByPosition(to);
+        boolean outside = destination == null || destination.getTop() < listView.getPaddingTop()
+                || destination.getBottom() > listView.getHeight() - listView.getPaddingBottom();
+        LinearLayoutManager manager = (LinearLayoutManager) listView.getLayoutManager();
+        int anchor = manager.findFirstVisibleItemPosition();
+        View first = manager.findViewByPosition(anchor);
+        int offset = first == null ? 0 : manager.getDecoratedTop(first) - listView.getPaddingTop();
+        focusOption = workingOrder.remove(from);
+        workingOrder.add(to, focusOption);
+        dirty = true;
+        adapter.notifyItemMoved(from, to);
+        if (!outside && first != null && (immediate || from == anchor || to == anchor)) {
+            manager.scrollToPositionWithOffset(anchor, offset);
+        }
+        if (!pendingUpdate) {
+            pendingUpdate = true;
+            listView.postOnAnimation(previewFrame);
+        }
+        if (immediate) {
+            flush();
+            if (outside) {
+                listView.scrollToPosition(to);
+            }
+            adapter.notifyItemRangeChanged(Math.min(from, to), Math.abs(from - to) + 1);
+            listView.announceForAccessibility(getString(labels.get(focusOption)) + " " + (to + 1) + " / " + workingOrder.size());
+        }
+        return true;
+    }
+
     private ItemTouchHelper itemTouchHelper;
 
-    private final ArrayList<Integer> workingOrder = new ArrayList<>();
 
-    private static final int[] CATALOGUE = new int[] {
-            ChatActivity.OPTION_REPLY,
-            ChatActivity.OPTION_COPY,
-            ChatActivity.OPTION_FORWARD,
-            ChatActivity.OPTION_DELETE,
-            ChatActivity.OPTION_PIN,
-            ChatActivity.OPTION_SAVE_TO_GALLERY,
-            ChatActivity.OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC,
-            ChatActivity.OPTION_SHARE,
-            ChatActivity.OPTION_TRANSLATE,
-            ChatActivity.OPTION_EDIT,
-    };
+    private static final List<Integer> CATALOGUE = MessageMenuTweaks.DEFAULT_ORDER;
 
     private static Map<Integer, Integer> labelByOption() {
         Map<Integer, Integer> m = new HashMap<>();
@@ -102,7 +184,7 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         m.put(ChatActivity.OPTION_PIN, R.drawable.msg_pin);
         m.put(ChatActivity.OPTION_SAVE_TO_GALLERY, R.drawable.msg_gallery);
         m.put(ChatActivity.OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC, R.drawable.msg_download);
-        m.put(ChatActivity.OPTION_SHARE, R.drawable.msg_share);
+        m.put(ChatActivity.OPTION_SHARE, R.drawable.msg_shareout);
         m.put(ChatActivity.OPTION_TRANSLATE, R.drawable.msg_translate);
         m.put(ChatActivity.OPTION_DELETE, R.drawable.msg_delete);
         return m;
@@ -117,14 +199,12 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
 
     private void buildWorkingOrder() {
         workingOrder.clear();
-        Set<Integer> catalogue = new HashSet<>();
-        for (int opt : CATALOGUE) catalogue.add(opt);
-
         List<Integer> persisted = AppConfig.messageMenuOrder;
         Set<Integer> seen = new HashSet<>();
         if (persisted != null) {
-            for (Integer opt : persisted) {
-                if (opt != null && catalogue.contains(opt) && seen.add(opt)) {
+            for (Integer stored : persisted) {
+                Integer opt = MessageMenuTweaks.normalizeOption(stored);
+                if (opt != null && CATALOGUE.contains(opt) && seen.add(opt)) {
                     workingOrder.add(opt);
                 }
             }
@@ -136,8 +216,13 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
 
     @Override
     public View createView(Context context) {
+        if (listView != null) {
+            listView.removeCallbacks(previewFrame);
+            listView.removeCallbacks(rebindPositions);
+        }
+        pendingUpdate = false;
         actionBar.setBackButtonDrawable(new BackDrawable(false));
-        actionBar.setTitle(getString(R.string.NM_Menu_Reorder));
+        actionBar.setTitle(getString(R.string.NM_PV_OrderTitle));
         actionBar.setAllowOverlayTitle(false);
         actionBar.setOccupyStatusBar(!AndroidUtilities.isTablet());
 
@@ -151,9 +236,21 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
                 if (id == -1) {
                     finishFragment();
                 } else if (id == MENU_RESET) {
+                    cancelMove();
+                    listView.removeCallbacks(previewFrame);
+                    pendingUpdate = false;
+                    focusOption = ChatActivity.OPTION_REPLY;
+                    dirty = false;
                     AppConfig.resetMessageMenuOrder();
-                    buildWorkingOrder();
-                    if (adapter != null) adapter.notifyDataSetChanged();
+                    for (int to = 0; to < CATALOGUE.size(); ++to) {
+                        int from = workingOrder.indexOf(CATALOGUE.get(to));
+                        if (from != to && from >= 0) {
+                            workingOrder.add(to, workingOrder.remove(from));
+                            adapter.notifyItemMoved(from, to);
+                        }
+                    }
+                    adapter.notifyItemRangeChanged(0, workingOrder.size());
+                    updatePreview(true);
                 }
             }
         });
@@ -163,24 +260,39 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         FrameLayout frameLayout = (FrameLayout) fragmentView;
 
         listView = new RecyclerListView(context);
+        listView.setAccessibilityEnabled(false);
         listView.setDrawSelection(false);
         listView.setVerticalScrollBarEnabled(false);
-        listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
+        listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false) {
+            @Override protected void calculateExtraLayoutSpace(@NonNull RecyclerView.State state, @NonNull int[] space) {
+                super.calculateExtraLayoutSpace(state, space);
+                int reserve = AndroidUtilities.dp(112);
+                space[0] = Math.max(space[0], reserve);
+                space[1] = Math.max(space[1], reserve);
+            }
+        });
         adapter = new ListAdapter(context);
         listView.setAdapter(adapter);
-        if (listView.getItemAnimator() != null) {
+        if (!MessageMenuTelegramPlus.shouldAnimate()) {
+            listView.setItemAnimator(null);
+        } else if (listView.getItemAnimator() != null) {
             ((DefaultItemAnimator) listView.getItemAnimator()).setDelayAnimations(false);
             ((DefaultItemAnimator) listView.getItemAnimator()).setSupportsChangeAnimations(false);
         }
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         TextInfoPrivacyCell hint = new TextInfoPrivacyCell(context);
-        hint.setText(getString(R.string.NM_Menu_Reorder_Desc));
+        hint.setText(getString(AppConfig.msgMenuItemsCompactView
+                ? R.string.NM_PV_QuickOrder : R.string.NM_PV_OrderDrag));
         content.addView(hint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         content.addView(listView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
         frameLayout.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
-        listView.setSections(true);
+        preview = new MessageMenuPreview(context, this, true);
+        previewLayout = PreviewLayout.attach(frameLayout, content, preview);
+        updatePreview(false);
+        listView.setSections(false);
+        listView.setPinnedSectionViewport();
         actionBar.setAdaptiveBackground(listView);
         ViewCompat.setOnApplyWindowInsetsListener(frameLayout, this::onInsetsInternal);
         ViewCompat.requestApplyInsets(frameLayout);
@@ -210,13 +322,41 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         }
     }
 
+    private void cancelMove() {
+        if (moving && listView != null) {
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent event = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            try {
+                listView.dispatchTouchEvent(event);
+            } finally {
+                event.recycle();
+            }
+        }
+    }
+
+    @Override public void onPause() {
+        cancelMove();
+        flush();
+        super.onPause();
+    }
+
     @Override
     public void onFragmentDestroy() {
-        super.onFragmentDestroy();
+        if (listView != null) {
+            listView.removeCallbacks(previewFrame);
+            listView.removeCallbacks(rebindPositions);
+        }
+        pendingUpdate = false;
+        previewLayout = null;
+        moving = false;
+        preview = null;
         flush();
+        super.onFragmentDestroy();
     }
 
     private void flush() {
+        if (!dirty) return;
+        dirty = false;
         if (matchesCatalogue(workingOrder)) {
             AppConfig.resetMessageMenuOrder();
         } else {
@@ -225,12 +365,7 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
     }
 
     private static boolean matchesCatalogue(List<Integer> order) {
-        if (order == null || order.size() != CATALOGUE.length) return false;
-        for (int i = 0; i < CATALOGUE.length; i++) {
-            Integer a = order.get(i);
-            if (a == null || a != CATALOGUE[i]) return false;
-        }
-        return true;
+        return CATALOGUE.equals(order);
     }
 
     private class TouchHelperCallback extends ItemTouchHelper.Callback {
@@ -249,14 +384,28 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
                               @NonNull RecyclerView.ViewHolder target) {
             int from = source.getAdapterPosition();
             int to = target.getAdapterPosition();
-            if (from < 0 || to < 0 || from >= workingOrder.size() || to >= workingOrder.size()) {
-                return false;
+            return moveItem(from, to, false);
+        }
+
+        @Override
+        public void onMoved(@NonNull RecyclerView view, @NonNull RecyclerView.ViewHolder source, int from,
+                            @NonNull RecyclerView.ViewHolder dest, int to, int x, int y) {
+            if (dest.itemView.getTop() < view.getPaddingTop()
+                    || dest.itemView.getBottom() > view.getHeight() - view.getPaddingBottom()) {
+                super.onMoved(view, source, from, dest, to, x, y);
             }
-            Integer moved = workingOrder.remove(from);
-            workingOrder.add(to, moved);
-            adapter.notifyItemMoved(from, to);
-            flush();
-            return true;
+        }
+
+        @Override public void onChildDraw(@NonNull Canvas canvas, @NonNull RecyclerView parent,
+                                            @NonNull RecyclerView.ViewHolder holder, float dx, float dy,
+                                            int state, boolean active) {
+            if (state == ItemTouchHelper.ACTION_STATE_DRAG) {
+                View row = holder.itemView;
+                float min = parent.getPaddingTop() - row.getTop();
+                float max = parent.getHeight() - parent.getPaddingBottom() - row.getBottom();
+                dy = Math.min(max, Math.max(min, dy));
+            }
+            super.onChildDraw(canvas, parent, holder, dx, dy, state, active);
         }
 
         @Override
@@ -264,6 +413,15 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
             super.onSelectedChanged(vh, actionState);
             MenuOrderCell next = actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null
                     ? (MenuOrderCell) vh.itemView : null;
+            moving = next != null;
+            if (previewLayout != null) previewLayout.setOrderDragging(moving);
+            if (actionState == ItemTouchHelper.ACTION_STATE_IDLE) {
+                flush();
+                if (draggedCell != null && draggedCell.isAttachedToWindow()) {
+                    listView.removeCallbacks(rebindPositions);
+                    listView.postOnAnimation(rebindPositions);
+                }
+            }
             if (draggedCell != null && draggedCell != next) {
                 draggedCell.setDragging(false, true);
             }
@@ -271,9 +429,6 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
             listView.cancelClickRunnables(true);
             if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
                 ((MenuOrderCell) vh.itemView).setDragging(true, true);
-                try {
-                    vh.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                } catch (Throwable ignored) {}
             }
         }
 
@@ -283,8 +438,14 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
             ((MenuOrderCell) vh.itemView).setDragging(false, true);
             if (draggedCell == vh.itemView) draggedCell = null;
             listView.cancelClickRunnables(true);
-            adapter.notifyItemRangeChanged(0, workingOrder.size());
-            vh.itemView.announceForAccessibility(((TextCell) vh.itemView).getTextView().getText());
+            flush();
+            if (rv == listView && rv.isAttachedToWindow()) {
+                rv.removeCallbacks(rebindPositions);
+                rv.postOnAnimation(rebindPositions);
+                if (vh.itemView.isAttachedToWindow()) {
+                    vh.itemView.announceForAccessibility(vh.itemView.getContentDescription());
+                }
+            }
         }
         @Override
         public void onSwiped(@NonNull RecyclerView.ViewHolder vh, int direction) {}
@@ -292,8 +453,6 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
 
     private class ListAdapter extends RecyclerListView.SelectionAdapter {
         private final Context ctx;
-        private final Map<Integer, Integer> labels = labelByOption();
-        private final Map<Integer, Integer> icons = iconByOption();
 
         ListAdapter(Context context) { this.ctx = context; setHasStableIds(true); }
         @Override
@@ -306,6 +465,7 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         public boolean isEnabled(@NonNull RecyclerView.ViewHolder holder) { return true; }
         @Override
         public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+            holder.itemView.setPressed(false);
             ((MenuOrderCell) holder.itemView).setDragging(false, false);
             super.onViewRecycled(holder);
         }
@@ -317,6 +477,13 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
             cell.setLayoutParams(new RecyclerView.LayoutParams(
                     RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT));
             RecyclerListView.Holder holder = new RecyclerListView.Holder(cell);
+            cell.setFocusable(true);
+            cell.setOnKeyListener((v, key, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN || !event.isAltPressed()
+                        || key != KeyEvent.KEYCODE_DPAD_UP && key != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+                int from = holder.getAdapterPosition();
+                return moveItem(from, from + (key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1), true);
+            });
             cell.handle.setOnTouchListener((v, event) -> {
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN
                         && holder.getAdapterPosition() != RecyclerView.NO_POSITION) {
@@ -329,21 +496,43 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-            TextCell cell = (TextCell) holder.itemView;
+            MenuOrderCell cell = (MenuOrderCell) holder.itemView;
             int opt = workingOrder.get(position);
             Integer labelRes = labels.get(opt);
             Integer iconRes = icons.get(opt);
             String text = labelRes != null ? LocaleController.getString(labelRes) : ("#" + opt);
             int icon = iconRes != null ? iconRes : R.drawable.msg_reorder;
-            cell.setTextAndIcon(text, icon, position < workingOrder.size() - 1);
-            int catalogueIndex = 0;
-            while (catalogueIndex < CATALOGUE.length - 1 && CATALOGUE[catalogueIndex] != opt) catalogueIndex++;
+            int catalogueIndex = Math.max(0, CATALOGUE.indexOf(opt));
             IconBackgroundColors color = ROW_COLORS[catalogueIndex % ROW_COLORS.length];
-            cell.setColorfulIcon(color.top, color.bottom, icon);
-            ViewCompat.setStateDescription(cell, (position + 1) + " / " + workingOrder.size());
+            cell.content.set(color.top, color.bottom, icon, text, null, null, false);
+            boolean enabled = MessageMenuTweaks.isEnabled(opt);
+            cell.content.setAlpha(enabled ? 1f : .58f);
+            cell.setContentDescription(text);
+            bindPosition(holder, cell, position, enabled);
+        }
+
+        private void bindPosition(RecyclerView.ViewHolder holder, MenuOrderCell cell, int position, boolean enabled) {
+            for (int delta : new int[]{-1, 1}) {
+                AccessibilityNodeInfoCompat.AccessibilityActionCompat action = delta < 0
+                        ? AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_UP
+                        : AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_DOWN;
+                if (position + delta < 0 || position + delta >= workingOrder.size()) {
+                    ViewCompat.removeAccessibilityAction(cell, action.getId());
+                } else {
+                    ViewCompat.replaceAccessibilityAction(cell, action,
+                            getString(delta < 0 ? R.string.NM_BT_MoveUp : R.string.NM_BT_MoveDown), (view, arguments) -> {
+                        int from = holder.getAdapterPosition();
+                        return moveItem(from, from + delta, true);
+                    });
+                }
+            }
+            String state = (position + 1) + " / " + workingOrder.size();
+            if (!enabled) state = getString(R.string.PopupDisabled) + ", " + state;
+            ViewCompat.setStateDescription(cell, state);
         }
     }
-    private static class MenuOrderCell extends TextCell {
+    private static class MenuOrderCell extends FrameLayout {
+        final SettingsActivity.SettingCell content;
         final ImageView handle;
         private final Paint dragPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float dragHighlight;
@@ -357,7 +546,7 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
                 dragAnimator = null;
             }
             final float target = value ? 1f : 0f;
-            if (!animated || !isAttachedToWindow()) {
+            if (!animated || !isAttachedToWindow() || !MessageMenuTelegramPlus.shouldAnimate()) {
                 dragHighlight = target;
                 invalidate();
                 return;
@@ -373,11 +562,11 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         }
         @Override
         protected void dispatchDraw(Canvas canvas) {
-            if (dragHighlight > 0f) {
+            if (dragging || dragHighlight > 0f) {
                 dragPaint.setColor(ColorUtils.blendARGB(
                         Theme.getColor(Theme.key_windowBackgroundWhite),
-                        Theme.getColor(Theme.key_windowBackgroundWhiteBlueText), 0.12f));
-                dragPaint.setAlpha(Math.round(255 * dragHighlight));
+                        Theme.getColor(Theme.key_windowBackgroundWhiteBlueText), 0.12f * dragHighlight));
+                dragPaint.setAlpha(255);
                 canvas.drawRoundRect(0, 0, getWidth(), getHeight(),
                         AndroidUtilities.dp(12), AndroidUtilities.dp(12), dragPaint);
             }
@@ -385,32 +574,28 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         }
         @Override
         protected void onDetachedFromWindow() {
+            setPressed(false);
             setDragging(false, false);
             super.onDetachedFromWindow();
         }
+        @Override public boolean performHapticFeedback(int feedbackConstant, int flags) {
+            return !AppConfig.disableVibration && super.performHapticFeedback(feedbackConstant,
+                    flags & ~HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+        }
+
         MenuOrderCell(Context context) {
             super(context);
+            content = new SettingsActivity.SettingCell(context, null);
+            content.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            addView(content, LayoutHelper.createFrame(-1, -2, android.view.Gravity.CENTER_VERTICAL,
+                    LocaleController.isRTL ? 48 : 0, 0, LocaleController.isRTL ? 0 : 48, 0));
             handle = new ImageView(context);
             handle.setImageResource(R.drawable.msg_reorder);
-            handle.setColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon));
+            org.telegram.ui.ActionBar.ThemeBind.colorFilter(handle, Theme.key_windowBackgroundWhiteGrayIcon, android.graphics.PorterDuff.Mode.SRC_IN);
             handle.setScaleType(ImageView.ScaleType.CENTER);
             handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            addView(handle);
-        }
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-            handle.measure(MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(48), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
-            getTextView().measure(MeasureSpec.makeMeasureSpec(Math.max(0,
-                    getMeasuredWidth() - AndroidUtilities.dp(120)), MeasureSpec.AT_MOST),
-                    MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(20), MeasureSpec.EXACTLY));
-        }
-        @Override
-        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-            super.onLayout(changed, left, top, right, bottom);
-            int x = LocaleController.isRTL ? 0 : getMeasuredWidth() - handle.getMeasuredWidth();
-            handle.layout(x, 0, x + handle.getMeasuredWidth(), getMeasuredHeight());
+            addView(handle, LayoutHelper.createFrame(48, -1,
+                    (LocaleController.isRTL ? android.view.Gravity.LEFT : android.view.Gravity.RIGHT) | android.view.Gravity.CENTER_VERTICAL));
         }
     }
 }

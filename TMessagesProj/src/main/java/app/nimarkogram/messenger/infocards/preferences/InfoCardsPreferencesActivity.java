@@ -221,8 +221,8 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
 
         items.add(UItem.asShadow(-7, null));
         items.add(UItem.asHeader(-8, LocaleController.getString(R.string.NM_CardsCustom_MyCards)));
-        UItem lastCardAction = CardActionCell.Factory.item(ID_CREATE_CUSTOM, R.drawable.msg_add,
-                LocaleController.getString(R.string.NM_CardsCustom_Create));
+        UItem lastCardAction = SettingsActivity.SettingCell.Factory.of(ID_CREATE_CUSTOM, 0, 0, R.drawable.msg_add,
+                LocaleController.getString(R.string.NM_CardsCustom_Create), LocaleController.getString(R.string.NM_PV_CardNew));
         items.add(lastCardAction);
         if (!enabled && !waitingForCatalog) {
             for (InfoCardRegistry.CardInfo card : InfoCardRegistry.all()) {
@@ -261,7 +261,8 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
             }
         }
 
-        items.add(UItem.asShadow(-6, LocaleController.getString(R.string.NM_CARDS_Footer)));
+        items.add(UItem.asShadow(-6, enabled && !waitingForCatalog && InfoCardsConfig.getActiveCards().size() > 1
+                ? LocaleController.getString(R.string.NM_PV_CardHelp) : null));
     }
 
     @Override

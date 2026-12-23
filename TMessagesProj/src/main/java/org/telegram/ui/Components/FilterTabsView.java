@@ -981,6 +981,7 @@ public class FilterTabsView extends FrameLayout {
 
     private int scrollingToChild = -1;
     private final GradientDrawable selectorDrawable;
+    private boolean selectorHadStroke;
     private float selectorCornerRadius;
 
     private int tabLineColorKey = Theme.key_actionBarTabLine;
@@ -1933,6 +1934,10 @@ public class FilterTabsView extends FrameLayout {
         return true;
     }
 
+    protected float getSelectorStrokeProgress() {
+        return app.nimarkogram.messenger.AppConfig.tabStyleStroke ? 1f : 0f;
+    }
+
     private void drawSelector(Canvas canvas) {
         drawSelector(canvas, -Float.MAX_VALUE, Float.MAX_VALUE);
     }
@@ -1992,9 +1997,18 @@ public class FilterTabsView extends FrameLayout {
                 counterVisible = tabView.tabCounterVisible;
             }
         }
-        if (app.nimarkogram.messenger.AppConfig.tabStyleStroke) {
-            selectorDrawable.setStroke(AndroidUtilities.dp(1), Theme.getColor(activeTextColorKey, resourcesProvider));
-            selectorDrawable.setColor(ColorUtils.setAlphaComponent(Theme.getColor(tabLineColorKey, resourcesProvider), 50));
+        float strokeProgress = getSelectorStrokeProgress();
+        if (strokeProgress > 0f) {
+            selectorDrawable.setStroke(AndroidUtilities.dp(1), Theme.multAlpha(Theme.getColor(activeTextColorKey, resourcesProvider), strokeProgress));
+            selectorDrawable.setColor(ColorUtils.setAlphaComponent(Theme.getColor(tabLineColorKey, resourcesProvider),
+                    Math.round(31 + 19 * strokeProgress)));
+            selectorHadStroke = true;
+        } else if (selectorHadStroke) {
+            selectorHadStroke = false;
+            selectorDrawable.setStroke(0, android.graphics.Color.TRANSPARENT);
+            int color = Theme.getColor(tabLineColorKey, resourcesProvider);
+            selectorDrawable.setColor(aTabLineColorKey < 0 ? color : ColorUtils.blendARGB(
+                    color, Theme.getColor(aTabLineColorKey, resourcesProvider), animationValue));
         }
         if (indicatorWidth != 0) {
 
@@ -2017,7 +2031,7 @@ public class FilterTabsView extends FrameLayout {
             canvas.translate(translation, offsetY);
             canvas.scale(scale, 1f, pivot, listView.getPivotY());
             selectorDrawable.setBounds(left, y, right, y + dp(28));
-            if (!app.nimarkogram.messenger.AppConfig.tabStyleStroke) selectorDrawable.setAlpha(31);
+            if (strokeProgress == 0f) selectorDrawable.setAlpha(31);
             selectorDrawable.draw(canvas);
             canvas.restore();
         }

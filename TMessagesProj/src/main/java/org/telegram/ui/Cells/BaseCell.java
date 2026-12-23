@@ -68,7 +68,7 @@ public abstract class BaseCell extends ViewGroup {
         setWillNotDraw(false);
         setFocusable(true);
 
-        setHapticFeedbackEnabled(!app.nimarkogram.messenger.AppConfig.disableVibration);
+        app.nimarkogram.messenger.utils.VibrateUtils.applyPreference(this);
     }
 
     public static void setDrawableBounds(Drawable drawable, int x, int y) {

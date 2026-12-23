@@ -452,6 +452,21 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         items.add(UItem.asShadow(-4, null));
     }
 
+    public static String profileBirthdayString(TL_account.TL_birthday birthday, boolean today) {
+        String date = birthdayString(birthday);
+        if (birthday == null) return date;
+        if ((birthday.flags & 1) == 0) {
+            return LocaleController.formatString(today ? R.string.ProfileBirthdayTodayValue : R.string.ProfileBirthdayValue, date);
+        }
+        try {
+            int age = java.time.Period.between(java.time.LocalDate.of(birthday.year, birthday.month, birthday.day),
+                    java.time.LocalDate.now()).getYears();
+            return LocaleController.formatPluralString(today ? "ProfileBirthdayTodayValueYear" : "ProfileBirthdayValueYear", age, date);
+        } catch (java.time.DateTimeException ignored) {
+            return date;
+        }
+    }
+
     public static String birthdayString(TL_account.TL_birthday birthday) {
         if (birthday == null) {
             return "—";
@@ -497,21 +512,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
                 LaunchActivity.instance.switchToAccountAnimated(account);
             }
         } else if (item.id == BUTTON_BIRTHDAY || item.id == INFO_BIRTHDAY) {
-            showDialog(AlertsCreator.createBirthdayPickerDialog(
-                getContext(),
-                getString(R.string.EditProfileBirthdayTitle),
-                getString(R.string.EditProfileBirthdayButton),
-                birthday,
-                selectedBirthday -> {
-                    birthday = selectedBirthday;
-                    if (listView != null) {
-                        listView.adapter.update(true);
-                    }
-                    checkDone(true);
-                },
-                null,
-                false, birthday != null, getResourceProvider()
-            ).create());
+            editBirthday();
         } else if (item.id == BUTTON_REMOVE_BIRTHDAY) {
             birthday = null;
             if (listView != null) {
@@ -587,6 +588,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     @Override
     public void onResume() {
         super.onResume();
+        openBirthdayIfReady();
         channels.invalidate();
         channels.subscribe(() -> {
             if (listView != null) {
@@ -617,6 +619,52 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private boolean hadHours, hadLocation;
 
     private AdminedChannelsFetcher channels = new AdminedChannelsFetcher(currentAccount, true);
+
+    private boolean birthdayOnOpen;
+    private boolean editorShown;
+
+    public static UserInfoActivity forBirthday() {
+        UserInfoActivity editor = new UserInfoActivity();
+        editor.birthdayOnOpen = true;
+        return editor;
+    }
+
+    @Override public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        super.onTransitionAnimationEnd(isOpen, backward);
+        editorShown = isOpen;
+        openBirthdayIfReady();
+    }
+
+    private boolean birthdayEditorActive() {
+        return !editorClosed && !isFinished && !finishing && !isRemovingFromStack()
+                && currentAccount == UserConfig.selectedAccount && editSession != null && editSession.isCurrent();
+    }
+
+    private void openBirthdayIfReady() {
+        if (!birthdayOnOpen || !editorShown || !valueSet || isPaused() || getParentActivity() == null
+                || !birthdayEditorActive() || fragmentView == null) return;
+        fragmentView.post(() -> {
+            if (birthdayOnOpen && editorShown && !isPaused() && birthdayEditorActive()) editBirthday();
+        });
+    }
+
+    private void editBirthday() {
+        if (!birthdayEditorActive() || getParentActivity() == null) return;
+        if (showDialog(AlertsCreator.createBirthdayPickerDialog(
+            getContext(),
+            getString(R.string.EditProfileBirthdayTitle),
+            getString(R.string.EditProfileBirthdayButton),
+            birthday,
+            selectedBirthday -> {
+                if (!birthdayEditorActive()) return;
+                birthday = selectedBirthday;
+                if (listView != null) listView.adapter.update(true);
+                checkDone(true);
+            },
+            null,
+            false, birthday != null, getResourceProvider()
+        ).create()) != null) birthdayOnOpen = false;
+    }
 
     private boolean valueSet;
     private void setValue() {
@@ -659,6 +707,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             listView.adapter.update(true);
         }
         valueSet = true;
+        openBirthdayIfReady();
     }
 
     public boolean hasChanges() {

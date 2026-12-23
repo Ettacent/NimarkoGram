@@ -111,6 +111,14 @@ public class VideoForwardDrawable extends Drawable {
         startAnimation();
     }
 
+    public CharSequence showPreviewFrame() {
+        animating = false;
+        animationProgress = .5f;
+        enterAnimationProgress = 1f;
+        invalidate();
+        return timeStr;
+    }
+
     public void setDelegate(VideoForwardDrawableDelegate videoForwardDrawableDelegate) {
         delegate = videoForwardDrawableDelegate;
     }
@@ -292,7 +300,12 @@ public class VideoForwardDrawable extends Drawable {
                     right - left, bottom - top, 1f, false);
         }
     }
+    public boolean isFullyHidden() {
+        return !isOneShootAnimation && !showing && enterAnimationProgress == 0f;
+    }
+
     public void setShowing(boolean showing) {
+        if (showing && !this.showing && !isOneShootAnimation && animationProgress >= 1f) startAnimation();
         this.showing = showing;
         invalidate();
     }

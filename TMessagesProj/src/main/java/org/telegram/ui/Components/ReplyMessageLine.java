@@ -22,6 +22,7 @@ import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.math.MathUtils;
 
+import app.nimarkogram.messenger.AppConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.FileLog;
@@ -63,6 +64,20 @@ public class ReplyMessageLine {
     private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emoji;
     private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable sticker;
 
+    private boolean localEmoji;
+
+    public void setLocalEmoji(android.graphics.drawable.Drawable drawable) {
+        localEmoji = true;
+        if (emoji == null && drawable != null) {
+            emoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(parentView, false, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC);
+            if (parentView.isAttachedToWindow()) emoji.attach();
+        }
+        if (emoji != null) emoji.set(drawable, false);
+        emojiLoaded = drawable != null;
+        emojiLoadedT.force(emojiLoaded);
+        parentView.invalidate();
+    }
+
     private long emojiDocumentId;
     private long stickerDocumentId;
     public int backgroundColor, nameColor, color1, color2, color3, emojiColor;
@@ -95,7 +110,7 @@ public class ReplyMessageLine {
                         emoji.detach();
                     }
                     if (sticker != null) {
-                        sticker.attach();
+                        sticker.detach();
                     }
                 }
             });
@@ -175,14 +190,24 @@ public class ReplyMessageLine {
         }
     }
 
-    private int resolveCollectionColor(MessageObject messageObject, TLRPC.TL_peerColorCollectible p, Theme.ResourcesProvider resourcesProvider) {
+    private static boolean useThemeColors(MessageObject message, int type) {
+        return !AppConfig.replyCustomColors && (type == TYPE_REPLY || type == TYPE_LINK)
+                && !message.isSponsored() && (message.isSettingsPreview()
+                || message.overrideLinkColor < 0 && message.overrideLinkPeerColor == null);
+    }
+
+    private void resolveThemeColors(Theme.ResourcesProvider resourcesProvider) {
+        hasColor2 = hasColor3 = false;
+        color1 = color2 = color3 = Theme.getColor(Theme.key_chat_inReplyLine, resourcesProvider);
+        nameColor = Theme.getColor(Theme.key_chat_inReplyNameText, resourcesProvider);
+        backgroundColor = Theme.multAlpha(color1, 0.10f);
+    }
+
+    private int resolveCollectionColor(MessageObject messageObject, TLRPC.TL_peerColorCollectible p,
+                                       Theme.ResourcesProvider resourcesProvider, int type) {
         final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
         final int accent_color = dark && (p.flags & 1) != 0 ? p.dark_accent_color : p.accent_color;
         final ArrayList<Integer> colors = dark && (p.flags & 2) != 0 ? p.dark_colors : p.colors;
-
-        if (colors == null || colors.isEmpty()) {
-            return 0;
-        }
 
         if (wasCollectionId != p.collectible_id) {
             final int msgId = messageObject != null ? messageObject.getId() : 0;
@@ -195,18 +220,22 @@ public class ReplyMessageLine {
         }
 
         reversedOut = false;
-        color1 = p.colors.get(0) | 0xFF000000;
-        if (hasColor2 = colors.size() >= 2) {
-            color2 = p.colors.get(1) | 0xFF000000;
+        if (useThemeColors(messageObject, type) || colors == null || colors.isEmpty()) {
+            resolveThemeColors(resourcesProvider);
+        } else {
+            color1 = colors.get(0) | 0xFF000000;
+            hasColor2 = colors.size() >= 2;
+            hasColor3 = colors.size() >= 3;
+            color2 = hasColor2 ? colors.get(1) | 0xFF000000 : color1;
+            color3 = hasColor3 ? colors.get(2) | 0xFF000000 : color2;
+            nameColor = accent_color | 0xFF000000;
+            backgroundColor = Theme.multAlpha(nameColor, 0.10f);
         }
-        if (hasColor3 = colors.size() >= 3) {
-            color3 = p.colors.get(2) | 0xFF000000;
-        }
-        nameColor = accent_color | 0xFF000000;
-        backgroundColor = Theme.multAlpha(nameColor, 0.10f);
-        emojiDocumentId = p.background_emoji_id;
-        stickerDocumentId = p.gift_emoji_id;
-        if (emojiDocumentId != 0 && emoji == null && parentView != null && app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji) {
+        if (type == TYPE_REPLY && !AppConfig.replyBackground) backgroundColor = Color.TRANSPARENT;
+        boolean patterns = AppConfig.replyBackgroundEmoji || type != TYPE_LINK && type != TYPE_REPLY;
+        emojiDocumentId = patterns ? p.background_emoji_id : 0;
+        stickerDocumentId = patterns ? p.gift_emoji_id : 0;
+        if (emojiDocumentId != 0 && emoji == null && parentView != null && AppConfig.replyBackgroundEmoji) {
             emoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(parentView, false, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC);
             if (parentView instanceof ChatMessageCell ? ((ChatMessageCell) parentView).isCellAttachedToWindow() : parentView.isAttachedToWindow()) {
                 emoji.attach();
@@ -260,7 +289,7 @@ public class ReplyMessageLine {
         themedDefault = false;
         final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
         if (messageObject != null && !(messageObject.isOutOwner() || type == TYPE_CODE) && messageObject.overrideLinkPeerColor != null) {
-            return resolveCollectionColor(messageObject, messageObject.overrideLinkPeerColor, resourcesProvider);
+            return resolveCollectionColor(messageObject, messageObject.overrideLinkPeerColor, resourcesProvider, type);
         }
 
         reversedOut = false;
@@ -288,8 +317,8 @@ public class ReplyMessageLine {
             if (uid != 0) {
                 user = MessagesController.getInstance(messageObject.currentAccount).getUser(uid);
             }
-            if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (app.nimarkogram.messenger.AppConfig.replyCustomColors || app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji)) {
-                return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider);
+            if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
+                return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider, type);
             }
             if (user != null) {
                 colorId = UserObject.getColorId(user);
@@ -319,32 +348,32 @@ public class ReplyMessageLine {
                 long dialogId = DialogObject.getPeerDialogId(messageObject.messageOwner.fwd_from.from_id);
                 if (dialogId < 0) {
                     TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-dialogId);
-                    if (!(messageObject.isOutOwner() || type == TYPE_CODE) && chat != null && chat.color instanceof TLRPC.TL_peerColorCollectible && (app.nimarkogram.messenger.AppConfig.replyCustomColors || app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji)) {
-                        return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) chat.color, resourcesProvider);
+                    if (!(messageObject.isOutOwner() || type == TYPE_CODE) && chat != null && chat.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
+                        return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) chat.color, resourcesProvider, type);
                     }
                     if (chat != null) {
-                        colorId = app.nimarkogram.messenger.AppConfig.replyCustomColors ? ChatObject.getColorId(chat) : 0;
+                        colorId = AppConfig.replyCustomColors ? ChatObject.getColorId(chat) : 0;
                     }
                     if (type == TYPE_LINK) {
-                        emojiDocumentId = app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji ? ChatObject.getEmojiId(chat) : 0;
+                        emojiDocumentId = AppConfig.replyBackgroundEmoji ? ChatObject.getEmojiId(chat) : 0;
                     }
                 } else {
                     TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(dialogId);
-                    if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (app.nimarkogram.messenger.AppConfig.replyCustomColors || app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji)) {
-                        return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider);
+                    if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
+                        return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider, type);
                     }
                     if (user != null) {
-                        colorId = app.nimarkogram.messenger.AppConfig.replyCustomColors ? UserObject.getColorId(user) : 0;
+                        colorId = AppConfig.replyCustomColors ? UserObject.getColorId(user) : 0;
                     }
                     if (type == TYPE_LINK) {
-                        emojiDocumentId = app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji ? UserObject.getEmojiId(user) : 0;
+                        emojiDocumentId = AppConfig.replyBackgroundEmoji ? UserObject.getEmojiId(user) : 0;
                     }
                 }
             } else if (DialogObject.isEncryptedDialog(messageObject.getDialogId()) && currentUser != null) {
                 TLRPC.User user = messageObject.isOutOwner() ? UserConfig.getInstance(messageObject.currentAccount).getCurrentUser() : currentUser;
                 if (user == null) user = currentUser;
                 if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible) {
-                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider);
+                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider, type);
                 }
                 colorId = UserObject.getColorId(user);
                 if (type == TYPE_LINK) {
@@ -352,7 +381,7 @@ public class ReplyMessageLine {
                 }
             } else if (messageObject.isFromUser() && currentUser != null) {
                 if (!(messageObject.isOutOwner() || type == TYPE_CODE) && currentUser != null && currentUser.color instanceof TLRPC.TL_peerColorCollectible) {
-                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) currentUser.color, resourcesProvider);
+                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) currentUser.color, resourcesProvider, type);
                 }
                 colorId = UserObject.getColorId(currentUser);
                 if (type == TYPE_LINK) {
@@ -360,7 +389,7 @@ public class ReplyMessageLine {
                 }
             } else if (messageObject.isFromChannel() && currentChat != null) {
                 if (!(messageObject.isOutOwner() || type == TYPE_CODE) && currentChat != null && currentChat.color instanceof TLRPC.TL_peerColorCollectible) {
-                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) currentChat.color, resourcesProvider);
+                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) currentChat.color, resourcesProvider, type);
                 }
                 if (currentChat.signature_profiles) {
                     long did = messageObject.getFromChatId();
@@ -406,30 +435,30 @@ public class ReplyMessageLine {
             } else if (DialogObject.isEncryptedDialog(messageObject.replyMessageObject.getDialogId())) {
                 TLRPC.User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
                 if (user != null) {
-                    colorId = app.nimarkogram.messenger.AppConfig.replyCustomColors ? UserObject.getColorId(user) : 0;
-                    emojiDocumentId = app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji ? UserObject.getEmojiId(user) : 0;
+                    colorId = AppConfig.replyCustomColors ? UserObject.getColorId(user) : 0;
+                    emojiDocumentId = AppConfig.replyBackgroundEmoji ? UserObject.getEmojiId(user) : 0;
                 } else {
                     colorId = 0;
                 }
             } else if (messageObject.replyMessageObject.isFromUser()) {
                 TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
-                if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (app.nimarkogram.messenger.AppConfig.replyCustomColors || app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji)) {
-                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider);
+                if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
+                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider, type);
                 }
                 if (user != null) {
-                    colorId = app.nimarkogram.messenger.AppConfig.replyCustomColors ? UserObject.getColorId(user) : 0;
-                    emojiDocumentId = app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji ? UserObject.getEmojiId(user) : 0;
+                    colorId = AppConfig.replyCustomColors ? UserObject.getColorId(user) : 0;
+                    emojiDocumentId = AppConfig.replyBackgroundEmoji ? UserObject.getEmojiId(user) : 0;
                 } else {
                     colorId = 0;
                 }
             } else if (messageObject.replyMessageObject.isFromChannel()) {
                 TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
-                if (!(messageObject.isOutOwner() || type == TYPE_CODE) && chat != null && chat.color instanceof TLRPC.TL_peerColorCollectible && (app.nimarkogram.messenger.AppConfig.replyCustomColors || app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji)) {
-                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) chat.color, resourcesProvider);
+                if (!(messageObject.isOutOwner() || type == TYPE_CODE) && chat != null && chat.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
+                    return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) chat.color, resourcesProvider, type);
                 }
                 if (chat != null) {
-                    colorId = app.nimarkogram.messenger.AppConfig.replyCustomColors ? ChatObject.getColorId(chat) : 0;
-                    emojiDocumentId = app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji ? ChatObject.getEmojiId(chat) : 0;
+                    colorId = AppConfig.replyCustomColors ? ChatObject.getColorId(chat) : 0;
+                    emojiDocumentId = AppConfig.replyBackgroundEmoji ? ChatObject.getEmojiId(chat) : 0;
                 } else {
                     colorId = 0;
                 }
@@ -437,15 +466,13 @@ public class ReplyMessageLine {
                 colorId = 0;
             }
             resolveColor(messageObject.replyMessageObject, colorId, resourcesProvider);
-            backgroundColor = app.nimarkogram.messenger.AppConfig.replyBackground ? Theme.multAlpha(color1, 0.10f) : Color.TRANSPARENT;
+            backgroundColor = AppConfig.replyBackground ? Theme.multAlpha(color1, 0.10f) : Color.TRANSPARENT;
             nameColor = color1;
         } else {
-            hasColor2 = false;
-            hasColor3 = false;
-            color1 = color2 = color3 = Theme.getColor(Theme.key_chat_inReplyLine, resourcesProvider);
-            backgroundColor = Theme.multAlpha(color1, 0.10f);
-            nameColor = Theme.getColor(Theme.key_chat_inReplyNameText, resourcesProvider);
+            resolveThemeColors(resourcesProvider);
         }
+        if (useThemeColors(messageObject, type)) resolveThemeColors(resourcesProvider);
+        if (type == TYPE_REPLY && !AppConfig.replyBackground) backgroundColor = Color.TRANSPARENT;
         if (messageObject.shouldDrawWithoutBackground()) {
             hasColor2 = false;
             hasColor3 = false;
@@ -477,13 +504,16 @@ public class ReplyMessageLine {
         if ((type == TYPE_REPLY || type == TYPE_LINK || type == TYPE_CONTACT) && messageObject != null && messageObject.overrideLinkEmoji != -1) {
             emojiDocumentId = messageObject.overrideLinkEmoji;
         }
-        if (emojiDocumentId != 0 && emoji == null && parentView != null && app.nimarkogram.messenger.AppConfig.replyBackgroundEmoji) {
+        if ((type == TYPE_REPLY || type == TYPE_LINK) && !AppConfig.replyBackgroundEmoji) {
+            emojiDocumentId = 0;
+        }
+        if (!localEmoji && emojiDocumentId != 0 && emoji == null && parentView != null && AppConfig.replyBackgroundEmoji) {
             emoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(parentView, false, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC);
             if (parentView instanceof ChatMessageCell ? ((ChatMessageCell) parentView).isCellAttachedToWindow() : parentView.isAttachedToWindow()) {
                 emoji.attach();
             }
         }
-        if (emoji != null) {
+        if (!localEmoji && emoji != null) {
             if (emoji.set(emojiDocumentId, true)) {
                 emojiLoaded = false;
             }
@@ -737,7 +767,7 @@ public class ReplyMessageLine {
                     if (c.q && !hasQuote) {
                         continue;
                     }
-                    drawable.setAlpha((int) (0xFF * (drawable == sticker ? 1.0f : .30f) * c.a * emojiAlpha));
+                    drawable.setAlpha((int) (0xFF * (drawable == sticker ? 1.0f : localEmoji ? .18f : .30f) * c.a * emojiAlpha));
                     final float cx = x0 - dp(c.x);
                     final float cy = y0 + dp(c.y);
                     final float sz = dp(10) * c.s * loadedScale;

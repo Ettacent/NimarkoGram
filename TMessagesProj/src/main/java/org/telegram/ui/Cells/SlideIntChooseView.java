@@ -122,11 +122,18 @@ public class SlideIntChooseView extends FrameLayout implements Theme.Colorable {
                         AndroidUtilities.vibrateCursor(seekBarView);
                     }
                     value = newValue;
-                    updateTexts(value, true);
+                    updateTexts(value, options.onPressed == null);
                     if (whenChanged != null) {
                         whenChanged.run(value);
                     }
                 }
+            }
+
+            @Override
+            public void onSeekBarPressed(boolean pressed) {
+                if (options == null || options.onPressed == null) return;
+                options.onPressed.run(pressed);
+                if (pressed) onSeekBarDrag(false, seekBarView.getProgress());
             }
 
             @Override
@@ -352,6 +359,7 @@ public class SlideIntChooseView extends FrameLayout implements Theme.Colorable {
     }
 
     public static class Options {
+        public Utilities.Callback<Boolean> onPressed;
         public int style;
 
         private int min;

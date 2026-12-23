@@ -226,6 +226,12 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
 
     protected final Theme.ResourcesProvider resourcesProvider;
 
+    private boolean accessibleItemClicks;
+
+    public void setAccessibleItemClicks(boolean enabled) {
+        accessibleItemClicks = enabled;
+    }
+
     private boolean accessibilityEnabled = true;
 
     private final static Method initializeScrollbars;
@@ -241,6 +247,20 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
     }
 
     private AccessibilityDelegate accessibilityDelegate = new AccessibilityDelegate() {
+        @Override
+        public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+            if (accessibleItemClicks && action == AccessibilityNodeInfo.ACTION_CLICK && !host.isClickable()
+                    && (onItemClickListener != null || onItemClickListenerExtended != null)) {
+                if (!host.isEnabled() || host.getParent() != RecyclerListView.this || !(getAdapter() instanceof SelectionAdapter adapter)) return false;
+                ViewHolder holder = findContainingViewHolder(host);
+                int position = getChildAdapterPosition(host);
+                if (holder == null || position == NO_POSITION || !adapter.isEnabled(holder)) return false;
+                clickItem(host, position);
+                return true;
+            }
+            return super.performAccessibilityAction(host, action, args);
+        }
+
         @Override
         public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(host, info);
@@ -3456,6 +3476,34 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
         return sectionsItemDecoration != null || bitmapSectionsItemDecoration != null;
     }
 
+    private boolean pinnedSectionViewport;
+
+    public void setPinnedSectionViewport() {
+        if (pinnedSectionViewport) return;
+        pinnedSectionViewport = true;
+        setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline outline) {
+                int inset = sectionPadding;
+                outline.setRoundRect(inset, 0, view.getWidth() - inset,
+                        view.getHeight() + (int) sectionRadius, sectionRadius);
+            }
+        });
+        setClipToOutline(true);
+        invalidateItemDecorations();
+    }
+
+    int firstSectionInset(boolean enabled, int padding) {
+        return pinnedSectionViewport ? 0 : enabled ? padding : dp(4);
+    }
+
+    @Override public void draw(Canvas canvas) {
+        if (pinnedSectionViewport && !canvas.isHardwareAccelerated()) {
+            org.telegram.messenger.utils.ViewOutlineProviderImpl.drawViewWithOutline(canvas, this, super::draw);
+        } else {
+            super.draw(canvas);
+        }
+    }
+
     public int getSectionPadding() {
         return sectionsItemDecoration == null ? 0 : sectionsItemDecoration.padding;
     }
@@ -3842,7 +3890,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture, Con
                         final boolean first = position == 0;
                         final boolean last = position == adapter.getItemCount() - 1;
 
-                        if (first) outRect.top = enableTopPadding ? padding : dp(4);
+                        if (first) outRect.top = this.parent.firstSectionInset(enableTopPadding, padding);
                         if (last) outRect.bottom = padding;
                     }
                 }

@@ -340,7 +340,7 @@
     <string name="NM_DocText">Texto</string>
     <string name="NM_DocTextTooLarge">Este arquivo é grande demais para o visualizador de texto integrado.</string>
     <string name="NM_DocTimeout">O processamento deste documento demorou demais.</string>
-    <string name="NM_DocViewerDescription">Abra arquivos PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) e de texto no NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">Abrir arquivos PDF, DOCX, XLSX, PPTX e de texto</string>
     <string name="NM_DocViewerTitle">Visualizador de documentos integrado</string>
     <string name="NM_DocZoomIn">Ampliar</string>
     <string name="NM_DocZoomOut">Reduzir</string>
@@ -531,10 +531,10 @@
     <string name="NM_MediaGlow_Blur">Desfoque</string>
     <string name="NM_MediaGlow_Desc">Preenche as bordas da mídia com um fundo suavemente desfocado.</string>
     <string name="NM_MediaSendChoiceAudio">Áudio</string>
-    <string name="NM_MediaSendChoiceDescription">Escolha como enviar a mídia.</string>
+    <string name="NM_MediaSendChoiceDescription">Oferecer vídeo, áudio ou link</string>
     <string name="NM_MediaSendChoiceLink">Como link</string>
     <string name="NM_MediaSendChoiceMedia">Mídia</string>
-    <string name="NM_MediaSendChoiceSetting">Escolher antes de enviar</string>
+    <string name="NM_MediaSendChoiceSetting">Perguntar antes de enviar</string>
     <string name="NM_MediaSendChoiceTitle">Formato de envio</string>
     <string name="NM_MediaSendChoiceVideo">Vídeo</string>
     <string name="NM_Menu_Haptic">Resposta tátil</string>
@@ -562,8 +562,8 @@
     <string name="NM_MsgSlideAction">Ação ao deslizar uma mensagem</string>
     <string name="NM_NM_AlreadyDownloading">⏳ O download já está em andamento. Aguarde.</string>
     <string name="NM_NM_AuthFailed">Não foi possível verificar. Tente de novo mais tarde.</string>
-    <string name="NM_NM_AutoDownload">Baixar ao enviar um link</string>
-    <string name="NM_NM_AutoDownload_Desc">Se uma mensagem contiver apenas um link compatível, o download começa automaticamente.</string>
+    <string name="NM_NM_AutoDownload">Download automático</string>
+    <string name="NM_NM_AutoDownload_Desc">Baixar a mídia ao enviar um único link sem texto</string>
     <string name="NM_NM_Download">Baixar</string>
     <string name="NM_NM_Downloading">⏳ Baixando…</string>
     <string name="NM_NM_FormatAudio">Áudio</string>
@@ -810,6 +810,7 @@
     <string name="NM_SettingsSectionMediaPlayback">Mídia e reprodução</string>
     <string name="NM_SettingsSectionMediaRecording">Mídia e gravação</string>
     <string name="NM_SettingsSectionNavigation">Navegação</string>
+    <string name="NM_AP_Header">Cabeçalho</string>
     <string name="NM_SettingsSectionNavigationHeader">Navegação e cabeçalho</string>
     <string name="NM_SettingsSectionNavigationLayout">Navegação e layout</string>
     <string name="NM_SettingsSectionNotificationsStories">Notificações e Stories</string>
@@ -891,7 +892,7 @@
     <string name="NM_StickerSavedHint">Sticker salvo em Downloads</string>
     <string name="NM_StickerSize">Tamanho dos stickers</string>
     <string name="NM_StickerSizeBig">Grande</string>
-    <string name="NM_StickerSizePreviewReply">Rumo à Lua 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">hahaha 😂</string>
     <string name="NM_StickerSizeSmall">Pequeno</string>
     <string name="NM_SwitchStyle">Estilo dos botões de alternância</string>

@@ -4,6 +4,7 @@ package org.telegram.ui.Components;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -11,11 +12,16 @@ import android.widget.LinearLayout;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 
+import app.nimarkogram.messenger.ui.MessageMenuCompactView;
+
 public class ChatScrimPopupContainerLayout extends LinearLayout {
 
     private ReactionsContainerLayout reactionsLayout;
     private ActionBarPopupWindow.ActionBarPopupWindowLayout popupWindowLayout;
     private View bottomView;
+    private MessageMenuCompactView compactPanel;
+    private boolean menuInteraction;
+    private int menuWidthLimit;
     private int maxHeight;
     private float popupLayoutLeftOffset;
     private float progressToSwipeBack;
@@ -29,10 +35,40 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
         setOrientation(LinearLayout.VERTICAL);
     }
 
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (menuWidthLimit > 0 && event.getActionMasked() == MotionEvent.ACTION_DOWN) menuInteraction = true;
+        return super.dispatchTouchEvent(event);
+    }
+
+    public boolean hasMenuInteraction() {
+        return menuInteraction;
+    }
+
+    public void setMenuWidthLimit(int pixels) {
+        menuWidthLimit = Math.max(0, pixels);
+    }
+
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        measurePopup(widthMeasureSpec, heightMeasureSpec, true);
+        if (compactPanel != null && compactPanel.fitMeasuredPanel()) {
+            measurePopup(widthMeasureSpec, heightMeasureSpec, false);
+        }
+        if (!dynamicHeight) maxHeight = getMeasuredHeight();
+    }
+
+    private void measurePopup(int widthMeasureSpec, int heightMeasureSpec, boolean fit) {
+        if (menuWidthLimit > 0 && (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                || MeasureSpec.getSize(widthMeasureSpec) > menuWidthLimit)) {
+            widthMeasureSpec = MeasureSpec.makeMeasureSpec(menuWidthLimit, MeasureSpec.AT_MOST);
+        }
         final int availableWidth = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
                 ? Integer.MAX_VALUE : MeasureSpec.getSize(widthMeasureSpec);
+        if (fit && compactPanel != null && availableWidth != Integer.MAX_VALUE) {
+            LayoutParams params = (LayoutParams) popupWindowLayout.getLayoutParams();
+            int margins = params == null ? 0 : params.leftMargin + params.rightMargin;
+            compactPanel.fitToWidth(availableWidth - margins);
+        }
         if (maxHeight != 0) {
             heightMeasureSpec = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
         }
@@ -131,9 +167,6 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
         if (tooSmall) {
             setMeasuredDimension(getMeasuredWidthAndState() | MEASURED_STATE_TOO_SMALL, getMeasuredHeightAndState());
         }
-        if (!dynamicHeight) {
-            maxHeight = getMeasuredHeight();
-        }
     }
 
     private void updatePopupTranslation() {
@@ -157,6 +190,13 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
 
     public void setPopupWindowLayout(ActionBarPopupWindow.ActionBarPopupWindowLayout popupWindowLayout) {
         this.popupWindowLayout = popupWindowLayout;
+        compactPanel = null;
+        for (int i = popupWindowLayout.getItemsCount() - 1; i >= 0; i--) {
+            if (popupWindowLayout.getItemAt(i) instanceof MessageMenuCompactView panel) {
+                compactPanel = panel;
+                break;
+            }
+        }
         popupWindowLayout.setOnSizeChangedListener(() -> {
             if (bottomView != null) {
                 bottomViewYOffset = popupWindowLayout.getVisibleHeight() - popupWindowLayout.getMeasuredHeight();

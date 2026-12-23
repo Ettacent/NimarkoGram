@@ -97,7 +97,7 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity imple
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(OrganizerToggleCell.Factory.of(ID_SHOW_TABS, R.string.NM_BT_ShowTabs,
-                0, AppConfig.showMainTabs));
+                R.string.NM_SettingsDesc_BottomTabs, AppConfig.showMainTabs));
 
         if (AppConfig.showMainTabs) {
             tabs.clear();
@@ -129,7 +129,8 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity imple
             }
 
             String sourceTitle = LocaleController.getString(MainTabsManager.INSTANCE.sourceTabTitle(currentAccount));
-            String hint = MainTabsManager.INSTANCE.hasNewsSource(currentAccount) ? null
+            String hint = MainTabsManager.INSTANCE.hasNewsSource(currentAccount)
+                    ? LocaleController.getString(R.string.NM_CP_Sources)
                     : LocaleController.getString(R.string.NM_BT_NoSourcesHint);
             items.add(UItem.asHeader(-1, sourceTitle));
             items.add(OrganizerToggleCell.Factory.of(ID_SHOW_SOURCE,
@@ -141,7 +142,7 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity imple
             items.add(UItem.asShadow(-6, null));
             items.add(UItem.asHeader(-4, LocaleController.getString(R.string.NM_SettingsSectionDisplay)));
             items.add(OrganizerToggleCell.Factory.of(ID_SHOW_TITLE, R.string.NM_BT_ShowTabsTitle,
-                    0, AppConfig.showMainTabsTitle));
+                    R.string.NM_SettingsDesc_BottomTabsTitle, AppConfig.showMainTabsTitle));
             items.add(OrganizerToggleCell.Factory.of(ID_SHOW_SEARCH_IN_TABS, R.string.NM_BT_ShowSearchInTabs,
                     R.string.NM_BT_ShowSearchInTabs_Desc, AppConfig.showSearchInTabs));
             items.add(OrganizerToggleCell.Factory.of(ID_FORCE_OPEN_CHATS, R.string.NM_BT_ForceOpenChats,

@@ -347,7 +347,7 @@
     <string name="NM_DocText">Текст</string>
     <string name="NM_DocTextTooLarge">Цей файл завеликий для вбудованого переглядача тексту.</string>
     <string name="NM_DocTimeout">Обробка документа тривала надто довго.</string>
-    <string name="NM_DocViewerDescription">Відкривайте PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) і текстові файли в NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">Відкривати PDF, DOCX, XLSX, PPTX і текстові файли</string>
     <string name="NM_DocViewerTitle">Вбудований переглядач документів</string>
     <string name="NM_DocZoomIn">Збільшити</string>
     <string name="NM_DocZoomOut">Зменшити</string>
@@ -483,7 +483,7 @@
     <string name="NM_MF_RegexPatterns">Регулярні вирази</string>
     <string name="NM_MF_Regex_Desc">Один вираз на рядок. Некоректні вирази пропускаються.</string>
     <string name="NM_MF_RevealFiltered">Показати відфільтроване повідомлення</string>
-    <string name="NM_MF_Title">Фільтрування повідомлень</string>
+    <string name="NM_MF_Title">Фільтр повідомлень</string>
     <string name="NM_MF_Translit">Виявляти транслітерацію</string>
     <string name="NM_MF_Translit_Desc">Враховує кириличні слова, записані латиницею. Трохи збільшує навантаження на процесор.</string>
     <string name="NM_MF_Transparent">Приглушувати відфільтровані повідомлення</string>
@@ -538,10 +538,10 @@
     <string name="NM_MediaGlow_Blur">Розмиття</string>
     <string name="NM_MediaGlow_Desc">Заповнює краї медіа м’яким розмитим тлом.</string>
     <string name="NM_MediaSendChoiceAudio">Аудіо</string>
-    <string name="NM_MediaSendChoiceDescription">Виберіть спосіб надсилання медіа.</string>
+    <string name="NM_MediaSendChoiceDescription">Пропонувати відео, аудіо або посилання</string>
     <string name="NM_MediaSendChoiceLink">Як посилання</string>
     <string name="NM_MediaSendChoiceMedia">Медіа</string>
-    <string name="NM_MediaSendChoiceSetting">Вибирати перед надсиланням</string>
+    <string name="NM_MediaSendChoiceSetting">Спосіб надсилання</string>
     <string name="NM_MediaSendChoiceTitle">Формат надсилання</string>
     <string name="NM_MediaSendChoiceVideo">Відео</string>
     <string name="NM_Menu_Haptic">Тактильний відгук</string>
@@ -569,8 +569,8 @@
     <string name="NM_MsgSlideAction">Дія після зсуву повідомлення</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Завантаження вже триває. Зачекайте.</string>
     <string name="NM_NM_AuthFailed">Не вдалося пройти перевірку. Спробуйте пізніше.</string>
-    <string name="NM_NM_AutoDownload">Завантажувати під час надсилання посилання</string>
-    <string name="NM_NM_AutoDownload_Desc">Якщо повідомлення містить лише підтримуване посилання, завантаження почнеться автоматично.</string>
+    <string name="NM_NM_AutoDownload">Автозавантаження</string>
+    <string name="NM_NM_AutoDownload_Desc">Завантажувати медіа, якщо надіслано одне посилання без тексту</string>
     <string name="NM_NM_Download">Завантажити</string>
     <string name="NM_NM_Downloading">⏳ Завантаження…</string>
     <string name="NM_NM_FormatAudio">Аудіо</string>
@@ -817,6 +817,7 @@
     <string name="NM_SettingsSectionMediaPlayback">Медіа й відтворення</string>
     <string name="NM_SettingsSectionMediaRecording">Медіа й запис</string>
     <string name="NM_SettingsSectionNavigation">Навігація</string>
+    <string name="NM_AP_Header">Заголовок</string>
     <string name="NM_SettingsSectionNavigationHeader">Навігація й заголовок</string>
     <string name="NM_SettingsSectionNavigationLayout">Навігація й компонування</string>
     <string name="NM_SettingsSectionNotificationsStories">Сповіщення й історії</string>
@@ -898,7 +899,7 @@
     <string name="NM_StickerSavedHint">Наліпку збережено в завантаженнях</string>
     <string name="NM_StickerSize">Розмір наліпок</string>
     <string name="NM_StickerSizeBig">Великий</string>
-    <string name="NM_StickerSizePreviewReply">До Місяця 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">ахаха 😂</string>
     <string name="NM_StickerSizeSmall">Малий</string>
     <string name="NM_SwitchStyle">Стиль перемикачів</string>

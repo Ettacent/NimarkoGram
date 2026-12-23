@@ -4,6 +4,7 @@
 
 package app.nimarkogram.messenger.preferences;
 
+import android.content.Context;
 import android.view.View;
 
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import org.telegram.messenger.R;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 
+import app.nimarkogram.messenger.preferences.components.TypingPreview;
 import app.nimarkogram.messenger.AppConfig;
 
 public class TextAnimPreferencesActivity extends BasePreferencesActivity {
@@ -23,6 +25,18 @@ public class TextAnimPreferencesActivity extends BasePreferencesActivity {
     private static final int ID_DELETE  = 203;
     private static final int ID_SPOILER = 204;
 
+    private TypingPreview preview;
+
+    @Override public View createView(Context context) {
+        preview = new TypingPreview(context, getResourceProvider());
+        return super.createView(context);
+    }
+
+    @Override public void onPause() {
+        if (preview != null) preview.endEditing();
+        super.onPause();
+    }
+
     @Override
     public String getTitle() {
         return LocaleController.getString(R.string.NM_TA_Title);
@@ -30,6 +44,7 @@ public class TextAnimPreferencesActivity extends BasePreferencesActivity {
 
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (preview != null) items.add(UItem.asCustom(preview));
         items.add(UItem.asHeader(-1, LocaleController.getString(R.string.NM_TA_HeaderMain)));
         items.add(UItem.asButtonCheck(ID_MASTER,
                         LocaleController.getString(R.string.NM_TA_Master),

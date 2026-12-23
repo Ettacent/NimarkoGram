@@ -8,12 +8,12 @@
  *
  */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
+
 package app.nimarkogram.messenger.camera;
 
 import android.view.MotionEvent;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -66,10 +66,12 @@ public class CameraTypeSelector extends LinearLayout {
     int currentIcon = AppConfig.cameraType;
 
     private final NumberPicker numberPicker;
+    private final int[] previewLocation = new int[2];
     private final FrameLayout preview;
 
     private final RectF rect = new RectF();
     private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textMeasure = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pickerDividersPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private ValueAnimator animator;
@@ -78,6 +80,7 @@ public class CameraTypeSelector extends LinearLayout {
     public CameraTypeSelector(Context context) {
         super(context);
 
+        textMeasure.setTextSize(AndroidUtilities.dp(13));
         pickerDividersPaint.setStyle(Paint.Style.STROKE);
         pickerDividersPaint.setStrokeCap(Paint.Cap.ROUND);
         pickerDividersPaint.setStrokeWidth(AndroidUtilities.dp(2));
@@ -86,8 +89,15 @@ public class CameraTypeSelector extends LinearLayout {
         outlinePaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_switchTrack), 0x3F));
 
         preview = new FrameLayout(context) {
+            private final CameraClusterDrawable cameraCluster = new CameraClusterDrawable();
+            private final Rect rect1 = new Rect();
+            private final GradientDrawable fade = new GradientDrawable();
+            private final float rad = AndroidUtilities.dp(15);
+            private final ShapeDrawable phoneDrawable = new ShapeDrawable(new RoundRectShape(
+                    new float[]{rad, rad, rad, rad, 0, 0, 0, 0}, null, null));
+            private int background;
+
             @Override
-            @SuppressLint("DrawAllocation")
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
                 int color = Theme.getColor(Theme.key_switchTrack);
@@ -95,8 +105,9 @@ public class CameraTypeSelector extends LinearLayout {
                 int g = Color.green(color);
                 int b = Color.blue(color);
 
-                int left = getMeasuredWidth() / 2 - AndroidUtilities.dp(90);
-                int right = getMeasuredWidth() / 2 + AndroidUtilities.dp(90);
+                int half = Math.min(AndroidUtilities.dp(90), Math.max(0, getMeasuredWidth() / 2 - AndroidUtilities.dp(4)));
+                int left = getMeasuredWidth() / 2 - half;
+                int right = getMeasuredWidth() / 2 + half;
                 int top = AndroidUtilities.dp(18);
                 int bottom = getMeasuredHeight() - top;
 
@@ -104,10 +115,8 @@ public class CameraTypeSelector extends LinearLayout {
 
                 float stroke = outlinePaint.getStrokeWidth() / 2;
 
-                Rect rect1 = new Rect();
-                int rad = AndroidUtilities.dp(15);
-                ShapeDrawable phoneDrawable = new ShapeDrawable(new RoundRectShape(new float[]{rad, rad, rad, rad, 0, 0, 0, 0}, null, null));
-
+                outlinePaint.setColor(ColorUtils.setAlphaComponent(color, 0x3F));
+                phoneDrawable.getPaint().setStyle(Paint.Style.FILL);
                 rect.set(left, top, right, bottom);
                 rect.round(rect1);
                 phoneDrawable.setBounds(rect1);
@@ -120,13 +129,15 @@ public class CameraTypeSelector extends LinearLayout {
                 phoneDrawable.getPaint().set(outlinePaint);
                 phoneDrawable.draw(canvas);
 
-                GradientDrawable gd = new GradientDrawable(
-                        GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0x00, Theme.getColor(Theme.key_windowBackgroundWhite)}
-                );
-                gd.setCornerRadius(0f);
-                gd.setBounds((int) (left - stroke), (int) (3 * getMeasuredHeight() / 4 - stroke), (int) (right + stroke), (int) (bottom + stroke));
-                gd.draw(canvas);
+                int next = Theme.getColor(Theme.key_windowBackgroundWhite);
+                if (background != next) {
+                    background = next;
+                    fade.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+                    fade.setColors(new int[]{0, background});
+                }
+                fade.setBounds((int) (left - stroke), (int) (3 * getMeasuredHeight() / 4 - stroke),
+                        (int) (right + stroke), (int) (bottom + stroke));
+                fade.draw(canvas);
 
                 Drawable d = ContextCompat.getDrawable(context, icons[currentIcon]);
                 int ICON_WIDTH = AndroidUtilities.dp(16 + 2 * progress);
@@ -140,14 +151,6 @@ public class CameraTypeSelector extends LinearLayout {
                 d.setColorFilter(new PorterDuffColorFilter(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_switchTrack), (int) (0x4F * progress)), PorterDuff.Mode.MULTIPLY));
                 d.draw(canvas);
 
-                gd.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-                gd.setColors(new int[]{0x00, Color.argb(30, r, g, b)});
-                gd.setCornerRadius(AndroidUtilities.dp(25));
-
-                Theme.dialogs_onlineCirclePaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_switchTrack), 0x3F));
-                outlinePaint.setStrokeWidth(Math.max(3, AndroidUtilities.dp(1.5f)));
-
-                CameraClusterDrawable cameraCluster = new CameraClusterDrawable();
                 cameraCluster.draw(
                         canvas,
                         left + AndroidUtilities.dp(16),
@@ -161,6 +164,9 @@ public class CameraTypeSelector extends LinearLayout {
         addView(preview, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1.0f));
 
         numberPicker = new NumberPicker(context, 13) {
+            @Override protected float getTopFadingEdgeStrength() { return .48f; }
+            @Override protected float getBottomFadingEdgeStrength() { return .48f; }
+
             @Override
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
@@ -182,8 +188,12 @@ public class CameraTypeSelector extends LinearLayout {
             onSelectedCamera(newVal);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                    && context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
-                LaunchActivity.makeRipple((preview.getLeft() | preview.getRight()) / 2f, AndroidUtilities.dp(230), 5);
+                    && context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT
+                    && preview.isShown() && preview.getWidth() > 0 && preview.getHeight() > 0
+                    && app.nimarkogram.messenger.ui.MessageMenuTelegramPlus.shouldAnimate()) {
+                preview.getLocationInWindow(previewLocation);
+                LaunchActivity.makeRipple(previewLocation[0] + preview.getWidth() * .5f,
+                        previewLocation[1] + preview.getHeight() * .5f, 1.5f);
             }
 
             updateIcon(true);
@@ -191,7 +201,7 @@ public class CameraTypeSelector extends LinearLayout {
         });
         int selectedButton = AppConfig.cameraType;
         numberPicker.setValue(selectedButton);
-        addView(numberPicker, LayoutHelper.createFrame(132, 102, Gravity.RIGHT, 0, 33, 21, 33));
+        addView(numberPicker, LayoutHelper.createLinear(132, 102, Gravity.CENTER_VERTICAL));
         updateIcon(false);
     }
 
@@ -276,33 +286,42 @@ public class CameraTypeSelector extends LinearLayout {
     }
 
     public void updateIcon(boolean animate) {
-        if (animate) {
-            animator = ValueAnimator.ofFloat(1f, 0f).setDuration(100);
-            animator.setInterpolator(Easings.easeInOutQuad);
-            animator.addUpdateListener(animation -> {
-                progress = (Float) animation.getAnimatedValue();
-                preview.invalidate();
-            });
-            animator.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    super.onAnimationEnd(animation);
-                    currentIcon = AppConfig.cameraType;
-                    animator.setFloatValues(0f, 1f);
-                    animator.removeAllListeners();
-                    animator.start();
-                }
-            });
-            animator.start();
-        } else {
+        if (animator != null) {
+            animator.cancel();
+            animator = null;
+        }
+        final int next = AppConfig.cameraType;
+        if (!animate || !isAttachedToWindow() || !app.nimarkogram.messenger.ui.MessageMenuTelegramPlus.shouldAnimate()) {
+            currentIcon = next;
             progress = 1f;
             preview.invalidate();
+            return;
         }
+        animator = ValueAnimator.ofFloat(progress, 0f, 1f).setDuration(200);
+        animator.setInterpolator(Easings.easeInOutQuad);
+        animator.addUpdateListener(animation -> {
+            progress = (float) animation.getAnimatedValue();
+            if (animation.getAnimatedFraction() >= .5f) currentIcon = next;
+            preview.invalidate();
+        });
+        animator.start();
+        app.nimarkogram.messenger.utils.UiAnimationClock.track(animator);
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        updateIcon(false);
+        super.onDetachedFromWindow();
     }
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(168), MeasureSpec.EXACTLY));
+        int width = MeasureSpec.getSize(widthMeasureSpec);
+        Paint measure = textMeasure;
+        float widest = 0;
+        for (String value : strings) widest = Math.max(widest, measure.measureText(value));
+        numberPicker.getLayoutParams().width = Math.min(Math.max(AndroidUtilities.dp(132),
+                (int) Math.ceil(widest) + AndroidUtilities.dp(16)), Math.max(AndroidUtilities.dp(100), width - AndroidUtilities.dp(104)));
+        super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(168), MeasureSpec.EXACTLY));
     }
 
     @Override

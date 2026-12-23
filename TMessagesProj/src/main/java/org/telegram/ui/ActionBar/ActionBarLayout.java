@@ -1303,7 +1303,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             bottomSheetTabsClip.clip(canvas, withShadow, isKeyboardVisible, getWidth(), (int) getY() + getHeight(), 1.0f);
             withShadow = false;
         }
-        if (!materialTransitionActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isSheet && (!USE_SPRING_ANIMATION || !isTransitionAnimationInProgress() && !animationInProgress) && (translationX != 0 || overrideWidthOffset != -1)) {
+        if (!materialTransitionActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isSheet && (!app.nimarkogram.messenger.AppConfig.isSpringAnimationEnabled() || !isTransitionAnimationInProgress() && !animationInProgress) && (translationX != 0 || overrideWidthOffset != -1)) {
             if (child == containerView) {
                 final WindowInsets insets = getRootWindowInsets();
                 if (insets != null) {
@@ -1392,7 +1392,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     ? 1f
                     : MathUtils.clamp(translationX / (float) dp(20), 0f, 1f);
             if (child == containerView) {
-                int baseAlpha = USE_SPRING_ANIMATION ? MathUtils.clamp(255 * widthOffset / width, 0, 255) : MathUtils.clamp(255 * widthOffset / dp(20), 0, 255);
+                int baseAlpha = app.nimarkogram.messenger.AppConfig.isSpringAnimationEnabled() ? MathUtils.clamp(255 * widthOffset / width, 0, 255) : MathUtils.clamp(255 * widthOffset / dp(20), 0, 255);
                 final int alpha = (int) (baseAlpha * edgeTaper);
                 if (alpha > 0) {
                     final int tabsHeight = getBottomTabsHeight(false);
@@ -3097,17 +3097,17 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     public boolean isMaterialNavigationEnabled() {
-        return USE_MATERIAL_ANIMATION;
+        return app.nimarkogram.messenger.AppConfig.isMaterialAnimationEnabled();
     }
 
     private boolean shouldUseMaterialAnimationForTransition() {
-        return USE_MATERIAL_ANIMATION
+        return app.nimarkogram.messenger.AppConfig.isMaterialAnimationEnabled()
                 && !isCommunityDialogsFragment(oldFragment)
                 && !isCommunityDialogsFragment(newFragment);
     }
 
     private boolean shouldUseMaterialAnimationForStack() {
-        return USE_MATERIAL_ANIMATION && !inPreviewMode && !transitionAnimationPreviewMode
+        return app.nimarkogram.messenger.AppConfig.isMaterialAnimationEnabled() && !inPreviewMode && !transitionAnimationPreviewMode
                 && MessagesController.getGlobalMainSettings().getBoolean("view_animations", true)
                 && !isCommunityDialogsFragment(getLastFragment())
                 && !isCommunityDialogsFragment(getBackgroundFragment());
@@ -3118,13 +3118,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private boolean shouldUseSpringAnimationForTransition() {
-        return USE_SPRING_ANIMATION
+        return app.nimarkogram.messenger.AppConfig.isSpringAnimationEnabled()
                 && !isCommunityDialogsFragment(oldFragment)
                 && !isCommunityDialogsFragment(newFragment);
     }
 
     private boolean shouldUseSpringAnimationForStack() {
-        return USE_SPRING_ANIMATION
+        return app.nimarkogram.messenger.AppConfig.isSpringAnimationEnabled()
                 && !isCommunityDialogsFragment(getLastFragment())
                 && !isCommunityDialogsFragment(getBackgroundFragment());
     }
@@ -3860,7 +3860,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         layoutParams.height = LayoutHelper.MATCH_PARENT;
         fragment.fragmentView.setLayoutParams(layoutParams);
 
-        if (USE_SPRING_ANIMATION && !isCommunityDialogsFragment(fragment)) {
+        if (app.nimarkogram.messenger.AppConfig.isSpringAnimationEnabled() && !isCommunityDialogsFragment(fragment)) {
             final View view = fragment.fragmentView;
             previewExpandView = view;
 
@@ -5272,8 +5272,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private DynamicAnimation.OnAnimationEndListener currentSpringEndListener;
     private AnimatorSet previewExpandAnimator;
     private View previewExpandView;
-    private final boolean USE_SPRING_ANIMATION = app.nimarkogram.messenger.AppConfig.isSpringAnimationEnabled();
-    private final boolean USE_MATERIAL_ANIMATION = app.nimarkogram.messenger.AppConfig.isMaterialAnimationEnabled();
     private static final boolean USE_ACTIONBAR_CROSSFADE = false;
     private final float SPRING_STIFFNESS = 700f;
     private final float SPRING_STIFFNESS_PREVIEW = 650f;

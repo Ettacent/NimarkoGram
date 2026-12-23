@@ -822,6 +822,8 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                 final boolean multiline = true;
                 checkCell1.setAnimationsEnabled(checkCell1.itemId == item.id);
                 checkCell1.setTextAndValueAndCheck(item.text, item.subtext, item.checked, 0, multiline, divider);
+                checkCell1.setEnabled(item.enabled);
+                checkCell1.setAlpha(item.enabled ? 1f : .5f);
                 checkCell1.itemId = item.id;
                 break;
             case VIEW_TYPE_ICON_TEXT_CHECK:

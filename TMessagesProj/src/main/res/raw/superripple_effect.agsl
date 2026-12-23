@@ -1,3 +1,4 @@
+/* Modifications Copyright (C) 2026 Ettacent */
 uniform shader img;
 
 uniform float density;
@@ -24,7 +25,7 @@ float3 rippleOffset_ios(float2 position, float2 center, float intensity, float t
     float decay = intensity > 1.0 ? 5.5 : 10.0;
 
     float dist = length(position - center);
-    if (dist < 9.0 * density) return float3(0.0);
+    float falloff = smoothstep(0.0, max(1.0, 60.0 * density), dist);
 
     float delay = dist / speed;
     time -= delay;
@@ -42,8 +43,9 @@ float3 rippleOffset_ios(float2 position, float2 center, float intensity, float t
         rippleAmount *= mix(0.4, 1.0, clamp((dist - 60.0 * density) / (20.0 * density), 0.0, 1.0));
     }
 
+    rippleAmount *= falloff;
     return float3(
-        normalize(position - center) * rippleAmount,
+        (position - center) / max(dist, 0.001) * rippleAmount,
         (intensity > 1.0 ? 0.17 : 0.11) * (rippleAmount / amplitude)
     );
 }

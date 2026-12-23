@@ -2,7 +2,7 @@
 <!-- Modifications Copyright (C) 2026 Ettacent -->
 <resources>
     <string name="NM_DocViewerTitle">Встроенный просмотр документов</string>
-    <string name="NM_DocViewerDescription">Открывать PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) и текстовые файлы внутри NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">Открывать PDF, DOCX, XLSX, PPTX и текстовые файлы</string>
     <string name="NM_DocChooseSheet">Выбрать лист</string>
     <string name="NM_DocOfficeTooLarge">Этот документ слишком большой или сложный для встроенного просмотра Office.</string>
     <string name="NM_DocOfficeWebView">Для просмотра Office нужна совместимая версия Android System WebView. Обновите её и попробуйте снова.</string>

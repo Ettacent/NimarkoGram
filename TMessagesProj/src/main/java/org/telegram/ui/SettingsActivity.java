@@ -1720,6 +1720,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private Drawable dynamicSettingsIcon;
         private final LinearLayout textLayout;
         private final ReflowTextView titleView;
+        private ReflowTextView stackedValue;
+        private org.telegram.ui.Components.MessagePreviewCrossfade valueReflow;
+        private int valueStartHeight;
+        private int valueStartWidth;
+        private boolean adaptiveValue;
+        private boolean keepValueBelow;
         private final ReflowTextView subtitleView;
         private org.telegram.ui.Components.AnimatedTextView valueView;
         private final boolean mini;
@@ -1751,7 +1757,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
             iconLayout.addView(iconView, LayoutHelper.createFrame(24, 24, Gravity.CENTER));
 
-            textLayout = new LinearLayout(context);
+            textLayout = new LinearLayout(context) {
+                @Override protected boolean drawChild(Canvas canvas, View child, long time) {
+                    if (child == stackedValue && valueReflow != null && valueReflow.isRunning()) return false;
+                    return super.drawChild(canvas, child, time);
+                }
+            };
             textLayout.setOrientation(VERTICAL);
 
             titleView = new ReflowTextView(context);
@@ -1780,6 +1791,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
             if (valueView != null) {
                 valueView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+            }
+            if (stackedValue != null) {
+                stackedValue.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
             }
             iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
             if (hasIconColors) {
@@ -2007,6 +2021,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
             titleView.resetFade();
             subtitleView.resetFade();
+            if (valueReflow != null) valueReflow.finish();
+            if (stackedValue != null) stackedValue.resetFade();
             boundSettingItem = null;
             super.onDetachedFromWindow();
         }
@@ -2084,6 +2100,28 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             animated = animated && isAttachedToWindow() && SharedConfig.animationsEnabled()
                     && (android.os.Build.VERSION.SDK_INT >= 26 ? android.animation.ValueAnimator.areAnimatorsEnabled()
                             : AndroidUtilities.getAnimatorDurationScale() > 0f);
+            if (valueReflow != null && (!animated || !adaptiveValue)) valueReflow.finish();
+            if (animated && adaptiveValue && valueView != null && isLaidOut() && isShown()
+                    && (long) getWidth() * getHeight() <= 1_000_000L && !Theme.isAnimatingColor()
+                    && !AndroidUtilities.isAccessibilityTouchExplorationEnabled()) {
+                boolean stacked = stackedValue != null && stackedValue.getVisibility() == VISIBLE;
+                int limit = Math.min(dp(144), getWidth() * 2 / 5);
+                if ((stacked || shouldStack(getWidth(), limit, value))
+                        && !TextUtils.equals(value, valueView.getText())) {
+                    if (valueReflow == null) {
+                        valueReflow = new org.telegram.ui.Components.MessagePreviewCrossfade(this, () -> {
+                            if (!valueReflow.isRunning()) textLayout.invalidate();
+                            requestLayout();
+                        });
+                        valueReflow.setFadeThrough(true);
+                    }
+                    valueStartHeight = getHeight();
+                    valueStartWidth = getWidth();
+                    textLayout.invalidate();
+                    valueReflow.capture(this::drawValueText);
+                    animated = false;
+                }
+            }
             titleView.setAnimateWidthChanges(animated && twoLines && !mini);
             subtitleView.setAnimateWidthChanges(animated);
             final boolean show = !TextUtils.isEmpty(value);
@@ -2091,18 +2129,101 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 if (!show) return;
                 createValueView();
             }
-            final boolean reveal = animated && show && valueView.getVisibility() != View.VISIBLE;
+            if (stackedValue != null && stackedValue.getVisibility() == VISIBLE) {
+                stackedValue.setSubtitle(value, animated);
+                if (!show || !adaptiveValue) stackedValue.setVisibility(GONE);
+            }
+            boolean stacked = adaptiveValue && stackedValue != null && stackedValue.getVisibility() == VISIBLE;
+            final boolean reveal = animated && !stacked && show && valueView.getVisibility() != View.VISIBLE;
             if (!animated || !show) {
                 valueView.animate().cancel();
                 valueView.setAlpha(1f);
             }
+            if (adaptiveValue) requestLayout();
             if (reveal) valueView.setAlpha(0f);
-            valueView.setVisibility(show ? View.VISIBLE : View.GONE);
-            valueView.setText(value, animated && !reveal);
+            valueView.setVisibility(show && !stacked ? View.VISIBLE : View.GONE);
+            valueView.setText(value, animated && !reveal && !stacked);
             if (reveal) {
                 valueView.animate().alpha(1f).setDuration(220)
                         .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
             }
+        }
+
+        private static int margins(View view) {
+            MarginLayoutParams lp = (MarginLayoutParams) view.getLayoutParams();
+            return lp.leftMargin + lp.rightMargin;
+        }
+
+        private void drawValueText(Canvas canvas) {
+            if (valueView.getVisibility() == VISIBLE) {
+                super.drawChild(canvas, valueView, getDrawingTime());
+            } else if (stackedValue != null && stackedValue.getVisibility() == VISIBLE) {
+                int save = canvas.save();
+                canvas.translate(textLayout.getX() + stackedValue.getX(), textLayout.getY() + stackedValue.getY());
+                stackedValue.draw(canvas);
+                canvas.restoreToCount(save);
+            }
+        }
+
+        @Override protected void dispatchDraw(Canvas canvas) {
+            if (valueReflow == null || !valueReflow.isRunning()) {
+                super.dispatchDraw(canvas);
+                return;
+            }
+            if (iconLayout.getVisibility() == VISIBLE) super.drawChild(canvas, iconLayout, getDrawingTime());
+            super.drawChild(canvas, textLayout, getDrawingTime());
+            valueReflow.draw(canvas, this::drawValueText);
+        }
+
+        private boolean shouldStack(int width, int limit, CharSequence current) {
+            if (!adaptiveValue || mini || drawDividers || !twoLines || TextUtils.isEmpty(current)) return false;
+            if (keepValueBelow) return true;
+            int value = (int) Math.ceil(android.text.Layout.getDesiredWidth(current, valueView.getPaint()));
+            if (value > limit) return true;
+            int available = width - getPaddingLeft() - getPaddingRight() - margins(textLayout) - margins(valueView) - value;
+            if (iconLayout.getVisibility() != GONE) available -= margins(iconLayout) + iconLayout.getLayoutParams().width;
+            if (available < dp(112) || iconLayout.getVisibility() != GONE && width < dp(320)) return true;
+            CharSequence title = titleView.getText();
+            Paint paint = titleView.getPaint();
+            int start = 0;
+            for (int i = 0; i <= title.length(); ++i) {
+                if (i == title.length() || Character.isWhitespace(title.charAt(i))) {
+                    if (i > start && paint.measureText(title, start, i) > available) return true;
+                    start = i + 1;
+                }
+            }
+            return android.text.Layout.getDesiredWidth(subtitleView.getText(), subtitleView.getPaint()) > 2.6f * available;
+        }
+
+        private void arrangeValue(int width, int limit) {
+            if (!adaptiveValue && stackedValue == null) return;
+            boolean stack = shouldStack(width, limit, valueView.getText());
+            if (stack) {
+                if (stackedValue == null) {
+                    stackedValue = new ReflowTextView(getContext());
+                    stackedValue.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+                    stackedValue.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+                    stackedValue.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
+                    stackedValue.setMaxLines(3);
+                    stackedValue.setEllipsize(TextUtils.TruncateAt.END);
+                    textLayout.addView(stackedValue, LayoutHelper.createLinear(
+                            LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
+                }
+                stackedValue.setTranslationX(titleView.getTranslationX());
+                if (!TextUtils.equals(stackedValue.getText(), valueView.getText())) {
+                    stackedValue.setSubtitle(valueView.getText(), false);
+                }
+            }
+            if (stackedValue != null) {
+                if (!stack && stackedValue.getVisibility() == VISIBLE) stackedValue.resetFade();
+                stackedValue.setVisibility(stack ? VISIBLE : GONE);
+            }
+            if (stack && valueView.getVisibility() == VISIBLE) {
+                valueView.animate().cancel();
+                valueView.cancelAnimation();
+                valueView.setAlpha(1f);
+            }
+            valueView.setVisibility(stack || TextUtils.isEmpty(valueView.getText()) ? GONE : VISIBLE);
         }
 
         @Override
@@ -2110,7 +2231,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             int width = MeasureSpec.makeMeasureSpec(
                     MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY);
             if (valueView != null) {
-                valueView.setMaxWidth(Math.min(dp(144), MeasureSpec.getSize(widthMeasureSpec) * 2 / 5));
+                int pixels = MeasureSpec.getSize(widthMeasureSpec);
+                int limit = Math.min(dp(144), pixels * 2 / 5);
+                valueView.setMaxWidth(limit);
+                arrangeValue(pixels, limit);
             }
             if (mini || !twoLines) {
                 super.onMeasure(width, MeasureSpec.makeMeasureSpec(dp(mini ? 44 : 50), MeasureSpec.EXACTLY));
@@ -2120,6 +2244,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             super.onMeasure(width, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
             int height = Math.max(dp(60), textLayout.getMeasuredHeight() + dp(16));
             super.onMeasure(width, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+            if (valueReflow != null && valueReflow.isRunning()) {
+                if (getMeasuredWidth() != valueStartWidth || Theme.isAnimatingColor()) {
+                    valueReflow.finish();
+                } else {
+                    int h = Math.round(valueStartHeight + (height - valueStartHeight) * valueReflow.getProgress());
+                    setMeasuredDimension(getMeasuredWidth(), h);
+                }
+            }
         }
 
         public static class Background extends Drawable {
@@ -2187,7 +2319,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 int iconColorTop    = (int) item.longValue;
                 int iconColorBottom = (int) (item.longValue >>> 32);
                 SettingCell cell = (SettingCell) view;
-                cell.setDrawDividers(item.intValue == 1);
+                cell.setDrawDividers((item.intValue & 1) != 0);
+                cell.keepValueBelow = (item.intValue & KEEP_BELOW) != 0;
+                cell.adaptiveValue = (item.intValue & ADAPT_VALUE) != 0;
                 boolean animateValue = cell.isAttachedToWindow() && cell.boundSettingItem != null
                         && equals(cell.boundSettingItem, item);
                 cell.boundSettingItem = item;
@@ -2210,8 +2344,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 return a.itemEquals(b) && a.enabled == b.enabled;
             }
 
+            private static final int ADAPT_VALUE = 2;
+
+            private static final int KEEP_BELOW = 4;
+
+            public static void keepValueBelowDescription(UItem item) {
+                item.intValue |= ADAPT_VALUE | KEEP_BELOW;
+            }
+
+            public static void allowValueBelowDescription(UItem item) {
+                item.intValue |= ADAPT_VALUE;
+            }
+
             public static UItem withDividers(UItem item) {
-                item.intValue = 1;
+                item.intValue |= 1;
                 return item;
             }
 

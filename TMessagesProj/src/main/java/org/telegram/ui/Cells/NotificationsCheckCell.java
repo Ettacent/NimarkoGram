@@ -193,13 +193,7 @@ public class NotificationsCheckCell extends FrameLayout {
 
     public void setMultiline(boolean multiline) {
         isMultiline = multiline;
-        if (multiline) {
-            textView.setSingleLine(false);
-            textView.setMaxLines(2);
-        } else {
-            textView.setSingleLine(true);
-            textView.setMaxLines(1);
-        }
+        textView.setSingleLine(!multiline);
         if (multiline) {
             multilineValueTextView.setVisibility(View.VISIBLE);
             valueTextView.setVisibility(View.GONE);

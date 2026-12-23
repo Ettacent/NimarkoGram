@@ -15,336 +15,222 @@
 package app.nimarkogram.messenger.preferences.folders.cells;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
-import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
-import android.graphics.RectF;
-import android.graphics.Region;
-import android.graphics.drawable.Drawable;
-import android.text.TextPaint;
 import android.view.Gravity;
-import android.widget.FrameLayout;
+import android.view.View;
+import android.view.MotionEvent;
+import android.widget.LinearLayout;
 
-import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
-import androidx.annotation.NonNull;
-import androidx.core.content.ContextCompat;
-import androidx.core.graphics.ColorUtils;
-
-import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.Easings;
+import org.telegram.ui.Cells.DialogCell;
+import org.telegram.ui.Components.FilterTabsView;
 import org.telegram.ui.Components.LayoutHelper;
-
-import java.util.Objects;
+import org.telegram.ui.Components.AnimatedFloat;
+import org.telegram.ui.Components.MessagePreviewCrossfade;
+import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
+import org.telegram.utils.glass.source.GlassSourceColor;
 
 import app.nimarkogram.messenger.AppConfig;
-import app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper;
+import app.nimarkogram.messenger.ui.MessageMenuTelegramPlus;
 
-@SuppressLint("ViewConstructor")
-public class FoldersPreviewCell extends FrameLayout {
+public final class FoldersPreviewCell extends LinearLayout implements Theme.Colorable {
+    private final Theme.ResourcesProvider colors;
+    private final AnimatedFloat placement = new AnimatedFloat(this, 280, CubicBezierInterpolator.EASE_BOTH);
+    private final MessagePreviewCrossfade titleChange, styleChange;
+    private final ActionBar bar;
+    private final FilterTabsView tabs;
+    private final DialogCell conversation;
+    private final String activeFolder;
+    private boolean animateNext;
+    private boolean atBottom;
+    private boolean hideAll;
+    private boolean hideCounters;
+    private int displayMode = -1;
 
-    private final FrameLayout preview;
-
-    private final RectF rect = new RectF();
-    private final TextPaint textPaint = new SystemTextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint outlinePaint2 = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-    private float hideAllChatsProgress;
-    private float iconProgress = 0f, titleProgress = 0f;
-    private float counterProgress = 0f;
-    private String allChatsTabName;
-    private String allChatsTabIcon;
-
-    private ValueAnimator animator;
-
-    private final String[][] filters = new String[][]{
-            {getString(R.string.FilterAllChats), "💬"},
-            {getString(R.string.FilterGroups), "👥"},
-            {getString(R.string.FilterBots), "🤖"},
-            {getString(R.string.FilterChannels), "📢"},
-            {getString(R.string.FilterNameNonMuted), "🔔"},
-            {getString(R.string.FilterContacts), "🏠"},
-            {getString(R.string.FilterNonContacts), "🎭"},
-    };
-
-    public FoldersPreviewCell(Context context) {
+    public FoldersPreviewCell(Context context, BaseFragment owner) {
         super(context);
-        setWillNotDraw(false);
+        colors = owner.getResourceProvider();
+        activeFolder = getString(R.string.FilterGroups);
+        setOrientation(VERTICAL);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        setClipToPadding(true);
+        bar = new ActionBar(context, colors);
+        bar.setOccupyStatusBar(false);
+        bar.setCastShadows(false);
+        addView(bar, LayoutHelper.createLinear(-1, -2));
 
-        outlinePaint.setStyle(Paint.Style.STROKE);
-        outlinePaint.setColor(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_switchTrack), 0x3F));
-        outlinePaint.setStrokeWidth(Math.max(2, dp(1f)));
+        titleChange = new MessagePreviewCrossfade(bar, this::invalidate);
+        titleChange.setFadeThrough(true);
+        tabs = new FilterTabsView(context, colors) {
+            private final AnimatedFloat stroke = new AnimatedFloat(this, 200, CubicBezierInterpolator.EASE_OUT);
 
-        preview = new FrameLayout(context) {
-            @SuppressLint("DrawAllocation")
-            @Override
-            protected void onDraw(@NonNull Canvas canvas) {
-                int color = Theme.getColor(Theme.key_switchTrack);
-                int r = Color.red(color);
-                int g = Color.green(color);
-                int b = Color.blue(color);
-                float w = getMeasuredWidth();
-                float h = getMeasuredHeight();
+            @Override protected int getTabDisplayMode() {
+                return displayMode < 0 ? AppConfig.tabMode : displayMode;
+            }
 
-                float frameStartX = dp(10);
-                float contentInset = dp(5);
-
-                float chipHeight = dp(32);
-                float paddingAround = dp(5);
-
-                float centerY = h / 2;
-
-                float frameTop = centerY - (chipHeight / 2) - paddingAround;
-                float frameBottom = centerY + (chipHeight / 2) + paddingAround;
-                float frameLeft = frameStartX;
-                float frameRight = w - frameStartX;
-
-                float startX = frameLeft + contentInset;
-
-                rect.set(frameLeft, frameTop, frameRight, frameBottom);
-                Theme.dialogs_onlineCirclePaint.setColor(Color.argb(20, r, g, b));
-                canvas.drawRoundRect(rect, dp(50), dp(50), Theme.dialogs_onlineCirclePaint);
-
-                float stroke = outlinePaint.getStrokeWidth() / 2;
-                rect.set(frameLeft + stroke, frameTop + stroke, frameRight - stroke, frameBottom - stroke);
-                canvas.drawRoundRect(rect, dp(50), dp(50), outlinePaint);
-
-                canvas.save();
-
-                Path frameClip = new Path();
-                frameClip.addRoundRect(
-                        frameLeft + stroke,
-                        frameTop + stroke,
-                        frameRight - stroke,
-                        frameBottom - stroke,
-                        dp(50),
-                        dp(50),
-                        Path.Direction.CW
-                );
-                canvas.clipPath(frameClip);
-
-                if (AppConfig.tabStyleStroke) {
-                    outlinePaint2.setStyle(Paint.Style.STROKE);
-                    outlinePaint2.setStrokeWidth(Math.max(5, AndroidUtilities.dp(0.5f)));
-                    outlinePaint2.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteValueText));
-                }
-
-                float startY = h - dp(4) - dpf2(4.5f) - stroke;
-
-                @SuppressLint("DrawAllocation") Path tab = new Path();
-                tab.addRect(0, startY + dp(4), getMeasuredWidth(), startY + dp(10), Path.Direction.CCW);
-                canvas.clipPath(tab, Region.Op.DIFFERENCE);
-
-                textPaint.setTypeface(AndroidUtilities.bold());
-
-                for (int i = 0; i < filters.length; i++) {
-                    textPaint.setTextSize(dp(15));
-
-                    String name = i == 0 ? allChatsTabName : filters[i][0];
-
-                    if (i == 0) {
-                        textPaint.setColor(ColorUtils.blendARGB(0x00, Theme.getColor(Theme.key_windowBackgroundWhiteValueText), hideAllChatsProgress));
-                        textPaint.setTextScaleX(hideAllChatsProgress * titleProgress);
-
-                        int chipBgColor = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_windowBackgroundWhiteValueText), 0x2F);
-                        Theme.dialogs_onlineCirclePaint.setColor(ColorUtils.blendARGB(0x00, chipBgColor, hideAllChatsProgress));
-                    } else {
-                        textPaint.setColor(ColorUtils.blendARGB(0x00, color, titleProgress));
-                        textPaint.setTextScaleX(titleProgress);
-                    }
-
-                    Drawable icon = ContextCompat.getDrawable(context, FolderIconHelper.getTabIcon(i == 0 ? allChatsTabIcon : filters[i][1])).mutate();
-                    icon.setColorFilter(new PorterDuffColorFilter(ColorUtils.blendARGB(0x00, i == 0 ? textPaint.getColor() : color, iconProgress), PorterDuff.Mode.MULTIPLY));
-
-                    float sw = textPaint.measureText(name) + dp(30 + 4) * iconProgress + (i == 0 ? dpf2(24) * counterProgress : 1) + 14 * (1 - iconProgress) * titleProgress - dp(4) * iconProgress * (1 - titleProgress) * counterProgress;
-                    float itemGap = dp(10);
-
-                    if (i == 0) {
-                        float chipTop = centerY - chipHeight / 2;
-                        float chipBottom = centerY + chipHeight / 2;
-                        float chipRight = startX + sw + dpf2(4) * (1 - titleProgress) * (1 - counterProgress) + dpf2(22);
-                        float cornerRadius = chipHeight / 2;
-
-                        canvas.drawRoundRect(startX, chipTop, chipRight, chipBottom, cornerRadius, cornerRadius, Theme.dialogs_onlineCirclePaint);
-
-                        if (AppConfig.tabStyleStroke) {
-                            canvas.drawRoundRect(startX, chipTop, chipRight, chipBottom, cornerRadius, cornerRadius, outlinePaint2);
-                        }
-
-                        float iconOffset = startX + dpf2(6) * (1 - titleProgress) * (1 - counterProgress) + dpf2(11);
-                        int iconSizeHalf = dp(13);
-                        icon.setBounds((int) (iconOffset), (int) (centerY - iconSizeHalf), (int) (dpf2(26) * iconProgress * hideAllChatsProgress + iconOffset), (int) (centerY + iconSizeHalf));
-
-                        Paint.FontMetrics fm = textPaint.getFontMetrics();
-                        float textY = centerY - (fm.ascent + fm.descent) / 2;
-                        canvas.drawText(name, startX + dp(30 * iconProgress) + dpf2(10) + 7f * (1 - iconProgress) * titleProgress, textY, textPaint);
-
-                        textPaint.setTextSize(dp(14 * hideAllChatsProgress * counterProgress));
-                        textPaint.setTextScaleX(counterProgress);
-
-                        float counterX = startX + sw - dpf2(15.5f) + dpf2(12) - dp(1) * (1 - titleProgress);
-                        float circleCenterX = counterX + dpf2(4);
-
-                        Path path = new Path();
-                        textPaint.getTextPath("7", 0, 1, 0, 0, path);
-
-                        RectF bounds = new RectF();
-                        path.computeBounds(bounds, true);
-
-                        float offsetX = circleCenterX - bounds.centerX();
-                        float offsetY = centerY - bounds.centerY();
-
-                        path.offset(offsetX, offsetY);
-
-                        canvas.save();
-                        canvas.clipPath(path, Region.Op.DIFFERENCE);
-
-                        textPaint.setColor(ColorUtils.blendARGB(0x00, Theme.getColor(Theme.key_windowBackgroundWhiteValueText), counterProgress * hideAllChatsProgress));
-                        canvas.drawCircle(circleCenterX, centerY, dp(10 * counterProgress * hideAllChatsProgress), textPaint);
-
-                        startX += itemGap + sw + dpf2(22);
-                    } else {
-                        icon.setBounds((int) startX, (int) (centerY - dp(13)), (int) startX + dp(26 * iconProgress), (int) (centerY + dp(13)));
-                        Paint.FontMetrics fm = textPaint.getFontMetrics();
-                        canvas.drawText(name, startX + dp(30) * iconProgress, centerY - (fm.ascent + fm.descent) / 2, textPaint);
-                        startX += itemGap + sw + dpf2(5);
-                    }
-                    icon.draw(canvas);
-                }
-                canvas.restore();
+            @Override protected float getSelectorStrokeProgress() {
+                return stroke.set(AppConfig.tabStyleStroke ? 1f : 0f, !MessageMenuTelegramPlus.shouldAnimate());
             }
         };
-        preview.setWillNotDraw(false);
-        addView(preview, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.CENTER, 15, 15, 15, 15));
-        updateTabIcons(false);
-        updateTabTitle(false);
-        updateAllChatsTabName(false);
-        updateTabCounter(false);
+        styleChange = new MessagePreviewCrossfade(tabs, this::invalidate);
+        styleChange.setFadeThrough(true);
+        tabs.setDelegate(new FilterTabsView.FilterTabsViewDelegate() {
+            @Override public int getTabCounter(int id) { return !AppConfig.tabsNoUnread && id == 1 ? 2 : 0; }
+            @Override public void onPageSelected(FilterTabsView.Tab tab, boolean forward) {}
+            @Override public void onPageScrolled(float progress) {}
+            @Override public void onSamePageSelected() {}
+            @Override public boolean didSelectTab(FilterTabsView.TabView tab, boolean selected) { return false; }
+            @Override public boolean isTabMenuVisible() { return false; }
+            @Override public void onDeletePressed(int id) {}
+            @Override public void onPageReorder(int from, int to) {}
+            @Override public boolean canPerformActions() { return false; }
+        });
+        BlurredBackgroundDrawable background = new BlurredBackgroundDrawableViewFactory(new GlassSourceColor())
+                .create(tabs, BlurredBackgroundProviderImpl.topPanel(colors));
+        background.setRadius(dp(18));
+        background.setPadding(dp(6.666f));
+        tabs.setPadding(0, dp(7), 0, dp(7));
+        tabs.setBlurredBackground(background);
+        addView(tabs, LayoutHelper.createLinear(-1, -2, 4, 0, 4, 0));
+
+        Theme.createDialogsResources(context);
+        DialogCell.CustomDialog group = new DialogCell.CustomDialog();
+        group.settingsPreview = true;
+        group.id = 5;
+        group.name = "NimarkoGram";
+        group.message = getString(R.string.NM_CP_Concert);
+        group.unread_count = 2;
+        group.date = (int) (System.currentTimeMillis() / 1000);
+        group.sent = DialogCell.SENT_STATE_NOTHING;
+        conversation = new DialogCell(null, context, false, false, owner.getCurrentAccount(), colors);
+        conversation.setDialog(group);
+        addView(conversation, LayoutHelper.createLinear(-1, -2));
+        refresh();
+        updateColors();
     }
 
-    public void updateAllChatsTabName(boolean animate) {
-        if (Objects.equals(allChatsTabName, getAllChatsTabName()) && animate)
-            return;
-        if (animate) {
-            animator = ValueAnimator.ofFloat(1f, 0f).setDuration(250);
-            animator.setInterpolator(Easings.easeInOutQuad);
-            animator.addUpdateListener(animation -> {
-                hideAllChatsProgress = (Float) animation.getAnimatedValue();
-                invalidate();
-            });
-            animator.addListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    super.onAnimationEnd(animation);
-                    allChatsTabName = getAllChatsTabName();
-                    allChatsTabIcon = getAllChatsTabIcon();
-                    ValueAnimator nameAnimator = (ValueAnimator) animation;
-                    nameAnimator.setFloatValues(0f, 1f);
-                    nameAnimator.removeAllListeners();
-                    nameAnimator.start();
-                }
-            });
-            animator.start();
+    public void prepareChange() {
+        animateNext = isAttachedToWindow() && getWidth() > 0 && getHeight() > 0 && isShown()
+                && !Theme.isAnimatingColor() && MessageMenuTelegramPlus.shouldAnimate();
+    }
+
+    public void refresh() {
+        final boolean animate = animateNext;
+        animateNext = false;
+        CharSequence title = AppConfig.folderNameInHeader ? activeFolder : AppConfig.resolveMainTitle(getString(R.string.AppName));
+        if (!android.text.TextUtils.equals(title, bar.getTitle())) {
+            if (animate) titleChange.capture(bar::draw, false);
+            else titleChange.finish();
+            bar.setTitle(title);
+            titleChange.start();
+        }
+        atBottom = AppConfig.foldersAtBottom;
+        placement.set(atBottom ? 1f : 0f, !animate);
+        int index = atBottom ? 2 : 1;
+        if (indexOfChild(tabs) != index) {
+            removeView(tabs);
+            addView(tabs, index);
+        }
+        boolean changeStyle = displayMode != AppConfig.tabMode;
+        boolean rebuild = changeStyle || hideAll != AppConfig.tabsHideAllChats;
+        if (animate && changeStyle) styleChange.capture(tabs::draw, false);
+        else if (rebuild) styleChange.finish();
+        displayMode = AppConfig.tabMode;
+        hideAll = AppConfig.tabsHideAllChats;
+        if (rebuild) {
+            rebuildTabs(animate && !changeStyle);
+            if (changeStyle) styleChange.start();
+        } else if (hideCounters != AppConfig.tabsNoUnread) {
+            tabs.checkTabsCounter(animate);
+        }
+        hideCounters = AppConfig.tabsNoUnread;
+        tabs.invalidate();
+        invalidate();
+    }
+
+    private void rebuildTabs(boolean animate) {
+        tabs.removeTabs();
+        if (!AppConfig.tabsHideAllChats) {
+            tabs.addTab(0, 0, getString(R.string.FilterAllChats), true, true, false, "💬");
+        }
+        tabs.addTab(1, 1, activeFolder, true, false, false, "👥");
+        tabs.addTab(2, 2, getString(R.string.FilterChannels), true, false, false, "📢");
+        tabs.addTab(3, 3, getString(R.string.FilterBots), true, false, false, "🤖");
+        tabs.selectTabWithStableId(1);
+        tabs.finishAddingTabs(animate);
+    }
+
+    @Override public void updateColors() {
+        titleChange.finish();
+        styleChange.finish();
+        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, colors));
+        bar.setTitleColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, colors));
+        bar.setItemsColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, colors), false);
+        tabs.updateColors();
+        conversation.invalidate();
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            if (event.getY() < tabs.getY() || event.getY() >= tabs.getY() + tabs.getHeight()) return false;
+            if (!tabs.getListView().canScrollHorizontally(-1) && !tabs.getListView().canScrollHorizontally(1)) return false;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        float progress = placement.set(atBottom ? 1f : 0f);
+        float shift = progress - (atBottom ? 1f : 0f);
+        float tabY = progress < .5f ? -progress * tabs.getHeight()
+                : conversation.getHeight() + (1f - progress) * tabs.getHeight();
+        tabs.setTranslationY(tabY - (atBottom ? conversation.getHeight() : 0));
+        tabs.setAlpha(Math.abs(2f * progress - 1f));
+        conversation.setTranslationY(-shift * tabs.getHeight());
+        super.dispatchDraw(canvas);
+    }
+
+    @Override protected boolean drawChild(Canvas canvas, View child, long time) {
+        MessagePreviewCrossfade change = child == bar ? titleChange : child == tabs ? styleChange : null;
+        boolean changing = change != null && change.isRunning();
+        if (!changing && (child != tabs || tabs.getTranslationY() == 0f)) return super.drawChild(canvas, child, time);
+        int save = canvas.save();
+        if (child == tabs) canvas.clipRect(0, bar.getBottom(), getWidth(), getHeight());
+        boolean result;
+        if (changing) {
+            canvas.translate(child.getX(), child.getY());
+            if (child.getAlpha() < 1f) canvas.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(255 * child.getAlpha()));
+            change.draw(canvas, child::draw);
+            result = true;
         } else {
-            allChatsTabName = getAllChatsTabName();
-            allChatsTabIcon = getAllChatsTabIcon();
-            hideAllChatsProgress = 1f;
-            invalidate();
+            result = super.drawChild(canvas, child, time);
+        }
+        canvas.restoreToCount(save);
+        return result;
+    }
+
+    @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (oldWidth != width) {
+            titleChange.finish();
+            styleChange.finish();
         }
     }
 
-    public void updateTabTitle(boolean animate) {
-        float to = AppConfig.tabMode != AppConfig.TAB_TYPE_ICON ? 1 : 0;
-        if (to == titleProgress && animate)
-            return;
-        if (animate) {
-            animator = ValueAnimator.ofFloat(titleProgress, to).setDuration(250);
-            animator.setInterpolator(Easings.easeInOutQuad);
-            animator.addUpdateListener(animation -> {
-                titleProgress = (Float) animation.getAnimatedValue();
-                invalidate();
-            });
-            animator.start();
-        } else {
-            titleProgress = to;
-            invalidate();
-        }
+    @Override protected void onDetachedFromWindow() {
+        animateNext = false;
+        titleChange.finish();
+        styleChange.finish();
+        placement.force(atBottom);
+        super.onDetachedFromWindow();
     }
-
-    public void updateTabIcons(boolean animate) {
-        float to = AppConfig.tabMode != AppConfig.TAB_TYPE_TEXT ? 1 : 0;
-        if (to == iconProgress && animate)
-            return;
-        if (animate) {
-            animator = ValueAnimator.ofFloat(iconProgress, to).setDuration(250);
-            animator.setInterpolator(Easings.easeInOutQuad);
-            animator.addUpdateListener(animation -> {
-                iconProgress = (Float) animation.getAnimatedValue();
-                invalidate();
-            });
-            animator.start();
-        } else {
-            iconProgress = to;
-            invalidate();
-        }
-    }
-
-    public void updateTabCounter(boolean animate) {
-        float to = !AppConfig.tabsNoUnread ? 1 : 0;
-        if (to == counterProgress && animate)
-            return;
-        if (animate) {
-            animator = ValueAnimator.ofFloat(counterProgress, to).setDuration(250);
-            animator.setInterpolator(Easings.easeInOutQuad);
-            animator.addUpdateListener(animation -> {
-                counterProgress = (Float) animation.getAnimatedValue();
-                invalidate();
-            });
-            animator.start();
-        } else {
-            counterProgress = to;
-            invalidate();
-        }
-    }
-
-    private String getAllChatsTabName() {
-        return AppConfig.tabsHideAllChats ? filters[6][0] : filters[0][0];
-    }
-
-    private String getAllChatsTabIcon() {
-        return AppConfig.tabsHideAllChats ? filters[6][1] : filters[0][1];
-    }
-
-    @Override
-    public void invalidate() {
-        super.invalidate();
-        preview.invalidate();
-    }
-
-    @Override
-    protected void onDraw(@NonNull Canvas canvas) {
-        super.onDraw(canvas);
-        canvas.drawLine(LocaleController.isRTL ? 0 : dp(21), getMeasuredHeight() - 1, getMeasuredWidth() - (LocaleController.isRTL ? dp(21) : 0), getMeasuredHeight() - 1, Theme.dividerPaint);
-    }
-
-    @Override
-    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int customHeightSpec = MeasureSpec.makeMeasureSpec(dp(80), MeasureSpec.EXACTLY);
-        super.onMeasure(widthMeasureSpec, customHeightSpec);
-    }
-
 }

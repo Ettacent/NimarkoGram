@@ -52,7 +52,7 @@ public class MessagesPreferencesActivity extends UniversalPreferencesActivity {
         items.add(UItem.asHeader(getString(R.string.NM_Header_ChatView)));
         items.add(asPlainSettingsRowWithSubtitle(messageMenuRow, getString(R.string.NM_MessageMenu),
                 getString(R.string.NM_SettingsSummaryMessageMenu)));
-        items.add(asPlainSettingsRow(messageSizeRow, getString(R.string.NM_Messages_Size)));
+        items.add(asPlainSettingsRow(messageSizeRow, getString(R.string.NM_PV_MediaTitle)));
         items.add(asPlainSettingsRowWithSubtitle(directShareRow, getString(R.string.DirectShare),
                 getString(R.string.DirectShareInfo)));
         items.add(SettingsHelper.asSwitchCG(showForwardDateRow, getString(R.string.NM_ForwardMsgDate))
@@ -127,23 +127,15 @@ public class MessagesPreferencesActivity extends UniversalPreferencesActivity {
         } else if (item.id == reactionsOverlayRow) {
             AppConfig.toggleDisableReactionsOverlay();
             SettingsHelper.updateCheckState(item, view, AppConfig.disableReactionsOverlay);
-
-            showRestartBulletin();
         } else if (item.id == reactionAnimationRow) {
             AppConfig.toggleDisableReactionAnim();
             SettingsHelper.updateCheckState(item, view, AppConfig.disableReactionAnim);
-
-            showRestartBulletin();
         } else if (item.id == tapsOnPremiumStickersRow) {
             AppConfig.toggleDisablePremStickAnim();
             SettingsHelper.updateCheckState(item, view, AppConfig.disablePremStickAnim);
-
-            showRestartBulletin();
         } else if (item.id == premiumStickersAutoplayRow) {
             AppConfig.toggleDisablePremStickAutoPlay();
             SettingsHelper.updateCheckState(item, view, AppConfig.disablePremStickAutoPlay);
-
-            showRestartBulletin();
         } else if (item.id == gifSpoilersRow) {
             AppConfig.toggleGifSpoilers();
             SettingsHelper.updateCheckState(item, view, AppConfig.gifSpoilers);

@@ -3,20 +3,15 @@
 
 package app.nimarkogram.messenger.preferences.components;
 
-import android.view.View;
-import android.annotation.SuppressLint;
-import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Shader;
-import android.graphics.drawable.BitmapDrawable;
-import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.view.MotionEvent;
-import android.widget.LinearLayout;
+import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.getString;
 
-import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.LocaleController;
+import android.content.Context;
+import android.graphics.drawable.Drawable;
+
+import androidx.core.content.ContextCompat;
+
+import org.telegram.messenger.Emoji;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
@@ -26,319 +21,169 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
-import org.telegram.ui.Components.BackgroundGradientDrawable;
-import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 
-import java.util.ArrayList;
+import java.lang.ref.WeakReference;
 
-@SuppressLint("ViewConstructor")
-public class StickerSizePreviewCell extends LinearLayout {
+import app.nimarkogram.messenger.AppConfig;
 
-    private static final String PREVIEW_PACK = "pack7_by_Pascal_Stickers_bot";
-    private static final int PREVIEW_STICKER_INDEX = 32;
-
-    private BackgroundGradientDrawable.Disposable backgroundGradientDisposable;
-    private BackgroundGradientDrawable.Disposable oldBackgroundGradientDisposable;
-
-    private Drawable backgroundDrawable;
-    private Drawable oldBackgroundDrawable;
-    private final ChatMessageCell[] cells = new ChatMessageCell[2];
-    private final MessageObject[] messageObjects = new MessageObject[2];
-    private final Drawable shadowDrawable;
-    private final INavigationLayout parentLayout;
+public class StickerSizePreviewCell extends SettingsPreview {
+    private static final String PACK = "pack7_by_Pascal_Stickers_bot";
+    private static final int INDEX = 32;
+    private static final String ROCKET = "🚀";
+    private static final String AUTHOR = "Elon Musk";
     private final int account;
+    private final long ownerId;
+    private final StickerCell sticker;
+    private final PreviewMessageCell answer;
+    private final int date = PreviewMessageCell.evening();
+    private boolean requested;
+    private int attempts;
+    private long currentId;
+    private TLRPC.Document pending;
 
-    public StickerSizePreviewCell(Context context, BaseFragment fragment, INavigationLayout layout) {
-        super(context);
-
-        parentLayout = layout;
-        account = UserConfig.selectedAccount;
-
-        setWillNotDraw(false);
-        setOrientation(LinearLayout.VERTICAL);
-        setPadding(0, AndroidUtilities.dp(11), 0, AndroidUtilities.dp(11));
-
-        shadowDrawable = Theme.getThemedDrawable(context, R.drawable.greydivider_bottom, Theme.getColor(Theme.key_windowBackgroundGrayShadow));
-
-        for (int a = 0; a < cells.length; a++) {
-            cells[a] = new ChatMessageCell(context, account);
-            cells[a].setDelegate(new ChatMessageCell.ChatMessageCellDelegate() {
-            });
-            cells[a].isChat = false;
-            cells[a].setFullyDraw(true);
-            addView(cells[a], LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        }
-
-        bindSticker(resolveStickerSync());
-        loadPreviewPackAsync();
+    public StickerSizePreviewCell(Context context, BaseFragment owner, INavigationLayout layout) {
+        super(context, owner, layout, rows(context, owner));
+        account = owner == null ? UserConfig.selectedAccount : owner.getCurrentAccount();
+        ownerId = UserConfig.getInstance(account).getClientUserId();
+        sticker = (StickerCell) getCells()[0];
+        answer = (PreviewMessageCell) getCells()[1];
+        bindSticker(document(MediaDataController.getInstance(account).getStickerSetByName(PACK)), false);
     }
 
-    private TLRPC.Document resolveStickerSync() {
-        TLRPC.Document d = elonFromCachedSet();
-        if (d == null) d = pickFallbackSticker();
-        return d;
+    private static ChatMessageCell[] rows(Context context, BaseFragment owner) {
+        int account = owner == null ? UserConfig.selectedAccount : owner.getCurrentAccount();
+        Theme.ResourcesProvider colors = owner == null ? null : owner.getResourceProvider();
+        return new ChatMessageCell[]{
+                new StickerCell(context, account, colors), new PreviewMessageCell(context, account, colors)
+        };
     }
 
-    private TLRPC.Document elonFromCachedSet() {
-        try {
-            TLRPC.TL_messages_stickerSet set = MediaDataController.getInstance(account).getStickerSetByName(PREVIEW_PACK);
-            return stickerAt(set);
-        } catch (Throwable ignore) {
-            return null;
+    private static TLRPC.Document document(TLRPC.TL_messages_stickerSet set) {
+        if (set == null || set.documents == null || set.documents.size() <= INDEX) return null;
+        TLRPC.Document doc = set.documents.get(INDEX);
+        if (doc == null || doc.id == 0) return null;
+        return MessageObject.isStickerDocument(doc) || MessageObject.isAnimatedStickerDocument(doc, true)
+                || MessageObject.isVideoSticker(doc) ? doc : null;
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (ownerId != UserConfig.getInstance(account).getClientUserId()) return;
+        if (pending != null) {
+            bindSticker(pending, false);
+            pending = null;
+        }
+        if (currentId != 0) return;
+        MediaDataController controller = MediaDataController.getInstance(account);
+        TLRPC.Document cachedDoc = document(controller.getStickerSetByName(PACK));
+        if (cachedDoc != null) {
+            bindSticker(cachedDoc, false);
+            return;
+        }
+        if (requested || attempts >= 2) return;
+        attempts++;
+        requested = true;
+        TLRPC.TL_inputStickerSetShortName pack = new TLRPC.TL_inputStickerSetShortName();
+        pack.short_name = PACK;
+        WeakReference<StickerSizePreviewCell> ref = new WeakReference<>(this);
+        TLRPC.TL_messages_stickerSet cached = controller.getStickerSet(pack, null, false, set -> {
+            StickerSizePreviewCell cell = ref.get();
+            if (cell != null) {
+                cell.requested = false;
+                cell.accept(document(set));
+            }
+        });
+        accept(document(cached));
+    }
+
+    private void accept(TLRPC.Document doc) {
+        if (doc == null || doc.id == currentId || ownerId != UserConfig.getInstance(account).getClientUserId()) return;
+        if (isAttachedToWindow()) bindSticker(doc, true);
+        else pending = doc;
+    }
+
+    private TLRPC.Document fallbackDocument() {
+        TLRPC.TL_document doc = new TLRPC.TL_document();
+        doc.date = date;
+        doc.mime_type = "image/webp";
+        doc.file_reference = new byte[0];
+        TLRPC.TL_documentAttributeSticker attr = new TLRPC.TL_documentAttributeSticker();
+        attr.alt = ROCKET;
+        doc.attributes.add(attr);
+        TLRPC.TL_documentAttributeImageSize size = new TLRPC.TL_documentAttributeImageSize();
+        size.w = size.h = 512;
+        doc.attributes.add(size);
+        return doc;
+    }
+
+    private static TLRPC.TL_messageReplyHeader replyTo(int id) {
+        TLRPC.TL_messageReplyHeader reply = new TLRPC.TL_messageReplyHeader();
+        reply.flags = 16;
+        reply.reply_to_msg_id = id;
+        return reply;
+    }
+
+    private void bindSticker(TLRPC.Document doc, boolean animated) {
+        if (animated) prepareTransition();
+        currentId = doc == null ? 0 : doc.id;
+        TLRPC.TL_message original = PreviewMessageCell.text(1, date, false, getString(R.string.NM_StickerSizePreviewReply));
+        TLRPC.TL_message media = PreviewMessageCell.text(2, date + 10, true, "");
+        media.media = new TLRPC.TL_messageMediaDocument();
+        media.media.flags = 1;
+        media.media.document = doc == null ? fallbackDocument() : doc;
+        media.flags |= TLRPC.MESSAGE_FLAG_REPLY;
+        media.reply_to = replyTo(original.id);
+        media.replyMessage = original;
+        MessageObject sent = PreviewMessageCell.sample(account, media);
+        sent.customReplyName = AUTHOR;
+        sent.useCustomPhoto = doc == null;
+        sticker.setMessageObject(sent, null, false, false, false);
+        TLRPC.TL_message reply = PreviewMessageCell.text(3, date + 120, false, getString(R.string.NM_StickerSizePreviewText));
+        reply.flags |= TLRPC.MESSAGE_FLAG_REPLY;
+        reply.reply_to = replyTo(media.id);
+        MessageObject received = PreviewMessageCell.sample(account, reply);
+        received.customReplyName = AUTHOR;
+        received.replyMessageObject = sent;
+        answer.setMessageObject(received, null, false, false, false);
+        if (animated) startTransition();
+    }
+
+    private static final class StickerCell extends PreviewMessageCell {
+        private final Drawable rocket;
+        private float size = AppConfig.stickerSize;
+
+        StickerCell(Context context, int account, Theme.ResourcesProvider colors) {
+            super(context, account, colors);
+            Drawable emoji = Emoji.getEmojiDrawable(ROCKET);
+            rocket = emoji != null ? emoji : ContextCompat.getDrawable(context, R.drawable.ads_info_rocket);
+        }
+
+        @Override protected int getStickerSide() {
+            int width = getParentWidth();
+            int side = stickerSideForWidth(width, size);
+            int largest = stickerSideForWidth(width, AppConfig.STICKER_SIZE_MAX);
+            int limit = Math.max(1, width - dp(28));
+            return Math.max(1, largest > limit ? Math.round(side * (limit / (float) largest)) : side);
+        }
+
+        void setSize(float value) {
+            int before = getStickerSide();
+            size = value;
+            if (getStickerSide() != before) refresh();
+        }
+
+        @Override protected Drawable localMediaThumbnail() {
+            return rocket;
         }
     }
 
-    private static TLRPC.Document stickerAt(TLRPC.TL_messages_stickerSet set) {
-        if (set == null || set.documents == null || set.documents.isEmpty()) return null;
-        if (PREVIEW_STICKER_INDEX < set.documents.size()) {
-            TLRPC.Document d = set.documents.get(PREVIEW_STICKER_INDEX);
-            if (d != null && d.id != 0) return d;
-        }
-        return set.documents.get(0);
-    }
-
-    private void loadPreviewPackAsync() {
-        try {
-            TLRPC.TL_inputStickerSetShortName input = new TLRPC.TL_inputStickerSetShortName();
-            input.short_name = PREVIEW_PACK;
-            MediaDataController.getInstance(account).getStickerSet(input, null, false, set -> {
-                TLRPC.Document d = stickerAt(set);
-                if (d != null) {
-                    bindSticker(d);
-                    update();
-                }
-            });
-        } catch (Throwable ignore) {}
-    }
-
-    private TLRPC.Document pickFallbackSticker() {
-        try {
-            MediaDataController mdc = MediaDataController.getInstance(account);
-            TLRPC.Document d = firstSticker(mdc.getRecentStickers(MediaDataController.TYPE_FAVE));
-            if (d == null) d = firstSticker(mdc.getRecentStickers(MediaDataController.TYPE_IMAGE));
-            return d;
-        } catch (Throwable ignore) {
-            return null;
-        }
-    }
-
-    private static TLRPC.Document firstSticker(ArrayList<TLRPC.Document> list) {
-        if (list == null) return null;
-        for (TLRPC.Document d : list) {
-            if (d != null && d.id != 0 && !d.attributes.isEmpty()) return d;
-        }
-        return null;
-    }
-
-    private void bindSticker(TLRPC.Document sticker) {
-        int date = (int) (System.currentTimeMillis() / 1000) - 60 * 60;
-
-        TLRPC.TL_message message = new TLRPC.TL_message();
-        message.date = date + 10;
-        message.dialog_id = 1;
-        message.flags = 257;
-        message.from_id = new TLRPC.TL_peerUser();
-        message.from_id.user_id = UserConfig.getInstance(account).getClientUserId();
-        message.id = 1;
-        message.media = new TLRPC.TL_messageMediaDocument();
-        message.media.flags = 1;
-        boolean fake = sticker == null;
-        if (!fake) {
-            message.media.document = sticker;
-        } else {
-            message.media.document = new TLRPC.TL_document();
-            message.media.document.mime_type = "image/webp";
-            message.media.document.file_reference = new byte[0];
-            message.media.document.access_hash = 0;
-            message.media.document.date = date;
-            TLRPC.TL_documentAttributeSticker attributeSticker = new TLRPC.TL_documentAttributeSticker();
-            attributeSticker.alt = "🚀";
-            message.media.document.attributes.add(attributeSticker);
-            TLRPC.TL_documentAttributeImageSize attributeImageSize = new TLRPC.TL_documentAttributeImageSize();
-            attributeImageSize.h = 512;
-            attributeImageSize.w = 512;
-            message.media.document.attributes.add(attributeImageSize);
-        }
-        message.message = "";
-        message.out = true;
-        message.peer_id = new TLRPC.TL_peerUser();
-        message.peer_id.user_id = 0;
-        messageObjects[0] = new MessageObject(account, message, true, false);
-        if (fake) {
-            messageObjects[0].useCustomPhoto = true;
-        }
-
-        message = new TLRPC.TL_message();
-        message.message = LocaleController.getString(R.string.NM_StickerSizePreviewReply);
-        message.date = date + 10;
-        message.dialog_id = -1;
-        message.flags = 259;
-        message.id = 2;
-        message.media = new TLRPC.TL_messageMediaEmpty();
-        message.out = false;
-        message.peer_id = new TLRPC.TL_peerUser();
-        message.peer_id.user_id = 1;
-        messageObjects[0].customReplyName = "Elon Musk";
-        messageObjects[0].replyMessageObject = new MessageObject(account, message, true, false);
-
-        message = new TLRPC.TL_message();
-        message.message = LocaleController.getString(R.string.NM_StickerSizePreviewText);
-        message.date = date + 120;
-        message.dialog_id = -1;
-        message.flags = 259;
-        message.id = 3;
-        message.media = new TLRPC.TL_messageMediaEmpty();
-        message.out = false;
-        message.peer_id = new TLRPC.TL_peerUser();
-        message.peer_id.user_id = 1;
-        messageObjects[1] = new MessageObject(account, message, true, false);
-        messageObjects[1].customReplyName = "Elon Musk";
-        messageObjects[1].replyMessageObject = messageObjects[0];
-
-        for (int a = 0; a < cells.length; a++) {
-            cells[a].setMessageObject(messageObjects[a], null, false, false, false);
-        }
+    void setSize(float value) {
+        if (sticker.size != value && transitioning()) finishTransition();
+        sticker.setSize(value);
     }
 
     public void update() {
-        for (int a = 0; a < cells.length; a++) {
-            cells[a].forceResetMessageObject();
-            cells[a].requestLayout();
-            cells[a].invalidate();
-        }
-
-        requestLayout();
-        if (getParent() instanceof View) {
-            ((View) getParent()).requestLayout();
-        }
-    }
-
-    @Override
-    public void invalidate() {
-        super.invalidate();
-        for (int a = 0; a < cells.length; a++) {
-            if (cells[a] != null) cells[a].invalidate();
-        }
-    }
-
-    @Override
-    protected void onDraw(Canvas canvas) {
-
-        canvas.save();
-        canvas.clipRect(0, 0, getMeasuredWidth(), getMeasuredHeight());
-        Drawable newDrawable = Theme.getCachedWallpaperNonBlocking();
-        if (newDrawable != backgroundDrawable && newDrawable != null) {
-            if (Theme.isAnimatingColor()) {
-                if (oldBackgroundGradientDisposable != null && oldBackgroundGradientDisposable != backgroundGradientDisposable) {
-                    oldBackgroundGradientDisposable.dispose();
-                }
-                oldBackgroundDrawable = backgroundDrawable;
-                oldBackgroundGradientDisposable = backgroundGradientDisposable;
-                backgroundGradientDisposable = null;
-            } else {
-                if (backgroundGradientDisposable != null) {
-                backgroundGradientDisposable.dispose();
-                backgroundGradientDisposable = null;
-                }
-                if (oldBackgroundGradientDisposable != null) {
-                    oldBackgroundGradientDisposable.dispose();
-                    oldBackgroundGradientDisposable = null;
-                }
-                oldBackgroundDrawable = null;
-            }
-            backgroundDrawable = newDrawable;
-        }
-        float themeAnimationValue = parentLayout != null ? parentLayout.getThemeAnimationValue() : 1.0f;
-        for (int a = 0; a < 2; a++) {
-            Drawable drawable = a == 0 ? oldBackgroundDrawable : backgroundDrawable;
-            if (drawable == null) {
-                continue;
-            }
-            if (a == 1 && oldBackgroundDrawable != null) {
-                drawable.setAlpha((int) (255 * themeAnimationValue));
-            } else {
-                drawable.setAlpha(255);
-            }
-            if (drawable instanceof ColorDrawable || drawable instanceof GradientDrawable || drawable instanceof MotionBackgroundDrawable) {
-                drawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
-                if (drawable instanceof BackgroundGradientDrawable) {
-                    final BackgroundGradientDrawable backgroundGradientDrawable = (BackgroundGradientDrawable) drawable;
-                    if (a == 0) {
-                        oldBackgroundGradientDisposable = backgroundGradientDrawable.drawExactBoundsSize(canvas, this);
-                    } else {
-                    backgroundGradientDisposable = backgroundGradientDrawable.drawExactBoundsSize(canvas, this);
-                    }
-                } else {
-                    drawable.draw(canvas);
-                }
-            } else if (drawable instanceof BitmapDrawable) {
-                BitmapDrawable bitmapDrawable = (BitmapDrawable) drawable;
-                if (bitmapDrawable.getTileModeX() == Shader.TileMode.REPEAT) {
-                    canvas.save();
-                    float scale = 2.0f / AndroidUtilities.density;
-                    canvas.scale(scale, scale);
-                    drawable.setBounds(0, 0, (int) Math.ceil(getMeasuredWidth() / scale), (int) Math.ceil(getMeasuredHeight() / scale));
-                } else {
-                    int viewHeight = getMeasuredHeight();
-                    float scaleX = (float) getMeasuredWidth() / (float) drawable.getIntrinsicWidth();
-                    float scaleY = (float) (viewHeight) / (float) drawable.getIntrinsicHeight();
-                    float scale = Math.max(scaleX, scaleY);
-                    int width = (int) Math.ceil(drawable.getIntrinsicWidth() * scale);
-                    int height = (int) Math.ceil(drawable.getIntrinsicHeight() * scale);
-                    int x = (getMeasuredWidth() - width) / 2;
-                    int y = (viewHeight - height) / 2;
-                    canvas.save();
-                    canvas.clipRect(0, 0, width, getMeasuredHeight());
-                    drawable.setBounds(x, y, x + width, y + height);
-                }
-                drawable.draw(canvas);
-                canvas.restore();
-            }
-            if (a == 0 && oldBackgroundDrawable != null && themeAnimationValue >= 1.0f) {
-                if (oldBackgroundGradientDisposable != null) {
-                    oldBackgroundGradientDisposable.dispose();
-                    oldBackgroundGradientDisposable = null;
-                }
-                oldBackgroundDrawable = null;
-                invalidate();
-            }
-        }
-        shadowDrawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
-        shadowDrawable.draw(canvas);
-        canvas.restore();
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        if (backgroundGradientDisposable != null) {
-            backgroundGradientDisposable.dispose();
-            backgroundGradientDisposable = null;
-        }
-        if (oldBackgroundGradientDisposable != null) {
-            oldBackgroundGradientDisposable.dispose();
-            oldBackgroundGradientDisposable = null;
-        }
-    }
-
-    @Override
-    public boolean onInterceptTouchEvent(MotionEvent ev) {
-        return false;
-    }
-
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent ev) {
-        return false;
-    }
-
-    @Override
-    protected void dispatchSetPressed(boolean pressed) {
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    @Override
-    public boolean onTouchEvent(MotionEvent event) {
-        return false;
+        sticker.invalidate();
+        startTransition();
     }
 }

@@ -2304,7 +2304,7 @@ public class MessageObject {
 
         updateMessageText(users, chats, sUsers, sChats);
         setType();
-        if (generateLayout) {
+        if (generateLayout && !isSettingsPreview()) {
             MessagesController.getInstance(currentAccount).getTranslateController().applyNewsTranslation(messageOwner);
             updateTranslation(false);
         }
@@ -8429,7 +8429,7 @@ public class MessageObject {
             return addEntitiesToText(text, entities, isOutOwner(), true, photoViewer, useManualParse);
         } else {
             ArrayList<TLRPC.MessageEntity> entities = getEntities();
-            entities = MessagesFilterHelper.INSTANCE.addSpoilerEntities(this, text, entities);
+            if (!isSettingsPreview()) entities = MessagesFilterHelper.INSTANCE.addSpoilerEntities(this, text, entities);
             return addEntitiesToText(text, entities, isOutOwner(), true, photoViewer, useManualParse);
         }
     }
@@ -10707,6 +10707,10 @@ public class MessageObject {
     }
 
     private byte agentBotDialog;
+
+    public boolean isSettingsPreview() {
+        return false;
+    }
 
     public boolean isCompactMode() {
         if (SharedConfig.compactMode) {

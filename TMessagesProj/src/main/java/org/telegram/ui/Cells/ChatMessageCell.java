@@ -1435,6 +1435,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     int miniButtonPressed;
     int otherX;
     int otherY;
+    private int boundAppearanceVersion;
     private int lastWidth;
     private int lastHeight;
     private int hasMiniProgress;
@@ -2563,7 +2564,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (delegate == null) return;
         try {
             if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatMessageCell.this, HapticFeedbackConstants.LONG_PRESS);
             }
         } catch (Exception ignore) {}
         delegate.didLongPress(this, lastTouchX, lastTouchY);
@@ -3605,7 +3606,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (Math.abs(currentMessageObject.audioProgress - p) > 0.9f) {
                 if (roundSeekbarOutAlpha == 0) {
                     try {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatMessageCell.this, HapticFeedbackConstants.KEYBOARD_TAP);
                     } catch (Exception ignored) {}
                 }
                 roundSeekbarOutAlpha = 1f;
@@ -5418,7 +5419,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         final PollButton button = pollButtons.get(index);
         if (delegate.didPressToDoButton(this, button.task, !button.chosen)) {
             try {
-                if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                if (vibrate) app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(ChatMessageCell.this, HapticFeedbackConstants.KEYBOARD_TAP);
             } catch (Exception ignored) {}
             final long dialogId = currentMessageObject.getDialogId();
             final long send_as = ChatObject.getSendAsPeerId(MessagesController.getInstance(currentAccount).getChat(dialogId), MessagesController.getInstance(currentAccount).getChatFull(dialogId), true);
@@ -5665,6 +5666,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return (type == MessageObject.TYPE_STICKER || type == MessageObject.TYPE_ANIMATED_STICKER
                 || type == MessageObject.TYPE_ROUND_VIDEO && !currentMessageObject.isVoiceTranscriptionOpen())
                 && (currentMessageObject.isDice() || drawForwardedName && currentMessageObject.needDrawForwarded());
+    }
+
+    private boolean stackedPreviewSticker() {
+        return currentMessageObject != null && currentMessageObject.isSettingsPreview()
+                && currentMessageObject.isAnyKindOfSticker() && !isSideMenued && !isCompactIn();
     }
 
     private float quoteMediaCreditX(int panelWidth) {
@@ -6447,6 +6453,16 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return false;
     }
 
+    protected float mediaScale(MessageObject message) {
+        return (message.type == MessageObject.TYPE_GIF
+                ? app.nimarkogram.messenger.AppConfig.slider_gifsAmplifier
+                : app.nimarkogram.messenger.AppConfig.slider_mediaAmplifier) / 100f;
+    }
+
+    protected Drawable localMediaThumbnail() {
+        return null;
+    }
+
     public ImageReceiver getPhotoImage() {
         return photoImage;
     }
@@ -6689,16 +6705,20 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (onlineIndicatorPaint == null) {
             onlineIndicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         }
-        final float right = avatarImageReceiver.getImageX2();
-        final float bottom = avatarImageReceiver.getImageY2();
-        final float cx = right - AndroidUtilities.dpf2(5);
-        final float cy = bottom - AndroidUtilities.dpf2(6);
-        onlineIndicatorPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
-        onlineIndicatorPaint.setAlpha(Math.round(onlineIndicatorPaint.getAlpha() * avatarImageReceiver.getAlpha()));
-        canvas.drawCircle(cx, cy, AndroidUtilities.dpf2(6) * p, onlineIndicatorPaint);
-        onlineIndicatorPaint.setColor(getThemedColor(Theme.key_chats_onlineCircle));
-        onlineIndicatorPaint.setAlpha(Math.round(onlineIndicatorPaint.getAlpha() * avatarImageReceiver.getAlpha()));
-        canvas.drawCircle(cx, cy, AndroidUtilities.dpf2(4) * p, onlineIndicatorPaint);
+        drawOnlineIndicator(canvas, onlineIndicatorPaint, avatarImageReceiver.getImageX2(), avatarImageReceiver.getImageY2(),
+                1f, p, avatarImageReceiver.getAlpha(), resourcesProvider);
+    }
+
+    public static void drawOnlineIndicator(Canvas canvas, Paint paint, float right, float bottom,
+                                           float scale, float progress, float alpha, Theme.ResourcesProvider colors) {
+        final float cx = right - AndroidUtilities.dpf2(5) * scale;
+        final float cy = bottom - AndroidUtilities.dpf2(6) * scale;
+        paint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, colors));
+        paint.setAlpha(Math.round(paint.getAlpha() * alpha));
+        canvas.drawCircle(cx, cy, AndroidUtilities.dpf2(6) * scale * progress, paint);
+        paint.setColor(Theme.getColor(Theme.key_chats_onlineCircle, colors));
+        paint.setAlpha(Math.round(paint.getAlpha() * alpha));
+        canvas.drawCircle(cx, cy, AndroidUtilities.dpf2(4) * scale * progress, paint);
     }
 
     public TLRPC.Chat getCurrentChat() {
@@ -6872,6 +6892,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             setMessageContent(messageObjectToSet, groupedMessagesToSet, bottomNearToSet, topNearToSet, firstInChatToSet, lastInChatListToSet);
             messageObjectToSet = null;
             groupedMessagesToSet = null;
+        } else if (currentMessageObject != null && boundAppearanceVersion != app.nimarkogram.messenger.AppConfig.getMessageAppearanceVersion()) {
+            setMessageContent(currentMessageObject, currentMessagesGroup, pinnedBottom, pinnedTop, firstInChat, lastInChatList);
         }
         if (checkBox != null) {
             checkBox.onAttachedToWindow();
@@ -7227,7 +7249,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         boolean reactionOwnerChanged = currentMessageObject == null
                 || currentMessageObject.currentAccount != messageObject.currentAccount
                 || currentMessageObject.getDialogId() != messageObject.getDialogId();
-        boolean messageChanged = currentMessageObject != messageObject || messageObject.forceUpdate || (isRoundVideo && isPlayingRound != (MediaController.getInstance().isPlayingMessage(currentMessageObject) && delegate != null && !delegate.keyboardIsOpened()));
+        final int appearanceVersion = app.nimarkogram.messenger.AppConfig.getMessageAppearanceVersion();
+        boolean messageChanged = boundAppearanceVersion != appearanceVersion || currentMessageObject != messageObject
+                || messageObject.forceUpdate || (isRoundVideo && isPlayingRound != (MediaController.getInstance().isPlayingMessage(currentMessageObject) && delegate != null && !delegate.keyboardIsOpened()));
         boolean dataChanged = currentMessageObject != null && currentMessageObject.getId() == messageObject.getId() && lastSendState == MessageObject.MESSAGE_SEND_STATE_EDITING && messageObject.isSent() ||
                 currentMessageObject == messageObject && (isUserDataChanged() || photoNotSet
                         || hadLinkedDiscussion != hasLinkedDiscussion(messageObject, groupedMessages)) ||
@@ -7323,6 +7347,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             messageChanged = true;
         }
         if (messageChanged || dataChanged || groupChanged || reactionsChanged || pollChanged || widthChanged && messageObject.isPoll() || isPhotoDataChanged(messageObject) || pinnedBottom != bottomNear || pinnedTop != topNear) {
+            if (boundAppearanceVersion != appearanceVersion) {
+                boundAppearanceVersion = appearanceVersion;
+                avatarImage.setRoundRadius(app.nimarkogram.messenger.AppConfig.getAvatarCorners(42));
+                if (commentAvatarImages != null) {
+                    int radius = app.nimarkogram.messenger.AppConfig.getAvatarCorners(24);
+                    for (ImageReceiver image : commentAvatarImages) image.setRoundRadius(radius);
+                }
+            }
             postRunnableHolder.clear();
 
             if (stickerSetIcons != null) {
@@ -7784,7 +7816,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 boolean measuredReactions = false;
 
                 final boolean isArticle = messageObject.type == MessageObject.TYPE_ARTICLE;
-                if (AndroidUtilities.isTablet()) {
+                if (AndroidUtilities.isTablet() && !messageObject.isSettingsPreview()) {
                     maxWidth = (isArticle ? MessageObject.getTabletChatWidth() : AndroidUtilities.getMinTabletSide()) - dp((isArticle ? 40 : 80) + (isSideMenuEnabled ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 42 : 0));
                 } else {
                     maxWidth = Math.min(getParentWidth(), AndroidUtilities.displaySize.y) - dp((isArticle ? 40 : 80) + (isSideMenuEnabled ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 42 : 0));
@@ -8194,7 +8226,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     int linkPreviewMaxWidth;
                     if (currentMessageObject.isRepostPreview) {
                         linkPreviewMaxWidth = currentMessageObject.getMaxMessageTextWidth();
-                    } else if (AndroidUtilities.isTablet()) {
+                    } else if (AndroidUtilities.isTablet() && !messageObject.isSettingsPreview()) {
                         linkPreviewMaxWidth = AndroidUtilities.getMinTabletSide() - dp(80 + (isSideMenued ? 68 : drawAvatar ? 52 : 0));
                     } else {
                         linkPreviewMaxWidth = getParentWidth() - dp(80 + (isSideMenued ? 68 : drawAvatar ? 52 : 0));
@@ -9864,14 +9896,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                             photoImage.setColorFilter(getAdaptiveEmojiColorFilter(0, getThemedColor(Theme.key_windowBackgroundWhiteBlackText)));
                         }
                     }
-                    float maxHeight;
-                    int maxWidth;
-                    final float nmStickerFactor = (app.nimarkogram.messenger.AppConfig.stickerSize - app.nimarkogram.messenger.AppConfig.STICKER_SIZE_DEFAULT);
-                    if (AndroidUtilities.isTablet()) {
-                        maxHeight = maxWidth = (int) (AndroidUtilities.getMinTabletSide() * (0.4f + nmStickerFactor / 40f));
-                    } else {
-                        maxHeight = maxWidth = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * (0.5f + nmStickerFactor / 30f));
-                    }
+                    int maxWidth = getStickerSide();
+                    float maxHeight = maxWidth;
                     String filter;
                     if (messageObject.isAnimatedEmoji() || messageObject.isDice()) {
                         float zoom = MessagesController.getInstance(currentAccount).config.animatedEmojisZoom.get();
@@ -9900,7 +9926,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
                     }
                     photoParentObject = messageObject.photoThumbsObject;
-                    Drawable thumb = null;
+                    Drawable thumb = messageObject.isSettingsPreview() ? localMediaThumbnail() : null;
                     if (messageObject.isDice()) {
                         filter = String.format(Locale.US, "%d_%d_dice_%s_%s", w, h, messageObject.getDiceEmoji(), messageObject.toString());
                         photoImage.setAutoRepeat(2);
@@ -9964,7 +9990,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         if (messageObject.isVideoSticker()) {
                             photoImage.setImage(ImageLocation.getForDocument(messageObject.getDocument()), ImageLoader.AUTOPLAY_FILTER,
                                     ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1",
-                                    messageObject.pathThumb,
+                                    messageObject.pathThumb != null ? messageObject.pathThumb : thumb,
                                     messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
                             if (!loopStickers()) {
                                 photoImage.animatedFileDrawableRepeatMaxCount = 1;
@@ -10010,7 +10036,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         documentAttach = messageObject.getDocument();
                         documentAttachType = DOCUMENT_ATTACH_TYPE_ROUND;
                     } else {
-                        if (AndroidUtilities.isTablet()) {
+                        if (AndroidUtilities.isTablet() && !messageObject.isSettingsPreview()) {
                             photoWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.7f);
                         } else {
                             if (
@@ -10048,12 +10074,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     }
 
                     {
-                        float mediaModifier;
-                        if (messageObject.type == MessageObject.TYPE_GIF) {
-                            mediaModifier = app.nimarkogram.messenger.AppConfig.slider_gifsAmplifier / 100f;
-                        } else {
-                            mediaModifier = app.nimarkogram.messenger.AppConfig.slider_mediaAmplifier / 100f;
-                        }
+                        float mediaModifier = mediaScale(messageObject);
                         photoWidth = (int) (photoWidth * mediaModifier);
                         photoHeight = (int) (photoHeight * mediaModifier);
                     }
@@ -10613,6 +10634,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         }
                     } else if (messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW) {
                         photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, currentMessageObject, cacheType);
+                    } else if (messageObject.isSettingsPreview() && messageObject.useCustomPhoto && localMediaThumbnail() != null) {
+                        photoImage.setImageBitmap(localMediaThumbnail());
                     } else if (messageObject.type == MessageObject.TYPE_PHOTO) {
                         if (messageObject.useCustomPhoto) {
                             photoImage.setImageBitmap(getResources().getDrawable(R.drawable.theme_preview_image));
@@ -10725,7 +10748,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 if ((messageObject.isAnyKindOfSticker() || quoteCredit) && replyNameLayout != null) {
                     int replyWidth = Math.max(replyNameWidth, replyTextWidth);
                     int sideRoom = getParentWidth() - photoWidth - dp(46);
-                    if (quoteCredit || replyWidth > sideRoom) {
+                    if (quoteCredit || replyWidth > sideRoom || messageObject.isSettingsPreview()) {
                         stackStickerReply = true;
                         float measuredReplyHeight = dp(9) + replyNameTextHeight()
                                 + Math.max(replyTextHeight - dp(3.66f), Theme.chat_replyTextPaint.getTextSize());
@@ -10805,10 +10828,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     photoImage.setImageCoords(0, y + namesOffset + additionalTop, photoWidth, photoHeight);
                 }
                 if (messageObject.hasMediaSpoilers() && SpoilerEffect2.supports()) {
-                    if (mediaSpoilerEffect2 == null && attachedToWindow) {
-                        mediaSpoilerEffect2 = makeSpoilerEffect();
-                        if (mediaSpoilerEffect2Index != null) {
-                            mediaSpoilerEffect2.reassignAttach(this, mediaSpoilerEffect2Index);
+                    if (attachedToWindow) {
+                        if (mediaSpoilerEffect2 == null || mediaSpoilerEffect2.destroyed) {
+                            mediaSpoilerEffect2 = makeSpoilerEffect();
+                            if (mediaSpoilerEffect2 != null && mediaSpoilerEffect2Index != null) {
+                                mediaSpoilerEffect2.reassignAttach(this, mediaSpoilerEffect2Index);
+                            }
+                        } else {
+                            mediaSpoilerEffect2.attach(this);
                         }
                     }
                 } else {
@@ -12144,6 +12171,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         useTranscribeButton = (
             currentMessageObject != null &&
+            !currentMessageObject.isSettingsPreview() &&
             !(staticQuotePresentation && currentMessageObject.isRoundVideo()) &&
             !currentMessageObject.isQuickReply() &&
             !currentMessageObject.isRepostPreview &&
@@ -12284,13 +12312,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     } else if (duration >= 60) {
                         extra = dp(40);
                     }
-                    int base = minSize + w + extra;
-                    int screenLimit = AndroidUtilities.displaySize.x - dp(75);
-                    if (extra == 0) {
-                        backgroundWidth = Math.min(maxWidth, minSize + w);
-                    } else {
-                        backgroundWidth = Math.min(maxWidth, Math.min(base, screenLimit));
-                    }
+                    backgroundWidth = Math.min(maxWidth, minSize + w + extra);
                 } else {
                     backgroundWidth = Math.min(maxWidth, minSize + w);
                 }
@@ -14421,6 +14443,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
     }
 
+    public void finishSettingsReveal() {
+        if (currentMessageObject == null || !currentMessageObject.isSettingsPreview()
+                || currentMessageObject.messageOwner.media == null) return;
+        currentMessageObject.isMediaSpoilersRevealed = true;
+        currentMessageObject.messageOwner.media.spoiler = false;
+        if (mediaSpoilerEffect2 != null) {
+            mediaSpoilerEffect2.detach(this);
+            mediaSpoilerEffect2 = null;
+        }
+        invalidate();
+    }
+
     public void startRevealMedia() {
         startRevealMedia(
             photoImage.getImageX() + photoImage.getImageWidth() / 2f,
@@ -14466,6 +14500,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             public void onAnimationEnd(Animator animation) {
                 revealingMessage.isMediaSpoilersRevealed = true;
                 if (currentMessageObject != revealingMessage) return;
+                if (revealingMessage.isSettingsPreview()) {
+                    finishSettingsReveal();
+                    return;
+                }
                 if (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO || documentAttachType == DOCUMENT_ATTACH_TYPE_GIF) {
                     updateButtonState(false, true, false);
                 }
@@ -14506,7 +14544,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         } else {
             blurredPhotoImage.setImageCoords(photoImage.getImageX(), photoImage.getImageY(), photoImage.getImageWidth(), photoImage.getImageHeight());
             blurredPhotoImage.setRoundRadius(photoImage.getRoundRadius());
-            blurredPhotoImage.draw(canvas);
+            if (!blurredPhotoImage.draw(canvas) && photoImage.getVisible() && photoImage.getAlpha() > 0) {
+                canvas.drawColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_chat_attachPhotoBackground),
+                        Math.round(255 * Math.min(1f, photoImage.getAlpha()))));
+            }
         }
 
         drawBlurredPhotoParticles(canvas);
@@ -15570,7 +15611,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     public int getMaxNameWidth() {
-        if (inlineQuoteMediaForward()) {
+        if (inlineQuoteMediaForward() || stackedPreviewSticker()) {
             return Math.max(1, getParentWidth() - dp(needDrawAvatar() ? 72 : 30));
         }
         if (isCompactIn() && currentMessagesGroup == null) {
@@ -17312,6 +17353,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             currentNameBotVerificationId = 0;
             if (messageObject.customName != null) {
                 currentNameString = messageObject.customName;
+                currentNameStatus = getCustomNameStatus();
             } else if (needAuthorName) {
                 currentNameString = getAuthorName();
                 currentNameStatus = getAuthorStatus();
@@ -18455,6 +18497,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     private app.nimarkogram.messenger.api.dto.BadgeDTO currentNimarkoAuthorBadge;
 
+    protected Drawable getCustomNameStatus() {
+        return null;
+    }
+
     private Object getAuthorStatus() {
         currentNimarkoAuthorBadge = null;
         if (app.nimarkogram.messenger.AppConfig.disablePremiumStatuses) return null;
@@ -18960,7 +19006,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             replyHeight = dp(9) + replyNameTextHeight() + Math.max(replyTextHeight - dp(3.66f), Theme.chat_replyTextPaint.getTextSize());
             if (currentMessageObject.shouldDrawWithoutBackground() && currentMessageObject.type != MessageObject.TYPE_EMOJIS && !isSideMenued) {
                 if (stackStickerReply) {
-                    replyStartX = inlineQuoteMediaForward()
+                    replyStartX = inlineQuoteMediaForward() || stackedPreviewSticker()
                             ? (int) quoteMediaCreditX(Math.max(replyNameWidth, replyTextWidth) + dp(3))
                             : (int) photoImage.getImageX() + dp(7);
                 } else if (currentMessageObject.isOutOwner()) {
@@ -25683,6 +25729,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return isRoundVideo && isPlayingRound;
     }
 
+    protected int getStickerSide() {
+        return stickerSideForWidth(getParentWidth(), app.nimarkogram.messenger.AppConfig.stickerSize);
+    }
+
+    protected static int stickerSideForWidth(int width, float size) {
+        float change = size - app.nimarkogram.messenger.AppConfig.STICKER_SIZE_DEFAULT;
+        if (AndroidUtilities.isTablet()) {
+            return (int) (AndroidUtilities.getMinTabletSide() * (0.4f + change / 40f));
+        }
+        return (int) (Math.min(width, AndroidUtilities.displaySize.y) * (0.5f + change / 30f));
+    }
+
     public int getParentWidth() {
         MessageObject object = currentMessageObject == null ? messageObjectToSet : currentMessageObject;
         if (object != null && object.preview && parentWidth > 0) {
@@ -25891,7 +25949,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     int getCompactContentWidth() {
-        return (AndroidUtilities.isTablet() ? AndroidUtilities.getMinTabletSide() : getParentWidth()) - dp(MessageObject.COMPACT_IN_HORIZONTAL_PADDING * 2) - getCompactSideMenuWidth();
+        boolean preview = currentMessageObject != null && currentMessageObject.isSettingsPreview();
+        return (AndroidUtilities.isTablet() && !preview ? AndroidUtilities.getMinTabletSide() : getParentWidth())
+                - dp(MessageObject.COMPACT_IN_HORIZONTAL_PADDING * 2) - getCompactSideMenuWidth();
     }
 
     private int getCompactSideMenuWidth() {

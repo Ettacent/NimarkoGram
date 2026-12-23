@@ -98,6 +98,16 @@ public class EmojiAnimationsOverlay implements NotificationCenter.NotificationCe
     long dialogId;
     long threadMsgId;
 
+    public static final float PREMIUM_EFFECT_SCALE = 1.49926f;
+
+    public static void positionPremiumEffect(ImageReceiver effect, float x, float y, float width, float height, boolean outgoing) {
+        float size = height * PREMIUM_EFFECT_SCALE;
+        float paddingHorizontal = size * 0.0546875f;
+        float centerY = y + height / 2f;
+        float top = centerY - size / 2f - size * 0.00279f;
+        effect.setImageCoords(outgoing ? x + width - size + paddingHorizontal : x - paddingHorizontal, top, size, size);
+    }
+
     public EmojiAnimationsOverlay(FrameLayout frameLayout, int currentAccount) {
         this.contentLayout = frameLayout;
         this.currentAccount = currentAccount;
@@ -376,16 +386,8 @@ public class EmojiAnimationsOverlay implements NotificationCenter.NotificationCe
                         && !isSuppressed(drawingObject,
                                 suppressedMessage, suppressedGroup)) {
                     if (drawingObject.isPremiumSticker && !drawingObject.isMessageEffect) {
-                        float size = drawingObject.lastH * 1.49926f;
-                        float paddingHorizontal = size * 0.0546875f;
-                        float centerY = drawingObject.lastY + drawingObject.lastH / 2f;
-                        float top = centerY - size / 2f - size * 0.00279f;
-                        if (!drawingObject.isOut) {
-                            drawingObject.imageReceiver.setImageCoords(drawingObject.lastX - paddingHorizontal, top, size, size);
-                        } else {
-                            drawingObject.imageReceiver.setImageCoords(drawingObject.lastX + drawingObject.lastW - size + paddingHorizontal, top, size, size);
-                        }
-
+                        positionPremiumEffect(drawingObject.imageReceiver, drawingObject.lastX, drawingObject.lastY,
+                                drawingObject.lastW, drawingObject.lastH, drawingObject.isOut);
                         if (!drawingObject.isOut) {
                             canvas.save();
                             canvas.scale(-1f, 1, drawingObject.imageReceiver.getCenterX(), drawingObject.imageReceiver.getCenterY());

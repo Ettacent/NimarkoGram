@@ -114,6 +114,9 @@ public class ProfileLocationCell extends LinearLayout implements Theme.Colorable
             } else {
                 imageReceiver.setImageBitmap((Drawable) null);
             }
+        } else {
+            textView1.setText(null);
+            imageReceiver.clearImage();
         }
 
         needDivider = divider;

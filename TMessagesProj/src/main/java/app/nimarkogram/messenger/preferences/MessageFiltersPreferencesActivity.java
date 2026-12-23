@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.preferences;
 
@@ -11,6 +12,7 @@ import android.content.Context;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -23,6 +25,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DialogObject;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
@@ -33,10 +36,11 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.ShadowSectionCell;
-import org.telegram.ui.Cells.TextCell;
+import org.telegram.ui.SettingsActivity;
 import org.telegram.ui.Cells.GraySectionCell;
-import org.telegram.ui.Cells.TextCheckCell;
+import org.telegram.ui.Cells.NotificationsCheckCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
+import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.OutlineEditText;
@@ -48,6 +52,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 
+import app.nimarkogram.messenger.ui.MessageMenuTelegramPlus;
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.chats.filters.MessagesFilterHelper;
 
@@ -84,11 +89,7 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
     private int chatBlacklistRow;
     private int advancedEndDivisor;
 
-    private OutlineEditText outlineEditText;
-    private OutlineEditText regexEditText;
-
-    private TextWatcher filterWordsWatcher;
-    private TextWatcher regexPatternsWatcher;
+    private String wordsDraft, regexDraft;
 
     private static final int done_button = 1;
     private ActionBarMenuItem doneButton;
@@ -156,7 +157,7 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
 
         org.telegram.ui.Components.Bulletin.addDelegate(this, new org.telegram.ui.Components.Bulletin.Delegate() {
             @Override
-            public int getBottomOffset(int tag) { return 0; }
+            public int getBottomOffset(int tag) { return getBottomInset(); }
             @Override
             public int getTopOffset(int tag) { return AndroidUtilities.statusBarHeight; }
         });
@@ -167,6 +168,7 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
         pendingSearchTitle = 0;
         clearSearchHighlight();
         checkDone(true);
+        org.telegram.ui.Components.Bulletin.removeDelegate(this);
         super.onFragmentDestroy();
     }
 
@@ -175,6 +177,7 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
         clearSearchHighlight();
         actionBar.setBackButtonDrawable(new BackDrawable(false));
 
+        actionBar.setFitSettingsTitle(true);
         actionBar.setTitle(getString(R.string.NM_MF_Title));
         actionBar.setAllowOverlayTitle(false);
 
@@ -191,6 +194,8 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
         });
         doneButton = actionBar.createMenu().addItemWithWidth(done_button, R.drawable.ic_ab_done, dp(56), getString(R.string.Done));
 
+        doneButton.setEnabled(hasChanges());
+        doneButton.setAlpha(hasChanges() ? 1f : 0f);
         listAdapter = new ListAdapter(context);
 
         fragmentView = new FrameLayout(context);
@@ -198,14 +203,27 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
         FrameLayout frameLayout = (FrameLayout) fragmentView;
 
         listView = new RecyclerListView(context);
+        listView.setAccessibleItemClicks(true);
         listView.setVerticalScrollBarEnabled(false);
         listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
+        listView.setFocusableInTouchMode(true);
+        listView.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         listView.setAdapter(listAdapter);
         if (listView.getItemAnimator() != null) {
             ((DefaultItemAnimator) listView.getItemAnimator()).setDelayAnimations(false);
         }
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
+        listView.setOnItemLongClickListener((view, position) -> {
+            if (view instanceof FilterField) return false;
+            for (SettingsSearchIndex.Entry entry : SettingsSearchIndex.entries()) {
+                if (entry.screen == SettingsSearchIndex.SCREEN_MESSAGE_FILTERS && entry.itemId > 0
+                        && getSearchRow(entry.titleRes) == position) {
+                    return SettingsLinks.shareSetting(this, view, entry.screen, entry.itemId);
+                }
+            }
+            return false;
+        });
         listView.setOnItemClickListener((view, position, x, y) -> {
 
             boolean requireDonate = false;
@@ -220,23 +238,20 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
             }
             if (position == enableFilterRow) {
                 AppConfig.putBoolean("enableMsgFilters", !AppConfig.isEnableMsgFilters());
-                if (view instanceof TextCheckCell) {
-                    ((TextCheckCell) view).setChecked(AppConfig.isEnableMsgFilters());
+                if (view instanceof NotificationsCheckCell) {
+                    ((NotificationsCheckCell) view).setChecked(AppConfig.isEnableMsgFilters());
                 }
 
                 if (!AppConfig.isEnableMsgFilters()) {
                     AndroidUtilities.runOnUIThread(() -> AndroidUtilities.hideKeyboard(listView), 50);
                 }
 
-                notifyRowsChanged(filterWordsRow, detectTranslitRow, exactWordMatchRow,
-                        exclusionsRow, miscellaneousHeaderRow, detectEntitiesRow, hideAllRow,
-                        collapseAutomaticallyRow, makeTransparentRow, advancedHeaderRow,
-                        useRegexRow, regexPatternsRow, logicModeRow, chatWhitelistRow,
-                        chatBlacklistRow);
+                listView.requestFocus();
+                listAdapter.updateEnabledRows();
             } else if (position == detectTranslitRow) {
                 AppConfig.putBoolean("msgFiltersDetectTranslit", !AppConfig.isMsgFiltersDetectTranslit());
-                if (view instanceof TextCheckCell) {
-                    ((TextCheckCell) view).setChecked(AppConfig.isMsgFiltersDetectTranslit());
+                if (view instanceof NotificationsCheckCell) {
+                    ((NotificationsCheckCell) view).setChecked(AppConfig.isMsgFiltersDetectTranslit());
 
                     if (AppConfig.isMsgFiltersDetectTranslit() && !AppConfig.isEnableMsgFilters()) {
                         AppConfig.putBoolean("enableMsgFilters", true);
@@ -245,8 +260,8 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                 }
             } else if (position == exactWordMatchRow) {
                 AppConfig.putBoolean("msgFiltersMatchExactWord", !AppConfig.isMsgFiltersMatchExactWord());
-                if (view instanceof TextCheckCell) {
-                    ((TextCheckCell) view).setChecked(AppConfig.isMsgFiltersMatchExactWord());
+                if (view instanceof NotificationsCheckCell) {
+                    ((NotificationsCheckCell) view).setChecked(AppConfig.isMsgFiltersMatchExactWord());
 
                     if (AppConfig.isMsgFiltersMatchExactWord() && !AppConfig.isEnableMsgFilters()) {
                         AppConfig.putBoolean("enableMsgFilters", true);
@@ -284,8 +299,8 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                 }, 300);
             } else if (position == detectEntitiesRow) {
                 AppConfig.putBoolean("msgFiltersDetectEntities", !AppConfig.isMsgFiltersDetectEntities());
-                if (view instanceof TextCheckCell) {
-                    ((TextCheckCell) view).setChecked(AppConfig.isMsgFiltersDetectEntities());
+                if (view instanceof NotificationsCheckCell) {
+                    ((NotificationsCheckCell) view).setChecked(AppConfig.isMsgFiltersDetectEntities());
 
                     if (AppConfig.isMsgFiltersDetectEntities() && !AppConfig.isEnableMsgFilters()) {
                         AppConfig.putBoolean("enableMsgFilters", true);
@@ -294,8 +309,8 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                 }
             } else if (position == hideAllRow) {
                 AppConfig.putBoolean("msgFiltersHideAll", !AppConfig.isMsgFiltersHideAll());
-                if (view instanceof TextCheckCell) {
-                    ((TextCheckCell) view).setChecked(AppConfig.isMsgFiltersHideAll());
+                if (view instanceof NotificationsCheckCell) {
+                    ((NotificationsCheckCell) view).setChecked(AppConfig.isMsgFiltersHideAll());
 
                     if (AppConfig.isMsgFiltersHideAll() && !AppConfig.isEnableMsgFilters()) {
                         AppConfig.putBoolean("enableMsgFilters", true);
@@ -304,8 +319,8 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                 }
             } else if (position == collapseAutomaticallyRow) {
                 AppConfig.toggleMsgFiltersCollapseAutomatically();
-                if (view instanceof TextCheckCell) {
-                    ((TextCheckCell) view).setChecked(AppConfig.isMsgFiltersCollapseAutomatically());
+                if (view instanceof NotificationsCheckCell) {
+                    ((NotificationsCheckCell) view).setChecked(AppConfig.isMsgFiltersCollapseAutomatically());
                 }
                 if (AppConfig.isMsgFiltersCollapseAutomatically() && !AppConfig.isEnableMsgFilters()) {
                     AppConfig.putBoolean("enableMsgFilters", true);
@@ -313,8 +328,8 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                 }
             } else if (position == makeTransparentRow) {
                 AppConfig.putBoolean("msgFilterTransparentMsg", !AppConfig.isMsgFilterTransparentMsg());
-                if (view instanceof TextCheckCell) {
-                    ((TextCheckCell) view).setChecked(AppConfig.isMsgFilterTransparentMsg());
+                if (view instanceof NotificationsCheckCell) {
+                    ((NotificationsCheckCell) view).setChecked(AppConfig.isMsgFilterTransparentMsg());
 
                     if (AppConfig.isMsgFilterTransparentMsg() && !AppConfig.isEnableMsgFilters()) {
                         AppConfig.putBoolean("enableMsgFilters", true);
@@ -323,14 +338,14 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                 }
             } else if (position == useRegexRow) {
                 AppConfig.setMsgFiltersUseRegex(!AppConfig.isMsgFiltersUseRegex());
-                if (view instanceof TextCheckCell) {
-                    ((TextCheckCell) view).setChecked(AppConfig.isMsgFiltersUseRegex());
+                if (view instanceof NotificationsCheckCell) {
+                    ((NotificationsCheckCell) view).setChecked(AppConfig.isMsgFiltersUseRegex());
                     if (AppConfig.isMsgFiltersUseRegex() && !AppConfig.isEnableMsgFilters()) {
                         AppConfig.putBoolean("enableMsgFilters", true);
                         notifyRowChanged(enableFilterRow);
                     }
 
-                    notifyRowChanged(regexPatternsRow);
+                    listAdapter.updateEnabledRows();
                 }
             } else if (position == logicModeRow) {
                 int next = AppConfig.getMsgFiltersLogic() == AppConfig.MSG_FILTERS_LOGIC_OR
@@ -386,6 +401,63 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
         }
     }
 
+    private final class FilterField extends FrameLayout {
+        final OutlineEditText field;
+        private boolean regex;
+        private boolean binding;
+
+        FilterField(Context context) {
+            super(context);
+            field = new OutlineEditText(context);
+            field.setCenterEmptyHint(true);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            field.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            field.setMinimumHeight(dp(58));
+            addView(field, LayoutHelper.createFrame(-1, -2, Gravity.TOP, 16, 6, 16, 0));
+            var input = field.getEditText();
+            input.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View view, android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(view, info);
+                    var node = androidx.core.view.accessibility.AccessibilityNodeInfoCompat.wrap(info);
+                    String hint = getString(regex ? R.string.NM_MF_RegexPatterns : R.string.NM_MF_Field);
+                    node.setHintText(hint);
+                    node.setShowingHintText(input.length() == 0);
+                    if (input.length() == 0) node.setText(hint);
+                }
+            });
+            input.setSingleLine(false);
+            input.setPadding(dp(15), dp(12), dp(15), dp(12));
+            input.setGravity(Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT));
+            input.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(Editable s) {
+                    if (binding) return;
+                    if (regex) regexDraft = s.toString();
+                    else wordsDraft = s.toString();
+                    checkDone(false);
+                }
+            });
+        }
+
+        void bind(boolean isRegex) {
+            if (regex != isRegex) field.getEditText().clearFocus();
+            regex = isRegex;
+            String value = regex ? (regexDraft == null ? AppConfig.getMsgFiltersRegexPatterns() : regexDraft)
+                    : (wordsDraft == null ? AppConfig.getMsgFiltersElements() : wordsDraft);
+            String hint = getString(regex ? R.string.NM_MF_RegexPatterns : R.string.NM_MF_Field);
+            field.setHint(hint);
+            if (!TextUtils.equals(field.getEditText().getText(), value)) {
+                binding = true;
+                try {
+                    field.getEditText().setText(value);
+                } finally {
+                    binding = false;
+                }
+            }
+        }
+    }
+
     private class ListAdapter extends RecyclerListView.SelectionAdapter {
 
         private final Context mContext;
@@ -399,6 +471,44 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
 
         ListAdapter(Context context) {
             mContext = context;
+        }
+
+        void updateEnabledRows() {
+            for (int i = 0; i < listView.getChildCount(); ++i) {
+                View child = listView.getChildAt(i);
+                int position = listView.getChildAdapterPosition(child);
+                if (position != RecyclerView.NO_POSITION) setRowEnabled(child, position, true);
+            }
+        }
+
+        @Override public void onViewAttachedToWindow(@NonNull RecyclerView.ViewHolder holder) {
+            super.onViewAttachedToWindow(holder);
+            int position = holder.getAdapterPosition();
+            if (position != RecyclerView.NO_POSITION) setRowEnabled(holder.itemView, position, false);
+        }
+
+        private void setRowEnabled(View row, int position, boolean animate) {
+            if (!(row instanceof ViewGroup group) || row instanceof TextInfoPrivacyCell) return;
+            boolean enabled = position == enableFilterRow || position == filtersHeaderRow
+                    || AppConfig.isEnableMsgFilters() && (position != regexPatternsRow || AppConfig.isMsgFiltersUseRegex());
+            if (animate && row.isEnabled() == enabled && !(row instanceof HeaderCell)) return;
+            row.setEnabled(enabled && !(row instanceof HeaderCell));
+            if (row instanceof FilterField editor) {
+                if (!enabled) editor.field.getEditText().clearFocus();
+                editor.field.setEnabled(enabled);
+                editor.field.getEditText().setEnabled(enabled);
+            }
+            float alpha = enabled ? 1f : .65f;
+            boolean motion = animate && row.isLaidOut() && MessageMenuTelegramPlus.shouldAnimate();
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                child.animate().cancel();
+                if (motion && child.getAlpha() != alpha) {
+                    child.animate().alpha(alpha).setDuration(200).setInterpolator(CubicBezierInterpolator.EASE_OUT).start();
+                } else {
+                    child.setAlpha(alpha);
+                }
+            }
         }
 
         @Override
@@ -420,145 +530,108 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                     headerCell.setEnabled(false);
 
                     if (position == filtersHeaderRow) {
-                        headerCell.setEnabled(true, null);
                         headerCell.setText(getString(R.string.General));
                     } else if (position == miscellaneousHeaderRow) {
-                        headerCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         headerCell.setText(getString(R.string.NM_MF_Miscellaneous));
                     } else if (position == advancedHeaderRow) {
-                        headerCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         headerCell.setText(getString(R.string.NM_MF_Advanced));
                     }
                     break;
-                case VIEW_TYPE_TEXT_CELL:
-                    TextCell textCell = (TextCell) holder.itemView;
-                    textCell.setEnabled(false);
-
+                case VIEW_TYPE_TEXT_CELL: {
+                    SettingsActivity.SettingCell cell = (SettingsActivity.SettingCell) holder.itemView;
                     if (position == exclusionsRow) {
-                        textCell.setEnabled(AppConfig.isEnableMsgFilters());
-                        textCell.setTextAndValueAndIcon(
-                                getString(R.string.NM_MF_Exclusions),
-                                String.valueOf(MessagesFilterHelper.INSTANCE.getExcludedChatsCount(currentAccount)),
-                                R.drawable.msg_notspam,
-                                false
-                        );
-                        textCell.setColorfulIcon(IconBackgroundColors.ORANGE.top,
-                                IconBackgroundColors.ORANGE.bottom, R.drawable.msg_notspam);
+                        cell.set(IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom,
+                                R.drawable.msg_notspam, getString(R.string.NM_MF_Exclusions),
+                                getString(R.string.NM_PV_Exclusions),
+                                String.valueOf(MessagesFilterHelper.INSTANCE.getExcludedChatsCount(currentAccount)), false);
                     } else if (position == logicModeRow) {
-                        textCell.setEnabled(AppConfig.isEnableMsgFilters());
-                        int logic = AppConfig.getMsgFiltersLogic();
-                        textCell.setTextAndValueAndIcon(
-                                getString(R.string.NM_MF_LogicMode),
-                                getString(logic == AppConfig.MSG_FILTERS_LOGIC_AND
-                                        ? R.string.NM_MF_LogicAnd
-                                        : R.string.NM_MF_LogicOr),
-                                R.drawable.msg_customize,
-                                true
-                        );
-                        textCell.setColorfulIcon(IconBackgroundColors.BLUE.top,
-                                IconBackgroundColors.BLUE.bottom, R.drawable.msg_customize);
+                        cell.set(IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom,
+                                R.drawable.msg_customize, getString(R.string.NM_MF_LogicMode),
+                                getString(AppConfig.getMsgFiltersLogic() == AppConfig.MSG_FILTERS_LOGIC_AND
+                                        ? R.string.NM_MF_LogicAnd : R.string.NM_MF_LogicOr), null, false);
                     } else if (position == chatWhitelistRow) {
-                        textCell.setEnabled(AppConfig.isEnableMsgFilters());
-                        textCell.setTextAndValueAndIcon(
-                                getString(R.string.NM_MF_ChatWhitelist),
-                                String.valueOf(countCsvIds(AppConfig.getMsgFiltersChatWhitelist(currentAccount))),
-                                R.drawable.msg_contacts,
-                                true
-                        );
-                        textCell.setColorfulIcon(IconBackgroundColors.GREEN.top,
-                                IconBackgroundColors.GREEN.bottom, R.drawable.msg_contacts);
+                        cell.set(IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom,
+                                R.drawable.msg_contacts, getString(R.string.NM_MF_ChatWhitelist),
+                                getString(R.string.NM_PV_Only),
+                                String.valueOf(countCsvIds(AppConfig.getMsgFiltersChatWhitelist(currentAccount))), false);
                     } else if (position == chatBlacklistRow) {
-                        textCell.setEnabled(AppConfig.isEnableMsgFilters());
-                        textCell.setTextAndValueAndIcon(
-                                getString(R.string.NM_MF_ChatBlacklist),
-                                String.valueOf(countCsvIds(AppConfig.getMsgFiltersChatBlacklist(currentAccount))),
-                                R.drawable.msg_block,
-                                false
-                        );
-                        textCell.setColorfulIcon(IconBackgroundColors.RED.top,
-                                IconBackgroundColors.RED.bottom, R.drawable.msg_block);
+                        cell.set(IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom,
+                                R.drawable.msg_block, getString(R.string.NM_MF_ChatBlacklist),
+                                getString(R.string.NM_PV_Never),
+                                String.valueOf(countCsvIds(AppConfig.getMsgFiltersChatBlacklist(currentAccount))), false);
                     }
                     break;
+                }
                 case VIEW_TYPE_TEXT_CHECK:
-                    TextCheckCell textCheckCell = (TextCheckCell) holder.itemView;
-                    textCheckCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
-
+                    NotificationsCheckCell textCheckCell = (NotificationsCheckCell) holder.itemView;
+                    textCheckCell.setAnimationsEnabled(textCheckCell.itemId == position);
+                    textCheckCell.itemId = position;
                     if (position == enableFilterRow) {
-                        textCheckCell.setEnabled(true, null);
                         textCheckCell.setTextAndValueAndCheck(
                                 getString(R.string.NM_MF_Filter),
                                 getString(R.string.NM_MF_Filter_Desc),
                                 AppConfig.isEnableMsgFilters(),
-                                true,
-                                true
+                                0, true, true
                         );
                     } else if (position == detectTranslitRow) {
-                        textCheckCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         textCheckCell.setTextAndValueAndCheck(
                                 getString(R.string.NM_MF_Translit),
                                 getString(R.string.NM_MF_Translit_Desc),
                                 AppConfig.isMsgFiltersDetectTranslit(),
-                                true,
-                                true
+                                0, true, true
                         );
                     } else if (position == exactWordMatchRow) {
-                        textCheckCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         textCheckCell.setTextAndValueAndCheck(
                                 getString(R.string.NM_MF_Exact_Words),
                                 getString(R.string.NM_MF_Exact_Words_Desc),
                                 AppConfig.isMsgFiltersMatchExactWord(),
-                                true,
-                                true
+                                0, true, true
                         );
                     } else if (position == detectEntitiesRow) {
-                        textCheckCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         textCheckCell.setTextAndValueAndCheck(
                                 getString(R.string.NM_MF_Entities),
                                 getString(R.string.NM_MF_EntitiesDesc),
                                 AppConfig.isMsgFiltersDetectEntities(),
-                                true,
-                                true
+                                0, true, true
                         );
                     } else if (position == hideAllRow) {
-                        textCheckCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         textCheckCell.setTextAndValueAndCheck(
                                 getString(R.string.NM_MF_HideAll),
                                 getString(R.string.NM_MF_HideAllDesc),
                                 AppConfig.isMsgFiltersHideAll(),
-                                true,
-                                true
+                                0, true, true
                         );
                     } else if (position == collapseAutomaticallyRow) {
-                        textCheckCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         textCheckCell.setTextAndValueAndCheck(
                                 getString(R.string.NM_Message_Filtering_Collapse),
                                 getString(R.string.NM_Message_Filtering_Collapse_Desc),
                                 AppConfig.isMsgFiltersCollapseAutomatically(),
-                                true,
-                                true
+                                0, true, true
                         );
                     } else if (position == makeTransparentRow) {
-                        textCheckCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         textCheckCell.setTextAndValueAndCheck(
                                 getString(R.string.NM_MF_Transparent),
                                 getString(R.string.NM_MF_Transparent_Desc),
                                 AppConfig.isMsgFilterTransparentMsg(),
-                                true,
-                                true
+                                0, true, true
                         );
                     } else if (position == useRegexRow) {
-                        textCheckCell.setEnabled(AppConfig.isEnableMsgFilters(), null);
                         textCheckCell.setTextAndValueAndCheck(
                                 getString(R.string.NM_MF_UseRegex),
                                 getString(R.string.NM_MF_UseRegex_Desc),
                                 AppConfig.isMsgFiltersUseRegex(),
-                                true,
-                                true
+                                0, true, true
                         );
                     }
                     break;
                 case VIEW_TYPE_TEXT_INFO_PRIVACY:
                     TextInfoPrivacyCell textInfoPrivacyCell = (TextInfoPrivacyCell) holder.itemView;
+                    textInfoPrivacyCell.setTopPadding(6);
+                    textInfoPrivacyCell.setBottomPadding(6);
+                    int fieldId = position == filteredWordsAdviceRow ? 2 : 11;
+                    textInfoPrivacyCell.getTextView().setOnLongClickListener(v ->
+                            SettingsLinks.shareSetting(MessageFiltersPreferencesActivity.this, v,
+                                    SettingsSearchIndex.SCREEN_MESSAGE_FILTERS, fieldId));
                     if (position == filteredWordsAdviceRow) {
                         textInfoPrivacyCell.setText(getString(R.string.NM_MF_Field_Desc));
 
@@ -567,58 +640,10 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                     }
                     break;
                 case VIEW_TYPE_EDIT_TEXT:
-                    OutlineEditText editView = (OutlineEditText) holder.itemView;
-                    editView.setPadding(dp(16), dp(12), dp(16), dp(12));
-                    if (position == filterWordsRow) {
-                        outlineEditText = editView;
-                        outlineEditText.setEnabled(AppConfig.isEnableMsgFilters());
-                        outlineEditText.getEditText().setEnabled(AppConfig.isEnableMsgFilters());
-                        if (filterWordsWatcher != null) {
-                            outlineEditText.getEditText().removeTextChangedListener(filterWordsWatcher);
-                        }
-                        filterWordsWatcher = new TextWatcher() {
-                            @Override
-                            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-
-                            @Override
-                            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-                            @Override
-                            public void afterTextChanged(Editable s) {
-                                checkDone(false);
-                            }
-                        };
-                        outlineEditText.getEditText().addTextChangedListener(filterWordsWatcher);
-                        outlineEditText.getEditText().setSingleLine(false);
-                        outlineEditText.setHint(getString(R.string.NM_MF_Field));
-                        outlineEditText.getEditText().setText(AppConfig.getMsgFiltersElements());
-                        outlineEditText.setMinimumHeight(200);
-                        outlineEditText.getEditText().setPadding(dp(16), dp(12), dp(16), dp(12));
-                    } else if (position == regexPatternsRow) {
-                        regexEditText = editView;
-                        boolean enabled = AppConfig.isEnableMsgFilters() && AppConfig.isMsgFiltersUseRegex();
-                        regexEditText.setEnabled(enabled);
-                        regexEditText.getEditText().setEnabled(enabled);
-                        if (regexPatternsWatcher != null) {
-                            regexEditText.getEditText().removeTextChangedListener(regexPatternsWatcher);
-                        }
-                        regexPatternsWatcher = new TextWatcher() {
-                            @Override
-                            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-                            @Override
-                            public void onTextChanged(CharSequence s, int start, int before, int count) { }
-                            @Override
-                            public void afterTextChanged(Editable s) { checkDone(false); }
-                        };
-                        regexEditText.getEditText().addTextChangedListener(regexPatternsWatcher);
-                        regexEditText.getEditText().setSingleLine(false);
-                        regexEditText.setHint(getString(R.string.NM_MF_RegexPatterns));
-                        regexEditText.getEditText().setText(AppConfig.getMsgFiltersRegexPatterns());
-                        regexEditText.setMinimumHeight(200);
-                        regexEditText.getEditText().setPadding(dp(16), dp(12), dp(16), dp(12));
-                    }
+                    ((FilterField) holder.itemView).bind(position == regexPatternsRow);
                     break;
             }
+            setRowEnabled(holder.itemView, position, false);
         }
 
         @Override
@@ -639,17 +664,17 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
 
                     break;
                 case VIEW_TYPE_TEXT_CELL:
-                    view = new TextCell(mContext);
+                    view = new SettingsActivity.SettingCell(mContext, getResourceProvider());
                     break;
                 case VIEW_TYPE_TEXT_CHECK:
-                    view = new TextCheckCell(mContext);
+                    view = new NotificationsCheckCell(mContext, 21, 60, false, getResourceProvider());
                     break;
                 case VIEW_TYPE_TEXT_INFO_PRIVACY:
                     view = new TextInfoPrivacyCell(mContext);
                     break;
                 case VIEW_TYPE_EDIT_TEXT:
 
-                    view = new OutlineEditText(mContext);
+                    view = new FilterField(mContext);
                     break;
                 default:
                     throw new IllegalStateException("Unexpected value: " + viewType);
@@ -711,11 +736,8 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
     }
 
     private boolean hasChanges() {
-        boolean keywordsChanged = outlineEditText != null
-                && !TextUtils.equals(AppConfig.getMsgFiltersElements(), outlineEditText.getEditText().getText().toString());
-        boolean regexChanged = regexEditText != null
-                && !TextUtils.equals(AppConfig.getMsgFiltersRegexPatterns(), regexEditText.getEditText().getText().toString());
-        return keywordsChanged || regexChanged;
+        return wordsDraft != null && !TextUtils.equals(AppConfig.getMsgFiltersElements(), wordsDraft)
+                || regexDraft != null && !TextUtils.equals(AppConfig.getMsgFiltersRegexPatterns(), regexDraft);
     }
 
     private static int countCsvIds(String csv) {
@@ -765,7 +787,7 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
     }
 
     private void checkDone(boolean finish) {
-        if (doneButton == null || outlineEditText == null && regexEditText == null) return;
+        if (doneButton == null) return;
 
         if (finish && hasChanges()) {
             doOnDone(this);
@@ -773,13 +795,14 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
 
         boolean changed = hasChanges();
 
+        if (doneButton.isEnabled() == changed) return;
         doneButton.setEnabled(changed);
 
         doneButton.animate()
                 .alpha(changed ? 1.0f : 0.0f)
                 .scaleX(changed ? 1.0f : 0.0f)
                 .scaleY(changed ? 1.0f : 0.0f)
-                .setDuration(180)
+                .setDuration(MessageMenuTelegramPlus.shouldAnimate() ? 180 : 0)
                 .start();
     }
 
@@ -802,17 +825,14 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
             return;
         }
 
-        if (outlineEditText != null) {
-            AppConfig.putString(
-                    "msgFiltersElements",
-                    outlineEditText.getEditText().getText().toString()
-            );
-            outlineEditText.getEditText().clearFocus();
+        if (wordsDraft != null && !TextUtils.equals(wordsDraft, AppConfig.getMsgFiltersElements())) {
+            AppConfig.putString("msgFiltersElements", wordsDraft);
         }
-        if (regexEditText != null) {
-            AppConfig.setMsgFiltersRegexPatterns(regexEditText.getEditText().getText().toString());
-            regexEditText.getEditText().clearFocus();
+        if (regexDraft != null && !TextUtils.equals(regexDraft, AppConfig.getMsgFiltersRegexPatterns())) {
+            AppConfig.setMsgFiltersRegexPatterns(regexDraft);
         }
+        wordsDraft = regexDraft = null;
+        listView.clearFocus();
 
         AndroidUtilities.runOnUIThread(() -> AndroidUtilities.hideKeyboard(listView), 50);
 

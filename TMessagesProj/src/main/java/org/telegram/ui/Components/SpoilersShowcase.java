@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components;
 
 import android.content.Context;
@@ -36,7 +38,9 @@ public class SpoilersShowcase extends BaseFragment {
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
-                spoilerEffect.draw(canvas, this, getMeasuredWidth(), getMeasuredHeight());
+                if (spoilerEffect != null && !spoilerEffect.destroyed) {
+                    spoilerEffect.draw(canvas, this, getMeasuredWidth(), getMeasuredHeight());
+                }
             }
 
             @Override

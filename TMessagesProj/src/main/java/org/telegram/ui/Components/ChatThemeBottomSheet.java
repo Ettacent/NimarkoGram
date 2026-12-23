@@ -1664,7 +1664,7 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
         if (isDismissed() || isApplyClicked) {
             return;
         }
-        Theme.disallowChangeServiceMessageColor = false;
+        if (overlayFragment instanceof ThemePreviewActivity preview) preview.endServiceColorPreview();
         TLRPC.WallPaper wallpaper = hasChanges() ? null : themeDelegate.getCurrentWallpaper();
         if (selectedItem.chatTheme.showAsDefaultStub) {
             themeDelegate.setCurrentTheme(null, wallpaper, false, forceDark, true);

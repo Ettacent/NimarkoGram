@@ -61,12 +61,12 @@ public class MediaPreferencesActivity extends BasePreferencesActivity {
                     LocaleController.getString(R.string.NM_MediaSendChoiceDescription))
                     .setChecked(AppConfig.mediaSendChoice));
         }
-        items.add(UItem.asShadow(ID_SHADOW_AUTO, null));
         if (!org.telegram.messenger.BuildConfig.NIMARKO_PLAY && AppConfig.nimarkoMediaAuto && !AppConfig.mediaSendChoice) {
+            items.add(SettingsFooterItem.of(ID_SHADOW_AUTO, null));
             items.add(UItem.asHeader(ID_HEADER_FORMAT,
                     LocaleController.getString(R.string.NM_NM_YtFormat)));
-            items.add(UItem.asCheck(ID_YT_ASK,
-                    LocaleController.getString(R.string.NM_NM_YtAsk))
+            items.add(UItem.asButtonCheck(ID_YT_ASK, LocaleController.getString(R.string.NM_NM_YtAsk),
+                    LocaleController.getString(R.string.NM_CP_AskFormat))
                     .setChecked(AppConfig.nimarkoMediaYtAsk));
             if (!AppConfig.nimarkoMediaYtAsk) {
                 items.add(UItem.asRadio(ID_YT_FMT_VIDEO,

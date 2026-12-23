@@ -829,9 +829,11 @@ public class SecretVoicePlayer extends Dialog {
             this.closeAction = null;
 
 //            myCell.setOverrideInvalidate(() -> {});
-            thanosEffect = new ThanosEffect(context, null);
-            windowView.addView(thanosEffect, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
-            thanosEffect.animate(myCell, 1.5f, super::dismiss);
+            if (ThanosEffect.supports() && myCell != null) {
+                thanosEffect = new ThanosEffect(context, null);
+                windowView.addView(thanosEffect, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+                thanosEffect.animate(myCell, 1.5f, super::dismiss);
+            }
 
             WindowManager.LayoutParams params = getWindow().getAttributes();
             params.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;

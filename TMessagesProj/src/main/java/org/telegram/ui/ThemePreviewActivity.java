@@ -460,29 +460,25 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             boolean initialIsDark = Theme.getActiveTheme().isDark();
             ThemePreviewActivity wallpaperActivity = new ThemePreviewActivity(object, null, true, false) {
 
-                @Override
-                public void onFragmentClosed() {
-                    super.onFragmentClosed();
+                private boolean restored;
+
+                private void restoreChatMode() {
+                    if (restored) return;
+                    restored = true;
                     chatActivity.themeDelegate.setCurrentTheme(chatActivity.themeDelegate.getCurrentTheme(), chatActivity.themeDelegate.getCurrentWallpaper(), false, initialIsDark);
                 }
 
-//                @Override
-//                public boolean finishFragment(boolean animated) {
-//                    boolean b = super.finishFragment(animated);
-//                    if (b) {
-//                        chatActivity.themeDelegate.setCurrentTheme(chatActivity.themeDelegate.getCurrentTheme(), chatActivity.themeDelegate.getCurrentWallpaper(), false, initialIsDark);
-//                    }
-//                    return b;
-//                }
-//
-//                @Override
-//                public boolean onBackPressed() {
-//                    boolean b = super.onBackPressed();
-//                    if (b) {
-//                        chatActivity.themeDelegate.setCurrentTheme(chatActivity.themeDelegate.getCurrentTheme(), chatActivity.themeDelegate.getCurrentWallpaper(), false, initialIsDark);
-//                    }
-//                    return b;
-//                }
+                @Override
+                public void onFragmentClosed() {
+                    super.onFragmentClosed();
+                    restoreChatMode();
+                }
+
+                @Override
+                public void onFragmentDestroy() {
+                    restoreChatMode();
+                    super.onFragmentDestroy();
+                }
             };
             if (res.settings != null) {
                 wallpaperActivity.setInitialModes(res.settings.blur, res.settings.motion, res.settings.intensity / 100f);
@@ -560,6 +556,17 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         msgOutMediaDrawableSelected.themePreview = true;
     }
 
+    private TLRPC.TL_theme linkedTheme;
+    private TLRPC.TL_wallPaper linkedPattern;
+    private int linkedAccount;
+
+    public ThemePreviewActivity(Theme.ThemeInfo info, TLRPC.TL_theme link, TLRPC.TL_wallPaper pattern, int account) {
+        this(info, false, SCREEN_TYPE_PREVIEW, false, false);
+        linkedTheme = link;
+        linkedPattern = pattern;
+        linkedAccount = account;
+    }
+
     public ThemePreviewActivity(Theme.ThemeInfo themeInfo) {
         this(themeInfo, false, SCREEN_TYPE_PREVIEW, false, false);
     }
@@ -571,9 +578,19 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         applyingTheme = themeInfo;
         deleteOnCancel = deleteFile;
         editingTheme = edit;
+    }
 
+    private void prepareThemePreview() {
+        if (linkedTheme != null) {
+            int lastId = applyingTheme.lastAccentId;
+            Theme.ThemeAccent created = applyingTheme.createNewAccent(linkedTheme, linkedAccount);
+            applyingTheme.prevAccentId = applyingTheme.currentAccentId;
+            applyingTheme.setCurrentAccentId(created.id);
+            created.pattern = linkedPattern;
+            deleteOnCancel = lastId != applyingTheme.lastAccentId;
+        }
         if (screenType == SCREEN_TYPE_ACCENT_COLOR) {
-            accent = applyingTheme.getAccent(!edit);
+            accent = applyingTheme.getAccent(!editingTheme);
             if (accent == null) return;
             if (accent != null) {
                 useDefaultThemeForButtons = false;
@@ -606,8 +623,8 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             if (!TextUtils.isEmpty(accent.patternSlug)) {
                 currentIntensity = accent.patternIntensity;
             }
-            Theme.applyThemeTemporary(applyingTheme, true);
         }
+        Theme.applyThemeTemporary(applyingTheme, accent != null);
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.goingToPreviewTheme);
         msgOutDrawable.themePreview = true;
         msgOutMediaDrawable.themePreview = true;
@@ -3203,7 +3220,11 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
 
     @Override
     public boolean onFragmentCreate() {
-        if (screenType == SCREEN_TYPE_ACCENT_COLOR && accent == null) return false;
+        if (screenType == SCREEN_TYPE_ACCENT_COLOR || screenType == SCREEN_TYPE_PREVIEW) {
+            if (Theme.getPreviousTheme() != null || applyingTheme == null) return false;
+            prepareThemePreview();
+            if (screenType == SCREEN_TYPE_ACCENT_COLOR && accent == null) return false;
+        }
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.invalidateMotionBackground);
@@ -3263,6 +3284,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.wallpapersDidLoad);
         }
 
+        endServiceColorPreview();
         super.onFragmentDestroy();
         checkBlur(null);
     }
@@ -3406,7 +3428,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         if (isMotion) {
             parallaxEffect.setEnabled(true);
         }
-        Theme.disallowChangeServiceMessageColor = true;
+        Theme.beginServiceColorPreview(serviceColorPreview);
     }
 
     private void refreshEditorActionIcons() {
@@ -3487,13 +3509,24 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         }
     }
 
+    private final Object serviceColorPreview = new Object();
+
+    public void endServiceColorPreview() {
+        Theme.endServiceColorPreview(serviceColorPreview);
+    }
+
     @Override
     public void onPause() {
         super.onPause();
         if (isMotion) {
             parallaxEffect.setEnabled(false);
         }
-        Theme.disallowChangeServiceMessageColor = false;
+        endServiceColorPreview();
+    }
+
+    @Override
+    public boolean canBeginSlide() {
+        return screenType == SCREEN_TYPE_CHANGE_BACKGROUND && super.canBeginSlide();
     }
 
     @Override
@@ -3559,7 +3592,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         if (!checkDiscard(invoked)) {
             return false;
         }
-        cancelThemeApply(true);
+        if (invoked) cancelThemeApply(true);
         return super.onBackPressed(invoked);
     }
 
@@ -3728,10 +3761,11 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 accent.patternIntensity = backupIntensity;
             }
             Theme.saveThemeAccents(applyingTheme, false, true, false, false);
-        } else {
-            if (accent != null) {
-                Theme.saveThemeAccents(applyingTheme, false, deleteOnCancel, false, false);
-            }
+        } else if (accent != null) {
+            Theme.saveThemeAccents(applyingTheme, false, deleteOnCancel, false, false);
+        }
+        endServiceColorPreview();
+        if (screenType != SCREEN_TYPE_ACCENT_COLOR) {
             parentLayout.rebuildAllFragmentViews(false, false);
             if (deleteOnCancel && applyingTheme.pathToFile != null && !Theme.isThemeInstalled(applyingTheme)) {
                 new File(applyingTheme.pathToFile).delete();
@@ -6126,6 +6160,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 chat_actionTextPaint.setColor(getColor(Theme.key_chat_serviceText));
                 chat_actionTextPaint2.setColor(getColor(Theme.key_chat_serviceText));
                 chat_actionTextPaint.linkColor = getColor(Theme.key_chat_serviceLink);
+                chat_botButtonPaint.setColor(getColor(Theme.key_chat_botButtonText));
             }
 
             chat_actionBackgroundPaint.setColor(serviceColor);

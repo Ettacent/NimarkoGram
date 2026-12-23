@@ -35,6 +35,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.telephony.TelephonyManager;
 import android.view.ViewGroup;
 
@@ -57,6 +58,7 @@ import org.telegram.ui.LauncherIconController;
 import java.io.File;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class ApplicationLoader extends Application implements androidx.work.Configuration.Provider {
 
@@ -303,6 +305,52 @@ public class ApplicationLoader extends Application implements androidx.work.Conf
                 context.getSharedPreferences("saved_reactions_" + account, Context.MODE_PRIVATE).contains("");
             } catch (Throwable ignored) {}
         }
+    }
+
+    private static final class InitialImageCache {
+        final Context context;
+        final String selection;
+        final File directory;
+        final long started;
+
+        InitialImageCache(Context context, String selection, File directory, long started) {
+            this.context = context;
+            this.selection = selection;
+            this.directory = directory;
+            this.started = started;
+        }
+    }
+
+    private static final InitialImageCache imageCacheConsumed = new InitialImageCache(null, null, null, 0);
+    private static final AtomicReference<InitialImageCache> initialImageCache = new AtomicReference<>();
+
+    private static void warmImageCache() {
+        if (initialImageCache.get() != null || applicationContext == null) return;
+        final long start = SystemClock.elapsedRealtime();
+        final Context context = applicationContext;
+        final String selection = SharedConfig.storageCacheDir;
+        try {
+            final File dir = AndroidUtilities.externalCacheDir(true, selection);
+            if (dir != null && dir.isDirectory() && dir.canWrite()) {
+                initialImageCache.compareAndSet(null, new InitialImageCache(context, selection, dir, start));
+            }
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
+    }
+
+    static File takeImageCacheDir() {
+        final InitialImageCache cache = initialImageCache.getAndSet(imageCacheConsumed);
+        if (cache != null && cache != imageCacheConsumed && cache.context == applicationContext
+                && TextUtils.equals(cache.selection, SharedConfig.storageCacheDir)
+                && SystemClock.elapsedRealtime() - cache.started < 5000) {
+            try {
+                if (cache.directory.isDirectory() && cache.directory.canWrite()) return cache.directory;
+            } catch (SecurityException e) {
+                FileLog.e(e);
+            }
+        }
+        return AndroidUtilities.getCacheDir();
     }
 
     private static boolean needsStartupControllers(int account) {
@@ -565,6 +613,7 @@ public class ApplicationLoader extends Application implements androidx.work.Conf
                 BuildVars.configureLogging(applicationContext);
                 ConnectionsManager.preloadPackageMetadata();
                 try { org.telegram.messenger.FileLog.getInstance().init(); } catch (Throwable ignored) {}
+                warmImageCache();
             }, "ng-filelog-init").start();
         } catch (Throwable ignored) {}
 
@@ -799,6 +848,13 @@ public class ApplicationLoader extends Application implements androidx.work.Conf
             FileLog.e(e);
         }
         return true;
+    }
+
+    public static void refreshConnectionPolicy() {
+        for (int account = 0; account < UserConfig.MAX_ACCOUNT_COUNT; account++) {
+            ConnectionsManager manager = ConnectionsManager.getInstanceIfInitialized(account);
+            if (manager != null) manager.checkConnection();
+        }
     }
 
     static void requestNetworkRefresh(boolean notifyAccounts) {

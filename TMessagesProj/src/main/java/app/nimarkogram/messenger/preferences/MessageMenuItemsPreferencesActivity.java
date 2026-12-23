@@ -2,15 +2,22 @@
 
 package app.nimarkogram.messenger.preferences;
 
+import android.content.Context;
+import android.widget.FrameLayout;
 import android.view.View;
 
 import java.util.ArrayList;
 
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 
+import app.nimarkogram.messenger.MessageMenuInjector;
+import app.nimarkogram.messenger.utils.chats.ChatActivityHelper;
+import app.nimarkogram.messenger.preferences.components.MessageMenuPreview;
+import app.nimarkogram.messenger.preferences.components.PreviewLayout;
 import app.nimarkogram.messenger.AppConfig;
 
 public class MessageMenuItemsPreferencesActivity extends BasePreferencesActivity {
@@ -32,6 +39,67 @@ public class MessageMenuItemsPreferencesActivity extends BasePreferencesActivity
     private static final int ID_DOWNLOAD_STICKER = 16;
     private static final int ID_GET_CUSTOM_REACTIONS = 17;
     private static final int ID_DETAILS = 18;
+
+    private static final int RINGTONE = -100;
+    private static final int[] OPTIONS = {
+            ChatActivity.OPTION_COPY, RINGTONE, ChatActivity.OPTION_REPLY,
+            ChatActivity.OPTION_SAVE_TO_GALLERY, MessageMenuInjector.OPTION_COPY_PHOTO,
+            MessageMenuInjector.OPTION_COPY_PHOTO_AS_STICKER, ChatActivity.OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC,
+            ChatActivity.OPTION_SHARE, MessageMenuInjector.OPTION_CLEAR_FROM_CACHE, ChatActivity.OPTION_FORWARD,
+            MessageMenuInjector.OPTION_FORWARD_WO_AUTHOR, MessageMenuInjector.OPTION_VIEW_HISTORY,
+            MessageMenuInjector.OPTION_SAVE_MESSAGE_CHAT, ChatActivity.OPTION_REPORT_CHAT,
+            ChatActivityHelper.OPTION_DETAILS, ChatActivityHelper.OPTION_FORWARD_WO_CAPTION,
+            ChatActivityHelper.OPTION_DOWNLOAD_STICKER, ChatActivityHelper.OPTION_GET_CUSTOM_REACTIONS,
+            ChatActivityHelper.OPTION_DETAILS
+    };
+
+    private MessageMenuPreview preview;
+
+    @Override public View createView(Context context) {
+        FrameLayout root = (FrameLayout) super.createView(context);
+        preview = new MessageMenuPreview(context, this, true);
+        refreshPreview(ID_REPLY, false);
+        PreviewLayout.attach(root, listView, preview);
+        return root;
+    }
+
+    private void refreshPreview(int changed, boolean animated) {
+        if (preview == null) return;
+        MessageMenuPreview.Actions actions = new MessageMenuPreview.Actions();
+        boolean audio = changed == ID_SAVE_FOR_NOTIFICATIONS;
+        boolean photo = changed == ID_SAVE_TO_GALLERY || changed == ID_COPY_PHOTO || changed == ID_COPY_PHOTO_AS_STICKER;
+        boolean sticker = changed == ID_DOWNLOAD_STICKER;
+        boolean media = audio || photo || sticker || changed == ID_SAVE_TO_DOWNLOADS || changed == ID_SHARE
+                || changed == ID_CLEAR_FROM_CACHE || changed == ID_FORWARD_WO_CAPTION;
+        boolean group = changed == ID_VIEW_HISTORY || changed == ID_REPORT || changed == ID_GET_CUSTOM_REACTIONS;
+        boolean caption = media && !sticker;
+        actions.add(ChatActivity.OPTION_REPLY, R.string.Reply, R.drawable.menu_reply);
+        if (!media || caption) actions.add(ChatActivity.OPTION_COPY, R.string.Copy, R.drawable.msg_copy);
+        if (photo) actions.add(ChatActivity.OPTION_SAVE_TO_GALLERY, R.string.SaveToGallery, R.drawable.msg_gallery);
+        if (media && !photo && !sticker) actions.add(ChatActivity.OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC, R.string.SaveToDownloads, R.drawable.msg_download);
+        if (media && !photo && !sticker) actions.add(ChatActivity.OPTION_SHARE, R.string.ShareFile, R.drawable.msg_shareout);
+        if (sticker && AppConfig.showDownloadSticker) actions.add(ChatActivityHelper.OPTION_DOWNLOAD_STICKER, R.string.NM_MI_DownloadSticker, R.drawable.msg_gallery);
+        actions.add(ChatActivity.OPTION_FORWARD, R.string.Forward, R.drawable.msg_forward);
+        if (AppConfig.showForwardWoAuthorship) actions.add(MessageMenuInjector.OPTION_FORWARD_WO_AUTHOR, R.string.NM_MI_ForwardWoAuthorship, R.drawable.msg_forward);
+        if (caption && AppConfig.showForwardWoCaption) actions.add(ChatActivityHelper.OPTION_FORWARD_WO_CAPTION, R.string.NM_MI_ForwardWoCaption, R.drawable.msg_forward);
+        if (photo) actions.addCopyPhoto();
+        if (group && AppConfig.showViewHistory) actions.add(MessageMenuInjector.OPTION_VIEW_HISTORY, R.string.AvatarPreviewSearchMessages, R.drawable.msg_search);
+        if (AppConfig.showSaveMessage) actions.add(MessageMenuInjector.OPTION_SAVE_MESSAGE_CHAT, R.string.NM_MI_SaveToSaved, R.drawable.msg_saved);
+        if (group && AppConfig.showGetCustomReactions) actions.add(ChatActivityHelper.OPTION_GET_CUSTOM_REACTIONS, R.string.AccDescrCustomEmoji, R.drawable.msg_emoji_smiles);
+        actions.add(ChatActivity.OPTION_PIN, R.string.PinMessage, R.drawable.msg_pin);
+        if (group && AppConfig.showReport) actions.add(ChatActivity.OPTION_REPORT_CHAT, R.string.ReportChat, R.drawable.msg_report);
+        if (!group && !sticker) actions.add(ChatActivity.OPTION_EDIT, R.string.Edit, R.drawable.msg_edit);
+        actions.add(ChatActivity.OPTION_DELETE, R.string.Delete, R.drawable.msg_delete);
+        if (media && AppConfig.showClearFromCache) actions.add(MessageMenuInjector.OPTION_CLEAR_FROM_CACHE, R.string.NM_MI_ClearFromCache, R.drawable.msg_clear);
+        actions.addDetailsAndApplyPreferences();
+        if (audio && AppConfig.showSaveForNotifications) actions.prepend(RINGTONE, R.string.SaveForNotifications, R.drawable.msg_tone_add);
+        int focus = OPTIONS[changed];
+        if (changed == ID_COPY_PHOTO && !AppConfig.showCopyPhoto
+                || changed == ID_COPY_PHOTO_AS_STICKER && !AppConfig.showCopyPhotoAsSticker) {
+            focus = ChatActivity.OPTION_COPY;
+        }
+        preview.showActions(actions, focus, animated);
+    }
 
     @Override
     public String getTitle() {
@@ -79,7 +147,7 @@ public class MessageMenuItemsPreferencesActivity extends BasePreferencesActivity
                 .setChecked(AppConfig.showGetCustomReactions));
         items.add(UItem.asCheck(ID_DETAILS, LocaleController.getString(R.string.NM_MI_Details))
                 .setChecked(AppConfig.showDetails));
-        items.add(UItem.asShadow(null));
+        items.add(UItem.asShadow(LocaleController.getString(R.string.NM_PV_MenuScope)));
     }
 
     @Override
@@ -144,6 +212,7 @@ public class MessageMenuItemsPreferencesActivity extends BasePreferencesActivity
 
     private void applyCheck(UItem item, View view, boolean value) {
         item.checked = value;
+        if (item.id > 0 && item.id < OPTIONS.length) refreshPreview(item.id, true);
         updateCheckState(view, value);
     }
 }

@@ -132,7 +132,7 @@ public class ProfileHoursCell extends LinearLayout {
                 todayTimeContainer.addView(todayTimeTextContainer2, LayoutHelper.createFrameRelatively(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.END | Gravity.BOTTOM, 0, 0, 0, 0));
                 line.addView(todayTimeContainer, LayoutHelper.createFrameRelatively(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.END | Gravity.BOTTOM, 0, 0, 0, 12));
 
-                addView(lines[i] = line, LayoutHelper.createFrameRelatively(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 18, 0, (18 + 10) - 20, 0));
+                addView(lines[i] = line, LayoutHelper.createLinearRelatively(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 18, 0, 8, 0));
             } else {
                 LinearLayout line = new LinearLayout(context);
                 line.setOrientation(HORIZONTAL);
@@ -189,7 +189,19 @@ public class ProfileHoursCell extends LinearLayout {
         this.expanded = expanded;
         this.needDivider = divider;
 
-        if (value == null) return;
+        if (value == null) {
+            this.expanded = false;
+            firstAfterAttach = true;
+            textView.setText(null);
+            setOnTimezoneSwitchClick(null);
+            if (switchText != null) switchText.setVisibility(GONE);
+            for (TextView label : labelTimeText) if (label != null) label.setText(null);
+            for (TextView label : labelText) if (label != null) label.setText(null);
+            for (TextView[] times : timeText) {
+                if (times != null) for (TextView time : times) if (time != null) time.setText(null);
+            }
+            return;
+        }
 
         final boolean is24x7 = OpeningHoursActivity.is24x7(value);
         if (is24x7) {

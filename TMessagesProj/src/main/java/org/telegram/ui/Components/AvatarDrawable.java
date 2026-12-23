@@ -655,14 +655,9 @@ public class AvatarDrawable extends Drawable {
                 canvas.save();
                 canvas.rotate(-45, size / 2.0f, size / 2.0f);
             }
-            if (roundRadius > 0) {
-                AndroidUtilities.rectTmp.set(0, 0, size, size);
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
-            } else {
-                int avc = app.nimarkogram.messenger.AppConfig.getAvatarCorners(size, true);
-                AndroidUtilities.rectTmp.set(0, 0, size, size);
-                canvas.drawRoundRect(AndroidUtilities.rectTmp, avc, avc, backgroundPaint);
-            }
+            int radius = getBackgroundRadius(size);
+            AndroidUtilities.rectTmp.set(0, 0, size, size);
+            canvas.drawRoundRect(AndroidUtilities.rectTmp, radius, radius, backgroundPaint);
             if (rotate45Background) {
                 canvas.restore();
             }
@@ -843,10 +838,13 @@ public class AvatarDrawable extends Drawable {
     private void drawArchivedBackground(Canvas canvas, int size, Paint backgroundPaint) {
         final float progress = Math.max(0f, Math.min(1f, archivedAvatarProgress));
         final float inset = size * (1f - progress) / 2f;
-        final float radius = (roundRadius > 0 ? roundRadius
-                : app.nimarkogram.messenger.AppConfig.getAvatarCorners(size, true)) * progress;
+        final float radius = getBackgroundRadius(size) * progress;
         AndroidUtilities.rectTmp.set(inset, inset, size - inset, size - inset);
         canvas.drawRoundRect(AndroidUtilities.rectTmp, radius, radius, backgroundPaint);
+    }
+
+    protected int getBackgroundRadius(int size) {
+        return roundRadius > 0 ? roundRadius : app.nimarkogram.messenger.AppConfig.getAvatarCorners(size, true);
     }
 
     public void setRoundRadius(int roundRadius) {

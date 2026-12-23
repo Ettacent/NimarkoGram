@@ -9,8 +9,11 @@ import android.text.TextUtils;
 import android.view.View;
 
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.Cells.HeaderCell;
+import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UItem;
 
+import java.util.List;
 import java.util.Locale;
 
 public final class SettingsLinks {
@@ -39,6 +42,7 @@ public final class SettingsLinks {
             case SCREEN_MESSAGE_MENU_ORDER -> "order";
             case SCREEN_MESSAGE_FILTERS -> "filters";
             case SCREEN_RECENT -> "recent";
+            case SCREEN_WHITELIST -> "wl";
             case SCREEN_PLUGIN_SETTINGS -> "modules";
             case SCREEN_ROUND_VIDEO -> "round";
             case SCREEN_ABOUT -> "about";
@@ -72,13 +76,15 @@ public final class SettingsLinks {
                 case GeneralPreferencesActivity.openSystemRow -> "system";
                 case GeneralPreferencesActivity.openNotificationsRow -> "notifications";
                 case GeneralPreferencesActivity.openConnectionRow -> "connection";
-                case GeneralPreferencesActivity.openContentRow -> "emoji";
                 case GeneralPreferencesActivity.openBackupRow -> "backup";
                 default -> null;
             };
         }
         if (owner instanceof AppearancePreferencesActivity) {
             return switch (itemId) {
+                case AppearancePreferencesActivity.foldersRow -> "folders";
+                case AppearancePreferencesActivity.bottomTabsRow -> "tabs";
+                case AppearancePreferencesActivity.messagesAndProfilesRow -> "profiles";
                 case AppearancePreferencesActivity.openNavigationRow -> "navigation";
                 case AppearancePreferencesActivity.openInterfaceRow -> "effects";
                 case AppearancePreferencesActivity.openChatRow -> "bubbles";
@@ -86,8 +92,23 @@ public final class SettingsLinks {
                 default -> null;
             };
         }
+        if (itemId == 206 && app.nimarkogram.messenger.distribution.ClientRelays.isSettings(owner, false)) return "wl";
+        if (owner instanceof CameraPreferencesActivity && itemId == CameraPreferencesActivity.roundVideoSettingsRow) {
+            return "round";
+        }
+        if (owner instanceof MessageMenuPreferencesActivity) {
+            return switch (itemId) {
+                case MessageMenuPreferencesActivity.SETTING_ITEMS -> "items";
+                case MessageMenuPreferencesActivity.SETTING_ORDER -> "order";
+                default -> null;
+            };
+        }
         if (owner instanceof ChatsPreferencesActivity) {
             return switch (itemId) {
+                case ChatsPreferencesActivity.messageAppearanceRow -> "profiles";
+                case ChatsPreferencesActivity.messageFilterRow -> "filters";
+                case ChatsPreferencesActivity.chatAppearanceRow -> "bubbles";
+                case ChatsPreferencesActivity.messageMenuRow -> "menu";
                 case ChatsPreferencesActivity.openChatListRow -> "list";
                 case ChatsPreferencesActivity.openInputRow -> "input";
                 case ChatsPreferencesActivity.openGesturesRow -> "gestures";
@@ -101,8 +122,36 @@ public final class SettingsLinks {
         return null;
     }
 
+    static void bindControlTitles(BaseFragment owner, int screen, List<UItem> items) {
+        for (int i = 0; i < items.size(); i++) {
+            UItem header = items.get(i);
+            if (header == null || header.viewType != UniversalAdapter.VIEW_TYPE_HEADER || header.bind != null) continue;
+            UItem control = i + 1 < items.size() ? items.get(i + 1) : null;
+            boolean link = control != null && (control.viewType == UniversalAdapter.VIEW_TYPE_INTSLIDE
+                    || screen == SCREEN_CAMERA && control.id == CameraPreferencesActivity.cameraTypeSelectorRow);
+            int id = link ? control.id : 0;
+            header.bind = view -> {
+                if (view instanceof HeaderCell cell && cell.getTextView() != null) {
+                    View title = cell.getTextView();
+                    title.setOnLongClickListener(id > 0 ? v -> shareSetting(owner, v, screen, id) : null);
+                    title.setLongClickable(id > 0);
+                }
+            };
+        }
+    }
+
+    static String entryUrl(Entry entry, int account) {
+        if (entry == null || !isAvailable(entry, account)) return null;
+        String name = key(entry.screen);
+        if (name == null) return null;
+        return CHANNEL_URL + "?s=" + name + (entry.itemId > 0 ? "." + entry.itemId : "");
+    }
+
     static String url(BaseFragment owner, UItem item) {
         if (item == null) return null;
+        if (owner instanceof MainPreferencesActivity && item.object instanceof Entry entry) {
+            return entryUrl(entry, owner.getCurrentAccount());
+        }
         String alias = item.getLinkAlias();
         if (!TextUtils.isEmpty(alias) && alias.startsWith("nimarko_")) {
             return CHANNEL_URL + "?s=" + normalize(alias);
@@ -110,12 +159,26 @@ public final class SettingsLinks {
         String group = section(owner, item.id);
         if (group != null) return CHANNEL_URL + "?s=" + group;
         Entry entry = indexedRow(owner, item);
-        if (entry == null || entry.itemId <= 0 || !isAvailable(entry, owner.getCurrentAccount())) return null;
-        String name = key(entry.screen);
-        return name == null ? null : CHANNEL_URL + "?s=" + name + "." + entry.itemId;
+        return entryUrl(entry, owner.getCurrentAccount());
     }
 
-    static boolean share(BaseFragment owner, UItem item, View view) {
+    static boolean shareMessageSetting(BaseFragment owner, View view, int settingId) {
+        return shareSetting(owner, view, SCREEN_MESSAGES_PROFILES, settingId);
+    }
+
+    static boolean shareSetting(BaseFragment owner, View view, int screen, int settingId) {
+        String name = key(screen);
+        if (view == null || name == null || settingId <= 0) return false;
+        for (Entry entry : entries()) {
+            if (entry.screen == screen && entry.itemId == settingId && isAvailable(entry, owner.getCurrentAccount())) {
+                BasePreferencesActivity.showCopyLinkOptions(owner, view, CHANNEL_URL + "?s=" + name + "." + settingId);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean share(BaseFragment owner, UItem item, View view) {
         String url = url(owner, item);
         if (url == null || view == null) return false;
         BasePreferencesActivity.showCopyLinkOptions(owner, view, url);
@@ -158,12 +221,47 @@ public final class SettingsLinks {
         String value = token(uri);
         if (TextUtils.isEmpty(value) || !org.telegram.messenger.UserConfig.isValidAccount(account)) return null;
         int split = value.indexOf('.');
-        String name = normalize(split < 0 ? value : value.substring(0, split));
+        String raw = (split < 0 ? value : value.substring(0, split)).toLowerCase(Locale.ROOT);
+        String name = normalize(raw);
         int id = 0;
         if (split >= 0) {
             String number = value.substring(split + 1);
             if (!number.matches("[1-9][0-9]{0,8}")) return null;
             id = Integer.parseInt(number);
+        }
+        if (("emoji".equals(name) && id == 0) || ("general".equals(name) && (id == 16 || id == 1_004))) {
+            name = "chats";
+            id = ChatsPreferencesActivity.localPremiumEmojisRow;
+        }
+        if (name.equals("bubbles") && (id == 14 || id == 18 || id == 21 || id >= 24 && id <= 30)) {
+            name = "appearance";
+        }
+        if (raw.equals("messages") || raw.equals("nimarko_messages")) {
+            switch (id) {
+                case 6 -> name = "profiles";
+                case 9 -> { name = "filters"; id = 0; }
+                case 10 -> id = 32;
+                case 11 -> id = 30;
+                case 12 -> id = 31;
+                case 13 -> id = 35;
+                case 16 -> id = 62;
+                case 18 -> id = 53;
+            }
+        }
+        if (name.equals("chats") && (id == 14 || id == 15)) {
+            name = "profiles";
+            id = id == 14 ? MessagesAndProfilesPreferencesActivity.SETTING_EDITED
+                    : MessagesAndProfilesPreferencesActivity.SETTING_FORWARD_DATE;
+        }
+        if (name.equals("chats") && id == ChatsPreferencesActivity.chatAppearanceRow) {
+            name = "bubbles";
+            id = 0;
+        } else if ((name.equals("appearance") || name.equals("bubbles")) && id == AppearancePreferencesActivity.messagesAndProfilesRow
+                || name.equals("chats") && id == ChatsPreferencesActivity.messageAppearanceRow) {
+            name = "profiles";
+            id = 0;
+        } else if (name.equals("profiles") && id == MessagesAndProfilesPreferencesActivity.SETTING_PREMIUM_STATUSES) {
+            id = MessagesAndProfilesPreferencesActivity.SETTING_PROFILE_PREMIUM;
         }
         if (id == 0) {
             switch (name) {
@@ -171,7 +269,6 @@ public final class SettingsLinks {
                 case "system": return GeneralPreferencesActivity.forSetting(GeneralPreferencesActivity.openSystemRow);
                 case "notifications": return GeneralPreferencesActivity.forSetting(GeneralPreferencesActivity.openNotificationsRow);
                 case "connection": return GeneralPreferencesActivity.forSetting(GeneralPreferencesActivity.openConnectionRow);
-                case "emoji": return GeneralPreferencesActivity.forSetting(GeneralPreferencesActivity.openContentRow);
                 case "backup": return GeneralPreferencesActivity.forSetting(GeneralPreferencesActivity.openBackupRow);
                 case "navigation": return AppearancePreferencesActivity.forSetting(AppearancePreferencesActivity.openNavigationRow);
                 case "effects": return AppearancePreferencesActivity.forSetting(AppearancePreferencesActivity.openInterfaceRow);

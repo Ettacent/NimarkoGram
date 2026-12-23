@@ -121,7 +121,7 @@ public class Switch extends View implements Theme.Colorable {
         paint4 = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint5 = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        setHapticFeedbackEnabled(!app.nimarkogram.messenger.AppConfig.disableVibration);
+        app.nimarkogram.messenger.utils.VibrateUtils.applyPreference(this);
     }
 
     @Keep
@@ -672,7 +672,7 @@ public class Switch extends View implements Theme.Colorable {
 
     private void vibrateChecked() {
         try {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(this, HapticFeedbackConstants.KEYBOARD_TAP);
         } catch (Exception ignore) {}
     }
 }

@@ -321,7 +321,7 @@
     <string name="NM_DocText">Matn</string>
     <string name="NM_DocTextTooLarge">Fayl ichki matn ko‘ruvchisi uchun juda katta.</string>
     <string name="NM_DocTimeout">Hujjatni ishlash juda uzoq davom etdi.</string>
-    <string name="NM_DocViewerDescription">NimarkoGram ichida PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) va matn fayllarini oching.</string>
+    <string name="NM_DocViewerDescription">PDF, DOCX, XLSX, PPTX va matnli fayllarni ochish</string>
     <string name="NM_DocViewerTitle">Ichki hujjat ko‘ruvchisi</string>
     <string name="NM_DocZoomIn">Kattalashtirish</string>
     <string name="NM_DocZoomOut">Kichiklashtirish</string>
@@ -499,10 +499,10 @@
     <string name="NM_MediaGlow">Media jilvasi</string>
     <string name="NM_MediaGlow_Desc">Media chetlarini yumshoq xira fon bilan to‘ldiradi.</string>
     <string name="NM_MediaSendChoiceAudio">Audio</string>
-    <string name="NM_MediaSendChoiceDescription">Mediani qanday yuborishni tanlang.</string>
+    <string name="NM_MediaSendChoiceDescription">Video, audio yoki havolani tanlashni taklif qilish</string>
     <string name="NM_MediaSendChoiceLink">Havola sifatida</string>
     <string name="NM_MediaSendChoiceMedia">Media</string>
-    <string name="NM_MediaSendChoiceSetting">Yuborishdan oldin tanlash</string>
+    <string name="NM_MediaSendChoiceSetting">Yuborishdan oldin soʻrash</string>
     <string name="NM_MediaSendChoiceTitle">Yuborish formati</string>
     <string name="NM_MediaSendChoiceVideo">Video</string>
     <string name="NM_Menu_Haptic">Teginish aloqasi</string>
@@ -530,8 +530,8 @@
     <string name="NM_MsgSlideAction">Xabarni surish amali</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Yuklab olish allaqachon ketmoqda. Kutib turing.</string>
     <string name="NM_NM_AuthFailed">Tasdiqlash bajarilmadi. Keyinroq qayta urinib ko‘ring.</string>
-    <string name="NM_NM_AutoDownload">Havola yuborganda avtomatik yuklab olish</string>
-    <string name="NM_NM_AutoDownload_Desc">Xabarda faqat qo‘llanadigan havola bo‘lsa, yuklab olish avtomatik boshlanadi.</string>
+    <string name="NM_NM_AutoDownload">Avtomatik yuklash</string>
+    <string name="NM_NM_AutoDownload_Desc">Bitta havola matnsiz yuborilganda mediani yuklab olish</string>
     <string name="NM_NM_Download">Yuklab olish</string>
     <string name="NM_NM_Downloading">⏳ Yuklab olinmoqda…</string>
     <string name="NM_NM_FormatAudio">Audio</string>
@@ -776,6 +776,7 @@
     <string name="NM_SettingsSectionMain">Asosiy</string>
     <string name="NM_SettingsSectionMediaPlayback">Media va ijro</string>
     <string name="NM_SettingsSectionMediaRecording">Media va yozuv</string>
+    <string name="NM_AP_Header">Sarlavha</string>
     <string name="NM_SettingsSectionNavigationHeader">Navigatsiya va sarlavha</string>
     <string name="NM_SettingsSectionNavigationLayout">Navigatsiya va joylashuv</string>
     <string name="NM_SettingsSectionNotificationsStories">Bildirishnomalar va hikoyalar</string>
@@ -852,7 +853,7 @@
     <string name="NM_StickerSavedHint">Stiker Yuklab olishlar jildiga saqlandi</string>
     <string name="NM_StickerSize">Stiker o‘lchami</string>
     <string name="NM_StickerSizeBig">Katta</string>
-    <string name="NM_StickerSizePreviewReply">Oyga tomon 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">ahaha 😂</string>
     <string name="NM_StickerSizeSmall">Kichik</string>
     <string name="NM_SwitchStyle">Yoqish-o‘chirish tugmalari uslubi</string>

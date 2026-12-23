@@ -77,14 +77,27 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         this(fragment.getContext(), fragment, resourcesProvider);
     }
 
+    private final boolean settingsPreview;
+    private final LinearLayout headerLayout;
+
     public ProfileChannelCell(Context context, BaseFragment fragment, Theme.ResourcesProvider resourcesProvider) {
+        this(context, fragment, resourcesProvider, false);
+    }
+
+    public ProfileChannelCell(Context context, BaseFragment fragment, Theme.ResourcesProvider resourcesProvider, boolean settingsPreview) {
         super(context);
+        this.settingsPreview = settingsPreview;
         this.resourcesProvider = resourcesProvider;
         currentAccount = fragment.getCurrentAccount();
 
-        LinearLayout headerLayout = new LinearLayout(context);
+        headerLayout = new LinearLayout(context);
         headerLayout.setOrientation(LinearLayout.HORIZONTAL);
-        addView(headerLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP, 16.66f, 11.6f, 16.66f, 0));
+        if (settingsPreview) {
+            headerLayout.setLayoutDirection(LAYOUT_DIRECTION_LTR);
+            headerLayout.setGravity(Gravity.START | Gravity.TOP);
+        }
+        float side = settingsPreview ? 20 : 16.66f;
+        addView(headerLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP, side, settingsPreview ? 14 : 11.6f, side, 0));
 
         headerView = new TextView(context);
         headerView.setTypeface(AndroidUtilities.bold());
@@ -98,8 +111,12 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         subscribersView.setTypeface(AndroidUtilities.bold());
         subscribersView.setTextSize(dp(11));
         subscribersView.setPadding(dp(4.33f), 0, dp(4.33f), 0);
-        subscribersView.setGravity(Gravity.LEFT);
-        headerLayout.addView(subscribersView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 17, Gravity.LEFT | Gravity.TOP, 4, 1, 4, 0));
+        subscribersView.setGravity(settingsPreview && LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+        if (settingsPreview && LocaleController.isRTL) {
+            headerLayout.addView(subscribersView, 0, LayoutHelper.createLinear(0, 17, 1f, 4, 1, 4, 0));
+        } else {
+            headerLayout.addView(subscribersView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 17, Gravity.LEFT | Gravity.TOP, 4, 1, 4, 0));
+        }
 
         dialogCell = new DialogCell(null, context, false, true, currentAccount, resourcesProvider);
         dialogCell.setBackgroundColor(0);
@@ -151,7 +168,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
                 fragment.getOrCreateStoryViewer().open(context, null, peerIds, 0, null, null, StoriesListPlaceProvider.of(ProfileChannelCell.this), false);
             }
         });
-        dialogCell.avatarStart = 15;
+        dialogCell.avatarStart = settingsPreview ? 20 : 15;
         dialogCell.messagePaddingStart = 83;
         addView(dialogCell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
 
@@ -311,7 +328,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
     }
 
     protected boolean usesTransparentPreview() {
-        return false;
+        return settingsPreview;
     }
 
     private boolean isPreviewPresentationVisible() {
@@ -588,6 +605,11 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             if (invalidatePreview) invalidate();
         }
         if (loading > 0) {
+            final boolean mirror = settingsPreview && LocaleController.isRTL;
+            if (mirror) {
+                canvas.save();
+                canvas.scale(-1f, 1f, getWidth() * .5f, 0);
+            }
             loadingDrawable.setAlpha((int) (0xFF * loading));
 
             AndroidUtilities.rectTmp.set(
@@ -616,6 +638,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             );
             loadingDrawable.setBounds(AndroidUtilities.rectTmp);
             loadingDrawable.draw(canvas);
+            if (mirror) canvas.restore();
 
             if (invalidatePreview) invalidate();
         }
@@ -646,19 +669,17 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         loading = false;
         finishPreviewReveal();
         subscribersView.cancelAnimation();
-        subscribersView.setPivotX(0);
+        subscribersView.setPivotX(settingsPreview && LocaleController.isRTL ? subscribersView.getWidth() : 0);
         subscribersView.setAlpha(1f);
         subscribersView.setScaleX(1f);
         subscribersView.setScaleY(1f);
 
-        int[] result = new int[1];
-        boolean ignoreShort = AndroidUtilities.isAccessibilityScreenReaderEnabled();
-        String shortNumber = ignoreShort ? String.valueOf(result[0] = 1234567) : LocaleController.formatShortNumber(1234567, result);
-        subscribersView.setText(LocaleController.formatPluralString("Subscribers", result[0]).replace(String.format("%d", result[0]), shortNumber), true);
-
-        ArrayList<DialogCell.CustomDialog> dialogs = new ArrayList<>();
+        String count = AndroidUtilities.isAccessibilityScreenReaderEnabled() ? "1234567"
+                : LocaleController.formatShortNumber(1234567, null);
+        subscribersView.setText(LocaleController.formatString(R.string.NM_CP_Followers, count), true);
 
         DialogCell.CustomDialog customDialog = new DialogCell.CustomDialog();
+        customDialog.settingsPreview = true;
         customDialog.name = "NimarkoGram 💎";
         customDialog.message = LocaleController.getString(R.string.NM_MP_PreviewChannelMessage);
         customDialog.id = 1390;
@@ -670,9 +691,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         customDialog.verified = true;
         customDialog.isMedia = false;
         customDialog.sent = DialogCell.SENT_STATE_NOTHING;
-        dialogs.add(customDialog);
-
-        dialogCell.setDialog(dialogs.get(0));
+        dialogCell.setDialog(customDialog);
 
         invalidate();
 
@@ -741,7 +760,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         boundMessageCount = messageCount;
         boundChannelTitle = channelTitle;
         boundMessageText = messageText;
-        subscribersView.setPivotX(0);
+        subscribersView.setPivotX(settingsPreview && LocaleController.isRTL ? subscribersView.getWidth() : 0);
         if (animated) {
             subscribersView.animate().alpha(subscribersShown ? 1f : 0f).scaleX(subscribersShown ? 1f : .8f).scaleY(subscribersShown ? 1f : .8f).setDuration(420).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
         } else {
@@ -839,7 +858,13 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(102), MeasureSpec.EXACTLY));
+        int width = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY);
+        super.onMeasure(width, MeasureSpec.makeMeasureSpec(dp(102), MeasureSpec.EXACTLY));
+        if (settingsPreview) {
+            int top = ((LayoutParams) headerLayout.getLayoutParams()).topMargin;
+            int height = top + headerLayout.getMeasuredHeight() + dp(4) + dialogCell.getMeasuredHeight();
+            setMeasuredDimension(MeasureSpec.getSize(width), Math.max(getMeasuredHeight(), height));
+        }
     }
 
     public static class ChannelMessageFetcher {

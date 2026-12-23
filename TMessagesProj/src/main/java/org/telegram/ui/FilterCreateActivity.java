@@ -1498,7 +1498,7 @@ public class FilterCreateActivity extends BaseFragment {
                     cell.editTextEmoji.setText(newFilterName);
                     AnimatedEmojiDrawable.toggleAnimations(currentAccount, newFilterAnimations);
                     EditTextCaption editText = cell.editTextEmoji.getEditText();
-                    if (AppConfig.editTextSuggestionsFix) editText.addTextChangedListener(new EditTextSuggestionsFix());
+                    editText.addTextChangedListener(new EditTextSuggestionsFix());
                     editText.addTextChangedListener(new TextWatcher() {
                         @Override
                         public void beforeTextChanged(CharSequence s, int start, int count, int after) {}

@@ -347,7 +347,7 @@
     <string name="NM_DocText">Metin</string>
     <string name="NM_DocTextTooLarge">Bu dosya yerleşik metin görüntüleyici için çok büyük.</string>
     <string name="NM_DocTimeout">Bu belgenin işlenmesi çok uzun sürdü.</string>
-    <string name="NM_DocViewerDescription">PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) ve metin dosyalarını NimarkoGram içinde açın.</string>
+    <string name="NM_DocViewerDescription">PDF, DOCX, XLSX, PPTX ve metin dosyalarını aç</string>
     <string name="NM_DocViewerTitle">Yerleşik belge görüntüleyici</string>
     <string name="NM_DocZoomIn">Yakınlaştır</string>
     <string name="NM_DocZoomOut">Uzaklaştır</string>
@@ -538,10 +538,10 @@
     <string name="NM_MediaGlow_Blur">Bulanıklık</string>
     <string name="NM_MediaGlow_Desc">Medya kenarlarını hafif bulanık bir arka planla doldurur.</string>
     <string name="NM_MediaSendChoiceAudio">Ses</string>
-    <string name="NM_MediaSendChoiceDescription">Medyanın nasıl gönderileceğini seçin.</string>
+    <string name="NM_MediaSendChoiceDescription">Video, ses veya bağlantı seçeneklerini sun</string>
     <string name="NM_MediaSendChoiceLink">Bağlantı olarak</string>
     <string name="NM_MediaSendChoiceMedia">Medya</string>
-    <string name="NM_MediaSendChoiceSetting">Göndermeden önce seç</string>
+    <string name="NM_MediaSendChoiceSetting">Göndermeden önce sor</string>
     <string name="NM_MediaSendChoiceTitle">Gönderim biçimi</string>
     <string name="NM_MediaSendChoiceVideo">Video</string>
     <string name="NM_Menu_Haptic">Dokunsal geri bildirim</string>
@@ -569,8 +569,8 @@
     <string name="NM_MsgSlideAction">Mesajı kaydırma işlemi</string>
     <string name="NM_NM_AlreadyDownloading">⏳ İndirme zaten devam ediyor. Lütfen bekleyin.</string>
     <string name="NM_NM_AuthFailed">Doğrulama başarısız. Daha sonra tekrar deneyin.</string>
-    <string name="NM_NM_AutoDownload">Bağlantı gönderirken indir</string>
-    <string name="NM_NM_AutoDownload_Desc">Bir mesaj yalnızca desteklenen bir bağlantı içeriyorsa indirme otomatik başlar.</string>
+    <string name="NM_NM_AutoDownload">Otomatik indirme</string>
+    <string name="NM_NM_AutoDownload_Desc">Yalnızca bir bağlantı gönderdiğinizde medyayı indir</string>
     <string name="NM_NM_Download">İndir</string>
     <string name="NM_NM_Downloading">⏳ İndiriliyor…</string>
     <string name="NM_NM_FormatAudio">Ses</string>
@@ -817,6 +817,7 @@
     <string name="NM_SettingsSectionMediaPlayback">Medya ve oynatma</string>
     <string name="NM_SettingsSectionMediaRecording">Medya ve kayıt</string>
     <string name="NM_SettingsSectionNavigation">Gezinme</string>
+    <string name="NM_AP_Header">Üst çubuk</string>
     <string name="NM_SettingsSectionNavigationHeader">Gezinme ve üst çubuk</string>
     <string name="NM_SettingsSectionNavigationLayout">Gezinme ve yerleşim</string>
     <string name="NM_SettingsSectionNotificationsStories">Bildirimler ve hikâyeler</string>
@@ -898,7 +899,7 @@
     <string name="NM_StickerSavedHint">Çıkartma İndirilenler’e kaydedildi</string>
     <string name="NM_StickerSize">Çıkartma boyutu</string>
     <string name="NM_StickerSizeBig">Büyük</string>
-    <string name="NM_StickerSizePreviewReply">Ay’a doğru 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">ahaha 😂</string>
     <string name="NM_StickerSizeSmall">Küçük</string>
     <string name="NM_SwitchStyle">Anahtar stili</string>

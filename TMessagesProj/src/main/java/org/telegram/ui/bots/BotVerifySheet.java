@@ -210,7 +210,7 @@ public class BotVerifySheet {
         editTextContainer.attachEditText(editText);
         editTextContainer.addView(editText, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 12, 4, 12, 4));
         linearLayout.addView(editTextContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        if (AppConfig.editTextSuggestionsFix) editText.addTextChangedListener(new EditTextSuggestionsFix());
+        editText.addTextChangedListener(new EditTextSuggestionsFix());
         editText.addTextChangedListener(new TextWatcher() {
             boolean ignoreEditText;
             @Override

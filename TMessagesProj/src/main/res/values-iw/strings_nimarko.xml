@@ -317,7 +317,7 @@
     <string name="NM_DocText">טקסט</string>
     <string name="NM_DocTextTooLarge">הקובץ גדול מדי למציג הטקסט המובנה.</string>
     <string name="NM_DocTimeout">עיבוד המסמך ארך זמן רב מדי.</string>
-    <string name="NM_DocViewerDescription">פתחו PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) וקובצי טקסט ב־NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">פתיחת קובצי PDF, DOCX, XLSX, PPTX וטקסט</string>
     <string name="NM_DocViewerTitle">מציג מסמכים מובנה</string>
     <string name="NM_DocZoomIn">הגדלה</string>
     <string name="NM_DocZoomOut">הקטנה</string>
@@ -495,10 +495,10 @@
     <string name="NM_MediaGlow">זוהר מדיה</string>
     <string name="NM_MediaGlow_Desc">ממלא את שולי המדיה ברקע מטושטש בעדינות.</string>
     <string name="NM_MediaSendChoiceAudio">שמע</string>
-    <string name="NM_MediaSendChoiceDescription">בחרו איך לשלוח מדיה.</string>
+    <string name="NM_MediaSendChoiceDescription">בחירה בין וידאו, שמע או קישור</string>
     <string name="NM_MediaSendChoiceLink">כקישור</string>
     <string name="NM_MediaSendChoiceMedia">מדיה</string>
-    <string name="NM_MediaSendChoiceSetting">בחירה לפני שליחה</string>
+    <string name="NM_MediaSendChoiceSetting">שאלה לפני השליחה</string>
     <string name="NM_MediaSendChoiceTitle">פורמט לשליחה</string>
     <string name="NM_MediaSendChoiceVideo">וידאו</string>
     <string name="NM_Menu_Haptic">משוב רטט</string>
@@ -526,8 +526,8 @@
     <string name="NM_MsgSlideAction">פעולה בהחלקה על הודעה</string>
     <string name="NM_NM_AlreadyDownloading">⏳ ההורדה כבר מתבצעת. נא להמתין.</string>
     <string name="NM_NM_AuthFailed">האימות נכשל. נסו שוב מאוחר יותר.</string>
-    <string name="NM_NM_AutoDownload">הורדה אוטומטית בעת שליחת קישור</string>
-    <string name="NM_NM_AutoDownload_Desc">אם ההודעה מכילה רק קישור נתמך, ההורדה מתחילה אוטומטית.</string>
+    <string name="NM_NM_AutoDownload">הורדה אוטומטית</string>
+    <string name="NM_NM_AutoDownload_Desc">הורדת מדיה בעת שליחת קישור אחד ללא טקסט</string>
     <string name="NM_NM_Download">הורדה</string>
     <string name="NM_NM_Downloading">⏳ ההורדה מתבצעת…</string>
     <string name="NM_NM_FormatAudio">שמע</string>
@@ -773,6 +773,7 @@
     <string name="NM_SettingsSectionMain">ראשי</string>
     <string name="NM_SettingsSectionMediaPlayback">מדיה וניגון</string>
     <string name="NM_SettingsSectionMediaRecording">מדיה והקלטה</string>
+    <string name="NM_AP_Header">כותרת</string>
     <string name="NM_SettingsSectionNavigationHeader">ניווט וכותרת</string>
     <string name="NM_SettingsSectionNavigationLayout">ניווט ופריסה</string>
     <string name="NM_SettingsSectionNotificationsStories">התראות וסטוריז</string>
@@ -849,7 +850,7 @@
     <string name="NM_StickerSavedHint">המדבקה נשמרה בתיקיית ההורדות</string>
     <string name="NM_StickerSize">גודל מדבקות</string>
     <string name="NM_StickerSizeBig">גדול</string>
-    <string name="NM_StickerSizePreviewReply">לירח 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">חחח 😂</string>
     <string name="NM_StickerSizeSmall">קטן</string>
     <string name="NM_SwitchStyle">סגנון מתגים</string>

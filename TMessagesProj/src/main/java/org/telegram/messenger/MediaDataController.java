@@ -9515,7 +9515,15 @@ public class MediaDataController extends BaseController {
     }
 
     public void preloadPremiumPreviewStickers() {
-        if (previewStickersLoading || !premiumPreviewStickers.isEmpty()) {
+        if (previewStickersLoading) return;
+        boolean usable = false;
+        for (TLRPC.Document candidate : premiumPreviewStickers) {
+            if (MessageObject.isPremiumSticker(candidate)) {
+                usable = true;
+                break;
+            }
+        }
+        if (usable) {
             for (int i = 0; i < Math.min(premiumPreviewStickers.size(), 3); i++) {
                 TLRPC.Document document = premiumPreviewStickers.get(i == 2 ? premiumPreviewStickers.size() - 1 : i);
                 if (MessageObject.isPremiumSticker(document)) {
@@ -9537,11 +9545,11 @@ public class MediaDataController extends BaseController {
         req2.hash = 0;
         previewStickersLoading = true;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req2, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (error != null) {
+            previewStickersLoading = false;
+            if (error != null || !(response instanceof TLRPC.TL_messages_stickers res)) {
+                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.premiumStickersPreviewLoaded);
                 return;
             }
-            previewStickersLoading = false;
-            TLRPC.TL_messages_stickers res = (TLRPC.TL_messages_stickers) response;
             premiumPreviewStickers.clear();
             premiumPreviewStickers.addAll(res.stickers);
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.premiumStickersPreviewLoaded);

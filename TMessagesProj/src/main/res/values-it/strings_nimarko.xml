@@ -308,7 +308,7 @@
     <string name="NM_DocText">Testo</string>
     <string name="NM_DocTextTooLarge">Questo file è troppo grande per il visualizzatore di testo integrato.</string>
     <string name="NM_DocTimeout">L’elaborazione del documento ha richiesto troppo tempo.</string>
-    <string name="NM_DocViewerDescription">Apri PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) e file di testo in NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">Apri file PDF, DOCX, XLSX, PPTX e di testo</string>
     <string name="NM_DocViewerTitle">Visualizzatore di documenti integrato</string>
     <string name="NM_DocZoomIn">Ingrandisci</string>
     <string name="NM_DocZoomOut">Riduci</string>
@@ -486,10 +486,10 @@
     <string name="NM_MediaGlow">Alone dei media</string>
     <string name="NM_MediaGlow_Desc">Riempe i bordi dei media con uno sfondo sfocato.</string>
     <string name="NM_MediaSendChoiceAudio">Audio</string>
-    <string name="NM_MediaSendChoiceDescription">Scegli come inviare i media.</string>
+    <string name="NM_MediaSendChoiceDescription">Scegli tra video, audio o link</string>
     <string name="NM_MediaSendChoiceLink">Come link</string>
     <string name="NM_MediaSendChoiceMedia">Media</string>
-    <string name="NM_MediaSendChoiceSetting">Scegli prima di inviare</string>
+    <string name="NM_MediaSendChoiceSetting">Chiedi prima di inviare</string>
     <string name="NM_MediaSendChoiceTitle">Formato di invio</string>
     <string name="NM_MediaSendChoiceVideo">Video</string>
     <string name="NM_Menu_Haptic">Feedback aptico</string>
@@ -517,8 +517,8 @@
     <string name="NM_MsgSlideAction">Azione quando scorri un messaggio</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Download già in corso. Attendi.</string>
     <string name="NM_NM_AuthFailed">Verifica non riuscita. Riprova più tardi.</string>
-    <string name="NM_NM_AutoDownload">Scarica automaticamente quando invii un link</string>
-    <string name="NM_NM_AutoDownload_Desc">Il download si avvia automaticamente quando invii un messaggio che contiene solo un link supportato.</string>
+    <string name="NM_NM_AutoDownload">Download automatico</string>
+    <string name="NM_NM_AutoDownload_Desc">Scarica i media quando invii un link senza testo</string>
     <string name="NM_NM_Download">Scarica</string>
     <string name="NM_NM_Downloading">⏳ Download in corso…</string>
     <string name="NM_NM_FormatAudio">Audio</string>
@@ -757,6 +757,7 @@
     <string name="NM_SettingsSectionMain">Principali</string>
     <string name="NM_SettingsSectionMediaPlayback">Media e riproduzione</string>
     <string name="NM_SettingsSectionMediaRecording">Media e registrazione</string>
+    <string name="NM_AP_Header">Intestazione</string>
     <string name="NM_SettingsSectionNavigationHeader">Navigazione e intestazione</string>
     <string name="NM_SettingsSectionNavigationLayout">Navigazione e disposizione</string>
     <string name="NM_SettingsSectionNotificationsStories">Notifiche e storie</string>
@@ -835,7 +836,7 @@
     <string name="NM_StickerSavedHint">Sticker salvato in Download</string>
     <string name="NM_StickerSize">Dimensioni degli sticker</string>
     <string name="NM_StickerSizeBig">Grandi</string>
-    <string name="NM_StickerSizePreviewReply">Fino alla luna 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">ahahah 😂</string>
     <string name="NM_StickerSizeSmall">Piccoli</string>
     <string name="NM_SwitchStyle">Stile degli interruttori</string>

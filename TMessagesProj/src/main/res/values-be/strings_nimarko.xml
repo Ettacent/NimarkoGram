@@ -317,7 +317,7 @@
     <string name="NM_DocText">Тэкст</string>
     <string name="NM_DocTextTooLarge">Файл завялікі для ўбудаванага праглядальніка тэксту.</string>
     <string name="NM_DocTimeout">Апрацоўка дакумента заняла зашмат часу.</string>
-    <string name="NM_DocViewerDescription">Адкрывайце PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) і тэкставыя файлы ў NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">Адкрываць PDF, DOCX, XLSX, PPTX і тэкставыя файлы</string>
     <string name="NM_DocViewerTitle">Убудаваны праглядальнік дакументаў</string>
     <string name="NM_DocZoomIn">Павялічыць</string>
     <string name="NM_DocZoomOut">Паменшыць</string>
@@ -441,7 +441,7 @@
     <string name="NM_MF_RegexPatterns">Рэгулярныя выразы</string>
     <string name="NM_MF_Regex_Desc">Адзін выраз на радок. Няправільныя выразы прапускаюцца.</string>
     <string name="NM_MF_RevealFiltered">Паказаць адфільтраванае паведамленне</string>
-    <string name="NM_MF_Title">Фільтраванне паведамленняў</string>
+    <string name="NM_MF_Title">Фільтр паведамленняў</string>
     <string name="NM_MF_Translit">Выяўляць транслітарацыю</string>
     <string name="NM_MF_Translit_Desc">Распазнае таксама кірылічныя словы, запісаныя лацінкай. Крыху больш нагружае працэсар.</string>
     <string name="NM_MF_Transparent">Змяншаць бачнасць адфільтраваных паведамленняў</string>
@@ -495,10 +495,10 @@
     <string name="NM_MediaGlow">Падсвятленне медыя</string>
     <string name="NM_MediaGlow_Desc">Запаўняе краі медыя мяккім размытым фонам.</string>
     <string name="NM_MediaSendChoiceAudio">Аўдыя</string>
-    <string name="NM_MediaSendChoiceDescription">Выберыце спосаб адпраўкі медыя.</string>
+    <string name="NM_MediaSendChoiceDescription">Прапаноўваць відэа, аўдыя ці спасылку</string>
     <string name="NM_MediaSendChoiceLink">Як спасылку</string>
     <string name="NM_MediaSendChoiceMedia">Медыя</string>
-    <string name="NM_MediaSendChoiceSetting">Выбіраць перад адпраўкай</string>
+    <string name="NM_MediaSendChoiceSetting">Спосаб адпраўкі</string>
     <string name="NM_MediaSendChoiceTitle">Фармат адпраўкі</string>
     <string name="NM_MediaSendChoiceVideo">Відэа</string>
     <string name="NM_Menu_Haptic">Тактыльны водгук</string>
@@ -526,8 +526,8 @@
     <string name="NM_MsgSlideAction">Дзеянне пры зсоўванні паведамлення</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Спампоўка ўжо ідзе. Пачакайце.</string>
     <string name="NM_NM_AuthFailed">Праверка не ўдалася. Паўтарыце спробу пазней.</string>
-    <string name="NM_NM_AutoDownload">Спампоўваць пры адпраўцы спасылкі</string>
-    <string name="NM_NM_AutoDownload_Desc">Калі паведамленне змяшчае толькі падтрымліваемую спасылку, спампоўка пачнецца аўтаматычна.</string>
+    <string name="NM_NM_AutoDownload">Аўтаспампоўка</string>
+    <string name="NM_NM_AutoDownload_Desc">Спампоўваць медыя, калі дасылаеце адну спасылку без тэксту</string>
     <string name="NM_NM_Download">Спампаваць</string>
     <string name="NM_NM_Downloading">⏳ Спампоўваем…</string>
     <string name="NM_NM_FormatAudio">Аўдыя</string>
@@ -773,6 +773,7 @@
     <string name="NM_SettingsSectionMain">Асноўныя</string>
     <string name="NM_SettingsSectionMediaPlayback">Медыя і прайграванне</string>
     <string name="NM_SettingsSectionMediaRecording">Медыя і запіс</string>
+    <string name="NM_AP_Header">Загаловак</string>
     <string name="NM_SettingsSectionNavigationHeader">Навігацыя і загаловак</string>
     <string name="NM_SettingsSectionNavigationLayout">Навігацыя і раскладка</string>
     <string name="NM_SettingsSectionNotificationsStories">Апавяшчэнні і гісторыі</string>
@@ -849,7 +850,7 @@
     <string name="NM_StickerSavedHint">Стыкер захаваны ў спампоўках</string>
     <string name="NM_StickerSize">Памер стыкераў</string>
     <string name="NM_StickerSizeBig">Вялікі</string>
-    <string name="NM_StickerSizePreviewReply">Да Месяца 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">ахаха 😂</string>
     <string name="NM_StickerSizeSmall">Малы</string>
     <string name="NM_SwitchStyle">Стыль пераключальнікаў</string>

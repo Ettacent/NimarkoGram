@@ -317,7 +317,7 @@
     <string name="NM_DocText">Tekst</string>
     <string name="NM_DocTextTooLarge">Filen er for stor for den innebygde tekstviseren.</string>
     <string name="NM_DocTimeout">Behandlingen av dokumentet tok for lang tid.</string>
-    <string name="NM_DocViewerDescription">Åpne PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX) og tekstfiler i NimarkoGram.</string>
+    <string name="NM_DocViewerDescription">Åpne PDF-, DOCX-, XLSX-, PPTX- og tekstfiler</string>
     <string name="NM_DocViewerTitle">Innebygd dokumentviser</string>
     <string name="NM_DocZoomIn">Zoom inn</string>
     <string name="NM_DocZoomOut">Zoom ut</string>
@@ -495,10 +495,10 @@
     <string name="NM_MediaGlow">Glød rundt medier</string>
     <string name="NM_MediaGlow_Desc">Fyller mediekantene med en myk, uskarp bakgrunn.</string>
     <string name="NM_MediaSendChoiceAudio">Lyd</string>
-    <string name="NM_MediaSendChoiceDescription">Velg hvordan medier skal sendes.</string>
+    <string name="NM_MediaSendChoiceDescription">Velg mellom video, lyd og lenke</string>
     <string name="NM_MediaSendChoiceLink">Som lenke</string>
     <string name="NM_MediaSendChoiceMedia">Medier</string>
-    <string name="NM_MediaSendChoiceSetting">Velg før sending</string>
+    <string name="NM_MediaSendChoiceSetting">Spør før sending</string>
     <string name="NM_MediaSendChoiceTitle">Sendeformat</string>
     <string name="NM_MediaSendChoiceVideo">Video</string>
     <string name="NM_Menu_Haptic">Haptisk respons</string>
@@ -526,8 +526,8 @@
     <string name="NM_MsgSlideAction">Handling ved sveip på en melding</string>
     <string name="NM_NM_AlreadyDownloading">⏳ Nedlastingen pågår allerede. Vent litt.</string>
     <string name="NM_NM_AuthFailed">Verifiseringen mislyktes. Prøv igjen senere.</string>
-    <string name="NM_NM_AutoDownload">Last ned automatisk ved sending av lenke</string>
-    <string name="NM_NM_AutoDownload_Desc">Nedlastingen starter automatisk hvis meldingen bare inneholder en støttet lenke.</string>
+    <string name="NM_NM_AutoDownload">Automatisk nedlasting</string>
+    <string name="NM_NM_AutoDownload_Desc">Last ned medier når du sender én lenke uten tekst</string>
     <string name="NM_NM_Download">Last ned</string>
     <string name="NM_NM_Downloading">⏳ Laster ned…</string>
     <string name="NM_NM_FormatAudio">Lyd</string>
@@ -773,6 +773,7 @@
     <string name="NM_SettingsSectionMain">Hovedinnstillinger</string>
     <string name="NM_SettingsSectionMediaPlayback">Medier og avspilling</string>
     <string name="NM_SettingsSectionMediaRecording">Medier og opptak</string>
+    <string name="NM_AP_Header">Toppfelt</string>
     <string name="NM_SettingsSectionNavigationHeader">Navigasjon og toppfelt</string>
     <string name="NM_SettingsSectionNavigationLayout">Navigasjon og oppsett</string>
     <string name="NM_SettingsSectionNotificationsStories">Varsler og historier</string>
@@ -849,7 +850,7 @@
     <string name="NM_StickerSavedHint">Klistremerket er lagret i Nedlastinger</string>
     <string name="NM_StickerSize">Klistremerkestørrelse</string>
     <string name="NM_StickerSizeBig">Stor</string>
-    <string name="NM_StickerSizePreviewReply">Til månen 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">hahaha 😂</string>
     <string name="NM_StickerSizeSmall">Liten</string>
     <string name="NM_SwitchStyle">Bryterstil</string>

@@ -321,7 +321,7 @@ public class CaptionContainerView extends FrameLayout {
             }
         };
         editText.glassDesignForEmojiView = true;
-        if (AppConfig.editTextSuggestionsFix) editText.getEditText().addTextChangedListener(new EditTextSuggestionsFix());
+        editText.getEditText().addTextChangedListener(new EditTextSuggestionsFix());
         editText.setFocusable(true);
         editText.setFocusableInTouchMode(true);
         editText.getEditText().hintLayoutYFix = true;

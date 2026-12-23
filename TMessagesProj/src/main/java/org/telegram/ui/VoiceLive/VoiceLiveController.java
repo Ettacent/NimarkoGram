@@ -23,6 +23,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.VoiceLiveTap;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Dictation.DictationAsr;
 import org.telegram.ui.Dictation.DictationAudio;
 import org.telegram.ui.Dictation.DictationRecognizer;
 import org.telegram.ui.Components.LayoutHelper;
@@ -239,6 +240,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
 
     public void setDictationPaused(boolean paused) {
         if (!dictating || finalDictation != null) return;
+        updateFieldLanguages();
         if (paused && state == LIVE) enterPaused();
         else if (!paused && state == PAUSED) resumeField();
     }
@@ -274,6 +276,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
 
     /** Re-evaluates what should run now (cheap; call it on every recording state change). */
     public void sync() {
+        if (field && fieldOverlay != null && state != IDLE) updateFieldLanguages();
         if (dictating) {
             if (state == LIVE && finalDictation == null && host.isRecordLocked()
                     && (fieldOverlay == null || !fieldOverlay.isShown2())) {
@@ -602,6 +605,11 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
     private void showField() {
         final ViewGroup root = host.getRoot();
         if (root == null) return;
+        updateFieldLanguages();
+        if (dictating) {
+            AndroidUtilities.cancelRunOnUIThread(watchdog);
+            AndroidUtilities.runOnUIThread(watchdog, 250);
+        }
         if (fieldOverlay == null) {
             fieldOverlay = new VoiceFieldOverlay(context, host.getResourcesProvider(), new VoiceFieldOverlay.Delegate() {
                 private final int[] a = new int[2], b = new int[2];
@@ -1052,8 +1060,17 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
     // ---------------------------------------------------------------- [VOICE-FIELD-LANG] the language pill
     // (wired to the on-device engine's languages where it exists: merge/voice-live; here no pill)
 
+    private DictationAsr.RecordingAccess fieldAccess = DictationAsr.RecordingAccess.UNAVAILABLE;
+
+    private void updateFieldLanguages() {
+        final DictationAsr.RecordingAccess access = DictationAsr.recordingAccess();
+        if (access == fieldAccess) return;
+        fieldAccess = access;
+        if (fieldOverlay != null) fieldOverlay.invalidate();
+    }
+
     private boolean fieldHasLanguages() {
-        return org.telegram.ui.Dictation.DictationAsr.isUsable() && org.telegram.ui.Dictation.DictationAsr.languages().length > 0;
+        return fieldAccess.hasLanguages();
     }
 
     /** the language menu (as the full-screen look's), grown out of the field's language pill */
@@ -1148,7 +1165,8 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         @Override
         public void run() {
             if (state == IDLE) return;
-            sync();
+            if (dictating) updateFieldLanguages();
+            else sync();
             if (state != IDLE) AndroidUtilities.runOnUIThread(this, 250);
         }
     };

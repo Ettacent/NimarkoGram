@@ -183,6 +183,8 @@ public class CustomEmojiReactionsWindow {
         final int pickerAccount = baseFragment == null ? UserConfig.selectedAccount : baseFragment.getCurrentAccount();
         selectAnimatedEmojiDialog = new SelectAnimatedEmojiDialog(baseFragment, context, false, null, dialogType, type != TYPE_STORY, resourcesProvider, 16) {
 
+            @Override protected boolean isReactionPreview() { return reactionsContainerLayout.isSettingsSample(); }
+
             @Override protected boolean canActivateEmojiGrid() { return !dismissed; }
 
             @Override
@@ -276,12 +278,9 @@ public class CustomEmojiReactionsWindow {
                 }
             }
         });
-        selectAnimatedEmojiDialog.setOnRecentClearedListener(new SelectAnimatedEmojiDialog.onRecentClearedListener() {
-            @Override
-            public void onRecentCleared() {
-                reactionsContainerLayout.clearRecentReactions();
-            }
-        });
+        if (!reactionsContainerLayout.isSettingsSample()) {
+            selectAnimatedEmojiDialog.setOnRecentClearedListener(reactionsContainerLayout::clearRecentReactions);
+        }
         selectAnimatedEmojiDialog.setRecentReactions(reactions);
         selectAnimatedEmojiDialog.setSelectedReactions(selectedReactions);
         selectAnimatedEmojiDialog.setDrawBackground(false);
@@ -317,6 +316,7 @@ public class CustomEmojiReactionsWindow {
         reactionsContainerLayout.setOnSwitchedToLoopView(() -> containerView.invalidate()); //fixed emoji freeze
         reactionsContainerLayout.prepareAnimation(true);
         AndroidUtilities.runOnUIThread(() -> {
+            if (dismissed) return;
             isShowing = true;
             containerView.invalidate();
             reactionsContainerLayout.prepareAnimation(false);
@@ -421,7 +421,12 @@ public class CustomEmojiReactionsWindow {
         } else if (type == TYPE_STORY_LIKES || type == TYPE_STICKER_SET_EMOJI) {
             containerView.setTranslationX(location[0] - windowLocation[0] - dp(18));
         } else {
-            containerView.setTranslationX(location[0] - windowLocation[0] - dp(2));
+            float left = location[0] - windowLocation[0] - dp(2);
+            if (reactionsContainerLayout.isSettingsSample()) {
+                left = Utilities.clamp(left, Math.max(0, windowView.getMeasuredWidth()
+                        - containerView.getMeasuredWidth() - 2 * containerView.getLeft()), 0);
+            }
+            containerView.setTranslationX(left);
         }
 
         if (!enter) {
@@ -458,7 +463,7 @@ public class CustomEmojiReactionsWindow {
         transition = true;
         valueAnimator = type == TYPE_STICKER_SET_EMOJI ? ValueAnimator.ofFloat(enterTransitionProgress, enter ? 1f : 0) : StableAnimator.ofFloat(enterTransitionProgress, enter ? 1f : 0);
         valueAnimator.addUpdateListener(animation -> {
-            valueAnimator = null;
+            if (!reactionsContainerLayout.isSettingsSample()) valueAnimator = null;
             enterTransitionProgress = (float) animation.getAnimatedValue();
             updateContainersAlpha();
             updateContentPosition();
@@ -479,6 +484,14 @@ public class CustomEmojiReactionsWindow {
 
             @Override
             public void onAnimationEnd(Animator animation) {
+                if (reactionsContainerLayout.isSettingsSample()) {
+                    valueAnimator = null;
+                    if (enter && dismissed) {
+                        checkAnimationEnd(false);
+                        transition = false;
+                        return;
+                    }
+                }
                 updateContainersAlpha();
                 updateContentPosition();
                 checkAnimationEnd(enter);
@@ -522,9 +535,10 @@ public class CustomEmojiReactionsWindow {
         } else {
             reactionsContainerLayout.setCustomEmojiReactionsBackground(false);
             final ValueAnimator finalAnimator = valueAnimator;
-            HwEmojis.prepare(finalAnimator::start, cascadeAnimation);
+            if (reactionsContainerLayout.isSettingsSample()) finalAnimator.start();
+            else HwEmojis.prepare(finalAnimator::start, cascadeAnimation);
         }
-        HwEmojis.enableHw();
+        if (!reactionsContainerLayout.isSettingsSample()) HwEmojis.enableHw();
     }
 
     private void updateContainersAlpha() {
@@ -649,10 +663,10 @@ public class CustomEmojiReactionsWindow {
     private void checkAnimationEnd(boolean enter) {
         if (animators.isEmpty()) {
             switchLayerType(false);
-            HwEmojis.disableHw();
+            if (!reactionsContainerLayout.isSettingsSample()) HwEmojis.disableHw();
             notificationsLocker.unlock();
             selectAnimatedEmojiDialog.setEnterAnimationInProgress(false);
-            if (enter) {
+            if (enter && !dismissed) {
                 selectAnimatedEmojiDialog.emojiTabs.showRecentTabStub(false);
                 selectAnimatedEmojiDialog.emojiGridView.invalidate();
                 selectAnimatedEmojiDialog.emojiGridView.invalidateViews();
@@ -724,6 +738,10 @@ public class CustomEmojiReactionsWindow {
         if (dismissed) {
             return;
         }
+        if (reactionsContainerLayout.isSettingsSample() && !isShowing) {
+            dismiss(false);
+            return;
+        }
         if (reactionsContainerLayout != null) {
             reactionsContainerLayout.onCustomEmojiWindowClosing();
         }
@@ -746,6 +764,10 @@ public class CustomEmojiReactionsWindow {
         }
         dismissed = true;
         if (!animated) {
+            if (reactionsContainerLayout.isSettingsSample() && valueAnimator != null) {
+                valueAnimator.cancel();
+                if (windowView.getParent() == null) return;
+            }
             removeView();
         } else {
             ValueAnimator valueAnimator = ValueAnimator.ofFloat(0f, 1f);

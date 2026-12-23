@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.utils;
 
@@ -250,9 +251,13 @@ public final class AppExtra {
     }
 
     public static String previewDCLabel(int dcId) {
-        return "DC: " + (validProfileDC(dcId)
-                ? dcId + ", " + ResourcesUtils.getDCName(dcId) + ", " + ResourcesUtils.getDCGeo(dcId)
-                : getString(R.string.NumberUnknown));
+        return profileDCLabel(dcId);
+    }
+
+    public static String profileIdLabel(long id) {
+        java.text.DecimalFormatSymbols symbols = new java.text.DecimalFormatSymbols(Locale.US);
+        symbols.setGroupingSeparator(' ');
+        return LocaleController.formatString(R.string.NM_ProfileInfo_Id, new java.text.DecimalFormat("#,###", symbols).format(id));
     }
 
     public static int resolveDcId(TLRPC.User user, TLRPC.Chat chat) {

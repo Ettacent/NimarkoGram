@@ -2885,7 +2885,7 @@ public class AndroidUtilities {
         return result;
     }
 
-    public static File getCacheDir() {
+    static File externalCacheDir(boolean requireSelection, String selection) {
         String state = null;
         try {
             state = Environment.getExternalStorageState();
@@ -2893,20 +2893,25 @@ public class AndroidUtilities {
             FileLog.e(e);
         }
 
+        if (requireSelection && !Environment.MEDIA_MOUNTED.equals(state)) return null;
         if (state == null || state.startsWith(Environment.MEDIA_MOUNTED)) {
             FileLog.d("external dir mounted");
             try {
                 File file;
 
                 File[] dirs = ApplicationLoader.applicationContext.getExternalCacheDirs();
+                if (dirs == null || dirs.length == 0) return null;
                 file = dirs[0];
-                if (!TextUtils.isEmpty(SharedConfig.storageCacheDir)) {
+                if (!TextUtils.isEmpty(selection)) {
+                    boolean matched = false;
                     for (int a = 0; a < dirs.length; a++) {
-                        if (dirs[a] != null && dirs[a].getAbsolutePath().startsWith(SharedConfig.storageCacheDir)) {
+                        if (dirs[a] != null && dirs[a].getAbsolutePath().startsWith(selection)) {
                             file = dirs[a];
+                            matched = true;
                             break;
                         }
                     }
+                    if (requireSelection && !matched) return null;
                 }
 
                 FileLog.d("check dir " + (file == null ? null : file.getPath()) + " ");
@@ -2919,6 +2924,16 @@ public class AndroidUtilities {
                 FileLog.e(e);
             }
         }
+        return null;
+    }
+
+    public static boolean supportsTransformFeedback() {
+        return !"HUAWEI".equalsIgnoreCase(Build.MANUFACTURER) || !"HBN-LX9".equalsIgnoreCase(Build.MODEL);
+    }
+
+    public static File getCacheDir() {
+        File external = externalCacheDir(false, SharedConfig.storageCacheDir);
+        if (external != null) return external;
         try {
             File file = ApplicationLoader.applicationContext.getCacheDir();
             if (file != null) {

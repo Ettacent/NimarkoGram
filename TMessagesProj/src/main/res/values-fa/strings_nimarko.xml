@@ -319,7 +319,7 @@
     <string name="NM_DocText">متن</string>
     <string name="NM_DocTextTooLarge">فایل برای نمایشگر متن داخلی بیش از حد بزرگ است.</string>
     <string name="NM_DocTimeout">پردازش سند بیش از حد طول کشید.</string>
-    <string name="NM_DocViewerDescription">فایل‌های PDF، Word (DOCX)، Excel (XLSX)، PowerPoint (PPTX) و متنی را در NimarkoGram باز کنید.</string>
+    <string name="NM_DocViewerDescription">باز کردن فایل‌های PDF، DOCX، XLSX، PPTX و متنی</string>
     <string name="NM_DocViewerTitle">نمایشگر داخلی اسناد</string>
     <string name="NM_DocZoomIn">بزرگ‌نمایی</string>
     <string name="NM_DocZoomOut">کوچک‌نمایی</string>
@@ -497,10 +497,10 @@
     <string name="NM_MediaGlow">درخشش رسانه</string>
     <string name="NM_MediaGlow_Desc">لبه‌های رسانه را با پس‌زمینه‌ای با تاری ملایم پر می‌کند.</string>
     <string name="NM_MediaSendChoiceAudio">صوت</string>
-    <string name="NM_MediaSendChoiceDescription">روش ارسال رسانه را انتخاب کنید.</string>
+    <string name="NM_MediaSendChoiceDescription">انتخاب بین ویدیو، صدا یا پیوند</string>
     <string name="NM_MediaSendChoiceLink">به‌صورت پیوند</string>
     <string name="NM_MediaSendChoiceMedia">رسانه</string>
-    <string name="NM_MediaSendChoiceSetting">انتخاب پیش از ارسال</string>
+    <string name="NM_MediaSendChoiceSetting">پرسش پیش از ارسال</string>
     <string name="NM_MediaSendChoiceTitle">قالب ارسال</string>
     <string name="NM_MediaSendChoiceVideo">ویدیو</string>
     <string name="NM_Menu_Haptic">بازخورد لمسی</string>
@@ -528,8 +528,8 @@
     <string name="NM_MsgSlideAction">عمل هنگام کشیدن پیام</string>
     <string name="NM_NM_AlreadyDownloading">⏳ دانلود در جریان است. کمی صبر کنید.</string>
     <string name="NM_NM_AuthFailed">تأیید انجام نشد. بعداً دوباره تلاش کنید.</string>
-    <string name="NM_NM_AutoDownload">دانلود خودکار با ارسال پیوند</string>
-    <string name="NM_NM_AutoDownload_Desc">اگر پیام فقط یک پیوند پشتیبانی‌شده داشته باشد، دانلود خودکار آغاز می‌شود.</string>
+    <string name="NM_NM_AutoDownload">دانلود خودکار</string>
+    <string name="NM_NM_AutoDownload_Desc">دانلود رسانه وقتی فقط یک پیوند می‌فرستید</string>
     <string name="NM_NM_Download">دانلود</string>
     <string name="NM_NM_Downloading">⏳ در حال دانلود…</string>
     <string name="NM_NM_FormatAudio">صوت</string>
@@ -775,6 +775,7 @@
     <string name="NM_SettingsSectionMain">اصلی</string>
     <string name="NM_SettingsSectionMediaPlayback">رسانه و پخش</string>
     <string name="NM_SettingsSectionMediaRecording">رسانه و ضبط</string>
+    <string name="NM_AP_Header">سربرگ</string>
     <string name="NM_SettingsSectionNavigationHeader">پیمایش و سربرگ</string>
     <string name="NM_SettingsSectionNavigationLayout">پیمایش و چیدمان</string>
     <string name="NM_SettingsSectionNotificationsStories">اعلان‌ها و استوری‌ها</string>
@@ -851,7 +852,7 @@
     <string name="NM_StickerSavedHint">استیکر در پوشهٔ دانلود ذخیره شد</string>
     <string name="NM_StickerSize">اندازهٔ استیکر</string>
     <string name="NM_StickerSizeBig">بزرگ</string>
-    <string name="NM_StickerSizePreviewReply">به سوی ماه 🚀</string>
+    <string name="NM_StickerSizePreviewReply">🚀</string>
     <string name="NM_StickerSizePreviewText">هاها 😂</string>
     <string name="NM_StickerSizeSmall">کوچک</string>
     <string name="NM_SwitchStyle">سبک کلیدها</string>

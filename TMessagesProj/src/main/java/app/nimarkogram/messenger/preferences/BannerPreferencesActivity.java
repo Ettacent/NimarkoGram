@@ -123,8 +123,7 @@ public class BannerPreferencesActivity extends BasePreferencesActivity {
         if (BannerConfig.enabled) {
             fillBannerItems(items);
         }
-        items.add(SettingsFooterItem.of(-3, BannerConfig.enabled
-                ? null : LocaleController.getString(R.string.NM_BAN_EnableHint)));
+        items.add(SettingsFooterItem.of(-3, null));
     }
 
     private void fillBannerItems(ArrayList<UItem> items) {
@@ -210,7 +209,6 @@ public class BannerPreferencesActivity extends BasePreferencesActivity {
         items.add(SettingsHelper.asSwitchCG(ID_LITE,
                 LocaleController.getString(R.string.NM_BAN_LiteMode))
                 .setChecked(BannerConfig.liteMode));
-        items.add(UItem.asShadow(-9, LocaleController.getString(R.string.NM_BAN_LiteModeHint)));
     }
 
     private static String statusText(String st) {

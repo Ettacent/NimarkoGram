@@ -2607,7 +2607,7 @@ public class ImageLoader {
         };
 
         SparseArray<File> mediaDirs = new SparseArray<>();
-        File cachePath = AndroidUtilities.getCacheDir();
+        File cachePath = ApplicationLoader.takeImageCacheDir();
         if (!cachePath.isDirectory()) {
             try {
                 cachePath.mkdirs();

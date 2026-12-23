@@ -1591,7 +1591,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         bottomSheet.show();
         if (!AppConfig.disableVibration) {
             try {
-                containerView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                app.nimarkogram.messenger.utils.VibrateUtils.performHaptic(containerView, HapticFeedbackConstants.LONG_PRESS);
             } catch (Exception ignore) {}
         }
         bottomSheet.setItemColor(0,0xffffffff, 0xffffffff);
@@ -7971,7 +7971,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 }
             }
 
-            view.setHapticFeedbackEnabled(!AppConfig.disableVibration);
+            app.nimarkogram.messenger.utils.VibrateUtils.applyPreference(view);
             final boolean showSendAsFile = !canEdit && !captionEdit.hasTimer() && (placeProvider == null || placeProvider.canSendAsFile()) && !hasVideoEditsLostAsDocument();
             final boolean showSchedule = !canEdit && canScheduleMessage && !hasTtl;
             final boolean showWithoutSound = !(canEdit && canReplace) && !userIsSelf;
