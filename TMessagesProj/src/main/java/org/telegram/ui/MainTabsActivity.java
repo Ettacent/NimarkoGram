@@ -1298,7 +1298,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             folderItem.setEmojiCacheType(folder.title_noanimate ? AnimatedEmojiDrawable.CACHE_TYPE_NOANIMATE_FOLDER : AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES);
             final int color = getMessagesController().folderTags ? folder.color : -1;
             int nmFolderIcon = app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper
-                    .getTabIcon(folder.isDefault() ? null : folder.emoticon);
+                    .getFolderIcon(folder);
             folderItem.setTextAndIcon(title, 0, new FolderDrawable(getContext(), nmFolderIcon, color));
             folderItem.getTextView().setEmojiColor(getThemedColor(Theme.key_featuredStickers_addButton));
             folderItem.setChecked(selectedTabId == (folder.isDefault() ? 0 : folder.localId));

@@ -47,7 +47,7 @@ final class DrawableAliasReplacements {
         pack.addAlias(R.drawable.media_link_24, R.drawable.msg_link);
         pack.addAlias(R.drawable.tabs_link_24, R.drawable.msg_link);
         pack.addAlias(R.drawable.story_link, R.drawable.msg_link);
-        pack.addAlias(R.drawable.outline_header_lock_24, R.drawable.msg_secret);
+        pack.addAlias(R.drawable.outline_header_lock_24, R.drawable.menu_unlock);
         pack.addAlias(R.drawable.menu_privacy, R.drawable.msg_secret);
         pack.addAlias(R.drawable.wallet_lock, R.drawable.msg_secret);
         pack.addAlias(R.drawable.wallet_globe, R.drawable.location_country);
@@ -69,8 +69,6 @@ final class DrawableAliasReplacements {
         pack.replaces.put(R.drawable.filled_info, R.drawable.msg_info_filled_solar);
         pack.noTint.remove(R.drawable.filled_info);
         pack.addAlias(R.drawable.ic_ab_reply, R.drawable.menu_reply);
-        pack.addAlias(R.drawable.filter_channel, R.drawable.msg_channel);
-        pack.addAlias(R.drawable.filter_groups, R.drawable.msg_groups);
         pack.addAlias(R.drawable.filled_location, R.drawable.bot_location);
         pack.addAlias(R.drawable.outline_attach_camera_24, R.drawable.msg_camera);
         pack.addAlias(R.drawable.filled_share, R.drawable.msg_share_filled);

@@ -120,6 +120,7 @@
     <string name="MainTabsChats">チャット</string>
     <string name="MainTabsCalls">通話</string>
     <string name="FilterAllChats">すべてのチャット</string>
+    <string name="FilterNameUnread">未読</string>
     <string name="FilterNameNonMuted">通知オン</string>
     <string name="FilterNonContacts">連絡先以外</string>
     <string name="NM_PV_ChatName">すごい</string>

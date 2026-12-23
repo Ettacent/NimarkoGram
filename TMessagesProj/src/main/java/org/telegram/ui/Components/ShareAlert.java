@@ -4236,7 +4236,7 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
                             if (!app.nimarkogram.messenger.AppConfig.tabsHideAllChats) filterTabsView.addTab(a, 0, LocaleController.getString(R.string.FilterAllChats), null, false, true, filters.get(a).locked, filters.get(a).emoticon);
                         } else {
                             final MessagesController.DialogFilter filter = filters.get(a);
-                            filterTabsView.addTab(a, filter.localId, filter.name, filter.entities, filter.title_noanimate, false, filters.get(a).locked, filter.emoticon);
+                            filterTabsView.addTab(a, filter.localId, filter.name, filter.entities, filter.title_noanimate, false, filters.get(a).locked, app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.resolveEmoticon(filter.emoticon, filter.flags));
                         }
                     }
                     if (app.nimarkogram.messenger.AppConfig.tabsHideAllChats && stableId <= 0) {

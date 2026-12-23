@@ -120,6 +120,7 @@
     <string name="MainTabsChats">Samtaler</string>
     <string name="MainTabsCalls">Anrop</string>
     <string name="FilterAllChats">Alle samtaler</string>
+    <string name="FilterNameUnread">Uleste</string>
     <string name="FilterNameNonMuted">Med lyd</string>
     <string name="FilterNonContacts">Ikke kontakter</string>
     <string name="NM_PV_ChatName">Oi</string>

@@ -31,7 +31,6 @@ final class CoreIconReplacements {
             pack.replaces.put(R.drawable.mini_inline_copy_16, R.drawable.ng_inline_copy_16_solar);
             pack.addAlias(R.drawable.outline_add_account, R.drawable.msg_addcontact);
             pack.replaces.put(R.drawable.msg_calls_minimize, R.drawable.ng_news_compact_solar);
-            pack.replaces.put(R.drawable.menu_sidebar_right, R.drawable.msg_list_solar);
             pack.replaces.put(R.drawable.location_city, R.drawable.ng_upgrade_location_city_solar);
             pack.replaces.put(R.drawable.iv_math, R.drawable.ng_editor_math_solar);
             pack.replaces.put(R.drawable.iv_super, R.drawable.ng_editor_super_solar);
@@ -52,7 +51,6 @@ final class CoreIconReplacements {
             pack.replaces.put(R.drawable.menu_hide_from_profile, R.drawable.ng_menu_hide_from_profile_liquid);
             pack.replaces.put(R.drawable.menu_show_on_profile, R.drawable.ng_menu_show_on_profile_liquid);
             pack.addAlias(R.drawable.filled_card_color_28, R.drawable.msg_palette);
-            pack.replaces.put(R.drawable.menu_sidebar_right, R.drawable.msg_contacts_name_liquid);
             pack.replaces.put(R.drawable.location_city, R.drawable.ng_upgrade_location_city_liquid);
             pack.replaces.put(R.drawable.location_country, R.drawable.ng_upgrade_location_country_liquid);
             pack.replaces.put(R.drawable.iv_math, R.drawable.ng_editor_math_liquid);
@@ -77,7 +75,6 @@ final class CoreIconReplacements {
             pack.addAlias(R.drawable.filled_card_color_28, R.drawable.msg_palette);
             pack.addAlias(R.drawable.zoom_round, R.drawable.photo_circle_fill);
             pack.addAlias(R.drawable.zoom_round_b, R.drawable.photo_circle_fill);
-            pack.replaces.put(R.drawable.menu_sidebar_right, R.drawable.menu_sidebar_plumpy);
             pack.replaces.put(R.drawable.location_city, R.drawable.ng_upgrade_location_city_plumpy);
             pack.replaces.put(R.drawable.iv_math, R.drawable.ng_editor_math_plumpy);
             pack.replaces.put(R.drawable.iv_super, R.drawable.ng_editor_super_plumpy);
@@ -91,7 +88,6 @@ final class CoreIconReplacements {
             pack.replaces.put(R.drawable.msg_gallery_locked2, R.drawable.ng_gallery_lock_badge_plumpy);
         }
         pack.noTint.remove(R.drawable.iv_math);
-        pack.noTint.remove(R.drawable.menu_sidebar_right);
         pack.noTint.remove(R.drawable.location_city);
         pack.addAlias(R.drawable.location_country, R.drawable.msg_language);
         pack.noTint.remove(R.drawable.iv_super);
@@ -117,8 +113,13 @@ final class CoreIconReplacements {
         pack.addAlias(R.drawable.settings_faq, R.drawable.msg_help);
         pack.addAlias(R.drawable.settings_features, R.drawable.filter_light_solar);
         pack.addAlias(R.drawable.settings_policy, R.drawable.msg2_policy);
-        pack.addAlias(R.drawable.settings_premium, R.drawable.emoji_tabs_faves);
-        pack.addAlias(R.drawable.settings_stars, R.drawable.emoji_tabs_faves);
+        if (pack instanceof SolarIconReplace) {
+            pack.replaces.put(R.drawable.settings_premium, R.drawable.filter_favorite_solar);
+            pack.replaces.put(R.drawable.settings_stars, R.drawable.filter_favorite_solar);
+        } else {
+            pack.addAlias(R.drawable.settings_premium, R.drawable.emoji_tabs_faves);
+            pack.addAlias(R.drawable.settings_stars, R.drawable.emoji_tabs_faves);
+        }
         pack.addAlias(R.drawable.settings_calls, R.drawable.msg_calls);
         pack.addAlias(R.drawable.settings_channel, R.drawable.msg_channel);
         pack.addAlias(R.drawable.settings_group, R.drawable.msg_groups);

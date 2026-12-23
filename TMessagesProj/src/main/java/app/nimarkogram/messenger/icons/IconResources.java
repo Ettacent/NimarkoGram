@@ -467,6 +467,9 @@ public class IconResources extends Resources {
             boolean microphone = AnimatedCallIcons.isMicrophone(stockId);
             int density = microphone ? Math.max(DisplayMetrics.DENSITY_XXXHIGH, state.densityDpi) : state.densityDpi;
             Drawable d = wrapped.getDrawableForDensity(wrappedId, density);
+            if (state.replacement instanceof PlumpyFullReplace) {
+                d = PlumpyIconContrast.prepare(wrapped, wrappedId, d);
+            }
             if (d == null) {
                 return null;
             }
@@ -860,6 +863,9 @@ public class IconResources extends Resources {
         boolean keepLiquidSendMaster = wrappedId == org.telegram.messenger.R.drawable.attach_send_liquid;
         Drawable twin = loadRaw(keepLiquidSendMaster ? org.telegram.messenger.R.drawable.ng_liquid_send_master : wrappedId,
                 DisplayMetrics.DENSITY_XXXHIGH, theme);
+        if (replacement instanceof PlumpyFullReplace) {
+            twin = PlumpyIconContrast.prepare(wrapped, wrappedId, twin);
+        }
         if (!(twin instanceof BitmapDrawable)) return twin;
         Bitmap bmp = ((BitmapDrawable) twin).getBitmap();
         if (bmp == null) return twin;

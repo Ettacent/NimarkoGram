@@ -119,6 +119,7 @@
     <string name="MainTabsChats">Obrolan</string>
     <string name="MainTabsCalls">Panggilan</string>
     <string name="FilterAllChats">Semua obrolan</string>
+    <string name="FilterNameUnread">Belum dibaca</string>
     <string name="FilterNameNonMuted">Tidak dibisukan</string>
     <string name="FilterNonContacts">Bukan kontak</string>
     <string name="NM_PV_ChatName">Wah</string>

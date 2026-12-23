@@ -110,6 +110,7 @@
     <string name="MainTabsChats">Chat</string>
     <string name="MainTabsCalls">Chiamate</string>
     <string name="FilterAllChats">Tutte le chat</string>
+    <string name="FilterNameUnread">Non letti</string>
     <string name="FilterNameNonMuted">Con audio</string>
     <string name="FilterNonContacts">Non contatti</string>
     <string name="NM_PV_ChatName">Wow</string>

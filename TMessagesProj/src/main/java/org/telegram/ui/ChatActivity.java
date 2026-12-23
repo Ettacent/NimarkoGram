@@ -2919,6 +2919,7 @@ public class ChatActivity extends BaseFragment implements
         @Override
         public void onUpdateSlowModeButton(View button, boolean show, CharSequence time) {
             showSlowModeHint(button, show, time);
+            if (TextUtils.isEmpty(time)) return;
             if (headerItem != null && headerItem.getVisibility() != View.VISIBLE) {
                 headerItem.setVisibility(View.VISIBLE);
                 if (attachItem != null) {
@@ -16646,12 +16647,24 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void showSlowModeHint(View view, boolean show, CharSequence time) {
-        if (getParentActivity() == null || fragmentView == null || !show && (slowModeHint == null || !slowModeHint.isShowing())) {
+        if (getParentActivity() == null || fragmentView == null || slowModeHint == null || !show && !slowModeHint.isShowing()) {
             return;
         }
-        slowModeHint.setText(AndroidUtilities.replaceTags(LocaleController.formatString("SlowModeHint", R.string.SlowModeHint, time)));
+        if (TextUtils.isEmpty(time)) {
+            slowModeHint.hide();
+            return;
+        }
+        final CharSequence text = AndroidUtilities.replaceTags(LocaleController.formatString("SlowModeHint", R.string.SlowModeHint, time));
+        if (!TextUtils.equals(slowModeHint.getText(), text)) {
+            slowModeHint.setText(text);
+            slowModeHint.invalidate();
+        }
+        final View anchor = show ? view : slowModeHint.getAnchorView();
+        slowModeHint.setAnchorOffsetX(chatActivityEnterView == null ? 0 : chatActivityEnterView.getSlowModeHintOffsetX(anchor));
         if (show) {
             slowModeHint.showForView(view, true);
+        } else if (chatActivityEnterView != null && anchor == chatActivityEnterView.getSeparatedComposerTrailingAnchor()) {
+            slowModeHint.updatePosition();
         }
     }
 
@@ -41290,7 +41303,8 @@ public class ChatActivity extends BaseFragment implements
                         MessageObject messageToUpdate = primaryMessage;
                         MessageObject messageInDict = messagesDict[0].get(primaryMessage.getId());
                         if (messageInDict != null && messageInDict != primaryMessage) {
-                            messageToUpdate = messagesDict[0].get(primaryMessage.getId());
+                            messageToUpdate = messageInDict;
+                            messageToUpdate.copyMediaSpoilerReveal(primaryMessage);
                             messageToUpdate.messageOwner.reactions = primaryMessage.messageOwner.reactions;
                         }
 
@@ -41379,6 +41393,9 @@ public class ChatActivity extends BaseFragment implements
                     int index = filteredMessage != null
                             ? chatAdapter.filteredMessages.indexOf(filteredMessage) : -1;
                     if (index >= 0) {
+                        if (updateReactions) {
+                            filteredMessage.copyMediaSpoilerReveal(groupedMessage);
+                        }
                         chatAdapter.notifyItemChanged(chatAdapter.messagesStartRow + index);
                         notified = true;
                     }
@@ -41400,6 +41417,7 @@ public class ChatActivity extends BaseFragment implements
             MessageObject messageInList = findBoundRow(message.getId(), message.getDialogId(), message.getRealId());
             if (messageInList == null) messageInList = message;
             if (updateReactions) {
+                messageInList.copyMediaSpoilerReveal(message);
                 message.forceUpdate = true;
                 message.reactionsChanged = true;
             }
@@ -41409,6 +41427,7 @@ public class ChatActivity extends BaseFragment implements
                         || filteredMessage.getRealId() != message.getRealId()) filteredMessage = message;
                 int index = chatAdapter.filteredMessages.indexOf(filteredMessage);
                 if (filteredMessage != null && updateReactions) {
+                    filteredMessage.copyMediaSpoilerReveal(messageInList);
                     filteredMessage.forceUpdate = true;
                     filteredMessage.reactionsChanged = true;
                 }

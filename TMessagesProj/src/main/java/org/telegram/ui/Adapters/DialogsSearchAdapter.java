@@ -205,15 +205,10 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     private int lastLocalSearchId;
     private int lastMessagesSearchId;
     private int dialogsType;
-    private DefaultItemAnimator itemAnimator;
     private SearchAdapterHelper searchAdapterHelper;
     private RecyclerListView innerListView;
     private long selfUserId;
-    public int showMoreLastItem;
-    public boolean showMoreAnimation = false;
     private long lastShowMoreUpdate;
-    public View showMoreHeader;
-    private Runnable cancelShowMoreAnimation;
     private ArrayList<Long> filterDialogIds;
     private final DialogsActivity dialogsActivity;
     private final Theme.ResourcesProvider resourcesProvider;
@@ -224,6 +219,8 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     private final ArrayList<RecentSearchObject> filteredRecentSearchObjects = new ArrayList<>();
     private final ArrayList<RecentSearchObject> filtered2RecentSearchObjects = new ArrayList<>();
     private String filteredRecentQuery = null;
+    private int recentLoadId;
+    private int recentRevision;
     private LongSparseArray<RecentSearchObject> recentSearchObjectsById = new LongSparseArray<>();
     private ArrayList<FiltersView.DateData> localTipDates = new ArrayList<>();
     private boolean localTipArchive;
@@ -358,7 +355,6 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public DialogsSearchAdapter(Context context, DialogsActivity dialogsActivity, int messagesSearch, int type, DefaultItemAnimator itemAnimator, boolean allowGlobalSearch, Theme.ResourcesProvider resourcesProvider) {
-        this.itemAnimator = itemAnimator;
         this.dialogsActivity = dialogsActivity;
         this.resourcesProvider = resourcesProvider;
         searchAdapterHelper = new SearchAdapterHelper(false) {
@@ -844,8 +840,15 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         if (dialogsType == DialogsActivity.DIALOGS_TYPE_BOT_REQUEST_PEER) {
             return;
         }
+        final int request = ++recentLoadId;
+        final int revision = recentRevision;
         loadRecentSearch(currentAccount, dialogsType, (arrayList, hashMap) -> {
-            DialogsSearchAdapter.this.setRecentSearch(arrayList, hashMap);
+            if (request != recentLoadId || selfUserId != UserConfig.getInstance(currentAccount).getClientUserId()) return;
+            if (revision != recentRevision) {
+                loadRecentSearch();
+                return;
+            }
+            setRecentSearch(arrayList, hashMap);
         });
     }
 
@@ -957,6 +960,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void putRecentSearch(final long did, TLObject object) {
+        recentRevision++;
         RecentSearchObject recentSearchObject = recentSearchObjectsById.get(did);
         if (recentSearchObject == null) {
             recentSearchObject = new RecentSearchObject();
@@ -968,9 +972,8 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         recentSearchObject.did = did;
         recentSearchObject.object = object;
         recentSearchObject.date = (int) (System.currentTimeMillis() / 1000);
-        filterRecent(lastSearchText != null ? lastSearchText.trim() : null);
-        notifyDataSetChanged();
         putRecentSearch(currentAccount, did);
+        refreshRecentResults();
     }
 
     public static void putRecentSearch(int currentAccount, long did) {
@@ -998,48 +1001,50 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         });
     }
 
-    public void clearRecentSearch() {
-        StringBuilder queryFilter = null;
-        if (searchWas) {
-            while (filtered2RecentSearchObjects.size() > 0) {
-                RecentSearchObject obj = filtered2RecentSearchObjects.remove(0);
-                recentSearchObjects.remove(obj);
-                filteredRecentSearchObjects.remove(obj);
-                recentSearchObjectsById.remove(obj.did);
-                if (queryFilter == null) {
-                    queryFilter = new StringBuilder("did IN (");
-                    queryFilter.append(obj.did);
-                } else {
-                    queryFilter.append(", ").append(obj.did);
-                }
-            }
-            if (queryFilter == null) {
-                queryFilter = new StringBuilder("1");
-            } else {
-                queryFilter.append(")");
-            }
-        } else {
-            filtered2RecentSearchObjects.clear();
-            filteredRecentSearchObjects.clear();
-            recentSearchObjects.clear();
-            recentSearchObjectsById.clear();
-            queryFilter = new StringBuilder("1");
+    public long[] getRecentResultIds() {
+        long[] ids = new long[filtered2RecentSearchObjects.size()];
+        for (int i = 0; i < ids.length; i++) {
+            ids[i] = filtered2RecentSearchObjects.get(i).did;
         }
-        final StringBuilder finalQueryFilter = queryFilter;
-        filterRecent(lastSearchText != null ? lastSearchText.trim() : null);
-        notifyDataSetChanged();
-        if (!searchWas) {
-            clearRecentSearch(currentAccount);
-            return;
+        return ids;
+    }
+
+    public void clearRecentResults(long[] ids) {
+        if (ids.length == 0 || selfUserId != UserConfig.getInstance(currentAccount).getClientUserId()) return;
+        StringBuilder selected = new StringBuilder();
+        for (long did : ids) {
+            RecentSearchObject object = recentSearchObjectsById.get(did);
+            if (object == null) continue;
+            recentSearchObjectsById.remove(did);
+            recentSearchObjects.remove(object);
+            filteredRecentSearchObjects.remove(object);
+            if (selected.length() != 0) selected.append(',');
+            selected.append(did);
         }
+        if (selected.length() == 0) return;
+        recentRevision++;
+        final String sql = "DELETE FROM search_recent WHERE did IN (" + selected + ")";
         MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
             try {
-                finalQueryFilter.insert(0, "DELETE FROM search_recent WHERE ");
-                MessagesStorage.getInstance(currentAccount).getDatabase().executeFast(finalQueryFilter.toString()).stepThis().dispose();
+                MessagesStorage.getInstance(currentAccount).getDatabase().executeFast(sql).stepThis().dispose();
             } catch (Exception e) {
                 FileLog.e(e);
             }
         });
+        refreshRecentResults();
+    }
+
+    public void clearRecentSearch() {
+        if (selfUserId != UserConfig.getInstance(currentAccount).getClientUserId()) return;
+        if (searchWas) {
+            clearRecentResults(getRecentResultIds());
+            return;
+        }
+        recentRevision++;
+        recentSearchObjects.clear();
+        recentSearchObjectsById.clear();
+        clearRecentSearch(currentAccount);
+        refreshRecentResults();
     }
 
     public void removeRecentSearch(long did) {
@@ -1047,6 +1052,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         if (object == null) {
             return;
         }
+        recentRevision++;
         recentSearchObjectsById.remove(did);
         recentSearchObjects.remove(object);
         filtered2RecentSearchObjects.remove(object);
@@ -1078,7 +1084,22 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                 MessagesController.getInstance(currentAccount).putEncryptedChat((TLRPC.EncryptedChat) recentSearchObject.object, true);
             }
         }
-        filterRecent(null);
+        refreshRecentResults();
+    }
+
+    private void refreshRecentResults() {
+        filterRecent(lastSearchText == null ? null : lastSearchText.trim());
+        if (searchWas && isRecentSearchDisplayed() && !filtered2RecentSearchObjects.isEmpty()) {
+            for (int i = searchResult.size() - 1; i >= 0; i--) {
+                Object peer = searchResult.get(i);
+                long did = peer instanceof TLRPC.User user ? user.id : peer instanceof TLRPC.Chat chat ? -chat.id : 0;
+                if (did != 0 && filtered2RecentSearchObjects.contains(recentSearchObjectsById.get(did))) {
+                    searchResult.remove(i);
+                    searchResultNames.remove(i);
+                }
+            }
+            searchAdapterHelper.mergeResults(searchResult, filtered2RecentSearchObjects);
+        }
         notifyDataSetChanged();
     }
 
@@ -1244,10 +1265,6 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         lastSearchId = TextUtils.isEmpty(query) ? 0 : searchId;
         forceLoadingMessages = lastSearchId != 0 && forumDialogId == 0 && currentMessagesFilter != Filter.All
                 && needMessagesSearch != 0 && dialogsType != DialogsActivity.DIALOGS_TYPE_BOT_REQUEST_PEER;
-        if (needMessagesSearch == 2 || forumDialogId != 0 || searchForumDialogId != 0) {
-            searchForumResultMessages.clear();
-            searchResultMessages.clear();
-        }
         lastSearchText = text;
         this.folderId = folderId;
         searchForumDialogId = forumDialogId;
@@ -1269,7 +1286,26 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         if (oldHashtagRequest >= 0) ConnectionsManager.getInstance(currentAccount).cancelRequest(oldHashtagRequest, true);
         localTipDates = new ArrayList<>();
         localTipArchive = false;
-        if (TextUtils.isEmpty(query)) filterRecent(query);
+        searchAdapterHelper.resetSearch();
+        searchResult.clear();
+        searchResultNames.clear();
+        searchResultHashtags.clear();
+        searchResultMessages.clear();
+        searchForumResultMessages.clear();
+        searchContacts.clear();
+        searchTopics.clear();
+        publicPostsTotalCount = 0;
+        publicPostsLastRate = 0;
+        publicPostsHashtag = null;
+        publicPosts.clear();
+        lastMessagesSearchString = null;
+        currentMessagesQuery = null;
+        nextSearchRate = 0;
+        searchWas = !TextUtils.isEmpty(query);
+        globalSearchCollapsed = true;
+        phoneCollapsed = true;
+        filterRecent(query);
+        if (!searchWas) searchAdapterHelper.unloadRecentHashtags();
         if (!TextUtils.equals(sponsoredQuery, query)) {
             final int sponsoredGeneration = ++sponsoredRequestGeneration;
             sponsoredQuery = query;
@@ -1310,43 +1346,9 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         }
         if (searchGeneration != searchId) return;
         if (TextUtils.isEmpty(query)) {
-            filteredRecentQuery = null;
-            searchAdapterHelper.unloadRecentHashtags();
-            searchResult.clear();
-            searchResultNames.clear();
-            searchResultHashtags.clear();
-            searchResultMessages.clear();
-            searchForumResultMessages.clear();
-            searchTopics.clear();
-            lastMessagesSearchString = null;
             lastMessagesSearchFilterFlags = 0;
-            currentMessagesQuery = null;
-            nextSearchRate = 0;
             messagesSearchEndReached = true;
             localMessagesSearchEndReached = true;
-            publicPostsTotalCount = 0;
-            publicPostsLastRate = 0;
-            publicPostsHashtag = null;
-            publicPosts.clear();
-            searchAdapterHelper.mergeResults(null, null);
-            if (dialogsType != DialogsActivity.DIALOGS_TYPE_BOT_REQUEST_PEER) {
-                searchAdapterHelper.queryServerSearch(
-                    null,
-                    true,
-                    true,
-                    dialogsType != DialogsActivity.DIALOGS_TYPE_IMPORT_HISTORY_GROUPS,
-                    dialogsType != DialogsActivity.DIALOGS_TYPE_IMPORT_HISTORY_GROUPS,
-                    dialogsType == DialogsActivity.DIALOGS_TYPE_ADD_USERS_TO || dialogsType == DialogsActivity.DIALOGS_TYPE_IMPORT_HISTORY_GROUPS,
-                    0,
-                    dialogsType == DialogsActivity.DIALOGS_TYPE_DEFAULT,
-                    0,
-                    0,
-                    delegate != null ? delegate.getSearchForumDialogId() : 0
-                );
-            }
-            searchWas = false;
-            globalSearchCollapsed = true;
-            phoneCollapsed = true;
             if (delegate != null) {
                 delegate.searchStateChanged(false, true);
                 if (searchGeneration != searchId) return;
@@ -1358,10 +1360,6 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             }
         } else {
             searchAdapterHelper.mergeResults(searchResult, filtered2RecentSearchObjects);
-            publicPostsTotalCount = 0;
-            publicPostsLastRate = 0;
-            publicPostsHashtag = null;
-            publicPosts.clear();
             if (needMessagesSearch != 2 && (query.startsWith("#") && query.length() == 1)) {
                 messagesSearchEndReached = true;
                 if (searchAdapterHelper.loadRecentHashtags()) {
@@ -1910,18 +1908,6 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         }
     }
 
-    private void refreshCollapsedRow(RecyclerView list, int searchId, int position, TLObject item) {
-        if (list.getAdapter() != this || !list.isAttachedToWindow() || lastSearchId != searchId
-                || !globalSearchCollapsed || position >= getItemCount() || getItem(position) != item) {
-            return;
-        }
-        if (list.isComputingLayout()) {
-            list.postOnAnimation(() -> refreshCollapsedRow(list, searchId, position, item));
-        } else {
-            notifyItemChanged(position);
-        }
-    }
-
     @Override
     public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
         switch (holder.getItemViewType()) {
@@ -2134,15 +2120,17 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             }
             case VIEW_TYPE_GRAY_SECTION: {
                 final GraySectionCell cell = (GraySectionCell) holder.itemView;
-                if (!searchResultHashtags.isEmpty()) {
-                    cell.setText(LocaleController.getString(R.string.Hashtags), LocaleController.getString(R.string.ClearButton), v -> {
-                        if (delegate != null) {
-                            delegate.needClearList();
-                        }
-                    });
+                final int rawPosition = position;
+                final int generation = searchGeneration;
+                final boolean hashtags = isHashtagSearch();
+                final View.OnClickListener clear = v -> runSectionAction(holder, rawPosition, generation, () -> {
+                    if (delegate != null && hashtags == isHashtagSearch() && (hashtags || isRecentSearchDisplayed())) {
+                        delegate.needClearList();
+                    }
+                });
+                if (hashtags) {
+                    cell.setText(LocaleController.getString(R.string.Hashtags), LocaleController.getString(R.string.ClearButton), clear);
                 } else {
-                    final int rawPosition = position;
-                    final int generation = searchGeneration;
                     if (!publicPosts.isEmpty()) {
                         if (position == 0) {
                             cell.setText(LocaleController.getString(R.string.PublicPostsTabs), AndroidUtilities.replaceArrows(LocaleController.getString(R.string.PublicPostsMore), false, dp(-2), dp(1)), v -> {
@@ -2159,19 +2147,8 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                             cell.setText(LocaleController.getString(R.string.ChatHints));
                             return;
                         } else if (position == offset && isRecentSearchDisplayed()) {
-                            if (!searchWas) {
-                                cell.setText(LocaleController.getString(R.string.Recent), LocaleController.getString(R.string.ClearButton), v -> {
-                                    if (delegate != null) {
-                                        delegate.needClearList();
-                                    }
-                                });
-                            } else {
-                                cell.setText(LocaleController.getString(R.string.Recent), LocaleController.getString(R.string.Clear), v -> {
-                                    if (delegate != null) {
-                                        delegate.needClearList();
-                                    }
-                                });
-                            }
+                            cell.setText(LocaleController.getString(R.string.Recent),
+                                    LocaleController.getString(searchWas ? R.string.Clear : R.string.ClearButton), clear);
                             return;
                         } else if (position == getRecentItemsCount() + (searchTopics.isEmpty() ? 0 : searchTopics.size() + 1) + (searchContacts.isEmpty() ? 0 : searchContacts.size() + 1) && !searchResult.isEmpty()) {
                             cell.setText(LocaleController.getString(R.string.SearchAllChatsShort));
@@ -2243,65 +2220,19 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                                         if (globalSearchCountAtClick <= 3 || globalHeaderPosition != rawPosition || globalHeaderPosition >= getItemCount()) {
                                             return;
                                         }
-                                        int totalGlobalCount = globalSearch.isEmpty() && sponsoredPeers.isEmpty() ? 0 : globalSearchCountAtClick + sponsoredCountAtClick;
-                                        int collapsedVisibleCount = sponsoredCountAtClick + Math.min(3, globalSearchCountAtClick);
-                                        boolean disableRemoveAnimation = getItemCount() > globalHeaderPosition + (globalSearchCollapsed ? collapsedVisibleCount : totalGlobalCount) + 1;
-                                        if (itemAnimator != null) {
-                                            itemAnimator.setAddDuration(disableRemoveAnimation ? 45 : 200);
-                                            itemAnimator.setRemoveDuration(disableRemoveAnimation ? 80 : 200);
-                                            itemAnimator.setRemoveDelay(disableRemoveAnimation ? 270 : 0);
-                                        }
+                                        int collapsedVisibleCount = sponsoredCountAtClick + 3;
                                         globalSearchCollapsed = !globalSearchCollapsed;
                                         cell.setRightTextMargin(16);
                                         cell.setRightText(globalSearchCollapsed ? LocaleController.getString(R.string.ShowMore) : LocaleController.getString(R.string.ShowLess), globalSearchCollapsed);
-                                        showMoreHeader = null;
-                                        View parent = (View) cell.getParent();
-                                        if (parent instanceof RecyclerView) {
-                                            RecyclerView listView = (RecyclerView) parent;
-                                            final int nextGraySectionPosition = !globalSearchCollapsed ? globalHeaderPosition + collapsedVisibleCount + 1 : globalHeaderPosition + totalGlobalCount + 1;
-                                            for (int i = 0; i < listView.getChildCount(); ++i) {
-                                                View child = listView.getChildAt(i);
-                                                if (listView.getChildAdapterPosition(child) == nextGraySectionPosition) {
-                                                    showMoreHeader = child;
-                                                    break;
-                                                }
-                                            }
-                                        }
                                         final int lastCollapsedItemPosition = globalHeaderPosition + collapsedVisibleCount;
-                                        final int hiddenStartPosition = globalHeaderPosition + collapsedVisibleCount + 1;
-                                        final int hiddenCount = Math.max(0, globalSearchCountAtClick - 3);
-                                        if (!globalSearchCollapsed) {
-                                            notifyItemChanged(lastCollapsedItemPosition);
-                                            notifyItemRangeInserted(hiddenStartPosition, hiddenCount);
-                                        } else {
+                                        final int hiddenStartPosition = lastCollapsedItemPosition + 1;
+                                        final int hiddenCount = globalSearchCountAtClick - 3;
+                                        if (globalSearchCollapsed) {
                                             notifyItemRangeRemoved(hiddenStartPosition, hiddenCount);
-                                            if (disableRemoveAnimation) {
-                                                final int searchIdAtClick = lastSearchId;
-                                                final TLObject lastCollapsedItem = globalSearch.get(2);
-                                                if (parent instanceof RecyclerView list) {
-                                                    AndroidUtilities.runOnUIThread(() -> refreshCollapsedRow(
-                                                            list, searchIdAtClick, lastCollapsedItemPosition, lastCollapsedItem), 350);
-                                                }
-                                            } else {
-                                                notifyItemChanged(lastCollapsedItemPosition);
-                                            }
-                                        }
-
-                                        if (cancelShowMoreAnimation != null) {
-                                            AndroidUtilities.cancelRunOnUIThread(cancelShowMoreAnimation);
-                                        }
-                                        if (disableRemoveAnimation) {
-                                            showMoreAnimation = true;
-                                            AndroidUtilities.runOnUIThread(cancelShowMoreAnimation = () -> {
-                                                showMoreAnimation = false;
-                                                showMoreHeader = null;
-                                                if (parent != null) {
-                                                    parent.invalidate();
-                                                }
-                                            }, 400);
                                         } else {
-                                            showMoreAnimation = false;
+                                            notifyItemRangeInserted(hiddenStartPosition, hiddenCount);
                                         }
+                                        notifyItemChanged(lastCollapsedItemPosition);
                                     };
                                 }
                             } else if (delegate != null && localMessagesCount > 0 && position - globalCount <= 1) {
@@ -2548,6 +2479,10 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     public void filterRecent(String query) {
         filteredRecentQuery = query;
         filtered2RecentSearchObjects.clear();
+        if (!recentSearchAvailable() || needMessagesSearch == 2) {
+            filteredRecentSearchObjects.clear();
+            return;
+        }
         if (TextUtils.isEmpty(query)) {
             filteredRecentSearchObjects.clear();
             final int count = recentSearchObjects.size();

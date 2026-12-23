@@ -8064,7 +8064,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         if (boundFilter != null && !viewPages[0].boundFolderRemoved && boundFilter.id == filter.id) {
                             stableId = filter.localId;
                         }
-                        filterTabsView.addTab(a, filter.localId, filter.name, filter.entities, filter.title_noanimate, false, filters.get(a).locked, filter.emoticon);
+                        filterTabsView.addTab(a, filter.localId, filter.name, filter.entities, filter.title_noanimate, false, filters.get(a).locked, app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.resolveEmoticon(filter.emoticon, filter.flags));
                     }
                 }
                 if (updateCurrentTab || !filterTabsView.selectTabWithStableId(stableId)) {
@@ -9980,7 +9980,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 title = Emoji.replaceEmoji(title, folderItem.getTextView().getPaint().getFontMetricsInt(), false);
                 title = MessageObject.replaceAnimatedEmoji(title, folder.entities, folderItem.getTextView().getPaint().getFontMetricsInt());
                 folderItem.setEmojiCacheType(folder.title_noanimate ? AnimatedEmojiDrawable.CACHE_TYPE_NOANIMATE_FOLDER : AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES);
-                int folderIcon = app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.getTabIcon(folder.emoticon);
+                int folderIcon = app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.getFolderIcon(folder);
                 folderItem.setTextAndIcon(title, 0, new FolderDrawable(getContext(), folderIcon, folder.color));
                 folderItem.getTextView().setEmojiColor(getThemedColor(Theme.key_featuredStickers_addButton));
                 folderItem.setMinimumWidth(160);
@@ -15120,21 +15120,24 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             public void needClearList() {
+                final DialogsSearchAdapter adapter = searchViewPager.dialogsSearchAdapter;
+                final boolean clearDialogs = !adapter.isHashtagSearch();
+                if (clearDialogs && !adapter.isRecentSearchDisplayed()) return;
                 AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-                if (searchViewPager.dialogsSearchAdapter.isSearchWas() && searchViewPager.dialogsSearchAdapter.isRecentSearchDisplayed()) {
+                if (clearDialogs && adapter.isSearchWas()) {
+                    final long[] ids = adapter.getRecentResultIds();
+                    if (ids.length == 0) return;
                     builder.setTitle(LocaleController.getString(R.string.ClearSearchAlertPartialTitle));
-                    builder.setMessage(LocaleController.formatPluralString("ClearSearchAlertPartial", searchViewPager.dialogsSearchAdapter.getRecentResultsCount()));
-                    builder.setPositiveButton(LocaleController.getString(R.string.Clear), (dialogInterface, i) -> {
-                        searchViewPager.dialogsSearchAdapter.clearRecentSearch();
-                    });
+                    builder.setMessage(LocaleController.formatPluralString("ClearSearchAlertPartial", ids.length));
+                    builder.setPositiveButton(LocaleController.getString(R.string.Clear), (dialogInterface, i) -> adapter.clearRecentResults(ids));
                 } else {
                     builder.setTitle(LocaleController.getString(R.string.ClearSearchAlertTitle));
                     builder.setMessage(LocaleController.getString(R.string.ClearSearchAlert));
                     builder.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialogInterface, i) -> {
-                        if (searchViewPager.dialogsSearchAdapter.isRecentSearchDisplayed()) {
-                            searchViewPager.dialogsSearchAdapter.clearRecentSearch();
+                        if (clearDialogs) {
+                            adapter.clearRecentSearch();
                         } else {
-                            searchViewPager.dialogsSearchAdapter.clearRecentHashtags();
+                            adapter.clearRecentHashtags();
                         }
                     });
                 }

@@ -440,26 +440,7 @@ public class FiltersListBottomSheet extends BottomSheet implements NotificationC
                 ThemeBind.colorFilter(cell.getImageView(), Theme.key_dialogIcon, PorterDuff.Mode.MULTIPLY);
                 MessagesController.DialogFilter filter = dialogFilters.get(position);
                 ThemeBind.textColor(cell.getTextView(), Theme.key_dialogTextBlack);
-                int icon;
-
-                Integer customIcon = app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.folderIcons.get(filter.emoticon);
-                if (customIcon != null) {
-                    icon = customIcon;
-                } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == (MessagesController.DIALOG_FILTER_FLAG_CONTACTS | MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS)) {
-                    icon = R.drawable.msg_openprofile;
-                } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_EXCLUDE_READ) != 0 && (filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) {
-                    icon = R.drawable.msg_markunread;
-                } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_CHANNELS) {
-                    icon = R.drawable.msg_channel;
-                } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_GROUPS) {
-                    icon = R.drawable.msg_groups;
-                } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_CONTACTS) {
-                    icon = R.drawable.msg_contacts;
-                } else if ((filter.flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_BOTS) {
-                    icon = R.drawable.msg_bots;
-                } else {
-                    icon = R.drawable.filter_custom_solar;
-                }
+                int icon = app.nimarkogram.messenger.preferences.folders.helpers.FolderIconHelper.getFolderIcon(filter);
                 CharSequence title = filter.name;
                 title = Emoji.replaceEmoji(title, cell.getTextView().getPaint().getFontMetricsInt(), false);
                 title = MessageObject.replaceAnimatedEmoji(title, filter.entities, cell.getTextView().getPaint().getFontMetricsInt());

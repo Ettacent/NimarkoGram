@@ -118,6 +118,7 @@
     <string name="MainTabsChats">Чати</string>
     <string name="MainTabsCalls">Дзвінки</string>
     <string name="FilterAllChats">Усі чати</string>
+    <string name="FilterNameUnread">Непрочитані</string>
     <string name="FilterNameNonMuted">Зі звуком</string>
     <string name="FilterNonContacts">Не з контактів</string>
     <string name="NM_PV_ChatName">Ого</string>

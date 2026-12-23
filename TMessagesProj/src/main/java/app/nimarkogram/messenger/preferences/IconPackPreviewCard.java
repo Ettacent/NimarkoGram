@@ -37,6 +37,7 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import java.util.ArrayList;
 
 import app.nimarkogram.messenger.AppConfig;
+import app.nimarkogram.messenger.icons.PlumpyIconContrast;
 import app.nimarkogram.messenger.icons.icon_replaces.BaseIconReplace;
 import app.nimarkogram.messenger.icons.icon_replaces.LiquidGlassFullReplace;
 import app.nimarkogram.messenger.icons.icon_replaces.PlumpyFullReplace;
@@ -396,6 +397,9 @@ public final class IconPackPreviewCard extends LinearLayout {
         Drawable drawable;
         try {
             drawable = rawResources.getDrawable(resolvedId, null).mutate();
+            if (packSample && replacement instanceof PlumpyFullReplace) {
+                drawable = PlumpyIconContrast.prepare(rawResources, resolvedId, drawable);
+            }
         } catch (Resources.NotFoundException missingTwin) {
             if (resolvedId == stockId) {
                 throw missingTwin;

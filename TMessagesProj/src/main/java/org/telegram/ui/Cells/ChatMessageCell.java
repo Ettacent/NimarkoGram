@@ -7226,6 +7226,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         firstVisiblePollButton = lastVisiblePollButton = -1;
         updateFilteredMessageState(messageObject);
         if (messageObject.checkLayout() || currentPosition != null && lastHeight != AndroidUtilities.displaySize.y) {
+            messageObject.copyMediaSpoilerReveal(currentMessageObject);
             currentMessageObject = null;
         }
         messageObject.isOutOwnerCached = null;

@@ -28,7 +28,6 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
-import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -8552,13 +8551,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             crossfadeLike = resources instanceof app.nimarkogram.messenger.icons.IconResources
                     && (((app.nimarkogram.messenger.icons.IconResources) resources).hasReplacement(R.drawable.media_like)
                     || ((app.nimarkogram.messenger.icons.IconResources) resources).hasReplacement(R.drawable.media_like_active));
-            int selection = resources instanceof app.nimarkogram.messenger.icons.IconResources
-                    ? ((app.nimarkogram.messenger.icons.IconResources) resources).getAppliedSelection()
-                    : app.nimarkogram.messenger.AppConfig.ICON_REPLACE_NONE;
-            if (selection == app.nimarkogram.messenger.AppConfig.ICON_REPLACE_LIQUID_GLASS) {
-                likeDrawableFilled = ContextCompat.getDrawable(context, R.drawable.ng_story_like_active_liquid);
-            }
-            likeDrawableFilled.setColorFilter(createLikeColorFilter(selection));
+            likeDrawableFilled.setColorFilter(new PorterDuffColorFilter(0xFFFF2E38, PorterDuff.Mode.MULTIPLY));
             optionsDrawable = ContextCompat.getDrawable(context, R.drawable.media_more);
             pipDrawable = ContextCompat.getDrawable(context, R.drawable.menu_stream_pip);
             deleteDrawable = ContextCompat.getDrawable(context, R.drawable.msg_delete);
@@ -8582,18 +8575,6 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             gradientBackgroundPaint.setColor(gradientColor);
 
             imageBackgroundDrawable = new ColorDrawable(ColorUtils.blendARGB(Color.BLACK, Color.WHITE, 0.1f));
-        }
-
-        private static ColorFilter createLikeColorFilter(int selection) {
-            if (selection == app.nimarkogram.messenger.AppConfig.ICON_REPLACE_PLUMPY) {
-                return new ColorMatrixColorFilter(new float[]{
-                        1, 0, 0, 0, 0,
-                        0, 46f / 255f, 0, 0, 0,
-                        0, 0, 56f / 255f, 0, 0,
-                        0, 0, 0, 255f / 89f, 0
-                });
-            }
-            return new PorterDuffColorFilter(0xFFFF2E38, PorterDuff.Mode.MULTIPLY);
         }
 
         public void setIconMuted(boolean muted, boolean animated) {
