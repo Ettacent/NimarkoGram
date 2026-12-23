@@ -118,6 +118,7 @@
     <string name="MainTabsChats">Чаты</string>
     <string name="MainTabsCalls">Звонки</string>
     <string name="FilterAllChats">Все чаты</string>
+    <string name="FilterNameUnread">Непрочитано</string>
     <string name="FilterNameNonMuted">Со звуком</string>
     <string name="FilterNonContacts">Не из контактов</string>
     <string name="NM_PV_ChatName">Афигеть</string>

@@ -16054,8 +16054,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     }
 
     private void setImages() {
+        setImages(false);
+    }
+
+    private void setImages(boolean keepCenter) {
         if (animationInProgress == 0) {
-            setIndexToImage(centerImage, currentIndex, null);
+            if (!keepCenter) {
+                setIndexToImage(centerImage, currentIndex, null);
+            }
             setIndexToPaintingOverlay(currentIndex, paintingOverlay);
             setIndexToImage(rightImage, currentIndex + 1, rightCropTransform);
             setIndexToPaintingOverlay(currentIndex + 1, rightPaintingOverlay);
@@ -17286,6 +17292,24 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         return "mp4";
     }
 
+    private boolean canKeepDisplayedPhoto(int index) {
+        if (!isVisible || currentEditMode != EDIT_MODE_NONE || currentMessageObject == null
+                || index != currentIndex || index != switchingToIndex || index < 0 || index >= imagesArr.size()
+                || currentMessageObject.type != MessageObject.TYPE_PHOTO || !centerImage.hasFullyVisibleImage()) {
+            return false;
+        }
+        MessageObject updated = imagesArr.get(index);
+        ImageLocation displayed = centerImage.getImageLocation();
+        return updated != null && updated != currentMessageObject && updated.type == MessageObject.TYPE_PHOTO
+                && updated.messageOwner != currentMessageObject.messageOwner && updated.canKeepMediaStateFrom(currentMessageObject)
+                && !updated.isLivePhoto() && !updated.isSponsored()
+                && updated.messageOwner.media instanceof TLRPC.TL_messageMediaPhoto
+                && displayed != null && displayed.photoId == updated.messageOwner.media.photo.id
+                && displayed.dc_id == updated.messageOwner.media.photo.dc_id
+                && updated.messageOwner.edit_date == currentMessageObject.messageOwner.edit_date
+                && TextUtils.equals(updated.messageOwner.message, currentMessageObject.messageOwner.message);
+    }
+
     private void setImageIndex(int index) {
         setImageIndex(index, true, false);
     }
@@ -17298,9 +17322,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (!force && currentIndex == index || placeProvider == null) {
             return;
         }
+        final boolean keepCurrentPhoto = force && canKeepDisplayedPhoto(index);
         retireCoverOperation();
         ++segmentationGeneration;
-        if (!init) {
+        if (!init && !keepCurrentPhoto) {
             if (currentThumb != null) {
                 currentThumb.release();
                 currentThumb = null;
@@ -17309,12 +17334,14 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         currentFileNames[0] = getFileName(index);
         currentFileNames[1] = getFileName(index + 1);
         currentFileNames[2] = getFileName(index - 1);
-        placeProvider.willSwitchFromPhoto(currentMessageObject, getFileLocation(currentFileLocation), currentIndex);
-        lastPhotoSetTime = SystemClock.elapsedRealtime();
+        if (!keepCurrentPhoto) {
+            placeProvider.willSwitchFromPhoto(currentMessageObject, getFileLocation(currentFileLocation), currentIndex);
+            lastPhotoSetTime = SystemClock.elapsedRealtime();
+        }
 
         int prevIndex = currentIndex;
         currentIndex = index;
-        setIsAboutToSwitchToIndex(currentIndex, init, animateCaption, force);
+        setIsAboutToSwitchToIndex(currentIndex, init, animateCaption && !keepCurrentPhoto, force);
 
         boolean isVideo = false;
         boolean isLivePhoto = false;
@@ -17335,7 +17362,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             }
             MessageObject newMessageObject = imagesArr.get(currentIndex);
             final boolean noforwards = newMessageObject != null && (MessagesController.getInstance(currentAccount).isPeerNoForwards(newMessageObject.getDialogId()) || (newMessageObject.messageOwner != null && newMessageObject.messageOwner.noforwards) || newMessageObject.hasRevealedExtendedMedia());
-            sameImage = init && currentMessageObject != null && currentMessageObject.getId() == newMessageObject.getId();
+            sameImage = keepCurrentPhoto || init && currentMessageObject != null && currentMessageObject.getId() == newMessageObject.getId();
+            if (keepCurrentPhoto) {
+                newMessageObject.copyMediaSpoilerReveal(currentMessageObject);
+            }
             if (sameImage) {
                 newMessageObject.putInDownloadsStore = currentMessageObject.putInDownloadsStore;
             }
@@ -17622,7 +17652,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         if (isVideo != prevIsVideo && imagesArr.size() <= 1 && windowView != null) windowView.requestLayout();
 
         if (prevIndex == -1 || force) {
-            setImages();
+            setImages(keepCurrentPhoto);
             for (int a = 0; a < 3; a++) {
                 checkProgress(a, false, false);
             }

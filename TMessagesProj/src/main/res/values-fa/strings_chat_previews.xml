@@ -119,6 +119,7 @@
     <string name="MainTabsChats">گفت‌وگوها</string>
     <string name="MainTabsCalls">تماس‌ها</string>
     <string name="FilterAllChats">همهٔ گفت‌وگوها</string>
+    <string name="FilterNameUnread">خوانده‌نشده</string>
     <string name="FilterNameNonMuted">باصدا</string>
     <string name="FilterNonContacts">غیرمخاطبان</string>
     <string name="NM_PV_ChatName">وای</string>

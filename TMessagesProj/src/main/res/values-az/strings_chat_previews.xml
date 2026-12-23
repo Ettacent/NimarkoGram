@@ -120,6 +120,7 @@
     <string name="MainTabsChats">Çatlar</string>
     <string name="MainTabsCalls">Zənglər</string>
     <string name="FilterAllChats">Bütün çatlar</string>
+    <string name="FilterNameUnread">Oxunmamış</string>
     <string name="FilterNameNonMuted">Səsli</string>
     <string name="FilterNonContacts">Kontaktlarda olmayanlar</string>
     <string name="NM_PV_ChatName">Vay</string>

@@ -20,7 +20,6 @@ final class ConsumerSemanticIconReplacements {
             replace(pack, R.drawable.outline_profile_unmute_24, pack.wrap(R.drawable.filled_profile_unmute_24));
             replace(pack, R.drawable.outline_profile_video_24, pack.wrap(R.drawable.filled_profile_video_24));
             replace(pack, R.drawable.outline_header_camera_plus_24, pack.wrap(R.drawable.filled_profile_photo));
-            replace(pack, R.drawable.outline_header_lock_24, pack.wrap(R.drawable.msg_secret));
             replace(pack, R.drawable.outline_attach_camera_24, pack.wrap(R.drawable.instant_camera_attach_solar));
             replace(pack, R.drawable.menu_call_create_2_24, pack.wrap(R.drawable.filled_profile_call_24));
             replace(pack, R.drawable.mini_more_dots, R.drawable.ng_slot_mini_more_dots_liquid);

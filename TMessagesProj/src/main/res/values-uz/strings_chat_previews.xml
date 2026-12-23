@@ -120,6 +120,7 @@
     <string name="MainTabsChats">Chatlar</string>
     <string name="MainTabsCalls">Chaqiruvlar</string>
     <string name="FilterAllChats">Barcha chatlar</string>
+    <string name="FilterNameUnread">O‘qilmagan</string>
     <string name="FilterNameNonMuted">Ovozli</string>
     <string name="FilterNonContacts">Kontaktlardan tashqari</string>
     <string name="NM_PV_ChatName">Voy</string>

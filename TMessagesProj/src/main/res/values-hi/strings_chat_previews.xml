@@ -120,6 +120,7 @@
     <string name="MainTabsChats">चैट</string>
     <string name="MainTabsCalls">कॉल</string>
     <string name="FilterAllChats">सभी चैट</string>
+    <string name="FilterNameUnread">अपठित</string>
     <string name="FilterNameNonMuted">अनम्यूट</string>
     <string name="FilterNonContacts">अन्य लोग</string>
     <string name="NM_PV_ChatName">वाह</string>

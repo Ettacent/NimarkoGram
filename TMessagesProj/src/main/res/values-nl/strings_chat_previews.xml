@@ -112,6 +112,7 @@
     <string name="MainTabsChats">Chats</string>
     <string name="MainTabsCalls">Oproepen</string>
     <string name="FilterAllChats">Alle chats</string>
+    <string name="FilterNameUnread">Ongelezen</string>
     <string name="FilterNameNonMuted">Niet gedempt</string>
     <string name="FilterNonContacts">Geen contacten</string>
     <string name="NM_PV_ChatName">Wauw</string>

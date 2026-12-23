@@ -1,5 +1,6 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.preferences.folders;
 
@@ -13,6 +14,7 @@ import android.animation.ObjectAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.util.TypedValue;
@@ -50,8 +52,11 @@ public class IconSelectorAlert extends BottomSheet {
     private final View shadow;
     private AnimatorSet shadowAnimation;
 
-    @SuppressLint("NotifyDataSetChanged")
     public IconSelectorAlert(Context context) {
+        this(context, null);
+    }
+
+    public IconSelectorAlert(Context context, String currentEmoticon) {
         super(context, false);
         setCanceledOnTouchOutside(false);
         setApplyTopPadding(false);
@@ -168,22 +173,32 @@ public class IconSelectorAlert extends BottomSheet {
                 22, 22, 22, 0
         ));
 
-        GridAdapter gridAdapter = new GridAdapter();
+        GridAdapter gridAdapter = new GridAdapter(currentEmoticon);
+        ExtendedGridLayoutManager grid = new ExtendedGridLayoutManager(context, 6);
         RecyclerListView recyclerListView = new RecyclerListView(context) {
             @Override
             protected void onMeasure(int widthSpec, int heightSpec) {
+                int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
+                int capacity = available / dp(48);
+                int columns = capacity >= 10 ? 10 : Math.max(1, Math.min(6, capacity));
+                if (grid.getSpanCount() != columns) {
+                    grid.setSpanCount(columns);
+                }
                 super.onMeasure(widthSpec, heightSpec);
-                gridAdapter.notifyDataSetChanged();
             }
         };
         recyclerListView.setLayoutParams(new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         recyclerListView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        recyclerListView.setLayoutManager(new ExtendedGridLayoutManager(recyclerListView.getContext(), 6));
+        recyclerListView.setLayoutManager(grid);
         recyclerListView.setPadding(AndroidUtilities.dp(10), AndroidUtilities.dp(10), AndroidUtilities.dp(10), AndroidUtilities.dp(10));
         recyclerListView.setAdapter(gridAdapter);
         recyclerListView.setSelectorType(3);
         recyclerListView.setSelectorDrawableColor(Theme.getColor(Theme.key_listSelector));
+        setOnHideListener(dialog -> recyclerListView.cancelClickRunnables(true));
         recyclerListView.setOnItemClickListener((view, position) -> {
+            if (isDismissed()) {
+                return;
+            }
             this.onItemClick((String) view.getTag());
             dismiss();
         });
@@ -203,19 +218,30 @@ public class IconSelectorAlert extends BottomSheet {
 
     private static class GridAdapter extends RecyclerListView.SelectionAdapter {
         private final String[] icons = FolderIconHelper.folderIcons.keySet().toArray(new String[0]);
+        private final int currentIcon;
+        private final Paint selectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        GridAdapter(String emoticon) {
+            currentIcon = FolderIconHelper.getTabIcon(emoticon);
+        }
 
         @NonNull
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             ImageView view = new ImageView(parent.getContext()) {
                 @Override
-                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    int iconSize = MeasureSpec.makeMeasureSpec(parent.getMeasuredWidth() / 6, MeasureSpec.EXACTLY);
-                    super.onMeasure(iconSize, iconSize);
+                protected void onDraw(Canvas canvas) {
+                    if (isSelected()) {
+                        selectionPaint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteBlueIcon), 0.14f));
+                        float radius = Math.min(dp(22), Math.min(getWidth(), getHeight()) / 2f);
+                        canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, radius, selectionPaint);
+                    }
+                    super.onDraw(canvas);
                 }
             };
-            view.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon), PorterDuff.Mode.MULTIPLY));
-            view.setPadding(AndroidUtilities.dp(10), AndroidUtilities.dp(10), AndroidUtilities.dp(10), AndroidUtilities.dp(10));
+            view.setLayoutParams(new RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, dp(56)));
+            view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            view.setPadding(dp(6), dp(10), dp(6), dp(10));
             return new RecyclerListView.Holder(view);
         }
 
@@ -223,7 +249,12 @@ public class IconSelectorAlert extends BottomSheet {
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
             ImageView imageView = (ImageView) holder.itemView;
             imageView.setTag(icons[position]);
-            imageView.setImageResource(FolderIconHelper.getTabIcon(icons[position]));
+            int icon = FolderIconHelper.getTabIcon(icons[position]);
+            boolean selected = icon == currentIcon;
+            imageView.setImageResource(icon);
+            imageView.setContentDescription(icons[position]);
+            imageView.setSelected(selected);
+            imageView.setColorFilter(Theme.getColor(selected ? Theme.key_windowBackgroundWhiteBlueIcon : Theme.key_windowBackgroundWhiteGrayIcon), PorterDuff.Mode.SRC_IN);
         }
 
         @Override

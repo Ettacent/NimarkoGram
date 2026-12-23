@@ -523,6 +523,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         private final Paint gradientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Drawable closeDrawable;
         private boolean isPremiumMode = false;
+        private boolean compactTimer;
+        private int timerDigits = 3;
         private Runnable visualStateListener;
 
         public SlowModeBtn(@NonNull Context context) {
@@ -560,12 +562,44 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         public void setText(CharSequence text) {
             textView.setText(text);
+            final int digits = Math.max(3, text.length() - 1);
+            if (digits > timerDigits || (digits != timerDigits && getVisibility() != VISIBLE)) {
+                timerDigits = digits;
+                if (compactTimer) {
+                    updateTimerWidth();
+                    if (visualStateListener != null) visualStateListener.run();
+                }
+            }
             invalidate();
         }
 
-        public void setPremiumMode(boolean premiumMode) {
-            this.isPremiumMode = premiumMode;
+        public void setTimerStyle(boolean separated, boolean premiumMode) {
+            compactTimer = separated && !premiumMode;
+            isPremiumMode = premiumMode;
+            updateTimerWidth();
             invalidate();
+        }
+
+        private void updateTimerWidth() {
+            final int left = dp(compactTimer ? 2 : 14);
+            final int right = dp(14);
+            int width = dp(74);
+            if (compactTimer) {
+                final Paint paint = textView.getTextPaint();
+                final String digits = "0123456789";
+                float maxDigit = 0;
+                for (int i = 0; i < digits.length(); i++) {
+                    maxDigit = Math.max(maxDigit, paint.measureText(digits, i, i + 1));
+                }
+                final int textWidth = (int) Math.ceil(timerDigits * maxDigit + paint.measureText(":"));
+                width = Math.max(dp(48), left + textWidth + right);
+            }
+            setPadding(left, 0, right, 0);
+            final ViewGroup.LayoutParams params = getLayoutParams();
+            if (params.width != width) {
+                params.width = width;
+                setLayoutParams(params);
+            }
         }
 
         public void setVisualStateListener(Runnable listener) {
@@ -574,7 +608,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         @Override
         public void setAlpha(float alpha) {
-            final boolean changed = Math.abs(getAlpha() - alpha) > 0.001f;
+            final boolean changed = getAlpha() != alpha;
             super.setAlpha(alpha);
             if (changed && visualStateListener != null) {
                 visualStateListener.run();
@@ -5558,7 +5592,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         slowModeButton.setVisualStateListener(this::updateSeparatedSlowModeGeometry);
         sendButtonContainer.addView(slowModeButton, LayoutHelper.createFrame(74, DEFAULT_HEIGHT, Gravity.RIGHT | Gravity.BOTTOM));
         slowModeButton.setOnClickListener(v -> {
-            if (delegate != null) {
+            if (slowModeTimer > 0 && delegate != null) {
                 if (delegate.checkCanRemoveRestrictionsByBoosts()) {
                     return;
                 }
@@ -5566,7 +5600,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
         });
         slowModeButton.setOnLongClickListener(v -> {
-            if (messageEditText == null || messageEditText.length() <= 0) {
+            if (slowModeTimer <= 0 || messageEditText == null || messageEditText.length() <= 0) {
                 return false;
             }
             return onSendLongClick(v);
@@ -12022,12 +12056,20 @@ public class ChatActivityEnterView extends FrameLayout implements
         updateSlowModeText();
     }
 
+    public float getSlowModeHintOffsetX(View anchor) {
+        if (slowModeButton == null || anchor != slowModeButton || !slowModeButton.compactTimer) {
+            return 0;
+        }
+        return (slowModeButton.getWidth() - slowModeButton.textView.getTextWidth()) / 2f - slowModeButton.getPaddingRight();
+    }
+
     public CharSequence getSlowModeTimer() {
         return slowModeTimer > 0 ? slowModeButton.getText() : null;
     }
 
     private void updateSlowModeText() {
         int serverTime = ConnectionsManager.getInstance(currentAccount).getCurrentTime();
+        final boolean wasCountingDown = updateSlowModeRunnable != null;
         AndroidUtilities.cancelRunOnUIThread(updateSlowModeRunnable);
         updateSlowModeRunnable = null;
         int currentTime;
@@ -12059,6 +12101,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             AndroidUtilities.runOnUIThread(updateSlowModeRunnable = this::updateSlowModeText, 100);
         } else {
             slowModeTimer = 0;
+            if (wasCountingDown && delegate != null) {
+                delegate.onUpdateSlowModeButton(slowModeButton, false, "");
+            }
         }
         if (!isInScheduleMode()) {
             checkSendButton(true);
@@ -12080,6 +12125,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 height,
                 Gravity.TOP | Gravity.LEFT,
                 leadingInset, 0, sideInset, 0));
+        updateSeparatedSlowModeGeometry();
         needShowTopView = false;
 
         checkUi_TopViewVisibility();
@@ -12894,7 +12940,13 @@ public class ChatActivityEnterView extends FrameLayout implements
             emojiView.setChatInfo(info);
         }
         if (slowModeButton != null) {
-            slowModeButton.setPremiumMode(ChatObject.isPossibleRemoveChatRestrictionsByBoosts(chatInfo));
+            final boolean premiumMode = ChatObject.isPossibleRemoveChatRestrictionsByBoosts(chatInfo);
+            if (slowModeButton.isPremiumMode != premiumMode) {
+                slowModeButton.setTimerStyle(separatedComposerLayout, premiumMode);
+                if (slowModeButton.getVisibility() == VISIBLE) {
+                    setSlowModeButtonVisible(true);
+                }
+            }
         }
         if (ChatObject.isIgnoredChatRestrictionsForBoosters(chatInfo)) {
             return;
@@ -14324,24 +14376,25 @@ public class ChatActivityEnterView extends FrameLayout implements
         boolean shownSendButton = false;
         if (slowModeTimer > 0 && slowModeTimer != Integer.MAX_VALUE && !isSlowModeIgnored()) {
             final boolean keepAttachForSlowMode = separatedComposerLayout;
-            if (slowModeButton.getVisibility() != VISIBLE) {
+            final boolean reversingExit = runningAnimation != null && runningAnimationType != 5;
+            if (slowModeButton.getVisibility() != VISIBLE || reversingExit) {
+                if (animated && runningAnimation != null && runningAnimationType == 5) {
+                    return;
+                }
+                if (runningAnimation != null) {
+                    runningAnimation.cancel();
+                    runningAnimation = null;
+                    runningAnimationType = 0;
+                }
+                if (runningAnimation2 != null) {
+                    runningAnimation2.cancel();
+                    runningAnimation2 = null;
+                }
+                if (attachButtonAnimator != null) {
+                    attachButtonAnimator.cancel();
+                    attachButtonAnimator = null;
+                }
                 if (animated) {
-                    if (runningAnimationType == 5) {
-                        return;
-                    }
-                    if (runningAnimation != null) {
-                        runningAnimation.cancel();
-                        runningAnimation = null;
-                    }
-                    if (runningAnimation2 != null) {
-                        runningAnimation2.cancel();
-                        runningAnimation2 = null;
-                    }
-                    if (attachButtonAnimator != null) {
-                        attachButtonAnimator.cancel();
-                        attachButtonAnimator = null;
-                    }
-
                     if (attachLayout != null) {
                         runningAnimation2 = new AnimatorSet();
                         ArrayList<Animator> animators = new ArrayList<>();
@@ -15183,7 +15236,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         final ViewGroup.LayoutParams slowParams = slowModeButton.getLayoutParams();
         final int slowWidth = slowParams != null && slowParams.width > 0
                 ? slowParams.width : dp(74);
-        final int rightMargin = Math.round(lerp(sideInset, slowWidth, progress));
+        final int rightMargin = Math.round(lerp((float) sideInset, slowWidth, progress));
 
         if (messageEditTextContainer != null) {
             final FrameLayout.LayoutParams params =
@@ -23709,6 +23762,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             richButton.setLayoutParams(richParams);
         }
 
+        slowModeButton.setTimerStyle(enabled, slowModeButton.isPremiumMode);
         updateComposerTrailingButtonLayout(emojiButton, enabled);
         updateComposerTrailingButtonLayout(deleteRichDraftButton, enabled);
         attachButton.setBackground(enabled

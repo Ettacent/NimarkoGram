@@ -63,7 +63,7 @@ public class SolarIconReplace extends BaseIconReplace {
         put(replaces, R.drawable.outline_header_search, R.drawable.ic_ab_search_solar);
         put(replaces, R.drawable.ic_arrow_drop_down, R.drawable.ic_arrow_drop_down_solar);
         put(replaces, R.drawable.menu_feature_code, R.drawable.msg_pin_code_solar);
-        put(replaces, R.drawable.iv_code, R.drawable.msg_pin_code_solar);
+        put(replaces, R.drawable.iv_code, R.drawable.icon_json_solar);
         put(replaces, R.drawable.menu_website, R.drawable.ic_goinline_solar);
         put(replaces, R.drawable.msg_go_down, R.drawable.ic_arrow_drop_down_solar);
         put(replaces, R.drawable.ic_call, R.drawable.profile_phone_solar);
@@ -172,7 +172,7 @@ public class SolarIconReplace extends BaseIconReplace {
         put(replaces, R.drawable.news_compact, R.drawable.ng_news_compact_solar);
         put(replaces, R.drawable.news_expanded, R.drawable.ng_news_expanded_solar);
         put(replaces, R.drawable.news_added, R.drawable.tabs_news_24_solar);
-        put(replaces, R.drawable.news_chats, R.drawable.msg_message_solar);
+        put(replaces, R.drawable.news_chats, R.drawable.msg_discussion_solar);
         put(replaces, R.drawable.news_removed, R.drawable.msg_leave_solar);
         put(replaces, R.drawable.msg_download, R.drawable.msg_download_solar);
         put(replaces, R.drawable.msg_edit, R.drawable.msg_edit_solar);

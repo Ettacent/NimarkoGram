@@ -120,6 +120,7 @@
     <string name="MainTabsChats">צ׳אטים</string>
     <string name="MainTabsCalls">שיחות</string>
     <string name="FilterAllChats">כל הצ׳אטים</string>
+    <string name="FilterNameUnread">לא נקראו</string>
     <string name="FilterNameNonMuted">עם צליל</string>
     <string name="FilterNonContacts">לא באנשי הקשר</string>
     <string name="NM_PV_ChatName">וואו</string>

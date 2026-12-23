@@ -91,6 +91,8 @@ import org.telegram.ui.NewsActivity;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedLinearLayout;
+import org.telegram.ui.Components.ChatActivityTopPanelLayout;
+import org.telegram.ui.Components.DialogsActivityTopPanelLayout;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
@@ -369,6 +371,7 @@ public final class InAppNotifications {
             Banner value = (Banner) child;
             float visibleHeight = getVisibleCardHeight(child.getHeight(), value.pullOffset);
             if (getWidth() <= 0 || visibleHeight <= 0f) return false;
+            if (value.delivery != null && !value.delivery.allowDraw(value)) return false;
             float fadeHeight = getEdgeFadeHeight(value.pullOffset);
             if (fadeHeight > 0f && edgeFadePaint == null) {
                 edgeFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -409,7 +412,7 @@ public final class InAppNotifications {
     }
 
     public static final class Delivery {
-        private static final int COMPLETE = 1, CANCELED = 2, HANDLED = 4;
+        private static final int COMPLETE = 1, CANCELED = 2, HANDLED = 4, VISIBLE_FRAME = 8, READ = 16;
         private final AtomicInteger state = new AtomicInteger();
         public final Boolean channelHint;
         private volatile TLRPC.Peer mentionSender;
@@ -464,8 +467,33 @@ public final class InAppNotifications {
         public boolean isActive() { return (state.get() & CANCELED) == 0; }
         public boolean isComplete() { return (state.get() & COMPLETE) != 0; }
         public boolean wasHandled() { return (state.get() & HANDLED) != 0; }
+        private boolean allowDraw(Banner view) {
+            int flags = state.get();
+            if (flags == (COMPLETE | HANDLED) && view == banner && !view.closing
+                    && Math.round(view.text.crossfade.getProgress() * 255) > 0 && view.hasVisibleContent()) {
+                return state.compareAndSet(flags, flags | VISIBLE_FRAME);
+            }
+            return (flags & CANCELED) == 0;
+        }
+
+        public boolean hasVisibleFrame() {
+            return (state.get() & (VISIBLE_FRAME | CANCELED)) == VISIBLE_FRAME;
+        }
+
+        public boolean wasReadOnScreen() {
+            return (state.get() & (READ | VISIBLE_FRAME | CANCELED)) == (READ | VISIBLE_FRAME);
+        }
+
+        public void onMessageRead() {
+            int previous = state.getAndUpdate(value -> value | ((value & VISIBLE_FRAME) != 0 ? READ : CANCELED));
+            if ((previous & (VISIBLE_FRAME | CANCELED)) == 0) removeBanner();
+        }
+
         public void cancel() {
-            state.getAndUpdate(value -> value | CANCELED);
+            if ((state.getAndUpdate(value -> value | CANCELED) & CANCELED) == 0) removeBanner();
+        }
+
+        private void removeBanner() {
             AndroidUtilities.runOnUIThread(() -> {
                 if (banner != null && banner.delivery == this) {
                     Banner old = banner; banner = null; remove(old);
@@ -665,9 +693,9 @@ public final class InAppNotifications {
     public static boolean channelAccessAllowed(int account, long dialogId) {
         if (dialogId >= 0) return true;
         TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+        if (chat != null && (chat.left || ChatObject.isKickedFromChat(chat))) return false;
         if (chat != null && !ChatObject.isChannelAndNotMegaGroup(chat)) return true;
-        return !app.nimarkogram.messenger.feed.NativeFeedSources.isServerDenied(account, dialogId)
-                && (chat == null || !chat.left && !ChatObject.isKickedFromChat(chat));
+        return !app.nimarkogram.messenger.feed.NativeFeedSources.isServerDenied(account, dialogId);
     }
 
     public static void onChannelAccessChanged() {
@@ -972,7 +1000,7 @@ public final class InAppNotifications {
         }
     }
 
-    private static final class Banner extends FrameLayout implements ViewTreeObserver.OnPreDrawListener {
+    private static final class Banner extends FrameLayout implements ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnDrawListener {
         private boolean quoteHosted;
 
         boolean hasCurrentQuoteHost() {
@@ -1232,7 +1260,7 @@ public final class InAppNotifications {
             replaceText(name, preview ? message : getString(R.string.NotificationHiddenMessage));
             refreshAvatar();
             refreshTitleBadge();
-            resetReadingTime();
+            if (delivery == null || !delivery.hasVisibleFrame()) resetReadingTime();
             return true;
         }
 
@@ -2006,6 +2034,7 @@ public final class InAppNotifications {
             super.onAttachedToWindow();
             viewportWidth = -1;
             getViewTreeObserver().addOnPreDrawListener(this);
+            getViewTreeObserver().addOnDrawListener(this);
             avatar.getImageReceiver().setForceCrossfade(true);
             surface.attach();
         }
@@ -2025,6 +2054,10 @@ public final class InAppNotifications {
             return true;
         }
 
+        @Override public void onDraw() {
+            if (banner == this && !closing && delivery != null) delivery.allowDraw(this);
+        }
+
         private boolean hasVisibleContent() {
             if (slot == null || slot.contentAlpha == 0 || !isShown() || getWindowVisibility() != VISIBLE
                     || !getGlobalVisibleRect(readingBounds)) return false;
@@ -2034,7 +2067,13 @@ public final class InAppNotifications {
                 if (alpha < 1f / 255f) return false;
             }
             slot.panel.getLocationInWindow(viewportLocation);
-            float visibleHeight = slot.panel.getAnimatedHeightWithPadding();
+            float visibleHeight;
+            if (slot.panel instanceof DialogsActivityTopPanelLayout || slot.panel instanceof ChatActivityTopPanelLayout) {
+                if (slot.panel.getMetadata().getTotalVisibility() <= 0f) return false;
+                visibleHeight = slot.panel.getHeight();
+            } else {
+                visibleHeight = slot.panel.getAnimatedHeightWithPadding();
+            }
             return visibleHeight > 0 && readingBounds.bottom > viewportLocation[1]
                     && readingBounds.top < viewportLocation[1] + visibleHeight;
         }
@@ -2075,10 +2114,14 @@ public final class InAppNotifications {
 
         @Override protected void onDetachedFromWindow() {
             getViewTreeObserver().removeOnPreDrawListener(this);
+            getViewTreeObserver().removeOnDrawListener(this);
             avatar.getImageReceiver().setForceCrossfade(false);
             surface.detach();
             if (!moving) {
-                if (delivery != null) delivery.retiring = false;
+                if (delivery != null) {
+                    delivery.retiring = false;
+                    delivery.state.getAndUpdate(value -> value & ~Delivery.VISIBLE_FRAME);
+                }
                 closing = true;
                 setVisibility(INVISIBLE);
                 if (banner == this) banner = null;

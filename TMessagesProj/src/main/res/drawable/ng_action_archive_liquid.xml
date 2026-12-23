@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:name="box" android:pathData="M3.3,8.5H20.7V17.9Q20.7,21 17.6,21H6.4Q3.3,21 3.3,17.9Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4" android:startY="3" android:endX="20" android:endY="22"
+                android:startColor="#ACFFFFFF" android:centerColor="#63FFFFFF" android:endColor="#8BFFFFFF"/>
+        </aapt:attr>
+    </path>
+    <path android:name="lid" android:pathData="M3.6,3H20.4Q22,3 22,4.6V5.8Q22,7.4 20.4,7.4H3.6Q2,7.4 2,5.8V4.6Q2,3 3.6,3Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="2" android:startY="3" android:endX="22" android:endY="7.4"
+                android:startColor="#DFFFFFFF" android:centerColor="#8FFFFFFF" android:endColor="#BBFFFFFF"/>
+        </aapt:attr>
+    </path>
+    <path android:name="highlight" android:pathData="M3.7,10V17.8Q3.7,20.5 6.4,20.5H10 M3,5Q3,3.8 4.2,3.8H15" android:fillColor="#00000000" android:strokeWidth="0.65" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeColor="#59FFFFFF"/>
+    <path android:name="direction" android:pathData="M12,10.5V18M8.8,14.9L12,18.1L15.2,14.9" android:fillColor="#00000000" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="9" android:startY="10" android:endX="15" android:endY="18"
+                android:startColor="#FAFFFFFF" android:centerColor="#CCFFFFFF" android:endColor="#F2FFFFFF"/>
+        </aapt:attr>
+    </path>
+</vector>

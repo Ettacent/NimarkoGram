@@ -880,6 +880,53 @@ public class MessageObject {
         return null;
     }
 
+    public void copyMediaSpoilerReveal(MessageObject old) {
+        if (old != null && old != this && old.isMediaSpoilersRevealed && !isMediaSpoilersRevealed
+                && messageOwner != null && messageOwner.media != null && messageOwner.media.spoiler
+                && canKeepMediaStateFrom(old)) {
+            isMediaSpoilersRevealed = true;
+        }
+    }
+
+    public boolean canKeepMediaStateFrom(MessageObject old) {
+        if (old == null || currentAccount != old.currentAccount || messageOwner == null || old.messageOwner == null
+                || getRealId() <= 0 || getRealId() != old.getRealId()
+                || getDialogId() == 0 || getDialogId() != old.getDialogId()
+                || isSettingsPreview() || old.isSettingsPreview() || sendPreview || old.sendPreview || preview || old.preview
+                || isRepostPreview || old.isRepostPreview || isSecret() || old.isSecret()) {
+            return false;
+        }
+        TLRPC.MessageMedia media = messageOwner.media;
+        TLRPC.MessageMedia previous = old.messageOwner.media;
+        if (media == null || previous == null || media.spoiler != previous.spoiler
+                || needDrawBluredPreview() || old.needDrawBluredPreview()
+                || !media.extended_media.isEmpty() || !previous.extended_media.isEmpty()
+                || isSensitive() != old.isSensitive()) {
+            return false;
+        }
+        if (media instanceof TLRPC.TL_messageMediaPhoto && previous instanceof TLRPC.TL_messageMediaPhoto) {
+            return samePhotoIdentity(media.photo, previous.photo) && media.live_photo == previous.live_photo
+                    && (!media.live_photo || sameDocumentIdentity(media.document, previous.document));
+        }
+        if (media instanceof TLRPC.TL_messageMediaDocument document
+                && previous instanceof TLRPC.TL_messageMediaDocument oldDocument) {
+            return sameDocumentIdentity(media.document, previous.document)
+                    && (document.video_cover == null && oldDocument.video_cover == null
+                        || samePhotoIdentity(document.video_cover, oldDocument.video_cover));
+        }
+        return false;
+    }
+
+    private static boolean sameDocumentIdentity(TLRPC.Document document, TLRPC.Document previous) {
+        return document != null && previous != null && document.id != 0 && document.id == previous.id
+                && document.dc_id == previous.dc_id;
+    }
+
+    private static boolean samePhotoIdentity(TLRPC.Photo photo, TLRPC.Photo previous) {
+        return photo != null && previous != null && photo.id != 0 && photo.id == previous.id
+                && photo.dc_id == previous.dc_id;
+    }
+
     public void copyStableParams(MessageObject old) {
         copyVoiceTranscriptionParams(old);
         copyDownloadCancelParams(old);
@@ -899,6 +946,7 @@ public class MessageObject {
             }
         }
         isSpoilersRevealed = old.isSpoilersRevealed;
+        copyMediaSpoilerReveal(old);
         messageOwner.replyStory = old.messageOwner.replyStory;
         if (messageOwner.media != null && old.messageOwner.media != null) {
             messageOwner.media.storyItem = old.messageOwner.media.storyItem;

@@ -110,6 +110,7 @@
     <string name="MainTabsChats">المحادثات</string>
     <string name="MainTabsCalls">المكالمات</string>
     <string name="FilterAllChats">كل المحادثات</string>
+    <string name="FilterNameUnread">غير مقروءة</string>
     <string name="FilterNameNonMuted">غير مكتومة</string>
     <string name="FilterNonContacts">غير جهات الاتصال</string>
     <string name="NM_PV_ChatName">واو</string>

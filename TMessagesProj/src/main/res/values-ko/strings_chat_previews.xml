@@ -112,6 +112,7 @@
     <string name="MainTabsChats">채팅</string>
     <string name="MainTabsCalls">통화</string>
     <string name="FilterAllChats">모든 채팅</string>
+    <string name="FilterNameUnread">읽지 않음</string>
     <string name="FilterNameNonMuted">알림 켜짐</string>
     <string name="FilterNonContacts">연락처 외</string>
     <string name="NM_PV_ChatName">대박</string>

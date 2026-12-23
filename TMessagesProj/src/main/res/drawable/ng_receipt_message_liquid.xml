@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="12dp" android:height="12dp"
+    android:viewportWidth="12" android:viewportHeight="12">
+    <path android:name="tick" android:pathData="M1,6.6L4.1,9.5L11,2.6" android:fillColor="#00000000" android:strokeWidth="1.85" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="1" android:startY="3" android:endX="11" android:endY="10"
+                android:startColor="#FAFFFFFF" android:centerColor="#CCFFFFFF" android:endColor="#F2FFFFFF"/>
+        </aapt:attr>
+    </path>
+</vector>

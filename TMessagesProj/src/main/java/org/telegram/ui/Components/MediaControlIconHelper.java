@@ -12,11 +12,23 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.widget.ImageView;
 
+import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.icons.IconResources;
 import org.telegram.messenger.R;
 
 public final class MediaControlIconHelper {
     private MediaControlIconHelper() { }
+
+    static int inlineButtonIcon(Context context, boolean isInline) {
+        Resources resources = context.getResources();
+        if (resources instanceof IconResources) {
+            int pack = ((IconResources) resources).getAppliedSelection();
+            if (pack == AppConfig.ICON_REPLACE_LIQUID_GLASS || pack == AppConfig.ICON_REPLACE_PLUMPY) {
+                return isInline ? R.drawable.ic_outinline : R.drawable.ic_goinline;
+            }
+        }
+        return isInline ? R.drawable.ic_goinline : R.drawable.ic_outinline;
+    }
 
     public static void setImageResource(ImageView view, int stockId) {
         Drawable fitted = getMissingPackDrawable(view.getContext(), stockId);

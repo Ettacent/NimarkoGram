@@ -124,13 +124,13 @@ public class FilterCreateActivity extends BaseFragment {
     private SimpleActionBarDoneButton doneItem;
     private UndoView undoView;
 
-    private int nameRow = -1;
 
     private boolean includeExpanded;
     private boolean excludeExpanded;
     private boolean hasUserChanged;
 
     private boolean nameChangedManually;
+    private boolean iconChangedManually;
 
     private MessagesController.DialogFilter filter;
     private boolean creatingNew;
@@ -268,6 +268,10 @@ public class FilterCreateActivity extends BaseFragment {
 
     @Override
     public void onFragmentDestroy() {
+        if (iconSelectorAlert != null) {
+            iconSelectorAlert.dismiss();
+            iconSelectorAlert = null;
+        }
         super.onFragmentDestroy();
         if (requestingInvitesReqId != 0) {
             getConnectionsManager().cancelRequest(requestingInvitesReqId, true);
@@ -304,7 +308,6 @@ public class FilterCreateActivity extends BaseFragment {
                 }
             }
         }));
-        nameRow = items.size();
         items.add(ItemInner.asEdit());
         items.add(ItemInner.asShadow(null));
         items.add(ItemInner.asHeader(LocaleController.getString(R.string.FilterInclude)));
@@ -421,7 +424,7 @@ public class FilterCreateActivity extends BaseFragment {
         setHasOwnBackground(true);
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
         if (creatingNew) {
-            simpleActionBar.setTitle(LocaleController.getString(R.string.FilterNew));
+            simpleActionBar.setTitle(TextUtils.isEmpty(newFilterName) ? LocaleController.getString(R.string.FilterNew) : newFilterName);
         } else {
             Paint.FontMetricsInt fontMetricsInt = simpleActionBar.getTitleFontMetricsInt();
             CharSequence title = filter.name;
@@ -943,26 +946,38 @@ public class FilterCreateActivity extends BaseFragment {
     }
 
     private void fillFilterName() {
-        if (!creatingNew || !TextUtils.isEmpty(newFilterName) && nameChangedManually) {
-            return;
+        if (creatingNew) {
+            applyFolderSuggestion();
         }
-        int flags = newFilterFlags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS;
-        String[] result = FolderIconHelper.getEmoticonData(flags);
-        String newName = result[0];
-        String newEmoticon = result[1];
-        if (newName != null && newName.length() > MAX_NAME_LENGTH) {
-            newName = "";
+        if (nameEditTextCell != null) {
+            bindFolderName(nameEditTextCell);
         }
-        newFilterName = newName;
-        if (folderTagsHeader != null) {
-            folderTagsHeader.setPreviewText(AnimatedEmojiSpan.cloneSpans(newFilterName, -1, folderTagsHeader.getPreviewTextPaint().getFontMetricsInt(), .5f), false);
+    }
+
+    private void applyFolderSuggestion() {
+        String[] suggestion = FolderIconHelper.getEmoticonData(newFilterFlags);
+        if (!iconChangedManually) {
+            newFilterEmoticon = TextUtils.isEmpty(suggestion[1]) ? null : suggestion[1];
         }
-        if (newEmoticon != null && !newEmoticon.isEmpty()) {
-            newFilterEmoticon = newEmoticon;
+        if (!nameChangedManually) {
+            newFilterName = suggestion[0].length() > MAX_NAME_LENGTH ? "" : suggestion[0];
+            if (folderTagsHeader != null) {
+                folderTagsHeader.setPreviewText(AnimatedEmojiSpan.cloneSpans(newFilterName, -1, folderTagsHeader.getPreviewTextPaint().getFontMetricsInt(), .5f), false);
+            }
+            if (simpleActionBar != null) {
+                simpleActionBar.setTitle(TextUtils.isEmpty(newFilterName) ? LocaleController.getString(R.string.FilterNew) : newFilterName);
+            }
         }
-        RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(nameRow);
-        if (holder != null) {
-            adapter.onViewAttachedToWindow(holder);
+    }
+
+    private String currentFolderEmoticon() {
+        return FolderIconHelper.resolveEmoticon(newFilterEmoticon, newFilterFlags);
+    }
+
+    private void bindFolderName(EditEmojiTextCell cell) {
+        cell.setIcon(FolderIconHelper.getTabIcon(currentFolderEmoticon()), true);
+        if (!TextUtils.equals(cell.editTextEmoji.getEditText().getText(), newFilterName)) {
+            cell.editTextEmoji.setText(newFilterName);
         }
     }
 
@@ -1473,13 +1488,18 @@ public class FilterCreateActivity extends BaseFragment {
                 }
                 case VIEW_TYPE_EDIT: {
                     EditEmojiTextCell cell = nameEditTextCell = new EditEmojiTextCell(mContext, (SizeNotifierFrameLayout) fragmentView, LocaleController.getString(R.string.FilterNameHint), false, MAX_NAME_LENGTH, EditTextEmoji.STYLE_GIFT, resourceProvider, view1 -> {
-                        iconSelectorAlert = new IconSelectorAlert(mContext) {
+                        if (iconSelectorAlert != null && !iconSelectorAlert.isDismissed()) {
+                            return;
+                        }
+                        iconSelectorAlert = new IconSelectorAlert(mContext, currentFolderEmoticon()) {
                             @Override
                             protected void onItemClick(String emoticon) {
-                                super.onItemClick(emoticon);
+                                if (this != iconSelectorAlert || isDismissed()) {
+                                    return;
+                                }
+                                iconChangedManually = true;
                                 newFilterEmoticon = emoticon;
-                                adapter.notifyItemChanged(nameRow);
-                                nameEditTextCell.setIcon(FolderIconHelper.getTabIcon(newFilterEmoticon), true);
+                                bindFolderName(nameEditTextCell);
                                 checkDoneButton(true);
                             }
                         };
@@ -1490,12 +1510,11 @@ public class FilterCreateActivity extends BaseFragment {
                             return AnimatedEmojiDrawable.CACHE_TYPE_TOGGLEABLE_EDIT;
                         }
                     };
-                    cell.setIcon(FolderIconHelper.getTabIcon(newFilterEmoticon), true);
                     cell.setAllowEntities(false);
                     cell.setAllowEmojiSearch(true);
                     cell.editTextEmoji.getEditText().setEmojiColor(getThemedColor(Theme.key_featuredStickers_addButton));
                     cell.editTextEmoji.setEmojiViewCacheType(AnimatedEmojiDrawable.CACHE_TYPE_TOGGLEABLE_EDIT);
-                    cell.editTextEmoji.setText(newFilterName);
+                    bindFolderName(cell);
                     AnimatedEmojiDrawable.toggleAnimations(currentAccount, newFilterAnimations);
                     EditTextCaption editText = cell.editTextEmoji.getEditText();
                     editText.addTextChangedListener(new EditTextSuggestionsFix());
@@ -1571,16 +1590,14 @@ public class FilterCreateActivity extends BaseFragment {
         @Override
         public void onViewAttachedToWindow(RecyclerView.ViewHolder holder) {
             int viewType = holder.getItemViewType();
-            if (viewType == 2) {
-
-            } else if (viewType == VIEW_TYPE_HEADER_COLOR_PREVIEW) {
+            if (viewType == VIEW_TYPE_HEADER_COLOR_PREVIEW) {
                 ((HeaderCellColorPreview) holder.itemView).setPreviewText(AnimatedEmojiSpan.cloneSpans(newFilterName, -1, folderTagsHeader.getPreviewTextPaint().getFontMetricsInt(), .5f), true);
             }
         }
 
         @Override
         public void onViewDetachedFromWindow(RecyclerView.ViewHolder holder) {
-            if (holder.getItemViewType() == 2) {
+            if (holder.getItemViewType() == VIEW_TYPE_EDIT) {
                 EditEmojiTextCell editTextCell = (EditEmojiTextCell) holder.itemView;
                 editTextCell.editTextEmoji.hidePopup(true);
                 editTextCell.editTextEmoji.closeKeyboard();

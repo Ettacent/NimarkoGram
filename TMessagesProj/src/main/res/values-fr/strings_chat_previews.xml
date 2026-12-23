@@ -119,6 +119,7 @@
     <string name="MainTabsChats">Discussions</string>
     <string name="MainTabsCalls">Appels</string>
     <string name="FilterAllChats">Toutes les discussions</string>
+    <string name="FilterNameUnread">Non lus</string>
     <string name="FilterNameNonMuted">Avec le son</string>
     <string name="FilterNonContacts">Hors contacts</string>
     <string name="NM_PV_ChatName">Waouh</string>

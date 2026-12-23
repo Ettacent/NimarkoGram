@@ -1,6 +1,7 @@
 
 /* Modifications Copyright (C) 2026 Ettacent */
 
+/* Copyright github.com/arsLan4k1390, 2022-2026. Licensed under GNU GPL v2 or later. */
 
 package app.nimarkogram.messenger.preferences.folders.helpers;
 
@@ -51,56 +52,39 @@ public class FolderIconHelper {
         folderIcons.put("📋", R.drawable.filter_setup_solar);
     }
 
-    public static String[] getEmoticonData(int newFilterFlags) {
-        int flags = newFilterFlags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS;
-        String newName = "";
-        String newEmoticon = "";
-        if ((flags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) == MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) {
-            if ((newFilterFlags & MessagesController.DIALOG_FILTER_FLAG_EXCLUDE_READ) != 0) {
-                newName = getString(R.string.FilterNameUnread);
-                newEmoticon = "✅";
-            } else if ((newFilterFlags & MessagesController.DIALOG_FILTER_FLAG_EXCLUDE_MUTED) != 0) {
-                newName = getString(R.string.FilterNameNonMuted);
-                newEmoticon = "🔔";
+    public static String[] getEmoticonData(int filterFlags) {
+        int types = filterFlags & MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS;
+        if (types == MessagesController.DIALOG_FILTER_FLAG_ALL_CHATS) {
+            if ((filterFlags & MessagesController.DIALOG_FILTER_FLAG_EXCLUDE_READ) != 0) {
+                return new String[]{getString(R.string.FilterNameUnread), "✅"};
             }
-        } else if ((flags & MessagesController.DIALOG_FILTER_FLAG_CONTACTS) != 0) {
-            flags &= ~MessagesController.DIALOG_FILTER_FLAG_CONTACTS;
-            if (flags == 0) {
-                newName = getString(R.string.FilterContacts);
-                newEmoticon = "👤";
-            } else if ((flags & MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS) != 0) {
-                flags &= ~MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS;
-                if (flags == 0) {
-                    newName = getString(R.string.FilterContacts);
-                    newEmoticon = "👤";
-                }
+            if ((filterFlags & MessagesController.DIALOG_FILTER_FLAG_EXCLUDE_MUTED) != 0) {
+                return new String[]{getString(R.string.FilterNameNonMuted), "🔔"};
             }
-        } else if ((flags & MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS) != 0) {
-            flags &= ~MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS;
-            if (flags == 0) {
-                newName = getString(R.string.FilterNonContacts);
-                newEmoticon = "👤";
-            }
-        } else if ((flags & MessagesController.DIALOG_FILTER_FLAG_GROUPS) != 0) {
-            flags &= ~MessagesController.DIALOG_FILTER_FLAG_GROUPS;
-            if (flags == 0) {
-                newName = getString(R.string.FilterGroups);
-                newEmoticon = "👥";
-            }
-        } else if ((flags & MessagesController.DIALOG_FILTER_FLAG_BOTS) != 0) {
-            flags &= ~MessagesController.DIALOG_FILTER_FLAG_BOTS;
-            if (flags == 0) {
-                newName = getString(R.string.FilterBots);
-                newEmoticon = "🤖";
-            }
-        } else if ((flags & MessagesController.DIALOG_FILTER_FLAG_CHANNELS) != 0) {
-            flags &= ~MessagesController.DIALOG_FILTER_FLAG_CHANNELS;
-            if (flags == 0) {
-                newName = getString(R.string.FilterChannels);
-                newEmoticon = "📢";
-            }
+        } else if (types == MessagesController.DIALOG_FILTER_FLAG_CONTACTS
+                || types == (MessagesController.DIALOG_FILTER_FLAG_CONTACTS | MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS)) {
+            return new String[]{getString(R.string.FilterContacts), "👤"};
+        } else if (types == MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS) {
+            return new String[]{getString(R.string.FilterNonContacts), "👤"};
+        } else if (types == MessagesController.DIALOG_FILTER_FLAG_GROUPS) {
+            return new String[]{getString(R.string.FilterGroups), "👥"};
+        } else if (types == MessagesController.DIALOG_FILTER_FLAG_BOTS) {
+            return new String[]{getString(R.string.FilterBots), "🤖"};
+        } else if (types == MessagesController.DIALOG_FILTER_FLAG_CHANNELS) {
+            return new String[]{getString(R.string.FilterChannels), "📢"};
         }
-        return new String[]{newName, newEmoticon};
+        return new String[]{"", ""};
+    }
+
+    public static String resolveEmoticon(String emoji, int flags) {
+        if (emoji == null || emoji.isEmpty()) {
+            return getEmoticonData(flags)[1];
+        }
+        return emoji.replace("\uFE0F", "");
+    }
+
+    public static int getFolderIcon(MessagesController.DialogFilter filter) {
+        return getTabIcon(filter.isDefault() ? "💬" : resolveEmoticon(filter.emoticon, filter.flags));
     }
 
     public static int getIconWidth() {
@@ -133,7 +117,7 @@ public class FolderIconHelper {
 
     public static int getTabIcon(String emoji) {
         if (emoji != null) {
-            var folderIcon = folderIcons.get(emoji);
+            var folderIcon = folderIcons.get(emoji.replace("\uFE0F", ""));
             if (folderIcon != null) {
                 return folderIcon;
             }

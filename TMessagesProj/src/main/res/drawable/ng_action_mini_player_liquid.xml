@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:name="screen" android:pathData="M9,19.5H5.2Q2,19.5 2,16.3V7.7Q2,4.5 5.2,4.5H18.8Q22,4.5 22,7.7V9" android:fillColor="#00000000" android:strokeWidth="2.3" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="4" android:startY="3" android:endX="20" android:endY="22"
+                android:startColor="#DFFFFFFF" android:centerColor="#8FFFFFFF" android:endColor="#BBFFFFFF"/>
+        </aapt:attr>
+    </path>
+    <path android:name="window" android:pathData="M16,12H20.6Q23,12 23,14.4V18.4Q23,20.8 20.6,20.8H16Q13.6,20.8 13.6,18.4V14.4Q13.6,12 16,12Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="14" android:startY="12" android:endX="23" android:endY="21"
+                android:startColor="#ACFFFFFF" android:centerColor="#63FFFFFF" android:endColor="#8BFFFFFF"/>
+        </aapt:attr>
+    </path>
+    <path android:name="highlight" android:pathData="M14.2,17V14.6Q14.2,12.6 16.3,12.6H20" android:fillColor="#00000000" android:strokeWidth="0.65" android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeColor="#59FFFFFF"/>
+    <path android:name="direction" android:pathData="M6.5,7.5L12,13M12,8.7V13H7.7" android:fillColor="#00000000" android:strokeWidth="1.85" android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="6" android:startY="7" android:endX="12" android:endY="13"
+                android:startColor="#FAFFFFFF" android:centerColor="#CCFFFFFF" android:endColor="#F2FFFFFF"/>
+        </aapt:attr>
+    </path>
+</vector>

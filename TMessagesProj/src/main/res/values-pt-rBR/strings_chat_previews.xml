@@ -110,6 +110,7 @@
     <string name="MainTabsChats">Conversas</string>
     <string name="MainTabsCalls">Chamadas</string>
     <string name="FilterAllChats">Todas as conversas</string>
+    <string name="FilterNameUnread">Não lidas</string>
     <string name="FilterNameNonMuted">Com som</string>
     <string name="FilterNonContacts">Não contatos</string>
     <string name="NM_PV_ChatName">Nossa</string>
