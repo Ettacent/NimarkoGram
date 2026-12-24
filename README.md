@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="docs/assets/nimarkogram-icon.png" width="128" height="128" alt="NimarkoGram icon">
+  <a name="nimarkogram"></a><picture><source media="(max-width: 599px), (min-width: 768px) and (max-width: 927px)" srcset="docs/assets/nimarkogram-mobile.png"><img width="100%" alt="NimarkoGram" src="docs/assets/nimarkogram.png"></picture>
 </p>
-
-<h1 align="center">NimarkoGram</h1>
 
 <p align="center">
   <strong>English</strong> · <a href="README.ru.md">Русский</a> · <a href="README.zh-CN.md">简体中文</a>
@@ -13,6 +11,11 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://play.google.com/store/apps/details?id=app.nimarkogram.messenger.play&amp;referrer=utm_source%3Dgithub%26utm_medium%3Dreferral%26utm_campaign%3Dreadme_en" title="Google Play"><img align="absmiddle" width="21" alt="" src="docs/assets/google-play.svg">&nbsp;Google&nbsp;Play</a>&emsp;<a href="https://github.com/Ettacent/NimarkoGram/releases/latest" title="Download the APK from GitHub"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/github-dark.svg"><img align="absmiddle" width="19" alt="" src="docs/assets/github.svg"></picture>&nbsp;GitHub&nbsp;APK</a></strong><br>
+  <strong><a href="https://t.me/NimarkoProject" title="Follow NimarkoProject on Telegram"><img align="absmiddle" width="19" alt="" src="docs/assets/telegram.svg">&nbsp;NimarkoProject</a></strong>
+</p>
+
+<p align="center">
   <img alt="NimarkoGram 13.4.6" src="https://img.shields.io/badge/NimarkoGram-13.4.6-ff4fa3">
   <a href="LICENSE"><img alt="GPL-2.0 license" src="https://img.shields.io/badge/license-GPL--2.0-6f42c1"></a>
   <img alt="Android 7.0 or newer" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white">
@@ -20,11 +23,8 @@
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> ·
-  <a href="#build-from-source">Build</a> ·
-  <a href="#plugin-platform">Plugins</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="https://github.com/Ettacent/NimarkoGram/issues">Issues</a>
+  &nbsp;<a href="#features">Features</a>&nbsp;·&nbsp;<a href="#build-from-source">Build</a>&nbsp;·&nbsp;<a href="#plugin-platform">Plugins</a>&nbsp;
+  &nbsp;<a href="CONTRIBUTING.md">Contributing</a>&nbsp;·&nbsp;<a href="https://github.com/Ettacent/NimarkoGram/issues">Issues</a>&nbsp;
 </p>
 
 > [!IMPORTANT]

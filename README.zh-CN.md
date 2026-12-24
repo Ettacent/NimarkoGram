@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="docs/assets/nimarkogram-icon.png" width="128" height="128" alt="NimarkoGram 图标">
+  <a name="nimarkogram"></a><picture><source media="(max-width: 599px), (min-width: 768px) and (max-width: 927px)" srcset="docs/assets/nimarkogram-mobile.png"><img width="100%" alt="NimarkoGram" src="docs/assets/nimarkogram.png"></picture>
 </p>
-
-<h1 align="center">NimarkoGram</h1>
 
 <p align="center">
   <a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <strong>简体中文</strong>
@@ -13,6 +11,11 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://play.google.com/store/apps/details?id=app.nimarkogram.messenger.play&amp;referrer=utm_source%3Dgithub%26utm_medium%3Dreferral%26utm_campaign%3Dreadme_zh" title="在 Google Play 上下载"><img align="absmiddle" width="21" alt="" src="docs/assets/google-play.svg">&nbsp;Google&nbsp;Play</a>&emsp;<a href="https://github.com/Ettacent/NimarkoGram/releases/latest" title="从 GitHub 下载 APK"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/github-dark.svg"><img align="absmiddle" width="19" alt="" src="docs/assets/github.svg"></picture>&nbsp;GitHub&nbsp;APK</a></strong><br>
+  <strong><a href="https://t.me/NimarkoProject" title="在 Telegram 上关注 NimarkoProject"><img align="absmiddle" width="19" alt="" src="docs/assets/telegram.svg">&nbsp;NimarkoProject</a></strong>
+</p>
+
+<p align="center">
   <img alt="NimarkoGram 13.4.6" src="https://img.shields.io/badge/NimarkoGram-13.4.6-ff4fa3">
   <a href="LICENSE"><img alt="GPL-2.0 许可证" src="https://img.shields.io/badge/license-GPL--2.0-6f42c1"></a>
   <img alt="Android 7.0 及更高版本" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white">
@@ -20,11 +23,8 @@
 </p>
 
 <p align="center">
-  <a href="#功能">功能</a> ·
-  <a href="#从源码构建">构建</a> ·
-  <a href="#插件平台">插件</a> ·
-  <a href="CONTRIBUTING.md">参与贡献</a> ·
-  <a href="https://github.com/Ettacent/NimarkoGram/issues">问题反馈</a>
+  &nbsp;<a href="#功能">功能</a>&nbsp;·&nbsp;<a href="#从源码构建">构建</a>&nbsp;·&nbsp;<a href="#插件平台">插件</a>&nbsp;
+  &nbsp;<a href="CONTRIBUTING.md">参与贡献</a>&nbsp;·&nbsp;<a href="https://github.com/Ettacent/NimarkoGram/issues">问题反馈</a>&nbsp;
 </p>
 
 > [!IMPORTANT]

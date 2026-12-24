@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="docs/assets/nimarkogram-icon.png" width="128" height="128" alt="Иконка NimarkoGram">
+  <a name="nimarkogram"></a><picture><source media="(max-width: 599px), (min-width: 768px) and (max-width: 927px)" srcset="docs/assets/nimarkogram-mobile.png"><img width="100%" alt="NimarkoGram" src="docs/assets/nimarkogram.png"></picture>
 </p>
-
-<h1 align="center">NimarkoGram</h1>
 
 <p align="center">
   <a href="README.md">English</a> · <strong>Русский</strong> · <a href="README.zh-CN.md">简体中文</a>
@@ -13,6 +11,11 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://play.google.com/store/apps/details?id=app.nimarkogram.messenger.play&amp;referrer=utm_source%3Dgithub%26utm_medium%3Dreferral%26utm_campaign%3Dreadme_ru" title="Скачать из Google Play"><img align="absmiddle" width="21" alt="" src="docs/assets/google-play.svg">&nbsp;Google&nbsp;Play</a>&emsp;<a href="https://github.com/Ettacent/NimarkoGram/releases/latest" title="Скачать APK с GitHub"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/github-dark.svg"><img align="absmiddle" width="19" alt="" src="docs/assets/github.svg"></picture>&nbsp;GitHub&nbsp;APK</a></strong><br>
+  <strong><a href="https://t.me/NimarkoProject" title="Канал NimarkoProject в Telegram"><img align="absmiddle" width="19" alt="" src="docs/assets/telegram.svg">&nbsp;NimarkoProject</a></strong>
+</p>
+
+<p align="center">
   <img alt="NimarkoGram 13.4.6" src="https://img.shields.io/badge/NimarkoGram-13.4.6-ff4fa3">
   <a href="LICENSE"><img alt="Лицензия GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-6f42c1"></a>
   <img alt="Android 7.0 и новее" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white">
@@ -20,11 +23,8 @@
 </p>
 
 <p align="center">
-  <a href="#возможности">Возможности</a> ·
-  <a href="#сборка-из-исходного-кода">Сборка</a> ·
-  <a href="#платформа-плагинов">Плагины</a> ·
-  <a href="CONTRIBUTING.md">Участие</a> ·
-  <a href="https://github.com/Ettacent/NimarkoGram/issues">Ошибки</a>
+  &nbsp;<a href="#возможности">Возможности</a>&nbsp;·&nbsp;<a href="#сборка-из-исходного-кода">Сборка</a>&nbsp;·&nbsp;<a href="#платформа-плагинов">Плагины</a>&nbsp;
+  &nbsp;<a href="CONTRIBUTING.md">Участие</a>&nbsp;·&nbsp;<a href="https://github.com/Ettacent/NimarkoGram/issues">Ошибки</a>&nbsp;
 </p>
 
 > [!IMPORTANT]
