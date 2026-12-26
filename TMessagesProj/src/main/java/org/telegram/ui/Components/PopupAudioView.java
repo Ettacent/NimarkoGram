@@ -25,7 +25,6 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DownloadController;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.MediaController;
-import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessageObject;
@@ -87,6 +86,7 @@ public class PopupAudioView extends BaseCell implements SeekBar.SeekBarDelegate,
 
     public void setMessageObject(MessageObject messageObject) {
         if (currentMessageObject != messageObject) {
+            buttonPressed = 0;
             currentAccount = messageObject.currentAccount;
             seekBar.setColors(Theme.getColor(Theme.key_chat_inAudioSeekbar), Theme.getColor(Theme.key_chat_inAudioSeekbar), Theme.getColor(Theme.key_chat_inAudioSeekbarFill), Theme.getColor(Theme.key_chat_inAudioSeekbarFill), Theme.getColor(Theme.key_chat_inAudioSeekbarSelected));
             progressView.setProgressColors(0xffd9e2eb, 0xff86c5f8);
@@ -185,6 +185,7 @@ public class PopupAudioView extends BaseCell implements SeekBar.SeekBarDelegate,
 
     @Override
     protected void onDetachedFromWindow() {
+        buttonPressed = 0;
         super.onDetachedFromWindow();
         DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
     }
@@ -233,13 +234,7 @@ public class PopupAudioView extends BaseCell implements SeekBar.SeekBarDelegate,
 
     private void didPressedButton() {
         if (buttonState == 0) {
-            boolean result = MediaController.getInstance().playMessage(currentMessageObject);
-            if (!currentMessageObject.isOut() && (currentMessageObject.isContentUnread())) {
-                if (currentMessageObject.messageOwner.peer_id.channel_id == 0) {
-                    MessagesController.getInstance(currentAccount).markMessageContentAsRead(currentMessageObject);
-                    currentMessageObject.setContentIsRead();
-                }
-            }
+            boolean result = MediaController.getInstance().playMessageFromUser(currentMessageObject);
             if (result) {
                 buttonState = 1;
                 invalidate();
@@ -302,6 +297,7 @@ public class PopupAudioView extends BaseCell implements SeekBar.SeekBarDelegate,
     }
 
     public void updateButtonState() {
+        final int previousState = buttonState;
         String fileName = currentMessageObject.getFileName();
         File cacheFile = FileLoader.getInstance(currentAccount).getPathToMessage(currentMessageObject.messageOwner);
         if (cacheFile.exists()) {
@@ -328,6 +324,7 @@ public class PopupAudioView extends BaseCell implements SeekBar.SeekBarDelegate,
                 }
             }
         }
+        if (previousState != buttonState) buttonPressed = 0;
         updateProgress();
     }
 

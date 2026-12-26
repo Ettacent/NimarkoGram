@@ -54,6 +54,10 @@ public interface PipContent {
 
     boolean isPlaying();
 
+    default long getPlaybackGeneration() {
+        return 0;
+    }
+
     boolean isCompleted();
 
     void play();

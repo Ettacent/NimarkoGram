@@ -201,7 +201,7 @@ public class PipRoundVideoView implements NotificationCenter.NotificationCenterD
                         MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
                         if (messageObject != null) {
                             if (MediaController.getInstance().isMessagePaused()) {
-                                MediaController.getInstance().playMessage(messageObject);
+                                MediaController.getInstance().playMessageFromUser(messageObject);
                             } else {
                                 MediaController.getInstance().pauseMessage(messageObject);
                             }

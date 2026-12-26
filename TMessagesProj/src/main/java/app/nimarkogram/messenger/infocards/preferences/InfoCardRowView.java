@@ -25,6 +25,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Switch;
 
 import app.nimarkogram.messenger.icons.IconResources;
+import app.nimarkogram.messenger.icons.SettingsIcon;
 import app.nimarkogram.messenger.infocards.InfoCardRegistry;
 import app.nimarkogram.messenger.utils.ui.MonetHelper;
 
@@ -173,6 +174,7 @@ public class InfoCardRowView extends FrameLayout implements Theme.Colorable {
                 ? ((IconResources) resources).getReplacementGeneration() : -1L;
         if (info.iconRes != lastIconRes || resources != lastIconResources || generation != lastIconGeneration) {
             badgeIcon.setImageDrawable(resources.getDrawable(info.iconRes, getContext().getTheme()));
+            SettingsIcon.fit(badgeIcon, info.iconRes, SettingsIcon.appliedPack(resources), 20);
             lastIconRes = info.iconRes;
             lastIconResources = resources;
             lastIconGeneration = generation;

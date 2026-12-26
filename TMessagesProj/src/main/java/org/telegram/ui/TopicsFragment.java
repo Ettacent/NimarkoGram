@@ -1466,7 +1466,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         BlurredBackgroundDrawable topPanelLayoutBackground = iBlur3FactoryLiquidGlass.create(topPanelLayout, BlurredBackgroundProviderImpl.topPanel(resourceProvider));
         topPanelLayoutBackground.setRadius(dp(24));
         topPanelLayoutBackground.setPadding(dp(7));
-        topPanelLayout.setBlurredBackground(topPanelLayoutBackground);
+        topPanelLayout.setBlurredBackground(topPanelLayoutBackground, iBlur3FactoryLiquidGlass);
         topPanelLayout.setOnAnimatedHeightChangedListener(() -> {
             blur3_InvalidateBlur();
             checkUi_listViewPadding();

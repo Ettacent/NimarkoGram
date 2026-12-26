@@ -21,7 +21,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class Localization {
-    private static SparseIntArray rawResBindings;
+    private static volatile SparseIntArray rawResBindings;
 
     public static final Localization EMPTY = new Localization();
 
@@ -69,8 +69,12 @@ public class Localization {
         return value;
     }
 
+    private static int unsignedSortKey(int hash) {
+        return hash ^ Integer.MIN_VALUE;
+    }
+
     public String get(int resNameHash) {
-        return localizations.get(resNameHash);
+        return localizations.get(unsignedSortKey(resNameHash));
     }
 
 
@@ -90,14 +94,14 @@ public class Localization {
             if (localizations == null) {
                 localizations = new SparseArray<>(localization.size());
                 final ArrayList<Map.Entry<String, String>> entries = new ArrayList<>(localization.entrySet());
-                Collections.sort(entries, Comparator.comparingInt(a -> a.getKey().hashCode()));
+                Collections.sort(entries, Comparator.comparingInt(a -> unsignedSortKey(a.getKey().hashCode())));
                 for (Map.Entry<String, String> entry : entries) {
-                    localizations.append(entry.getKey().hashCode(), entry.getValue());
+                    localizations.append(unsignedSortKey(entry.getKey().hashCode()), entry.getValue());
                 }
                 return this;
             }
             for (Map.Entry<String, String> entry : localization.entrySet()) {
-                localizations.put(entry.getKey().hashCode(), entry.getValue());
+                localizations.put(unsignedSortKey(entry.getKey().hashCode()), entry.getValue());
             }
             return this;
         }
@@ -131,13 +135,13 @@ public class Localization {
                 for (int a = 0; a < count; a++) {
                     final int hash = data.readInt32(true);
                     final String value = data.readString(true);
-                    result.append(hash, value);
+                    result.append(unsignedSortKey(hash), value);
                 }
             } else {
                 for (int a = 0; a < count; a++) {
                     final int hash = data.readInt32(true);
                     final String value = data.readString(true);
-                    result.put(hash, value);
+                    result.put(unsignedSortKey(hash), value);
                 }
             }
             return result;

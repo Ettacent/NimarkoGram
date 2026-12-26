@@ -19,6 +19,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
@@ -48,7 +50,7 @@ public class SettingsSearchCell extends FrameLayout {
         imageView.setScaleType(standard ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER);
         imageView.setLayoutParams(LayoutHelper.createFrame(standard ? 24 : 48, standard ? 24 : 48,
                 LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT,
-                standard ? 22 : 10, standard ? 20 : 8, standard ? 22 : 10, 0));
+                standard ? 20 : 10, standard ? 20 : 8, standard ? 20 : 10, 0));
         valueTextView.setEllipsize(standard ? TextUtils.TruncateAt.END : null);
     }
     public static int standardIcon(ProfileActivity.SearchAdapter.SearchResult result) {
@@ -176,7 +178,11 @@ public class SettingsSearchCell extends FrameLayout {
             valueTextView.setVisibility(GONE);
         }
         if (icon != 0) {
-            imageView.setImageResource(icon);
+            if (standardLayout) {
+                SettingsIcon.set(imageView, icon, 24);
+            } else {
+                imageView.setImageResource(icon);
+            }
             imageView.setVisibility(VISIBLE);
         } else {
             imageView.setVisibility(GONE);

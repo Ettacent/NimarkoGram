@@ -9097,8 +9097,8 @@ public class ChatActivity extends BaseFragment implements
                 }
             };
             fragmentContextView.setSpeedHintViewParent(contentView);
-            topPanelLayout.setCallFragmentContextView(fragmentContextView);
             fragmentContextViewWrapper.addView(fragmentContextView);
+            topPanelLayout.setCallFragmentContextView(fragmentContextView);
             fragmentLocationContextViewWrapper.addView(fragmentLocationContextView);
             fragmentContextView.setEnabled(!inPreviewMode);
             fragmentLocationContextView.setEnabled(!inPreviewMode);
@@ -10647,7 +10647,7 @@ public class ChatActivity extends BaseFragment implements
         topPanelLayout.setBlurredBackground(glassBackgroundDrawableFactory.create(topPanelLayout)
             .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
             .setRadius(dp(18))
-            .setPadding(dp(7)));
+            .setPadding(dp(7)), glassBackgroundDrawableFactory);
 
         if (chatMode == MODE_SEARCH) {
             if (!isFeedSearch()) {
@@ -14613,7 +14613,7 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             public void showWithAction(long did, int action, Object infoObject, Object infoObject2, Runnable actionRunnable, Runnable cancelRunnable) {
-                setAdditionalTranslationY(fragmentContextView != null && fragmentContextView.isCallTypeVisible() ? AndroidUtilities.dp(fragmentContextView.getStyleHeight()) : 0);
+                setAdditionalTranslationY(fragmentContextView != null && fragmentContextView.isCallTypeVisible() ? fragmentContextView.getVisiblePanelHeight() : 0);
                 super.showWithAction(did, action, infoObject, infoObject2, actionRunnable, cancelRunnable);
             }
         };
@@ -24417,7 +24417,7 @@ public class ChatActivity extends BaseFragment implements
         }
         MessageObject original = player.resolveNativeFeedVoiceTrack(row);
         if (original == null) return false;
-        boolean playing = player.playMessage(original, muted);
+        boolean playing = player.playMessageFromUser(original, muted);
         if (playing) {
             row.forceSeekTo = -1;
             player.setVoiceMessagesPlaylist(createVoiceMessagesPlaylist(original, false), false);
@@ -37796,7 +37796,7 @@ public class ChatActivity extends BaseFragment implements
                 restoreVoiceRecording = false;
                 final MediaController mediaController = MediaController.getInstance();
                 if (mediaController.isRecordingAudio() && !mediaController.isRecordingPaused() && mediaController.getRecordingGuid() == classGuid) {
-                    mediaController.toggleRecordingPause(false);
+                    mediaController.pauseRecordingForInterruption();
                 }
             });
         }
@@ -38301,6 +38301,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public boolean maybePlayVisibleVideo() {
+        if (MediaController.getInstance().isCallActiveForPlayback()) return false;
         if (chatListView == null) {
             return false;
         }
@@ -45876,12 +45877,12 @@ public class ChatActivity extends BaseFragment implements
                     messageObject.audioProgress = progress;
                     mediaController.seekToProgress(messageObject, progress);
                     if (mediaController.isMessagePaused()) {
-                        mediaController.playMessage(messageObject);
+                        mediaController.playMessageFromUser(messageObject);
                     }
                 } else {
                     messageObject.forceSeekTo = seekTime / (float) messageObject.getDuration();
                     if (isFeedSearch()) playFeedAudio(messageObject, false);
-                    else mediaController.playMessage(messageObject);
+                    else mediaController.playMessageFromUser(messageObject);
                 }
                 if (longPress && cell != null) {
                     cell.resetPressedLink(-1);
@@ -48894,7 +48895,7 @@ public class ChatActivity extends BaseFragment implements
                 showDialog(secretVoicePlayer);
                 return false;
             } else if (messageObject.isVoice() || messageObject.isRoundVideo()) {
-                boolean result = MediaController.getInstance().playMessage(messageObject, muted);
+                boolean result = MediaController.getInstance().playMessageFromUser(messageObject, muted);
                 MediaController.getInstance().setVoiceMessagesPlaylist(result ? createVoiceMessagesPlaylist(messageObject, false) : null, false);
                 if (result && !muted && messageMetricsView != null) messageMetricsView.feedPlay(messageObject);
                 return result;

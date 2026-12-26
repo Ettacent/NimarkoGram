@@ -896,9 +896,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (frontFlashing = shouldFrontFlash) {
                 flashViews.setWarmth(0.5f);
                 flashViews.setIntensity(1.0f);
-                flashViews.flashIn(null);
+                flashViews.setRecordingFlash(delegate.getParentActivity(), true);
             } else {
-                flashViews.flashOut();
+                flashViews.setRecordingFlash(null, false);
             }
         }
 
@@ -1108,8 +1108,9 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         ++cameraCoverGeneration;
         super.onDetachedFromWindow();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploaded);
+        frontFlashing = false;
         if (flashViews != null) {
-            flashViews.flashOut();
+            flashViews.setRecordingFlash(null, false);
         }
     }
 

@@ -24,6 +24,8 @@ import android.widget.TextView;
 
 import androidx.annotation.Keep;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
@@ -925,7 +927,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         public void set(int icon, CharSequence title, CharSequence subtitle, boolean accent, boolean red, int icon2) {
             this.accent = accent;
             this.red = red;
-            iconView.setImageResource(icon);
+            SettingsIcon.set(iconView, icon, 40);
             if (icon2 != 0) {
                 icon2View.setVisibility(View.VISIBLE);
                 icon2View.setImageResource(icon2);

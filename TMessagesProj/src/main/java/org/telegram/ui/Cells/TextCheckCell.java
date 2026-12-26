@@ -32,6 +32,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.Theme;
@@ -459,7 +461,7 @@ public class TextCheckCell extends FrameLayout {
         }
         imageView.setVisibility(VISIBLE);
         imageView.setPadding(AndroidUtilities.dp(2), AndroidUtilities.dp(2), AndroidUtilities.dp(2), AndroidUtilities.dp(2));
-        imageView.setImageResource(resId);
+        SettingsIcon.set(imageView, resId, 29);
         imageView.setColorFilter(new PorterDuffColorFilter(
                 app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconForegroundColor(Color.WHITE),
                 PorterDuff.Mode.SRC_IN));

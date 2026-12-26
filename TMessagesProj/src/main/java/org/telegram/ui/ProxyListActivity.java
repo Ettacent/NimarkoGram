@@ -1416,7 +1416,7 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
                     view = new TextInfoPrivacyCell(mContext);
                     break;
                 case VIEW_TYPE_PROMO:
-                    view = new TextCell(mContext);
+                    view = new TextCell(mContext).useSettingsIcons();
                     view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
                     break;
                 case VIEW_TYPE_SLIDE_CHOOSER:

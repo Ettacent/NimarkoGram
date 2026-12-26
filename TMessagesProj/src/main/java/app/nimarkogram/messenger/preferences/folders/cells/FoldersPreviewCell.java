@@ -19,11 +19,12 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.view.Gravity;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.MotionEvent;
 import android.widget.LinearLayout;
 
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -45,7 +46,7 @@ import app.nimarkogram.messenger.ui.MessageMenuTelegramPlus;
 public final class FoldersPreviewCell extends LinearLayout implements Theme.Colorable {
     private final Theme.ResourcesProvider colors;
     private final AnimatedFloat placement = new AnimatedFloat(this, 280, CubicBezierInterpolator.EASE_BOTH);
-    private final MessagePreviewCrossfade titleChange, styleChange;
+    private final MessagePreviewCrossfade styleChange;
     private final ActionBar bar;
     private final FilterTabsView tabs;
     private final DialogCell conversation;
@@ -69,8 +70,6 @@ public final class FoldersPreviewCell extends LinearLayout implements Theme.Colo
         bar.setCastShadows(false);
         addView(bar, LayoutHelper.createLinear(-1, -2));
 
-        titleChange = new MessagePreviewCrossfade(bar, this::invalidate);
-        titleChange.setFadeThrough(true);
         tabs = new FilterTabsView(context, colors) {
             private final AnimatedFloat stroke = new AnimatedFloat(this, 200, CubicBezierInterpolator.EASE_OUT);
 
@@ -127,12 +126,14 @@ public final class FoldersPreviewCell extends LinearLayout implements Theme.Colo
     public void refresh() {
         final boolean animate = animateNext;
         animateNext = false;
-        CharSequence title = AppConfig.folderNameInHeader ? activeFolder : AppConfig.resolveMainTitle(getString(R.string.AppName));
-        if (!android.text.TextUtils.equals(title, bar.getTitle())) {
-            if (animate) titleChange.capture(bar::draw, false);
-            else titleChange.finish();
-            bar.setTitle(title);
-            titleChange.start();
+        final boolean showFolder = AppConfig.folderNameInHeader;
+        CharSequence title = showFolder ? activeFolder : AppConfig.resolveMainTitle(getString(R.string.AppName));
+        if (!TextUtils.equals(title, bar.getTitle())) {
+            if (animate) {
+                bar.setTitleAnimatedX(title, null, showFolder != LocaleController.isRTL, 200, true);
+            } else {
+                bar.setTitle(title, null, true);
+            }
         }
         atBottom = AppConfig.foldersAtBottom;
         placement.set(atBottom ? 1f : 0f, !animate);
@@ -171,7 +172,6 @@ public final class FoldersPreviewCell extends LinearLayout implements Theme.Colo
     }
 
     @Override public void updateColors() {
-        titleChange.finish();
         styleChange.finish();
         setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, colors));
         bar.setTitleColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, colors));
@@ -200,16 +200,16 @@ public final class FoldersPreviewCell extends LinearLayout implements Theme.Colo
     }
 
     @Override protected boolean drawChild(Canvas canvas, View child, long time) {
-        MessagePreviewCrossfade change = child == bar ? titleChange : child == tabs ? styleChange : null;
-        boolean changing = change != null && change.isRunning();
-        if (!changing && (child != tabs || tabs.getTranslationY() == 0f)) return super.drawChild(canvas, child, time);
+        if (child != tabs || (!styleChange.isRunning() && tabs.getTranslationY() == 0f)) {
+            return super.drawChild(canvas, child, time);
+        }
         int save = canvas.save();
-        if (child == tabs) canvas.clipRect(0, bar.getBottom(), getWidth(), getHeight());
+        canvas.clipRect(0, bar.getBottom(), getWidth(), getHeight());
         boolean result;
-        if (changing) {
+        if (styleChange.isRunning()) {
             canvas.translate(child.getX(), child.getY());
             if (child.getAlpha() < 1f) canvas.saveLayerAlpha(0, 0, child.getWidth(), child.getHeight(), Math.round(255 * child.getAlpha()));
-            change.draw(canvas, child::draw);
+            styleChange.draw(canvas, child::draw);
             result = true;
         } else {
             result = super.drawChild(canvas, child, time);
@@ -220,15 +220,11 @@ public final class FoldersPreviewCell extends LinearLayout implements Theme.Colo
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
-        if (oldWidth != width) {
-            titleChange.finish();
-            styleChange.finish();
-        }
+        if (oldWidth != width) styleChange.finish();
     }
 
     @Override protected void onDetachedFromWindow() {
         animateNext = false;
-        titleChange.finish();
         styleChange.finish();
         placement.force(atBottom);
         super.onDetachedFromWindow();

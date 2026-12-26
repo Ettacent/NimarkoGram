@@ -734,7 +734,7 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
     private void didPressedButton() {
         if (documentAttachType == DOCUMENT_ATTACH_TYPE_AUDIO || documentAttachType == DOCUMENT_ATTACH_TYPE_MUSIC) {
             if (buttonState == 0) {
-                if (MediaController.getInstance().playMessage(currentMessageObject)) {
+                if (MediaController.getInstance().playMessageFromUser(currentMessageObject)) {
                     buttonState = 1;
                     radialProgress.setIcon(getIconForCurrentState(), false, true);
                     invalidate();

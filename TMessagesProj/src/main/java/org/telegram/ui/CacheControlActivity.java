@@ -2561,7 +2561,7 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
                     view = flickerLoadingView;
                     break;
                 case VIEW_TYPE_KEEP_MEDIA_CELL:
-                    view = new TextCell(mContext);
+                    view = new TextCell(mContext).useSettingsIcons();
                     break;
                 case VIEW_TYPE_CHART:
                     view = cacheChart = new CacheChart(mContext) {

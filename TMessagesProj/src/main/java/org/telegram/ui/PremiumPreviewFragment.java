@@ -60,6 +60,8 @@ import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.ProductDetails;
 import com.android.billingclient.api.Purchase;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BillingController;
@@ -255,6 +257,11 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     private final int type;
     private final boolean whiteBackground;
     private String source;
+    private final boolean fromSettings;
+
+    public boolean openedFromSettings() {
+        return fromSettings;
+    }
 
     private boolean selectAnnualByDefault;
 
@@ -473,6 +480,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         this.type = type;
         whiteBackground = !Theme.isCurrentThemeDark() && type == FEATURES_BUSINESS;
         this.source = source;
+        fromSettings = "settings".equals(source);
 
         iBlur3Source = new GlassSource() {
             private final Paint p = new Paint();
@@ -1562,6 +1570,17 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                     break;
                 case TYPE_FEATURE:
                     view = new PremiumFeatureCell(context) {
+                        @Override
+                        public void setData(PremiumFeatureData data, boolean drawDivider) {
+                            super.setData(data, drawDivider);
+                            if (PremiumPreviewFragment.this.openedFromSettings()) {
+                                int pack = SettingsIcon.appliedPack(getContext().getResources());
+                                int icon = SettingsIcon.resolve(data.icon, pack);
+                                if (icon != data.icon) imageView.setImageResource(icon);
+                                SettingsIcon.fit(imageView, data.icon, pack, 28);
+                            }
+                        }
+
                         @Override
                         protected void dispatchDraw(Canvas canvas) {
                             final float r = dp(10);

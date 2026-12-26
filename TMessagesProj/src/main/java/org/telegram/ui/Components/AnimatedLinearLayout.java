@@ -41,6 +41,11 @@ public class AnimatedLinearLayout extends LinearLayout {
         }
         return independent ? shared ? Math.max(0, offset) : -1 : 0;
     }
+
+    private Holder separated;
+    private View anchorPanel;
+    private ListAnimator.Entry<Holder> separatedEntry;
+
     private final HashMap<View, Holder> viewHolders = new HashMap<>();
     private final ArrayList<Holder> visibleHolders = new ArrayList<>();
     private ArrayList<Holder> trackedLayout;
@@ -59,6 +64,67 @@ public class AnimatedLinearLayout extends LinearLayout {
     public boolean isViewVisible(View child) {
         final Holder holder = viewHolders.get(child);
         return holder != null && holder.isVisible;
+    }
+
+    void addPanelAfter(View anchor, View child) {
+        final Holder holder = viewHolders.get(anchor);
+        addView(child, indexOfChild(anchor) + 1, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        setPriority(child, holder.priority);
+        separated = viewHolders.get(child);
+        anchorPanel = anchor;
+        setChildrenDrawingOrderEnabled(true);
+    }
+
+    boolean isSeparated(View child) {
+        return separated != null && separated.view == child;
+    }
+
+    boolean isAfterSeparated(Holder item) {
+        return comparator.compare(item, separated) > 0;
+    }
+
+    ListAnimator.Entry<Holder> getSeparatedEntry() {
+        return separatedEntry;
+    }
+
+    float getSeparatedSpacing() {
+        return separatedEntry == null ? 0f : separatedEntry.getSpacingStart() * separatedEntry.getVisibility();
+    }
+
+    @Override
+    protected int getChildDrawingOrder(int count, int position) {
+        if (separatedEntry != null && separated != null && anchorPanel != null) {
+            final int first = separated.order - 1;
+            if (first >= 0 && first + 1 < count && position >= first
+                    && getChildAt(first) == anchorPanel && getChildAt(first + 1) == separated.view) {
+                return position < count - 2 ? position + 2 : first + position - (count - 2);
+            }
+        }
+        return super.getChildDrawingOrder(count, position);
+    }
+
+    private void updatePanelSpacing() {
+        if (separated == null || separated.view.getVisibility() == GONE) return;
+        final int gap = CallPlayerPanels.gap();
+        int top = 0, bottom = 0;
+        separated.spacingStart = separated.spacingEnd = 0;
+        separated.order = indexOfChild(separated.view);
+        for (int i = 0; i < getChildCount(); i++) {
+            final View view = getChildAt(i);
+            final Holder item = viewHolders.get(view);
+            if (item == null || item == separated || view.getVisibility() != VISIBLE || view instanceof IndependentPanel) continue;
+            item.order = i;
+            if (isAfterSeparated(item)) {
+                bottom = gap;
+                if (item.isVisible) separated.spacingEnd = gap;
+            } else {
+                top = gap;
+                if (item.isVisible) separated.spacingStart = gap;
+            }
+        }
+        final LayoutParams margins = (LayoutParams) separated.view.getLayoutParams();
+        margins.topMargin = top;
+        margins.bottomMargin = bottom;
     }
 
     public void setPriority(View child, int priority) {
@@ -111,6 +177,7 @@ public class AnimatedLinearLayout extends LinearLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        updatePanelSpacing();
         for (int i = 0; i < getChildCount(); i++) {
             final View child = getChildAt(i);
             if (child instanceof IndependentPanel) {
@@ -130,7 +197,7 @@ public class AnimatedLinearLayout extends LinearLayout {
 
             if (view.getVisibility() == VISIBLE && holder != null && holder.isVisible) {
                 totalWidth += view.getMeasuredWidth();
-                totalHeight += view.getMeasuredHeight();
+                totalHeight += view.getMeasuredHeight() + holder.spacingStart + holder.spacingEnd;
             }
         }
     }
@@ -239,6 +306,12 @@ public class AnimatedLinearLayout extends LinearLayout {
     @Override
     public void onViewRemoved(View child) {
         super.onViewRemoved(child);
+        if (isSeparated(child)) {
+            separated = null;
+            separatedEntry = null;
+            anchorPanel = null;
+            setChildrenDrawingOrderEnabled(false);
+        }
         viewHolders.remove(child);
     }
 
@@ -252,11 +325,14 @@ public class AnimatedLinearLayout extends LinearLayout {
     private float lastAnimatedVisibility;
 
     private void checkViewsVisibility() {
+        separatedEntry = null;
         for (ListAnimator.Entry<Holder> entry : listAnimator) {
             final View view = entry.item.view;
             final RectF pos = entry.getRectF();
             if (getOrientation() == VERTICAL) {
-                view.setTranslationY((getPaddingTop() + pos.top) - view.getTop());
+                if (entry.item == separated) separatedEntry = entry;
+                float spacing = entry.getSpacingStart() * entry.getVisibility();
+                view.setTranslationY((getPaddingTop() + pos.top + spacing) - view.getTop());
             } else {
                 view.setTranslationX((getPaddingLeft() + pos.left) - view.getLeft());
             }
@@ -313,8 +389,12 @@ public class AnimatedLinearLayout extends LinearLayout {
         private String tag;
         private int priority;
         private int order;
+        private int spacingStart, spacingEnd;
         private boolean trackSize;
         private int width, height;
+
+        @Override public int getSpacingStart(boolean isFirst) { return spacingStart; }
+        @Override public int getSpacingEnd(boolean isLast) { return spacingEnd; }
 
         public Holder(@NonNull View view) {
             this.view = view;

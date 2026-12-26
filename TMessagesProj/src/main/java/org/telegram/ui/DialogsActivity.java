@@ -5763,7 +5763,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 .setPadding(dp(7));
 
             topPanelLayout.setPadding(dp(11), dp(21), dp(11), dp(21));
-            topPanelLayout.setBlurredBackground(topPanelLayoutBackground);
+            topPanelLayout.setBlurredBackground(topPanelLayoutBackground, iBlur3FactoryLiquidGlass);
             topPanelLayout.setDefaultRadiusDp(communityId != 0 ? 18 : 24);
 
             fragmentLocationContextViewWrapper = new FrameLayout(context);

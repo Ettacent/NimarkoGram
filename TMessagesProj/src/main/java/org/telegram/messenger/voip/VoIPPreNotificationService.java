@@ -34,6 +34,7 @@ import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -404,6 +405,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
     private static Vibrator vibrator;
 
     public static void startRinging(Context context, int account, long user_id) {
+        MediaController.onIncomingCall();
         SharedPreferences prefs = MessagesController.getNotificationsSettings(account);
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         boolean needRing = am.getRingerMode() != AudioManager.RINGER_MODE_SILENT;
@@ -620,6 +622,7 @@ public class VoIPPreNotificationService { // } extends Service implements AudioM
                 .putExtra("call_id", owner.callId).putExtra("currentAccount", owner.account);
         incomingCall = owner;
         VoIPService.callIShouldHavePutIntoIntent = call;
+        MediaController.onIncomingCall();
         return true;
     }
 

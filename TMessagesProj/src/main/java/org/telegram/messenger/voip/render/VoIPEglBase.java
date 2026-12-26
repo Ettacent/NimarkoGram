@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  *  Copyright 2015 The WebRTC project authors. All Rights Reserved.
  *
@@ -69,10 +71,15 @@ public class VoIPEglBase implements EglBase14 {
 
     public VoIPEglBase(@Nullable EGLContext sharedContext, int[] configAttributes) {
         eglDisplay = getEglDisplay();
-        eglConfig = getEglConfig(eglDisplay, configAttributes);
-        final int openGlesVersion = getOpenGlesVersionFromConfig(configAttributes);
-        Logging.d(TAG, "Using OpenGL ES version " + openGlesVersion);
-        eglContext = createEglContext(sharedContext, eglDisplay, eglConfig, openGlesVersion);
+        try {
+            eglConfig = getEglConfig(eglDisplay, configAttributes);
+            final int openGlesVersion = getOpenGlesVersionFromConfig(configAttributes);
+            Logging.d(TAG, "Using OpenGL ES version " + openGlesVersion);
+            eglContext = createEglContext(sharedContext, eglDisplay, eglConfig, openGlesVersion);
+        } catch (RuntimeException | Error failure) {
+            EGL14.eglTerminate(eglDisplay);
+            throw failure;
+        }
     }
 
     @Override
@@ -183,17 +190,20 @@ public class VoIPEglBase implements EglBase14 {
     @Override
     public void release() {
         checkIsNotReleased();
-        releaseSurface(false);
-        releaseSurface(true);
-        detachCurrent();
-        synchronized (EglBase.lock) {
-            EGL14.eglDestroyContext(eglDisplay, eglContext);
+        try {
+            releaseSurface(false);
+            releaseSurface(true);
+            detachCurrent();
+        } finally {
+            synchronized (EglBase.lock) {
+                EGL14.eglDestroyContext(eglDisplay, eglContext);
+            }
+            EGL14.eglReleaseThread();
+            EGL14.eglTerminate(eglDisplay);
+            eglContext = EGL14.EGL_NO_CONTEXT;
+            eglDisplay = EGL14.EGL_NO_DISPLAY;
+            eglConfig = null;
         }
-        EGL14.eglReleaseThread();
-        EGL14.eglTerminate(eglDisplay);
-        eglContext = EGL14.EGL_NO_CONTEXT;
-        eglDisplay = EGL14.EGL_NO_DISPLAY;
-        eglConfig = null;
     }
 
     @Override
@@ -277,14 +287,19 @@ public class VoIPEglBase implements EglBase14 {
         return 1;
     }
 
+    private static GLException eglFailure(String operation) {
+        final int error = EGL14.eglGetError();
+        return new GLException(error, operation + ": 0x" + Integer.toHexString(error));
+    }
+
     private static EGLDisplay getEglDisplay() {
         EGLDisplay eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
-            throw new GLException(EGL14.eglGetError(), "Unable to get EGL14 display: 0x" + Integer.toHexString(EGL14.eglGetError()));
+            throw eglFailure("Unable to get EGL14 display");
         }
         int[] version = new int[2];
         if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
-            throw new GLException(EGL14.eglGetError(), "Unable to initialize EGL14: 0x" + Integer.toHexString(EGL14.eglGetError()));
+            throw eglFailure("Unable to initialize EGL14");
         }
         return eglDisplay;
     }
@@ -293,7 +308,7 @@ public class VoIPEglBase implements EglBase14 {
         EGLConfig[] configs = new EGLConfig[1];
         int[] numConfigs = new int[1];
         if (!EGL14.eglChooseConfig(eglDisplay, configAttributes, 0, configs, 0, configs.length, numConfigs, 0)) {
-            throw new GLException(EGL14.eglGetError(), "eglChooseConfig failed: 0x" + Integer.toHexString(EGL14.eglGetError()));
+            throw eglFailure("eglChooseConfig failed");
         }
         if (numConfigs[0] <= 0) {
             throw new RuntimeException("Unable to find any matching EGL config");
@@ -316,7 +331,7 @@ public class VoIPEglBase implements EglBase14 {
             eglContext = EGL14.eglCreateContext(eglDisplay, eglConfig, rootContext, contextAttributes, 0);
         }
         if (eglContext == EGL14.EGL_NO_CONTEXT) {
-            throw new GLException(EGL14.eglGetError(), "Failed to create EGL context: 0x" + Integer.toHexString(EGL14.eglGetError()));
+            throw eglFailure("Failed to create EGL context");
         }
         return eglContext;
     }

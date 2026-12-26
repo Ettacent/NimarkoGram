@@ -2030,11 +2030,11 @@ public class NotificationsCustomSettingsActivity extends BaseFragment implements
                     view = new TextSettingsCell(mContext);
                     break;
                 case VIEW_TYPE_CHECK2:
-                    view = new NotificationsCheckCell(mContext, 21, 64, true, resourceProvider);
+                    view = new NotificationsCheckCell(mContext, 21, 64, true, resourceProvider).useSettingsIcons();
                     break;
                 case VIEW_TYPE_BUTTON:
                 default:
-                    view = new TextCell(mContext);
+                    view = new TextCell(mContext).useSettingsIcons();
                     break;
                 case VIEW_TYPE_EXPAND:
                     view = new ExpandView(mContext);

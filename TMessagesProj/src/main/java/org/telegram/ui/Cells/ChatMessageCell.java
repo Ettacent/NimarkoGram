@@ -2010,7 +2010,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     float seekbarRoundX;
     float seekbarRoundY;
     float lastDrawingPlayPauseAlpha;
-    int roundSeekbarTouched;
+    private MessageObject roundSeekMessage;
+    private MessageObject playbackPressMessage;
+    private long playbackPressGeneration;
+    private boolean playbackPressPaused;
     float roundSeekbarOutProgress;
     float roundSeekbarOutAlpha;
 
@@ -3571,18 +3574,54 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return result;
     }
 
+    private void beginPlaybackPress(MotionEvent event) {
+        if (event.getActionMasked() != MotionEvent.ACTION_DOWN || currentMessageObject == null
+                || !currentMessageObject.isRoundVideo() && !currentMessageObject.isVoice()) return;
+        MediaController media = MediaController.getInstance();
+        playbackPressMessage = currentMessageObject;
+        playbackPressGeneration = media.getPlaybackGeneration();
+        playbackPressPaused = media.isMessagePaused();
+    }
+
+    private void cancelPlaybackPress() {
+        if (playbackPressMessage == null) return;
+        playbackPressMessage = null;
+        clearRoundSeek();
+        buttonPressed = 0;
+        videoButtonPressed = 0;
+        miniButtonPressed = 0;
+        imagePressed = false;
+        if (seekBarWaveform != null && seekBarWaveform.isDragging()) seekBarWaveform.onTouch(MotionEvent.ACTION_CANCEL, 0, 0);
+        if (seekBar != null && seekBar.isDragging()) seekBar.onTouch(MotionEvent.ACTION_CANCEL, 0, 0);
+        cancelCheckLongPress();
+        invalidate();
+    }
+
+    private void clearRoundSeek() {
+        if (roundSeekMessage == null) return;
+        roundSeekMessage = null;
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+        invalidate();
+    }
+
     private boolean checkRoundSeekbar(MotionEvent event) {
-        if (!MediaController.getInstance().isPlayingMessage(currentMessageObject) || !MediaController.getInstance().isMessagePaused()) {
-            return false;
+        if (currentMessageObject == null || !currentMessageObject.isRoundVideo()
+                || !MediaController.getInstance().isPlayingMessage(currentMessageObject) || !MediaController.getInstance().isMessagePaused()
+                || !hasLinkPreview && getVideoTranscriptionProgress() >= 1f
+                || roundSeekMessage != null && roundSeekMessage != currentMessageObject) {
+            boolean handled = roundSeekMessage != null;
+            clearRoundSeek();
+            return handled;
         }
         int x = (int) getEventX(event);
         int y = (int) getEventY(event);
 
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
-            if (x >= seekbarRoundX - dp(20) && x <= seekbarRoundX + dp(20) && y >= seekbarRoundY - dp(20) && y <= seekbarRoundY + dp(20)) {
+            if (roundToPauseProgress > 0 && x >= seekbarRoundX - dp(20) && x <= seekbarRoundX + dp(20)
+                    && y >= seekbarRoundY - dp(20) && y <= seekbarRoundY + dp(20)) {
                 getParent().requestDisallowInterceptTouchEvent(true);
                 cancelCheckLongPress();
-                roundSeekbarTouched = 1;
+                roundSeekMessage = currentMessageObject;
                 invalidate();
             } else {
                 float localX = x - photoImage.getCenterX();
@@ -3591,11 +3630,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 if (localX * localX + localY * localY < photoImage.getImageWidth() / 2 * photoImage.getImageWidth() / 2 && localX * localX + localY * localY > r2 * r2) {
                     getParent().requestDisallowInterceptTouchEvent(true);
                     cancelCheckLongPress();
-                    roundSeekbarTouched = 1;
+                    roundSeekMessage = currentMessageObject;
                     invalidate();
                 }
             }
-        } else if (roundSeekbarTouched == 1 && event.getAction() == MotionEvent.ACTION_MOVE) {
+        } else if (roundSeekMessage != null && event.getAction() == MotionEvent.ACTION_MOVE) {
             float localX = x - photoImage.getCenterX();
             float localY = y - photoImage.getCenterY();
             float a = (float) Math.toDegrees(Math.atan2(localY, localX)) + 90;
@@ -3621,7 +3660,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             updatePlayingMessageProgress();
         }
         if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
-            if (roundSeekbarTouched != 0) {
+            if (roundSeekMessage != null) {
                 if (event.getAction() == MotionEvent.ACTION_UP) {
                     float localX = x - photoImage.getCenterX();
                     float localY = y - photoImage.getCenterY();
@@ -3633,13 +3672,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     currentMessageObject.audioProgress = p;
                     MediaController.getInstance().seekToProgress(currentMessageObject, p);
                     updatePlayingMessageProgress();
+                    if (roundSeekMessage == currentMessageObject) MediaController.getInstance().playMessageFromUser(currentMessageObject);
                 }
-                MediaController.getInstance().playMessage(currentMessageObject);
-                roundSeekbarTouched = 0;
-                getParent().requestDisallowInterceptTouchEvent(false);
+                clearRoundSeek();
+                return true;
             }
         }
-        return roundSeekbarTouched != 0;
+        return roundSeekMessage != null;
     }
 
     private boolean isMediaSpoilerBlockingControls() {
@@ -4704,6 +4743,18 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (playbackPressMessage != null) {
+            int action = event.getActionMasked();
+            MediaController media = MediaController.getInstance();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1
+                    || currentMessageObject != playbackPressMessage || playbackPressGeneration != media.getPlaybackGeneration()
+                    || playbackPressPaused != media.isMessagePaused() || animationRunning || delegate != null && !delegate.canPerformActions()) {
+                cancelPlaybackPress();
+                if (action != MotionEvent.ACTION_DOWN) return true;
+            } else if (action == MotionEvent.ACTION_UP) {
+                playbackPressMessage = null;
+            }
+        }
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN || event.getActionMasked() == MotionEvent.ACTION_CANCEL
                 || event.getPointerCount() != 1) clearQuoteGesture();
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -4782,6 +4833,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         if (checkRoundSeekbar(event)) {
+            beginPlaybackPress(event);
             return true;
         }
 
@@ -4866,6 +4918,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         if (!result) {
             result = checkAudioMotionEvent(event);
+            if (result) beginPlaybackPress(event);
         }
         if (!result) {
             result = checkTitleLabelMotion(event);
@@ -4890,6 +4943,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         if (!result) {
             result = checkPhotoImageMotionEvent(event);
+            if (result) beginPlaybackPress(event);
         }
         if (!result) {
             result = checkBotButtonMotionEvent(event);
@@ -6727,6 +6781,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelPlaybackPress();
+        clearRoundSeek();
         clearQuoteGesture();
         resetCommentButtonPress();
         waveformRefreshPending = false;
@@ -7221,6 +7277,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private void setMessageContent(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
         MessageObject primary = groupedMessages == null ? null : groupedMessages.findPrimaryMessageObject();
         feedDisplayChannel = TimelinePosts.resolveDisplayChannel(primary == null ? messageObject : primary);
+        if (currentMessageObject != messageObject) {
+            cancelPlaybackPress();
+            clearRoundSeek();
+        }
         if (currentMessageObject != messageObject || currentMessagesGroup != groupedMessages) clearQuoteGesture();
         pollVisiblePartCalculated = false;
         firstVisiblePollButton = lastVisiblePollButton = -1;
@@ -13657,7 +13717,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public void drawRoundProgress(Canvas canvas) {
         float inset = isPlayingRound ? dp(4) : 0;
         boolean drawPause = MediaController.getInstance().isPlayingMessage(currentMessageObject) && MediaController.getInstance().isMessagePaused();
-        boolean drawTouchedSeekbar = drawPause && roundSeekbarTouched == 1;
+        boolean drawTouchedSeekbar = drawPause && roundSeekMessage != null;
 
         if (drawPause && roundToPauseProgress != 1f) {
             roundToPauseProgress += frameAnimationDelta / 220f;

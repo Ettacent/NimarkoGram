@@ -47,14 +47,25 @@ public final class RawProxyDiagnostics {
     private RawProxyDiagnostics() {
     }
 
+    private static boolean isRawProxy(Object candidate) {
+        return candidate != null && Proxy.isProxyClass(candidate.getClass())
+                && "com.chaquo.python.PyInvocationHandler".equals(
+                Proxy.getInvocationHandler(candidate).getClass().getName());
+    }
+
+    public static boolean isUnimplementedCallback(Object candidate, Throwable failure) {
+        if (!(failure instanceof RuntimeException)
+                || !"com.chaquo.python.PyException".equals(failure.getClass().getName())) return false;
+        String message = failure.getMessage();
+        return message != null && message.startsWith("NotImplementedError:") && isRawProxy(candidate);
+    }
+
     public static long begin(Object candidate, Phase phase) {
         Entry entry = null;
         boolean entered = false;
         try {
             if (Boolean.TRUE.equals(recording.get())) return 0;
-            if (candidate == null || phase == null || !Proxy.isProxyClass(candidate.getClass())
-                    || !"com.chaquo.python.PyInvocationHandler".equals(
-                    Proxy.getInvocationHandler(candidate).getClass().getName())) {
+            if (phase == null || !isRawProxy(candidate)) {
                 return 0;
             }
             recording.set(true);

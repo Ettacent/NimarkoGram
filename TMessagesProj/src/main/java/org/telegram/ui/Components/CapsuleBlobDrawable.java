@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -111,6 +113,12 @@ public class CapsuleBlobDrawable extends Drawable {
     // ---- geometry (px, relative to bounds center), rebuilt on bounds change ----
     private float halfWidth;
     private float halfHeight;
+    private float bottomLimit, bottomLimitFactor;
+
+    void setBottomLimit(float limit, float factor) {
+        bottomLimit = limit;
+        bottomLimitFactor = factor;
+    }
     private float radius;
     private float innerX;
     private float innerY;
@@ -516,6 +524,10 @@ public class CapsuleBlobDrawable extends Drawable {
             // rectangle and the whole ring inflates roughly uniformly, instead of some
             // points dipping inward to the rectangle as inward troughs would.
             float off = push + breath + dEff[i] * wave;
+            if (ny > 0 && bottomLimitFactor > 0 && off > 0) {
+                float room = bottomLimit + Math.max(0, halfHeight - sample[1]);
+                off *= 1f - bottomLimitFactor * ny * off / (room + ny * off);
+            }
 
             layer.px[i] = cX + sample[0] + nx * off;
             layer.py[i] = cY + sample[1] + ny * off;

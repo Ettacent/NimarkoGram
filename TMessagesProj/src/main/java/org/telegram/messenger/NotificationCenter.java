@@ -913,7 +913,8 @@ public class NotificationCenter {
                     postpone = callback.needPostpone(id, currentAccount, args);
                 } catch (RuntimeException | Error failure) {
                     RawProxyDiagnostics.failure(token, failure);
-                    throw failure;
+                    if (!RawProxyDiagnostics.isUnimplementedCallback(callback, failure)) throw failure;
+                    postpone = false;
                 } finally {
                     RawProxyDiagnostics.end(token);
                 }
@@ -992,7 +993,7 @@ public class NotificationCenter {
             observer.didReceivedNotification(id, account, args);
         } catch (RuntimeException | Error failure) {
             RawProxyDiagnostics.failure(token, failure);
-            throw failure;
+            if (!RawProxyDiagnostics.isUnimplementedCallback(observer, failure)) throw failure;
         } finally {
             RawProxyDiagnostics.end(token);
         }
@@ -1144,7 +1145,7 @@ public class NotificationCenter {
         public void didReceivedNotification(int id, int account, Object... args) {
             final NotificationCenterDelegate delegate = reference.get();
             if (delegate != null) {
-                delegate.didReceivedNotification(id, account, args);
+                deliverNotification(delegate, id, account, args);
             } else {
                 center.removeObserverInternal(this, id);
             }

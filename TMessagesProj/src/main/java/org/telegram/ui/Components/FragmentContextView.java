@@ -76,6 +76,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.voip.GroupCallMessage;
@@ -240,6 +241,188 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private AnimationNotificationsLocker notificationsLocker2 = new AnimationNotificationsLocker(new int[]{
             NotificationCenter.messagesDidLoad
     });
+
+    private CallPlayerSlot callPlayerSlot;
+    private FragmentContextView playerOwner;
+
+    private final class CallPlayerSlot extends FrameLayout {
+        private final AnimatedLinearLayout panel;
+        private final CallPlayerPanels surfaces;
+        private FragmentContextView player;
+        private boolean trackingTouch;
+        private boolean boundPaused;
+
+        CallPlayerSlot(AnimatedLinearLayout panel, CallPlayerPanels surfaces) {
+            super(panel.getContext());
+            this.panel = panel;
+            this.surfaces = surfaces;
+        }
+
+        boolean active() {
+            return player != null && panel.isViewVisible(this);
+        }
+
+        void bind(MessageObject message, boolean create) {
+            boolean shown = active();
+            if (player == null) {
+                player = new FragmentContextView(getContext(), fragment, this, false, resourcesProvider, isSideMenued);
+                player.playerOwner = FragmentContextView.this;
+                player.supportsCalls = false;
+                player.setSpeedHintViewParent(speedHintViewParent);
+                player.updateStyle(STYLE_AUDIO_PLAYER);
+                addView(player, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            }
+            boolean paused = MediaController.getInstance().isMessagePaused();
+            if (player.lastMessageObject != message) {
+                cancelInteraction();
+            } else if (paused != boundPaused) {
+                player.playButton.cancelPendingInputEvents();
+                player.playButton.setPressed(false);
+                if (trackingTouch) {
+                    long now = SystemClock.uptimeMillis();
+                    MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+                    player.playButton.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                }
+            }
+            boundPaused = paused;
+            player.visible = true;
+            player.bindPlayerMessage(message, create || !shown, shown, STYLE_AUDIO_PLAYER);
+            player.invalidate();
+            if (!shown) {
+                panel.setViewVisible(this, true, !create && panel.isLaidOut() && SharedConfig.animationsEnabled());
+                updateInteraction();
+            }
+        }
+
+        void hide(boolean immediate) {
+            if (!active()) return;
+            player.visible = false;
+            player.lastMessageObject = null;
+            cancelInteraction();
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            panel.setViewVisible(this, false, !immediate && panel.isLaidOut() && SharedConfig.animationsEnabled());
+        }
+
+        void updateInteraction() {
+            boolean allowed = active() && FragmentContextView.this.isEnabled() && surfaces.controlsVisible();
+            if (player != null && active()) player.setAlpha(surfaces.controlsVisible() ? 1f : 0f);
+            if (!allowed) cancelInteraction();
+            setImportantForAccessibility(allowed ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+
+        private void cancelInteraction() {
+            if (trackingTouch) {
+                trackingTouch = false;
+                long now = SystemClock.uptimeMillis();
+                MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            if (player != null) player.dismissPlayerControls();
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent event) {
+            int action = event.getActionMasked();
+            if (!active() || !player.canControlPlayback()) {
+                if (trackingTouch) cancelInteraction();
+                return false;
+            }
+            if (action == MotionEvent.ACTION_DOWN) {
+                final float x = getX() + getPivotX() + (event.getX() - getPivotX()) * getScaleX();
+                final float y = getY() + getPivotY() + (event.getY() - getPivotY()) * getScaleY();
+                if (getAlpha() <= 0f || !surfaces.containsPlayer(x, y)) {
+                    return false;
+                }
+                trackingTouch = true;
+            } else if (!trackingTouch) {
+                return false;
+            }
+            if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) trackingTouch = false;
+            return super.dispatchTouchEvent(event);
+        }
+    }
+
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        if (!enabled && muteButton != null) muteButton.cancelPendingInputEvents();
+        if (callPlayerSlot != null) callPlayerSlot.updateInteraction();
+    }
+
+    void onPlayerHeightChanged(boolean interactionChanged) {
+        if (callPlayerSlot == null || callPlayerSlot.player == null) return;
+        if (interactionChanged) callPlayerSlot.updateInteraction();
+        callPlayerSlot.player.invalidate();
+    }
+
+    void attachCallPlayer(AnimatedLinearLayout panel, CallPlayerPanels surfaces) {
+        if (callPlayerSlot != null || isLocation || !(getParent() instanceof View wrapper) || wrapper.getParent() != panel) return;
+        callPlayerSlot = new CallPlayerSlot(panel, surfaces);
+        panel.addPanelAfter(wrapper, callPlayerSlot);
+        if (isCallTypeVisible()) syncCallPlayer(true);
+    }
+
+    private boolean hasCallPlayer() {
+        return callPlayerSlot != null && callPlayerSlot.active();
+    }
+
+    private boolean isPlayableSpokenMessage(MessageObject message) {
+        return message != null && message.getId() != 0 && !message.deleted && message.currentAccount == fragment.getCurrentAccount()
+                && (message.isVoice() || message.isRoundVideo()) && !message.isVoiceOnce() && !message.isRoundOnce()
+                && !MediaController.getInstance().isSilent;
+    }
+
+    private boolean syncCallPlayer(boolean create) {
+        if (callPlayerSlot == null) return false;
+        final boolean showing = hasCallPlayer();
+        if (!isCallTypeVisible() && !showing) return false;
+        final VoIPService service = VoIPService.getSharedInstance();
+        final boolean available = isCallTypeVisible() && service != null && !VoIPService.hasRtmpStream()
+                && service.getCallState() != VoIPService.STATE_WAITING_INCOMING
+                && (service.getCallState() == VoIPService.STATE_ESTABLISHED || service.canPlaySpokenBeforeAnswer() || showing);
+        final MessageObject message = MediaController.getInstance().getPlayingMessageObject();
+        final boolean continuing = showing && !visible && callPlayerSlot.player.lastMessageObject == message;
+        if ((available || continuing) && isPlayableSpokenMessage(message)) {
+            callPlayerSlot.bind(message, create);
+            return true;
+        }
+        callPlayerSlot.hide(create || !visible && message != null);
+        return false;
+    }
+
+    private boolean canControlPlayback() {
+        if (playerOwner == null) return true;
+        return visible && playerOwner.isEnabled() && playerOwner.hasCallPlayer()
+                && playerOwner.callPlayerSlot.surfaces.controlsVisible()
+                && lastMessageObject == MediaController.getInstance().getPlayingMessageObject()
+                && isPlayableSpokenMessage(lastMessageObject);
+    }
+
+    private boolean canControlMic(VoIPService service) {
+        return service != null && service == registeredVoIPService && service == VoIPService.getSharedInstance()
+                && callControlsVisible() && !service.isHangingUp() && !service.mutedByAdmin();
+    }
+
+    private void dismissPlayerControls() {
+        cancelPendingInputEvents();
+        setPressed(false);
+        if (playbackSpeedButton != null && playbackSpeedButton.isSubMenuShowing()) {
+            playbackSpeedButton.closeSubMenu(false);
+        }
+        if (speedHintView != null) {
+            speedHintView.hide(false);
+            speedHintView = null;
+        }
+        slidingSpeed = false;
+    }
+
+    public int getVisiblePanelHeight() {
+        final int primary = visible && currentStyle != STYLE_NOT_SET ? dp(getStyleHeight()) : 0;
+        if (!hasCallPlayer()) return primary;
+        return primary + (primary > 0 ? CallPlayerPanels.gap() : 0) + dp(callPlayerSlot.player.getStyleHeight());
+    }
 
     private boolean checkCallAfterAnimation;
     private boolean checkLiveStoryAfterAnimation;
@@ -425,9 +608,12 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         playButton.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_inappPlayerPlayPause) & 0x19ffffff, 1, dp(14)));
         addView(playButton, LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.LEFT));
         playButton.setOnClickListener(v -> {
+            if (!canControlPlayback()) return;
             if (currentStyle == STYLE_AUDIO_PLAYER) {
-                if (MediaController.getInstance().isMessagePaused()) {
-                    MediaController.getInstance().playMessage(MediaController.getInstance().getPlayingMessageObject());
+                boolean paused = MediaController.getInstance().isMessagePaused();
+                if (playerOwner != null && playerOwner.callPlayerSlot.boundPaused != paused) return;
+                if (paused) {
+                    MediaController.getInstance().playMessageFromUser(MediaController.getInstance().getPlayingMessageObject());
                 } else {
                     MediaController.getInstance().pauseMessage(MediaController.getInstance().getPlayingMessageObject());
                 }
@@ -570,17 +756,40 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         avatars.setVisibility(GONE);
         addView(avatars, LayoutHelper.createFrame(108, 36, Gravity.LEFT | Gravity.TOP));
 
-        muteDrawable = new RLottieDrawable(R.raw.voice_muted, dp(16), dp(20), true, null);
+        muteDrawable = new RLottieDrawable(R.raw.voice_muted, dp(20), dp(20), true, null);
 
         muteButton = new RLottieImageView(context) {
             boolean scheduled;
             boolean pressed;
+            private VoIPService touchService;
+
+            private void cancelMicTouch() {
+                if (touchService == null) return;
+                final long now = SystemClock.uptimeMillis();
+                MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+                onTouchEvent(cancel);
+                cancel.recycle();
+            }
+
+            @Override
+            public void onWindowFocusChanged(boolean hasWindowFocus) {
+                super.onWindowFocusChanged(hasWindowFocus);
+                if (!hasWindowFocus) cancelMicTouch();
+            }
+
+            @Override
+            public void onCancelPendingInputEvents() {
+                super.onCancelPendingInputEvents();
+                setPressed(false);
+                cancelMicTouch();
+            }
 
             private final Runnable toggleMicRunnable = () -> {
-                if (VoIPService.getSharedInstance() == null) {
+                if (!pressed || !canControlMic(touchService)) {
+                    cancelMicTouch();
                     return;
                 }
-                VoIPService.getSharedInstance().setMicMute(false, true, false);
+                touchService.setMicMute(false, true, false);
                 if (muteDrawable.setCustomEndFrame(isMuted ? 15 : 29)) {
                     if (isMuted) {
                         muteDrawable.setCurrentFrame(0);
@@ -595,7 +804,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             };
 
             private final Runnable pressRunnable = () -> {
-                if (!scheduled || VoIPService.getSharedInstance() == null) {
+                if (!scheduled || !canControlMic(touchService)) {
+                    cancelMicTouch();
                     return;
                 }
                 scheduled = false;
@@ -612,19 +822,28 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
             @Override
             public boolean onTouchEvent(MotionEvent event) {
-                if (currentStyle == STYLE_ACTIVE_GROUP_CALL || currentStyle == STYLE_CONNECTING_GROUP_CALL) {
-                    VoIPService service = VoIPService.getSharedInstance();
-                    if (service == null) {
+                if (isCallStyle() || touchService != null) {
+                    final VoIPService service = VoIPService.getSharedInstance();
+                    final int action = event.getActionMasked();
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        if (!canControlMic(service)) return true;
+                        touchService = service;
+                    }
+                    if (service == null || service != touchService) {
+                        touchService = null;
                         AndroidUtilities.cancelRunOnUIThread(pressRunnable);
                         AndroidUtilities.cancelRunOnUIThread(toggleMicRunnable);
                         scheduled = false;
                         pressed = false;
+                        setPressed(false);
+                        cancelLongPress();
                         return true;
                     }
-                    if (event.getAction() == MotionEvent.ACTION_DOWN && service.isMicMute()) {
+                    if (action == MotionEvent.ACTION_DOWN && service.isMicMute()) {
                         AndroidUtilities.runOnUIThread(pressRunnable, 300);
                         scheduled = true;
-                    } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        touchService = null;
                         AndroidUtilities.cancelRunOnUIThread(toggleMicRunnable);
                         if (scheduled) {
                             AndroidUtilities.cancelRunOnUIThread(pressRunnable);
@@ -639,8 +858,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                                 }
                             }
                             muteButton.playAnimation();
-                            if (VoIPService.getSharedInstance() != null) {
-                                VoIPService.getSharedInstance().setMicMute(true, true, false);
+                            if (service == VoIPService.getSharedInstance()) {
+                                service.setMicMute(true, true, false);
                                 try {
                                     muteButton.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                                 } catch (Exception ignore) {}
@@ -675,18 +894,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         addView(muteButton, LayoutHelper.createFrame(36, 36, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
         muteButton.setOnClickListener(v -> {
             VoIPService voIPService = VoIPService.getSharedInstance();
-            if (voIPService == null) {
-                return;
-            }
-            if (voIPService.groupCall != null) {
-                AccountInstance accountInstance = AccountInstance.getInstance(voIPService.getAccount());
-                ChatObject.Call call = voIPService.groupCall;
-                TLRPC.Chat chat = voIPService.getChat();
-                TLRPC.GroupCallParticipant participant = call.participants.get(voIPService.getSelfId());
-                if (participant != null && !participant.can_self_unmute && participant.muted && !ChatObject.canManageCalls(chat)) {
-                    return;
-                }
-            }
+            if (!canControlMic(voIPService)) return;
 
             isMuted = !voIPService.isMicMute();
             voIPService.setMicMute(isMuted, false, true);
@@ -714,6 +922,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         closeButton.setScaleType(ImageView.ScaleType.CENTER);
         addView(closeButton, LayoutHelper.createFrame(36, 36, Gravity.RIGHT | Gravity.TOP, 0, 0, 4, 0));
         closeButton.setOnClickListener(v -> {
+            if (!canControlPlayback()) return;
             if (currentStyle == STYLE_LIVE_LOCATION) {
                 AlertDialog.Builder builder = new AlertDialog.Builder(fragment.getParentActivity(), resourcesProvider);
                 builder.setTitle(getString(R.string.StopLiveLocationAlertToTitle));
@@ -760,6 +969,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         addView(groupCallMessagesContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 96, 3, 96, 0));
 
         setOnClickListener(v -> {
+            if (!canControlPlayback()) return;
             if (currentStyle == STYLE_LIVE_STORY) {
                 final LivePlayer player = LivePlayer.recording;
                 if (player == null) return;
@@ -881,7 +1091,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         playbackSpeedButton.setShowSubmenuByMove(false);
         playbackSpeedButton.setContentDescription(getString(R.string.AccDescrPlayerSpeed));
         playbackSpeedButton.setDelegate(id -> {
-            if (id < 0 || id >= speeds.length) {
+            if (!canControlPlayback() || id < 0 || id >= speeds.length) {
                 return;
             }
             float oldSpeed = MediaController.getInstance().getPlaybackSpeed(isMusic), newSpeed = speeds[id];
@@ -896,6 +1106,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         speedSlider.setRoundRadiusDp(6);
         speedSlider.setDrawShadow(true);
         speedSlider.setOnValueChange((value, isFinal) -> {
+            if (!canControlPlayback()) return;
             slidingSpeed = !isFinal;
             MediaController.getInstance().setPlaybackSpeed(isMusic, speedSlider.getSpeed(value));
         });
@@ -909,8 +1120,11 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             playbackSpeedButton.setPadding(0, 1, 0, 0);
         }
         playbackSpeedButton.setAdditionalXOffset(dp(8));
-        addView(playbackSpeedButton, LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.RIGHT, 0, 0, 36, 0));
+        final FrameLayout.LayoutParams speedParams = LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.RIGHT, 0, 0, 36, 0);
+        if (playerOwner != null) speedParams.rightMargin += dp(4);
+        addView(playbackSpeedButton, speedParams);
         playbackSpeedButton.setOnClickListener(v -> {
+            if (!canControlPlayback()) return;
             float currentPlaybackSpeed = MediaController.getInstance().getPlaybackSpeed(isMusic);
             float newSpeed;
             int index = -1;
@@ -931,6 +1145,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             checkSpeedHint();
         });
         playbackSpeedButton.setOnLongClickListener(view -> {
+            if (!canControlPlayback()) return false;
             final float speed = MediaController.getInstance().getPlaybackSpeed(isMusic);
             speedSlider.setSpeed(speed, false);
             ThemeBind.backgroundColor(speedSlider, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
@@ -941,7 +1156,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             playbackSpeedButton.setDimMenu(.3f);
             playbackSpeedButton.toggleSubMenu(speedSlider, null);
             playbackSpeedButton.setOnMenuDismiss(byButton -> {
-                if (!byButton) {
+                if (!byButton && canControlPlayback()) {
                     playbackSpeedChanged(false, speed, MediaController.getInstance().getPlaybackSpeed(isMusic));
                 }
             });
@@ -994,6 +1209,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
 
     public void onPanTranslationUpdate(float y) {
+        if (hasCallPlayer()) callPlayerSlot.player.onPanTranslationUpdate(y);
         if (speedHintView != null) {
             speedHintView.updatePosition();
         }
@@ -1025,6 +1241,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private PorterDuffColorFilter playButtonFilter, closeButtonFilter;
     private int playButtonFilterColor, closeButtonFilterColor, lastSpeedButtonColor;
     public void updateColors() {
+        if (callPlayerSlot != null && callPlayerSlot.player != null) callPlayerSlot.player.updateColors();
         capsuleBlobDrawable.updateColors();
         float currentPlaybackSpeed = MediaController.getInstance().getPlaybackSpeed(isMusic);
         final int color = getThemedColor(!equals(currentPlaybackSpeed, 1.0f) ? Theme.key_featuredStickers_addButtonPressed : Theme.key_inappPlayerClose);
@@ -1206,6 +1423,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
     private void unregisterCallStateListener() {
         if (registeredVoIPService != null) {
+            if (muteButton != null) muteButton.cancelPendingInputEvents();
             VoIPService service = registeredVoIPService;
             registeredVoIPService = null;
             service.unregisterStateListener(this);
@@ -1225,11 +1443,11 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             Theme.getFragmentContextViewWavesDrawable().removeParent(this);
             capsuleBlobDrawable.stop();
             unregisterCallStateListener();
-            if (callMessagesAnimator != null) {
-                callMessagesAnimator.replace(null, true);
-            }
+            callMessagesAnimator.clear(false);
         }
+        if (currentStyle == STYLE_AUDIO_PLAYER && style != STYLE_AUDIO_PLAYER) dismissPlayerControls();
         currentStyle = style;
+        if (callPlayerSlot != null && style != STYLE_NOT_SET && !isCallStyle()) callPlayerSlot.hide(false);
         frameLayout.setWillNotDraw(currentStyle != STYLE_INACTIVE_GROUP_CALL);
         if (style != STYLE_INACTIVE_GROUP_CALL) {
             notifyButtonEnabled = false;
@@ -1389,9 +1607,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
             boolean isRtmpStream = VoIPService.hasRtmpStream();
             avatars.setVisibility(!isRtmpStream ? VISIBLE : GONE);
-            if (style == STYLE_ACTIVE_GROUP_CALL) {
-                registerCallStateListener();
-            }
+            registerCallStateListener();
             if (avatars.getVisibility() != GONE) {
                 updateAvatars(false);
             } else {
@@ -1441,6 +1657,11 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
     @Override
     protected void onDetachedFromWindow() {
+        if (playerOwner != null) {
+            super.onDetachedFromWindow();
+            return;
+        }
+        if (callPlayerSlot != null) callPlayerSlot.hide(true);
         attachedToWindow = false;
         if (splitMusicPanels != null) {
             splitMusicPanels.remove(this);
@@ -1501,6 +1722,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (playerOwner != null) return;
         attachedToWindow = true;
         removeObservers();
         if (isLocation) {
@@ -1541,7 +1763,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             }
         }
 
-        if (currentStyle == STYLE_ACTIVE_GROUP_CALL || currentStyle == STYLE_CONNECTING_GROUP_CALL) {
+        if (isCallTypeVisible()) {
             Theme.getFragmentContextViewWavesDrawable().addParent(this);
             capsuleBlobDrawable.start();
             registerCallStateListener();
@@ -1572,11 +1794,11 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         }
         if (LivePlayer.recording != null) {
             checkLiveStory(true);
-        } else if (VoIPService.getSharedInstance() != null && !VoIPService.getSharedInstance().isHangingUp() && VoIPService.getSharedInstance().getCallState() != VoIPService.STATE_WAITING_INCOMING && !GroupCallPip.isShowing()) {
+        } else if (supportsCalls && VoIPService.getSharedInstance() != null && !VoIPService.getSharedInstance().isHangingUp() && VoIPService.getSharedInstance().getCallState() != VoIPService.STATE_WAITING_INCOMING && !GroupCallPip.isShowing()) {
             checkCall(true);
         } else if (hasImportingHistory() && !isPlayingVoice()) {
             checkImport(true);
-        } else if (chatActivity != null && chatActivity.getGroupCall() != null && chatActivity.getGroupCall().shouldShowPanel() && !GroupCallPip.isShowing() && !isPlayingVoice()) {
+        } else if (supportsCalls && chatActivity != null && chatActivity.getGroupCall() != null && chatActivity.getGroupCall().shouldShowPanel() && !GroupCallPip.isShowing() && !isPlayingVoice()) {
             checkCall(true);
         } else {
             checkCall(true);
@@ -1610,15 +1832,12 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             if (currentStyle == STYLE_CONNECTING_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL || currentStyle == STYLE_INACTIVE_GROUP_CALL) {
                 checkCall(false);
             }
-            checkPlayer(false);
+            if (!isCallTypeVisible()) checkPlayer(false);
         } else if (id == NotificationCenter.didStartedCall || id == NotificationCenter.groupCallUpdated || id == NotificationCenter.groupCallVisibilityChanged) {
             checkCall(false);
-            if (currentStyle == STYLE_ACTIVE_GROUP_CALL) {
+            if (isCallTypeVisible() && currentStyle == STYLE_ACTIVE_GROUP_CALL) {
                 VoIPService sharedInstance = VoIPService.getSharedInstance();
                 if (sharedInstance != null && sharedInstance.groupCall != null) {
-                    if (id == NotificationCenter.didStartedCall) {
-                        registerCallStateListener();
-                    }
                     int currentCallState = sharedInstance.getCallState();
                     if (currentCallState == VoIPService.STATE_WAIT_INIT || currentCallState == VoIPService.STATE_WAIT_INIT_ACK || currentCallState == VoIPService.STATE_CREATING || currentCallState == VoIPService.STATE_RECONNECTING) {
 
@@ -1654,7 +1873,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             }
             checkImport(false);
         } else if (id == NotificationCenter.messagePlayingSpeedChanged) {
-            updatePlaybackButton(true);
+            if (hasCallPlayer()) callPlayerSlot.player.updatePlaybackButton(true);
+            else updatePlaybackButton(true);
         } else if (id == NotificationCenter.webRtcMicAmplitudeEvent) {
             if (VoIPService.getSharedInstance() == null || VoIPService.getSharedInstance().isMicMute()) {
                 micAmplitude = 0;
@@ -1678,6 +1898,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             }
             avatars.invalidate();
         } else if (id == NotificationCenter.messagePlayingProgressDidChanged) {
+            if (hasCallPlayer()) callPlayerSlot.player.invalidate();
             if (currentStyle == STYLE_AUDIO_PLAYER) {
                 invalidate();
             }
@@ -2019,6 +2240,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
 
     private void checkPlayer(boolean create, boolean paneHandoff) {
+        if (syncCallPlayer(create)) return;
         if (visible && (currentStyle == STYLE_CONNECTING_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL || (currentStyle == STYLE_INACTIVE_GROUP_CALL || currentStyle == STYLE_IMPORTING_MESSAGES) && !isPlayingVoice())) {
             return;
         }
@@ -2183,63 +2405,67 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 visible = true;
                 setPlayerVisibility(VISIBLE, paneHandoff);
             }
-            if (MediaController.getInstance().isMessagePaused()) {
-                playPauseDrawable.setPause(false, !create);
-                playButton.setContentDescription(getString(R.string.AccActionPlay));
+            bindPlayerMessage(messageObject, create, wasVisible, prevStyle);
+        }
+    }
+
+    private void bindPlayerMessage(MessageObject messageObject, boolean create, boolean wasVisible, int prevStyle) {
+        if (MediaController.getInstance().isMessagePaused()) {
+            playPauseDrawable.setPause(false, !create);
+            playButton.setContentDescription(getString(R.string.AccActionPlay));
+        } else {
+            playPauseDrawable.setPause(true, !create);
+            playButton.setContentDescription(getString(R.string.AccActionPause));
+        }
+        if (lastMessageObject != messageObject || prevStyle != STYLE_AUDIO_PLAYER) {
+            lastMessageObject = messageObject;
+            SpannableStringBuilder stringBuilder;
+            if (lastMessageObject.isVoice() || lastMessageObject.isRoundVideo()) {
+                isMusic = false;
+                if (playbackSpeedButton != null) {
+                    playbackSpeedButton.setAlpha(1.0f);
+                    playbackSpeedButton.setEnabled(true);
+                }
+                titleTextView.setPadding(0, 0, dp(44) + joinButtonWidth, 0);
+                stringBuilder = new SpannableStringBuilder(String.format("%s %s", messageObject.getMusicAuthor(), messageObject.getMusicTitle()));
+
+                for (int i = 0; i < 2; i++) {
+                    TextView textView = i == 0 ? titleTextView.getTextView() : titleTextView.getNextTextView();
+                    if (textView == null) {
+                        continue;
+                    }
+                    textView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                }
+
+                updatePlaybackButton(false);
             } else {
-                playPauseDrawable.setPause(true, !create);
-                playButton.setContentDescription(getString(R.string.AccActionPause));
-            }
-            if (lastMessageObject != messageObject || prevStyle != STYLE_AUDIO_PLAYER) {
-                lastMessageObject = messageObject;
-                SpannableStringBuilder stringBuilder;
-                if (lastMessageObject.isVoice() || lastMessageObject.isRoundVideo()) {
-                    isMusic = false;
-                    if (playbackSpeedButton != null) {
+                isMusic = true;
+                if (playbackSpeedButton != null) {
+                    if (messageObject.getDuration() >= 10 * 60) {
                         playbackSpeedButton.setAlpha(1.0f);
                         playbackSpeedButton.setEnabled(true);
-                    }
-                    titleTextView.setPadding(0, 0, dp(44) + joinButtonWidth, 0);
-                    stringBuilder = new SpannableStringBuilder(String.format("%s %s", messageObject.getMusicAuthor(), messageObject.getMusicTitle()));
-
-                    for (int i = 0; i < 2; i++) {
-                        TextView textView = i == 0 ? titleTextView.getTextView() : titleTextView.getNextTextView();
-                        if (textView == null) {
-                            continue;
-                        }
-                        textView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-                    }
-
-                    updatePlaybackButton(false);
-                } else {
-                    isMusic = true;
-                    if (playbackSpeedButton != null) {
-                        if (messageObject.getDuration() >= 10 * 60) {
-                            playbackSpeedButton.setAlpha(1.0f);
-                            playbackSpeedButton.setEnabled(true);
-                            titleTextView.setPadding(0, 0, dp(44) + joinButtonWidth, 0);
-                            updatePlaybackButton(false);
-                        } else {
-                            playbackSpeedButton.setAlpha(0.0f);
-                            playbackSpeedButton.setEnabled(false);
-                            titleTextView.setPadding(0, 0, joinButtonWidth, 0);
-                        }
+                        titleTextView.setPadding(0, 0, dp(44) + joinButtonWidth, 0);
+                        updatePlaybackButton(false);
                     } else {
+                        playbackSpeedButton.setAlpha(0.0f);
+                        playbackSpeedButton.setEnabled(false);
                         titleTextView.setPadding(0, 0, joinButtonWidth, 0);
                     }
-                    stringBuilder = new SpannableStringBuilder(String.format("%s - %s", messageObject.getMusicAuthor(), messageObject.getMusicTitle()));
-                    for (int i = 0; i < 2; i++) {
-                        TextView textView = i == 0 ? titleTextView.getTextView() : titleTextView.getNextTextView();
-                        if (textView == null) {
-                            continue;
-                        }
-                        textView.setEllipsize(TextUtils.TruncateAt.END);
-                    }
+                } else {
+                    titleTextView.setPadding(0, 0, joinButtonWidth, 0);
                 }
-                TypefaceSpan span = new TypefaceSpan(AndroidUtilities.bold(), 0, getThemedColor(Theme.key_inappPlayerPerformer));
-                stringBuilder.setSpan(span, 0, messageObject.getMusicAuthor().length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
-                titleTextView.setText(stringBuilder, !create && wasVisible && isMusic);
+                stringBuilder = new SpannableStringBuilder(String.format("%s - %s", messageObject.getMusicAuthor(), messageObject.getMusicTitle()));
+                for (int i = 0; i < 2; i++) {
+                    TextView textView = i == 0 ? titleTextView.getTextView() : titleTextView.getNextTextView();
+                    if (textView == null) {
+                        continue;
+                    }
+                    textView.setEllipsize(TextUtils.TruncateAt.END);
+                }
             }
+            TypefaceSpan span = new TypefaceSpan(AndroidUtilities.bold(), 0, getThemedColor(Theme.key_inappPlayerPerformer));
+            stringBuilder.setSpan(span, 0, messageObject.getMusicAuthor().length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+            titleTextView.setText(stringBuilder, !create && wasVisible && isMusic);
         }
     }
 
@@ -2550,7 +2776,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 callAvailable = false;
             }
             groupActive = false;
-            if (!isPlayingVoice() && !GroupCallActivity.groupCallUiVisible && supportsCalls && !callAvailable && chatActivity != null) {
+            if (!hasCallPlayer() && !isPlayingVoice() && !GroupCallActivity.groupCallUiVisible && supportsCalls && !callAvailable && chatActivity != null) {
                 ChatObject.Call call = chatActivity.getGroupCall();
                 if (call != null && call.shouldShowPanel()) {
                     callAvailable = true;
@@ -2560,9 +2786,16 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         }
 
         if (!callAvailable) {
+            final boolean collapseWithPlayer = isCallStyle() && hasCallPlayer();
+            if (isCallStyle()) unregisterCallStateListener();
             if (visible && (create && currentStyle == STYLE_NOT_SET || currentStyle == STYLE_INACTIVE_GROUP_CALL || currentStyle == STYLE_ACTIVE_GROUP_CALL || currentStyle == STYLE_CONNECTING_GROUP_CALL)) {
                 visible = false;
-                if (create) {
+                if (create || collapseWithPlayer) {
+                    if (animatorSet != null) {
+                        AnimatorSet old = animatorSet;
+                        animatorSet = null;
+                        old.cancel();
+                    }
                     if (getVisibility() != GONE) {
                         setVisibility(GONE);
                     }
@@ -2709,14 +2942,10 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
                 updateAvatars(avatars.avatarsDrawable.wasDraw && updateAnimated);
             } else {
-                if (voIPService != null && voIPService.groupCall != null) {
-                    updateAvatars(currentStyle == STYLE_ACTIVE_GROUP_CALL);
-                    updateStyle(STYLE_ACTIVE_GROUP_CALL);
-                } else {
-                    updateAvatars(currentStyle == STYLE_CONNECTING_GROUP_CALL);
-                    updateStyle(STYLE_CONNECTING_GROUP_CALL);
-                }
+                updateAvatars(currentStyle == newStyle);
+                updateStyle(newStyle, attachedToWindow && registeredVoIPService != voIPService);
             }
+            if (create && isCallStyle() && topPadding == 0) setTopPadding(AndroidUtilities.dp2(getStyleHeight()));
             if (!visible) {
                 if (!create) {
                     if (animatorSet != null) {
@@ -2761,6 +2990,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
                 visible = true;
                 setVisibility(VISIBLE);
             }
+            syncCallPlayer(create);
         }
     }
 
@@ -2869,6 +3099,49 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
     private final Paint progressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
+    private float getCallSlideOffset() {
+        if (playerOwner != null) {
+            return Math.max(0, getHeight() - playerOwner.callPlayerSlot.surfaces.playerHeight());
+        }
+        if (!isCallStyle() || callPlayerSlot == null || callPlayerSlot.getVisibility() != VISIBLE
+                || !callPlayerSlot.isLaidOut() || !(getParent() instanceof View holder)) return 0f;
+        final float playerTop = callPlayerSlot.getY() - callPlayerSlot.panel.getSeparatedSpacing();
+        return Math.max(0, Math.min(getHeight(), getHeight() + holder.getY() - callPlayerSlot.surfaces.callBottom(playerTop)));
+    }
+
+    private int getCallContentAlpha(float shift) {
+        if (shift <= 0) return 255;
+        return CallPlayerPanels.contentAlpha(getHeight() - shift);
+    }
+
+    private boolean callControlsVisible() {
+        return isCallTypeVisible() && isEnabled() && isShown() && getAlpha() > 0
+                && getParent() instanceof View holder && holder.getAlpha() > 0 && getCallContentAlpha(getCallSlideOffset()) > 0;
+    }
+
+    void drawCallBackground(Canvas canvas, ViewGroup panel, float top, float alpha) {
+        final int p = capsuleBlobDrawable.getRequiredInset();
+        final int height = dp(36) - Math.round(getCallSlideOffset());
+        if (height <= 0) return;
+        final float amount = callPlayerSlot != null && callPlayerSlot.getVisibility() == VISIBLE ? callPlayerSlot.getAlpha() : 0f;
+        final float space = amount > 0 && callPlayerSlot.surfaces.playerHeight() > 0
+                ? Math.max(0, callPlayerSlot.getY() - top - height) : 0f;
+        capsuleBlobDrawable.setBottomLimit(space * .4f, Math.min(1f, 3f * amount));
+        capsuleBlobDrawable.setBounds(panel.getPaddingLeft() - p, -p, panel.getWidth() - panel.getPaddingRight() + p, height + p);
+        capsuleBlobDrawable.setAlpha((int) (255 * alpha));
+        canvas.save();
+        canvas.translate(0, top);
+        capsuleBlobDrawable.draw(canvas);
+        canvas.restore();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN && isCallStyle()
+                && (!callControlsVisible() || event.getY() >= getHeight() - getCallSlideOffset())) return false;
+        return super.dispatchTouchEvent(event);
+    }
+
     public int getCurrentStyle() {
         return currentStyle;
     }
@@ -2881,7 +3154,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         if (drawOverlay && getVisibility() != View.VISIBLE) {
             return;
         }
-        if ((currentStyle == STYLE_ACTIVE_GROUP_CALL || currentStyle == STYLE_CONNECTING_GROUP_CALL)) {
+        final float shift = getCallSlideOffset();
+        if (isCallStyle()) {
             Theme.getFragmentContextViewWavesDrawable().updateState(wasDraw);
             capsuleBlobDrawable.updateState(wasDraw);
 
@@ -2890,22 +3164,34 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             if (collapseTransition) {
                 Theme.getFragmentContextViewWavesDrawable().draw(0, 0 + extraHeight, getMeasuredWidth(), getMeasuredHeight(), canvas, null, Math.min(progress, (1f - collapseProgress)));
             } else {
-                Theme.getFragmentContextViewWavesDrawable().draw(0, 0, getMeasuredWidth(), getMeasuredHeight(), canvas, this, progress);
+                Theme.getFragmentContextViewWavesDrawable().draw(0, 0, getMeasuredWidth(), getMeasuredHeight() - shift, canvas, this, progress);
             }
             invalidate();
         }
-        super.dispatchDraw(canvas);
+        if (shift > 0) {
+            final float remaining = getHeight() - shift;
+            final int alpha = getCallContentAlpha(shift);
+            if (alpha > 0) {
+                final int save = canvas.saveLayerAlpha(0, 0, getWidth(), remaining, alpha);
+                canvas.translate(0, -shift * .5f);
+                super.dispatchDraw(canvas);
+                canvas.restoreToCount(save);
+            }
+        } else {
+            super.dispatchDraw(canvas);
+        }
 
         if (currentStyle == STYLE_AUDIO_PLAYER) {
             MessageObject playingMessageObject = MediaController.getInstance().getPlayingMessageObject();
-            if (playingMessageObject != null) {
+            if (playingMessageObject != null && (playerOwner == null || playingMessageObject == lastMessageObject)) {
                 final float left = -dpf2(1);
                 final float right = getMeasuredWidth() + dpf2(1);
                 final float p = lerp(left, right, playingMessageObject.audioProgress);
-                final float bottom = getMeasuredHeight();
+                final float bottom = getMeasuredHeight() - shift;
                 final float top = bottom - dpf2(2);
 
                 progressPaint.setColor(getThemedColor(Theme.key_telegram_color));
+                if (shift > 0) progressPaint.setAlpha(progressPaint.getAlpha() * getCallContentAlpha(shift) / 255);
                 canvas.drawRoundRect(left, top, p, bottom, dpf2(1), dpf2(1), progressPaint);
             }
         }
@@ -2942,8 +3228,17 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
 
     @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == GONE && changedView == getParent() && !visible && registeredVoIPService == null && isCallStyle()) {
+            updateStyle(STYLE_NOT_SET);
+        }
+    }
+
+    @Override
     public void onStateChanged(int state) {
         updateCallTitle();
+        if (attachedToWindow && isCallTypeVisible()) syncCallPlayer(false);
     }
 
     private void updateCallTitle() {
@@ -2993,9 +3288,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             } else if (service.getUser() != null) {
                 TLRPC.User user = service.getUser();
                 if (chatActivity != null && chatActivity.getCurrentUser() != null && chatActivity.getCurrentUser().id == user.id) {
-                    titleTextView.setText(getString(R.string.ReturnToCall));
+                    titleTextView.setText(getString(R.string.ReturnToCall), registeredVoIPService == service);
                 } else {
-                    titleTextView.setText(ContactsController.formatName(user.first_name, user.last_name));
+                    titleTextView.setText(ContactsController.formatName(user.first_name, user.last_name), registeredVoIPService == service);
                 }
             }
         }

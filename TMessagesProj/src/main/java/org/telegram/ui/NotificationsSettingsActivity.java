@@ -728,14 +728,7 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
 
                 });
-            }
-
-
-
-
-
-
-else if (position == pinnedMessageRow) {
+            } else if (position == pinnedMessageRow) {
                 SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
                 SharedPreferences.Editor editor = preferences.edit();
                 enabled = preferences.getBoolean("PinnedMessages", true);
@@ -1029,7 +1022,7 @@ else if (position == pinnedMessageRow) {
                     view = new TextDetailSettingsCell(mContext);
                     break;
                 case 3:
-                    view = new NotificationsCheckCell(mContext, 21, 64, true, resourceProvider);
+                    view = new NotificationsCheckCell(mContext, 21, 64, true, resourceProvider).useSettingsIcons();
                     break;
                 case 4:
                     view = new ShadowSectionCell(mContext, resourceProvider);

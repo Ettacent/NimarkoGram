@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  *  Copyright 2016 The WebRTC project authors. All Rights Reserved.
  *
@@ -88,7 +90,8 @@ public class VoIPEglRenderer implements VideoSink {
     // TODO(bugs.webrtc.org/8491): Remove NoSynchronizedMethodCheck suppression.
     @SuppressWarnings("NoSynchronizedMethodCheck")
     public synchronized void run() {
-      if (surface != null && eglBase != null && (background ? !eglBase.hasBackgroundSurface() : !eglBase.hasSurface())) {
+      if (surface == null || eglBase == null || (background ? eglBase.hasBackgroundSurface() : eglBase.hasSurface())) return;
+      try {
         if (surface instanceof Surface) {
           eglBase.createSurface((Surface) surface);
         } else if (surface instanceof SurfaceTexture) {
@@ -113,6 +116,9 @@ public class VoIPEglRenderer implements VideoSink {
             eglBase.makeCurrent();
           }
         }
+      } catch (RuntimeException error) {
+        logE("Unable to attach renderer surface", error);
+        releaseSurfaceOnRenderThread(background);
       }
     }
   }
@@ -246,14 +252,8 @@ public class VoIPEglRenderer implements VideoSink {
       // Create EGL context on the newly created render thread. It should be possibly to create the
       // context on this thread and make it current on the render thread, but this causes failure on
       // some Marvel based JB devices. https://bugs.chromium.org/p/webrtc/issues/detail?id=6350.
-      renderThreadHandler.post(() -> {
-        // If sharedContext is null, then texture frames are disabled. This is typically for old
-        // devices that might not be fully spec compliant, so force EGL 1.0 since EGL 1.4 has
-        // caused trouble on some weird devices.
-        logD("VoIPEglBase.create context, shared: " + (sharedContext != null));
-        eglBase = VoIPEglBase.create(sharedContext, configAttributes);
-      });
-      renderThreadHandler.post(eglSurfaceCreationRunnable);
+      final Handler owner = renderThreadHandler;
+      owner.post(() -> createRendererContext(owner, sharedContext, configAttributes, true));
     }
   }
 
@@ -277,6 +277,27 @@ public class VoIPEglRenderer implements VideoSink {
 
   public void createBackgroundSurface(SurfaceTexture surface) {
     createEglSurfaceInternal(surface, true);
+  }
+
+  private void createRendererContext(Handler owner, @Nullable EglBase.Context sharedContext,
+      int[] configAttributes, boolean retry) {
+    synchronized (handlerLock) {
+      if (owner != renderThreadHandler) return;
+    }
+    try {
+      eglBase = VoIPEglBase.create(sharedContext, configAttributes);
+    } catch (RuntimeException error) {
+      logE("Unable to create renderer context", error);
+      if (retry) {
+        owner.postDelayed(() -> createRendererContext(owner, sharedContext, configAttributes, false), 250);
+      }
+      return;
+    }
+    synchronized (handlerLock) {
+      if (owner != renderThreadHandler) return;
+    }
+    eglSurfaceCreationRunnable.run();
+    eglSurfaceBackgroundCreationRunnable.run();
   }
 
   private void createEglSurfaceInternal(Object surface, boolean background) {
@@ -311,26 +332,28 @@ public class VoIPEglRenderer implements VideoSink {
         return;
       }
       // Release EGL and GL resources on render thread.
-      renderThreadHandler.postAtFrontOfQueue(() -> {
-        // Detach current shader program.
-        synchronized (EglBase.lock) {
-          GLES20.glUseProgram(/* program= */ 0);
-        }
-        if (drawer != null) {
-          drawer.release();
+      if (!renderThreadHandler.postAtFrontOfQueue(() -> {
+        try {
+          if (eglBase != null) {
+            releaseResource(() -> {
+              synchronized (EglBase.lock) {
+                GLES20.glUseProgram(0);
+              }
+            });
+          }
+          if (drawer != null) releaseResource(drawer::release);
+          releaseResource(frameDrawer::release);
+          releaseResource(bitmapTextureFramebuffer::release);
+          if (eglBase != null) releaseResource(eglBase::release);
+        } finally {
           drawer = null;
-        }
-        frameDrawer.release();
-        bitmapTextureFramebuffer.release();
-        if (eglBase != null) {
-          logD("eglBase detach and release.");
-          eglBase.detachCurrent();
-          eglBase.release();
           eglBase = null;
+          frameListeners.clear();
+          eglCleanupBarrier.countDown();
         }
-        frameListeners.clear();
+      })) {
         eglCleanupBarrier.countDown();
-      });
+      }
       final Looper renderLooper = renderThreadHandler.getLooper();
       // TODO(magjed): Replace this post() with renderLooper.quitSafely() when API support >= 18.
       renderThreadHandler.post(() -> {
@@ -543,20 +566,18 @@ public class VoIPEglRenderer implements VideoSink {
   public void releaseEglSurface(final Runnable completionCallback, boolean background) {
     // Ensure that the render thread is no longer touching the Surface before returning from this
     // function.
-    eglSurfaceCreationRunnable.setSurface(null /* surface */);
+    final EglSurfaceCreation creation = background ? eglSurfaceBackgroundCreationRunnable : eglSurfaceCreationRunnable;
+    creation.setSurface(null);
     synchronized (handlerLock) {
       if (renderThreadHandler != null) {
-        renderThreadHandler.removeCallbacks(eglSurfaceCreationRunnable);
-        renderThreadHandler.postAtFrontOfQueue(() -> {
-          if (eglBase != null) {
-            eglBase.detachCurrent();
-            eglBase.releaseSurface(background);
+        renderThreadHandler.removeCallbacks(creation);
+        if (renderThreadHandler.postAtFrontOfQueue(() -> {
+          try {
+            releaseSurfaceOnRenderThread(background);
+          } finally {
+            if (completionCallback != null) completionCallback.run();
           }
-          if (completionCallback != null) {
-            completionCallback.run();
-          }
-        });
-        return;
+        })) return;
       }
     }
     if (completionCallback != null) {
@@ -575,6 +596,29 @@ public class VoIPEglRenderer implements VideoSink {
     }
   }
 
+  private void releaseResource(Runnable dispose) {
+    try {
+      dispose.run();
+    } catch (RuntimeException error) {
+      logE("Unable to free renderer resource", error);
+    }
+  }
+
+  private void releaseSurfaceOnRenderThread(boolean background) {
+    if (eglBase == null) return;
+    try {
+      eglBase.detachCurrent();
+    } catch (RuntimeException error) {
+      logE("Unable to detach renderer surface", error);
+    }
+    try {
+      eglBase.releaseSurface(background);
+      if (background && eglBase.hasSurface()) eglBase.makeCurrent();
+    } catch (RuntimeException error) {
+      logE("Unable to release renderer surface", error);
+    }
+  }
+
   private void clearSurfaceOnRenderThread(float r, float g, float b, float a) {
     if (eglBase != null && eglBase.hasSurface()) {
       logD("clearSurface");
@@ -588,7 +632,7 @@ public class VoIPEglRenderer implements VideoSink {
       GLES20.glClearColor(r, g, b, a);
       GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
       eglBase.swapBuffers(true);
-      eglBase.makeCurrent();
+      if (eglBase.hasSurface()) eglBase.makeCurrent();
     }
   }
 

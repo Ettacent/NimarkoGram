@@ -182,7 +182,7 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         m.put(ChatActivity.OPTION_FORWARD, R.drawable.msg_forward);
         m.put(ChatActivity.OPTION_EDIT, R.drawable.msg_edit);
         m.put(ChatActivity.OPTION_PIN, R.drawable.msg_pin);
-        m.put(ChatActivity.OPTION_SAVE_TO_GALLERY, R.drawable.msg_gallery);
+        m.put(ChatActivity.OPTION_SAVE_TO_GALLERY, R.drawable.msg_photos_solar);
         m.put(ChatActivity.OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC, R.drawable.msg_download);
         m.put(ChatActivity.OPTION_SHARE, R.drawable.msg_shareout);
         m.put(ChatActivity.OPTION_TRANSLATE, R.drawable.msg_translate);

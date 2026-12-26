@@ -1108,7 +1108,7 @@ public class PrivacySettingsActivity extends BaseFragment implements Notificatio
                     view = new ShadowSectionCell(mContext);
                     break;
                 case 5:
-                    view = new TextCell(mContext);
+                    view = new TextCell(mContext).useSettingsIcons();
                     break;
                 case 3:
                 default:

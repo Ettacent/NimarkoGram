@@ -167,6 +167,8 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
             new Class[]{Context.class, AttributeSet.class, int.class, int.class};
 
     private final RecyclerViewDataObserver mObserver = new RecyclerViewDataObserver();
+    private Runnable mPrefetchRecovery;
+    private boolean mRecoverPrefetchOnExit;
 
     public final Recycler mRecycler = new Recycler();
 
@@ -868,6 +870,7 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
 
     private void setAdapterInternal(@Nullable Adapter adapter, boolean compatibleWithPrevious,
             boolean removeAndRecycleViews) {
+        cancelPrefetchRecovery();
         if (mAdapter != null) {
             mAdapter.unregisterAdapterDataObserver(mObserver);
             mAdapter.onDetachedFromRecyclerView(this);
@@ -2066,6 +2069,7 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
         }
         stopScroll();
         mIsAttached = false;
+        cancelPrefetchRecovery();
         if (mLayout != null) {
             mLayout.dispatchDetachedFromWindow(this, mRecycler);
         }
@@ -2597,6 +2601,30 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
         }
     }
 
+    void schedulePrefetchRecovery(@Nullable Adapter<?> adapter) {
+        if (!mIsAttached || adapter == null || adapter != mAdapter || mPrefetchRecovery != null) return;
+        mPrefetchRecovery = new Runnable() {
+            @Override
+            public void run() {
+                if (mPrefetchRecovery != this) return;
+                if (isComputingLayout()) {
+                    mRecoverPrefetchOnExit = true;
+                    return;
+                }
+                mPrefetchRecovery = null;
+                if (mIsAttached && adapter == mAdapter) mObserver.onChanged();
+            }
+        };
+        postOnAnimation(mPrefetchRecovery);
+    }
+
+    private void cancelPrefetchRecovery() {
+        if (mPrefetchRecovery == null) return;
+        removeCallbacks(mPrefetchRecovery);
+        mPrefetchRecovery = null;
+        mRecoverPrefetchOnExit = false;
+    }
+
     void onEnterLayoutOrScroll() {
         mLayoutOrScrollCounter++;
     }
@@ -2613,6 +2641,10 @@ public class RecyclerView extends ViewGroup implements ScrollingView,
                         + "Some calls are not matching" + exceptionLabel());
             }
             mLayoutOrScrollCounter = 0;
+            if (mRecoverPrefetchOnExit) {
+                mRecoverPrefetchOnExit = false;
+                postOnAnimation(mPrefetchRecovery);
+            }
             if (enableChangeEvents) {
                 dispatchContentChangedIfNecessary();
                 dispatchPendingImportantForAccessibilityChanges();

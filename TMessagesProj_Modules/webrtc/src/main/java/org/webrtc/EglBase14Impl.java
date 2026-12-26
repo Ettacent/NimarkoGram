@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  *  Copyright 2015 The WebRTC project authors. All Rights Reserved.
  *
@@ -28,6 +30,12 @@ import androidx.annotation.Nullable;
 @SuppressWarnings("ReferenceEquality") // We want to compare to EGL14 constants.
 class EglBase14Impl implements EglBase14 {
   private static final String TAG = "EglBase14Impl";
+
+  private static GLException eglFailure(String operation) {
+    final int error = EGL14.eglGetError();
+    return new GLException(error, operation + ": 0x" + Integer.toHexString(error));
+  }
+
   private static final EglConnection EGL_NO_CONNECTION = new EglConnection();
 
   private EGLSurface eglSurface = EGL14.EGL_NO_SURFACE;
@@ -61,10 +69,15 @@ class EglBase14Impl implements EglBase14 {
 
     public EglConnection(EGLContext sharedContext, int[] configAttributes) {
       eglDisplay = getEglDisplay();
-      eglConfig = getEglConfig(eglDisplay, configAttributes);
-      final int openGlesVersion = EglBase.getOpenGlesVersionFromConfig(configAttributes);
-      Logging.d(TAG, "Using OpenGL ES version " + openGlesVersion);
-      eglContext = createEglContext(sharedContext, eglDisplay, eglConfig, openGlesVersion);
+      try {
+        eglConfig = getEglConfig(eglDisplay, configAttributes);
+        final int openGlesVersion = EglBase.getOpenGlesVersionFromConfig(configAttributes);
+        Logging.d(TAG, "Using OpenGL ES version " + openGlesVersion);
+        eglContext = createEglContext(sharedContext, eglDisplay, eglConfig, openGlesVersion);
+      } catch (RuntimeException | Error failure) {
+        EGL14.eglTerminate(eglDisplay);
+        throw failure;
+      }
 
       // Ref count delegate with release callback.
       refCountDelegate = new RefCountDelegate(() -> {
@@ -119,8 +132,7 @@ class EglBase14Impl implements EglBase14 {
 
       synchronized (EglBase.lock) {
         if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
-          throw new GLException(EGL14.eglGetError(),
-              "eglMakeCurrent failed: 0x" + Integer.toHexString(EGL14.eglGetError()));
+          throw eglFailure("eglMakeCurrent failed");
         }
       }
       currentSurface = eglSurface;
@@ -130,8 +142,7 @@ class EglBase14Impl implements EglBase14 {
       synchronized (EglBase.lock) {
         if (!EGL14.eglMakeCurrent(
                 eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)) {
-          throw new GLException(EGL14.eglGetError(),
-              "eglDetachCurrent failed: 0x" + Integer.toHexString(EGL14.eglGetError()));
+          throw eglFailure("eglDetachCurrent failed");
         }
       }
       currentSurface = EGL14.EGL_NO_SURFACE;
@@ -179,8 +190,7 @@ class EglBase14Impl implements EglBase14 {
         eglConnection.getDisplay(), eglConnection.getConfig(), surface, surfaceAttribs, 0);
     if (eglSurface == null || eglSurface == EGL14.EGL_NO_SURFACE) {
       eglSurface = EGL14.EGL_NO_SURFACE;
-      throw new GLException(EGL14.eglGetError(),
-          "Failed to create window surface: 0x" + Integer.toHexString(EGL14.eglGetError()));
+      throw eglFailure("Failed to create window surface");
     }
   }
 
@@ -200,9 +210,7 @@ class EglBase14Impl implements EglBase14 {
         eglConnection.getDisplay(), eglConnection.getConfig(), surfaceAttribs, 0);
     if (eglSurface == null || eglSurface == EGL14.EGL_NO_SURFACE) {
       eglSurface = EGL14.EGL_NO_SURFACE;
-      throw new GLException(EGL14.eglGetError(),
-          "Failed to create pixel buffer surface with size " + width + "x" + height + ": 0x"
-              + Integer.toHexString(EGL14.eglGetError()));
+      throw eglFailure("Failed to create pixel buffer surface with size " + width + "x" + height);
     }
   }
 
@@ -301,13 +309,11 @@ class EglBase14Impl implements EglBase14 {
   private static EGLDisplay getEglDisplay() {
     EGLDisplay eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
     if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
-      throw new GLException(EGL14.eglGetError(),
-          "Unable to get EGL14 display: 0x" + Integer.toHexString(EGL14.eglGetError()));
+      throw eglFailure("Unable to get EGL14 display");
     }
     int[] version = new int[2];
     if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
-      throw new GLException(EGL14.eglGetError(),
-          "Unable to initialize EGL14: 0x" + Integer.toHexString(EGL14.eglGetError()));
+      throw eglFailure("Unable to initialize EGL14");
     }
     return eglDisplay;
   }
@@ -318,8 +324,7 @@ class EglBase14Impl implements EglBase14 {
     int[] numConfigs = new int[1];
     if (!EGL14.eglChooseConfig(
             eglDisplay, configAttributes, 0, configs, 0, configs.length, numConfigs, 0)) {
-      throw new GLException(EGL14.eglGetError(),
-          "eglChooseConfig failed: 0x" + Integer.toHexString(EGL14.eglGetError()));
+      throw eglFailure("eglChooseConfig failed");
     }
     if (numConfigs[0] <= 0) {
       throw new RuntimeException("Unable to find any matching EGL config");
@@ -344,8 +349,7 @@ class EglBase14Impl implements EglBase14 {
       eglContext = EGL14.eglCreateContext(eglDisplay, eglConfig, rootContext, contextAttributes, 0);
     }
     if (eglContext == EGL14.EGL_NO_CONTEXT) {
-      throw new GLException(EGL14.eglGetError(),
-          "Failed to create EGL context: 0x" + Integer.toHexString(EGL14.eglGetError()));
+      throw eglFailure("Failed to create EGL context");
     }
     return eglContext;
   }

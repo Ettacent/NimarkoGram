@@ -27,6 +27,7 @@ import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
 import app.nimarkogram.messenger.utils.ui.MonetHelper;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -48,6 +49,12 @@ public class NotificationsCheckCell extends FrameLayout {
     private TextView multilineValueTextView;
     @SuppressWarnings("FieldCanBeLocal")
     private ImageView imageView;
+    private boolean settingsIcons;
+
+    public NotificationsCheckCell useSettingsIcons() {
+        settingsIcons = true;
+        return this;
+    }
     private Switch checkBox;
     private boolean needDivider;
     private boolean drawLine = true;
@@ -176,7 +183,11 @@ public class NotificationsCheckCell extends FrameLayout {
                 && TextUtils.equals(text, textView.getText()) && SettingsValueTransition.motionEnabled();
         textView.setText(text);
         if (imageView != null) {
-            imageView.setImageResource(iconResId);
+            if (settingsIcons) {
+                SettingsIcon.set(imageView, iconResId, 48);
+            } else {
+                imageView.setImageResource(iconResId);
+            }
             ThemeBind.colorFilter(imageView, Theme.key_dialogIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         }
         checkBox.setChecked(checked, iconType, animationsEnabled);

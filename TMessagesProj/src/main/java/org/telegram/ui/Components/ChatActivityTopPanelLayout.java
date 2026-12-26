@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -15,6 +17,7 @@ import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 
 import me.vkryl.android.animator.ListAnimator;
@@ -31,8 +34,16 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
     BlurredBackgroundDrawable backgroundDrawable;
 
+    private final CallPlayerPanels playerPanels = new CallPlayerPanels(this);
+
     public void setBlurredBackground(BlurredBackgroundDrawable background) {
+        setBlurredBackground(background, null);
+    }
+
+    public void setBlurredBackground(BlurredBackgroundDrawable background, BlurredBackgroundDrawableViewFactory factory) {
         backgroundDrawable = background;
+        playerPanels.setBackground(background, factory);
+        if (isLaidOut()) checkBoundsAndClipping();
     }
 
     @Override
@@ -57,14 +68,15 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        return super.dispatchTouchEvent(ev)
-                || ev.getAction() == MotionEvent.ACTION_DOWN && backgroundDrawable != null && getSharedBackgroundOffset() >= 0 && backgroundDrawable.getBounds().contains((int) ev.getX(), (int) ev.getY());
+        if (playerPanels.outside(ev)) return ev.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN;
+        return super.dispatchTouchEvent(ev) || playerPanels.backgroundHit(ev);
     }
 
     private final Path clipPath = new Path();
     private final RectF clipRectF = new RectF();
 
     private void checkBoundsAndClipping() {
+        if (playerPanels != null && playerPanels.layout(clipPath, dp(18))) return;
         final float bgHeight = getMetadata().getTotalHeight();
         final float bgAlpha = getMetadata().getTotalVisibility();
 
@@ -82,6 +94,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     }
 
     public void updateColors() {
+        playerPanels.updateColors();
         if (backgroundDrawable != null) {
             backgroundDrawable.updateColors();
         }
@@ -97,6 +110,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     public void setCallFragmentContextView(FragmentContextView fragmentContextView) {
         callFragmentContextView = fragmentContextView;
         callFragmentContextView.getCapsuleBlobDrawable().setCallback(this);
+        playerPanels.attach(callFragmentContextView);
     }
 
     @Override
@@ -110,6 +124,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
         if (backgroundDrawable != null && getSharedBackgroundOffset() >= 0) {
             backgroundDrawable.draw(canvas);
+            playerPanels.draw(canvas);
         }
 
         boolean callDrawn = false;
@@ -126,16 +141,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
                     }
 
                     if (callFragmentContextView == view || callFragmentContextView.getParent() == view) {
-                        final CapsuleBlobDrawable capsuleBlobDrawable = callFragmentContextView.getCapsuleBlobDrawable();
-
-                        final int p = capsuleBlobDrawable.getRequiredInset();
-                        final int h = dp(36) + p * 2;
-                        capsuleBlobDrawable.setBounds(getPaddingLeft() - p, -p, getMeasuredWidth() - getPaddingRight() + p, -p + h);
-                        capsuleBlobDrawable.setAlpha((int) (255 * alpha));
-                        canvas.save();
-                        canvas.translate(0, top);
-                        capsuleBlobDrawable.draw(canvas);
-                        canvas.restore();
+                        callFragmentContextView.drawCallBackground(canvas, this, top, alpha);
 
                         callDrawn = true;
                     }
@@ -153,7 +159,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
             final float position = entry.getPosition();
             final float alpha = entry.getVisibility() * Math.min(1, position);
 
-            if (alpha <= 0) {
+            if (alpha <= 0 || playerPanels.skipDivider(view)) {
                 continue;
             }
 
@@ -174,7 +180,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     }
     @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         int save = canvas.save();
-        if (!(child instanceof IndependentPanel)) canvas.clipPath(clipPath);
+        if (!(child instanceof IndependentPanel)) canvas.clipPath(playerPanels.clipFor(child, clipPath));
         else canvas.clipRect(0, 0, getWidth(), getHeight());
         boolean result = super.drawChild(canvas, child, drawingTime);
         canvas.restoreToCount(save);

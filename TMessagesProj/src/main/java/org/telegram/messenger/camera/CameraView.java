@@ -558,9 +558,14 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
             if (cameraSessionRecording == closingSession) {
                 cameraSessionRecording = null;
             }
+            final CameraGLThread thread = cameraThread;
+            final int generation = nmCamera2OpenGeneration[1];
             nmDestroyCameraSession(closingSession, false, null, () -> {
+                if (generation != nmCamera2OpenGeneration[1]) return;
                 closingDualCamera = false;
-                enableDualInternal();
+                if (dual && thread != null && thread == cameraThread && !thread.shutdownRequested) {
+                    enableDualInternal();
+                }
             });
             addToDualWait(400L);
             return;
@@ -595,19 +600,30 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         }
         if (!useCameraX && !isFrontface && "samsung".equalsIgnoreCase(Build.MANUFACTURER)
                 && !toggledDualAsSave && cameraSession[0] != null) {
-            final Handler handler = cameraThread != null ? cameraThread.getHandler() : null;
-            if (handler != null) {
-                cameraThread.sendMessage(handler.obtainMessage(cameraThread.BLUR_CAMERA1), 0);
+            final CameraGLThread thread = cameraThread;
+            final Handler handler = thread != null ? thread.getHandler() : null;
+            updateCameraInfoSize(1);
+            final CameraInfo secondary = info[1];
+            if (handler == null || thread.shutdownRequested || secondary == null) {
+                dual = false;
+                dualCameraAppeared = false;
+                onDualCameraFailure();
+                return;
             }
-            cameraSession[0].destroy(false, null, () -> {
-                initFirstCameraAfterSecond = true;
-                updateCameraInfoSize(1);
-                if (handler != null) {
-                    cameraThread.sendMessage(handler.obtainMessage(cameraThread.DO_DUAL_START, info[1].cameraId, 0, dualMatrix), 0);
+            thread.sendMessage(handler.obtainMessage(thread.BLUR_CAMERA1), 0);
+            final CameraSessionWrapper primary = cameraSession[0];
+            final int generation = ++nmCamera2OpenGeneration[0];
+            cameraSession[0] = null;
+            if (cameraSessionRecording == primary) cameraSessionRecording = null;
+            primary.destroy(false, null, () -> {
+                if (thread != cameraThread || thread.shutdownRequested || generation != nmCamera2OpenGeneration[0]
+                        || cameraSession[0] != null || cameraSession[1] != null || !dual) {
+                    return;
                 }
+                initFirstCameraAfterSecond = true;
+                thread.sendMessage(handler.obtainMessage(thread.DO_DUAL_START, secondary.cameraId, 0, dualMatrix), 0);
                 addToDualWait(1200L);
             });
-            cameraSession[0] = null;
             return;
         }
         updateCameraInfoSize(1);
@@ -1165,6 +1181,8 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
         nmClearCameraXInitialWideWait(null);
 
         cameraThread = null;
+        closingDualCamera = false;
+        initFirstCameraAfterSecond = false;
         for (int i = 0; i < cameraSession.length; i++) {
             ++nmCameraXOpenGeneration[i];
             ++nmCamera2OpenGeneration[i];
@@ -1401,6 +1419,8 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
     @Override
     public void destroy(boolean async, final Runnable beforeDestroyRunnable) {
         nmClearCameraXInitialWideWait(null);
+        closingDualCamera = false;
+        initFirstCameraAfterSecond = false;
         for (int i = 0; i < 2; ++i) {
             nmCameraXOpenGeneration[i]++;
             nmCamera2OpenGeneration[i]++;

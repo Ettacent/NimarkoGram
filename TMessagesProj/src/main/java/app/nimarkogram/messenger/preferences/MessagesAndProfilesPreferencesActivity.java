@@ -646,12 +646,8 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
                             break;
                         case VIEW_TYPE_HOURS: {
                             ProfileHoursCell cell = (ProfileHoursCell) holder.itemView;
-                            cell.setOnTimezoneSwitchClick(v -> {
-                                localTime = !localTime;
-                                hoursExpanded = true;
-                                changeHours();
-                            });
-                            cell.set(fullUser == null ? null : fullUser.business_work_hours, hoursExpanded, localTime, businessLocationPreviewRow >= 0);
+                            cell.setOnTimezoneSwitchClick(v -> changeHours(cell, true));
+                            bindHours(cell);
                             break;
                         }
                         case VIEW_TYPE_CHANNEL: {
@@ -750,8 +746,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
                 } else if (position == birthdayPreviewRow) {
                     editBirthday();
                 } else if (position == businessHoursPreviewRow) {
-                    hoursExpanded = !hoursExpanded;
-                    changeHours();
+                    if (view instanceof ProfileHoursCell) changeHours((ProfileHoursCell) view, false);
                 } else if (position == businessLocationPreviewRow) {
                     openLocation();
                 } else if (position == channelPreviewRow) {
@@ -859,7 +854,12 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             listView.setSections(true);
             addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
-            DefaultItemAnimator itemAnimator = new DefaultItemAnimator();
+            DefaultItemAnimator itemAnimator = new ProfileActivity.ProfileItemAnimator() {
+                @Override
+                protected int hoursPosition() {
+                    return businessHoursPreviewRow;
+                }
+            };
             itemAnimator.setDurations(350);
             itemAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
             itemAnimator.setDelayAnimations(false);
@@ -892,14 +892,18 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             listView.setPadding(listView.getPaddingLeft(), listView.getPaddingTop(), listView.getPaddingRight(), bottom);
         }
 
-        private void changeHours() {
-            if (businessHoursPreviewRow < 0 || listView == null || listAdapter == null) return;
-            LinearLayoutManager manager = (LinearLayoutManager) listView.getLayoutManager();
-            int first = manager.findFirstVisibleItemPosition();
-            View anchor = first < 0 ? null : manager.findViewByPosition(first);
-            int top = anchor == null ? 0 : anchor.getTop() - listView.getPaddingTop();
-            listAdapter.notifyItemChanged(businessHoursPreviewRow);
-            if (anchor != null) manager.scrollToPositionWithOffset(first, top);
+        private void bindHours(ProfileHoursCell cell) {
+            cell.set(fullUser == null ? null : fullUser.business_work_hours, hoursExpanded, localTime, businessLocationPreviewRow >= 0);
+        }
+
+        private void changeHours(ProfileHoursCell cell, boolean timezone) {
+            if (listView == null || businessHoursPreviewRow < 0 || cell.getParent() != listView
+                    || listView.getChildAdapterPosition(cell) != businessHoursPreviewRow
+                    || fullUser == null || fullUser.business_work_hours == null || !canUseProfile()
+                    || !cell.canExpand()) return;
+            if (timezone) localTime = !localTime;
+            hoursExpanded = timezone || !hoursExpanded;
+            bindHours(cell);
         }
 
         private void updateRows() {

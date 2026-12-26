@@ -4679,7 +4679,7 @@ public class NotificationsController extends BaseController implements Notificat
         return new Runnable() {
             @Override public void run() {
                 if (pendingBannerEvent != event || bannerDelivery != bannerDeliveryGeneration || delivery.isComplete()) return;
-                long remaining = timeoutAt + delivery.getArchiveWaitMillis() - SystemClock.elapsedRealtime();
+                long remaining = timeoutAt + delivery.getPresentationWaitMillis() - SystemClock.elapsedRealtime();
                 if (remaining > 0) {
                     notificationsQueue.postRunnable(this, remaining);
                 } else if (delivery.complete()) {

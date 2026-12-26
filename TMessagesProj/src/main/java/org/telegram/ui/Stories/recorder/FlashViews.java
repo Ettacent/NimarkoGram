@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Stories.recorder;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -98,24 +100,36 @@ public class FlashViews {
         paint.setAlpha(0);
     }
 
+    private Object photoFlash;
+
     public void flash(Utilities.Callback<Utilities.Callback<Runnable>> takePicture) {
+        final Object token = photoFlash = new Object();
         setScreenBrightness(intensityValue());
-        flashTo(1f, 320, () -> {
-            AndroidUtilities.runOnUIThread(() -> {
-                takePicture.run(done -> {
-                    setScreenBrightness(-1f);
-                    AndroidUtilities.runOnUIThread(() -> {
-                        flashTo(0f, 240, done);
-                    }, 80);
-                });
-            }, 320);
-        });
+        flashTo(1f, 320, () -> AndroidUtilities.runOnUIThread(() -> {
+            if (photoFlash != token) return;
+            takePicture.run(done -> {
+                if (photoFlash != token) return;
+                setScreenBrightness(-1f);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (photoFlash != token) return;
+                    flashTo(0f, 240, () -> {
+                        if (photoFlash != token) return;
+                        photoFlash = null;
+                        if (done != null) done.run();
+                    });
+                }, 80);
+            });
+        }, 320));
+    }
+
+    void cancelPhotoFlash() {
+        if (photoFlash != null) flashOut();
     }
 
     private void setScreenBrightness(float value) {
         if (windowView != null && windowViewParams != null) {
             windowViewParams.screenBrightness = value;
-            if (windowManager != null) {
+            if (windowManager != null && windowView.isAttachedToWindow()) {
                 windowManager.updateViewLayout(windowView, windowViewParams);
             }
         } else {
@@ -138,12 +152,41 @@ public class FlashViews {
         flashTo(0, 240, null);
     }
 
+    private Window recordingWindow;
+    private float previousWindowBrightness;
+
+    public void setRecordingFlash(@Nullable Activity activity, boolean enabled) {
+        if (enabled == (recordingWindow != null)) return;
+        if (enabled) {
+            if (activity == null) activity = AndroidUtilities.findActivity(context);
+            if (activity == null || activity.isFinishing()) return;
+            Window window = activity.getWindow();
+            if (window == null) return;
+            WindowManager.LayoutParams params = window.getAttributes();
+            recordingWindow = window;
+            previousWindowBrightness = params.screenBrightness;
+            params.screenBrightness = 1f;
+            window.setAttributes(params);
+        } else {
+            Window window = recordingWindow;
+            recordingWindow = null;
+            WindowManager.LayoutParams params = window.getAttributes();
+            if (params.screenBrightness == 1f) {
+                params.screenBrightness = previousWindowBrightness;
+                window.setAttributes(params);
+            }
+        }
+        flashTo(enabled ? 1f : 0f, enabled ? 320 : 240, null);
+    }
+
     public void flashIn(Runnable done) {
+        photoFlash = null;
         setScreenBrightness(intensityValue());
         flashTo(1f, 320, done);
     }
 
     public void flashOut() {
+        photoFlash = null;
         setScreenBrightness(-1f);
         flashTo(0f, 240, null);
     }

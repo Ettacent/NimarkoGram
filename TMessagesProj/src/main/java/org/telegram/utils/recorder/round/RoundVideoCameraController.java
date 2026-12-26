@@ -886,7 +886,7 @@ final class RoundVideoCameraController {
                 );
                 startAutoFocus(warmCaptureSession, warmRepeatingBuilder, warmCameraSelection.characteristics);
             }
-        } catch (CameraAccessException | IllegalArgumentException | IllegalStateException e) {
+        } catch (CameraAccessException | IllegalArgumentException | IllegalStateException | SecurityException e) {
             fallbackFromDualMode("role switch request failed", e, false);
             return true;
         }
@@ -1283,7 +1283,7 @@ final class RoundVideoCameraController {
                     warmSessionCallback,
                     cameraHandler
             );
-        } catch (CameraAccessException | IllegalArgumentException e) {
+        } catch (CameraAccessException | IllegalArgumentException | IllegalStateException | SecurityException e) {
             fallbackFromDualMode("session request failed", e, false);
         }
     }
@@ -1391,6 +1391,8 @@ final class RoundVideoCameraController {
                     sessionCallback,
                     cameraHandler
             );
+        } catch (SecurityException | IllegalStateException e) {
+            if (active && !stopping && cameraDevice == device) reportCameraLoss(e);
         } catch (CameraAccessException | IllegalArgumentException e) {
             if (activeFrameRate == RoundVideoSession.FrameRate.FPS_60) {
                 fallbackTo30Fps("60 fps session creation rejected", e);
@@ -1582,6 +1584,8 @@ final class RoundVideoCameraController {
         try {
             repeatingBuilder = createRepeatingRequestBuilder(false);
             submitRepeatingRequest();
+        } catch (SecurityException e) {
+            if (active && !stopping && captureSession == session) reportCameraLoss(e);
         } catch (IllegalStateException e) {
             if (dualActiveMode) {
                 fallbackFromDualMode("active repeating request rejected", e, false);

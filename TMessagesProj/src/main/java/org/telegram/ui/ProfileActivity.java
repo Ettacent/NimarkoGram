@@ -4320,7 +4320,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         cancelProfileLifecycleAnimations();
         cancelProfileTransitionIfNeeded();
         super.onFragmentDestroy();
-        try { app.nimarkogram.messenger.banners.BannerRenderer.getInstance().onProfileDestroyed(topView, currentAccount, getDialogId()); } catch (Throwable ignored) {}
+        releaseProfileBannerHost();
         if (sharedMediaLayout != null) {
             sharedMediaLayout.onDestroy();
         }
@@ -6324,8 +6324,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             @Keep
             public boolean requestChildRectangleOnScreen(View child, Rect rect, boolean immediate, int source) {
                 View focused = child != null && child == sharedMediaLayout ? child.findFocus() : null;
-                boolean containerFocusReveal = source == 3
-                        && focused instanceof SharedMediaLayout.SharedMediaListView && focused.isFocused();
+                boolean containerFocusReveal = source == 3 && focused != null && focused.isFocused()
+                        && (focused instanceof SharedMediaLayout.SharedMediaListView
+                        || sharedMediaLayout.giftsContainer != null && focused == sharedMediaLayout.giftsContainer.getCurrentListView());
                 if (containerFocusReveal) return false;
                 return super.requestChildRectangleOnScreen(child, rect, immediate);
             }
@@ -6438,9 +6439,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         listView.setSectionsBackgroundDrawer((canvas, rect, topRadius, bottomRadius, alpha) ->
             drawBackdropCard(canvas, listView, rect, topRadius, bottomRadius, alpha));
         listView.setVerticalScrollBarEnabled(false);
-        DefaultItemAnimator defaultItemAnimator = new DefaultItemAnimator() {
+        DefaultItemAnimator defaultItemAnimator = new ProfileItemAnimator() {
 
             int animationIndex = -1;
+
+            @Override
+            protected int hoursPosition() {
+                return bizHoursRow;
+            }
 
             @Override
             protected void onAllAnimationsDone() {
@@ -6890,15 +6896,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 }));
             } else if (position == bizHoursRow) {
-                hoursExpanded = !hoursExpanded;
-                saveScrollPosition();
-                view.requestLayout();
-                if (listAdapter != null && bizHoursRow >= 0) {
-                    listAdapter.notifyItemChanged(bizHoursRow);
-                }
-                if (savedScrollPosition >= 0) {
-                    layoutManager.scrollToPositionWithOffset(savedScrollPosition, savedScrollOffset - listView.getPaddingTop());
-                }
+                if (view instanceof ProfileHoursCell) toggleBusinessHours((ProfileHoursCell) view, false);
             } else if (position == bizLocationRow) {
                 openLocation(false);
             } else if (position == channelRow) {
@@ -13103,9 +13101,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (userId != 0) {
             final TLRPC.User user = getMessagesController().getUser(userId);
-            if (user != null && user.photo == null) {
+            final boolean returningToAvatar = hasMainTabs && myProfile && (isPulledDown || openingAvatar);
+            if (user != null && (returningToAvatar
+                    ? !UserObject.hasPhoto(user) && avatar == null && avatarBig == null
+                    : user.photo == null)) {
                 if (extraHeight >= getHeaderExtraHeight()) {
                     expandAnimator.cancel();
+                    if (returningToAvatar) {
+                        openingAvatar = false;
+                        ignoreScrollOnFullExpand = false;
+                        avatarContainer.setVisibility(View.VISIBLE);
+                    }
                     expandAnimatorValues[0] = 1f;
                     expandAnimatorValues[1] = 0f;
                     setAvatarExpandProgress(1f);
@@ -17384,8 +17390,21 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void releaseProfileBannerHost() {
+        if (topView == null) return;
+        final var renderer = app.nimarkogram.messenger.banners.BannerRenderer.peek();
+        if (renderer == null) return;
+        try {
+            renderer.onAccountSwitched(UserConfig.selectedAccount);
+            renderer.onProfileDestroyed(topView, currentAccount, getDialogId());
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
+    }
+
     @Override
     public void clearViews() {
+        releaseProfileBannerHost();
         retireProfileExpandAnimator();
         stopProfileHeaderSearchProgress();
         if (actionBar != null) actionBar.closeMenuOverlay(false);
@@ -18734,6 +18753,71 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         });
     }
 
+    public abstract static class ProfileItemAnimator extends DefaultItemAnimator {
+        private static final class RowAfterHours extends ItemHolderInfo {
+            final View hours;
+            final int height;
+
+            RowAfterHours(View hours) {
+                this.hours = hours;
+                height = hours.getHeight();
+            }
+        }
+
+        protected abstract int hoursPosition();
+
+        private View hoursAbove(RecyclerView.ViewHolder holder) {
+            int position = hoursPosition();
+            if (position < 0 || holder.getAdapterPosition() <= position
+                    || !(holder.itemView.getParent() instanceof RecyclerListView list)) return null;
+            View hours = list.findViewByPosition(position);
+            return hours instanceof ProfileHoursCell ? hours : null;
+        }
+
+        @Override
+        public ItemHolderInfo recordPreLayoutInformation(RecyclerView.State state, RecyclerView.ViewHolder holder,
+                                                         int changeFlags, List<Object> payloads) {
+            View hours = hoursAbove(holder);
+            if (hours != null && holder.itemView.getTop() >= hours.getBottom()) {
+                return new RowAfterHours(hours).setFrom(holder);
+            }
+            return super.recordPreLayoutInformation(state, holder, changeFlags, payloads);
+        }
+
+        @Override
+        public boolean animateMove(RecyclerView.ViewHolder holder, ItemHolderInfo info, int fromX, int fromY, int toX, int toY) {
+            if (info instanceof RowAfterHours row && row.hours == hoursAbove(holder)) {
+                fromY += row.hours.getHeight() - row.height;
+            }
+            return super.animateMove(holder, info, fromX, fromY, toX, toY);
+        }
+
+        @Override
+        public boolean animateRemove(RecyclerView.ViewHolder holder, ItemHolderInfo info) {
+            if ((holder.itemView instanceof ProfileHoursCell || holder.itemView instanceof ProfileLocationCell)
+                    && !holder.isRemoved() && holder.getAdapterPosition() != RecyclerView.NO_POSITION) {
+                resetAnimation(holder);
+                dispatchRemoveFinished(holder);
+                return false;
+            }
+            return super.animateRemove(holder, info);
+        }
+    }
+
+    private void bindBusinessHours(ProfileHoursCell cell) {
+        cell.set(userInfo != null ? userInfo.business_work_hours : null, hoursExpanded, hoursShownMine,
+                notificationsDividerRow < 0 && !myProfile || bizLocationRow >= 0);
+    }
+
+    private void toggleBusinessHours(ProfileHoursCell cell, boolean timezone) {
+        if (listView == null || bizHoursRow < 0 || cell.getParent() != listView
+                || listView.getChildAdapterPosition(cell) != bizHoursRow || userInfo == null
+                || userInfo.business_work_hours == null || !cell.canExpand()) return;
+        if (timezone) hoursShownMine = !hoursShownMine;
+        hoursExpanded = timezone || !hoursExpanded;
+        bindBusinessHours(cell);
+    }
+
     private class ListAdapter extends RecyclerListView.SelectionAdapter {
         private final Theme.ResourcesProvider resourcesProvider = contentResourcesProvider;
 
@@ -19888,21 +19972,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     break;
                 case VIEW_TYPE_HOURS:
                     ProfileHoursCell hoursCell = (ProfileHoursCell) holder.itemView;
-                    hoursCell.setOnTimezoneSwitchClick(view -> {
-                        hoursShownMine = !hoursShownMine;
-                        if (!hoursExpanded) {
-                            hoursExpanded = true;
-                        }
-                        saveScrollPosition();
-                        view.requestLayout();
-                        if (listAdapter != null && bizHoursRow >= 0) {
-                            listAdapter.notifyItemChanged(bizHoursRow);
-                        }
-                        if (savedScrollPosition >= 0) {
-                            layoutManager.scrollToPositionWithOffset(savedScrollPosition, savedScrollOffset - listView.getPaddingTop());
-                        }
-                    });
-                    hoursCell.set(userInfo != null ? userInfo.business_work_hours : null, hoursExpanded, hoursShownMine, notificationsDividerRow < 0 && !myProfile || bizLocationRow >= 0);
+                    hoursCell.setOnTimezoneSwitchClick(view -> toggleBusinessHours(hoursCell, true));
+                    bindBusinessHours(hoursCell);
                     break;
                 case VIEW_TYPE_CHANNEL:
                     ((ProfileChannelCell) holder.itemView).set(
@@ -21426,6 +21497,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         profileRowsUpdateRunnable = null;
     }
 
+    private boolean isChangingBusinessHours() {
+        View cell = bizHoursRow >= 0 && layoutManager != null ? layoutManager.findViewByPosition(bizHoursRow) : null;
+        return cell instanceof ProfileHoursCell && ((ProfileHoursCell) cell).isChangingHours();
+    }
+
     private void flushPendingProfileRowsUpdate() {
         cancelProfileRowsUpdate();
         if (profileLifecycleDestroyed || !pendingProfileRowsUpdate && !pendingProfileHeaderUpdate && pendingProfileChannelContentUpdate == null
@@ -21436,7 +21512,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (profileInfoTouchInProgress || listView != null && (listView.isTouchInteractionActive() || listView.getScrollState() != RecyclerView.SCROLL_STATE_IDLE)) {
             return;
         }
-        if (listView != null && (listView.isComputingLayout() || listView.isInLayout())) {
+        if (listView != null && (listView.isComputingLayout() || listView.isInLayout()
+                || pendingProfileInfoRowsUpdate && isChangingBusinessHours())) {
             postProfileRowsUpdate();
             return;
         }
@@ -21692,6 +21769,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     listView, layoutManager, () -> emptyRow >= 0 ? emptyRow : emptyRow2);
             notificationInlinePanel = new app.nimarkogram.messenger.notifications.NotificationInlinePanel(this, host)
                     .withOverlayAnchor(this::getProfileNotificationTop)
+                    .withOverlayBottom(this::getProfileNotificationBottom)
                     .withOverlayPositionListener(this::updateProfileNotificationControls)
                     .withCompactReservation(this::setProfileNotificationReservation, notificationPlacement::prepareForDraw);
         }
@@ -21734,9 +21812,33 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         super.releaseInAppNotificationPanel();
     }
 
-    private int getProfileNotificationTop() {
-        int toolbarHeight = ActionBar.getCurrentActionBarHeight()
+    private int getNotificationToolbarHeight() {
+        return ActionBar.getCurrentActionBarHeight()
                 + (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0);
+    }
+
+    private int getProfileNotificationBottom() {
+        if (fragmentView == null || !(fragmentView.getParent() instanceof View host) || host.getHeight() == 0
+                || !AndroidUtilities.isTablet() && !InAppNotifications.isLandscapePhone()) return -1;
+        return Math.max(0, host.getHeight() - navigationBarHeight
+                - dp(hasMainTabs ? DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS : 8));
+    }
+
+    private boolean pinProfileNotificationToToolbar() {
+        if (InAppNotifications.isLandscapePhone()) return true;
+        int bottom = getProfileNotificationBottom();
+        if (bottom < 0 || actionBar == null) return false;
+        View host = (View) fragmentView.getParent();
+        int actions = getActionsExtraHeight(false);
+        if (actions > 0) actions += dp(25);
+        int header = getNotificationToolbarHeight() + getHeaderOnlyExtraHeight();
+        if (hasMainTabs) header = Math.max(header, host.getWidth());
+        int notice = app.nimarkogram.messenger.notifications.NotificationInlinePanel.expansionLimit(host.getHeight());
+        return header + actions + dp(8) + notice > bottom;
+    }
+
+    private int getProfileNotificationTop() {
+        int toolbarHeight = getNotificationToolbarHeight();
         float anchor = notificationPlacement == null ? toolbarHeight
                 : notificationPlacement.getAnchorBottom(toolbarHeight);
         int row = emptyRow >= 0 ? emptyRow : emptyRow2;
@@ -21750,7 +21852,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         int nativeGap = emptyRow >= 0 ? dp(6) : emptyRow2 >= 0 ? dp(12) : 0;
         float toolbarTop = toolbarHeight + dp(4);
-        float profileTop = Math.max(toolbarTop, anchor - nativeGap + dp(4));
+        float profileTop = pinProfileNotificationToToolbar() ? toolbarTop : Math.max(toolbarTop, anchor - nativeGap + dp(4));
 
         float profileWeight = searchListView != null && searchListView.getParent() == fragmentView
                 && searchListView.isShown() ? Math.max(0f, Math.min(1f, searchTransitionProgress)) : 1f;
@@ -21765,7 +21867,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (notificationPlacement == null) return;
         int nativeGap = emptyRow >= 0 ? dp(6) : emptyRow2 >= 0 ? dp(12) : 0;
         float visibility = notificationInlinePanel == null ? 0 : notificationInlinePanel.getLayoutVisibility();
-        notificationPlacement.setReservedHeight(height <= 0 ? 0
+        notificationPlacement.setReservedHeight(height <= 0 || pinProfileNotificationToToolbar() ? 0
                 : Math.max(0, height + Math.round((dp(8) - nativeGap) * visibility)));
     }
 
@@ -21846,6 +21948,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     public void resetMainTabScroll() {
         if (!myProfile || listView == null || layoutManager == null || profileLifecycleDestroyed) return;
         refreshGiftsOnReturn = true;
+        if (isPulledDown || openingAvatar) return;
         listView.stopScroll();
         if (sharedMediaLayout != null) {
             RecyclerListView media = sharedMediaLayout.getCurrentListView();
@@ -21932,7 +22035,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         wakeProfileStatusCrossfades();
         invalidateProfileChannelPreview();
         if (sharedMediaLayout != null) {
-            sharedMediaLayout.updateStoryViewPollers();
+            if (hasMainTabs && myProfile && !isProfileTransitionInProgress() && sharedMediaLayout.hasPendingProfileTabs()) {
+                sharedMediaLayout.onProfileTransitionFinished();
+            } else {
+                sharedMediaLayout.updateStoryViewPollers();
+            }
         }
         createBirthdayEffect();
         if (refresh) {
@@ -22813,6 +22920,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 boolean inserted = oldRows.indexOfValue(key) < 0;
                 float from = oldTop != null ? oldTop : inserted ? collapsedRowTop(position) : child.getY();
                 Float oldBottom = oldBottoms.get(key);
+                if (child instanceof ProfileHoursCell && oldTop != null && oldBottom != null
+                        && Math.abs(oldBottom - oldTop - child.getHeight()) > .5f) {
+                    cancelProfileInfoReveal();
+                    return;
+                }
                 float fromBottom = inserted ? from : oldBottom != null ? oldBottom : from + child.getHeight();
                 rows.put(key, new Row(from, fromBottom, child.getY(), child.getHeight(), inserted));
             }

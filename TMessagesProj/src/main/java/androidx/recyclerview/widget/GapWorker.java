@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  * Copyright 2018 The Android Open Source Project
  *
@@ -21,7 +23,6 @@ import android.view.View;
 import androidx.annotation.Nullable;
 import androidx.core.os.TraceCompat;
 
-import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 
 import java.util.ArrayList;
@@ -277,7 +278,6 @@ final class GapWorker implements Runnable {
         return false;
     }
 
-    @SuppressLint("NotifyDataSetChanged")
     private RecyclerView.ViewHolder prefetchPositionWithDeadline(RecyclerView view,
             int position, long deadlineNs) {
         if (isPrefetchPositionAttached(view, position)) {
@@ -285,6 +285,7 @@ final class GapWorker implements Runnable {
             return null;
         }
 
+        final RecyclerView.Adapter<?> adapter = view.getAdapter();
         RecyclerView.Recycler recycler = view.mRecycler;
         RecyclerView.ViewHolder holder;
         try {
@@ -307,11 +308,7 @@ final class GapWorker implements Runnable {
             }
         } catch (Exception e) {
             FileLog.e(e);
-            AndroidUtilities.runOnUIThread(() -> {
-                if (view.getAdapter() != null) {
-                    view.getAdapter().notifyDataSetChanged();
-                }
-            });
+            view.schedulePrefetchRecovery(adapter);
             return null;
         } finally {
             view.onExitLayoutOrScroll(false);

@@ -616,12 +616,13 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         }
     }
 
-    private static DispatchQueue2 mediaSendQueue = new DispatchQueue2("mediaSendQueue");
-    private static ThreadPoolExecutor mediaSendThreadPool;
+    private static final class MediaSendQueue {
+        static final DispatchQueue2 INSTANCE = new DispatchQueue2("mediaSendQueue");
+    }
 
-    static {
-        final int cores = Runtime.getRuntime().availableProcessors();
-        mediaSendThreadPool = new ThreadPoolExecutor(cores, cores, 60, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+    private static final class MediaSendPool {
+        private static final int CORES = Runtime.getRuntime().availableProcessors();
+        static final ThreadPoolExecutor INSTANCE = new ThreadPoolExecutor(CORES, CORES, 60, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
     }
 
     private static class MediaSendPrepareWorker {
@@ -2937,7 +2938,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         }
         TLRPC.Document finalDocument = document;
         if (MessageObject.isGifDocument(document)) {
-            mediaSendQueue.postRunnable(() -> {
+            MediaSendQueue.INSTANCE.postRunnable(() -> {
                 final Bitmap[] bitmapFinal = new Bitmap[1];
                 final String[] keyFinal = new String[1];
 
@@ -4830,9 +4831,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             return 0;
         }
         TodoKey key = new TodoKey(messageObject.getDialogId(), messageObject.getFeedRealId(), task.id);
-//        if (waitingForCallback.containsKey(key)) {
-//            return 0;
-//        }
         waitingForTodoUpdate.put(key, enabled);
         final TLRPC.TL_messages_toggleTodoCompleted req = new TLRPC.TL_messages_toggleTodoCompleted();
         req.msg_id = messageObject.getFeedRealId();
@@ -12142,7 +12140,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         final long forcedPollGroupId = pollSendParams != null ? pollSendParams.groupId : 0;
         final boolean forceDisableCheckSentMedia = forcedPollGroupId != 0;
         final boolean groupMediaFinal = groupMedia;
-        mediaSendQueue.postRunnable(() -> {
+        MediaSendQueue.INSTANCE.postRunnable(() -> {
             long beginTime = System.currentTimeMillis();
             HashMap<SendingMediaInfo, MediaSendPrepareWorker> workers;
             int count = media.size();
@@ -12263,7 +12261,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             worker.photo = photo;
                         } else {
                             worker.sync = new CountDownLatch(1);
-                            mediaSendThreadPool.execute(() -> {
+                            MediaSendPool.INSTANCE.execute(() -> {
                                 worker.photo = accountInstance.getSendMessagesHelper().generatePhotoSizes(null, info.path, info.uri, info.highQuality);
                                 if (isEncrypted && info.canDeleteAfter) {
                                     new File(info.path).delete();
@@ -13092,7 +13090,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if (!mediaInfos.isEmpty()) {
                     counter[0]--;
                     SendMessagesHelper.prepareSendingMedia(accountInstance, mediaInfos, dialogId, replyToMsg, replyToTopMsg, storyItem, quote, false, true, null, null, notify, scheduleDate, 0, 0, false, null, sendMessageChatArguments, 0, false, payStars, monoForumPeerId, suggestionParams, pollSendParams, counter[0] > 0);
-                    mediaSendQueue.postRunnable(() -> AndroidUtilities.runOnUIThread(afterMediaSendPrepared));
+                    MediaSendQueue.INSTANCE.postRunnable(() -> AndroidUtilities.runOnUIThread(afterMediaSendPrepared));
                 } else {
                     afterMediaSendPrepared.run();
                 }

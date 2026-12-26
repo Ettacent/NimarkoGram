@@ -37,6 +37,7 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
     private int anchorTop;
     private float clipHeight = -1;
     private IntSupplier overlayAnchor;
+    private IntSupplier overlayBottom;
     private boolean exactOverlayAnchor;
     private IntSupplier leadingContentReservation;
     private IntConsumer reservationListener;
@@ -107,6 +108,11 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         return this;
     }
 
+    public NotificationInlinePanel withOverlayBottom(IntSupplier bottom) {
+        if (!released) overlayBottom = bottom;
+        return this;
+    }
+
     public NotificationInlinePanel withExactOverlayAnchor(IntSupplier anchor) {
         if (!released) {
             overlayAnchor = anchor;
@@ -138,8 +144,17 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
                 + (bar != null && bar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0);
         if (overlayAnchor == null) return toolbarBottom;
         int desired = Math.max(toolbarBottom, overlayAnchor.getAsInt());
+        int bottomLimit = overlayBottom == null ? -1 : overlayBottom.getAsInt();
+        if (bottomLimit >= 0) {
+            int height = Math.max(AndroidUtilities.dp(68), getSumHeightOfAllVisibleChild());
+            int statusBottom = toolbarBottom - ActionBar.getCurrentActionBarHeight();
+            return Math.max(statusBottom, Math.min(desired, bottomLimit - height - getPaddingTop() - getPaddingBottom()));
+        }
         int maxTop = Math.max(toolbarBottom, root.getHeight() - AndroidUtilities.dp(132) - getPaddingTop() - getPaddingBottom());
         return Math.min(desired, maxTop);
+    }
+    public static int expansionLimit(int height) {
+        return Math.min(AndroidUtilities.dp(260), Math.max(AndroidUtilities.dp(120), Math.round(height * .4f)));
     }
     public int getAvailableContentHeight(int viewportBottom) {
         int bottom = Math.min(root.getHeight(), viewportBottom);
@@ -149,9 +164,12 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
                     : pane != null && pane.getParent() == root ? Math.round(pane.getY()) : overlayTop();
             return Math.max(AndroidUtilities.dp(68), bottom - top - getPaddingTop() - getPaddingBottom());
         }
-        int available = bottom - overlayTop() - getPaddingTop() - getPaddingBottom() - AndroidUtilities.dp(64);
-        int limit = Math.min(AndroidUtilities.dp(260), Math.max(AndroidUtilities.dp(120), Math.round(root.getHeight() * .4f)));
-        return Math.max(AndroidUtilities.dp(68), Math.min(limit, available));
+        int bottomLimit = overlayBottom == null ? -1 : overlayBottom.getAsInt();
+        int available = bottomLimit >= 0 && overlayAnchor != null
+                ? Math.min(bottomLimit, bottom) - overlayAnchor.getAsInt()
+                : bottom - overlayTop() - AndroidUtilities.dp(64);
+        available -= getPaddingTop() + getPaddingBottom();
+        return Math.max(AndroidUtilities.dp(68), Math.min(expansionLimit(root.getHeight()), available));
     }
 
     public NotificationInlinePanel(BaseFragment fragment, FrameLayout root, View... contents) {
@@ -187,6 +205,7 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         reservationListener = null;
         reservationLayout = null;
         overlayAnchor = null;
+        overlayBottom = null;
         exactOverlayAnchor = false;
         leadingContentReservation = null;
         restoreContentInsets();

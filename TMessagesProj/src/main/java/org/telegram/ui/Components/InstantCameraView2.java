@@ -97,6 +97,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private Object sessionToken;
     private Object audioFocusToken;
     private long audioFocusGeneration = -1;
+    private Object interruptedRecording;
+    private final Runnable pauseForInterruption = this::interruptRecording;
     private RoundVideoSession.OutputResolution activeOutputResolution;
     private RoundVideoSession.StateInfo stateInfo;
     private RoundVideoSession.CameraCapabilities capabilities;
@@ -137,7 +139,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private int zoomPointerId2 = -1;
     private boolean pinchZoomActive;
     private boolean heavyOperationsStopped;
-    private float previousWindowBrightness = Float.NaN;
     private int textureViewSize;
     private long lastPreviewUiFrameRealtimeNs;
     private boolean recordingUiFallbackRegistered;
@@ -372,6 +373,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (stateInfo.getState() == RoundVideoSession.State.RECORDING) {
             pauseForPreview();
         } else if (stateInfo.getState() == RoundVideoSession.State.PREVIEWING) {
+            if (!MediaController.getInstance().canResumeRoundRecording(audioFocusGeneration)) return;
             if (!session.resumeRecording()) return;
             videoEditedInfo = null;
             resumeNotificationPending = true;
@@ -445,6 +447,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         }
         audioFocusToken = token;
         audioFocusGeneration = focusGeneration;
+        mediaController.registerRoundRecording(focusGeneration, pauseForInterruption);
         recordingSession.start();
         if (sessionToken == token && session == recordingSession) startAnimation(true, fromPaused);
     }
@@ -705,6 +708,19 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (visibility != VISIBLE) pauseForHiddenWindow();
     }
 
+    private void interruptRecording() {
+        if (session == null || sessionToken == null || audioFocusToken != sessionToken
+                || finishRequested || pendingSend != null || sendDetached || scheduledSend != null) return;
+        RoundVideoSession.StateInfo info = session.getStateInfo();
+        if (info.getState() == RoundVideoSession.State.RECORDING) {
+            pauseForPreview();
+        } else if (info.getState() == RoundVideoSession.State.STARTING || info.getState() == RoundVideoSession.State.RESUMING) {
+            interruptedRecording = sessionToken;
+        } else if (info.isPreviewPlaying()) {
+            session.pausePreview();
+        }
+    }
+
     private void pauseForHiddenWindow() {
         if (scheduledSend != null) {
             discardScheduledSend(scheduledSend, false, 6);
@@ -840,10 +856,18 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                     if (sessionToken == token) finishPendingSend();
                 });
             }
-            if (info.isPreviewPlaying() && getWindowVisibility() != VISIBLE) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (sessionToken == token) pauseForHiddenWindow();
-                });
+            if (info.isPreviewPlaying() || info.getState() == RoundVideoSession.State.RECORDING) {
+                if (interruptedRecording == token || getWindowVisibility() != VISIBLE) {
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (sessionToken != token) return;
+                        if (interruptedRecording == token) {
+                            interruptedRecording = null;
+                            interruptRecording();
+                        } else if (getWindowVisibility() != VISIBLE) {
+                            pauseForHiddenWindow();
+                        }
+                    });
+                }
             }
         }
 
@@ -1128,6 +1152,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (token == null || audioFocusToken != token) return;
         final long generation = audioFocusGeneration;
         audioFocusToken = null;
+        interruptedRecording = null;
         audioFocusGeneration = -1;
         MediaController.getInstance().releaseRecordingAudioFocus(generation);
     }
@@ -1368,24 +1393,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     }
 
     private void setScreenFlashEnabled(boolean enabled) {
-        Activity activity = delegate.getParentActivity();
-        if (activity == null) activity = AndroidUtilities.findActivity(getContext());
-        if (activity == null) return;
-        WindowManager.LayoutParams attributes = activity.getWindow().getAttributes();
-        if (enabled) {
-            if (Float.isNaN(previousWindowBrightness)) {
-                previousWindowBrightness = attributes.screenBrightness;
-            }
-            attributes.screenBrightness = 1f;
-            flashViews.flashIn(null);
-        } else {
-            if (!Float.isNaN(previousWindowBrightness)) {
-                attributes.screenBrightness = previousWindowBrightness;
-                previousWindowBrightness = Float.NaN;
-            }
-            flashViews.flashOut();
-        }
-        activity.getWindow().setAttributes(attributes);
+        flashViews.setRecordingFlash(enabled ? delegate.getParentActivity() : null, enabled);
     }
 
     private void updateTranslationY() {

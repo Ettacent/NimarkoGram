@@ -4,6 +4,8 @@ package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.messenger.FileLog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -1100,6 +1102,9 @@ public class DataUsage2Activity extends BaseFragment {
             boolean divider
         ) {
             if (imageResId == 0) {
+                SettingsIcon.reset(imageView, ImageView.ScaleType.CENTER);
+                imageView.setImageDrawable(null);
+                imageView.setBackground(null);
                 imageView.setVisibility(View.GONE);
             } else {
                 imageView.setVisibility(View.VISIBLE);
@@ -1109,7 +1114,7 @@ public class DataUsage2Activity extends BaseFragment {
                 drawable.setColor(imageColorTop, imageColorBottom);
                 drawable.setDrawBorder(border);
                 imageView.setBackground(drawable);
-                imageView.setImageResource(imageResId);
+                SettingsIcon.set(imageView, imageResId, 28);
             }
 
             textView.setText(title);

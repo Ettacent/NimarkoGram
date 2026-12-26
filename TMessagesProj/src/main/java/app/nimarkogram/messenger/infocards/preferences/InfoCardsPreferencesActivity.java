@@ -389,6 +389,7 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
 
         CardActionCell(Context context, Theme.ResourcesProvider resources) {
             super(context, 21, false, false, resources);
+            useSettingsIcons();
             setFocusable(true);
         }
 

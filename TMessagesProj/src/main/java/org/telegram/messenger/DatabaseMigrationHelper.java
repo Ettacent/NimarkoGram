@@ -1435,10 +1435,83 @@ public class DatabaseMigrationHelper {
             version = 143;
         }
 
+        while (version >= 143 && version < MessagesStorage.LAST_DB_VERSION) {
+            executeMigration(database, "BEGIN IMMEDIATE");
+            try {
+                int current = database.executeInt("PRAGMA user_version");
+                if (current < version || current > MessagesStorage.LAST_DB_VERSION) {
+                    throw new SQLiteException("Database version changed during upgrade");
+                }
+                if (current == version) {
+                    current = migrateSchemaStep(database, version);
+                    if (current <= version || current > MessagesStorage.LAST_DB_VERSION) {
+                        throw new SQLiteException("Missing upgrade from version " + version);
+                    }
+                    if (current == MessagesStorage.LAST_DB_VERSION) {
+                        ensureDialogFilterEmoticon(database);
+                    }
+                    executeMigration(database, "PRAGMA user_version = " + current);
+                }
+                executeMigration(database, "COMMIT");
+                version = current;
+            } catch (Exception | Error failure) {
+                try {
+                    executeMigration(database, "ROLLBACK");
+                } catch (Exception rollbackError) {
+                    failure.addSuppressed(rollbackError);
+                }
+                throw failure;
+            }
+        }
+        return version;
+    }
+
+    private static void executeMigration(SQLiteDatabase database, String sql) throws SQLiteException {
+        SQLitePreparedStatement statement = database.executeFast(sql);
+        try {
+            int result = statement.step();
+            if (result == -1) {
+                throw new SQLiteException(5, "Database busy during upgrade");
+            }
+            if (result != 1) {
+                throw new SQLiteException("Unexpected result during database upgrade");
+            }
+        } finally {
+            statement.dispose();
+        }
+    }
+
+    static boolean isEmptyUnversionedDatabase(SQLiteDatabase database) throws SQLiteException {
+        SQLiteCursor tables = database.queryFinalized("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name != 'android_metadata'");
+        try {
+            while (tables.next()) {
+                String name = tables.stringValue(0);
+                String table = "\"" + name.replace("\"", "\"\"") + "\"";
+                String condition = "params".equals(name)
+                        ? " WHERE NOT (id IS 1 AND seq IS 0 AND pts IS 0 AND date IS 0 AND qts IS 0 AND lsv IS 0 AND sg IS 0 AND pbytes IS NULL)"
+                        : "";
+                if (database.executeInt("SELECT 1 FROM " + table + condition + " LIMIT 1") != null) {
+                    return false;
+                }
+            }
+            return true;
+        } finally {
+            tables.dispose();
+        }
+    }
+
+    static void ensureDialogFilterEmoticon(SQLiteDatabase database) throws Exception {
+        if (!hasColumn(database, "dialog_filter", "emoticon")) {
+            executeMigration(database, "ALTER TABLE dialog_filter ADD COLUMN emoticon TEXT");
+        }
+    }
+
+    private static int migrateSchemaStep(SQLiteDatabase database, int version) throws Exception {
         if (version == 143) {
-            database.executeFast("ALTER TABLE dialog_filter ADD COLUMN color INTEGER default -1").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 144").stepThis().dispose();
-            version = 144;
+            if (!hasColumn(database, "dialog_filter", "color")) {
+                executeMigration(database, "ALTER TABLE dialog_filter ADD COLUMN color INTEGER default -1");
+            }
+            return 144;
         }
 
         if (version == 144) {
@@ -1448,305 +1521,295 @@ public class DatabaseMigrationHelper {
 //            database.executeFast("CREATE INDEX IF NOT EXISTS reply_to_idx_business_messages ON business_messages(mid, reply_to_message_id);").stepThis().dispose();
 //            database.executeFast("CREATE INDEX IF NOT EXISTS idx_to_reply_business_messages ON business_messages(reply_to_message_id, mid);").stepThis().dispose();
 
-            database.executeFast("PRAGMA user_version = 145").stepThis().dispose();
-            version = 145;
+            return 145;
         }
 
         if (version == 145) {
-            database.executeFast("CREATE TABLE business_replies(topic_id INTEGER PRIMARY KEY, name TEXT, order_value INTEGER);").stepThis().dispose();
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS business_replies(topic_id INTEGER PRIMARY KEY, name TEXT, order_value INTEGER);");
 
-            database.executeFast("PRAGMA user_version = 146").stepThis().dispose();
-            version = 146;
+            return 146;
         }
 
         if (version == 146) {
-            database.executeFast("CREATE TABLE quick_replies_messages(mid INTEGER, topic_id INTEGER, send_state INTEGER, date INTEGER, data BLOB, ttl INTEGER, replydata BLOB, reply_to_message_id INTEGER, PRIMARY KEY(mid, topic_id))").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS send_state_idx_quick_replies_messages ON quick_replies_messages(mid, send_state, date);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS topic_date_idx_quick_replies_messages ON quick_replies_messages(topic_id, date);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS reply_to_idx_quick_replies_messages ON quick_replies_messages(mid, reply_to_message_id);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS idx_to_reply_quick_replies_messages ON quick_replies_messages(reply_to_message_id, mid);").stepThis().dispose();
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS quick_replies_messages(mid INTEGER, topic_id INTEGER, send_state INTEGER, date INTEGER, data BLOB, ttl INTEGER, replydata BLOB, reply_to_message_id INTEGER, PRIMARY KEY(mid, topic_id))");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS send_state_idx_quick_replies_messages ON quick_replies_messages(mid, send_state, date);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS topic_date_idx_quick_replies_messages ON quick_replies_messages(topic_id, date);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS reply_to_idx_quick_replies_messages ON quick_replies_messages(mid, reply_to_message_id);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS idx_to_reply_quick_replies_messages ON quick_replies_messages(reply_to_message_id, mid);");
 
-            database.executeFast("PRAGMA user_version = 147").stepThis().dispose();
-            version = 147;
+            return 147;
         }
 
         if (version == 147) {
-            database.executeFast("ALTER TABLE business_replies ADD COLUMN count INTEGER default 0").stepThis().dispose();
+            if (!hasColumn(database, "business_replies", "count")) {
+                executeMigration(database, "ALTER TABLE business_replies ADD COLUMN count INTEGER default 0");
+            }
 
-            database.executeFast("PRAGMA user_version = 148").stepThis().dispose();
-            version = 148;
+            return 148;
         }
 
         if (version == 148) {
-            database.executeFast("ALTER TABLE topics ADD COLUMN edit_date INTEGER default 0").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 149").stepThis().dispose();
-            version = 149;
+            if (!hasColumn(database, "topics", "edit_date")) {
+                executeMigration(database, "ALTER TABLE topics ADD COLUMN edit_date INTEGER default 0");
+            }
+            return 149;
         }
 
         if (version == 149) {
-            database.executeFast("ALTER TABLE stickersets2 ADD COLUMN short_name TEXT;").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS stickersets2_id_short_name ON stickersets2(id, short_name);").stepThis().dispose();
+            if (!hasColumn(database, "stickersets2", "short_name")) {
+                executeMigration(database, "ALTER TABLE stickersets2 ADD COLUMN short_name TEXT;");
+            }
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS stickersets2_id_short_name ON stickersets2(id, short_name);");
 
-            database.executeFast("PRAGMA user_version = 150").stepThis().dispose();
-            version = 150;
+            return 150;
         }
 
         if (version == 150) {
-            database.executeFast("CREATE TABLE business_links(data BLOB, order_value INTEGER);").stepThis().dispose();
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS business_links(data BLOB, order_value INTEGER);");
 
-            database.executeFast("PRAGMA user_version = 151").stepThis().dispose();
-            version = 151;
+            return 151;
         }
 
         if (version == 151) {
-            database.executeFast("ALTER TABLE profile_stories ADD COLUMN seen INTEGER default 0;").stepThis().dispose();
+            if (!hasColumn(database, "profile_stories", "seen")) {
+                executeMigration(database, "ALTER TABLE profile_stories ADD COLUMN seen INTEGER default 0;");
+            }
 
-            database.executeFast("PRAGMA user_version = 152").stepThis().dispose();
-            version = 152;
+            return 152;
         }
 
         if (version == 152) {
-            database.executeFast("ALTER TABLE profile_stories ADD COLUMN pin INTEGER default 0;").stepThis().dispose();
+            if (!hasColumn(database, "profile_stories", "pin")) {
+                executeMigration(database, "ALTER TABLE profile_stories ADD COLUMN pin INTEGER default 0;");
+            }
 
-            database.executeFast("PRAGMA user_version = 153").stepThis().dispose();
-            version = 153;
+            return 153;
         }
 
         if (version == 153) {
-            database.executeFast("CREATE TABLE effects(data BLOB)").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 154").stepThis().dispose();
-            version = 154;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS effects(data BLOB)");
+            return 154;
         }
 
         if (version == 154) {
-            database.executeFast("CREATE TABLE fact_checks(hash INTEGER PRIMARY KEY, data BLOB, expires INTEGER);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 155").stepThis().dispose();
-            version = 155;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS fact_checks(hash INTEGER PRIMARY KEY, data BLOB, expires INTEGER);");
+            return 155;
         }
 
         if (version == 155) {
-            database.executeFast("CREATE TABLE popular_bots(uid INTEGER PRIMARY KEY, time INTEGER, offset TEXT);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 156").stepThis().dispose();
-            version = 156;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS popular_bots(uid INTEGER PRIMARY KEY, time INTEGER, offset TEXT);");
+            return 156;
         }
 
         if (version == 156 || version == 157) {
-            database.executeFast("CREATE TABLE star_gifts2(id INTEGER PRIMARY KEY, data BLOB, hash INTEGER, time INTEGER);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 158").stepThis().dispose();
-            version = 158;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS star_gifts2(id INTEGER PRIMARY KEY, data BLOB, hash INTEGER, time INTEGER);");
+            return 158;
         }
 
         if (version == 158) {
-            database.executeFast("DELETE FROM star_gifts2").stepThis().dispose();
-            database.executeFast("ALTER TABLE star_gifts2 ADD COLUMN pos INTEGER default 0;").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 159").stepThis().dispose();
-            version = 159;
+            if (!hasColumn(database, "star_gifts2", "pos")) {
+                executeMigration(database, "DELETE FROM star_gifts2");
+                executeMigration(database, "ALTER TABLE star_gifts2 ADD COLUMN pos INTEGER default 0;");
+            }
+            return 159;
         }
 
         if (version == 159) {
-            database.executeFast("ALTER TABLE dialog_filter ADD COLUMN entities BLOB").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 160").stepThis().dispose();
-            version = 160;
+            if (!hasColumn(database, "dialog_filter", "entities")) {
+                executeMigration(database, "ALTER TABLE dialog_filter ADD COLUMN entities BLOB");
+            }
+            return 160;
         }
 
         if (version == 160) {
-            database.executeFast("ALTER TABLE dialog_filter ADD COLUMN noanimate INTEGER").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 161").stepThis().dispose();
-            version = 161;
+            if (!hasColumn(database, "dialog_filter", "noanimate")) {
+                executeMigration(database, "ALTER TABLE dialog_filter ADD COLUMN noanimate INTEGER");
+            }
+            return 161;
         }
 
         if (version == 161) {
-            database.executeFast("DELETE FROM popular_bots").stepThis().dispose();
-            database.executeFast("ALTER TABLE popular_bots ADD COLUMN pos INTEGER").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 162").stepThis().dispose();
-            version = 162;
+            if (!hasColumn(database, "popular_bots", "pos")) {
+                executeMigration(database, "DELETE FROM popular_bots");
+                executeMigration(database, "ALTER TABLE popular_bots ADD COLUMN pos INTEGER");
+            }
+            return 162;
         }
 
         if (version == 162) {
-            database.executeFast("DROP TABLE saved_dialogs").stepThis().dispose();
-            database.executeFast("CREATE TABLE saved_dialogs(did INTEGER, date INTEGER, last_mid INTEGER, pinned INTEGER, flags INTEGER, folder_id INTEGER, last_mid_group INTEGER, count INTEGER, forumChatId INTEGER, PRIMARY KEY (did, forumChatId))").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS date_idx_dialogs ON saved_dialogs(date);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS last_mid_idx_dialogs ON saved_dialogs(last_mid);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS folder_id_idx_dialogs ON saved_dialogs(folder_id);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS flags_idx_dialogs ON saved_dialogs(flags);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS forum_idx_dialogs ON saved_dialogs(forumChatId);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 163").stepThis().dispose();
-            version = 163;
+            if (!hasColumn(database, "saved_dialogs", "forumChatId")) {
+                executeMigration(database, "DROP TABLE IF EXISTS saved_dialogs");
+            }
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS saved_dialogs(did INTEGER, date INTEGER, last_mid INTEGER, pinned INTEGER, flags INTEGER, folder_id INTEGER, last_mid_group INTEGER, count INTEGER, forumChatId INTEGER, PRIMARY KEY (did, forumChatId))");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS date_idx_dialogs ON saved_dialogs(date);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS last_mid_idx_dialogs ON saved_dialogs(last_mid);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS folder_id_idx_dialogs ON saved_dialogs(folder_id);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS flags_idx_dialogs ON saved_dialogs(flags);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS forum_idx_dialogs ON saved_dialogs(forumChatId);");
+            return 163;
         }
 
         if (version == 163) {
-            database.executeFast("DROP TABLE saved_dialogs").stepThis().dispose();
-            database.executeFast("CREATE TABLE saved_dialogs(did INTEGER, date INTEGER, last_mid INTEGER, pinned INTEGER, flags INTEGER, folder_id INTEGER, last_mid_group INTEGER, count INTEGER, forumChatId INTEGER, unread_count INTEGER, max_read_id INTEGER, read_outbox INTEGER, PRIMARY KEY (did, forumChatId))").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS date_idx_dialogs ON saved_dialogs(date);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS last_mid_idx_dialogs ON saved_dialogs(last_mid);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS folder_id_idx_dialogs ON saved_dialogs(folder_id);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS flags_idx_dialogs ON saved_dialogs(flags);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS forum_idx_dialogs ON saved_dialogs(forumChatId);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 164").stepThis().dispose();
-            version = 164;
+            if (!hasColumn(database, "saved_dialogs", "read_outbox")) {
+                executeMigration(database, "DROP TABLE IF EXISTS saved_dialogs");
+            }
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS saved_dialogs(did INTEGER, date INTEGER, last_mid INTEGER, pinned INTEGER, flags INTEGER, folder_id INTEGER, last_mid_group INTEGER, count INTEGER, forumChatId INTEGER, unread_count INTEGER, max_read_id INTEGER, read_outbox INTEGER, PRIMARY KEY (did, forumChatId))");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS date_idx_dialogs ON saved_dialogs(date);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS last_mid_idx_dialogs ON saved_dialogs(last_mid);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS folder_id_idx_dialogs ON saved_dialogs(folder_id);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS flags_idx_dialogs ON saved_dialogs(flags);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS forum_idx_dialogs ON saved_dialogs(forumChatId);");
+            return 164;
         }
 
         if (version == 164) {
-            database.executeFast("ALTER TABLE topics ADD COLUMN nopaid_messages_exception INTEGER default 0;").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 165").stepThis().dispose();
-            version = 165;
+            if (!hasColumn(database, "topics", "nopaid_messages_exception")) {
+                executeMigration(database, "ALTER TABLE topics ADD COLUMN nopaid_messages_exception INTEGER default 0;");
+            }
+            return 165;
         }
 
         if (version == 165) {
-            database.executeFast("CREATE TABLE profile_stories_albums (dialog_id INTEGER, album_id INTEGER, order_index INTEGER, data BLOB, PRIMARY KEY(dialog_id, album_id));").stepThis().dispose();
-            database.executeFast("CREATE TABLE profile_stories_albums_links (dialog_id INTEGER, album_id INTEGER, story_id INTEGER, order_index INTEGER, PRIMARY KEY (dialog_id, album_id, story_id));").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 166").stepThis().dispose();
-            version = 166;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS profile_stories_albums (dialog_id INTEGER, album_id INTEGER, order_index INTEGER, data BLOB, PRIMARY KEY(dialog_id, album_id));");
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS profile_stories_albums_links (dialog_id INTEGER, album_id INTEGER, story_id INTEGER, order_index INTEGER, PRIMARY KEY (dialog_id, album_id, story_id));");
+            return 166;
         }
 
         if (version == 166) {
-            database.executeFast("DROP TABLE profile_stories").stepThis().dispose();
-            database.executeFast("CREATE TABLE profile_stories (dialog_id INTEGER, story_id INTEGER, data BLOB, type INTEGER, seen INTEGER, pin INTEGER, PRIMARY KEY(dialog_id, story_id, type));").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 167").stepThis().dispose();
-            version = 167;
+            if (!hasColumn(database, "profile_stories", "type", true)) {
+                executeMigration(database, "DROP TABLE IF EXISTS profile_stories");
+            }
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS profile_stories (dialog_id INTEGER, story_id INTEGER, data BLOB, type INTEGER, seen INTEGER, pin INTEGER, PRIMARY KEY(dialog_id, story_id, type));");
+            return 167;
         }
 
         if (version == 167) {
-            database.executeFast("CREATE TABLE gift_themes (slug TEXT PRIMARY KEY, data BLOB);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 168").stepThis().dispose();
-            version = 168;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS gift_themes (slug TEXT PRIMARY KEY, data BLOB);");
+            return 168;
         }
 
         if (version == 168) {
-            database.executeFast("ALTER TABLE dialogs ADD COLUMN unread_poll_votes INTEGER default 0").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 169").stepThis().dispose();
-            version = 169;
+            if (!hasColumn(database, "dialogs", "unread_poll_votes")) {
+                executeMigration(database, "ALTER TABLE dialogs ADD COLUMN unread_poll_votes INTEGER default 0");
+            }
+            return 169;
         }
 
         if (version == 169) {
-            database.executeFast("ALTER TABLE topics ADD COLUMN unread_poll_votes INTEGER default 0").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 170").stepThis().dispose();
-            version = 170;
+            if (!hasColumn(database, "topics", "unread_poll_votes")) {
+                executeMigration(database, "ALTER TABLE topics ADD COLUMN unread_poll_votes INTEGER default 0");
+            }
+            return 170;
         }
 
         if (version == 170) {
-            database.executeFast("CREATE TABLE IF NOT EXISTS poll_votes_mentions(message_id INTEGER, state INTEGER, dialog_id INTEGER, PRIMARY KEY(message_id, dialog_id))").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS poll_votes_mentions_did ON poll_votes_mentions(dialog_id);").stepThis().dispose();
-            database.executeFast("CREATE TABLE IF NOT EXISTS poll_votes_mentions_topics(message_id INTEGER, state INTEGER, dialog_id INTEGER, topic_id INTEGER, PRIMARY KEY(message_id, dialog_id, topic_id))").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS poll_votes_mentions_topics_did ON poll_votes_mentions_topics(dialog_id, topic_id);").stepThis().dispose();
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS poll_votes_mentions(message_id INTEGER, state INTEGER, dialog_id INTEGER, PRIMARY KEY(message_id, dialog_id))");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS poll_votes_mentions_did ON poll_votes_mentions(dialog_id);");
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS poll_votes_mentions_topics(message_id INTEGER, state INTEGER, dialog_id INTEGER, topic_id INTEGER, PRIMARY KEY(message_id, dialog_id, topic_id))");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS poll_votes_mentions_topics_did ON poll_votes_mentions_topics(dialog_id, topic_id);");
 
-            database.executeFast("PRAGMA user_version = 171").stepThis().dispose();
-            version = 171;
+            return 171;
         }
 
         if (version == 171) {
-            database.executeFast("DROP TABLE story_pushes").stepThis().dispose();
-            database.executeFast("CREATE TABLE story_pushes (uid INTEGER, sid INTEGER, date INTEGER, localName TEXT, flags INTEGER, expire_date INTEGER, live INTEGER, PRIMARY KEY(uid, sid));").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 172").stepThis().dispose();
-            version = 172;
+            if (!hasColumn(database, "story_pushes", "live")) {
+                executeMigration(database, "DROP TABLE IF EXISTS story_pushes");
+            }
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS story_pushes (uid INTEGER, sid INTEGER, date INTEGER, localName TEXT, flags INTEGER, expire_date INTEGER, live INTEGER, PRIMARY KEY(uid, sid));");
+            return 172;
         }
         if (version == 172) {
-            database.executeFast("CREATE INDEX IF NOT EXISTS uid_end_messages_holes_4_dialogs ON messages_holes(uid, end);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS uid_end_messages_holes_4_topics ON messages_holes_topics(uid, topic_id, end);").stepThis().dispose();
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS uid_end_messages_holes_4_dialogs ON messages_holes(uid, end);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS uid_end_messages_holes_4_topics ON messages_holes_topics(uid, topic_id, end);");
 
-            database.executeFast("CREATE INDEX IF NOT EXISTS date_idx_4_saved_dialogs ON saved_dialogs(date);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS date_idx_4_dialogs ON dialogs(date);").stepThis().dispose();
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS date_idx_4_saved_dialogs ON saved_dialogs(date);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS date_idx_4_dialogs ON dialogs(date);");
 
-            database.executeFast("CREATE INDEX IF NOT EXISTS last_mid_idx_4_saved_dialogs ON saved_dialogs(last_mid);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS last_mid_idx_4_dialogs ON dialogs(last_mid);").stepThis().dispose();
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS last_mid_idx_4_saved_dialogs ON saved_dialogs(last_mid);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS last_mid_idx_4_dialogs ON dialogs(last_mid);");
 
-            database.executeFast("CREATE INDEX IF NOT EXISTS folder_id_idx_4_saved_dialogs ON saved_dialogs(folder_id);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS folder_id_idx_4_dialogs ON dialogs(folder_id);").stepThis().dispose();
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS folder_id_idx_4_saved_dialogs ON saved_dialogs(folder_id);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS folder_id_idx_4_dialogs ON dialogs(folder_id);");
 
-            database.executeFast("CREATE INDEX IF NOT EXISTS flags_idx_4_saved_dialogs ON saved_dialogs(flags);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS flags_idx_4_dialogs ON dialogs(flags);").stepThis().dispose();
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS flags_idx_4_saved_dialogs ON saved_dialogs(flags);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS flags_idx_4_dialogs ON dialogs(flags);");
 
 
-            database.executeFast("DROP INDEX IF EXISTS uid_end_messages_holes;").stepThis().dispose();
-            database.executeFast("DROP INDEX IF EXISTS date_idx_dialogs;").stepThis().dispose();
-            database.executeFast("DROP INDEX IF EXISTS last_mid_idx_dialogs;").stepThis().dispose();
-            database.executeFast("DROP INDEX IF EXISTS folder_id_idx_dialogs;").stepThis().dispose();
-            database.executeFast("DROP INDEX IF EXISTS flags_idx_dialogs;").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 173").stepThis().dispose();
-
-            version = 173;
+            executeMigration(database, "DROP INDEX IF EXISTS uid_end_messages_holes;");
+            executeMigration(database, "DROP INDEX IF EXISTS date_idx_dialogs;");
+            executeMigration(database, "DROP INDEX IF EXISTS last_mid_idx_dialogs;");
+            executeMigration(database, "DROP INDEX IF EXISTS folder_id_idx_dialogs;");
+            executeMigration(database, "DROP INDEX IF EXISTS flags_idx_dialogs;");
+            return 173;
         }
         if (version == 173) {
-            database.executeFast("CREATE TABLE web_browser_settings(data BLOB)").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 174").stepThis().dispose();
-            version = 174;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS web_browser_settings(data BLOB)");
+            return 174;
         }
         if (version == 174) {
-            database.executeFast("CREATE INDEX IF NOT EXISTS uid_type_date_mid_idx_media_v4 ON media_v4(uid, type, date DESC, mid DESC);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 175").stepThis().dispose();
-            version = 175;
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS uid_type_date_mid_idx_media_v4 ON media_v4(uid, type, date DESC, mid DESC);");
+            return 175;
         }
         if (version == 175) {
-            database.executeFast("CREATE TABLE ephemeral_messages (id INTEGER, dialog_id INTEGER, topic_id INTEGER, date INTEGER, data BLOB, PRIMARY KEY(dialog_id, id));").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS ephemeral_messages_date_idx ON ephemeral_messages(date);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 176").stepThis().dispose();
-            version = 176;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS ephemeral_messages (id INTEGER, dialog_id INTEGER, topic_id INTEGER, date INTEGER, data BLOB, PRIMARY KEY(dialog_id, id));");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS ephemeral_messages_date_idx ON ephemeral_messages(date);");
+            return 176;
         }
         if (version == 176) {
-            database.executeFast("CREATE TABLE welcome_messages(mid INTEGER, dialog_id INTEGER, send_state INTEGER, date INTEGER, data BLOB, ttl INTEGER, replydata BLOB, reply_to_message_id INTEGER, PRIMARY KEY(mid, dialog_id))").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS send_state_idx_welcome_messages ON welcome_messages(mid, send_state, date);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS dialog_date_idx_welcome_messages ON welcome_messages(dialog_id, date);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS reply_to_idx_welcome_messages ON welcome_messages(mid, reply_to_message_id);").stepThis().dispose();
-            database.executeFast("CREATE INDEX IF NOT EXISTS idx_to_reply_welcome_messages ON welcome_messages(reply_to_message_id, mid);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 177").stepThis().dispose();
-            version = 177;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS welcome_messages(mid INTEGER, dialog_id INTEGER, send_state INTEGER, date INTEGER, data BLOB, ttl INTEGER, replydata BLOB, reply_to_message_id INTEGER, PRIMARY KEY(mid, dialog_id))");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS send_state_idx_welcome_messages ON welcome_messages(mid, send_state, date);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS dialog_date_idx_welcome_messages ON welcome_messages(dialog_id, date);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS reply_to_idx_welcome_messages ON welcome_messages(mid, reply_to_message_id);");
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS idx_to_reply_welcome_messages ON welcome_messages(reply_to_message_id, mid);");
+            return 177;
         }
         if (version == 177) {
-            database.executeFast("CREATE INDEX IF NOT EXISTS media_v4_music_browse_idx ON media_v4(uid, date DESC, mid DESC) WHERE type = 4 AND mid > 0 AND uid != 0;").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 178").stepThis().dispose();
-            version = 178;
+            executeMigration(database, "CREATE INDEX IF NOT EXISTS media_v4_music_browse_idx ON media_v4(uid, date DESC, mid DESC) WHERE type = 4 AND mid > 0 AND uid != 0;");
+            return 178;
         }
         if (version == 178) {
-            database.executeFast("DELETE FROM downloading_documents").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 179").stepThis().dispose();
-            version = 179;
+            executeMigration(database, "DELETE FROM downloading_documents");
+            return 179;
         }
 
         if (version == 179) {
-            database.executeFast("CREATE TABLE widget_state(uid INTEGER, mid INTEGER, local TEXT, PRIMARY KEY(uid, mid));").stepThis().dispose();
-            database.executeFast("CREATE TABLE widget_heights(uid INTEGER, mid INTEGER, width INTEGER, height INTEGER, date INTEGER, PRIMARY KEY(uid, mid, width));").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 180").stepThis().dispose();
-            version = 180;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS widget_state(uid INTEGER, mid INTEGER, local TEXT, PRIMARY KEY(uid, mid));");
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS widget_heights(uid INTEGER, mid INTEGER, width INTEGER, height INTEGER, date INTEGER, PRIMARY KEY(uid, mid, width));");
+            return 180;
         }
         if (version == 180) {
             if (hasColumn(database, "widget_state", "height")) {
-                database.executeFast("DROP TABLE widget_state").stepThis().dispose();
+                executeMigration(database, "DROP TABLE IF EXISTS widget_state");
             }
-            database.executeFast("CREATE TABLE IF NOT EXISTS widget_state(uid INTEGER, mid INTEGER, local TEXT, PRIMARY KEY(uid, mid));").stepThis().dispose();
-            database.executeFast("CREATE TABLE IF NOT EXISTS widget_heights(uid INTEGER, mid INTEGER, width INTEGER, height INTEGER, date INTEGER, anchor INTEGER default 0, PRIMARY KEY(uid, mid, width));").stepThis().dispose();
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS widget_state(uid INTEGER, mid INTEGER, local TEXT, PRIMARY KEY(uid, mid));");
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS widget_heights(uid INTEGER, mid INTEGER, width INTEGER, height INTEGER, date INTEGER, anchor INTEGER default 0, PRIMARY KEY(uid, mid, width));");
             if (!hasColumn(database, "widget_heights", "anchor")) {
-                database.executeFast("ALTER TABLE widget_heights ADD COLUMN anchor INTEGER default 0").stepThis().dispose();
+                executeMigration(database, "ALTER TABLE widget_heights ADD COLUMN anchor INTEGER default 0");
             }
-            database.executeFast("PRAGMA user_version = 181").stepThis().dispose();
-            version = 181;
+            return 181;
         }
         if (version == 181) {
-            database.executeFast("CREATE TABLE IF NOT EXISTS onchain_offer_intents(slug TEXT, amount INTEGER, duration INTEGER, random_id INTEGER, used_at INTEGER, PRIMARY KEY(slug, amount, duration));").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 182").stepThis().dispose();
-            version = 182;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS onchain_offer_intents(slug TEXT, amount INTEGER, duration INTEGER, random_id INTEGER, used_at INTEGER, PRIMARY KEY(slug, amount, duration));");
+            return 182;
         }
         if (version == 182) {
             executeTimed(database, "CREATE INDEX IF NOT EXISTS folder_pinned_date_idx_dialogs ON dialogs(folder_id, pinned, date);");
-            database.executeFast("PRAGMA user_version = 183").stepThis().dispose();
-            version = 183;
+            return 183;
         }
         if (version == 183) {
             executeTimed(database, "CREATE INDEX IF NOT EXISTS stickersets2_short_name ON stickersets2(short_name);");
-            database.executeFast("PRAGMA user_version = 184").stepThis().dispose();
-            version = 184;
+            return 184;
         }
         if (version == 184) {
-            database.executeFast("CREATE TABLE IF NOT EXISTS news_feed_messages(feed_type INTEGER, pos INTEGER, uid INTEGER, mid INTEGER, date INTEGER, data BLOB, PRIMARY KEY(feed_type, pos));").stepThis().dispose();
-            database.executeFast("CREATE TABLE IF NOT EXISTS news_feed_state(feed_type INTEGER PRIMARY KEY, offset_pos BLOB, read_pos BLOB, updated_at INTEGER);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 185").stepThis().dispose();
-            version = 185;
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS news_feed_messages(feed_type INTEGER, pos INTEGER, uid INTEGER, mid INTEGER, date INTEGER, data BLOB, PRIMARY KEY(feed_type, pos));");
+            executeMigration(database, "CREATE TABLE IF NOT EXISTS news_feed_state(feed_type INTEGER PRIMARY KEY, offset_pos BLOB, read_pos BLOB, updated_at INTEGER);");
+            return 185;
         }
         if (version == 185) {
             executeTimed(database, "CREATE TABLE IF NOT EXISTS dialog_filter_cache(filter_id INTEGER, did INTEGER, date INTEGER, PRIMARY KEY(filter_id, did));");
             executeTimed(database, "CREATE INDEX IF NOT EXISTS dialog_filter_cache_idx ON dialog_filter_cache(filter_id, date DESC);");
             executeTimed(database, "CREATE INDEX IF NOT EXISTS folder_users_date_idx_dialogs ON dialogs(folder_id, date DESC) WHERE did > 0;");
-            database.executeFast("PRAGMA user_version = 186").stepThis().dispose();
-            version = 186;
+            return 186;
         }
 
         return version;
@@ -1754,15 +1817,19 @@ public class DatabaseMigrationHelper {
 
     private static void executeTimed(SQLiteDatabase database, String sql) throws Exception {
         final long start = System.currentTimeMillis();
-        database.executeFast(sql).stepThis().dispose();
+        executeMigration(database, sql);
         FileLog.d("db migration: " + (System.currentTimeMillis() - start) + "ms " + sql);
     }
 
     private static boolean hasColumn(SQLiteDatabase database, String table, String column) throws Exception {
+        return hasColumn(database, table, column, false);
+    }
+
+    private static boolean hasColumn(SQLiteDatabase database, String table, String column, boolean primaryKey) throws Exception {
         SQLiteCursor cursor = database.queryFinalized("PRAGMA table_info(" + table + ")");
         try {
             while (cursor.next()) {
-                if (column.equals(cursor.stringValue(1))) {
+                if (column.equals(cursor.stringValue(1)) && (!primaryKey || cursor.intValue(5) > 0)) {
                     return true;
                 }
             }

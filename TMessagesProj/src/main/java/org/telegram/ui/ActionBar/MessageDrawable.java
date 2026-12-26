@@ -91,8 +91,9 @@ public class MessageDrawable extends Drawable {
     public static final int TYPE_MEDIA = 1;
     public static final int TYPE_PREVIEW = 2;
 
-    Drawable transitionDrawable;
-    int transitionDrawableColor;
+    private Drawable transitionDrawable;
+    private int transitionDrawableColor;
+    private int transitionDrawableRadius;
     private int alpha;
     private boolean drawFullBubble;
 
@@ -453,30 +454,29 @@ public class MessageDrawable extends Drawable {
     }
 
     public Drawable getTransitionDrawable(int color) {
-        int shapeGen = app.nimarkogram.messenger.AppConfig.bubbleShapeGeneration;
-        if (lastTransitionShapeGen != shapeGen) {
-            lastTransitionShapeGen = shapeGen;
-            transitionDrawable = null;
+        final int shapeGen = app.nimarkogram.messenger.AppConfig.bubbleShapeGeneration;
+        final int radius = dp(SharedConfig.bubbleRadius);
+        if (transitionDrawable != null && transitionDrawableColor == color
+                && lastTransitionShapeGen == shapeGen && transitionDrawableRadius == radius) {
+            return transitionDrawable;
         }
-        if (transitionDrawable == null) {
-            Bitmap bitmap = Bitmap.createBitmap(dp(50), dp(40), Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(bitmap);
 
-            backupRect.set(getBounds());
-
-            Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            shadowPaint.setColor(0xffffffff);
-            setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
-            draw(canvas, shadowPaint);
-
-            transitionDrawable = new NinePatchDrawable(bitmap, getByteBuffer(bitmap.getWidth() / 2 - 1, bitmap.getWidth() / 2 + 1, bitmap.getHeight() / 2 - 1, bitmap.getHeight() / 2 + 1, Color.WHITE).array(), new Rect(), null);
+        final int width = dp(50), height = dp(40);
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setColor(color);
+        backupRect.set(getBounds());
+        try {
+            setBounds(0, 0, width, height);
+            draw(new Canvas(bitmap), fill);
+        } finally {
             setBounds(backupRect);
         }
-        if (transitionDrawableColor != color) {
-            transitionDrawableColor = color;
-            transitionDrawable.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY));
-        }
-
+        transitionDrawable = new NinePatchDrawable(bitmap, getByteBuffer(
+                width / 2 - 1, width / 2 + 1, height / 2 - 1, height / 2 + 1, color).array(), new Rect(), null);
+        transitionDrawableColor = color;
+        lastTransitionShapeGen = shapeGen;
+        transitionDrawableRadius = radius;
         return transitionDrawable;
     }
 

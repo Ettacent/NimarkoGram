@@ -382,6 +382,8 @@ public class MessagesStorage extends BaseController {
         shmCacheFile = new File(filesDir, "cache4.db-shm");
 
         boolean createTable = false;
+        boolean upgrading = false;
+        boolean emptySchema = false;
 
         databaseCreated = false;
         if (!cacheFile.exists()) {
@@ -407,11 +409,14 @@ public class MessagesStorage extends BaseController {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("current db version = " + version);
                 }
+                upgrading = version < LAST_DB_VERSION;
                 if (version == 0) {
-                    throw new Exception("malformed");
+                    emptySchema = DatabaseMigrationHelper.isEmptyUnversionedDatabase(database);
+                    throw new SQLiteException("Database version missing");
                 }
+                SQLiteCursor cursor = null;
                 try {
-                    SQLiteCursor cursor = database.queryFinalized("SELECT seq, pts, date, qts, lsv, sg, pbytes FROM params WHERE id = 1");
+                    cursor = database.queryFinalized("SELECT seq, pts, date, qts, lsv, sg, pbytes FROM params WHERE id = 1");
                     if (cursor.next()) {
                         lastSeqValue = cursor.intValue(0);
                         lastPtsValue = cursor.intValue(1);
@@ -428,45 +433,45 @@ public class MessagesStorage extends BaseController {
                             }
                         }
                     }
-                    cursor.dispose();
                 } catch (Exception e) {
-                    FileLog.e(e);
-                    if (e.getMessage() != null && e.getMessage().contains("malformed")) {
-                        throw new RuntimeException("malformed");
+                    if (e instanceof SQLiteException && ((SQLiteException) e).errorCode != 1
+                            || e.getMessage() != null && e.getMessage().contains("malformed")) {
+                        throw e;
                     }
+                    FileLog.e(e);
                     try {
                         database.executeFast("CREATE TABLE IF NOT EXISTS params(id INTEGER PRIMARY KEY, seq INTEGER, pts INTEGER, date INTEGER, qts INTEGER, lsv INTEGER, sg INTEGER, pbytes BLOB)").stepThis().dispose();
                         database.executeFast("INSERT INTO params VALUES(1, 0, 0, 0, 0, 0, 0, NULL)").stepThis().dispose();
                     } catch (Exception e2) {
                         FileLog.e(e2);
                     }
+                } finally {
+                    if (cursor != null) cursor.dispose();
                 }
-                try {
-                    database.executeFast("ALTER TABLE dialog_filter ADD COLUMN emoticon TEXT").stepThis().dispose();
-                } catch (Exception e) {
-                }
+                upgrading = true;
                 if (version < LAST_DB_VERSION) {
-                    try {
-                        updateDbToLastVersion(version);
-                    } catch (Exception e) {
-                        if (BuildVars.DEBUG_PRIVATE_VERSION) {
-                            throw e;
-                        }
-                        FileLog.e(e);
-                        throw new RuntimeException("malformed");
-                    }
+                    updateDbToLastVersion(version);
+                } else {
+                    DatabaseMigrationHelper.ensureDialogFilterEmoticon(database);
                 }
             }
             databaseCreated = true;
         } catch (Exception e) {
             FileLog.e(e);
-            if (openTries < 3 && e.getMessage() != null && e.getMessage().contains("malformed")) {
+            int code = e instanceof SQLiteException ? ((SQLiteException) e).errorCode & 0xff : 0;
+            boolean corrupt = !upgrading && code == 11;
+            boolean canReset = emptySchema || corrupt;
+            if ((openTries == 1 && (upgrading || code == 5)) || (openTries < 3 && canReset)) {
                 try {
-                    cleanupInternal(openTries == 2);
-                    if (openTries == 2) {
+                    boolean reset = canReset && openTries == 2;
+                    cleanupInternal(reset);
+                    if (reset) {
                         clearLoadingDialogsOffsets();
                     }
-                    openDatabase(openTries == 1 ? 2 : 3, notifyOpened);
+                    if (code == 5 && Thread.currentThread() == storageQueue) {
+                        SystemClock.sleep(64);
+                    }
+                    openDatabase(canReset && openTries == 1 ? 2 : 3, notifyOpened);
                     return;
                 } catch (Exception cleanupError) {
                     e.addSuppressed(cleanupError);
@@ -1264,17 +1269,21 @@ public class MessagesStorage extends BaseController {
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseMigration, true);
         });
 
-        int version = currentVersion;
-        final long migrationStart = System.currentTimeMillis();
-        FileLog.d("MessagesStorage start db migration from " + version + " to " + LAST_DB_VERSION + ", db size " + (cacheFile != null ? cacheFile.length() : -1));
-        version = DatabaseMigrationHelper.migrate(MessagesStorage.this, version);
-        buildDeferredIndexesDuringMigration();
-
-        FileLog.d("MessagesStorage db migration finished to varsion " + version + " in " + (System.currentTimeMillis() - migrationStart) + "ms");
-        AndroidUtilities.runOnUIThread(() -> {
-            databaseMigrationInProgress = false;
-            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseMigration, false);
-        });
+        try {
+            final long migrationStart = System.currentTimeMillis();
+            FileLog.d("MessagesStorage start db migration from " + currentVersion + " to " + LAST_DB_VERSION + ", db size " + (cacheFile != null ? cacheFile.length() : -1));
+            int version = DatabaseMigrationHelper.migrate(MessagesStorage.this, currentVersion);
+            if (version != LAST_DB_VERSION) {
+                throw new SQLiteException("Unsupported database version " + version);
+            }
+            buildDeferredIndexesDuringMigration();
+            FileLog.d("MessagesStorage db migration finished to version " + version + " in " + (System.currentTimeMillis() - migrationStart) + "ms");
+        } finally {
+            AndroidUtilities.runOnUIThread(() -> {
+                databaseMigrationInProgress = false;
+                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseMigration, false);
+            });
+        }
     }
 
     private void cleanupInternal(boolean deleteFiles) throws Exception {
@@ -3875,7 +3884,7 @@ public class MessagesStorage extends BaseController {
                     dialogFiltersMap.put(filter.id, filter);
                     filtersById.put(filter.id, filter);
 
-                    state = database.executeFast("REPLACE INTO dialog_filter VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                    state = database.executeFast("REPLACE INTO dialog_filter(id, ord, unread_count, flags, title, color, entities, noanimate, emoticon) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
                     state.bindInteger(1, filter.id);
                     state.bindInteger(2, filter.order);
                     state.bindInteger(3, filter.unreadCount);
@@ -4396,7 +4405,7 @@ public class MessagesStorage extends BaseController {
                 dialogFiltersMap.put(filter.id, filter);
             }
 
-            state = database.executeFast("REPLACE INTO dialog_filter VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            state = database.executeFast("REPLACE INTO dialog_filter(id, ord, unread_count, flags, title, color, entities, noanimate, emoticon) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
             state.bindInteger(1, filter.id);
             state.bindInteger(2, filter.order);
             state.bindInteger(3, filter.unreadCount);
@@ -4851,7 +4860,14 @@ public class MessagesStorage extends BaseController {
     }
 
     protected void processLoadedFilterPeers(TLRPC.messages_Dialogs pinnedDialogs, TLRPC.messages_Dialogs pinnedRemoteDialogs, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, ArrayList<MessagesController.DialogFilter> filtersToSave, SparseArray<MessagesController.DialogFilter> filtersToDelete, ArrayList<Integer> filtersOrder, HashMap<Integer, HashSet<Long>> filterDialogRemovals, HashSet<Integer> filtersUnreadCounterReset, Runnable onDone) {
-        storageQueue.postRunnable(() -> processLoadedFilterPeersInternal(pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone));
+        final MessagesController.DialogReadSession session = getMessagesController().captureDialogRead();
+        storageQueue.postRunnable(() -> {
+            if (!session.current()) return;
+            session.prune(pinnedDialogs);
+            session.prune(pinnedRemoteDialogs);
+            processLoadedFilterPeersInternal(pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete,
+                    filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
+        });
     }
 
     private void deleteDialogFilterInternal(MessagesController.DialogFilter filter) {
@@ -8151,7 +8167,10 @@ public class MessagesStorage extends BaseController {
     }
 
 
-    private void updateDialogsWithReadMessagesInternal(ArrayList<Integer> messages, LongSparseIntArray inbox, LongSparseIntArray outbox, LongSparseArray<ArrayList<Integer>> mentions, LongSparseIntArray stillUnreadMessagesCount) {
+    private void updateDialogsWithReadMessagesInternal(ArrayList<Integer> messages, LongSparseIntArray inbox, LongSparseIntArray outbox,
+                                                       LongSparseArray<ArrayList<Integer>> mentions, LongSparseIntArray stillUnreadMessagesCount,
+                                                       MessagesController.DialogReadSession session) {
+        if (!session.current()) return;
         try {
             LongSparseIntArray dialogsToUpdate = new LongSparseIntArray();
             LongSparseIntArray dialogsToUpdateMentions = new LongSparseIntArray();
@@ -8183,8 +8202,33 @@ public class MessagesStorage extends BaseController {
                     for (int b = 0; b < inbox.size(); b++) {
                         long key = inbox.keyAt(b);
                         int messageId = inbox.get(key);
+                        if (session.removed(key)) continue;
+                        int oldMaxId = 0;
+                        int lastId = 0;
+                        SQLiteCursor current = database.queryFinalized("SELECT inbox_max, last_mid FROM dialogs WHERE did = " + key);
+                        try {
+                            if (current.next()) {
+                                oldMaxId = current.intValue(0);
+                                lastId = current.intValue(1);
+                            }
+                        } finally {
+                            current.dispose();
+                        }
+                        if (messageId < oldMaxId) continue;
                         int stillUnread = stillUnreadMessagesCount == null ? -2 : stillUnreadMessagesCount.get(key, -2);
-
+                        if (stillUnread >= 0 && stillUnreadMessagesCount instanceof MessagesController.SnapshotUnreadCounts snapshot) {
+                            int top = snapshot.topMessageIds.get(key);
+                            if (lastId > top && top > 0) {
+                                SQLiteCursor newer = database.queryFinalized("SELECT COUNT(mid) FROM messages_v2" + unreadIndexedBy
+                                        + " WHERE uid = " + key + " AND mid > " + Math.max(top, messageId)
+                                        + " AND mid <= " + lastId + " AND read_state IN(0,2) AND out = 0");
+                                try {
+                                    if (newer.next()) stillUnread += newer.intValue(0);
+                                } finally {
+                                    newer.dispose();
+                                }
+                            }
+                        }
                         if (stillUnread >= 0) {
                             dialogsToUpdate.put(key, stillUnread);
                             if (BuildVars.DEBUG_VERSION) {
@@ -8221,14 +8265,6 @@ public class MessagesStorage extends BaseController {
                                 }
                             }
                         }
-
-                        int oldMaxId = 0;
-                        SQLiteCursor cursor = database.queryFinalized("SELECT inbox_max FROM dialogs WHERE did = " + key);
-                        if (cursor.next()) {
-                            oldMaxId = cursor.intValue(0);
-                        }
-                        cursor.dispose();
-                        cursor = null;
 
                         FileLog.d(key + " set inbox max " + messageId);
                         SQLitePreparedStatement state = database.executeFast("UPDATE dialogs SET inbox_max = max((SELECT inbox_max FROM dialogs WHERE did = ?), ?) WHERE did = ?");
@@ -8281,6 +8317,7 @@ public class MessagesStorage extends BaseController {
                 if (!isEmpty(outbox)) {
                     for (int b = 0; b < outbox.size(); b++) {
                         long key = outbox.keyAt(b);
+                        if (session.removed(key)) continue;
                         int messageId = outbox.get(key);
                         SQLitePreparedStatement state = database.executeFast("UPDATE dialogs SET outbox_max = max((SELECT outbox_max FROM dialogs WHERE did = ?), ?) WHERE did = ?");
                         state.requery();
@@ -8347,7 +8384,7 @@ public class MessagesStorage extends BaseController {
             }
             updateFiltersReadCounter(dialogsToUpdate, dialogsToUpdateMentions, true);
 
-            getMessagesController().processDialogsUpdateRead(dialogsToUpdate, dialogsToUpdateMentions);
+            getMessagesController().processDialogsUpdateRead(dialogsToUpdate, dialogsToUpdateMentions, session);
             if (!channelMentionsToReload.isEmpty()) {
                 getMessagesController().reloadMentionsCountForChannels(channelMentionsToReload);
             }
@@ -8380,10 +8417,11 @@ public class MessagesStorage extends BaseController {
         if (isEmpty(inbox) && isEmpty(outbox) && isEmpty(mentions) && isEmpty(stillUnread)) {
             return;
         }
+        final MessagesController.DialogReadSession session = getMessagesController().captureDialogRead();
         if (useQueue) {
-            storageQueue.postRunnable(() -> updateDialogsWithReadMessagesInternal(null, inbox, outbox, mentions, stillUnread));
+            storageQueue.postRunnable(() -> updateDialogsWithReadMessagesInternal(null, inbox, outbox, mentions, stillUnread, session));
         } else {
-            updateDialogsWithReadMessagesInternal(null, inbox, outbox, mentions, stillUnread);
+            updateDialogsWithReadMessagesInternal(null, inbox, outbox, mentions, stillUnread, session);
         }
     }
 
@@ -9629,7 +9667,9 @@ public class MessagesStorage extends BaseController {
 
     public void processPendingRead(long dialogId, int maxPositiveId, int maxNegativeId, int scheduledCount) {
         int maxDate = lastSavedDate;
+        final MessagesController.DialogReadSession session = getMessagesController().captureDialogRead();
         storageQueue.postRunnable(() -> {
+            if (!session.current() || session.removed(dialogId)) return;
             SQLiteCursor cursor = null;
             SQLitePreparedStatement state = null;
             final SQLiteDatabase transactionDatabase = database;
@@ -16378,7 +16418,10 @@ public class MessagesStorage extends BaseController {
 
     public void markMessagesAsRead(LongSparseIntArray inbox, LongSparseIntArray outbox, SparseIntArray encryptedMessages, boolean useQueue) {
         if (useQueue) {
-            storageQueue.postRunnable(() -> markMessagesAsReadInternal(inbox, outbox, encryptedMessages));
+            final MessagesController.DialogReadSession session = getMessagesController().captureDialogRead();
+            storageQueue.postRunnable(() -> {
+                if (session.current()) markMessagesAsReadInternal(session.remaining(inbox), session.remaining(outbox), encryptedMessages);
+            });
         } else {
             markMessagesAsReadInternal(inbox, outbox, encryptedMessages);
         }
@@ -16410,7 +16453,7 @@ public class MessagesStorage extends BaseController {
                         long dialogId = dialogs.keyAt(a);
                         ArrayList<Integer> mids = dialogs.valueAt(a);
                         AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, mids, 0L, false));
-                        updateDialogsWithReadMessagesInternal(mids, null, null, null, null);
+                        updateDialogsWithReadMessagesInternal(mids, null, null, null, null, getMessagesController().captureDialogRead());
                         markMessagesAsDeletedInternal(dialogId, mids, true, 0, 0);
                         updateDialogsWithDeletedMessagesInternal(dialogId, 0, mids, null);
                     }
@@ -18881,6 +18924,7 @@ public class MessagesStorage extends BaseController {
     }
 
     public void getDialogs(int folderId, int offset, int count, boolean loadDraftsPeersAndFolders) {
+        final MessagesController.DialogReadSession session = getMessagesController().captureDialogRead();
         long[] draftsDialogIds;
         if (loadDraftsPeersAndFolders) {
             LongSparseArray<LongSparseArray<TLRPC.DraftMessage>> drafts = getMediaDataController().getDrafts();
@@ -18901,6 +18945,7 @@ public class MessagesStorage extends BaseController {
             draftsDialogIds = null;
         }
         storageQueue.postRunnable(() -> {
+            if (!session.current()) return;
             TLRPC.messages_Dialogs dialogs = new TLRPC.TL_messages_dialogs();
             ArrayList<TLRPC.EncryptedChat> encryptedChats = new ArrayList<>();
             SQLiteCursor cursor = null;
@@ -19204,13 +19249,13 @@ public class MessagesStorage extends BaseController {
                         fullUsers = loadUserInfos(fullUsersToLoad);
                     }
                 }
-                getMessagesController().processLoadedDialogs(dialogs, encryptedChats, fullUsers, folderId, offset, count, 1, false, false, true);
+                getMessagesController().processLoadedDialogs(dialogs, encryptedChats, fullUsers, folderId, offset, count, 1, false, false, true, session);
                 if (loadDraftsPeersAndFolders && folderId == 0 && offset == 0) {
                     HashSet<Long> alreadyLoaded = new HashSet<>(dialogs.dialogs.size() * 2);
                     for (int i = 0; i < dialogs.dialogs.size(); i++) {
                         alreadyLoaded.add(dialogs.dialogs.get(i).id);
                     }
-                    loadFilterCachedDialogsInternal(alreadyLoaded);
+                    loadFilterCachedDialogsInternal(alreadyLoaded, session);
                 }
             } catch (Exception e) {
                 dialogs.dialogs.clear();
@@ -19218,7 +19263,7 @@ public class MessagesStorage extends BaseController {
                 dialogs.chats.clear();
                 encryptedChats.clear();
                 checkSQLException(e);
-                getMessagesController().processLoadedDialogs(dialogs, encryptedChats, null, folderId, 0, 100, 1, true, false, true);
+                getMessagesController().processLoadedDialogs(dialogs, encryptedChats, null, folderId, 0, 100, 1, true, false, true, session);
             } finally {
                 if (cursor != null) {
                     cursor.dispose();
@@ -19276,10 +19321,12 @@ public class MessagesStorage extends BaseController {
     }
 
     public void loadFilterCachedDialogs(HashSet<Long> excludeDialogIds) {
-        storageQueue.postRunnable(() -> loadFilterCachedDialogsInternal(excludeDialogIds));
+        final MessagesController.DialogReadSession session = getMessagesController().captureDialogRead();
+        storageQueue.postRunnable(() -> loadFilterCachedDialogsInternal(excludeDialogIds, session));
     }
 
-    private void loadFilterCachedDialogsInternal(HashSet<Long> excludeDialogIds) {
+    private void loadFilterCachedDialogsInternal(HashSet<Long> excludeDialogIds, MessagesController.DialogReadSession session) {
+        if (!session.current()) return;
         TLRPC.messages_Dialogs dialogs = new TLRPC.TL_messages_dialogs();
             ArrayList<TLRPC.EncryptedChat> encryptedChats = new ArrayList<>();
             SQLiteCursor cursor = null;
@@ -19318,7 +19365,7 @@ public class MessagesStorage extends BaseController {
                 }
 
                 if (targetDids.isEmpty()) {
-                    getMessagesController().processLoadedDialogs(dialogs, encryptedChats, null, 0, 0, 0, MessagesController.DIALOGS_LOAD_TYPE_FILTER_CACHE, false, false, true);
+                    getMessagesController().processLoadedDialogs(dialogs, encryptedChats, null, 0, 0, 0, MessagesController.DIALOGS_LOAD_TYPE_FILTER_CACHE, false, false, true, session);
                     return;
                 }
 
@@ -19452,11 +19499,11 @@ public class MessagesStorage extends BaseController {
                         fullUsers = loadUserInfos(fullUsersToLoad);
                     }
                 }
-                getMessagesController().processLoadedDialogs(dialogs, encryptedChats, fullUsers, 0, 0, dialogs.dialogs.size(), MessagesController.DIALOGS_LOAD_TYPE_FILTER_CACHE, false, false, true);
+                getMessagesController().processLoadedDialogs(dialogs, encryptedChats, fullUsers, 0, 0, dialogs.dialogs.size(), MessagesController.DIALOGS_LOAD_TYPE_FILTER_CACHE, false, false, true, session);
             } catch (Exception e) {
                 checkSQLException(e);
                 dialogs.dialogs.clear();
-                getMessagesController().processLoadedDialogs(dialogs, encryptedChats, null, 0, 0, 0, MessagesController.DIALOGS_LOAD_TYPE_FILTER_CACHE, false, false, true);
+                getMessagesController().processLoadedDialogs(dialogs, encryptedChats, null, 0, 0, 0, MessagesController.DIALOGS_LOAD_TYPE_FILTER_CACHE, false, false, true, session);
             } finally {
                 if (cursor != null) {
                     cursor.dispose();
@@ -19525,6 +19572,10 @@ public class MessagesStorage extends BaseController {
     }
 
     private void putDialogsInternal(TLRPC.messages_Dialogs dialogs, int check) {
+        putDialogsInternal(dialogs, check, null);
+    }
+
+    private void putDialogsInternal(TLRPC.messages_Dialogs dialogs, int check, MessagesController.DialogReadSession session) {
         SQLitePreparedStatement state_messages = null;
         SQLitePreparedStatement state_dialogs = null;
         SQLitePreparedStatement state_media = null;
@@ -19561,6 +19612,7 @@ public class MessagesStorage extends BaseController {
                     TLRPC.Dialog dialog = dialogs.dialogs.get(a);
                     boolean exists = false;
                     DialogObject.initDialog(dialog);
+                    if (session != null && session.removed(dialog.id)) continue;
                     unknownDialogsIds.remove(dialog.id);
 
                     if (check == 1) {
@@ -20017,7 +20069,9 @@ public class MessagesStorage extends BaseController {
     }
 
     public void setDialogUnread(long did, boolean unread) {
+        final MessagesController.DialogReadSession session = getMessagesController().captureDialogRead();
         storageQueue.postRunnable(() -> {
+            if (!session.current() || session.removed(did)) return;
             SQLitePreparedStatement state = null;
             try {
                 int flags = 0;
@@ -20167,8 +20221,10 @@ public class MessagesStorage extends BaseController {
         if (dialogs.dialogs.isEmpty()) {
             return;
         }
+        final MessagesController.DialogReadSession session = getMessagesController().captureDialogRead();
         storageQueue.postRunnable(() -> {
-            putDialogsInternal(dialogs, check);
+            if (!session.current()) return;
+            putDialogsInternal(dialogs, check, session);
             try {
                 loadUnreadMessages();
             } catch (Exception e) {

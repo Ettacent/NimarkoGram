@@ -393,7 +393,7 @@ public class SaveToGallerySettingsActivity extends BaseFragment {
                     ThemeBind.backgroundColor(view, Theme.key_windowBackgroundWhite);
                     break;
                 case VIEW_TYPE_ADD_EXCEPTION:
-                    TextCell textCell = new TextCell(parent.getContext());
+                    TextCell textCell = new TextCell(parent.getContext()).useSettingsIcons();
                     textCell.setTextAndIcon(LocaleController.getString(R.string.NotificationsAddAnException), R.drawable.msg_contact_add, true);
                     textCell.setColors(Theme.key_windowBackgroundWhiteBlueIcon, Theme.key_windowBackgroundWhiteBlueButton);
                     view = textCell;

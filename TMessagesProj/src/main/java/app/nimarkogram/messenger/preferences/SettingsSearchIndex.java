@@ -544,18 +544,20 @@ final class SettingsSearchIndex {
                 204, R.string.NM_TA_Spoiler);
         row(entries, guid, SCREEN_BANNERS, 100, R.string.NM_BAN_Enable, R.string.NM_BAN_EnableHint,
                 R.drawable.msg_photos_solar, R.string.NM_BAN_Title, 0);
-        rows(entries, guid, SCREEN_BANNERS, R.drawable.msg_photos_solar,
-                R.string.NM_BAN_Title, R.string.NM_BAN_GlobalHeader,
-                101, R.string.NM_BAN_StatusLabel,
-                102, R.string.NM_BAN_ChangeGlobal,
-                103, R.string.NM_BAN_Attach);
+        row(entries, guid, SCREEN_BANNERS, 101, R.string.NM_BAN_StatusLabel, 0,
+                R.drawable.msg_info, R.string.NM_BAN_Title, R.string.NM_BAN_GlobalHeader);
+        row(entries, guid, SCREEN_BANNERS, 102, R.string.NM_BAN_ChangeGlobal, 0,
+                R.drawable.msg_edit, R.string.NM_BAN_Title, R.string.NM_BAN_GlobalHeader);
+        row(entries, guid, SCREEN_BANNERS, 103, R.string.NM_BAN_Attach, 0,
+                R.drawable.settings_language, R.string.NM_BAN_Title, R.string.NM_BAN_GlobalHeader);
         row(entries, guid, SCREEN_BANNERS, 104, R.string.NM_BAN_HideAvatar, R.string.NM_BAN_HideAvatarHint,
                 R.drawable.msg_photos_solar, R.string.NM_BAN_Title, R.string.NM_SettingsSectionDisplay);
-        rows(entries, guid, SCREEN_BANNERS, R.drawable.msg_photos_solar,
-                R.string.NM_BAN_Title, R.string.NM_BAN_LocalHeader,
-                106, R.string.NM_BAN_PickLocal,
-                107, R.string.NM_BAN_DeleteLocal,
-                108, R.string.NM_BAN_AvatarBanner);
+        row(entries, guid, SCREEN_BANNERS, 106, R.string.NM_BAN_PickLocal, 0,
+                R.drawable.msg_photos_solar, R.string.NM_BAN_Title, R.string.NM_BAN_LocalHeader);
+        row(entries, guid, SCREEN_BANNERS, 107, R.string.NM_BAN_DeleteLocal, 0,
+                R.drawable.msg_delete, R.string.NM_BAN_Title, R.string.NM_BAN_LocalHeader);
+        row(entries, guid, SCREEN_BANNERS, 108, R.string.NM_BAN_AvatarBanner, 0,
+                R.drawable.settings_account, R.string.NM_BAN_Title, R.string.NM_BAN_LocalHeader);
         row(entries, guid, SCREEN_BANNERS, 109, R.string.NM_BAN_LiteMode, R.string.NM_BAN_LiteModeHint,
                 R.drawable.msg_photos_solar, R.string.NM_BAN_Title, R.string.NM_SettingsSectionDisplay);
         rows(entries, guid, SCREEN_BYPASS, R.drawable.msg_satellite_solar,

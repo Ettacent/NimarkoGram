@@ -856,7 +856,8 @@ public class PremiumFeatureBottomSheet extends BottomSheet implements Notificati
             } else {
                 type = FeaturesPageView.FEATURES_STORIES;
             }
-            FeaturesPageView featuresPageView = new FeaturesPageView(context, type, resourcesProvider);
+            boolean settingsIcons = baseFragment instanceof PremiumPreviewFragment preview && preview.openedFromSettings();
+            FeaturesPageView featuresPageView = new FeaturesPageView(context, type, resourcesProvider, settingsIcons);
             featuresPageView.recyclerListView.setOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
                 public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {

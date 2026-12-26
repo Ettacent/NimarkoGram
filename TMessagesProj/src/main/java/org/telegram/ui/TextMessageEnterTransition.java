@@ -34,6 +34,7 @@ import android.view.View;
 import android.view.animation.LinearInterpolator;
 
 import androidx.core.graphics.ColorUtils;
+import app.nimarkogram.messenger.utils.ui.MonetHelper;
 import org.telegram.ui.recyclerview.ChatListItemAnimator;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -414,7 +415,7 @@ public class TextMessageEnterTransition implements MessageEnterTransitionContain
         if (SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_HIGH) {
             MessageDrawable drawable = messageView.getCurrentBackgroundDrawable(true);
             if (drawable != null) {
-                fromMessageDrawable = drawable.getTransitionDrawable(getThemedColor(Theme.key_chat_messagePanelBackground));
+                fromMessageDrawable = drawable.getTransitionDrawable(getTransitionPanelColor());
             }
         }
     }
@@ -887,6 +888,18 @@ public class TextMessageEnterTransition implements MessageEnterTransitionContain
             canvas.restore();
             canvas.restore();
         }
+    }
+
+    private int getTransitionPanelColor() {
+        int panel = getThemedColor(Theme.key_chat_messagePanelBackground);
+        if (panel != Color.WHITE || !MonetHelper.isActiveMonetTheme() || !Theme.isCurrentThemeDark()
+                || (resourcesProvider != null && !resourcesProvider.isDark())
+                || ColorUtils.calculateContrast(fromColor, panel) >= 4.5) {
+            return panel;
+        }
+        int surface = Theme.getNonAnimatedColor(Theme.key_chat_messagePanelBackground);
+        if (surface == Color.WHITE) surface = Theme.getNonAnimatedColor(Theme.key_windowBackgroundWhite);
+        return surface == Color.WHITE ? Color.TRANSPARENT : surface;
     }
 
     private int getThemedColor(int key) {

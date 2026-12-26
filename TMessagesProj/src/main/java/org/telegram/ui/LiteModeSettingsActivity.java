@@ -41,6 +41,8 @@ import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.LiteMode;
@@ -565,7 +567,7 @@ public class LiteModeSettingsActivity extends BaseFragment {
             if (item.viewType == VIEW_TYPE_SWITCH) {
                 checkBoxView.setVisibility(GONE);
                 imageView.setVisibility(VISIBLE);
-                imageView.setImageResource(item.iconResId);
+                SettingsIcon.set(imageView, item.iconResId, 24);
                 textView.setText(item.text);
                 if (containing = item.getFlagsCount() > 1) {
                     updateCount(item, false);

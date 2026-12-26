@@ -79,6 +79,8 @@ import androidx.recyclerview.widget.SnapHelper;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
@@ -168,6 +170,14 @@ import java.util.HashSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class WalletActivity extends UniversalFragment implements NotificationCenter.NotificationCenterDelegate {
+
+    private boolean fromSettings;
+
+    public static WalletActivity fromSettings(int account) {
+        WalletActivity wallet = new WalletActivity(account);
+        wallet.fromSettings = true;
+        return wallet;
+    }
 
     public WalletActivity() {
         this(org.telegram.messenger.UserConfig.selectedAccount);
@@ -699,7 +709,11 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         });
         protectAccountIcon.setBackground(iconBg);
         protectAccountIcon.setScaleType(ImageView.ScaleType.CENTER);
-        protectAccountIcon.setImageResource(R.drawable.wallet_protect);
+        if (fromSettings) {
+            SettingsIcon.set(protectAccountIcon, R.drawable.wallet_protect, 28);
+        } else {
+            protectAccountIcon.setImageResource(R.drawable.wallet_protect);
+        }
         protectAccountButton.addView(protectAccountIcon, LayoutHelper.createFrame(28, 28, Gravity.LEFT | Gravity.CENTER_VERTICAL, 14, 11, 16, 11));
         final TextView protectAccountText = new TextView(context);
         ThemeBind.textColor(protectAccountText, Theme.key_text_RedBold, resourceProvider);

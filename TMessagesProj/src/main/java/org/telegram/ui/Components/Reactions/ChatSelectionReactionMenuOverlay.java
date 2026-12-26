@@ -196,8 +196,8 @@ public class ChatSelectionReactionMenuOverlay extends FrameLayout {
                     float y = cell.getY() + offsetY - AndroidUtilities.dp(74);
                     float min = AndroidUtilities.dp(14), max = height - AndroidUtilities.dp(218);
                     FragmentContextView fragmentContextView = parentFragment.getFragmentContextView();
-                    if (fragmentContextView != null && fragmentContextView.getVisibility() == View.VISIBLE) {
-                        min += fragmentContextView.getHeight();
+                    if (fragmentContextView != null) {
+                        min += fragmentContextView.getVisiblePanelHeight();
                     }
                     boolean newVisibleOffset;
                     boolean flippedVertically;

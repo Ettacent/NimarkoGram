@@ -33,6 +33,8 @@ import android.widget.ImageView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.FileLog;
@@ -64,6 +66,8 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     public final SimpleTextView valueSpoilersTextView;
     public final RLottieImageView imageView;
     private final int defaultIconColorKey;
+    private boolean settingsIcons;
+    private boolean plainSettingsIcon;
     private int colorfulIconTop;
     private int colorfulIconBottom;
     private SettingsActivity.SettingCell.Background colorfulIconBackground;
@@ -216,7 +220,12 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
             subtitleView.measure(MeasureSpec.makeMeasureSpec(labelWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.EXACTLY));
         }
         if (imageView.getVisibility() == VISIBLE) {
-            imageView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+            if (plainSettingsIcon || (settingsIcons && colorfulIconBackground != null)) {
+                int size = MeasureSpec.makeMeasureSpec(dp(plainSettingsIcon ? 24 : 28), MeasureSpec.EXACTLY);
+                imageView.measure(size, size);
+            } else {
+                imageView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
+            }
         }
         if (valueImageView.getVisibility() == VISIBLE) {
             valueImageView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST));
@@ -290,8 +299,13 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
             textView.layout(viewLeft, viewTop, viewLeft + textView.getMeasuredWidth(), viewTop + textView.getMeasuredHeight());
         }
         if (imageView.getVisibility() == VISIBLE) {
-            viewTop = dp(heightDp > 50 ? 0 : 2) + (height - imageView.getMeasuredHeight()) / 2 - imageView.getPaddingTop() + dp(1);
-            viewLeft = !LocaleController.isRTL ? dp(imageLeft) : width - imageView.getMeasuredWidth() - dp(imageLeft);
+            boolean tile = settingsIcons && colorfulIconBackground != null;
+            viewTop = (height - imageView.getMeasuredHeight()) / 2;
+            if (!tile && !plainSettingsIcon) {
+                viewTop += dp(heightDp > 50 ? 0 : 2) - imageView.getPaddingTop() + dp(1);
+            }
+            int inset = dp(tile ? 18 : plainSettingsIcon ? 20 : imageLeft);
+            viewLeft = !LocaleController.isRTL ? inset : width - imageView.getMeasuredWidth() - inset;
             imageView.layout(viewLeft, viewTop, viewLeft + imageView.getMeasuredWidth(), viewTop + imageView.getMeasuredHeight());
         }
 
@@ -421,12 +435,12 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         textView.setText(text);
         textView.setRightDrawable(null);
         valueTextView.setText(valueText = null, false);
-        imageView.setImageResource(resId);
         imageView.setVisibility(VISIBLE);
         valueTextView.setVisibility(GONE);
         valueSpoilersTextView.setVisibility(GONE);
         valueImageView.setVisibility(GONE);
         imageView.setPadding(0, dp(7), 0, 0);
+        setRowImage(resId);
         needDivider = divider;
         setWillNotDraw(!needDivider);
         if (emojiDrawable != null) {
@@ -607,7 +621,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         imageView.setTranslationX(0);
         imageView.setTranslationY(0);
         imageView.setPadding(0, dp(7), 0, 0);
-        imageView.setImageResource(resId);
+        setRowImage(resId);
         needDivider = divider;
         setWillNotDraw(!needDivider);
         if (checkBox != null) {
@@ -663,7 +677,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         imageView.setTranslationX(0);
         imageView.setTranslationY(0);
         imageView.setPadding(0, dp(7), 0, 0);
-        imageView.setImageResource(resId);
+        setRowImage(resId);
         needDivider = divider;
         setWillNotDraw(!needDivider);
         if (checkBox != null) {
@@ -692,6 +706,20 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         return spannableStringBuilder;
     }
 
+    private void setRowImage(int resId) {
+        imageView.setImageResource(resId);
+        if (settingsIcons && SettingsIcon.hasProfile(resId)) {
+            plainSettingsIcon = true;
+            imageView.setPadding(0, 0, 0, 0);
+            SettingsIcon.fit(imageView, resId, SettingsIcon.appliedPack(getContext().getResources()), 24);
+        }
+    }
+
+    public TextCell useSettingsIcons() {
+        settingsIcons = true;
+        return this;
+    }
+
     public void setColorfulIcon(int color, int resId) {
         setColorfulIcon(color, color, resId);
     }
@@ -702,9 +730,16 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
 
         offsetFromImage = getOffsetFromImage(true);
         imageView.setVisibility(VISIBLE);
-        imageView.setPadding(dp(2), dp(2), dp(2), dp(2));
-        imageView.setTranslationX(dp(LocaleController.isRTL ? 0 : -3));
-        imageView.setImageResource(resId);
+        int inset = settingsIcons ? (dp(28) - dp(24)) / 2 : dp(2);
+        imageView.setPadding(inset, inset, inset, inset);
+        if (settingsIcons) {
+            plainSettingsIcon = false;
+            imageView.setTranslationX(0);
+            SettingsIcon.set(imageView, resId, 28);
+        } else {
+            imageView.setTranslationX(dp(LocaleController.isRTL ? 0 : -3));
+            imageView.setImageResource(resId);
+        }
         iconKeyColors = false;
         colorfulIconBackground = new SettingsActivity.SettingCell.Background();
         imageView.setBackground(colorfulIconBackground);
@@ -722,10 +757,17 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     }
 
     private void resetColorfulIcon() {
+        if (plainSettingsIcon) {
+            plainSettingsIcon = false;
+            SettingsIcon.reset(imageView, ImageView.ScaleType.CENTER);
+        }
         if (colorfulIconBackground == null) {
             return;
         }
         colorfulIconBackground = null;
+        if (settingsIcons) {
+            SettingsIcon.reset(imageView, ImageView.ScaleType.CENTER);
+        }
         imageView.setBackground(null);
         imageView.setTranslationX(0);
         imageView.setTranslationY(0);
@@ -777,7 +819,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         if (resId != 0) {
             imageView.setVisibility(VISIBLE);
             imageView.setPadding(0, dp(7), 0, 0);
-            imageView.setImageResource(resId);
+            setRowImage(resId);
         } else {
             imageView.setVisibility(GONE);
         }

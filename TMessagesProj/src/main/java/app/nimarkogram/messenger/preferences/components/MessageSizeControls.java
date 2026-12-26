@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
@@ -27,17 +28,59 @@ import org.telegram.ui.Cells.NotificationsCheckCell;
 import org.telegram.ui.Components.MessagePreviewCrossfade;
 import app.nimarkogram.messenger.ui.MessageMenuTelegramPlus;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.WrappedResourceProvider;
 
 import app.nimarkogram.messenger.AppConfig;
+import app.nimarkogram.messenger.utils.ui.MonetHelper;
 
 public final class MessageSizeControls extends LinearLayout {
     private final Theme.ResourcesProvider colors;
+
+    public static Theme.ResourcesProvider mediaColors(Theme.ResourcesProvider base) {
+        return new WrappedResourceProvider(base) {
+            @Override
+            public boolean isCompactMode() {
+                return Theme.isCompactMode(base);
+            }
+
+            @Override
+            public boolean isDark() {
+                return base == null ? Theme.isCurrentThemeDark() : base.isDark();
+            }
+
+            @Override
+            public int getColor(int key) {
+                if (MonetHelper.isActiveMonetTheme() && Theme.getActiveTheme().isDark() && (base == null || base.isDark())) {
+                    if (key == Theme.key_dialogBackground) {
+                        return super.getColor(Theme.key_windowBackgroundGray);
+                    }
+                    if (key == Theme.key_dialogBackgroundGray) {
+                        int surface = super.getColor(Theme.key_windowBackgroundWhite);
+                        if (surface == super.getColor(Theme.key_windowBackgroundGray)) {
+                            return ColorUtils.blendARGB(surface, super.getColor(Theme.key_dialogTextBlack), .08f);
+                        }
+                        return surface;
+                    }
+                    if (key == Theme.key_player_progress) {
+                        return super.getColor(Theme.key_windowBackgroundWhiteBlueHeader);
+                    }
+                    if (key == Theme.key_player_progressBackground) {
+                        return ColorUtils.blendARGB(super.getColor(key), super.getColor(Theme.key_switchTrack), .5f);
+                    }
+                    if (key == Theme.key_dialogTextGray2) {
+                        return super.getColor(Theme.key_windowBackgroundWhiteGrayText);
+                    }
+                }
+                return super.getColor(key);
+            }
+        };
+    }
 
     public MessageSizeControls(Context context, BaseFragment owner) {
         super(context);
         setOrientation(VERTICAL);
         setPadding(dp(12), dp(2), dp(12), dp(14));
-        colors = owner.getResourceProvider();
+        colors = mediaColors(owner.getResourceProvider());
         LinearLayout voice = new LinearLayout(context);
         voice.setOrientation(VERTICAL);
         NotificationsCheckCell toggle = new NotificationsCheckCell(context, 21, 60, false, colors);
@@ -54,12 +97,14 @@ public final class MessageSizeControls extends LinearLayout {
             if (sample.canTransition()) sample.cell.animateBubbleChange(owner);
         });
         addCard(voice);
-        addCard(new SizeSlider(context, owner, false));
-        addCard(new SizeSlider(context, owner, true));
+        addCard(new SizeSlider(context, owner, false, colors));
+        addCard(new SizeSlider(context, owner, true, colors));
     }
 
     private void addCard(LinearLayout card) {
-        card.setBackground(Theme.createRoundRectDrawable(dp(16), Theme.getColor(Theme.key_dialogBackgroundGray, colors)));
+        ThemeBind.fillBackground(card, Theme.createRoundRectDrawable(dp(16),
+                Theme.getColor(Theme.key_dialogBackgroundGray, colors)),
+                ThemeBind.of(Theme.key_dialogBackgroundGray), colors);
         card.setClipToOutline(true);
         addView(card, LayoutHelper.createLinear(-1, -2, 0, getChildCount() == 0 ? 0 : 12, 0, 0));
     }
@@ -129,15 +174,15 @@ public final class MessageSizeControls extends LinearLayout {
     private static final class SizeSlider extends PreviewSliderCell {
         private final boolean gif;
         private final SizePreview sample;
-        SizeSlider(Context context, BaseFragment owner, boolean gif) {
+        SizeSlider(Context context, BaseFragment owner, boolean gif, Theme.ResourcesProvider colors) {
             super(context, gif ? R.string.AccDescrGIFs : R.string.NM_MZ_MediaAmplifier,
-                    0, 0, 50, 100, gif ? AppConfig.slider_gifsAmplifier : AppConfig.slider_mediaAmplifier, owner.getResourceProvider());
+                    0, 0, 50, 100, gif ? AppConfig.slider_gifsAmplifier : AppConfig.slider_mediaAmplifier, colors);
             this.gif = gif;
             TextView detail = new TextView(context);
             detail.setText(getString(gif ? R.string.NM_PV_Gifs : R.string.NM_PV_Photos));
             detail.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
             detail.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
-            ThemeBind.textColor(detail, Theme.key_dialogTextGray2, owner.getResourceProvider());
+            ThemeBind.textColor(detail, Theme.key_dialogTextGray2, colors);
             addView(detail, 1, LayoutHelper.createLinear(-1, -2, 21, 1, 21, 0));
             sample = new SizePreview(context, owner, gif ? MessageObject.TYPE_GIF : MessageObject.TYPE_PHOTO);
             addView(sample, LayoutHelper.createLinear(-1, -2));

@@ -791,10 +791,11 @@ public class ConnectionsManager extends BaseController {
                             resp = object.deserializeResponse(buff, magic, true);
                         } catch (Exception e2) {
                             boolean downloadConn = (connectionType & ConnectionTypeDownload) != 0;
-                            if (BuildVars.DEBUG_PRIVATE_VERSION && !downloadConn) {
+                            if (object instanceof TLRPC.TL_messages_getPeerDialogs || object instanceof TLRPC.TL_messages_getDialogUnreadMarks) {
+                                FileLog.e("Unable to deserialize dialog state", e2);
+                            } else if (BuildVars.DEBUG_PRIVATE_VERSION && !downloadConn) {
                                 throw e2;
-                            }
-                            if (downloadConn) {
+                            } else if (downloadConn) {
                                 FileLog.e("Unable to deserialize download response", e2);
                             } else {
                                 FileLog.fatal(e2);

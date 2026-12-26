@@ -18113,6 +18113,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
             File f1 = null;
             File f2 = null;
             boolean fileExist = false;
+            FileLoader.FileResolver f1Resolver = null;
             FileLoader.FileResolver f2Resolver = null;
             boolean isVideo = false;
             boolean canStream = false;
@@ -18154,7 +18155,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 TLRPC.BotInlineResult botInlineResult = (TLRPC.BotInlineResult) imagesArrLocals.get(index);
                 if (botInlineResult.type.equals("video") || MessageObject.isVideoDocument(botInlineResult.document)) {
                     if (botInlineResult.document != null) {
-                        f1 = FileLoader.getInstance(requestAccount).getPathToAttach(botInlineResult.document);
+                        TLRPC.Document document = botInlineResult.document;
+                        f1Resolver = () -> FileLoader.getInstance(requestAccount).getPathToAttach(document);
                     } else if (botInlineResult.content instanceof TLRPC.TL_webDocument) {
                         f1 = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), Utilities.MD5(botInlineResult.content.url) + "." + ImageLoader.getHttpUrlExtension(botInlineResult.content.url, "mp4"));
                     }
@@ -18172,8 +18174,10 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 }
                 ImageLocation location = imagesArrLocationsVideo.get(index);
                 if (location != null) {
-                    f1 = FileLoader.getInstance(requestAccount).getPathToAttach(location.location, getFileLocationExt(location), false);
-                    f2 = FileLoader.getInstance(requestAccount).getPathToAttach(location.location, getFileLocationExt(location), true);
+                    TLObject fileLocation = location.location;
+                    String extension = getFileLocationExt(location);
+                    f1Resolver = () -> FileLoader.getInstance(requestAccount).getPathToAttach(fileLocation, extension, false);
+                    f2Resolver = () -> FileLoader.getInstance(requestAccount).getPathToAttach(fileLocation, extension, true);
                 }
             } else if (currentSecureDocument != null) {
                 if (index < 0 || index >= secureDocuments.size()) {
@@ -18181,8 +18185,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     return;
                 }
                 SecureDocument location = secureDocuments.get(index);
-                f1 = FileLoader.getInstance(requestAccount).getPathToAttach(location, true);
-                f2 = FileLoader.getInstance(requestAccount).getPathToAttach(location, false);
+                f1Resolver = () -> FileLoader.getInstance(requestAccount).getPathToAttach(location, true);
+                f2Resolver = () -> FileLoader.getInstance(requestAccount).getPathToAttach(location, false);
             } else if (currentPathObject != null) {
                 f1 = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_DOCUMENT), requestFileName);
                 f2 = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), requestFileName);
@@ -18192,8 +18196,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 canStream = isVideo && SharedConfig.streamMedia && pageBlocksAdapter.getMedia(index) instanceof TLRPC.Document;
                 canAutoPlay = shouldIndexAutoPlayed(index);
             }
-            File f1Final = f1;
+            File primary = f1;
             File f2Final = f2;
+            FileLoader.FileResolver finalF1Resolver = f1Resolver;
             FileLoader.FileResolver finalF2Resolver = f2Resolver;
             MessageObject messageObjectFinal = messageObject;
             boolean canStreamFinal = canStream;
@@ -18202,6 +18207,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
             boolean finalFileExist = fileExist;
             Utilities.globalQueue.postRunnable(() -> {
+                File f1Final = finalF1Resolver != null ? finalF1Resolver.getFile() : primary;
                 boolean exists = finalFileExist;
                 if (!exists && f1Final != null) {
                     exists = f1Final.exists();

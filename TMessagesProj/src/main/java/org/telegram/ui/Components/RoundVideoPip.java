@@ -106,6 +106,11 @@ public final class RoundVideoPip implements PipContent {
     }
 
     @Override
+    public long getPlaybackGeneration() {
+        return MediaController.getInstance().getPlaybackGeneration();
+    }
+
+    @Override
     public boolean isPlaying() {
         return getMessage() != null && !MediaController.getInstance().isMessagePaused();
     }
@@ -119,7 +124,7 @@ public final class RoundVideoPip implements PipContent {
     public void play() {
         final MessageObject message = getMessage();
         if (message != null) {
-            MediaController.getInstance().playMessage(message);
+            MediaController.getInstance().playMessageFromUser(message);
         }
     }
 

@@ -48,6 +48,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Stories.recorder.HintView2;
@@ -88,6 +89,8 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     private int indicatorWidth;
 
     private int prevLayoutWidth;
+    private int lastSelectionStart;
+    private int lastSelectionEnd;
 
     private int animateIndicatorStartX;
     private int animateIndicatorStartWidth;
@@ -446,29 +449,39 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 
     BlurredBackgroundDrawable backgroundDrawable;
     public void setBlurredBackground(BlurredBackgroundDrawable background) {
+        if (backgroundDrawable != null && backgroundDrawable != background && backgroundDrawable.getCallback() == this) {
+            backgroundDrawable.setCallback(null);
+        }
         backgroundDrawable = background;
         backgroundDrawable.setCallback(this);
+        if (isLaidOut()) checkBoundsAndClipping();
+        invalidate();
     }
 
     public final Path clipPath = new Path();
     private final RectF prevRect = new RectF();
     private final RectF rect = new RectF();
     private final AnimatedFloat rectT = new AnimatedFloat(this, 420, CubicBezierInterpolator.EASE_OUT_QUINT);
-    private final AnimatedFloat left = new AnimatedFloat(this, 420, CubicBezierInterpolator.EASE_OUT_QUINT);
     private final AnimatedFloat open = new AnimatedFloat(this, 420, CubicBezierInterpolator.EASE_OUT_QUINT);
 
     private void checkBoundsAndClipping() {
-        final float rectT = this.rectT.set(1f);
         rect.set(getPaddingLeft(), 0, getMeasuredWidth() - getPaddingRight(), getMeasuredHeight());
         rect.inset(dp(7), dp(7));
-        if (rectT >= 1) {
+        clipPath.rewind();
+        if (rect.isEmpty() || tabCount == 0) {
+            rect.setEmpty();
+            rectT.force(1f);
+            if (backgroundDrawable != null) backgroundDrawable.setAlpha(0);
+            return;
+        }
+        final float progress = rectT.set(1f);
+        if (progress >= 1f) {
             prevRect.set(rect);
         } else {
-            AndroidUtilities.lerp(prevRect, rect, rectT, rect);
+            AndroidUtilities.lerp(prevRect, rect, progress, rect);
         }
 
         final float r = rect.height() / 2;
-        clipPath.rewind();
         clipPath.addRoundRect(rect, r, r, Path.Direction.CW);
 
         if (backgroundDrawable != null) {
@@ -583,6 +596,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         previousPosition = currentPosition;
         currentPosition = position1;
         selectedTabId = pageId;
+        updateSelectionBounds();
 
         if (animatingIndicator) {
             removeCallbacks(animationRunnable);
@@ -729,7 +743,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     protected void dispatchDraw(@NonNull Canvas canvas) {
         canvas.save();
         if (backgroundDrawable != null) {
-            if (rectT.set(1f) < 1) {
+            if (rectT.isInProgress()) {
                 checkBoundsAndClipping();
             }
             canvas.translate(getScrollX(), 0);
@@ -737,7 +751,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             backgroundDrawable.draw(canvas);
             canvas.clipPath(clipPath);
             canvas.translate(-getScrollX(), 0);
-            canvas.translate(left.set(0), 0);
+            canvas.translate(rect.left - getPaddingLeft() - dp(7), 0);
         }
         super.dispatchDraw(canvas);
         canvas.restore();
@@ -751,12 +765,15 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 
         setPadding(dp(isOpen ? 0 : 6), getPaddingTop(), dp(isOpen ? 0 : 6), getPaddingBottom());
         invalidate();
-        if (!fitsItems) {
+        final boolean animate = isLaidOut() && isShown() && !rect.isEmpty() && SharedConfig.animationsEnabled();
+        if (animate && !fitsItems) {
             prevRect.set(rect);
-            rectT.force(0);
-            left.force(dp(isOpen ? 6 : -6));
+            rectT.force(0f);
+        } else {
+            rectT.force(1f);
         }
-        checkBoundsAndClipping();
+        this.open.set(isOpen, !animate);
+        if (isLaidOut()) checkBoundsAndClipping();
     }
 
     @Override
@@ -845,6 +862,28 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         checkBoundsAndClipping();
     }
 
+    protected boolean keepSelectionVisible() {
+        return false;
+    }
+
+    private boolean updateSelectionBounds() {
+        if (!keepSelectionVisible()) return false;
+        final View selected = tabsContainer.getChildAt(currentPosition);
+        if (selected == null) return false;
+        final int start = tabsContainer.getLeft() + selected.getLeft() - getPaddingLeft();
+        final int end = tabsContainer.getLeft() + selected.getRight() - getWidth() + getPaddingRight();
+        if (start == lastSelectionStart && end == lastSelectionEnd) return false;
+        lastSelectionStart = start;
+        lastSelectionEnd = end;
+        return true;
+    }
+
+    final void revealSelection(boolean smooth) {
+        if (!keepSelectionVisible() || isReordering() || !hasTab(selectedTabId)) return;
+        scrollingToChild = -1;
+        scrollToChild(currentPosition, smooth);
+    }
+
     private void scrollToChild(int position, boolean smooth) {
         if (tabCount == 0 || scrollingToChild == position) {
             return;
@@ -857,19 +896,24 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         final int currentScrollX = getScrollX();
         final View prevChild = tabsContainer.getChildAt(position - 1);
         final View nextChild = tabsContainer.getChildAt(position + 1);
-        final int left = tabsContainer.getLeft() + (prevChild != null ? prevChild.getLeft() : child.getLeft());
-        final int right = tabsContainer.getLeft() + (nextChild != null ? nextChild.getRight() : child.getRight());
         final int visibleLeft = currentScrollX + getPaddingLeft() + dp(7);
         final int visibleRight = currentScrollX + getWidth() - getPaddingRight() - dp(7);
+        int left = tabsContainer.getLeft() + (prevChild != null ? prevChild.getLeft() : child.getLeft());
+        int right = tabsContainer.getLeft() + (nextChild != null ? nextChild.getRight() : child.getRight());
+        if (keepSelectionVisible() && right - left > visibleRight - visibleLeft) {
+            left = tabsContainer.getLeft() + child.getLeft();
+            right = left + child.getWidth();
+        }
         final int scrollX;
         if (left < visibleLeft) {
             scrollX = currentScrollX + left - visibleLeft;
         } else if (right > visibleRight) {
             scrollX = currentScrollX + right - visibleRight;
         } else {
+            if (smooth && keepSelectionVisible()) smoothScrollTo(currentScrollX, 0);
             return;
         }
-            if (smooth) {
+        if (smooth) {
             smoothScrollTo(scrollX, 0);
         } else {
             scrollTo(scrollX, 0);
@@ -918,6 +962,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             }
         }
 
+        if (updateSelectionBounds() && !animatingIndicator) revealSelection(false);
         checkBoundsAndClipping();
     }
 
@@ -941,6 +986,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             return;
         }
         if (currentPosition == position) {
+            if (progress >= 1f) revealSelection(true);
             return;
         }
         if (progress < 0) {
@@ -960,11 +1006,12 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
                 child.setTag(unactiveTextColorKey);
                 nextChild.setTag(activeTextColorKey);
             }
-            scrollToChild(tabsContainer.indexOfChild(nextChild), true);
+            scrollToChild(progress == 0f && keepSelectionVisible() ? currentPosition : position, true);
         }
         if (progress >= 1.0f) {
             currentPosition = position;
             selectedTabId = id;
+            updateSelectionBounds();
         }
     }
 

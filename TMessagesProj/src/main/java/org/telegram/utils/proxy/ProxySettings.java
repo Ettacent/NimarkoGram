@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.utils.proxy;
 
 import android.content.SharedPreferences;
@@ -19,9 +21,11 @@ import java.util.regex.Pattern;
 public final class ProxySettings {
     private static final int IDN_FLAGS = IDN.ALLOW_UNASSIGNED | IDN.USE_STD3_ASCII_RULES;
     private static final int WEB_PROXY_PATH_SECRET_MARKER = 0x70;
-    private static final Pattern WEB_PROXY_PATH_PATTERN = Pattern.compile(
-            "[A-Za-z0-9][A-Za-z0-9_-]*(/[A-Za-z0-9][A-Za-z0-9_-]*)*");
-    private static final Pattern WEB_PROXY_MARKED_SECRET_PATTERN = Pattern.compile("[A-Za-z0-9_-]+");
+
+    private static final class WebProxyPatterns {
+        static final Pattern PATH = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]*(/[A-Za-z0-9][A-Za-z0-9_-]*)*");
+        static final Pattern MARKED_SECRET = Pattern.compile("[A-Za-z0-9_-]+");
+    }
 
     public static final ProxySettings EMPTY = builder().build();
     public enum Type {
@@ -438,7 +442,7 @@ public final class ProxySettings {
     }
 
     private static boolean isValidWebProxyPath(String path) {
-        return path.length() <= 128 && WEB_PROXY_PATH_PATTERN.matcher(path).matches();
+        return path.length() <= 128 && WebProxyPatterns.PATH.matcher(path).matches();
     }
 
     private static boolean isValidWebProxySecret(String secret) {
@@ -464,7 +468,7 @@ public final class ProxySettings {
 
     private static String decodeMarkedWebProxySecret(String secret) {
         if (TextUtils.isEmpty(secret)
-                || !WEB_PROXY_MARKED_SECRET_PATTERN.matcher(secret).matches()) {
+                || !WebProxyPatterns.MARKED_SECRET.matcher(secret).matches()) {
             return null;
         }
 

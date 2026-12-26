@@ -56,7 +56,7 @@ public final class AnimatedCallIcons {
         if (rawRes == R.raw.voice_muted) {
             return AnimatedIconSpec.frames(new int[]{
                     R.drawable.calls_unmute, R.drawable.calls_mute_mini, R.drawable.calls_unmute
-            }, new float[]{0, 14, 28}).withAlignedTransition();
+            }, new float[]{0, 14, 28}).withAlignedTransition().fitContent(.9f);
         }
         if (rawRes == R.raw.voice_outlined2) {
             return AnimatedIconSpec.frames(new int[]{

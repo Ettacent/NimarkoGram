@@ -80,8 +80,9 @@ final class AudioRecorderV2Controller {
                                 listener.onRecordingResumed();
                             }
                             completePendingFinish(state);
-                            if (pendingPause && !finishRequested) {
+                            if ((pendingPause || interruptionPending) && !finishRequested) {
                                 pendingPause = false;
+                                interruptionPending = false;
                                 session.pauseRecording();
                             }
                         }
@@ -191,6 +192,17 @@ final class AudioRecorderV2Controller {
     }
 
     private boolean pendingPause;
+    private boolean interruptionPending;
+
+    void pauseForInterruption() {
+        if (finishRequested || released) return;
+        AudioRecordingSession.State state = session.getStateInfo().getState();
+        if (state == AudioRecordingSession.State.STARTING || state == AudioRecordingSession.State.RESUMING) {
+            interruptionPending = true;
+        } else if (state == AudioRecordingSession.State.RECORDING) {
+            session.pauseRecording();
+        }
+    }
 
     boolean togglePause() {
         AudioRecordingSession.State state = session.getStateInfo().getState();

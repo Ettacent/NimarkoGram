@@ -16,6 +16,7 @@ import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 
 import me.vkryl.android.animator.ListAnimator;
@@ -32,8 +33,16 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
 
     BlurredBackgroundDrawable backgroundDrawable;
 
+    private final CallPlayerPanels playerPanels = new CallPlayerPanels(this);
+
     public void setBlurredBackground(BlurredBackgroundDrawable background) {
+        setBlurredBackground(background, null);
+    }
+
+    public void setBlurredBackground(BlurredBackgroundDrawable background, BlurredBackgroundDrawableViewFactory factory) {
         backgroundDrawable = background;
+        playerPanels.setBackground(background, factory);
+        if (isLaidOut()) checkBoundsAndClipping();
     }
 
     @Override
@@ -51,14 +60,15 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        return super.dispatchTouchEvent(ev)
-            || ev.getAction() == MotionEvent.ACTION_DOWN && backgroundDrawable != null && getSharedBackgroundOffset() >= 0 && backgroundDrawable.getBounds().contains((int) ev.getX(), (int) ev.getY());
+        if (playerPanels.outside(ev)) return ev.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN;
+        return super.dispatchTouchEvent(ev) || playerPanels.backgroundHit(ev);
     }
 
     private final Path clipPath = new Path();
     private final RectF clipRectF = new RectF();
 
     private void checkBoundsAndClipping() {
+        if (playerPanels != null && playerPanels.layout(clipPath, dp(defaultRadiusDp))) return;
         final float bgHeight = getMetadata().getTotalHeight();
         final float bgAlpha = getMetadata().getTotalVisibility();
 
@@ -73,6 +83,10 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
             backgroundDrawable.setBounds(dp(4), dp(14) + Math.max(0, Math.round(getSharedBackgroundOffset())), getMeasuredWidth() - dp(4), getPaddingTop() + getPaddingBottom() + (int) bgHeight - dp(14));
             backgroundDrawable.setRadius(Math.min(dp(defaultRadiusDp), bgHeight / 2));
         }
+    }
+
+    void syncPlayerGlassOffsets() {
+        playerPanels.syncOffsets();
     }
 
     private int defaultRadiusDp = 24;
@@ -113,6 +127,7 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
 
     @Override
     public void updateColors() {
+        playerPanels.updateColors();
         if (backgroundDrawable != null) {
             backgroundDrawable.updateColors();
         }
@@ -124,6 +139,7 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
     public void setCallFragmentContextView(FragmentContextView fragmentContextView) {
         callFragmentContextView = fragmentContextView;
         callFragmentContextView.getCapsuleBlobDrawable().setCallback(this);
+        playerPanels.attach(callFragmentContextView);
     }
 
     @Override
@@ -137,6 +153,7 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
 
         if (backgroundDrawable != null && getSharedBackgroundOffset() >= 0) {
             backgroundDrawable.draw(canvas);
+            playerPanels.draw(canvas);
         }
 
         View callDrawnView = null;
@@ -152,15 +169,7 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
                         continue;
                     }
 
-                    final CapsuleBlobDrawable capsuleBlobDrawable = callFragmentContextView.getCapsuleBlobDrawable();
-                    final int p = capsuleBlobDrawable.getRequiredInset();
-                    final int h = dp(36) + p * 2;
-                    capsuleBlobDrawable.setBounds(getPaddingLeft() - p, -p, getMeasuredWidth() - getPaddingRight() + p, -p + h);
-                    capsuleBlobDrawable.setAlpha((int) (255 * alpha));
-                    canvas.save();
-                    canvas.translate(0, top);
-                    capsuleBlobDrawable.draw(canvas);
-                    canvas.restore();
+                    callFragmentContextView.drawCallBackground(canvas, this, top, alpha);
 
                     callDrawnView = view;
                 }
@@ -177,7 +186,7 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
             final float position = entry.getPosition();
             final float alpha = entry.getVisibility() * Math.min(1, position);
 
-            if (alpha <= 0) {
+            if (alpha <= 0 || playerPanels.skipDivider(view)) {
                 continue;
             }
 
@@ -218,7 +227,7 @@ public class DialogsActivityTopPanelLayout extends AnimatedLinearLayout implemen
         }
         int save = canvas.save();
         if (!onlyCall) {
-            if (!(child instanceof IndependentPanel)) canvas.clipPath(clipPath);
+            if (!(child instanceof IndependentPanel)) canvas.clipPath(playerPanels.clipFor(child, clipPath));
             else canvas.clipRect(0, 0, getWidth(), getHeight());
         }
         boolean result = super.drawChild(canvas, child, drawingTime);

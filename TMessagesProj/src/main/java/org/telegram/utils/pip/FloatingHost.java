@@ -948,9 +948,15 @@ final class FloatingHost {
 
         gestureDetector = new GestureDetectorFixDoubleTap(context, new GestureDetectorFixDoubleTap.OnGestureListener() {
             private float startPipX, startPipY;
+            private long roundPlaybackGeneration;
+            private boolean roundWasPlaying;
 
             @Override
             public boolean onDown(@NonNull MotionEvent e) {
+                if (isRound) {
+                    roundPlaybackGeneration = content.getPlaybackGeneration();
+                    roundWasPlaying = content.isPlaying();
+                }
                 if (isShowingControls) {
                     for (int i = 1; i < contentFrameLayout.getChildCount(); i++) {
                         final View child = contentFrameLayout.getChildAt(i);
@@ -968,7 +974,9 @@ final class FloatingHost {
             @Override
             public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
                 if (isRound) {
-                    togglePlayback();
+                    if (roundPlaybackGeneration == content.getPlaybackGeneration() && roundWasPlaying == content.isPlaying()) {
+                        togglePlayback();
+                    }
                     return true;
                 }
                 if (controlsAnimator != null) {

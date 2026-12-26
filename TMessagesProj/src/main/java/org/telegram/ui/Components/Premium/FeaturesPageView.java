@@ -26,6 +26,8 @@ import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
+import app.nimarkogram.messenger.icons.SettingsIcon;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
@@ -62,10 +64,16 @@ public class FeaturesPageView extends BaseListPageView {
     Bitmap bitmap;
 
     public final int type;
+    private final boolean settingsIcons;
 
     public FeaturesPageView(Context context, int type, Theme.ResourcesProvider resourcesProvider) {
+        this(context, type, resourcesProvider, false);
+    }
+
+    public FeaturesPageView(Context context, int type, Theme.ResourcesProvider resourcesProvider, boolean settingsIcons) {
         super(context, resourcesProvider);
         this.type = type;
+        this.settingsIcons = settingsIcons;
         ArrayList<Item> itemsTmp = new ArrayList<>();
 
         MessagesController messagesController = MessagesController.getInstance(UserConfig.selectedAccount);
@@ -215,7 +223,11 @@ public class FeaturesPageView extends BaseListPageView {
                 if (items.get(position).viewType == VIEW_TYPE_ITEM) {
                     ItemCell cell = (ItemCell) holder.itemView;
                     cell.imageView.setColorFilter(new PorterDuffColorFilter(bitmap.getPixel(position, 0), PorterDuff.Mode.MULTIPLY));
-                    cell.imageView.setImageDrawable(ContextCompat.getDrawable(getContext(), items.get(position).iconRes));
+                    int icon = items.get(position).iconRes;
+                    cell.imageView.setImageDrawable(ContextCompat.getDrawable(getContext(), icon));
+                    if (settingsIcons) {
+                        SettingsIcon.fit(cell.imageView, icon, SettingsIcon.appliedPack(getContext().getResources()), 28);
+                    }
                     cell.textView.setText(items.get(position).text);
                     cell.description.setText(items.get(position).description);
                 }

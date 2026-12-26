@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Display;
@@ -96,7 +97,6 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
             setStreamMode(true);
             ((RtmpLivePlayer) player).setVideoOutput(streamView);
         } else if (player instanceof RtcLivePlayer) {
-            setStreamMode(false);
             ((RtcLivePlayer) player).setDisplaySink(getSink());
         }
     }
@@ -132,6 +132,11 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
             setTextureVisible(false, false);
             requestLayout();
         }
+        if (stream) {
+            releaseRenderer();
+        } else if (isAttachedToWindow() && !rendererInitialized && !rendererFailed) {
+            initRenderer();
+        }
     }
 
     private void ensureRendererViews() {
@@ -143,7 +148,7 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         if (isSurfaceView) {
             surfaceView = new SurfaceViewRenderer(getContext());
             addView(surfaceView, index + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
-            surfaceView.setAlpha(1);
+            surfaceView.setAlpha(0f);
         } else {
             textureView = new TextureViewRenderer(getContext());
             textureView.setOpaque(false);
@@ -152,21 +157,51 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
             textureView.setRotateTextureWithScreen(true);
             textureView.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT);
             addView(textureView, index + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
-            textureView.setAlpha(1);
-        }
-        if (isAttachedToWindow()) {
-            initRenderer();
+            textureView.setAlpha(0f);
         }
     }
 
+    private boolean rendererInitialized;
+    private volatile int rendererGeneration;
+    private boolean rendererFailed;
+    private final Runnable retryRenderer = () -> {
+        if (isAttachedToWindow() && !streamMode && rendererFailed) initRenderer();
+    };
+
     private void initRenderer() {
-        if (surfaceView != null) {
-            surfaceView.init(VideoCapturerDevice.getEglBase().getEglBaseContext(), this);
-            // TODO: support blur on surfaceView
+        if (rendererInitialized || streamMode || surfaceView == null && textureView == null) return;
+        try {
+            org.webrtc.EglBase.Context context = VideoCapturerDevice.getEglBase().getEglBaseContext();
+            rendererInitialized = true;
+            if (surfaceView != null) {
+                surfaceView.init(context, this);
+            } else {
+                textureView.init(context, this);
+                textureView.setBackgroundRenderer(blurRenderer);
+            }
+            rendererFailed = false;
+        } catch (RuntimeException error) {
+            final boolean retry = !rendererFailed;
+            releaseRenderer();
+            rendererFailed = true;
+            FileLog.e(error, false);
+            firstFrameRendered = false;
+            setTextureVisible(false, false);
+            if (retry) postDelayed(retryRenderer, 250);
         }
-        if (textureView != null) {
-            textureView.init(VideoCapturerDevice.getEglBase().getEglBaseContext(), this);
-            textureView.setBackgroundRenderer(blurRenderer);
+    }
+
+    private void releaseRenderer() {
+        removeCallbacks(retryRenderer);
+        rendererFailed = false;
+        if (!rendererInitialized) return;
+        rendererInitialized = false;
+        rendererGeneration++;
+        try {
+            if (surfaceView != null) surfaceView.release();
+            if (textureView != null) textureView.release();
+        } catch (RuntimeException error) {
+            FileLog.e(error, false);
         }
     }
 
@@ -178,8 +213,9 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         streamView = new LiveStreamTextureView(getContext(), new LiveStreamTextureView.Listener() {
             @Override
             public void onFrame() {
+                if (!streamMode || !isAttachedToWindow()) return;
                 if (!firstFrameRendered) {
-                    onFirstFrameRendered();
+                    markFirstFrame();
                 }
                 updateStreamBlur();
             }
@@ -260,12 +296,7 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         super.onDetachedFromWindow();
         firstFrameRendered = false;
         setTextureVisible(false, false);
-        if (surfaceView != null) {
-            surfaceView.release();
-        }
-        if (textureView != null) {
-            textureView.release();
-        }
+        releaseRenderer();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.liveStoryUpdated);
     }
 
@@ -277,6 +308,17 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     private boolean firstFrameRendered;
     @Override
     public void onFirstFrameRendered() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            final int generation = rendererGeneration;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (generation == rendererGeneration) onFirstFrameRendered();
+            });
+            return;
+        }
+        if (!streamMode && rendererInitialized) markFirstFrame();
+    }
+
+    private void markFirstFrame() {
         if (!firstFrameRendered) {
             if (scope != null && !scope.firstFrameRendered) {
                 scope.firstFrameRendered = true;
@@ -292,12 +334,7 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
     }
 
     public void release() {
-        if (textureView != null) {
-            textureView.release();
-        }
-        if (surfaceView != null) {
-            surfaceView.release();
-        }
+        releaseRenderer();
         firstFrameRendered = false;
         setTextureVisible(false, false);
     }
@@ -633,6 +670,7 @@ public class LivePlayerView extends FrameLayout implements RendererCommon.Render
         if (textureVisible == visible && animated) return;
         final View view = getTextureView();
         if (view == null) return;
+        textureVisible = visible;
         if (animated) {
             view.animate()
                 .alpha(visible ? 1 : 0)

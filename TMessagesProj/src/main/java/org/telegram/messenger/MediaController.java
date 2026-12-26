@@ -98,6 +98,7 @@ import org.telegram.messenger.chromecast.ChromecastFileServer;
 import org.telegram.messenger.chromecast.ChromecastMedia;
 import org.telegram.messenger.chromecast.ChromecastMediaVariations;
 import org.telegram.messenger.video.MediaCodecVideoConvertor;
+import org.telegram.messenger.voip.VoIPPreNotificationService;
 import org.telegram.messenger.voip.VoIPService;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.InputSerializedData;
@@ -1100,11 +1101,21 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
     }
 
-    AudioManager.OnAudioFocusChangeListener audioRecordFocusChangedListener = focusChange -> {
-        if (focusChange != AudioManager.AUDIOFOCUS_GAIN) {
-            hasRecordAudioFocus = false;
+    private final class RecordingFocusListener implements AudioManager.OnAudioFocusChangeListener {
+        @Override public void onAudioFocusChange(int change) {
+            if (audioRecordFocusChangedListener != this || !hasRecordAudioFocus || change == AudioManager.AUDIOFOCUS_GAIN) return;
+            if (change == AudioManager.AUDIOFOCUS_LOSS) hasRecordAudioFocus = false;
+            if (change != AudioManager.AUDIOFOCUS_LOSS && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) return;
+            final long generation = recordAudioFocusGeneration.get();
+            AndroidUtilities.runOnUIThread(() -> {
+                if (audioRecordFocusChangedListener == this && recordAudioFocusGeneration.get() == generation) {
+                    pauseRecordingForInterruption();
+                }
+            });
         }
-    };
+    }
+
+    volatile AudioManager.OnAudioFocusChangeListener audioRecordFocusChangedListener = new RecordingFocusListener();
 
     public final static int VIDEO_BITRATE_1080 = 6800_000;
     public final static int VIDEO_BITRATE_720 = 2621_440;
@@ -1149,8 +1160,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private float[] linearAcceleration = new float[3];
 
     private int hasAudioFocus;
-    private boolean hasRecordAudioFocus;
+    private volatile boolean hasRecordAudioFocus;
     private volatile boolean callInProgress;
+    private volatile boolean phoneRinging;
+    private volatile CallPlayback callPlayback;
+    private MessageObject pendingSpokenRead;
     private int audioFocus = AUDIO_NO_FOCUS_NO_DUCK;
     private boolean resumeAudioOnFocusGain;
     private final AtomicLong playbackIntentGeneration = new AtomicLong();
@@ -1174,6 +1188,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private int focusResumePlayerNum;
     private long focusResumeIntent;
 
+    private static final float CALL_MESSAGE_VOLUME = 0.75f;
+    private static final int CALL_AUDIO_SETUP_TIMEOUT_MS = 5000;
     private static final float VOLUME_DUCK = 0.2f;
     private static final float VOLUME_NORMAL = 1.0f;
     private static final int AUDIO_NO_FOCUS_NO_DUCK = 0;
@@ -1523,6 +1539,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private int recordingGuid = -1;
     private final AtomicLong recordAudioFocusGeneration = new AtomicLong();
     private volatile long recordingAudioFocusGeneration;
+    private long roundRecordingFocusGeneration = -1;
+    private WeakReference<Runnable> roundRecordingPause;
     private volatile long pendingVoiceRecordingGeneration = -1;
     private final WeakHashMap<RecordingPreviewOwner, Boolean> recordingPreviewOwners = new WeakHashMap<>();
     private RecordingPreviewOwner recordingPreviewOwner;
@@ -1862,8 +1880,13 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
             try {
                 PhoneStateListener phoneStateListener = new PhoneStateListener() {
+                    private int previousState = -1;
+
                     @Override
                     public void onCallStateChanged(final int state, String incomingNumber) {
+                        if (state == previousState) return;
+                        previousState = state;
+                        phoneRinging = state == TelephonyManager.CALL_STATE_RINGING;
                         if (state == TelephonyManager.CALL_STATE_RINGING || state == TelephonyManager.CALL_STATE_OFFHOOK) {
                             cancelAutomaticMusicReturn();
                             VideoPlayer current = videoPlayer;
@@ -1877,7 +1900,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                 cancelAutomaticMusicReturn();
                                 if (!isMutedInlineHandoff() && playingMessageObject != null && (!isMessagePaused() || downloadingCurrentMessage)) {
                                     pauseMessage(playingMessageObject);
-                                } else if (isRecordingAudio()) {
+                                }
+                                interruptRoundRecording();
+                                if (isRecordingAudio() && !isRecordingPaused()) {
                                     stopRecording(2, false, 0, false, 0);
                                 }
                                 EmbedBottomSheet embedBottomSheet = EmbedBottomSheet.getInstance();
@@ -1886,10 +1911,13 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                                 }
                                 callInProgress = true;
                             } else if (state == TelephonyManager.CALL_STATE_IDLE) {
+                                boolean wasActive = callInProgress;
                                 callInProgress = false;
+                                if (wasActive && callPlayback != null && callPlayback.service == null) stopCallPlayback();
                             } else if (state == TelephonyManager.CALL_STATE_OFFHOOK) {
                                 cancelAutomaticMusicReturn();
                                 if (!isMutedInlineHandoff()) pauseMessage(playingMessageObject, false);
+                                pauseRecordingForInterruption();
                                 EmbedBottomSheet embedBottomSheet = EmbedBottomSheet.getInstance();
                                 if (embedBottomSheet != null) {
                                     embedBottomSheet.pause();
@@ -1986,7 +2014,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 audioFocus = AUDIO_FOCUSED;
                 if (resumeAudioOnFocusGain && focusResumeMessage == owner && focusResumePlayerNum == playerNum
                         && focusResumeIntent == intent && playingMessageObject == owner && isPaused
-                        && canStartLocalPlayback(owner)) {
+                        && !hasRecordAudioFocus && !callOwnsAudio() && canStartLocalPlayback(owner)) {
                     resumeAudioOnFocusGain = false;
                     playbackIntentPaused = false;
                     playMessage(owner);
@@ -2021,13 +2049,302 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return config.getClientUserId() == playbackIntentUserId && config.loginTime == playbackIntentLoginTime;
     }
 
+    private static boolean isSpokenMessage(MessageObject message) {
+        return message != null && (message.isVoice() || message.isRoundVideo())
+                && !message.isVoiceOnce() && !message.isRoundOnce();
+    }
+
+    private static int playbackAudioMode() {
+        try {
+            AudioManager manager = NotificationsController.audioManager;
+            if (manager != null) return manager.getMode();
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
+        return AudioManager.MODE_NORMAL;
+    }
+
+    private final class CallPlayback implements VoIPService.StateListener, Runnable {
+        final VoIPService service;
+        final boolean beforeAnswer;
+        final int selectedAccount = UserConfig.selectedAccount;
+        final int route;
+        final int routeGeneration;
+        final boolean wired;
+        private final long setupDeadline;
+        private volatile boolean waitingForAudio;
+        private Runnable releasePhoneListener;
+        private AudioDeviceInfo initialDevice;
+        private volatile boolean interrupted;
+
+        CallPlayback(VoIPService service) {
+            this.service = service;
+            beforeAnswer = service != null && service.canPlaySpokenBeforeAnswer();
+            waitingForAudio = beforeAnswer && service.isCallAudioPending();
+            setupDeadline = waitingForAudio ? SystemClock.elapsedRealtime() + CALL_AUDIO_SETUP_TIMEOUT_MS : 0;
+            route = service == null ? -1 : beforeAnswer ? service.getPendingCallAudioRoute() : service.getCurrentAudioRoute();
+            routeGeneration = beforeAnswer ? service.getAudioRouteGeneration() : 0;
+            wired = service != null && service.isHeadsetPlugged();
+        }
+
+        boolean active() {
+            if (interrupted || phoneRinging || VoIPService.getSharedInstance() != service) return false;
+            if (initialDevice != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && !PhonePlaybackApi31.isCurrentDevice(initialDevice)) return false;
+            if (service == null) return callInProgress || playbackAudioMode() == AudioManager.MODE_IN_CALL;
+            if (callInProgress || wired != service.isHeadsetPlugged()) return false;
+            if (beforeAnswer) {
+                return selectedAccount == UserConfig.selectedAccount && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
+                        && service.canPlaySpokenBeforeAnswer() && !VoIPService.hasRtmpStream()
+                        && routeGeneration == service.getAudioRouteGeneration() && route == service.getPendingCallAudioRoute()
+                        && (waitingForAudio ? SystemClock.elapsedRealtime() < setupDeadline : !service.isCallAudioPending());
+            }
+            return service.getCallState() == VoIPService.STATE_ESTABLISHED && !VoIPService.hasRtmpStream()
+                    && route == service.getCurrentAudioRoute();
+        }
+
+        void attach() {
+            if (service != null) {
+                service.registerStateListener(this);
+                if (waitingForAudio) AndroidUtilities.runOnUIThread(this, CALL_AUDIO_SETUP_TIMEOUT_MS);
+                else watchVoipDevice();
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                releasePhoneListener = PhonePlaybackApi31.watch(this);
+            }
+            if (!callInProgress && releasePhoneListener == null) AndroidUtilities.runOnUIThread(this, 350);
+        }
+
+        private void watchVoipDevice() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && releasePhoneListener == null && !interrupted) {
+                releasePhoneListener = PhonePlaybackApi31.watchVoipRoute(this);
+            }
+        }
+
+        void detach() {
+            AndroidUtilities.cancelRunOnUIThread(this);
+            if (service != null) service.unregisterStateListener(this);
+            if (releasePhoneListener != null) releasePhoneListener.run();
+        }
+
+        @Override public void onStateChanged(int state) {
+            if (state != service.getCallState() || !active()) interrupt();
+        }
+
+        @Override public void onAudioSettingsChanged() {
+            if (!active()) {
+                interrupt();
+            } else if (waitingForAudio && !service.isCallAudioPending()) {
+                watchVoipDevice();
+                AndroidUtilities.cancelRunOnUIThread(this);
+                AndroidUtilities.runOnUIThread(this);
+            }
+        }
+
+        private void interrupt() {
+            if (interrupted) return;
+            interrupted = true;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (callPlayback == this) stopCallPlayback();
+            });
+        }
+
+        @Override public void run() {
+            if (callPlayback != this) return;
+            if (!active()) {
+                stopCallPlayback();
+            } else if (waitingForAudio) {
+                MessageObject message = playingMessageObject;
+                if (service.isCallAudioPending() || !currentPlaybackIntent(message) || message.deleted
+                        || playbackIntentPaused || !isSpokenMessage(message) || isSilent || CastSync.isActive()
+                        || !canStartVideoPlaybackOutsideCall()) {
+                    stopCallPlayback();
+                    return;
+                }
+                waitingForAudio = false;
+                watchVoipDevice();
+                if (!downloadingCurrentMessage && !resumeAudio(message) && callPlayback == this) stopCallPlayback();
+            } else if (service == null && !callInProgress && releasePhoneListener == null) {
+                AndroidUtilities.runOnUIThread(this, 350);
+            }
+        }
+    }
+
+    @android.annotation.TargetApi(Build.VERSION_CODES.S)
+    private static final class PhonePlaybackApi31 {
+        static Runnable watch(CallPlayback playback) {
+            AudioManager manager = NotificationsController.audioManager;
+            if (manager == null) return null;
+            AudioManager.OnModeChangedListener listener = mode -> {
+                if (mode != AudioManager.MODE_IN_CALL) playback.interrupt();
+            };
+            try {
+                manager.addOnModeChangedListener(AndroidUtilities::runOnUIThread, listener);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+                return null;
+            }
+            AudioManager.OnCommunicationDeviceChangedListener route = watchRoute(manager, playback);
+            return () -> {
+                try {
+                    manager.removeOnModeChangedListener(listener);
+                } catch (RuntimeException e) {
+                    FileLog.e(e);
+                }
+                if (route != null) unwatchRoute(manager, route);
+            };
+        }
+
+        static Runnable watchVoipRoute(CallPlayback playback) {
+            AudioManager manager = NotificationsController.audioManager;
+            if (manager == null) return null;
+            AudioManager.OnCommunicationDeviceChangedListener route = watchRoute(manager, playback);
+            return route == null ? null : () -> unwatchRoute(manager, route);
+        }
+
+        private static void unwatchRoute(AudioManager manager, AudioManager.OnCommunicationDeviceChangedListener listener) {
+            try {
+                manager.removeOnCommunicationDeviceChangedListener(listener);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
+        }
+
+        private static boolean sameDevice(AudioDeviceInfo initial, AudioDeviceInfo current) {
+            return current != null && current.getId() == initial.getId() && current.getType() == initial.getType();
+        }
+
+        static boolean isCurrentDevice(AudioDeviceInfo initial) {
+            AudioManager manager = NotificationsController.audioManager;
+            try {
+                return manager != null && sameDevice(initial, manager.getCommunicationDevice());
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+                return false;
+            }
+        }
+
+        private static AudioManager.OnCommunicationDeviceChangedListener watchRoute(AudioManager manager, CallPlayback playback) {
+            try {
+                AudioDeviceInfo initial = manager.getCommunicationDevice();
+                playback.initialDevice = initial;
+                AudioManager.OnCommunicationDeviceChangedListener listener = current -> {
+                    if (playback.initialDevice == null) playback.initialDevice = current;
+                    else if (!sameDevice(playback.initialDevice, current)) playback.interrupt();
+                };
+                manager.addOnCommunicationDeviceChangedListener(AndroidUtilities::runOnUIThread, listener);
+                if (initial != null && !isCurrentDevice(initial)) playback.interrupt();
+                return listener;
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+                return null;
+            }
+        }
+    }
+
+    private static boolean hasIncomingCall() {
+        VoIPService service = VoIPService.getSharedInstance();
+        if (service != null) {
+            final int state = service.getCallState();
+            return state == VoIPService.STATE_WAITING_INCOMING
+                    || state == 0 && !service.isOutgoing() && service.getPrivateCall() != null && service.groupCall == null;
+        }
+        final var state = VoIPService.getSharedState();
+        return state != null && state.getCallState() == VoIPService.STATE_WAITING_INCOMING
+                || VoIPPreNotificationService.hasPendingIncomingCall();
+    }
+
+    private boolean callOwnsAudio() {
+        return phoneRinging || callInProgress || VoIPService.isAnyKindOfCallActive() || hasIncomingCall();
+    }
+
+    public static void onIncomingCall() {
+        final MediaController media = Instance;
+        if (media == null) return;
+        final MessageObject message = media.playbackIntentMessage;
+        final long intent = media.playbackIntentGeneration.get();
+        final long recording = media.recordAudioFocusGeneration.get();
+        AndroidUtilities.runOnUIThread(() -> {
+            if (Instance != media || !media.callOwnsAudio()) return;
+            if (media.recordAudioFocusGeneration.get() == recording) media.pauseRecordingForInterruption();
+            if (media.playbackIntentGeneration.get() != intent || !media.currentPlaybackIntent(message)) return;
+            media.cancelAutomaticMusicReturn();
+            if (isSpokenMessage(message) && (!media.isPaused || !media.playbackIntentPaused || media.resumeAudioOnFocusGain)
+                    && hasIncomingCall()) {
+                media.pauseMessage(message, false);
+            }
+        });
+    }
+
+    public static void onCallAudioConfigured(VoIPService service) {
+        MediaController media = Instance;
+        CallPlayback active = media == null ? null : media.callPlayback;
+        if (active != null && active.service == service && active.waitingForAudio) active.onAudioSettingsChanged();
+    }
+
+    public static void onCallAudioFocusLost(VoIPService service) {
+        MediaController media = Instance;
+        CallPlayback active = media == null ? null : media.callPlayback;
+        if (active != null && active.service == service) active.interrupt();
+    }
+
+    private void setCallPlayback(CallPlayback next) {
+        CallPlayback old = callPlayback;
+        if (old == next) return;
+        callPlayback = next;
+        if (old != null) old.detach();
+        if (next != null) {
+            abandonPlaybackFocus(playbackFocusListener, playbackFocusLeaseGeneration);
+            resumeAudioOnFocusGain = false;
+            focusResumeMessage = null;
+            if (savedMusicPlaylistState != null) savedMusicPlaylistState.resumeAllowed = false;
+            voiceMessagesPlaylist = null;
+            voiceMessagesPlaylistMap = null;
+            next.attach();
+        }
+    }
+
+    private void stopCallPlayback() {
+        MessageObject message = playbackIntentMessage;
+        setCallPlayback(null);
+        if (message != null && message == playingMessageObject) {
+            pauseMessage(message, false);
+        } else {
+            playbackIntentPaused = true;
+        }
+    }
+
+    private int spokenStream() {
+        return callPlayback != null || useFrontSpeaker ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC;
+    }
+
+    private void onSpokenReady(MessageObject message, boolean playWhenReady, int state) {
+        if (!playWhenReady || state != ExoPlayer.STATE_READY || playbackIntentPaused
+                || playingMessageObject != message || !currentPlaybackIntent(message)) return;
+        if (isSpokenMessage(message) && hasIncomingCall()) {
+            pauseMessage(message, false);
+            return;
+        }
+        if (callPlayback != null && !callPlayback.active()) {
+            stopCallPlayback();
+            return;
+        }
+        if (pendingSpokenRead != message || isSilent || callPlayback != null && callPlayback.waitingForAudio) return;
+        pendingSpokenRead = null;
+        if (!message.isOut() && message.isContentUnread()) {
+            MessagesController.getInstance(message.currentAccount).markMessageContentAsRead(message);
+        }
+    }
+
     private boolean canStartLocalPlayback(MessageObject message) {
         if (message instanceof FeedVoiceTrack track && !track.allowed()) return false;
+        if (isSpokenMessage(message) && hasIncomingCall()) return false;
         return !isTemporaryPlayback(message) || canStartVideoPlayback();
     }
 
     public boolean isCallActiveForPlayback() {
-        if (callInProgress || VoIPService.isAnyKindOfCallActive()) return true;
+        if (phoneRinging || callInProgress || callPlayback != null || VoIPService.isAnyKindOfCallActive()) return true;
         final VoIPService incoming = VoIPService.getSharedInstance();
         return incoming != null && incoming.getCallState() == VoIPService.STATE_WAITING_INCOMING;
     }
@@ -2064,6 +2381,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     private void beginPlaybackIntent(MessageObject message, boolean paused) {
+        setCallPlayback(null);
+        pendingSpokenRead = null;
         externalAudioResume = null;
         UserConfig config = UserConfig.getInstance(message.currentAccount);
         long user = config.getClientUserId();
@@ -2129,6 +2448,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private void retirePlaybackIntent(MessageObject expected, long intent) {
         if (playbackIntentGeneration.get() != intent || playbackIntentMessage != expected) return;
         playbackIntentGeneration.incrementAndGet();
+        setCallPlayback(null);
+        pendingSpokenRead = null;
         playbackIntentMessage = null;
         playbackIntentPaused = true;
         boolean wasProfileMusic = profileMusicIntent;
@@ -2187,6 +2508,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     private void onPlaybackCallStateChanged() {
+        if (callPlayback != null) {
+            if (!callPlayback.active()) stopCallPlayback();
+        } else if (isCallActiveForPlayback() && isSpokenMessage(playingMessageObject)
+                && (!isPaused || downloadingCurrentMessage || resumeAudioOnFocusGain)) {
+            pauseMessage(playingMessageObject, false);
+        }
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.playbackCallStateChanged);
         refreshInlineCallVolume();
     }
@@ -2219,6 +2546,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             float volume;
             if (isSilent) {
                 volume = 0;
+            } else if (callPlayback != null) {
+                volume = CALL_MESSAGE_VOLUME;
             } else if (audioFocus != AUDIO_NO_FOCUS_CAN_DUCK) {
                 volume = VOLUME_NORMAL;
             } else {
@@ -2612,6 +2941,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.didStartedCall || id == NotificationCenter.didEndCall) {
+            if (id == NotificationCenter.didStartedCall && callOwnsAudio()) {
+                pauseRecordingForInterruption();
+            }
             onPlaybackCallStateChanged();
             return;
         }
@@ -3026,7 +3358,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-        if (!sensorsStarted || (event.timestamp > 0 && event.timestamp < raiseToEarSensorStartNanos) || VoIPService.getSharedInstance() != null) {
+        if (!sensorsStarted || (event.timestamp > 0 && event.timestamp < raiseToEarSensorStartNanos)
+                || phoneRinging || callInProgress || callPlayback != null || VoIPService.getSharedInstance() != null) {
             return;
         }
         if (event.sensor.getType() == Sensor.TYPE_PROXIMITY) {
@@ -3289,7 +3622,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
     private void raiseToSpeakUpdated(boolean raised) {
         if (recordingAudio != null) {
-            toggleRecordingPause(false);
+            if (raised) toggleRecordingPause(false);
+            else pauseRecordingForInterruption();
         } else if (raised) {
             startRecording(raiseChat.getCurrentAccount(), raiseChat.getDialogId(), null, raiseChat.getThreadMessage(), null, raiseChat.getClassGuid(), false, raiseChat != null ? raiseChat.getMessageChatSendParams() : null, raiseChat != null ? raiseChat.getSendMonoForumPeerId(): 0, raiseChat != null ? raiseChat.getSendMessageSuggestionParams(): null);
         } else {
@@ -3309,7 +3643,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public void startRecordingIfFromSpeaker() {
-        if (!useFrontSpeaker || raiseChat == null || !allowStartRecord || !SharedConfig.enabledRaiseTo(true)) {
+        if (!useFrontSpeaker || raiseChat == null || !allowStartRecord || !SharedConfig.enabledRaiseTo(true) || isCallActiveForPlayback()) {
             return;
         }
         raiseToEarRecord = true;
@@ -3334,7 +3668,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             return;
         }
         if (videoPlayer != null) {
-            videoPlayer.setStreamType(useFrontSpeaker ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC);
+            videoPlayer.setStreamType(spokenStream());
             if (!paused) {
                 if (!checkAudioFocus(routeMessage) || playingMessageObject != routeMessage || playerNum != routePlayerNum
                         || routeGeneration != musicReturnIntentGeneration.get()) return;
@@ -3440,7 +3774,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         if (stopRecording) {
             if (recordingAudio != null && !isRecordingPaused()) {
-                toggleRecordingPause(false);
+                pauseRecordingForInterruption();
             } else {
                 stopRecording(fromChat ? 2 : 0, false, 0, false, 0);
             }
@@ -3505,7 +3839,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (completion == null && stopService && cleanupAccount < 0 && !transferPlayerToPhotoViewer && restoreMusicPlaylistState()) {
             return;
         }
-        final boolean playNextVoice = byVoiceEnd && !app.nimarkogram.messenger.AppConfig.disableVoiceMessagesAutoNext;
+        final boolean playNextVoice = byVoiceEnd && !isCallActiveForPlayback() && !app.nimarkogram.messenger.AppConfig.disableVoiceMessagesAutoNext;
 
         if (audioPlayer != null) {
             ++playerNum;
@@ -4306,7 +4640,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public boolean hasNoNextVoiceOrRoundVideoMessage() {
-        return app.nimarkogram.messenger.AppConfig.disableVoiceMessagesAutoNext || playingMessageObject == null || (!playingMessageObject.isVoice() && !playingMessageObject.isRoundVideo()) || voiceMessagesPlaylist == null || voiceMessagesPlaylist.size() <= 1 || !voiceMessagesPlaylist.contains(playingMessageObject) || voiceMessagesPlaylist.indexOf(playingMessageObject) >= (voiceMessagesPlaylist.size() - 1);
+        return callPlayback != null || app.nimarkogram.messenger.AppConfig.disableVoiceMessagesAutoNext || playingMessageObject == null || (!playingMessageObject.isVoice() && !playingMessageObject.isRoundVideo()) || voiceMessagesPlaylist == null || voiceMessagesPlaylist.size() <= 1 || !voiceMessagesPlaylist.contains(playingMessageObject) || voiceMessagesPlaylist.indexOf(playingMessageObject) >= (voiceMessagesPlaylist.size() - 1);
     }
 
     public void playNextMessage() {
@@ -4551,6 +4885,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public void setVoiceMessagesPlaylist(ArrayList<MessageObject> playlist, boolean unread) {
+        if (callPlayback != null) playlist = null;
         SavedMusicPlaylistState state = savedMusicPlaylistState;
         if (state != null && state.roundLed && playlist != null && !playlist.contains(state.spokenMessage)) {
             state.resumeAllowed = false;
@@ -4568,6 +4903,14 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
     private boolean checkAudioFocus(MessageObject messageObject) {
         if (!currentPlaybackIntent(messageObject)) return false;
+        final CallPlayback call = callPlayback;
+        if (call != null) {
+            if (!call.waitingForAudio && !playbackIntentPaused && !isSilent && !CastSync.isActive() && isSpokenMessage(messageObject)
+                    && call.active() && canStartVideoPlaybackOutsideCall()
+                    && (!(messageObject instanceof FeedVoiceTrack track) || track.allowed())) return true;
+            if (callPlayback == call) setCallPlayback(null);
+            return false;
+        }
         if (isSilent || CastSync.isActive()) return true;
         if (playbackIntentPaused || !canStartLocalPlayback(messageObject)) {
             abandonPlaybackFocus(playbackFocusListener, playbackFocusLeaseGeneration);
@@ -5353,7 +5696,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 return;
             }
             AudioManager audioManager = (AudioManager) ApplicationLoader.applicationContext.getSystemService(Context.AUDIO_SERVICE);
-            int stream = useFrontSpeaker ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC;
+            int stream = spokenStream();
             int volume = audioManager.getStreamVolume(stream);
             if (volume == 0) {
                 audioManager.adjustStreamVolume(stream, volume, AudioManager.FLAG_SHOW_UI);
@@ -5362,7 +5705,14 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         } catch (Exception ignore) {}
     }
 
-    private void setBluetoothScoOn(boolean scoOn) {
+    private boolean recordingStartedSco;
+
+    private synchronized void setBluetoothScoOn(boolean scoOn) {
+        if (!scoOn) {
+            if (!recordingStartedSco) return;
+            recordingStartedSco = false;
+            if (callOwnsAudio()) return;
+        }
         AudioManager am = (AudioManager) ApplicationLoader.applicationContext.getSystemService(Context.AUDIO_SERVICE);
         if (SharedConfig.recordViaSco && !PermissionRequest.hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
             SharedConfig.recordViaSco = false;
@@ -5374,7 +5724,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 if (btAdapter != null && btAdapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothAdapter.STATE_CONNECTED || !scoOn) {
                     if (scoOn && !am.isBluetoothScoOn()) {
                         am.startBluetoothSco();
-                    } else if (!scoOn && am.isBluetoothScoOn()) {
+                        recordingStartedSco = true;
+                    } else if (!scoOn) {
                         am.stopBluetoothSco();
                     }
                 }
@@ -5390,10 +5741,22 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public boolean playMessage(final MessageObject messageObject, boolean silent) {
+        return selectMessage(messageObject, silent, false);
+    }
+
+    public boolean playMessageFromUser(MessageObject message) {
+        return playMessageFromUser(message, false);
+    }
+
+    public boolean playMessageFromUser(MessageObject message, boolean silent) {
+        return selectMessage(message, silent, true);
+    }
+
+    private boolean selectMessage(final MessageObject messageObject, boolean silent, boolean fromUser) {
         if (messageObject != null && messageObject.searchType == ChatActivity.SEARCH_FEED
                 && (messageObject.isRoundVideo() || messageObject.isVoice())) {
             MessageObject track = resolveNativeFeedVoiceTrack(messageObject);
-            return track != null && playMessage(track, silent);
+            return track != null && selectMessage(track, silent, fromUser);
         }
         if (messageObject != null && messageObject.searchType == ChatActivity.SEARCH_FEED && messageObject.isMusic()) {
             MessageObject cached = playlistMap.get(playlistKey(messageObject));
@@ -5401,6 +5764,20 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     && TimelinePosts.isCurrentPost(messageObject.currentAccount, messageObject) && playMessage(track, silent);
         }
         if (messageObject == null || !mayPlayOrderedMusic(messageObject)) return false;
+        CallPlayback requestedCall = null;
+        if (messageObject.isVoice() || messageObject.isRoundVideo()) {
+            final VoIPService service = VoIPService.getSharedInstance();
+            final int mode = service == null ? playbackAudioMode() : AudioManager.MODE_NORMAL;
+            if (mode == AudioManager.MODE_RINGTONE || phoneRinging || hasIncomingCall()) return false;
+            if (isCallActiveForPlayback() || mode == AudioManager.MODE_IN_CALL) {
+                if (!fromUser || silent || !isSpokenMessage(messageObject) || CastSync.isActive()
+                        || !canStartVideoPlaybackOutsideCall()) return false;
+                if (service != null && service.getCallState() != VoIPService.STATE_ESTABLISHED
+                        && (messageObject.deleted || !service.canPlaySpokenBeforeAnswer())) return false;
+                requestedCall = new CallPlayback(service);
+                if (!requestedCall.active()) return false;
+            }
+        }
         playbackIntentGeneration.incrementAndGet();
         resumeAudioOnFocusGain = false;
         focusResumeMessage = null;
@@ -5427,13 +5804,14 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (selectionGeneration != musicReturnIntentGeneration.get()) return false;
         if (downloadingCurrentMessage && isSamePlayingMessage(messageObject) && currentPlaybackIntent(playingMessageObject)) {
             isSilent = silent;
-            playbackIntentPaused = !canStartLocalPlayback(messageObject);
+            setCallPlayback(requestedCall);
+            playbackIntentPaused = requestedCall == null && !canStartLocalPlayback(messageObject);
             isPaused = playbackIntentPaused;
             if (silent || CastSync.isActive()) abandonPlaybackFocus(playbackFocusListener, playbackFocusLeaseGeneration);
             if (profileMusicIntent) notifyBannerProfileMusicChanged();
             return !playbackIntentPaused;
         }
-        return playMessage(messageObject, silent, continuation, false, returnPosition);
+        return playMessage(messageObject, silent, continuation, false, returnPosition, null, requestedCall);
     }
 
     private boolean playMessage(final MessageObject messageObject, boolean silent, SavedMusicPlaylistState continuation, boolean startPaused) {
@@ -5445,6 +5823,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     private boolean playMessage(final MessageObject messageObject, boolean silent, SavedMusicPlaylistState continuation, boolean startPaused, int restorePositionMs, PendingMusicReturn returning) {
+        return playMessage(messageObject, silent, continuation, startPaused, restorePositionMs, returning,
+                currentPlaybackIntent(messageObject) ? callPlayback : null);
+    }
+
+    private boolean playMessage(final MessageObject messageObject, boolean silent, SavedMusicPlaylistState continuation,
+                                boolean startPaused, int restorePositionMs, PendingMusicReturn returning, CallPlayback requestedCall) {
         if (messageObject == null || !mayPlayOrderedMusic(messageObject)) {
             return false;
         }
@@ -5458,7 +5842,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             startPaused |= playbackIntentPaused;
         }
         isSilent = silent;
-        checkVolumeBarUI();
+        if (requestedCall == null && callPlayback == null) checkVolumeBarUI();
         if (returnGeneration != musicReturnIntentGeneration.get()) return false;
         boolean samePlayback = (audioPlayer != null || videoPlayer != null)
                 && isSamePlayingMessage(messageObject) && currentPlaybackIntent(playingMessageObject);
@@ -5478,7 +5862,18 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 messageObject.audioProgress = seekToProgressPending > 0 ? seekToProgressPending : playingMessageObject.audioProgress;
             }
         }
+        final boolean waitForAudio = requestedCall != null && requestedCall.waitingForAudio;
         if (samePlayback && !transferFeedSong) {
+            if (waitForAudio && !isPaused) {
+                if (!pauseMessage(playingMessageObject, false) || !isSamePlayingMessage(messageObject)) return false;
+                playbackIntentPaused = false;
+            }
+            setCallPlayback(requestedCall);
+            if (waitForAudio) {
+                NotificationCenter.getInstance(playingMessageObject.currentAccount).postNotificationName(
+                        NotificationCenter.messagePlayingPlayStateChanged, playingMessageObject.getId());
+                return true;
+            }
             if (!startPaused && (isPaused || playbackIntentPaused || !playbackFocusGranted)) {
                 if (!resumeAudio(messageObject)) return false;
             }
@@ -5487,7 +5882,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             }
             return true;
         }
-        if (!messageObject.isOut() && (messageObject.isContentUnread())) {
+        if (!isSpokenMessage(messageObject) && !messageObject.isOut() && messageObject.isContentUnread()) {
             MessagesController.getInstance(messageObject.currentAccount).markMessageContentAsRead(messageObject);
         }
         if (returnGeneration != musicReturnIntentGeneration.get()) return false;
@@ -5517,7 +5912,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (returnGeneration != musicReturnIntentGeneration.get()) return false;
         if (!currentPlaybackIntent(messageObject)) beginPlaybackIntent(messageObject, startPaused);
         else playbackIntentPaused |= startPaused;
-        startPaused |= playbackIntentPaused;
+        setCallPlayback(requestedCall);
+        if (isSpokenMessage(messageObject) && !messageObject.isOut() && messageObject.isContentUnread()) {
+            pendingSpokenRead = messageObject;
+        }
+        startPaused |= playbackIntentPaused || waitForAudio;
         final long playbackIntent = playbackIntentGeneration.get();
         if (startPaused && messageObject.isMusic() || silent || CastSync.isActive()
                 || returning == null && messageObject.isMusic() && hasAudioFocus > 1) {
@@ -5646,7 +6045,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     if (tag != playerNum) {
                         return;
                     }
-                    updateVideoState(messageObject, playCount, destroyAtEnd, playWhenReady, playbackState);
+                    onSpokenReady(messageObject, playWhenReady, playbackState);
+                    if (tag == playerNum) updateVideoState(messageObject, playCount, destroyAtEnd, playWhenReady, playbackState);
                 }
 
                 @Override
@@ -5737,7 +6137,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             if (returnGeneration != musicReturnIntentGeneration.get() || playbackIntent != playbackIntentGeneration.get()
                     || videoPlayer == null) return false;
             if (messageObject.isRoundVideo()) {
-                videoPlayer.setStreamType(useFrontSpeaker ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC);
+                videoPlayer.setStreamType(spokenStream());
                 if (Math.abs(currentPlaybackSpeed - 1.0f) > 0.001f) {
                     videoPlayer.setPlaybackSpeed(Math.round(currentPlaybackSpeed * 10f) / 10f);
                 }
@@ -5762,6 +6162,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         if (tag != playerNum) {
                             return;
                         }
+                        onSpokenReady(messageObject, playWhenReady, playbackState);
+                        if (tag != playerNum) return;
                         if (!playWhenReady && profileMusicIntent && playbackIntentMessage == messageObject) {
                             notifyBannerProfileMusicChanged();
                         }
@@ -5901,7 +6303,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 if (audioPlayer.player != null && reporter != null) {
                     audioPlayer.player.addListener(reporter.getPlayerListener(audioPlayer.player));
                 }
-                audioPlayer.setStreamType(useFrontSpeaker ? AudioManager.STREAM_VOICE_CALL : AudioManager.STREAM_MUSIC);
+                audioPlayer.setStreamType(spokenStream());
                 if (returning != null) {
                     if (!currentMusicReturn(returning, messageObject) || returnGeneration != musicReturnIntentGeneration.get()) return false;
                     returning.player = audioPlayer;
@@ -6071,6 +6473,15 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
 
         ignorePlayerUpdate = true;
 
+        if (callPlayback != null && CastSync.isActive()) {
+            try {
+                stopCallPlayback();
+            } finally {
+                ignorePlayerUpdate = false;
+            }
+            return;
+        }
+
         if (CastSync.isActive() && !CastSync.isUpdatePending()) {
             final long castedPosition = CastSync.getPosition();
             final long currentPosition = getProgressMs(playingMessageObject);
@@ -6095,7 +6506,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public ChromecastMediaVariations getCurrentChromecastMedia() {
-        if (playingMessageObject == null) {
+        if (playingMessageObject == null || callPlayback != null) {
             return null;
         }
 
@@ -6361,7 +6772,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         BannerRenderer renderer = BannerRenderer.peek();
         if (renderer != null) renderer.onAudioBecomingNoisy();
         cancelAutomaticMusicReturn();
-        pauseMessage(playingMessageObject);
+        if (callPlayback != null) stopCallPlayback();
+        else pauseMessage(playingMessageObject);
     }
 
     public boolean pauseMessage(MessageObject messageObject) {
@@ -6376,6 +6788,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (messageObject != null && (playbackIntentMessage == messageObject || isSamePlayingMessage(messageObject))) {
             externalAudioResume = null;
             if (!fromFocus) playbackIntentGeneration.incrementAndGet();
+            setCallPlayback(null);
             playbackIntentPaused = true;
             resumeAudioOnFocusGain = false;
             focusResumeMessage = null;
@@ -6474,6 +6887,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (playingMessageObject != owner || playerNum != tag || intent != playbackIntentGeneration.get()) return false;
 
         try {
+            if (isSpokenMessage(owner)) {
+                VideoPlayer spoken = audioPlayer != null ? audioPlayer : videoPlayer;
+                spoken.setStreamType(spokenStream());
+            }
             startProgressTimer(playingMessageObject);
             if (audioVolumeAnimator != null) {
                 audioVolumeAnimator.removeAllListeners();
@@ -6545,8 +6962,13 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return isDrawingWasReady && isPlayingMessage(messageObject);
     }
 
+    public long getPlaybackGeneration() {
+        return playbackIntentGeneration.get();
+    }
+
     public boolean isMessagePaused() {
-        return isPaused || downloadingCurrentMessage;
+        CallPlayback call = callPlayback;
+        return downloadingCurrentMessage || isPaused && (call == null || !call.waitingForAudio);
     }
 
     public boolean isDownloadingCurrentMessage() {
@@ -6566,6 +6988,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             generation = recordAudioFocusGeneration.incrementAndGet();
         }
         if (!hasRecordAudioFocus && SharedConfig.pauseMusicOnRecord) {
+            audioRecordFocusChangedListener = new RecordingFocusListener();
             int result = NotificationsController.audioManager.requestAudioFocus(audioRecordFocusChangedListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
             if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                 hasRecordAudioFocus = true;
@@ -6642,6 +7065,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         audioRecorderV2StartRunnable = () -> {
             if (audioRecorderV2Owner != owner) return;
             audioRecorderV2StartRunnable = null;
+            if (ownsAudioRecorderV2(owner) && (callOwnsAudio() || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter)) {
+                stopRecording(2, false, 0, false, 0);
+                return;
+            }
             if (!ownsAudioRecorderV2(owner)) {
                 finishAudioRecorderV2Lifecycle(owner, false);
                 return;
@@ -6735,8 +7162,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             @Override
             public void onRecordingResumed() {
                 if (!ownsAudioRecorderV2(owner)) return;
-                owner.focusGeneration = acquireVoiceRecordingFocus();
-                recordingAudioFocusGeneration = owner.focusGeneration;
                 NotificationCenter.getInstance(owner.account).postNotificationName(NotificationCenter.recordResumed, owner.guid);
             }
 
@@ -7026,10 +7451,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             AndroidUtilities.cancelRunOnUIThread(audioRecorderV2StartRunnable);
             audioRecorderV2StartRunnable = null;
         }
+        final boolean hasCapture = audioRecorderV2Controller != null;
         audioRecorderV2Stopping = true;
         setSendAfterDone(send, notify, scheduleDate, once, payStars);
 
-        if (audioRecorderV2Controller == null) {
+        if (!hasCapture) {
             finishAudioRecorderV2Lifecycle(false);
         } else if (send == 0) {
             audioRecorderV2Controller.cancel();
@@ -7051,7 +7477,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             NotificationCenter.getInstance(owner.account).postNotificationName(
                 NotificationCenter.recordStopped,
                 stoppedGuid,
-                send == 2 ? 1 : 0
+                hasCapture && send == 2 ? 1 : 0
             );
         });
     }
@@ -7508,7 +7934,33 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
     }
 
+    public void registerRoundRecording(long generation, Runnable pause) {
+        if (generation != recordAudioFocusGeneration.get()) return;
+        roundRecordingFocusGeneration = generation;
+        roundRecordingPause = new WeakReference<>(pause);
+        if (callOwnsAudio()) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (recordAudioFocusGeneration.get() == generation && callOwnsAudio()) interruptRoundRecording();
+            });
+        }
+    }
+
+    public boolean canResumeRoundRecording(long generation) {
+        return recordAudioFocusGeneration.get() == generation && !callOwnsAudio()
+                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter;
+    }
+
+    private void interruptRoundRecording() {
+        if (roundRecordingFocusGeneration != recordAudioFocusGeneration.get() || roundRecordingPause == null) return;
+        final Runnable pause = roundRecordingPause.get();
+        if (pause != null) pause.run();
+    }
+
     public void releaseRecordingAudioFocus(long generation) {
+        if (roundRecordingFocusGeneration == generation) {
+            roundRecordingFocusGeneration = -1;
+            roundRecordingPause = null;
+        }
         releaseRecordingAudioFocus(generation, false);
     }
 
@@ -7656,17 +8108,31 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public void toggleRecordingPause(boolean voiceOnce, TLRPC.TL_document expectedAudio) {
-        toggleRecordingPause(voiceOnce, expectedAudio, true);
+        toggleRecordingPause(voiceOnce, expectedAudio, true, false);
     }
 
     public void toggleRecordingPause(boolean voiceOnce) {
-        toggleRecordingPause(voiceOnce, null, false);
+        toggleRecordingPause(voiceOnce, null, false, false);
     }
 
-    private void toggleRecordingPause(boolean voiceOnce, TLRPC.TL_document expectedAudio, boolean scoped) {
+    public void pauseRecordingForInterruption() {
+        interruptRoundRecording();
+        if (!isRecordingAudio() || isRecordingPaused()) return;
+        if (audioRecorderV2Active && audioRecorderV2Controller != null) {
+            if (ownsAudioRecorderV2(audioRecorderV2Owner)) audioRecorderV2Controller.pauseForInterruption();
+        } else if (recordingAudio == null || audioRecorderV2Active || recordStartRunnable != null) {
+            stopRecording(2, false, 0, false, 0);
+        } else {
+            toggleRecordingPause(false, recordingAudio, true, true);
+        }
+    }
+
+    private void toggleRecordingPause(boolean voiceOnce, TLRPC.TL_document expectedAudio, boolean scoped, boolean pauseOnly) {
         if (audioRecorderV2Active) {
             if (!ownsAudioRecorderV2(audioRecorderV2Owner)) return;
             if (scoped && recordingAudio != expectedAudio) return;
+            if (audioRecorderV2Controller != null && audioRecorderV2Controller.isPreviewing()
+                    && (callOwnsAudio() || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter)) return;
             audioRecorderV2VoiceOnce = voiceOnce;
             if (audioRecorderV2Controller != null) {
                 if (audioRecorderV2Controller.isPreviewing()) {
@@ -7680,7 +8146,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         final long trimGeneration = recordingTrimGeneration;
         final Runnable toggle = () -> {
-            if (pendingRecordingTrim != null || scoped && recordingAudio != expectedAudio
+            if (pauseOnly && audioRecorderPaused || pendingRecordingTrim != null || scoped && recordingAudio != expectedAudio
                     || scoped && recordingTrimGeneration != trimGeneration
                     || recordingAudio == null || recordingAudioFile == null) {
                 return;
@@ -7804,7 +8270,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         final long userId = pausedAudio.user_id;
         final java.util.function.BooleanSupplier canResume = () -> recordingAudio == pausedAudio
                 && recordingAudioFile == pausedFile && recordingTrimGeneration == trimGeneration
-                && pendingRecordingTrim == null && !callInProgress && !VoIPService.isAnyKindOfCallActive()
+                && pendingRecordingTrim == null && !callOwnsAudio() && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
                 && userId != 0 && UserConfig.getInstance(account).getClientUserId() == userId;
         if (pausedFile == null || recordAudioFocusGeneration.get() != pausedFocusGeneration || !canResume.getAsBoolean()) {
             audioRecorderPaused = true;
@@ -7884,6 +8350,15 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     public void startRecording(int currentAccount, long dialogId, MessageObject replyToMsg, MessageObject replyToTopMsg, TL_stories.StoryItem replyStory, int guid, boolean manual, SendMessageChatArguments sendMessageChatArguments, long monoForumPeerId, MessageSuggestionParams suggestionParams) {
         final long userId = UserConfig.getInstance(currentAccount).getClientUserId();
         if (userId == 0) return;
+        if (callOwnsAudio() || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter) {
+            final long generation = recordAudioFocusGeneration.get();
+            AndroidUtilities.runOnUIThread(() -> {
+                if (recordAudioFocusGeneration.get() == generation && UserConfig.getInstance(currentAccount).getClientUserId() == userId) {
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.recordStartError, guid);
+                }
+            });
+            return;
+        }
         final LegacyRecordingStart pending = recordStartRunnable;
         if (pending != null || audioRecorder != null || audioRecorderV2Active && !releaseAudioRecorderV2ForNewRecording()) {
             if (pending != null ? pending.account == currentAccount && pending.guid == guid
@@ -7938,7 +8413,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             @Override
             public void run() {
                 if (recordStartRunnable != this || recordAudioFocusGeneration.get() != generation
-                        || UserConfig.getInstance(account).getClientUserId() != userId || audioRecorder != null) {
+                        || UserConfig.getInstance(account).getClientUserId() != userId || audioRecorder != null
+                        || callOwnsAudio() || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter) {
                     finish(false);
                     return;
                 }
@@ -8359,8 +8835,13 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     if (idleFile != null && !finishRecordingOnEncodingQueue(() -> stopRecordingEncoder(idleFile))) {
                         stopRecordingEncoder(idleFile);
                     }
+                    boolean interruptedStart = send == 2 && canceledStart != null
+                            && canceledStart.generation == stopFocusGeneration && idleAudio == null && idleFile == null;
                     finishIdleRecording(stopFocusGeneration, stopTrimGeneration,
-                            () -> recordingAudio == idleAudio && recordingAudioFile == idleFile, () -> true, null);
+                            () -> recordingAudio == idleAudio && recordingAudioFile == idleFile,
+                            () -> !interruptedStart || UserConfig.getInstance(canceledStart.account).getClientUserId() == canceledStart.userId,
+                            interruptedStart ? () -> NotificationCenter.getInstance(canceledStart.account)
+                                    .postNotificationName(NotificationCenter.recordStartError, canceledStart.guid) : null);
                 });
                 return;
             }
@@ -10646,7 +11127,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         SavedMusicPlaylistState state = owner.state;
         return owner.wantsActive && !owner.paused && state.resumeAllowed
                 && state.cancellation == musicReturnCancellation.get() && state.currentSpokenAccount()
-                && !callInProgress && !VoIPService.isAnyKindOfCallActive() && !isRecordingAudio()
+                && !callOwnsAudio() && !isRecordingAudio()
                 && pendingVoiceRecordingGeneration < 0 && recordAudioFocusGeneration.get() == state.recordFocusGeneration
                 && !raiseToEarRecord && !CastSync.isActive()
                 && pendingMusicReturn == owner && generation == musicReturnIntentGeneration.get();
@@ -10779,8 +11260,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         MessageObject messageObject = state.standalone ? state.playingMessage : currentPlayList.get(index);
         boolean active = naturalCompletion && state.roundLed && state.resumeAllowed && state.initiallyPlaying
                 && state.cancellation == musicReturnCancellation.get()
-                && !state.roundPaused && state.currentSpokenAccount() && !callInProgress
-                && !VoIPService.isAnyKindOfCallActive() && !isRecordingAudio() && pendingVoiceRecordingGeneration < 0
+                && !state.roundPaused && state.currentSpokenAccount() && !callOwnsAudio()
+                && !isRecordingAudio() && pendingVoiceRecordingGeneration < 0
                 && recordAudioFocusGeneration.get() == state.recordFocusGeneration
                 && !raiseToEarRecord && !CastSync.isActive();
         boolean sourceCurrent = state.currentSource();

@@ -972,6 +972,8 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         if (edit == null) return;
         final String[] displayedItems = edit.getSelectorItems();
         if (displayedItems == null || displayedItems.length == 0) return;
+        final int selected = uItem.intValue >= 0 && uItem.intValue < displayedItems.length
+                ? uItem.intValue : Math.max(0, Math.min(setting.defaultValue, displayedItems.length - 1));
         AtomicReference<AlertDialog> dialogRef = new AtomicReference<>();
 
         LinearLayout layout = new LinearLayout(getContext());
@@ -982,7 +984,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
             RadioColorCell cell = new RadioColorCell(getParentActivity());
             cell.setPadding(AndroidUtilities.dp(4.0f), 0, AndroidUtilities.dp(4.0f), 0);
             cell.setCheckColor(Theme.getColor(Theme.key_radioBackground), Theme.getColor(Theme.key_dialogRadioBackgroundChecked));
-            cell.setTextAndValue(displayedItems[i], PluginsController.getInstance().getPluginSettingInt(this.plugin.getId(), key, setting.defaultValue) == i);
+            cell.setTextAndValue(displayedItems[i], selected == i);
             cell.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), 2));
             layout.addView(cell);
             cell.setOnClickListener(v -> {

@@ -301,8 +301,8 @@ public class MessagesController extends BaseController implements NotificationCe
     private LongSparseArray<Boolean> gettingDifferenceChannels = new LongSparseArray<>();
     private LongSparseArray<Boolean> gettingChatInviters = new LongSparseArray<>();
 
-    private LongSparseArray<Boolean> gettingUnknownChannels = new LongSparseArray<>();
-    private LongSparseArray<Boolean> gettingUnknownDialogs = new LongSparseArray<>();
+    private final LongSparseArray<DialogReadSession> gettingUnknownChannels = new LongSparseArray<>();
+    private final LongSparseArray<DialogReadSession> gettingUnknownDialogs = new LongSparseArray<>();
     private LongSparseArray<Boolean> checkingLastMessagesDialogs = new LongSparseArray<>();
 
     private ArrayList<TLRPC.Updates> updatesQueueSeq = new ArrayList<>();
@@ -378,7 +378,7 @@ public class MessagesController extends BaseController implements NotificationCe
     private SparseBooleanArray dialogsEndReached = new SparseBooleanArray();
     private SparseBooleanArray serverDialogsEndReached = new SparseBooleanArray();
 
-    private boolean loadingUnreadDialogs;
+    private volatile UnreadMarkSession loadingUnreadDialogs;
     private boolean migratingDialogs;
     public boolean gettingDifference;
     private boolean getDifferenceFirstSync = true;
@@ -1884,106 +1884,190 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
 
-    private void sendLoadPeersRequest(TLObject req, ArrayList<TLObject> requests, TLRPC.messages_Dialogs pinnedDialogs, TLRPC.messages_Dialogs pinnedRemoteDialogs, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, ArrayList<DialogFilter> filtersToSave, SparseArray<DialogFilter> filtersToDelete, ArrayList<Integer> filtersOrder, HashMap<Integer, HashSet<Long>> filterDialogRemovals, HashSet<Integer> filtersUnreadCounterReset, Runnable onDone) {
-        getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (response instanceof TLRPC.TL_messages_chats) {
-                TLRPC.TL_messages_chats res = (TLRPC.TL_messages_chats) response;
-                chats.addAll(res.chats);
-            } else if (response instanceof Vector) {
-                Vector vector = (Vector) response;
-                for (int a = 0, N = vector.objects.size(); a < N; a++) {
-                    TLRPC.User user = (TLRPC.User) vector.objects.get(a);
-                    users.add(user);
+    private enum FilterPeerKind { USER, CHAT, CHANNEL, PINNED }
+
+    private TLObject filterPeerRequest(FilterPeerKind kind, List<TLRPC.InputPeer> peers) {
+        return switch (kind) {
+            case USER -> {
+                TLRPC.TL_users_getUsers req = new TLRPC.TL_users_getUsers();
+                for (TLRPC.InputPeer peer : peers) {
+                    if (peer instanceof TLRPC.TL_inputPeerUserFromMessage) {
+                        TLRPC.TL_inputUserFromMessage user = new TLRPC.TL_inputUserFromMessage();
+                        user.peer = peer.peer;
+                        user.msg_id = peer.msg_id;
+                        user.user_id = peer.user_id;
+                        req.id.add(user);
+                    } else {
+                        req.id.add(getInputUser(peer));
+                    }
                 }
-            } else if (response instanceof TLRPC.TL_messages_peerDialogs) {
-                TLRPC.TL_messages_peerDialogs peerDialogs = (TLRPC.TL_messages_peerDialogs) response;
-                pinnedDialogs.dialogs.addAll(peerDialogs.dialogs);
-                pinnedDialogs.messages.addAll(peerDialogs.messages);
-                pinnedRemoteDialogs.dialogs.addAll(peerDialogs.dialogs);
-                pinnedRemoteDialogs.messages.addAll(peerDialogs.messages);
-                users.addAll(peerDialogs.users);
-                chats.addAll(peerDialogs.chats);
+                yield req;
             }
-            requests.remove(req);
-            if (requests.isEmpty()) {
-                getMessagesStorage().processLoadedFilterPeers(pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
+            case CHAT -> {
+                TLRPC.TL_messages_getChats req = new TLRPC.TL_messages_getChats();
+                for (TLRPC.InputPeer peer : peers) req.id.add(peer.chat_id);
+                yield req;
             }
-        });
+            case CHANNEL -> {
+                TLRPC.TL_channels_getChannels req = new TLRPC.TL_channels_getChannels();
+                for (TLRPC.InputPeer peer : peers) {
+                    if (peer instanceof TLRPC.TL_inputPeerChannelFromMessage) {
+                        TLRPC.TL_inputChannelFromMessage channel = new TLRPC.TL_inputChannelFromMessage();
+                        channel.peer = peer.peer;
+                        channel.msg_id = peer.msg_id;
+                        channel.channel_id = peer.channel_id;
+                        req.id.add(channel);
+                    } else {
+                        req.id.add(getInputChannel(peer));
+                    }
+                }
+                yield req;
+            }
+            case PINNED -> {
+                TLRPC.TL_messages_getPeerDialogs req = new TLRPC.TL_messages_getPeerDialogs();
+                for (TLRPC.InputPeer peer : peers) {
+                    TLRPC.TL_inputDialogPeer input = new TLRPC.TL_inputDialogPeer();
+                    input.peer = peer;
+                    req.peers.add(input);
+                }
+                yield req;
+            }
+        };
+    }
+
+    private boolean knownReadBan(long id) {
+        if (id >= 0) return false;
+        TLRPC.Chat chat = getChat(-id);
+        return chat != null && ChatObject.isKickedFromChat(chat);
     }
 
     protected void loadFilterPeers(HashMap<Long, TLRPC.InputPeer> dialogsToLoadMap, HashMap<Long, TLRPC.InputPeer> usersToLoadMap, HashMap<Long, TLRPC.InputPeer> chatsToLoadMap, TLRPC.messages_Dialogs pinnedDialogs, TLRPC.messages_Dialogs pinnedRemoteDialogs, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, ArrayList<DialogFilter> filtersToSave, SparseArray<DialogFilter> filtersToDelete, ArrayList<Integer> filtersOrder, HashMap<Integer, HashSet<Long>> filterDialogRemovals, HashSet<Integer> filtersUnreadCounterReset, Runnable onDone) {
+        final DialogReadSession owner = captureDialogRead();
         Utilities.stageQueue.postRunnable(() -> {
-            ArrayList<TLObject> requests = new ArrayList<>();
-            TLRPC.TL_users_getUsers req = null;
-            for (HashMap.Entry<Long, TLRPC.InputPeer> entry : usersToLoadMap.entrySet()) {
-                if (req == null) {
-                    req = new TLRPC.TL_users_getUsers();
-                    requests.add(req);
+            if (!owner.current()) return;
+            ArrayList<PeerBatch<TLRPC.InputPeer>> requests = new ArrayList<>();
+            Runnable complete = () -> {
+                if (!owner.current()) return;
+                owner.prune(pinnedDialogs);
+                owner.prune(pinnedRemoteDialogs);
+                getMessagesStorage().processLoadedFilterPeers(pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave,
+                        filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
+            };
+
+            class FilterBatch extends PeerBatch<TLRPC.InputPeer> {
+                private final FilterPeerKind kind;
+                private final LongSparseArray<TLRPC.InputPeer> sent = new LongSparseArray<>();
+
+                FilterBatch(FilterPeerKind kind, List<TLRPC.InputPeer> items) {
+                    super(owner, items);
+                    this.kind = kind;
                 }
-                req.id.add(getInputUser(entry.getValue()));
-                if (req.id.size() == 100) {
-                    sendLoadPeersRequest(req, requests, pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
-                    req = null;
+
+                @Override
+                TLObject request(List<TLRPC.InputPeer> group) {
+                    sent.clear();
+                    ArrayList<TLRPC.InputPeer> peers = new ArrayList<>(group.size());
+                    for (TLRPC.InputPeer peer : group) {
+                        long id = peer instanceof TLRPC.TL_inputPeerSelf ? session.owner : DialogObject.getPeerDialogId(peer);
+                        if ((!DialogObject.isChatDialog(id) && !DialogObject.isUserDialog(id))
+                                || knownReadBan(id) || sent.get(id) != null
+                                || kind == FilterPeerKind.PINNED && session.removed(id)) continue;
+                        if (peer instanceof TLRPC.TL_inputPeerChannel && peer.access_hash == 0) {
+                            peer = getInputPeer(id);
+                            if (peer.channel_id == 0 || peer instanceof TLRPC.TL_inputPeerChannel && peer.access_hash == 0) continue;
+                        }
+                        sent.put(id, peer);
+                        peers.add(peer);
+                    }
+                    return peers.isEmpty() ? null : filterPeerRequest(kind, peers);
                 }
-            }
-            if (req != null) {
-                sendLoadPeersRequest(req, requests, pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
-            }
-            TLRPC.TL_messages_getChats req2 = null;
-            TLRPC.TL_channels_getChannels req3 = null;
-            for (HashMap.Entry<Long, TLRPC.InputPeer> entry : chatsToLoadMap.entrySet()) {
-                TLRPC.InputPeer inputPeer = entry.getValue();
-                if (inputPeer.chat_id != 0) {
-                    if (req2 == null) {
-                        req2 = new TLRPC.TL_messages_getChats();
-                        requests.add(req2);
+
+                @Override
+                boolean accept(TLObject response) {
+                    if (kind == FilterPeerKind.USER && response instanceof Vector<?> result) {
+                        for (Object item : result.objects) {
+                            if (!(item instanceof TLRPC.User user) || sent.get(user.id) == null) continue;
+                            sent.remove(user.id);
+                            users.add(user);
+                            recovered = true;
+                        }
+                    } else if ((kind == FilterPeerKind.CHAT || kind == FilterPeerKind.CHANNEL) && response instanceof TLRPC.messages_Chats result) {
+                        for (TLRPC.Chat chat : result.chats) {
+                            if (chat == null || sent.get(-chat.id) == null || ChatObject.isCommunity(chat)
+                                    || ChatObject.isChannel(chat) != (kind == FilterPeerKind.CHANNEL)) continue;
+                            sent.remove(-chat.id);
+                            chats.add(chat);
+                            recovered = true;
+                        }
+                    } else if (kind == FilterPeerKind.PINNED && response instanceof TLRPC.TL_messages_peerDialogs result && result.dialogs != null) {
+                        acceptPinned(result);
+                    } else {
+                        return false;
                     }
-                    req2.id.add(entry.getKey());
-                    if (req2.id.size() == 100) {
-                        sendLoadPeersRequest(req2, requests, pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
-                        req2 = null;
-                    }
-                } else if (inputPeer.channel_id != 0) {
-                    if (req3 == null) {
-                        req3 = new TLRPC.TL_channels_getChannels();
-                        requests.add(req3);
-                    }
-                    req3.id.add(getInputChannel(inputPeer));
-                    if (req3.id.size() == 100) {
-                        sendLoadPeersRequest(req3, requests, pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
-                        req3 = null;
-                    }
+                    return true;
                 }
-            }
-            if (req2 != null) {
-                sendLoadPeersRequest(req2, requests, pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
-            }
-            if (req3 != null) {
-                sendLoadPeersRequest(req3, requests, pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
+
+                private void acceptPinned(TLRPC.TL_messages_peerDialogs result) {
+                    excludeUnavailablePeers(result, sent);
+                    HashSet<Long> accepted = new HashSet<>();
+                    for (TLRPC.Dialog dialog : result.dialogs) {
+                        if (dialog == null) continue;
+                        long id = DialogObject.getPeerDialogId(dialog.peer);
+                        if (!matchesPeerDialog(dialog, id, sent.get(id)) || knownReadBan(id)
+                                || session.removed(id) || !accepted.add(id)) continue;
+                        pinnedDialogs.dialogs.add(dialog);
+                        pinnedRemoteDialogs.dialogs.add(dialog);
+                    }
+                    if (accepted.isEmpty()) return;
+                    for (TLRPC.Message message : result.messages) {
+                        if (message == null) continue;
+                        long id = MessageObject.getDialogId(message);
+                        if (!accepted.contains(id) || !matchesDialogMessage(message, id, sent.get(id))) continue;
+                        pinnedDialogs.messages.add(message);
+                        pinnedRemoteDialogs.messages.add(message);
+                    }
+                    users.addAll(result.users);
+                    chats.addAll(result.chats);
+                    recovered = true;
+                }
+
+                @Override
+                void finished() {
+                    if (requests.remove(this) && requests.isEmpty()) complete.run();
+                }
             }
 
-            TLRPC.TL_messages_getPeerDialogs req4 = null;
-            for (HashMap.Entry<Long, TLRPC.InputPeer> entry : dialogsToLoadMap.entrySet()) {
-                if (req4 == null) {
-                    req4 = new TLRPC.TL_messages_getPeerDialogs();
-                    requests.add(req4);
+            for (FilterPeerKind kind : FilterPeerKind.values()) {
+                var source = switch (kind) {
+                    case USER -> usersToLoadMap;
+                    case CHAT, CHANNEL -> chatsToLoadMap;
+                    case PINNED -> dialogsToLoadMap;
+                };
+                ArrayList<TLRPC.InputPeer> peers = new ArrayList<>();
+                for (TLRPC.InputPeer peer : source.values()) {
+                    if (peer == null || peer instanceof TLRPC.TL_inputPeerEmpty) continue;
+                    if ((kind == FilterPeerKind.CHAT && peer.chat_id == 0)
+                            || (kind == FilterPeerKind.CHANNEL && peer.channel_id == 0)) continue;
+                    peers.add(peer);
                 }
-                TLRPC.TL_inputDialogPeer inputDialogPeer = new TLRPC.TL_inputDialogPeer();
-                inputDialogPeer.peer = entry.getValue();
-                req4.peers.add(inputDialogPeer);
-                if (req4.peers.size() == 100) {
-                    sendLoadPeersRequest(req4, requests, pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
-                    req4 = null;
+                for (int i = 0; i < peers.size(); i += READ_DIALOG_BATCH_SIZE) {
+                    requests.add(new FilterBatch(kind, peers.subList(i, Math.min(i + READ_DIALOG_BATCH_SIZE, peers.size()))));
                 }
             }
-            if (req4 != null) {
-                sendLoadPeersRequest(req4, requests, pinnedDialogs, pinnedRemoteDialogs, users, chats, filtersToSave, filtersToDelete, filtersOrder, filterDialogRemovals, filtersUnreadCounterReset, onDone);
+            if (requests.isEmpty()) {
+                complete.run();
+            } else {
+                for (var batch : new ArrayList<>(requests)) batch.sendNext();
             }
         });
     }
 
     protected void processLoadedDialogFilters(ArrayList<DialogFilter> filters, TLRPC.messages_Dialogs pinnedDialogs, TLRPC.messages_Dialogs pinnedRemoteDialogs, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, ArrayList<TLRPC.EncryptedChat> encryptedChats, int remote, Runnable onDone) {
+        final DialogReadSession filterSession = captureDialogRead();
         Utilities.stageQueue.postRunnable(() -> {
+            if (!filterSession.current()) return;
+            filterSession.prune(pinnedDialogs);
+            filterSession.prune(pinnedRemoteDialogs);
 
             LongSparseArray<TLRPC.Dialog> new_dialogs_dict = new LongSparseArray<>();
             SparseArray<TLRPC.EncryptedChat> enc_chats_dict;
@@ -2119,10 +2203,12 @@ public class MessagesController extends BaseController implements NotificationCe
                         message.unread = value < message.id;
                     }
                 }
+                filterSession.prune(pinnedRemoteDialogs);
                 getMessagesStorage().putDialogs(pinnedRemoteDialogs, 0);
             }
 
             AndroidUtilities.runOnUIThread(() -> {
+                if (!filterSession.current()) return;
                 if (remote != 2) {
                     int[] selectedFilterIds = new int[selectedDialogFilter.length];
                     for (int i = 0; i < selectedDialogFilter.length; i++) {
@@ -2172,6 +2258,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
                     for (int a = 0; a < new_dialogs_dict.size(); a++) {
                         long key = new_dialogs_dict.keyAt(a);
+                        if (filterSession.removed(key)) continue;
                         TLRPC.Dialog newDialog = new_dialogs_dict.valueAt(a);
                         TLRPC.Dialog currentDialog = dialogs_dict.get(key);
 
@@ -3838,7 +3925,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         if (peer.access_hash == 0) {
             final TLRPC.User user = getUser(peer.user_id);
-            if (user.access_hash == 0 && user.fromMessageDialogId != 0 && user.fromMessageId != 0) {
+            if (user != null && user.access_hash == 0 && user.fromMessageDialogId != 0 && user.fromMessageId != 0) {
                 final TLRPC.TL_inputUserFromMessage inputUser = new TLRPC.TL_inputUserFromMessage();
                 inputUser.user_id = peer.user_id;
                 inputUser.peer = getInputPeer(user.fromMessageDialogId);
@@ -4364,6 +4451,11 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
+        synchronized (peerDialogsRequested) {
+            readDialogGeneration++;
+            peerDialogsRequested.clear();
+            queuedDialogReads = null;
+        }
         reactionSession++;
         if (reactionReads != null) {
             reactionReads.cleanup();
@@ -4464,6 +4556,7 @@ public class MessagesController extends BaseController implements NotificationCe
         sendAsPeers.clear();
         sendAsPeersLiveStories.clear();
         dialogs_dict.clear();
+        pendingUnreadCounter.clear();
         dialogs_read_inbox_max.clear();
         loadingPinnedDialogs.clear();
         dialogs_read_outbox_max.clear();
@@ -4542,8 +4635,10 @@ public class MessagesController extends BaseController implements NotificationCe
             preparedMessageIdHooks.clear();
             preparedShortUpdateSequences.clear();
             walletUpdateGenerations.clear();
-            gettingUnknownChannels.clear();
-            gettingUnknownDialogs.clear();
+            synchronized (peerDialogsRequested) {
+                gettingUnknownChannels.clear();
+                gettingUnknownDialogs.clear();
+            }
             updatesStartWaitTimeSeq = 0;
             updatesStartWaitTimePts = 0;
             updatesStartWaitTimeQts = 0;
@@ -4584,7 +4679,7 @@ public class MessagesController extends BaseController implements NotificationCe
         nextTosCheckTime = 0;
         nextPromoInfoCheckTime = 0;
         checkingPromoInfo = false;
-        loadingUnreadDialogs = false;
+        loadingUnreadDialogs = null;
 
         currentDeletingTaskTime = 0;
         currentDeletingTaskMids = null;
@@ -5347,98 +5442,396 @@ public class MessagesController extends BaseController implements NotificationCe
         loadedFullChats.clear();
     }
 
-    private final LongSparseArray<Long> peerDialogsRequested = new LongSparseArray<Long>();
-    private final long peerDialogRequestTimeout = 1000 * 60 * 4;
+    private static final int READ_DIALOG_BATCH_SIZE = 100;
+    private static final long READ_DIALOG_COOLDOWN_MS = 4 * 60_000L;
+    private final LongSparseArray<DialogReadSession> peerDialogsRequested = new LongSparseArray<>();
+    private volatile int readDialogGeneration;
+    private WeakHashMap<DialogReadSession, Boolean> queuedDialogReads;
+
+    DialogReadSession captureDialogRead() {
+        synchronized (peerDialogsRequested) {
+            if (queuedDialogReads == null) queuedDialogReads = new WeakHashMap<>();
+            DialogReadSession session = new DialogReadSession();
+            queuedDialogReads.put(session, Boolean.TRUE);
+            return session;
+        }
+    }
+
+    class DialogReadSession {
+        final long startedAt = SystemClock.elapsedRealtime();
+        private Set<Long> removed;
+        private long pendingTaskId;
+
+        synchronized void remove(long did) {
+            if (removed == null) removed = new HashSet<>();
+            removed.add(did);
+        }
+
+        synchronized boolean removed(long did) {
+            return removed != null && removed.contains(did);
+        }
+
+        synchronized void prune(TLRPC.messages_Dialogs data) {
+            if (removed == null || data == null) return;
+            data.dialogs.removeIf(dialog -> dialog != null && removed.contains(
+                    dialog.id != 0 ? dialog.id : DialogObject.getPeerDialogId(dialog.peer)));
+            data.messages.removeIf(message -> message != null && removed.contains(MessageObject.getDialogId(message)));
+        }
+
+        synchronized LongSparseIntArray remaining(LongSparseIntArray values) {
+            if (values == null || removed == null) return values;
+            LongSparseIntArray result = values;
+            for (int i = values.size() - 1; i >= 0; i--) {
+                if (removed(values.keyAt(i))) {
+                    if (result == values) result = values.clone();
+                    result.removeAt(i);
+                }
+            }
+            return result;
+        }
+
+        final int generation = readDialogGeneration;
+        final long owner = getUserConfig().getClientUserId();
+        final int login = getUserConfig().loginTime;
+
+        boolean current() {
+            return generation == readDialogGeneration && owner != 0 && owner == getUserConfig().getClientUserId()
+                    && login == getUserConfig().loginTime;
+        }
+    }
+
+    private final class UnreadMarkSession extends DialogReadSession {
+        final Set<Long> changed = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    }
+
+    static final class SnapshotUnreadCounts extends LongSparseIntArray {
+        final LongSparseIntArray topMessageIds = new LongSparseIntArray();
+    }
+
+    private static final class DialogReadSnapshot extends ArrayList<TLRPC.Update> {
+        final SnapshotUnreadCounts counts = new SnapshotUnreadCounts();
+    }
+
+    private void unreadMarkChanged(long did) {
+        UnreadMarkSession session = loadingUnreadDialogs;
+        if (session != null) session.changed.add(did);
+    }
+
+    private void discardDialogReadState(long did) {
+        final long dialogTask, channelTask;
+        synchronized (peerDialogsRequested) {
+            peerDialogsRequested.remove(did);
+            DialogReadSession dialog = gettingUnknownDialogs.get(did);
+            DialogReadSession channel = did < 0 ? gettingUnknownChannels.get(-did) : null;
+            dialogTask = dialog != null ? dialog.pendingTaskId : 0;
+            channelTask = channel != null ? channel.pendingTaskId : 0;
+            if (dialog != null) gettingUnknownDialogs.remove(did);
+            if (channel != null) gettingUnknownChannels.remove(-did);
+            if (queuedDialogReads != null) {
+                for (DialogReadSession session : queuedDialogReads.keySet()) session.remove(did);
+            }
+            unreadMarkChanged(did);
+        }
+        if (dialogTask != 0) getMessagesStorage().removePendingTask(dialogTask);
+        if (channelTask != 0) getMessagesStorage().removePendingTask(channelTask);
+        pendingUnreadCounter.delete(did);
+    }
+
+    private static boolean matchesPeerDialog(TLRPC.Dialog dialog, long did, TLRPC.InputPeer peer) {
+        if (!(dialog instanceof TLRPC.TL_dialog) || dialog.peer == null || did == 0 || peer == null
+                || dialog.id != 0 && dialog.id != did || dialog.unread_count < 0
+                || dialog.read_inbox_max_id < 0 || dialog.read_outbox_max_id < 0) return false;
+        return did > 0 ? dialog.peer.user_id == did
+                : peer.channel_id != 0 ? dialog.peer.channel_id == -did : dialog.peer.chat_id == -did;
+    }
+
+    private static TLRPC.Dialog findPeerDialog(TLRPC.TL_messages_peerDialogs result, long did, TLRPC.InputPeer peer) {
+        if (result != null && result.dialogs != null) {
+            for (TLRPC.Dialog dialog : result.dialogs) {
+                if (matchesPeerDialog(dialog, did, peer)) return dialog;
+            }
+        }
+        return null;
+    }
+
+    private static boolean matchesDialogMessage(TLRPC.Message message, long did, TLRPC.InputPeer peer) {
+        if (message == null || message.peer_id == null || peer == null || MessageObject.getDialogId(message) != did) return false;
+        if (did > 0) return message.peer_id.user_id != 0;
+        return peer.channel_id != 0 ? message.peer_id.channel_id == -did : message.peer_id.chat_id == -did;
+    }
+
+    private static TLRPC.TL_messages_dialogs singlePeerResult(TLRPC.TL_messages_peerDialogs result, TLRPC.Dialog dialog,
+                                                                long did, TLRPC.InputPeer peer) {
+        TLRPC.TL_messages_dialogs selected = new TLRPC.TL_messages_dialogs();
+        selected.dialogs.add(dialog);
+        for (TLRPC.Message message : result.messages) {
+            if (matchesDialogMessage(message, did, peer)) selected.messages.add(message);
+        }
+        selected.users.addAll(result.users);
+        selected.chats.addAll(result.chats);
+        return selected;
+    }
+
+    private static TLRPC.Chat peerDialogChat(TLRPC.TL_messages_peerDialogs result, long did) {
+        if (did < 0 && result != null && result.chats != null) {
+            for (TLRPC.Chat chat : result.chats) {
+                if (chat != null && chat.id == -did) return chat;
+            }
+        }
+        return null;
+    }
+
+    private static boolean unavailableReadChat(TLRPC.Chat chat) {
+        return ChatObject.isKickedFromChat(chat) || chat.left || chat.migrated_to != null || ChatObject.isCommunity(chat);
+    }
+
+    private static void excludeUnavailablePeers(TLRPC.TL_messages_peerDialogs result, LongSparseArray<TLRPC.InputPeer> sent) {
+        if (result.chats != null) {
+            for (TLRPC.Chat chat : result.chats) {
+                if (chat != null && unavailableReadChat(chat)) sent.remove(-chat.id);
+            }
+        }
+        if (result.users != null) {
+            for (TLRPC.User user : result.users) {
+                if (user != null && UserObject.isDeleted(user)) sent.remove(user.id);
+            }
+        }
+    }
+
+    private boolean canRefreshReadState(long did) {
+        if (DialogObject.isChatDialog(did)) return !unavailableReadChat(getChat(-did));
+        if (!DialogObject.isUserDialog(did)) return false;
+        return did == getUserConfig().getClientUserId() || !UserObject.isDeleted(getUser(did));
+    }
 
     private void reloadDialogsReadValue(ArrayList<TLRPC.Dialog> dialogs, long did) {
-        if (did == 0 && (dialogs == null || dialogs.isEmpty())) {
-            return;
-        }
-        TLRPC.TL_messages_getPeerDialogs req = new TLRPC.TL_messages_getPeerDialogs();
-        if (dialogs != null) {
-            for (int a = 0; a < dialogs.size(); a++) {
-                TLRPC.InputPeer inputPeer = getInputPeer(dialogs.get(a).id);
-                if (inputPeer instanceof TLRPC.TL_inputPeerChannel && inputPeer.access_hash == 0) {
-                    continue;
-                }
-                TLRPC.TL_inputDialogPeer inputDialogPeer = new TLRPC.TL_inputDialogPeer();
-                inputDialogPeer.peer = inputPeer;
-                final long _did = DialogObject.getPeerDialogId(inputPeer);
-                Long lastRequest = peerDialogsRequested.get(_did);
-                if (lastRequest == null || System.currentTimeMillis() - lastRequest > peerDialogRequestTimeout) {
-                    req.peers.add(inputDialogPeer);
-                    peerDialogsRequested.put(_did, System.currentTimeMillis());
-                }
+        if (dialogs == null ? did == 0 : dialogs.isEmpty()) return;
+        final DialogReadSession session = new DialogReadSession();
+        if (session.owner == 0) return;
+        final ArrayList<Long> ids = new ArrayList<>();
+        for (int i = 0, count = dialogs == null ? 1 : dialogs.size(); i < count; i++) {
+            if (dialogs != null && !(dialogs.get(i) instanceof TLRPC.TL_dialog)) continue;
+            final long id = dialogs == null ? did : dialogs.get(i).id;
+            if (!canRefreshReadState(id)) continue;
+            synchronized (peerDialogsRequested) {
+                if (session.generation != readDialogGeneration) return;
+                if (session.removed(id)) continue;
+                DialogReadSession last = peerDialogsRequested.get(id);
+                if (last != null && session.startedAt - last.startedAt < READ_DIALOG_COOLDOWN_MS) continue;
+                peerDialogsRequested.put(id, session);
             }
-        } else {
-            TLRPC.InputPeer inputPeer = getInputPeer(did);
-            if (inputPeer instanceof TLRPC.TL_inputPeerChannel && inputPeer.access_hash == 0) {
+            ids.add(id);
+        }
+        for (int i = 0; i < ids.size(); i += READ_DIALOG_BATCH_SIZE) {
+            new ReadDialogBatch(session, ids.subList(i, Math.min(i + READ_DIALOG_BATCH_SIZE, ids.size()))).sendNext();
+        }
+    }
+
+    private static boolean canIsolateReadError(TLObject response, TLRPC.TL_error error) {
+        if (error == null) return response != null;
+        if (error.code == ConnectionsManager.ERROR_RESPONSE_DESERIALIZATION_FAILED) return true;
+        if (error.code != 400 && error.code != 403 || error.text == null) return false;
+        return switch (error.text) {
+            case "CHANNEL_PRIVATE", "CHANNEL_INVALID", "CHANNEL_PUBLIC_GROUP_NA", "CHAT_FORBIDDEN",
+                 "CHAT_ID_INVALID", "PEER_ID_INVALID", "USER_ID_INVALID", "USER_BANNED_IN_CHANNEL",
+                 "USER_NOT_PARTICIPANT", "INPUT_USER_DEACTIVATED", "USER_IS_BLOCKED", "USER_BLOCKED",
+                 "YOU_BLOCKED_USER", "USER_KICKED", "PEER_INVALID", "USER_PRIVACY_RESTRICTED" -> true;
+            default -> false;
+        };
+    }
+
+    private abstract class PeerBatch<T> {
+        final DialogReadSession session;
+        private final ArrayDeque<List<T>> pending = new ArrayDeque<>();
+        private final int splitDepth;
+        private int splits;
+        private TLObject active;
+        boolean recovered;
+
+        PeerBatch(DialogReadSession session, List<T> items) {
+            this.session = session;
+            pending.add(items);
+            splitDepth = Integer.SIZE - Integer.numberOfLeadingZeros(items.size() - 1);
+        }
+
+        abstract TLObject request(List<T> items);
+        abstract boolean accept(TLObject response);
+
+        void unresolved() {}
+        void cancelled(List<T> items) {}
+        void finished() {}
+
+        private void cancelRemaining(List<T> items) {
+            cancelled(items);
+            for (List<T> group : pending) cancelled(group);
+            pending.clear();
+            finished();
+        }
+
+        final void sendNext() {
+            while (session.current() && !pending.isEmpty()) {
+                List<T> items = pending.removeFirst();
+                TLObject request = request(items);
+                if (request == null) continue;
+                active = request;
+                getConnectionsManager().sendRequest(request, new ConnectionsManager.RequestDelegateWithCancellation() {
+                    @Override
+                    public void onCancelled() {
+                        Utilities.stageQueue.postRunnable(() -> {
+                            if (active != request || !session.current()) return;
+                            active = null;
+                            cancelRemaining(items);
+                        });
+                    }
+
+                    @Override
+                    public void run(TLObject response, TLRPC.TL_error error) {
+                        if (active != request || !session.current()) return;
+                        active = null;
+                        if (error == null && accept(response)) {
+                            sendNext();
+                            return;
+                        }
+                        if (!canIsolateReadError(response, error)) {
+                            if (error != null && (error.code == 408 || error.code == -1000
+                                    || error.code == -2000 && "CANCELLED_REQUEST".equals(error.text)
+                                    || error.code == -123 && "RETRY_LIMIT".equals(error.text)
+                                    || error.code == 500 && "TIMEOUT".equals(error.text))) {
+                                cancelRemaining(items);
+                            } else {
+                                finished();
+                            }
+                            return;
+                        }
+                        int count = request instanceof TLRPC.TL_messages_getPeerDialogs r ? r.peers.size() : items.size();
+                        if (count > 1) {
+                            if (splits < splitDepth * (recovered ? 2 : 1)) {
+                                splits++;
+                                int middle = items.size() / 2;
+                                pending.addFirst(items.subList(middle, items.size()));
+                                pending.addFirst(items.subList(0, middle));
+                            } else if (recovered) {
+                                unresolved();
+                            }
+                        }
+                        sendNext();
+                    }
+                });
                 return;
             }
-            TLRPC.TL_inputDialogPeer inputDialogPeer = new TLRPC.TL_inputDialogPeer();
-            inputDialogPeer.peer = inputPeer;
-            final long _did = DialogObject.getPeerDialogId(inputPeer);
-            Long lastRequest = peerDialogsRequested.get(_did);
-            if (lastRequest == null || System.currentTimeMillis() - lastRequest > peerDialogRequestTimeout) {
-                req.peers.add(inputDialogPeer);
-                peerDialogsRequested.put(_did, System.currentTimeMillis());
+            if (session.current()) finished();
+        }
+    }
+
+    private final class ReadDialogBatch extends PeerBatch<Long> {
+        private final LongSparseArray<TLRPC.InputPeer> sent = new LongSparseArray<>();
+
+        ReadDialogBatch(DialogReadSession session, List<Long> ids) {
+            super(session, ids);
+        }
+
+        private boolean owns(long did) {
+            synchronized (peerDialogsRequested) {
+                return session.generation == readDialogGeneration && peerDialogsRequested.get(did) == session;
             }
         }
-        if (req.peers.isEmpty()) {
-            return;
-        }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (response != null) {
-                TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
-                ArrayList<TLRPC.Update> arrayList = new ArrayList<>();
-                for (int a = 0; a < res.dialogs.size(); a++) {
-                    TLRPC.Dialog dialog = res.dialogs.get(a);
-                    DialogObject.initDialog(dialog);
 
-                    Integer value = dialogs_read_inbox_max.get(dialog.id);
-                    if (value == null) {
-                        value = 0;
-                    }
-                    dialogs_read_inbox_max.put(dialog.id, Math.max(dialog.read_inbox_max_id, value));
-                    if (value == 0) {
-                        if (dialog.peer.channel_id != 0) {
-                            TL_update.TL_updateReadChannelInbox update = new TL_update.TL_updateReadChannelInbox();
-                            update.channel_id = dialog.peer.channel_id;
-                            update.max_id = dialog.read_inbox_max_id;
-                            update.still_unread_count = dialog.unread_count;
-                            arrayList.add(update);
-                        } else {
-                            TL_update.TL_updateReadHistoryInbox update = new TL_update.TL_updateReadHistoryInbox();
-                            update.peer = dialog.peer;
-                            update.max_id = dialog.read_inbox_max_id;
-                            arrayList.add(update);
-                        }
-                    }
-
-                    value = dialogs_read_outbox_max.get(dialog.id);
-                    if (value == null) {
-                        value = 0;
-                    }
-                    dialogs_read_outbox_max.put(dialog.id, Math.max(dialog.read_outbox_max_id, value));
-                    if (dialog.read_outbox_max_id > value) {
-                        if (dialog.peer.channel_id != 0) {
-                            TL_update.TL_updateReadChannelOutbox update = new TL_update.TL_updateReadChannelOutbox();
-                            update.channel_id = dialog.peer.channel_id;
-                            update.max_id = dialog.read_outbox_max_id;
-                            arrayList.add(update);
-                        } else {
-                            TL_update.TL_updateReadHistoryOutbox update = new TL_update.TL_updateReadHistoryOutbox();
-                            update.peer = dialog.peer;
-                            update.max_id = dialog.read_outbox_max_id;
-                            arrayList.add(update);
-                        }
-                    }
-                }
-                if (!arrayList.isEmpty()) {
-                    processUpdateArray(arrayList, null, null, false, 0);
-                }
+        private void release(long did) {
+            synchronized (peerDialogsRequested) {
+                if (owns(did)) peerDialogsRequested.remove(did);
             }
-        });
+        }
+
+        @Override
+        TLObject request(List<Long> ids) {
+            sent.clear();
+            TLRPC.TL_messages_getPeerDialogs request = new TLRPC.TL_messages_getPeerDialogs();
+            for (long id : ids) {
+                if (!owns(id)) continue;
+                TLRPC.InputPeer input = canRefreshReadState(id) ? getInputPeer(id) : null;
+                if (input == null || input instanceof TLRPC.TL_inputPeerEmpty
+                        || input instanceof TLRPC.TL_inputPeerChannel && input.access_hash == 0) {
+                    release(id);
+                    continue;
+                }
+                TLRPC.TL_inputDialogPeer peer = new TLRPC.TL_inputDialogPeer();
+                peer.peer = input;
+                request.peers.add(peer);
+                sent.put(id, input);
+            }
+            return request.peers.isEmpty() ? null : request;
+        }
+
+        @Override
+        void unresolved() {
+            for (int i = 0; i < sent.size(); i++) release(sent.keyAt(i));
+        }
+
+        @Override
+        void cancelled(List<Long> items) {
+            for (long id : items) release(id);
+        }
+
+        @Override
+        boolean accept(TLObject response) {
+            if (!(response instanceof TLRPC.TL_messages_peerDialogs result) || result.dialogs == null) return false;
+            excludeUnavailablePeers(result, sent);
+            DialogReadSnapshot updates = new DialogReadSnapshot();
+            for (TLRPC.Dialog dialog : result.dialogs) {
+                if (dialog == null) continue;
+                long id = DialogObject.getPeerDialogId(dialog.peer);
+                if (!matchesPeerDialog(dialog, id, sent.get(id)) || !owns(id) || !canRefreshReadState(id)) continue;
+                sent.remove(id);
+                recovered = true;
+                dialog.id = id;
+                if (dialog.peer.channel_id != 0) updates.counts.topMessageIds.put(id, dialog.top_message);
+                appendDialogReadUpdates(dialog, updates);
+            }
+            unresolved();
+            if (!updates.isEmpty() && session.current()) processUpdateArray(updates, null, null, false, 0);
+            return true;
+        }
+    }
+
+    private void appendDialogReadUpdates(TLRPC.Dialog dialog, ArrayList<TLRPC.Update> updates) {
+        Integer value = dialogs_read_inbox_max.get(dialog.id);
+        if (value == null) {
+            value = 0;
+        }
+        dialogs_read_inbox_max.put(dialog.id, Math.max(dialog.read_inbox_max_id, value));
+        if (value == 0 || dialog.read_inbox_max_id > value) {
+            if (dialog.peer.channel_id != 0) {
+                TL_update.TL_updateReadChannelInbox update = new TL_update.TL_updateReadChannelInbox();
+                update.channel_id = dialog.peer.channel_id;
+                update.max_id = dialog.read_inbox_max_id;
+                update.still_unread_count = dialog.unread_count;
+                updates.add(update);
+            } else {
+                TL_update.TL_updateReadHistoryInbox update = new TL_update.TL_updateReadHistoryInbox();
+                update.peer = dialog.peer;
+                update.max_id = dialog.read_inbox_max_id;
+                updates.add(update);
+            }
+        }
+
+        value = dialogs_read_outbox_max.get(dialog.id);
+        if (value == null) {
+            value = 0;
+        }
+        dialogs_read_outbox_max.put(dialog.id, Math.max(dialog.read_outbox_max_id, value));
+        if (dialog.read_outbox_max_id > value) {
+            if (dialog.peer.channel_id != 0) {
+                TL_update.TL_updateReadChannelOutbox update = new TL_update.TL_updateReadChannelOutbox();
+                update.channel_id = dialog.peer.channel_id;
+                update.max_id = dialog.read_outbox_max_id;
+                updates.add(update);
+            } else {
+                TL_update.TL_updateReadHistoryOutbox update = new TL_update.TL_updateReadHistoryOutbox();
+                update.peer = dialog.peer;
+                update.max_id = dialog.read_outbox_max_id;
+                updates.add(update);
+            }
+        }
     }
 
     public TLRPC.ChannelParticipant getAdminInChannel(long uid, long chatId) {
@@ -8325,6 +8718,7 @@ public class MessagesController extends BaseController implements NotificationCe
             return;
         }
         long did = dialog.id;
+        discardDialogReadState(did);
         if (dialogsServerOnly.remove(dialog) && DialogObject.isChannel(dialog)) {
             Utilities.stageQueue.postRunnable(() -> {
                 channelsPts.delete(-did);
@@ -8505,6 +8899,7 @@ public class MessagesController extends BaseController implements NotificationCe
             if (did == getUserConfig().getClientUserId()) {
                 getSavedMessagesController().deleteAllDialogs();
             }
+            discardDialogReadState(did);
             getMessagesStorage().deleteDialog(did, onlyHistory);
             TLRPC.Dialog dialog = dialogs_dict.get(did);
             if (onlyHistory == 0 || onlyHistory == 3) {
@@ -10171,32 +10566,28 @@ public class MessagesController extends BaseController implements NotificationCe
                     inputDialogPeer.peer = inputPeer;
                     req.peers.add(inputDialogPeer);
 
+                    final DialogReadSession session = captureDialogRead();
                     int requestId = sendHistoryRequest(req, classGuid, load_type, null, (response, error) -> {
-                        if (response != null) {
-                            TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
-                            if (!res.dialogs.isEmpty()) {
-                                TLRPC.Dialog dialog = res.dialogs.get(0);
-
-                                if (dialog.top_message != 0) {
-                                    TLRPC.TL_messages_dialogs dialogs = new TLRPC.TL_messages_dialogs();
-                                    dialogs.chats = res.chats;
-                                    dialogs.users = res.users;
-                                    dialogs.dialogs = res.dialogs;
-                                    dialogs.messages = res.messages;
-                                    getMessagesStorage().putDialogs(dialogs, 2);
-                                }
-
-                                loadMessagesInternal(dialogId, mergeDialogId, loadInfo, count, max_id, offset_date, false, minDate, classGuid, load_type, dialog.top_message, 0, threadMessageId, loadIndex, first_unread, dialog.unread_count, last_date, queryFromServer, dialog.unread_mentions_count, false, processMessages, isTopic, null, 0L);
-                            } else if (load_type == LOAD_AROUND_MESSAGE && newsHistoryOwners.containsKey(classGuid)) {
-                                loadMessagesInternal(dialogId, mergeDialogId, loadInfo, count, max_id, offset_date, false, minDate,
-                                        classGuid, load_type, 0, mode, threadMessageId, loadIndex, first_unread, unread_count,
-                                        last_date, queryFromServer, mentionsCount, false, processMessages, isTopic, null, 0L);
-                            }
-                        } else {
+                        if (!session.current() || session.removed(dialogId)) return;
+                        TLRPC.TL_messages_peerDialogs res = response instanceof TLRPC.TL_messages_peerDialogs result ? result : null;
+                        TLRPC.Chat target = peerDialogChat(res, dialogId);
+                        if (target == null && dialogId < 0) target = getChat(-dialogId);
+                        boolean parseFailed = error != null && error.code == ConnectionsManager.ERROR_RESPONSE_DESERIALIZATION_FAILED;
+                        if ((!parseFailed && (error != null || res == null)) || (target != null && ChatObject.isKickedFromChat(target))) {
                             AndroidUtilities.runOnUIThread(() -> {
-                                notifyHistoryLoadFailed(classGuid, req, error, loadIndex, dialogId);
+                                if (session.current() && !session.removed(dialogId)) notifyHistoryLoadFailed(classGuid, req, error, loadIndex, dialogId);
                             });
+                            return;
                         }
+                        TLRPC.Dialog dialog = findPeerDialog(res, dialogId, inputPeer);
+                        if (dialog != null && dialog.top_message != 0) {
+                            getMessagesStorage().putDialogs(singlePeerResult(res, dialog, dialogId, inputPeer), 2);
+                        }
+                        loadMessagesInternal(dialogId, mergeDialogId, loadInfo, count, max_id, offset_date, false, minDate,
+                                classGuid, load_type, dialog != null ? dialog.top_message : 0, dialog != null ? 0 : mode,
+                                threadMessageId, loadIndex, first_unread, dialog != null ? dialog.unread_count : unread_count,
+                                last_date, queryFromServer, dialog != null ? dialog.unread_mentions_count : mentionsCount,
+                                false, processMessages, isTopic, null, 0L);
                     });
                     if (newsHistoryOwners.containsKey(classGuid)) getConnectionsManager().bindRequestToGuid(requestId, classGuid);
                     return;
@@ -11295,19 +11686,13 @@ public class MessagesController extends BaseController implements NotificationCe
         if (peer == null) {
             return;
         }
-        long dialogId = DialogObject.getPeerDialogId(peer);
-        if (gettingUnknownDialogs.indexOfKey(dialogId) >= 0) {
-            return;
-        }
-        gettingUnknownDialogs.put(dialogId, true);
+        long dialogId = peer instanceof TLRPC.TL_inputPeerSelf ? getUserConfig().getClientUserId() : DialogObject.getPeerDialogId(peer);
+        DialogReadSession session = reserveUnknownPeer(dialogId, false);
+        if (session == null) return;
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("load unknown dialog " + dialogId);
         }
 
-        TLRPC.TL_messages_getPeerDialogs req = new TLRPC.TL_messages_getPeerDialogs();
-        TLRPC.TL_inputDialogPeer inputDialogPeer = new TLRPC.TL_inputDialogPeer();
-        inputDialogPeer.peer = peer;
-        req.peers.add(inputDialogPeer);
         long newTaskId;
         if (taskId == 0) {
             NativeByteBuffer data = null;
@@ -11323,23 +11708,64 @@ public class MessagesController extends BaseController implements NotificationCe
             newTaskId = taskId;
         }
 
-        getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (response != null) {
-                TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
-                if (!res.dialogs.isEmpty()) {
-                    TLRPC.TL_dialog dialog = (TLRPC.TL_dialog) res.dialogs.get(0);
-                    TLRPC.TL_messages_dialogs dialogs = new TLRPC.TL_messages_dialogs();
-                    dialogs.dialogs.addAll(res.dialogs);
-                    dialogs.messages.addAll(res.messages);
-                    dialogs.users.addAll(res.users);
-                    dialogs.chats.addAll(res.chats);
-                    processLoadedDialogs(dialogs, null, null, dialog.folder_id, 0, 1, DIALOGS_LOAD_TYPE_UNKNOWN, false, false, false);
+        requestUnknownPeer(peer, dialogId, newTaskId, false, session);
+    }
+
+    private DialogReadSession reserveUnknownPeer(long dialogId, boolean channel) {
+        final LongSparseArray<DialogReadSession> pending = channel ? gettingUnknownChannels : gettingUnknownDialogs;
+        final long key = channel ? -dialogId : dialogId;
+        synchronized (peerDialogsRequested) {
+            DialogReadSession active = pending.get(key);
+            if (active != null && active.current() && !active.removed(dialogId)) return null;
+            DialogReadSession session = captureDialogRead();
+            pending.put(key, session);
+            return session;
+        }
+    }
+
+    private void requestUnknownPeer(TLRPC.InputPeer peer, long dialogId, long taskId, boolean channel, DialogReadSession session) {
+        final LongSparseArray<DialogReadSession> pending = channel ? gettingUnknownChannels : gettingUnknownDialogs;
+        final long key = channel ? -dialogId : dialogId;
+        final boolean removed;
+        synchronized (peerDialogsRequested) {
+            removed = pending.get(key) != session || session.removed(dialogId);
+            if (!removed) session.pendingTaskId = taskId;
+        }
+        if (removed) {
+            if (taskId != 0 && session.current()) getMessagesStorage().removePendingTask(taskId);
+            return;
+        }
+        TLRPC.TL_messages_getPeerDialogs req = new TLRPC.TL_messages_getPeerDialogs();
+        TLRPC.TL_inputDialogPeer input = new TLRPC.TL_inputDialogPeer();
+        input.peer = peer;
+        req.peers.add(input);
+        getConnectionsManager().sendRequest(req, new ConnectionsManager.RequestDelegateWithCancellation() {
+            @Override
+            public void onCancelled() {
+                Utilities.stageQueue.postRunnable(() -> run(null, null));
+            }
+
+            @Override
+            public void run(TLObject response, TLRPC.TL_error error) {
+                if (!session.current()) return;
+                try {
+                    if (session.removed(dialogId) || error != null || !(response instanceof TLRPC.TL_messages_peerDialogs result)) return;
+                    TLRPC.Chat chat = peerDialogChat(result, dialogId);
+                    if ((channel && !(chat instanceof TLRPC.TL_channel)) || (chat != null && ChatObject.isKickedFromChat(chat))) return;
+                    TLRPC.Dialog dialog = findPeerDialog(result, dialogId, peer);
+                    if (dialog == null) return;
+                    TLRPC.TL_messages_dialogs dialogs = singlePeerResult(result, dialog, dialogId, peer);
+                    processLoadedDialogs(dialogs, null, null, dialog.folder_id, 0, 1,
+                            channel ? DIALOGS_LOAD_TYPE_CHANNEL : DIALOGS_LOAD_TYPE_UNKNOWN, false, false, false);
+                } finally {
+                    boolean release;
+                    synchronized (peerDialogsRequested) {
+                        release = pending.get(key) == session;
+                        if (release) pending.remove(key);
+                    }
+                    if (release && taskId != 0) getMessagesStorage().removePendingTask(taskId);
                 }
             }
-            if (newTaskId != 0) {
-                getMessagesStorage().removePendingTask(newTaskId);
-            }
-            gettingUnknownDialogs.delete(dialogId);
         });
     }
 
@@ -11859,7 +12285,15 @@ public class MessagesController extends BaseController implements NotificationCe
     public static final int DIALOGS_LOAD_TYPE_FILTER_CACHE = 4;
 
     public void processLoadedDialogs(final TLRPC.messages_Dialogs dialogsRes, ArrayList<TLRPC.EncryptedChat> encChats, ArrayList<TLRPC.UserFull> fullUsers, int folderId, int offset, int count, int loadType, boolean resetEnd, boolean migrate, boolean fromCache) {
+        processLoadedDialogs(dialogsRes, encChats, fullUsers, folderId, offset, count, loadType, resetEnd, migrate, fromCache, captureDialogRead());
+    }
+
+    void processLoadedDialogs(TLRPC.messages_Dialogs dialogsRes, ArrayList<TLRPC.EncryptedChat> encChats,
+                              ArrayList<TLRPC.UserFull> fullUsers, int folderId, int offset, int count, int loadType,
+                              boolean resetEnd, boolean migrate, boolean fromCache, DialogReadSession loadSession) {
         Utilities.stageQueue.postRunnable(() -> {
+            if (!loadSession.current()) return;
+            loadSession.prune(dialogsRes);
             if (!firstGettingTask) {
                 getNewDeleteTask(null, null);
                 firstGettingTask = true;
@@ -11873,12 +12307,15 @@ public class MessagesController extends BaseController implements NotificationCe
                 applyDialogsSpam(dialogsRes.dialogs);
             }
             if (loadType == DIALOGS_LOAD_TYPE_FILTER_CACHE && dialogsRes.dialogs.isEmpty()) {
-                AndroidUtilities.runOnUIThread(() -> filterCachePreloaded = true);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (loadSession.current()) filterCachePreloaded = true;
+                });
                 return;
             }
             long[] dialogsLoadOffset = getUserConfig().getDialogLoadOffsets(folderId);
             if (loadType == DIALOGS_LOAD_TYPE_CACHE && dialogsRes.dialogs.size() == 0) {
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (!loadSession.current()) return;
                     putUsers(dialogsRes.users, true);
                     if (fullUsers != null) {
                         for (int i = 0; i < fullUsers.size(); i++) {
@@ -12028,7 +12465,7 @@ public class MessagesController extends BaseController implements NotificationCe
             for (int a = 0; a < dialogsRes.dialogs.size(); a++) {
                 TLRPC.Dialog d = dialogsRes.dialogs.get(a);
                 DialogObject.initDialog(d);
-                if (d.id == 0) {
+                if (d.id == 0 || loadSession.removed(d.id)) {
                     continue;
                 }
                 if (DialogObject.isEncryptedDialog(d.id) && enc_chats_dict != null) {
@@ -12118,16 +12555,23 @@ public class MessagesController extends BaseController implements NotificationCe
                         message.unread = value < message.id;
                     }
                 }
-                getMessagesStorage().putDialogs(dialogsRes, loadType == DIALOGS_LOAD_TYPE_UNKNOWN ? 3 : 0);
+                if (!loadSession.current()) return;
+                loadSession.prune(dialogsRes);
+                if (!dialogsRes.dialogs.isEmpty()) {
+                    getMessagesStorage().putDialogs(dialogsRes, loadType == DIALOGS_LOAD_TYPE_UNKNOWN ? 3 : 0);
+                }
             }
-            if (loadType == DIALOGS_LOAD_TYPE_CHANNEL) {
-                TLRPC.Chat chat = dialogsRes.chats.get(0);
-                getChannelDifference(chat.id);
-                AndroidUtilities.runOnUIThread(() -> checkChatInviter(chat.id, true));
+            if (loadType == DIALOGS_LOAD_TYPE_CHANNEL && !dialogsRes.dialogs.isEmpty()) {
+                TLRPC.Chat chat = chatsDict.get(-dialogsRes.dialogs.get(0).id);
+                if (chat instanceof TLRPC.TL_channel && !ChatObject.isKickedFromChat(chat)) {
+                    getChannelDifference(chat.id);
+                    AndroidUtilities.runOnUIThread(() -> checkChatInviter(chat.id, true));
+                }
             }
 
             TLRPC.Message lastMessageFinal = lastMessage;
             AndroidUtilities.runOnUIThread(() -> {
+                if (!loadSession.current()) return;
                 if (loadType == DIALOGS_LOAD_TYPE_FILTER_CACHE) {
                     filterCachePreloaded = true;
                 } else if (lastMessageFinal != null) {
@@ -12173,6 +12617,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 int lastDialogDate = migrate && !allDialogs.isEmpty() ? allDialogs.get(allDialogs.size() - 1).last_message_date : 0;
                 for (int a = 0; a < new_dialogs_dict.size(); a++) {
                     long key = new_dialogs_dict.keyAt(a);
+                    if (loadSession.removed(key)) continue;
                     TLRPC.Dialog value = new_dialogs_dict.valueAt(a);
                     TLRPC.Dialog currentDialog = dialogs_dict.get(key);
                     if (migrate && currentDialog != null) {
@@ -12353,6 +12798,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 migrateDialogs(getUserConfig().migrateOffsetId, getUserConfig().migrateOffsetDate, getUserConfig().migrateOffsetUserId, getUserConfig().migrateOffsetChatId, getUserConfig().migrateOffsetChannelId, getUserConfig().migrateOffsetAccess);
                 if (!dialogsToReload.isEmpty()) {
+                    dialogsToReload.removeIf(dialog -> loadSession.removed(dialog.id));
                     reloadDialogsReadValue(dialogsToReload, 0);
                 }
                 loadUnreadDialogs();
@@ -12427,8 +12873,15 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
-    public void processDialogsUpdateRead(final LongSparseIntArray dialogsToUpdate, LongSparseIntArray dialogsMentionsToUpdate) {
+    public void processDialogsUpdateRead(final LongSparseIntArray counts, LongSparseIntArray mentions) {
+        processDialogsUpdateRead(counts, mentions, captureDialogRead());
+    }
+
+    void processDialogsUpdateRead(LongSparseIntArray counts, LongSparseIntArray mentions, DialogReadSession session) {
         AndroidUtilities.runOnUIThread(() -> {
+            if (!session.current()) return;
+            final LongSparseIntArray dialogsToUpdate = session.remaining(counts);
+            final LongSparseIntArray dialogsMentionsToUpdate = session.remaining(mentions);
             boolean filterDialogsChanged = false;
             if (dialogsToUpdate != null) {
                 for (int a = 0; a < dialogsToUpdate.size(); a++) {
@@ -13281,6 +13734,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (value == null) {
                     value = 0;
                 }
+                unreadMarkChanged(dialogId);
                 dialogs_read_inbox_max.put(dialogId, Math.max(value, maxPositiveId));
 
                 getMessagesStorage().processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount);
@@ -15136,7 +15590,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     protected void loadUnknownChannel(final TLRPC.Chat channel, long taskId) {
-        if (!(channel instanceof TLRPC.TL_channel) || gettingUnknownChannels.indexOfKey(channel.id) >= 0) {
+        if (!(channel instanceof TLRPC.TL_channel)) {
             return;
         }
         TLRPC.InputPeer inputPeer;
@@ -15158,12 +15612,9 @@ public class MessagesController extends BaseController implements NotificationCe
             inputPeer.access_hash = channel.access_hash;
         }
 
-        gettingUnknownChannels.put(channel.id, true);
+        DialogReadSession session = reserveUnknownPeer(-channel.id, true);
+        if (session == null) return;
 
-        final TLRPC.TL_messages_getPeerDialogs req = new TLRPC.TL_messages_getPeerDialogs();
-        final TLRPC.TL_inputDialogPeer inputDialogPeer = new TLRPC.TL_inputDialogPeer();
-        inputDialogPeer.peer = inputPeer;
-        req.peers.add(inputDialogPeer);
         long newTaskId;
         if (taskId == 0) {
             NativeByteBuffer data = null;
@@ -15178,24 +15629,7 @@ public class MessagesController extends BaseController implements NotificationCe
         } else {
             newTaskId = taskId;
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (response != null) {
-                TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
-                if (!res.dialogs.isEmpty() && !res.chats.isEmpty()) {
-                    TLRPC.TL_dialog dialog = (TLRPC.TL_dialog) res.dialogs.get(0);
-                    TLRPC.TL_messages_dialogs dialogs = new TLRPC.TL_messages_dialogs();
-                    dialogs.dialogs.addAll(res.dialogs);
-                    dialogs.messages.addAll(res.messages);
-                    dialogs.users.addAll(res.users);
-                    dialogs.chats.addAll(res.chats);
-                    processLoadedDialogs(dialogs, null, null, dialog.folder_id, 0, 1, DIALOGS_LOAD_TYPE_CHANNEL, false, false, false);
-                }
-            }
-            if (newTaskId != 0) {
-                getMessagesStorage().removePendingTask(newTaskId);
-            }
-            gettingUnknownChannels.delete(channel.id);
-        });
+        requestUnknownPeer(inputPeer, -channel.id, newTaskId, true, session);
     }
 
     public void startShortPoll(TLRPC.Chat chat, int guid, boolean stop) {
@@ -15830,8 +16264,10 @@ public class MessagesController extends BaseController implements NotificationCe
     public void markDialogAsUnread(long dialogId, TLRPC.InputPeer peer, long taskId) {
         TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
         if (dialog != null) {
+            unreadMarkChanged(dialogId);
+            boolean changed = !dialog.unread_mark;
             dialog.unread_mark = true;
-            if (dialog.unread_count == 0 && !isDialogMuted(dialogId, 0)) {
+            if (changed && dialog.unread_count == 0 && !isDialogMuted(dialogId, 0)) {
                 unreadUnmutedDialogs++;
             }
             getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_READ_DIALOG_MESSAGE);
@@ -15879,26 +16315,27 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void loadUnreadDialogs() {
-        if (loadingUnreadDialogs || getUserConfig().unreadDialogsLoaded) {
-            return;
-        }
-        loadingUnreadDialogs = true;
-        TLRPC.TL_messages_getDialogUnreadMarks req = new TLRPC.TL_messages_getDialogUnreadMarks();
-        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response instanceof Vector) {
-                final Vector vector = (Vector) response;
-                for (int a = 0, size = vector.objects.size(); a < size; a++) {
-                    TLRPC.DialogPeer peer = (TLRPC.DialogPeer) vector.objects.get(a);
-                    if (peer instanceof TLRPC.TL_dialogPeer) {
-                        TLRPC.TL_dialogPeer dialogPeer = (TLRPC.TL_dialogPeer) peer;
-                        long did;
-                        if (dialogPeer.peer.user_id != 0) {
-                            did = dialogPeer.peer.user_id;
-                        } else if (dialogPeer.peer.chat_id != 0) {
-                            did = -dialogPeer.peer.chat_id;
-                        } else {
-                            did = -dialogPeer.peer.channel_id;
-                        }
+        if (loadingUnreadDialogs != null || getUserConfig().unreadDialogsLoaded) return;
+        final UnreadMarkSession session = new UnreadMarkSession();
+        if (session.owner == 0) return;
+        loadingUnreadDialogs = session;
+        getConnectionsManager().sendRequest(new TLRPC.TL_messages_getDialogUnreadMarks(), new ConnectionsManager.RequestDelegateWithCancellation() {
+            @Override
+            public void onCancelled() {
+                run(null, null);
+            }
+
+            @Override
+            public void run(TLObject response, TLRPC.TL_error error) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (loadingUnreadDialogs != session) return;
+                    loadingUnreadDialogs = null;
+                    if (!session.current() || error != null || !(response instanceof Vector<?> vector)) return;
+                    for (Object item : vector.objects) {
+                        if (!(item instanceof TLRPC.TL_dialogPeer peer)) continue;
+                        long did = DialogObject.getPeerDialogId(peer.peer);
+                        if (!DialogObject.isUserDialog(did) && !DialogObject.isChatDialog(did)) continue;
+                        if (session.removed(did) || session.changed.contains(did)) continue;
                         getMessagesStorage().setDialogUnread(did, true);
                         TLRPC.Dialog dialog = dialogs_dict.get(did);
                         if (dialog != null && !dialog.unread_mark) {
@@ -15908,13 +16345,12 @@ public class MessagesController extends BaseController implements NotificationCe
                             }
                         }
                     }
-                }
-                getUserConfig().unreadDialogsLoaded = true;
-                getUserConfig().saveConfig(false);
-                getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_READ_DIALOG_MESSAGE);
-                loadingUnreadDialogs = false;
+                    getUserConfig().unreadDialogsLoaded = true;
+                    getUserConfig().saveConfig(false);
+                    getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_READ_DIALOG_MESSAGE);
+                });
             }
-        }));
+        });
     }
 
     public void reorderPinnedDialogs(int folderId, ArrayList<TLRPC.InputDialogPeer> order, long taskId) {
@@ -17663,22 +18099,17 @@ public class MessagesController extends BaseController implements NotificationCe
                 updatesOnMainThread.add(baseUpdate);
             } else if (baseUpdate instanceof TL_update.TL_updateReadHistoryInbox) {
                 TL_update.TL_updateReadHistoryInbox update = (TL_update.TL_updateReadHistoryInbox) baseUpdate;
-                long dialogId;
-                if (markAsReadMessagesInbox == null) {
-                    markAsReadMessagesInbox = new LongSparseIntArray();
-                }
-                if (update.peer.chat_id != 0) {
-                    markAsReadMessagesInbox.put(-update.peer.chat_id, update.max_id);
-                    dialogId = -update.peer.chat_id;
-                } else {
-                    markAsReadMessagesInbox.put(update.peer.user_id, update.max_id);
-                    dialogId = update.peer.user_id;
-                }
+                long dialogId = DialogObject.getPeerDialogId(update.peer);
+                if (dialogId == 0) continue;
                 Integer value = dialogs_read_inbox_max.get(dialogId);
                 if (value == null) {
                     value = getMessagesStorage().getDialogReadMax(false, dialogId);
                 }
-                dialogs_read_inbox_max.put(dialogId, Math.max(value, update.max_id));
+                if (update.max_id < value) continue;
+                if (!(updates instanceof DialogReadSnapshot)) unreadMarkChanged(dialogId);
+                if (markAsReadMessagesInbox == null) markAsReadMessagesInbox = new LongSparseIntArray();
+                markAsReadMessagesInbox.put(dialogId, update.max_id);
+                dialogs_read_inbox_max.put(dialogId, update.max_id);
             } else if (baseUpdate instanceof TL_update.TL_updateReadHistoryOutbox) {
                 TL_update.TL_updateReadHistoryOutbox update = (TL_update.TL_updateReadHistoryOutbox) baseUpdate;
                 long dialogId;
@@ -18187,11 +18618,13 @@ public class MessagesController extends BaseController implements NotificationCe
                     value = getMessagesStorage().getDialogReadMax(false, dialogId);
                 }
 
+                if (update.max_id < value) continue;
+                if (!(updates instanceof DialogReadSnapshot)) unreadMarkChanged(dialogId);
                 if (markAsReadMessagesInbox == null) {
                     markAsReadMessagesInbox = new LongSparseIntArray();
                 }
                 if (stillUnreadMessagesCount == null) {
-                    stillUnreadMessagesCount = new LongSparseIntArray();
+                    stillUnreadMessagesCount = updates instanceof DialogReadSnapshot snapshot ? snapshot.counts : new LongSparseIntArray();
                 }
                 markAsReadMessagesInbox.put(dialogId, update.max_id);
                 stillUnreadMessagesCount.put(dialogId, update.still_unread_count);
@@ -18776,6 +19209,8 @@ public class MessagesController extends BaseController implements NotificationCe
         ArrayList<TLRPC.ChatParticipants> chatInfoToUpdateFinal = chatInfoToUpdate;
         ArrayList<Long> contactsIdsFinal = contactsIds;
         ArrayList<TLRPC.Update> updatesOnMainThreadFinal = updatesOnMainThread;
+        final DialogReadSession readUpdates = updatesOnMainThread != null || markAsReadMessagesInbox != null || markAsReadMessagesOutbox != null
+                ? captureDialogRead() : null;
         ArrayList<ImageLoader.MessageThumb> updateMessageThumbs = messageThumbs;
         ArrayList<TL_update.TL_updateFolderPeers> folderUpdatesFinal = folderUpdates;
         LongSparseArray<ArrayList<Long>> groupSpeakingActionsFinal = groupSpeakingActions;
@@ -19477,19 +19912,9 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     } else if (baseUpdate instanceof TL_update.TL_updateDialogUnreadMark) {
                         TL_update.TL_updateDialogUnreadMark update = (TL_update.TL_updateDialogUnreadMark) baseUpdate;
-                        long did;
-                        if (update.peer instanceof TLRPC.TL_dialogPeer) {
-                            TLRPC.TL_dialogPeer dialogPeer = (TLRPC.TL_dialogPeer) update.peer;
-                            if (dialogPeer.peer.user_id != 0) {
-                                did = dialogPeer.peer.user_id;
-                            } else if (dialogPeer.peer.chat_id != 0) {
-                                did = -dialogPeer.peer.chat_id;
-                            } else {
-                                did = -dialogPeer.peer.channel_id;
-                            }
-                        } else {
-                            did = 0;
-                        }
+                        long did = update.peer instanceof TLRPC.TL_dialogPeer peer ? DialogObject.getPeerDialogId(peer.peer) : 0;
+                        if (did == 0 || !readUpdates.current() || readUpdates.removed(did)) continue;
+                        unreadMarkChanged(did);
                         getMessagesStorage().setDialogUnread(did, update.unread);
                         TLRPC.Dialog dialog = dialogs_dict.get(did);
                         if (dialog != null && dialog.unread_mark != update.unread) {
@@ -19966,8 +20391,8 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         });
 
-        LongSparseIntArray markAsReadMessagesInboxFinal = markAsReadMessagesInbox;
-        LongSparseIntArray markAsReadMessagesOutboxFinal = markAsReadMessagesOutbox;
+        LongSparseIntArray inboxUpdates = markAsReadMessagesInbox;
+        LongSparseIntArray outboxUpdates = markAsReadMessagesOutbox;
         LongSparseArray<ArrayList<Integer>> markContentAsReadMessagesFinal = markContentAsReadMessages;
         SparseIntArray markAsReadEncryptedFinal = markAsReadEncrypted;
         LongSparseArray<ArrayList<Integer>> deletedMessagesFinal = deletedMessages;
@@ -19977,6 +20402,9 @@ public class MessagesController extends BaseController implements NotificationCe
         LongSparseIntArray clearHistoryMessagesFinal = clearHistoryMessages;
         getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
             int updateMask = 0;
+            boolean deliverReads = readUpdates != null && readUpdates.current();
+            LongSparseIntArray markAsReadMessagesInboxFinal = deliverReads ? readUpdates.remaining(inboxUpdates) : null;
+            LongSparseIntArray markAsReadMessagesOutboxFinal = deliverReads ? readUpdates.remaining(outboxUpdates) : null;
             if (markAsReadMessagesInboxFinal != null || markAsReadMessagesOutboxFinal != null) {
                 getNotificationCenter().postNotificationName(NotificationCenter.messagesRead, markAsReadMessagesInboxFinal, markAsReadMessagesOutboxFinal);
                 if (markAsReadMessagesInboxFinal != null) {
@@ -20855,6 +21283,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 dialogsUsersOnly.remove(dialog);
                 dialogsForBlock.remove(dialog);
                 dialogsForward.remove(dialog);
+                discardDialogReadState(dialog.id);
                 dialogs_dict.remove(dialog.id);
                 dialogs_read_inbox_max.remove(dialog.id);
                 dialogs_read_outbox_max.remove(dialog.id);

@@ -2411,7 +2411,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     };
                     break;
                 case TYPE_NIGHT_THEME:
-                    view = new NotificationsCheckCell(mContext, 21, 60, true);
+                    view = new NotificationsCheckCell(mContext, 21, 60, true).useSettingsIcons();
                     break;
                 case TYPE_THEME_LIST:
                     first = true;
@@ -2577,7 +2577,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     break;
                 case TYPE_TEXT_PREFERENCE:
                 default:
-                    view = new TextCell(mContext);
+                    view = new TextCell(mContext).useSettingsIcons();
                     break;
                 case TYPE_SWIPE_GESTURE:
                     view = new SwipeGestureSettingsView(mContext, currentAccount);

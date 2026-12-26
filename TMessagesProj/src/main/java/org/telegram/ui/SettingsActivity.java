@@ -148,6 +148,7 @@ import org.telegram.ui.bots.SetupEmojiStatusSheet;
 
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.icons.IconResources;
+import app.nimarkogram.messenger.icons.SettingsIcon;
 import app.nimarkogram.messenger.notifications.InAppNotifications;
 import app.nimarkogram.messenger.utils.AppRestartHelper;
 
@@ -1387,9 +1388,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 break;
             case 25:
                 if (walletAccountCurrent() && getMessagesController().config.walletAvailable.get()) {
-                    WalletActivity walletActivity = new WalletActivity();
-                    walletActivity.setCurrentAccount(currentAccount);
-                    presentSettingFragment(walletActivity);
+                    presentSettingFragment(WalletActivity.fromSettings(currentAccount));
                 }
                 break;
             case 15:
@@ -1716,6 +1715,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final Background iconBackground;
         private final FrameLayout iconLayout;
         private final ImageView iconView;
+        private int settingsIconId;
+        private int settingsIconPack;
+        private android.content.res.Resources settingsResources;
+        private long settingsGeneration;
+        private boolean themedWallet;
         private Drawable originalSettingsIcon;
         private Drawable dynamicSettingsIcon;
         private final LinearLayout textLayout;
@@ -1795,19 +1799,45 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             if (stackedValue != null) {
                 stackedValue.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, resourcesProvider));
             }
+            if (hasIconColors) refreshSettingsIcon();
             iconBackground.setDrawBorder(hasBackground && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark()));
             if (hasIconColors) {
                 iconBackground.setColor(
-                        app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconBackgroundColor(originalIconColorTop),
-                        app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconBackgroundColor(originalIconColorBottom));
+                        app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconBackgroundColor(themedWallet ? 0xFF1BA4ED : originalIconColorTop),
+                        app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconBackgroundColor(themedWallet ? 0xFF1488E1 : originalIconColorBottom));
             }
             updateSettingsIcon();
         }
 
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (hasIconColors && refreshSettingsIcon()) updateColors();
+        }
+
+        private boolean refreshSettingsIcon() {
+            android.content.res.Resources resources = getContext().getResources();
+            IconResources icons = resources instanceof IconResources ? (IconResources) resources : null;
+            long generation = icons == null ? 0L : icons.getReplacementGeneration();
+            if (settingsResources == resources && settingsGeneration == generation) return false;
+            settingsResources = resources;
+            settingsGeneration = generation;
+            settingsIconPack = SettingsIcon.appliedPack(resources);
+            themedWallet = (settingsIconId == R.drawable.settings_wallet || settingsIconId == R.drawable.settings_wallet_dark)
+                    && icons != null && icons.hasReplacement(settingsIconId);
+            hasBackground = themedWallet || originalIconColorTop != 0 || originalIconColorBottom != 0;
+            int drawableId = hasBackground ? SettingsIcon.resolve(settingsIconId, settingsIconPack) : settingsIconId;
+            originalSettingsIcon = drawableId == 0 ? null : resources.getDrawable(drawableId, getContext().getTheme());
+            dynamicSettingsIcon = null;
+            return true;
+        }
+
         private void updateSettingsIcon() {
-            int foreground = app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconForegroundColor(Color.WHITE);
+            int original = !hasBackground && settingsIconId == R.drawable.msg_add
+                    ? Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider) : Color.WHITE;
+            int foreground = app.nimarkogram.messenger.utils.ui.MonetHelper.getSettingsIconForegroundColor(original);
             if (hasBackground && originalSettingsIcon instanceof android.graphics.drawable.BitmapDrawable bitmap
-                    && app.nimarkogram.messenger.AppConfig.iconReplacement == app.nimarkogram.messenger.AppConfig.ICON_REPLACE_LIQUID_GLASS
+                    && settingsIconPack == app.nimarkogram.messenger.AppConfig.ICON_REPLACE_LIQUID_GLASS
                     && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     && app.nimarkogram.messenger.utils.ui.MonetHelper.isActiveMonetTheme()) {
                 if (dynamicSettingsIcon == null) {
@@ -1825,6 +1855,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else {
                 iconView.setImageDrawable(originalSettingsIcon);
                 iconView.setColorFilter(new PorterDuffColorFilter(foreground, PorterDuff.Mode.SRC_IN));
+            }
+            if (settingsIconId != 0) {
+                SettingsIcon.fitInTile(iconView, settingsIconId, settingsIconPack);
+            } else {
+                SettingsIcon.reset(iconView, ImageView.ScaleType.FIT_CENTER);
             }
         }
 
@@ -2049,15 +2084,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             titleView.setTranslationX(icon == 0 ? dp(2) : 0);
             subtitleView.setTranslationX(icon == 0 ? dp(2) : 0);
 
-            boolean themedWallet = (icon == R.drawable.settings_wallet || icon == R.drawable.settings_wallet_dark)
-                    && getContext().getResources() instanceof IconResources
-                    && ((IconResources) getContext().getResources()).hasReplacement(icon);
-            originalIconColorTop = themedWallet ? 0xFF1BA4ED : iconColorTop;
-            originalIconColorBottom = themedWallet ? 0xFF1488E1 : iconColorBottom;
-            hasBackground = originalIconColorTop != 0 || originalIconColorBottom != 0;
+            settingsIconId = icon;
+            settingsResources = null;
+            originalIconColorTop = iconColorTop;
+            originalIconColorBottom = iconColorBottom;
             hasIconColors = true;
-            originalSettingsIcon = icon == 0 ? null : getContext().getResources().getDrawable(icon, getContext().getTheme());
-            dynamicSettingsIcon = null;
             if (!animateValue || !TextUtils.equals(titleView.getText(), title)) titleView.resetFade();
             titleView.setText(title);
             subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);

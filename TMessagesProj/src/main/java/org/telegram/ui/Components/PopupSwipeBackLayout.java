@@ -39,6 +39,7 @@ public class PopupSwipeBackLayout extends FrameLayout {
     public float transitionProgress;
     private float toProgress = -1;
     private GestureDetectorCompat detector;
+    private View touchTarget;
     private boolean isProcessingSwipe;
     private boolean isAnimationInProgress;
     private boolean isSwipeDisallowed;
@@ -82,13 +83,12 @@ public class PopupSwipeBackLayout extends FrameLayout {
             @Override
             public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
                 if (!isProcessingSwipe && !isSwipeDisallowed) {
-                    if (!isSwipeBackDisallowed && transitionProgress == 1 && distanceX <= -touchSlop && Math.abs(distanceX) >= Math.abs(distanceY * 1.5f) && !isDisallowedView(e2, getChildAt(transitionProgress > 0.5f ? 1 : 0))) {
+                    if (!isSwipeBackDisallowed && transitionProgress == 1 && distanceX <= -touchSlop
+                            && Math.abs(distanceX) >= Math.abs(distanceY * 1.5f)
+                            && touchTarget != null && touchTarget != PopupSwipeBackLayout.this
+                            && !isDisallowedView(e2, touchTarget)) {
                         isProcessingSwipe = true;
-
-                        MotionEvent c = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0);
-                        for (int i = 0; i < getChildCount(); i++)
-                            getChildAt(i).dispatchTouchEvent(c);
-                        c.recycle();
+                        cancelTouchTarget(e2);
                     } else isSwipeDisallowed = true;
                 }
 
@@ -260,33 +260,67 @@ public class PopupSwipeBackLayout extends FrameLayout {
         return transitionProgress > 0;
     }
 
+    private View currentTouchTarget() {
+        if (currentForegroundIndex < 0 || currentForegroundIndex >= getChildCount()) {
+            return this;
+        }
+        return getChildAt(transitionProgress > 0.5f ? currentForegroundIndex : 0);
+    }
+
+    private void cancelTouchTarget(MotionEvent source) {
+        final View target = touchTarget;
+        touchTarget = null;
+        if (target == null) {
+            return;
+        }
+        MotionEvent cancel = source == null ? MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0) : MotionEvent.obtain(source);
+        try {
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            if (target == this) {
+                super.dispatchTouchEvent(cancel);
+            } else {
+                target.dispatchTouchEvent(cancel);
+            }
+        } finally {
+            cancel.recycle();
+        }
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (processTouchEvent(ev)) {
+        final int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelTouchTarget(ev);
+            clearFlags();
+            if (isAnimationInProgress) {
+                return true;
+            }
+            if (!mRect.contains(ev.getX(), ev.getY())) {
+                callOnClick();
+                return true;
+            }
+            touchTarget = currentTouchTarget();
+        } else if (touchTarget == null && !isProcessingSwipe) {
             return true;
         }
-        int act = ev.getActionMasked();
-        if (mRect != null && !mRect.contains(ev.getX(), ev.getY()) && act == MotionEvent.ACTION_DOWN) {
 
-        }
-
-        if (act == MotionEvent.ACTION_DOWN && !mRect.contains(ev.getX(), ev.getY())) {
-            callOnClick();
+        if (isAnimationInProgress || touchTarget != null && touchTarget != currentTouchTarget()) {
+            cancelTouchTarget(ev);
+            clearFlags();
             return true;
         }
-
-        if (currentForegroundIndex < 0 || currentForegroundIndex >= getChildCount()) {
+        if (processTouchEvent(ev) || touchTarget == null) {
+            return true;
+        }
+        final View target = touchTarget;
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            touchTarget = null;
+        }
+        if (target == this) {
             return super.dispatchTouchEvent(ev);
         }
-
-        View bv = getChildAt(0);
-        View fv = getChildAt(currentForegroundIndex);
-
-        boolean b = (transitionProgress > 0.5f ? fv : bv).dispatchTouchEvent(ev);
-        if (!b && act == MotionEvent.ACTION_DOWN) {
-            return true;
-        }
-        return b || onTouchEvent(ev);
+        boolean handled = target.dispatchTouchEvent(ev);
+        return handled || action == MotionEvent.ACTION_DOWN || onTouchEvent(ev);
     }
 
     @Override
@@ -297,9 +331,6 @@ public class PopupSwipeBackLayout extends FrameLayout {
 
     private boolean processTouchEvent(MotionEvent ev) {
         int act = ev.getAction() & MotionEvent.ACTION_MASK;
-        if (isAnimationInProgress)
-            return true;
-
         if (!detector.onTouchEvent(ev)) {
             switch (act) {
                 case MotionEvent.ACTION_DOWN:
@@ -387,6 +418,7 @@ public class PopupSwipeBackLayout extends FrameLayout {
 
     public void closeForeground(boolean animated) {
         if (!animated) {
+            cancelTouchTarget(null);
             ++transitionGeneration;
             final ValueAnimator page = pageAnimator;
             pageAnimator = null;

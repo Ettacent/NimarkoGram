@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 // [DICTATION] Speech to text settings (opened from the ⚙ next to the dictation island): the on-device languages —
 // Auto-Detect, and per language its model's download (progress on every language of that model, then a checkmark;
 // without Auto-Detect the downloaded ones are switched on / off here) — and on-device transcription of voice messages
@@ -16,6 +18,8 @@ import android.text.TextPaint;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+
+import app.nimarkogram.messenger.icons.SettingsIcon;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
@@ -101,6 +105,7 @@ public class SpeechSettingsActivity extends UniversalFragment {
 
     @Override
     public View createView(Context context) {
+        compactView = null;
         setHasOwnBackground(true);
         autoRow = new Row(context, null, org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.SpeechToTextAutoDetect), false, true);
         // custom rows aren't clickable in UniversalAdapter: the rows take their own taps
@@ -268,10 +273,12 @@ public class SpeechSettingsActivity extends UniversalFragment {
         final android.content.Context ctx = getContext();
         final FrameLayout row = new FrameLayout(ctx);
         final android.widget.ImageView iv = new android.widget.ImageView(ctx);
-        iv.setImageResource(icon);
+        SettingsIcon.set(iv, icon, 26);
         iv.setColorFilter(new android.graphics.PorterDuffColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider()), android.graphics.PorterDuff.Mode.SRC_IN));
         // user 11-27: the icon 2+2 px larger (26 dp), the strokes as thin (the drawables' 1.5 scaled back), same centre
-        row.addView(iv, org.telegram.ui.Components.LayoutHelper.createFrame(26, 26, android.view.Gravity.LEFT | android.view.Gravity.TOP, -1, 5, 0, 0));
+        boolean rtl = LocaleController.isRTL;
+        row.addView(iv, org.telegram.ui.Components.LayoutHelper.createFrame(26, 26,
+                (rtl ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, rtl ? 0 : -1, 5, rtl ? -1 : 0, 0));
         final android.widget.LinearLayout texts = new android.widget.LinearLayout(ctx);
         texts.setOrientation(android.widget.LinearLayout.VERTICAL);
         final android.widget.TextView t1 = new android.widget.TextView(ctx);
@@ -289,7 +296,8 @@ public class SpeechSettingsActivity extends UniversalFragment {
         texts.setClipChildren(false);
         texts.setClipToPadding(false);
         row.setClipChildren(false);
-        row.addView(texts, org.telegram.ui.Components.LayoutHelper.createFrame(org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, android.view.Gravity.TOP, 41, 0, 0, 0));
+        row.addView(texts, org.telegram.ui.Components.LayoutHelper.createFrame(org.telegram.ui.Components.LayoutHelper.MATCH_PARENT,
+                org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, Gravity.TOP, rtl ? 0 : 41, 0, rtl ? 41 : 0, 0));
         return row;
     }
 

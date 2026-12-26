@@ -158,12 +158,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private void revokeFeedTab() {
         finishNewsModeMotion();
         feedSessionRevoked = true;
+        pendingServerTabSync = false;
         dropFragmentAtPosition(INACTIVE_NEWS_MODE);
-        final int position = posNews();
-        if (position < 0) return;
-        final boolean newsBound = viewPager != null ? viewPager.isPositionBound(position)
-                : getSelectedFragmentPosition() == position;
-        syncFragmentsWithSettings(newsBound);
+        int position = posNews();
+        if (position >= 0) dropFragmentAtPosition(position);
     }
 
     private int posNews() {
@@ -505,7 +503,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private TabType tabTypeAt(int position) {
-        return position >= 0 && position < pagerTabs.size() ? pagerTabs.get(position).getType() : null;
+        final List<MainTabsManager.Tab> pages = pagerTabs;
+        return position >= 0 && position < pages.size() ? pages.get(position).getType() : null;
     }
 
     private int indexToPosition(int index) {
@@ -1713,7 +1712,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     @Override
     protected int getFragmentViewType(int position) {
-        switch (tabTypeAt(position)) {
+        final TabType type = tabTypeAt(position);
+        if (type == null) return -1;
+        switch (type) {
             case PROFILE: return INDEX_PROFILE;
             case CHATS: return INDEX_CHATS;
             case NEWS: return INDEX_NEWS;
@@ -1809,10 +1810,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (!pendingServerTabSync) syncFragmentsWithSettings();
     }
 
-    private void syncFragmentsWithSettings() {
-        syncFragmentsWithSettings(false);
-    }
-
     private int getActiveSourceTabTitle() {
         return MainTabsManager.INSTANCE.isNewsModeSelected(currentAccount) ? R.string.NM_BT_News : R.string.NM_BT_Feed;
     }
@@ -1830,7 +1827,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (tabs != null && tabs[INDEX_NEWS] != null) tabs[INDEX_NEWS].setSourceLabelProgress(newsPosition);
     }
 
-    private void syncFragmentsWithSettings(boolean returnToChats) {
+    private void syncFragmentsWithSettings() {
+        if (lifecycleDestroyed || feedSessionRevoked) return;
         final boolean barVisible = AppConfig.showMainTabs;
         final List<MainTabsManager.Tab> enabled = getPagerTabs(barVisible);
         final boolean titlesVisible = AppConfig.showMainTabsTitle;
@@ -1856,7 +1854,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             refreshSourceTabTitle();
             return;
         }
-        final TabType selected = returnToChats ? TabType.CHATS : tabTypeAt(getSelectedFragmentPosition());
+        final TabType selected = tabTypeAt(getSelectedFragmentPosition());
 
         if (pagerChanged) {
             final SparseArray<FragmentState> retained = new SparseArray<>();

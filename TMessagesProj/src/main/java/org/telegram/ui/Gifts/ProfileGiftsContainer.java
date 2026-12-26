@@ -140,6 +140,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     private int backgroundColor;
 
     private final HashMap<Integer, ScrollAnchor> scrollAnchors = new HashMap<>();
+    private StarsController.GiftsList profilePreviewList;
 
     private static class ScrollAnchor {
         final int position, offset;
@@ -313,9 +314,38 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         private TL_stars.SavedStarGift pressedGift;
 
         private boolean restoreScroll = true;
+        private boolean previewFromTop;
+
+        private boolean isPreviewingTop() {
+            return previewFromTop || list != null && list == parent.profilePreviewList;
+        }
+
+        private boolean canAlignWithTabs() {
+            return hasTabs && !reordering && !parent.reorderingCollections && isInTouchMode()
+                    && listView.getScrollState() != RecyclerView.SCROLL_STATE_DRAGGING
+                    && listView.getFocusedChild() == null && !AndroidUtilities.isAccessibilityScreenReaderEnabled();
+        }
+
+        private boolean shouldStartAtTop() {
+            return (isPreviewingTop() || parent.isProfileExpanded() && parent.getCurrentPage() == this)
+                    && isShown() && canAlignWithTabs();
+        }
+
+        private void alignWithTabs() {
+            if (list == null || !shouldStartAtTop() || listView.isComputingLayout()) return;
+            final LinearLayoutManager layout = listView.layoutManager;
+            if (listView.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING) listView.stopScroll();
+            if (listView.canScrollVertically(-1) || layout.hasPendingScrollPosition() && !layout.hasPendingScrollPosition(0, 0)) {
+                if (!isPreviewingTop()) parent.scrollAnchors.remove(list.collectionId);
+                restoreScroll = true;
+                layout.scrollToPositionWithOffset(0, 0);
+            }
+        }
+
+        private final Runnable alignAfterScroll = this::alignWithTabs;
 
         private void updateRefreshDepth() {
-            if (list == null || restoreScroll) return;
+            if (list == null || restoreScroll || isPreviewingTop()) return;
             if (!listView.canScrollVertically(-1)) {
                 list.setRefreshDepth(0);
                 return;
@@ -325,7 +355,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         }
 
         private void rememberScroll() {
-            if (list == null || restoreScroll) return;
+            if (list == null || restoreScroll || isPreviewingTop()) return;
             final int position = listView.layoutManager.findFirstVisibleItemPosition();
             final View row = listView.layoutManager.findViewByPosition(position);
             if (row == null || !listView.canScrollVertically(-1)) {
@@ -340,7 +370,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         private void applyScroll() {
             if (list == null) return;
             if (list.gifts.isEmpty()) parent.scrollAnchors.remove(list.collectionId);
-            final ScrollAnchor anchor = parent.scrollAnchors.get(list.collectionId);
+            final ScrollAnchor anchor = isPreviewingTop() || shouldStartAtTop() ? null : parent.scrollAnchors.get(list.collectionId);
             int position = 0;
             if (anchor != null) {
                 position = Math.min(anchor.position, Math.max(0, listView.adapter.getItemCount() - 1));
@@ -425,8 +455,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
                 @Override
                 protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                    if (shouldStartAtTop() && adapter.getItemCount() > 0) {
+                        layoutManager.setPendingScrollPositionNoLayout(0, 0, false);
+                    }
                     super.onLayout(changed, l, t, r, b);
                     restoreScroll = false;
+                    alignWithTabs();
                     updateRefreshDepth();
                     parent.updateTabsY();
                 }
@@ -453,7 +487,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
                 public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                    if (dy != 0) updateRefreshDepth();
+                    if (dy != 0 && shouldStartAtTop()) {
+                        listView.removeCallbacks(alignAfterScroll);
+                        listView.postOnAnimation(alignAfterScroll);
+                    } else if (dy != 0) {
+                        updateRefreshDepth();
+                    }
                     if (list != null && isAttachedToWindow() && (!listView.canScrollVertically(1) || isLoadingVisible())) {
                         list.load();
                     }
@@ -577,11 +616,15 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         public void bind(boolean isCollection, StarsController.GiftsList list) {
             if (this.list != list) {
                 rememberScroll();
+                listView.removeCallbacks(alignAfterScroll);
                 restoreScroll = true;
                 listView.stopScroll();
             }
             this.isCollection = isCollection;
             this.list = list;
+            previewFromTop = parent.viewPager.getViewPages()[1] == this && (parent.isProfileExpanded()
+                    || parent.getTabsVisibility() > 0f && (parent.viewPager.isPageTransitionRunning()
+                    || parent.tabsView.isAnimatingIndicator() && list != null && !parent.scrollAnchors.containsKey(list.collectionId)));
             updatePadding();
             hasTabs = !parent.collections.getCollections().isEmpty() || parent.canAdd();
             if (parent.list == list ? emptyView1 == null : emptyView2 == null) {
@@ -636,12 +679,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         @Override
         protected void onDetachedFromWindow() {
             rememberScroll();
+            previewFromTop = false;
             restoreScroll = true;
             pressedGift = null;
             pressedList = null;
             super.onDetachedFromWindow();
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftsLoaded);
             listView.removeCallbacks(updateAfterLayout);
+            listView.removeCallbacks(alignAfterScroll);
             updatePosted = false;
             listView.animate().cancel();
             listView.setAlpha(1f);
@@ -837,6 +882,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             profilePadding.apply(dp(9), parent.overscanTop + parent.externalPaddingTop, dp(9), parent.overscanBottom + dp(30 + 56));
         }
         public float getTabsHeight() {
+            if (hasTabs && (isPreviewingTop() || !listView.canScrollVertically(-1) || shouldStartAtTop())) {
+                return parent.externalPaddingTop + dp(42);
+            }
             final float listTop = listView.getY();
             for (int i = 0; i < listView.getChildCount(); ++i) {
                 final View child = listView.getChildAt(i);
@@ -1372,7 +1420,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         }
     }
 
+    protected boolean isProfileExpanded() {
+        return visibleHeight > 0 && visibleHeight < getHeight();
+    }
+
     public boolean canScroll(boolean forward) {
+        if (viewPager.isPageTransitionRunning() || viewPager.getViewPages()[1] != null || tabsView.isAnimatingIndicator()) return false;
         if (forward)
             return viewPager.getCurrentPosition() >= collections.getCollections().size();
         return viewPager.getCurrentPosition() <= 0;
@@ -1443,8 +1496,36 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             }
 
             @Override
+            protected void onItemSelected(View currentPage, View oldPage, int position, int oldPosition) {
+                super.onItemSelected(currentPage, oldPage, position, oldPosition);
+                if (currentPage instanceof Page page && page.previewFromTop) {
+                    page.alignWithTabs();
+                    page.previewFromTop = false;
+                    if (page.list != null) scrollAnchors.remove(page.list.collectionId);
+                    page.updateRefreshDepth();
+                }
+            }
+
+            private void finishCollectionScroll(int position) {
+                if (position != 0) return;
+                final RecyclerListView row = ProfileGiftsContainer.this.tabsView.getTabsContainer();
+                int start = row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1;
+                if (row.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING && !row.canScrollHorizontally(start)) {
+                    row.stopScroll();
+                }
+            }
+
+            @Override
+            protected void onScrollEnd() {
+                super.onScrollEnd();
+                finishCollectionScroll(getCurrentPosition());
+            }
+
+            @Override
             protected void onTabScrollEnd(int position) {
                 super.onTabScrollEnd(position);
+                finishCollectionScroll(position);
+                updateTabsY();
                 updateButton();
                 if (fragment instanceof ProfileActivity) {
                     ((ProfileActivity) fragment).updateSelectedMediaTabText();
@@ -1471,6 +1552,27 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             }
         };
         viewPager.setAllowDisallowInterceptTouch(true);
+        viewPager.setAdjacentGesture(new ViewPagerFixed.AdjacentGesture() {
+            @Override
+            public boolean limitToOnePage(MotionEvent down) {
+                return true;
+            }
+
+            @Override
+            public void reset() {
+                viewPager.checkTabsAnimationInProgress();
+            }
+
+            @Override
+            public boolean acceptsPagerEdge(int position, boolean physicalForward, MotionEvent event) {
+                return false;
+            }
+
+            @Override
+            public boolean enterFromPager(MotionEvent event, float overflowX, android.view.VelocityTracker history) {
+                return false;
+            }
+        });
         giftsAdapter = new ViewPagerFixed.Adapter() {
             @Override
             public int getItemCount() {
@@ -1579,6 +1681,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 createCollection();
                 return true;
             }
+            scrollAnchors.remove(pos == 0 ? 0 : id);
             return false;
         });
         tabsView.setOnTabLongClick((page, view) -> {
@@ -1783,6 +1886,28 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
         updateColors();
         updateTabsShown(false);
+    }
+
+    public void previewProfileSwipe() {
+        final Page page = getCurrentPage();
+        if (page == null || page.list == null || !page.canAlignWithTabs() || page.isPreviewingTop()) return;
+        page.rememberScroll();
+        profilePreviewList = page.list;
+    }
+
+    public void finishProfileSwipe(boolean selected) {
+        if (profilePreviewList == null) return;
+        final StarsController.GiftsList preview = profilePreviewList;
+        profilePreviewList = null;
+        final Page page = getCurrentPage();
+        if (page == null || page.list != preview) return;
+        if (selected) {
+            scrollAnchors.remove(preview.collectionId);
+            page.updateRefreshDepth();
+        } else {
+            page.restoreScroll = true;
+            page.applyScroll();
+        }
     }
 
     public void prepareFirstPage() {
@@ -2078,6 +2203,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     }
 
     @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility == VISIBLE && viewPager != null && getCurrentPage() != null) {
+            getCurrentPage().alignWithTabs();
+        }
+    }
+
+    @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
@@ -2103,6 +2236,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     protected void onDetachedFromWindow() {
         discardReordering();
         super.onDetachedFromWindow();
+        profilePreviewList = null;
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftsLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftCollectionsLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.updateInterfaces);
@@ -2205,7 +2339,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
     private int visibleHeight = AndroidUtilities.displaySize.y;
     public void setVisibleHeight(int height) {
+        final boolean changed = visibleHeight != height;
         visibleHeight = height;
+        if (changed && viewPager != null && getCurrentPage() != null) getCurrentPage().alignWithTabs();
         updateButton();
         if (viewPager != null) {
             for (View view : viewPager.getViewPages()) {

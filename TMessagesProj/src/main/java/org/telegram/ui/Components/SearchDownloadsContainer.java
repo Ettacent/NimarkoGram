@@ -142,7 +142,7 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
                 TLRPC.Document document = message.getDocument();
                 if (cell.isLoaded()) {
                     if (message.isRoundVideo() || message.isVoice()) {
-                        MediaController.getInstance().playMessage(message);
+                        MediaController.getInstance().playMessageFromUser(message);
                         return;
                     }
                     boolean openInPhotoViewer = message.canPreviewDocument();
@@ -518,7 +518,7 @@ public class SearchDownloadsContainer extends FrameLayout implements Notificatio
                 SharedAudioCell sharedAudioCell = new SharedAudioCell(parent.getContext()) {
                     @Override
                     public boolean needPlayMessage(MessageObject messageObject) {
-                        return MediaController.getInstance().playMessage(messageObject);
+                        return MediaController.getInstance().playMessageFromUser(messageObject);
                     }
                 };
                 view = sharedAudioCell;

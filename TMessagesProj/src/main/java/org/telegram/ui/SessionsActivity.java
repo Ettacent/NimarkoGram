@@ -995,7 +995,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
             View view;
             switch (viewType) {
                 case VIEW_TYPE_TEXT:
-                    view = new TextCell(mContext);
+                    view = new TextCell(mContext).useSettingsIcons();
                     break;
                 case VIEW_TYPE_INFO:
                     view = new TextInfoPrivacyCell(mContext);

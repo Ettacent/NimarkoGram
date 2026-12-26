@@ -116,6 +116,7 @@ public class TextureViewRenderer extends TextureView
         private final Object layoutLock = new Object();
         private boolean isRenderingPaused;
         private boolean isFirstFrameRendered;
+        private volatile Object renderSession;
         private int rotatedFrameWidth;
         private int rotatedFrameHeight;
         private int frameRotation;
@@ -138,6 +139,7 @@ public class TextureViewRenderer extends TextureView
                          VoIPGlDrawer drawer) {
             ThreadUtils.checkIsOnMainThread();
             this.rendererEvents = rendererEvents;
+            renderSession = new Object();
             synchronized (layoutLock) {
                 isFirstFrameRendered = false;
                 rotatedFrameWidth = 0;
@@ -244,10 +246,19 @@ public class TextureViewRenderer extends TextureView
         }
 
         @Override
+        public void release() {
+            renderSession = null;
+            super.release();
+        }
+
+        @Override
         protected void onFirstFrameRendered() {
+            final Object session = renderSession;
+            if (session == null) return;
             AndroidUtilities.runOnUIThread(() -> {
+                if (session != renderSession) return;
                 isFirstFrameRendered = true;
-                rendererEvents.onFirstFrameRendered();
+                if (rendererEvents != null) rendererEvents.onFirstFrameRendered();
             });
         }
     }

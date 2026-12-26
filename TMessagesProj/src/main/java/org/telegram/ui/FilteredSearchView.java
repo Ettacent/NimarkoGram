@@ -1711,7 +1711,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                         @Override
                         public boolean needPlayMessage(MessageObject messageObject) {
                             if (messageObject.isVoice() || messageObject.isRoundVideo()) {
-                                boolean result = MediaController.getInstance().playMessage(messageObject);
+                                boolean result = MediaController.getInstance().playMessageFromUser(messageObject);
                                 MediaController.getInstance().setVoiceMessagesPlaylist(result ? messages : null, false);
                                 return result;
                             } else if (messageObject.isMusic()) {
