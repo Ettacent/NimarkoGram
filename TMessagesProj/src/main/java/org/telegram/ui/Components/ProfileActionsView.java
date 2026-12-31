@@ -251,8 +251,8 @@ public class ProfileActionsView extends View {
 
     public void updatePosition(float y, float newHeight) {
         currentHeight = newHeight;
-        if (hit != null && newHeight < dp(8)) cancelPress();
         setTranslationY(y);
+        if (hit != null && !isActionVisible(hit)) cancelPress();
         invalidate();
     }
 
@@ -266,10 +266,32 @@ public class ProfileActionsView extends View {
     private void recordDrawnContentTop(float value) {
         drawnContentTop = Float.isNaN(drawnContentTop) ? value : Math.min(drawnContentTop, value);
     }
+
+    private float contentFraction() {
+        return Utilities.clamp01((currentHeight - ypadding - top) / targetHeight);
+    }
+
+    private float contentAlpha() {
+        float t = Utilities.clamp01((contentFraction() - 0.2f) / 0.8f);
+        return t * t * (3f - 2f * t);
+    }
+
+    private float visibleBottom(Action action) {
+        float bottom = Math.min(action.rect.bottom, currentHeight - ypadding);
+        return clipHeight < 0f ? bottom : Math.min(bottom, clipHeight - getY());
+    }
+
+    private boolean isActionVisible(Action action) {
+        return action != null && !action.isDeleting && !action.isDeleted && !action.rect.isEmpty()
+                && getVisibility() == VISIBLE && isEnabled() && visibleBottom(action) > action.rect.top
+                && getAlpha() * contentAlpha() * action.appearanceAlpha.get() * 255f >= 1f;
+    }
+
     public void snapPositionsOnNextDraw() {
         snapPositionsPending = true;
         invalidate();
     }
+
     public void snapGeometryOnNextDraw() {
         snapGeometryPending = true;
         invalidate();
@@ -340,68 +362,65 @@ public class ProfileActionsView extends View {
         firstAction = newFirstAction;
         lastAction = newLastAction;
 
-        float fraction = Utilities.clamp01(height / targetHeight);
-        float alphaFraction1 = Utilities.clamp01((fraction - 0.2f) / 0.8f);
-        if (alphaFraction1 <= 0f) {
+        final float fraction = contentFraction();
+        final float opacity = contentAlpha();
+        if (opacity <= 0f) {
             hideUnusedGlass();
             return;
         }
 
-            for (int i = 0; i < c; i++) {
-                Action action = actions.get(i);
-                if (!action.isDeleted) {
-                    AndroidUtilities.rectTmp.set(action.rect);
-                    AndroidUtilities.rectTmp.inset(
-                        action.rect.width() / 2.0f * (1.0f - action.getScale()),
-                        action.rect.height() / 2.0f * (1.0f - action.getScale())
-                    );
+        for (int i = 0; i < c; i++) {
+            Action action = actions.get(i);
+            if (!action.isDeleted) {
+                AndroidUtilities.rectTmp.set(action.rect);
+                AndroidUtilities.rectTmp.inset(
+                    action.rect.width() / 2.0f * (1.0f - action.getScale()),
+                    action.rect.height() / 2.0f * (1.0f - action.getScale())
+                );
                 if (glassFactory != null) {
-                    final float glassAlpha = action.getAlpha() * alphaFraction1;
+                    final float glassAlpha = action.getAlpha() * opacity;
                     drawGlass(canvas, AndroidUtilities.rectTmp, r, glassAlpha);
                     if (glassAlpha > 0f) recordDrawnContentTop(AndroidUtilities.rectTmp.top);
                 }
-                    int wasAlpha = paint.getAlpha();
-                    int newAlpha = (int) (action.getAlpha() * alphaFraction1 * wasAlpha);
-                    paint.setAlpha((int) (newAlpha * (useRadial ? 0.1f : 1f) * profileT));
+                int wasAlpha = paint.getAlpha();
+                int newAlpha = (int) (action.getAlpha() * opacity * wasAlpha);
+                paint.setAlpha((int) (newAlpha * (useRadial ? 0.1f : 1f) * profileT));
 
-                    if (SharedConfig.shadowsInSections && isButtonColorLight() && parentExpanded < 0.5f) {
-                        paint.setShadowLayer(dpf2(1.5f), 0, 0, Theme.multAlpha(
-                                Color.BLACK & 0x20FFFFFF,
-                                newAlpha / 255f * (useRadial ? 0.1f : 1f) * profileT));
-                    } else {
-                        paint.setShadowLayer(0, 0, 0, 0);
-                    }
+                if (SharedConfig.shadowsInSections && isButtonColorLight() && parentExpanded < 0.5f) {
+                    paint.setShadowLayer(dpf2(1.5f), 0, 0, Theme.multAlpha(
+                            Color.BLACK & 0x20FFFFFF,
+                            newAlpha / 255f * (useRadial ? 0.1f : 1f) * profileT));
+                } else {
+                    paint.setShadowLayer(0, 0, 0, 0);
+                }
 
                 if (glassFactory == null && paint.getAlpha() > 0) {
                     recordDrawnContentTop(AndroidUtilities.rectTmp.top);
-                        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint);
-                    }
-                if (glassFactory == null && useRadial) {
-                        int wasAlpha2 = shaderPaint.getAlpha();
-                        shaderPaint.setAlpha((int) (action.getAlpha() * alphaFraction1 * wasAlpha2 * profileT));
-                        matrix.setTranslate(AndroidUtilities.rectTmp.left, AndroidUtilities.rectTmp.top);
-                        radialGradient.setLocalMatrix(matrix);
-                        if (shaderPaint.getAlpha() > 0) {
-                        recordDrawnContentTop(AndroidUtilities.rectTmp.top);
-                            canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, shaderPaint);
-                        }
-                        shaderPaint.setAlpha(wasAlpha2);
-                    }
-                if (glassFactory == null && bannerT > 0f) {
-                        neutralPaint.setAlpha((int) (action.getAlpha() * alphaFraction1 * 40f * bannerT));
-                    if (neutralPaint.getAlpha() > 0) recordDrawnContentTop(AndroidUtilities.rectTmp.top);
-                        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, neutralPaint);
-                    }
-                    paint.setAlpha(wasAlpha);
+                    canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint);
                 }
+                if (glassFactory == null && useRadial) {
+                    int wasAlpha2 = shaderPaint.getAlpha();
+                    shaderPaint.setAlpha((int) (action.getAlpha() * opacity * wasAlpha2 * profileT));
+                    matrix.setTranslate(AndroidUtilities.rectTmp.left, AndroidUtilities.rectTmp.top);
+                    radialGradient.setLocalMatrix(matrix);
+                    if (shaderPaint.getAlpha() > 0) {
+                        recordDrawnContentTop(AndroidUtilities.rectTmp.top);
+                        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, shaderPaint);
+                    }
+                    shaderPaint.setAlpha(wasAlpha2);
+                }
+                if (glassFactory == null && bannerT > 0f) {
+                    neutralPaint.setAlpha((int) (action.getAlpha() * opacity * 40f * bannerT));
+                    if (neutralPaint.getAlpha() > 0) recordDrawnContentTop(AndroidUtilities.rectTmp.top);
+                    canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, neutralPaint);
+                }
+                paint.setAlpha(wasAlpha);
             }
+        }
         hideUnusedGlass();
 
-        float alphaFraction2 = Utilities.clamp01((fraction - 0.4f) / 0.6f);
-        if (alphaFraction2 > 0f) {
-            for (int i = 0; i < c; i++) {
-                drawAction(canvas, actions.get(i), fraction, alphaFraction2);
-            }
+        for (int i = 0; i < c; i++) {
+            drawAction(canvas, actions.get(i), fraction, opacity);
         }
         snapPositionsPending = false;
         snapGeometryPending = false;
@@ -468,8 +487,9 @@ public class ProfileActionsView extends View {
         final float cx = action.rect.centerX();
         final float cy = action.rect.centerY();
         fraction *= action.getScale();
-        canvas.scale(fraction, fraction, cx, cy);
         canvas.clipRect(action.rect);
+        canvas.scale(fraction, fraction, cx, cy);
+        canvas.translate(0, Math.min(0f, action.rect.height() - targetHeight) * 0.5f);
 
         updateBounds(action);
 
@@ -594,7 +614,7 @@ public class ProfileActionsView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (currentHeight < dp(8)) {
+        if (contentAlpha() * 255f < 1f) {
             cancelPress();
             return false;
         }
@@ -608,7 +628,7 @@ public class ProfileActionsView extends View {
             int c = actions.size();
             for (int i = 0; i < c; i++) {
                 Action a = actions.get(i);
-                if (!a.isDeleting && a != delayedAction && a.rect.contains(x, y)) {
+                if (a != delayedAction && isActionVisible(a) && y < visibleBottom(a) && a.rect.contains(x, y)) {
                     hit = a;
                     downX = x;
                     downY = y;
@@ -627,7 +647,8 @@ public class ProfileActionsView extends View {
         } else if (eventAction == MotionEvent.ACTION_UP || eventAction == MotionEvent.ACTION_CANCEL) {
             if (hit != null) {
                 hit.bounce.setPressed(false);
-                if (eventAction == MotionEvent.ACTION_UP && hit.rect.contains(x, y)) {
+                if (eventAction == MotionEvent.ACTION_UP && isActionVisible(hit)
+                        && y < visibleBottom(hit) && hit.rect.contains(x, y)) {
                     if (System.currentTimeMillis() - downTime > 250) {
                         try {
                             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING);
@@ -1505,7 +1526,8 @@ public class ProfileActionsView extends View {
                         info.setEnabled(true);
 
                         for (int i = 0; i < actions.size(); ++i) {
-                            info.addChild(ProfileActionsView.this, actions.get(i).key);
+                            Action action = actions.get(i);
+                            if (isActionVisible(action)) info.addChild(ProfileActionsView.this, action.key);
                         }
 
                         return info;
@@ -1517,8 +1539,7 @@ public class ProfileActionsView extends View {
                                 break;
                             }
                         }
-                        if (action == null) return null;
-                        if (action.rect.isEmpty()) return null;
+                        if (!isActionVisible(action)) return null;
 
                         AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain();
                         info.setSource(ProfileActionsView.this, virtualViewId);
@@ -1539,7 +1560,7 @@ public class ProfileActionsView extends View {
                                 (int) action.rect.left,
                                 (int) action.rect.top,
                                 (int) action.rect.right,
-                                (int) action.rect.bottom
+                                (int) visibleBottom(action)
                         );
                         info.setBoundsInParent(parentBounds);
                         parentBounds.offset(pos[0], pos[1]);
@@ -1562,7 +1583,7 @@ public class ProfileActionsView extends View {
                             break;
                         }
                     }
-                    if (button == null) return false;
+                    if (!isActionVisible(button)) return false;
 
                     if (action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) {
                         sendAccessibilityEventForVirtualView(virtualViewId, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);

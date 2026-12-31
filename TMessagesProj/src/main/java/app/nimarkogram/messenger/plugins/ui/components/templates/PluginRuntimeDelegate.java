@@ -300,10 +300,10 @@ public final class PluginRuntimeDelegate {
         }
         PluginsController controller = PluginsController.getInstance();
         
+        if (!controller.isPluginRuntimeCurrent(token)) return false;
         boolean enteredHere = false;
         if (!token.equals(controller.captureCurrentPluginRuntime())) {
-            if (!controller.isPluginRuntimeCurrent(token)
-                    || !controller.enterPluginRuntime(token)) {
+            if (!controller.enterPluginRuntime(token)) {
                 return false;
             }
             enteredHere = true;
@@ -344,10 +344,10 @@ public final class PluginRuntimeDelegate {
             return staleResult;
         }
         PluginsController controller = PluginsController.getInstance();
+        if (!controller.isPluginRuntimeCurrent(token)) return staleResult;
         boolean enteredHere = false;
         if (!token.equals(controller.captureCurrentPluginRuntime())) {
-            if (!controller.isPluginRuntimeCurrent(token)
-                    || !controller.enterPluginRuntime(token)) {
+            if (!controller.enterPluginRuntime(token)) {
                 return staleResult;
             }
             enteredHere = true;

@@ -3,8 +3,10 @@
 package org.telegram.ui.Components;
 
 import org.telegram.utils.recorder.round.RoundVideoSession.CameraFacing;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.TextureView;
@@ -15,13 +17,21 @@ import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.camera.CameraXUtils;
 
 import org.telegram.messenger.ImageReceiver;
+import org.telegram.messenger.MessageObject;
+import org.telegram.utils.roundvideo.RoundVideoState;
+import org.telegram.utils.roundvideo.RoundVideoTimebase;
+import org.telegram.utils.roundvideo.RoundVideoTimeline;
 import org.telegram.messenger.MediaController;
+import org.telegram.messenger.MessagesController;
+import org.telegram.utils.roundvideo.RoundVideoShapes;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.utils.settings.SharedSettings;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider;
+
+import java.util.ArrayList;
 
 public abstract class InstantCameraViewBase extends FrameLayout {
 
@@ -38,6 +48,33 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         }
 
         default boolean isInScheduleMode() {
+            return false;
+        }
+
+        default boolean getRecordControlsAnchor(int[] outCenterInWindow) {
+            return false;
+        }
+
+        default boolean isRecordLocked() {
+            return false;
+        }
+
+        default float getRecordButtonSlide() {
+            return 0f;
+        }
+
+        default boolean getRecordTrashAnchor(int[] outCenterInWindow) {
+            return false;
+        }
+
+        default void setRecordPlaceholderFrame(Bitmap frame) {
+        }
+
+        default void setRecordPlaceholderKeyframes(ArrayList<Bitmap> keyframes) {
+            for (Bitmap bitmap : keyframes) bitmap.recycle();
+        }
+
+        default boolean dustRecordCircle(Bitmap picture, RectF circle, Runnable onDone) {
             return false;
         }
     }
@@ -80,24 +117,35 @@ public abstract class InstantCameraViewBase extends FrameLayout {
 
 
     public static void setUseCamera2Implementation(boolean enabled) {
-        SharedSettings.roundVideoCamera2Enabled.set(enabled);
+        SharedSettings.roundVideoUseTelegramRecorder.set(enabled);
     }
 
-
     public static boolean isUsingCamera2Implementation() {
-
-
         return isCamera2Enabled(UserConfig.selectedAccount);
     }
 
     public static boolean hasTelegramRecorderSettings() {
-        return !CameraXUtils.isCurrentCameraCameraX() && AppConfig.cameraType != AppConfig.CAMERA_2;
+        return true;
     }
 
     public static boolean isCamera2Enabled(int account) {
-        return hasTelegramRecorderSettings() && SharedSettings.roundVideoCamera2Enabled.get();
+        if (SharedSettings.roundVideoUseTelegramRecorder.isSet()) {
+            return SharedSettings.roundVideoUseTelegramRecorder.get();
+        }
+        return !CameraXUtils.isCurrentCameraCameraX() && AppConfig.cameraType != AppConfig.CAMERA_2
+                && SharedSettings.roundVideoCamera2Enabled.get();
     }
 
+    public static int preferredShape() {
+        int selected = MessagesController.getGlobalMainSettings().getInt("vm_last_shape", RoundVideoShapes.CIRCLE);
+        return selected >= 0 && selected < RoundVideoShapes.COUNT ? selected : RoundVideoShapes.CIRCLE;
+    }
+
+    public static void setPreferredShape(int shape) {
+        if (shape >= 0 && shape < RoundVideoShapes.COUNT) {
+            MessagesController.getGlobalMainSettings().edit().putInt("vm_last_shape", shape).apply();
+        }
+    }
 
     protected abstract boolean needsRecorderReplacement();
 
@@ -231,5 +279,57 @@ public abstract class InstantCameraViewBase extends FrameLayout {
 
 
         public abstract void setImageReceiver(ImageReceiver imageReceiver);
+
+        private float[] flightRadii;
+        private float flightMix;
+
+        protected float[] currentOutline() {
+            return null;
+        }
+
+        final float[] flightOutline() {
+            return flightRadii;
+        }
+
+        final float flightAlpha(float fallback) {
+            return flightRadii != null ? flightMix : fallback;
+        }
+
+        final void clearFlightOutline() {
+            flightRadii = null;
+        }
+
+        protected void invalidateOutlineFrame() {
+            invalidate();
+        }
+
+        public final void matchMessageOutline(ValueAnimator flight, MessageObject message, ImageReceiver receiver) {
+            clearFlightOutline();
+            if (message == null || message.getDocument() == null || !app.nimarkogram.messenger.icons.ControlIconStyle.animationsEnabled()) return;
+            final RoundVideoTimeline timeline = message.getRoundVideoTimeline(RoundVideoTimebase.get(message.getDocument().id));
+            if (timeline == null) return;
+            final RoundVideoState state = new RoundVideoState();
+            timeline.evaluate(0, state);
+            if (state.isDrawn(RoundVideoState.SECONDARY)) return;
+            final float[] live = currentOutline();
+            final float[] from = live == null ? RoundVideoShapes.profile(RoundVideoShapes.CIRCLE) : live.clone();
+            final float[] target = new float[from.length];
+            for (int i = 0; i < target.length; i++) {
+                target[i] = 2f * RoundVideoShapes.mixedRadius(state.shape, i);
+            }
+            final float[] radii = flightRadii = from.clone();
+            final float span = Math.min(1f, RoundVideoTimeline.TRANSITION_MS / (float) Math.max(1L, flight.getDuration()));
+            flightMix = 0f;
+            flight.addUpdateListener(value -> {
+                if (flightRadii != radii) return;
+                float phase = Math.max(0f, Math.min(1f, 1f - (1f - value.getAnimatedFraction()) / span));
+                if (phase == 0f) return;
+                flightMix = phase * phase * (3f - 2f * phase);
+                for (int i = 0; i < radii.length; i++) {
+                    radii[i] = from[i] + (target[i] - from[i]) * flightMix;
+                }
+                invalidateOutlineFrame();
+            });
+        }
     }
 }

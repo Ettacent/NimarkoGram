@@ -43,6 +43,13 @@ public final class CrashDiagnosticStore {
     private static final Set<String> PINNED = new HashSet<>();
     private static final AtomicBoolean EXPORTING = new AtomicBoolean();
     private static volatile File activeExport;
+
+    private static final class IncompleteRecord extends IOException {
+        IncompleteRecord(String message) {
+            super(message);
+        }
+    }
+
     private static final Comparator<Report> REPORT_ORDER = Comparator.comparingLong((Report r) -> r.creationOrder)
             .thenComparing(r -> r.id);
     private final File root;
@@ -177,6 +184,7 @@ public final class CrashDiagnosticStore {
                 try {
                     save(report.changed("failed", "not_requested", failureType(failure), 0, 0, 0));
                 } catch (Throwable ignored) {
+                    slot.delete();
                 }
                 throw new IOException("diagnostic_write_failed");
             } finally {
@@ -431,18 +439,44 @@ public final class CrashDiagnosticStore {
                 else if (slot.delete()) continue;
                 else throw new IOException("diagnostic_incomplete_directory");
             }
-            Report report = load(slot);
+            Report report;
+            try {
+                report = load(slot);
+            } catch (IncompleteRecord failure) {
+                String[] files = slot.list();
+                if (files == null || files.length != 1 || !meta.getName().equals(files[0])) throw failure;
+                removeFile(meta);
+                if (!slot.delete()) throw failure;
+                continue;
+            }
             removeFile(pending);
+            removeFile(artifact(report, ".txt.partial"));
             if ("started".equals(report.state)) {
                 boolean heap = "started".equals(report.heapStatus);
                 long bytes = length(artifact(report, ".hprof.partial"));
                 if (heap && bytes == 0) bytes = length(artifact(report, ".hprof"));
                 removeFile(artifact(report, ".hprof.partial"));
                 if (heap) removeFile(artifact(report, ".hprof"));
-                removeFile(artifact(report, ".txt.partial"));
                 save(report.changed("interrupted", heap ? "interrupted" : report.heapStatus,
                         "", bytes, report.heapDurationMillis, length(artifact(report, ".txt"))));
+            } else {
+                removeFile(artifact(report, ".hprof.partial"));
             }
+        }
+        directory(exports, false);
+        for (int i = 0; i < MAX_EXPORTS; i++) {
+            File index = new File(exports, "export-" + i + ".index");
+            removeFile(new File(exports, index.getName() + ".partial"));
+            if (stat(index) == null) continue;
+            String name;
+            try {
+                name = exportName(index);
+            } catch (IncompleteRecord failure) {
+                removeFile(index);
+                continue;
+            }
+            File zip = new File(exports, name);
+            if (!zip.equals(activeExport)) removeFile(new File(exports, name + ".partial"));
         }
     }
 
@@ -569,7 +603,6 @@ public final class CrashDiagnosticStore {
         for (int i = 0; i < MAX_EXPORTS; i++) {
             File index = new File(exports, "export-" + i + ".index");
             File pending = new File(exports, index.getName() + ".partial");
-            if (stat(index) == null && stat(pending) != null) move(pending, index);
             if (stat(index) != null) {
                 String name = exportName(index);
                 existing[i] = new File(exports, name);
@@ -601,7 +634,8 @@ public final class CrashDiagnosticStore {
 
     private static String exportName(File index) throws IOException {
         long size = length(index);
-        if (size <= 0 || size > 128) throw new IOException("diagnostic_export_index");
+        if (size < "packet--text-.zip".length() + 2 * 36) throw new IncompleteRecord("diagnostic_export_index");
+        if (size > 128) throw new IOException("diagnostic_export_index");
         byte[] bytes = new byte[(int) size];
         try (FileInputStream input = read(index)) {
             int position = 0;
@@ -640,7 +674,8 @@ public final class CrashDiagnosticStore {
         directory(directory, false);
         File file = new File(directory, "metadata.properties");
         long length = length(file);
-        if (length <= 0 || length > MAX_METADATA_BYTES) throw new IOException("diagnostic_metadata");
+        if (length == 0) throw new IncompleteRecord("diagnostic_metadata");
+        if (length > MAX_METADATA_BYTES) throw new IOException("diagnostic_metadata");
         byte[] data = new byte[(int) length];
         try (FileInputStream input = read(file)) {
             int position = 0;
@@ -652,14 +687,14 @@ public final class CrashDiagnosticStore {
             if (input.read() != -1) throw new IOException("diagnostic_metadata_long");
         }
         Properties p = new Properties();
-        p.load(new ByteArrayInputStream(data));
         try {
+            p.load(new ByteArrayInputStream(data));
             String id = p.getProperty("id");
             String state = p.getProperty("state");
             String heap = p.getProperty("heapStatus");
             if (!"1".equals(p.getProperty("schema")) || !validId(id)
                     || !("started".equals(state) || "completed".equals(state) || "failed".equals(state) || "interrupted".equals(state))
-                    || heap == null || !heap.equals(token(heap))) throw new IOException("diagnostic_metadata_values");
+                    || heap == null || !heap.equals(token(heap))) throw malformedMetadata(data);
             long created = number(p, "created"), bytes = number(p, "heapBytes");
             long order = p.containsKey("creationOrder") ? number(p, "creationOrder") : 0;
             long duration = number(p, "heapDurationMillis"), text = number(p, "textBytes");
@@ -667,8 +702,15 @@ public final class CrashDiagnosticStore {
                     token(p.getProperty("version")), type(p.getProperty("type")), state, heap,
                     token(p.getProperty("failureType")), created, order, bytes, duration, text);
         } catch (RuntimeException failure) {
-            throw new IOException("diagnostic_metadata_values");
+            throw malformedMetadata(data);
         }
+    }
+
+    private static IOException malformedMetadata(byte[] data) {
+        String header = "schema=1\n";
+        String start = new String(data, 0, Math.min(data.length, header.length()), StandardCharsets.US_ASCII);
+        return header.startsWith(start) ? new IncompleteRecord("diagnostic_metadata_values")
+                : new IOException("diagnostic_metadata_values");
     }
 
     private static long number(Properties p, String name) {
@@ -880,11 +922,19 @@ public final class CrashDiagnosticStore {
         File partial = new File(target.getParentFile(), target.getName() + ".partial");
         length(target);
         removeFile(partial);
-        try (FileOutputStream output = create(partial)) {
-            output.write(data);
-            output.getFD().sync();
+        try {
+            try (FileOutputStream output = create(partial)) {
+                output.write(data);
+                output.getFD().sync();
+            }
+            move(partial, target);
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                removeFile(partial);
+            } catch (IOException ignored) {
+            }
+            throw failure;
         }
-        move(partial, target);
     }
 
     private static void move(File source, File target) throws IOException {

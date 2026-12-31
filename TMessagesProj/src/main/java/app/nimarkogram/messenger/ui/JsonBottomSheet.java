@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.ui;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.LocaleController.getString;
@@ -89,7 +90,7 @@ public class JsonBottomSheet extends BottomSheet implements NotificationCenter.N
     public BaseFragment fragment;
     private final int messageId;
 
-    private JsonBottomSheet(Context context, Theme.ResourcesProvider resourcesProvider, MessageObject messageObject, TLRPC.Chat currentChat) {
+    private JsonBottomSheet(Context context, Theme.ResourcesProvider resourcesProvider, MessageObject messageObject, TLGen_Chat currentChat) {
         super(context, false, resourcesProvider);
         this.resourcesProvider = resourcesProvider;
         this.messageId = messageObject.messageOwner.id;
@@ -655,7 +656,7 @@ public class JsonBottomSheet extends BottomSheet implements NotificationCenter.N
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && AppConfig.jacksonJSON_Provider;
     }
 
-    public static JsonBottomSheet showAlert(Context context, Theme.ResourcesProvider resourcesProvider, BaseFragment fragment, MessageObject messageObject, TLRPC.Chat currentChat) {
+    public static JsonBottomSheet showAlert(Context context, Theme.ResourcesProvider resourcesProvider, BaseFragment fragment, MessageObject messageObject, TLGen_Chat currentChat) {
         JsonBottomSheet alert = new JsonBottomSheet(context, resourcesProvider, messageObject, currentChat);
         if (fragment != null && fragment.getParentActivity() != null) {
             fragment.showDialog(alert);

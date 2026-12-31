@@ -1,0 +1,18 @@
+Subject: Reject HEVC current picture referencing in the software decoder
+From: Michael Niedermayer <michael@niedermayer.cc>
+Date: Sat, 21 Nov 2026 07:10:52 +0100
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/16d32b4996fa4b504e6ee0525df2a341c998d5e3
+
+diff --git a/libavcodec/hevc/hevcdec.c b/libavcodec/hevc/hevcdec.c
+index 7882cec55980..13fdbce8cf51 100644
+--- a/libavcodec/hevc/hevcdec.c
++++ b/libavcodec/hevc/hevcdec.c
+@@ -3214,7 +3214,7 @@
+     if (ff_decode_skip_all_pixels(s->avctx))
+         return 0;
+
+-    if (s->avctx->profile == AV_PROFILE_HEVC_SCC) {
++    if (s->avctx->profile == AV_PROFILE_HEVC_SCC || pps->pps_curr_pic_ref_enabled_flag) {
+         av_log(s->avctx, AV_LOG_ERROR,
+                "SCC profile is not yet implemented in hevc native decoder.\n");
+         return AVERROR_PATCHWELCOME;

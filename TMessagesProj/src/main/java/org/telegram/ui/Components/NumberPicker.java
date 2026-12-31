@@ -447,7 +447,7 @@ public class NumberPicker extends LinearLayout implements Theme.Colorable {
                             mPressedStateHelper.buttonTapped(
                                     PressedStateHelper.BUTTON_DECREMENT);
                         }
-                    } else {
+                    } else if (mFlingScroller.isFinished()) {
                         ensureScrollWheelAdjusted();
                     }
                     onScrollStateChange(OnScrollListener.SCROLL_STATE_IDLE);
@@ -933,6 +933,10 @@ public class NumberPicker extends LinearLayout implements Theme.Colorable {
         }
     }
 
+    protected void onValueHaptic(boolean notifyChange) {
+        AndroidUtilities.vibrateCursor(this);
+    }
+
     private void setValueInternal(int current, boolean notifyChange) {
         if (mValue == current) {
             return;
@@ -947,7 +951,7 @@ public class NumberPicker extends LinearLayout implements Theme.Colorable {
         mValue = mFantomValue = current;
         updateInputTextView();
         if (Math.abs(previous - current) > 0.9f) {
-            AndroidUtilities.vibrateCursor(this);
+            onValueHaptic(notifyChange);
         }
         if (notifyChange) {
             notifyChange(previous, current);

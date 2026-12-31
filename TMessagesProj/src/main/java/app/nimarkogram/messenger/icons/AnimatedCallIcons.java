@@ -21,6 +21,41 @@ public final class AnimatedCallIcons {
                 || id == R.drawable.input_notify_on || id == R.drawable.input_notify_off || id == R.drawable.ic_action_play;
     }
 
+    public static final int DEVICE_END_FRAME = 36;
+
+    public static AnimatedIconSpec device(int id) {
+        final float tilt;
+        final float lift;
+        if (id == R.drawable.device_web_chrome || id == R.drawable.device_web_safari) {
+            tilt = 22f;
+            lift = .008f;
+        } else if (id == R.drawable.device_web_firefox || id == R.drawable.device_web_edge) {
+            tilt = -14f;
+            lift = .018f;
+        } else if (id == R.drawable.device_desktop_osx || id == R.drawable.device_desktop_win || id == R.drawable.device_desktop_other) {
+            tilt = 0f;
+            lift = .045f;
+        } else {
+            tilt = 8f;
+            lift = .025f;
+        }
+        return AnimatedIconSpec.single(id).withScale(.48f).withMotion(new float[][]{
+                {0, 0, 0, 1, 1, 0, 1},
+                {3, 0, .18f * lift, .98f, .98f, -.10f * tilt, 1},
+                {6, 0, .37f * lift, .95f, .94f, -.22f * tilt, 1},
+                {8, 0, .30f * lift, .96f, .96f, -.18f * tilt, 1},
+                {11, 0, -.40f * lift, 1.023f, 1.046f, .37f * tilt, 1},
+                {14, 0, -.91f * lift, 1.072f, 1.084f, .90f * tilt, 1},
+                {16, 0, -lift, 1.08f, 1.08f, tilt, 1},
+                {18, 0, -.90f * lift, 1.071f, 1.064f, .89f * tilt, 1},
+                {21, 0, -.40f * lift, 1.04f, 1.02f, .44f * tilt, 1},
+                {25, 0, .08f * lift, 1.006f, .983f, -.06f * tilt, 1},
+                {28, 0, .13f * lift, .994f, .99f, -.105f * tilt, 1},
+                {32, 0, .04f * lift, .998f, .999f, -.029f * tilt, 1},
+                {DEVICE_END_FRAME, 0, 0, 1, 1, 0, 1}
+        });
+    }
+
     public static AnimatedIconSpec get(int rawRes) {
         if (rawRes == R.raw.call_mute) {
             return AnimatedIconSpec.pair(R.drawable.calls_unmute, R.drawable.calls_mute_mini, 3, 17)
@@ -111,37 +146,37 @@ public final class AnimatedCallIcons {
             return AnimatedIconSpec.single(R.drawable.ic_rating_star_filled);
         }
         if (rawRes == R.raw.safari_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_web_safari).withPulseFrames(60, 90).withScale(.48f);
+            return device(R.drawable.device_web_safari);
         }
         if (rawRes == R.raw.edge_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_web_edge).withPulseFrames(60, 110).withScale(.48f);
+            return device(R.drawable.device_web_edge);
         }
         if (rawRes == R.raw.chrome_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_web_chrome).withPulseFrames(60, 90).withScale(.48f);
+            return device(R.drawable.device_web_chrome);
         }
         if (rawRes == R.raw.firefox_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_web_firefox).withPulseFrames(60, 120).withScale(.48f);
+            return device(R.drawable.device_web_firefox);
         }
         if (rawRes == R.raw.ubuntu_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_desktop_other).withPulseFrames(60, 90).withScale(.48f);
+            return device(R.drawable.device_desktop_other);
         }
         if (rawRes == R.raw.linux_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_desktop_other).withPulseFrames(60, 100).withScale(.48f);
+            return device(R.drawable.device_desktop_other);
         }
         if (rawRes == R.raw.ipad_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_tablet_ios).withPulseFrames(60, 100).withScale(.48f);
+            return device(R.drawable.device_tablet_ios);
         }
         if (rawRes == R.raw.iphone_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_phone_ios).withPulseFrames(60, 100).withScale(.48f);
+            return device(R.drawable.device_phone_ios);
         }
         if (rawRes == R.raw.windows_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_desktop_win).withPulseFrames(60, 130).withScale(.48f);
+            return device(R.drawable.device_desktop_win);
         }
         if (rawRes == R.raw.mac_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_desktop_osx).withPulseFrames(60, 100).withScale(.48f);
+            return device(R.drawable.device_desktop_osx);
         }
         if (rawRes == R.raw.android_30) {
-            return AnimatedIconSpec.pulse(R.drawable.device_phone_android).withPulseFrames(60, 100).withScale(.48f);
+            return device(R.drawable.device_phone_android);
         }
         return null;
     }

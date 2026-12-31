@@ -53,7 +53,6 @@ import com.google.common.base.Charsets;
 //import com.google.mlkit.nl.translate.TranslatorOptions;
 
 import org.json.JSONArray;
-import org.json.JSONTokener;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.LanguageDetector;
@@ -69,7 +68,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.XiaomiUtilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -77,6 +76,7 @@ import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.TextSelectionHelper;
+import org.telegram.utils.json.SafeJson;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -94,10 +94,10 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
     private Integer reqId;
     private CharSequence reqText;
     private ArrayList<TLRPC.MessageEntity> reqMessageEntities;
-    private TLRPC.InputPeer reqPeer;
+    private TLGen_InputPeer reqPeer;
     private int reqMessageId;
     private boolean reqSum;
-    private TL_iv.RichMessage reqRichMessage;
+    private TLGen_RichMessage reqRichMessage;
     private RichMessageLayout.PreviewView richLoadingPreviewView;
     private RichMessageLayout.PreviewView richPreviewView;
 
@@ -140,8 +140,8 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
     private TranslateAlert2(
         Context context,
         String fromLanguage, String toLanguage,
-        CharSequence text, ArrayList<TLRPC.MessageEntity> entities, TLRPC.InputPeer peer, int messageId, boolean sum,
-        TL_iv.RichMessage richMessage,
+        CharSequence text, ArrayList<TLRPC.MessageEntity> entities, TLGen_InputPeer peer, int messageId, boolean sum,
+        TLGen_RichMessage richMessage,
         Theme.ResourcesProvider resourcesProvider
     ) {
         super(context, false, resourcesProvider);
@@ -340,7 +340,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         }
 
         if (reqRichMessage != null && reqPeer != null) {
-            TLRPC.TL_messages_translateRichMessage req = new TLRPC.TL_messages_translateRichMessage();
+            TLMethod_messages_translateRichMessage req = new TLMethod_messages_translateRichMessage();
             req.flags |= 1;
             req.peer = reqPeer;
             req.id.add(reqMessageId);
@@ -348,12 +348,12 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
             reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> {
                 AndroidUtilities.runOnUIThread(() -> {
                     reqId = null;
-                    if (res instanceof TLRPC.TL_messages_translatedRichMessage &&
-                        !((TLRPC.TL_messages_translatedRichMessage) res).result.isEmpty() &&
-                        ((TLRPC.TL_messages_translatedRichMessage) res).result.get(0) != null
+                    if (res instanceof TLGen_messages_TranslatedRichMessage &&
+                        !((TLGen_messages_TranslatedRichMessage) res).result.isEmpty() &&
+                        ((TLGen_messages_TranslatedRichMessage) res).result.get(0) != null
                     ) {
                         firstTranslation = false;
-                        final TL_iv.RichMessage rich = ((TLRPC.TL_messages_translatedRichMessage) res).result.get(0);
+                        final TLGen_RichMessage rich = ((TLGen_messages_TranslatedRichMessage) res).result.get(0);
                         if (richPreviewView != null) {
                             richPreviewView.set(rich);
                             adapter.updateMainView(richPreviewView);
@@ -377,8 +377,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         }
 
         if (reqSum && reqPeer != null) {
-            TLRPC.TL_messages_summarizeText req = new TLRPC.TL_messages_summarizeText();
-            req.flags |= 1;
+            TLMethod_messages_summarizeText req = new TLMethod_messages_summarizeText();
             req.peer = reqPeer;
             req.id = reqMessageId;
             req.to_lang = normalizeLanguage(lang);
@@ -406,7 +405,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
             return;
         }
 
-        TLRPC.TL_messages_translateText req = new TLRPC.TL_messages_translateText();
+        TLMethod_messages_translateText req = new TLMethod_messages_translateText();
         if (reqPeer != null) {
             req.flags |= 1;
             req.peer = reqPeer;
@@ -425,13 +424,13 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                 reqId = null;
                 if (err != null && "TRANSLATIONS_DISABLED_ALT".equalsIgnoreCase(err.text)) {
                     translateAlt();
-                } else if (res instanceof TLRPC.TL_messages_translateResult &&
-                    !((TLRPC.TL_messages_translateResult) res).result.isEmpty() &&
-                    ((TLRPC.TL_messages_translateResult) res).result.get(0) != null &&
-                    ((TLRPC.TL_messages_translateResult) res).result.get(0).text != null
+                } else if (res instanceof TLGen_messages_TranslatedText &&
+                    !((TLGen_messages_TranslatedText) res).result.isEmpty() &&
+                    ((TLGen_messages_TranslatedText) res).result.get(0) != null &&
+                    ((TLGen_messages_TranslatedText) res).result.get(0).text != null
                 ) {
                     firstTranslation = false;
-                    TLRPC.TL_textWithEntities text = preprocess(textWithEntities, ((TLRPC.TL_messages_translateResult) res).result.get(0));
+                    TLRPC.TL_textWithEntities text = preprocess(textWithEntities, ((TLGen_messages_TranslatedText) res).result.get(0));
                     CharSequence translated = SpannableStringBuilder.valueOf(text.text);
                     MessageObject.addEntitiesToText(translated, text.entities, false, true, false, false);
                     translated = preprocessText(translated);
@@ -601,8 +600,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                     }
                     String jsonString = textBuilder.toString();
 
-                    JSONTokener tokener = new JSONTokener(jsonString);
-                    JSONArray array = new JSONArray(tokener);
+                    JSONArray array = SafeJson.parseArray(jsonString);
                     JSONArray array1 = array.getJSONArray(0);
                     String sourceLanguage = null;
                     try {
@@ -1604,26 +1602,6 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
     }
 
     public static String languageName(String locale, boolean[] accusative, boolean[] genitive) {
-        return languageName(locale, accusative, genitive, false);
-    }
-
-    public static String appLanguageName(String locale) {
-        return languageName(locale, null, null, true);
-    }
-
-    public static String appLanguageName(String locale, boolean[] accusative) {
-        return languageName(locale, accusative, null, true);
-    }
-
-    public static String appLanguageName(String locale, boolean[] accusative, boolean[] genitive) {
-        return languageName(locale, accusative, genitive, true);
-    }
-
-    public static String appLanguageNameCapital(String locale) {
-        return capitalFirst(appLanguageName(locale));
-    }
-
-    private static String languageName(String locale, boolean[] accusative, boolean[] genitive, boolean inAppLanguage) {
         if (locale == null || locale.equals(TranslateController.UNKNOWN_LANGUAGE) || locale.equals("auto")) {
             return null;
         }
@@ -1649,11 +1627,9 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         }
 
         // getting language name from system
-        Locale displayLocale = inAppLanguage ? LocaleController.getInstance().getCurrentLocale() : null;
-        if (displayLocale == null) displayLocale = Locale.getDefault();
-        String systemLangName = systemLanguageName(locale, false, displayLocale);
+        String systemLangName = systemLanguageName(locale);
         if (systemLangName == null) {
-            systemLangName = systemLanguageName(simplifiedLocale, false, displayLocale);
+            systemLangName = systemLanguageName(simplifiedLocale);
         }
         if (systemLangName != null) {
             return systemLangName;
@@ -1688,10 +1664,6 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
 
     private static HashMap<String, Locale> localesByCode;
     public static String systemLanguageName(String langCode, boolean inItsOwnLocale) {
-        return systemLanguageName(langCode, inItsOwnLocale, Locale.getDefault());
-    }
-
-    private static String systemLanguageName(String langCode, boolean inItsOwnLocale, Locale displayLocale) {
         if (langCode == null) {
             return null;
         }
@@ -1712,9 +1684,9 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         try {
             Locale locale = localesByCode.get(langCode);
             if (locale != null) {
-                String name = locale.getDisplayLanguage(inItsOwnLocale ? locale : displayLocale);
+                String name = locale.getDisplayLanguage(inItsOwnLocale ? locale : Locale.getDefault());
                 if (langCode.contains("-")) {
-                    String region = locale.getDisplayCountry(inItsOwnLocale ? locale : displayLocale);
+                    String region = locale.getDisplayCountry(inItsOwnLocale ? locale : Locale.getDefault());
                     if (!TextUtils.isEmpty(region)) {
                         name += " (" + region + ")";
                     }
@@ -1814,7 +1786,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         }
     }
 
-    public static TranslateAlert2 showAlert(Context context, BaseFragment fragment, int currentAccount, TLRPC.InputPeer peer, int msgId, boolean sum, String fromLanguage, String toLanguage, CharSequence text, ArrayList<TLRPC.MessageEntity> entities, boolean noforwards, Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress, Runnable onDismiss) {
+    public static TranslateAlert2 showAlert(Context context, BaseFragment fragment, int currentAccount, TLGen_InputPeer peer, int msgId, boolean sum, String fromLanguage, String toLanguage, CharSequence text, ArrayList<TLRPC.MessageEntity> entities, boolean noforwards, Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress, Runnable onDismiss) {
         TranslateAlert2 alert = new TranslateAlert2(context, fromLanguage, toLanguage, text, entities, peer, msgId, sum, null, null) {
             @Override
             public void dismiss() {
@@ -1837,7 +1809,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         return alert;
     }
 
-    public static TranslateAlert2 showAlert(Context context, BaseFragment fragment, int currentAccount, TLRPC.InputPeer peer, int msgId, String fromLanguage, String toLanguage, TL_iv.RichMessage richMessage, boolean noforwards, Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress, Runnable onDismiss) {
+    public static TranslateAlert2 showAlert(Context context, BaseFragment fragment, int currentAccount, TLGen_InputPeer peer, int msgId, String fromLanguage, String toLanguage, TLGen_RichMessage richMessage, boolean noforwards, Utilities.CallbackReturn<URLSpan, Boolean> onLinkPress, Runnable onDismiss) {
         if (context == null) {
             return null;
         }

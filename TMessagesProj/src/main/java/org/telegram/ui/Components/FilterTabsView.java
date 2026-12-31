@@ -78,6 +78,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
@@ -2429,7 +2430,7 @@ public class FilterTabsView extends FrameLayout {
         if (!isEditing && orderChanged) {
             orderChanged = false;
             MessagesStorage.getInstance(currentAccount).saveDialogFiltersOrder();
-            TLRPC.TL_messages_updateDialogFiltersOrder req = new TLRPC.TL_messages_updateDialogFiltersOrder();
+            TLMethod_messages_updateDialogFiltersOrder req = new TLMethod_messages_updateDialogFiltersOrder();
             ArrayList<MessagesController.DialogFilter> filters = MessagesController.getInstance(currentAccount).getDialogFilters();
             for (int a = 0, N = filters.size(); a < N; a++) {
                 MessagesController.DialogFilter filter = filters.get(a);
@@ -2683,13 +2684,22 @@ public class FilterTabsView extends FrameLayout {
 
         @Override
         public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder source, @NonNull RecyclerView.ViewHolder target) {
-            if (!isEditing || !canReorder()) {
+            if (!isEditing || dragGeneration != tabsGeneration || !canReorder()) {
                 return false;
             }
             if (!app.nimarkogram.messenger.AppConfig.tabsHideAllChats && MessagesController.getInstance(currentAccount).premiumFeaturesBlocked() && ((source.getAdapterPosition() == 0 || target.getAdapterPosition() == 0) && !UserConfig.getInstance(currentAccount).isPremium())) {
                 return false;
             }
-            return adapter.swapElements(source.getAdapterPosition(), target.getAdapterPosition());
+            int from = source.getAdapterPosition();
+            int to = target.getAdapterPosition();
+            if (from < 0 || to < 0 || from >= tabs.size() || to >= tabs.size() || from == to) return false;
+            int step = from < to ? 1 : -1;
+            for (int i = from; i != to; i += step) {
+                if (!isEditing || dragGeneration != tabsGeneration || !adapter.swapElements(i, i + step)) {
+                    return i != from;
+                }
+            }
+            return true;
         }
 
         private long dragGeneration = -1;

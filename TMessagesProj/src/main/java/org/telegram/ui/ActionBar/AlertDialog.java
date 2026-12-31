@@ -22,6 +22,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -37,6 +38,7 @@ import android.os.Build;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -62,6 +64,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -236,7 +243,6 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     private LineProgressView lineProgressView;
     private TextView lineProgressViewPercent;
     private OnButtonClickListener onBackButtonListener;
-    private int[] containerViewLocation = new int[2];
 
     public interface OnButtonClickListener {
         void onClick(AlertDialog dialog, int which);
@@ -249,6 +255,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
     private float blurOpacity;
     private GlassSourceBitmap blurSource;
+    private final Matrix blurSourceMatrix = new Matrix();
     private BlurredBackgroundDrawable blurDrawable;
 
     private boolean focusable;
@@ -365,7 +372,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
     public AlertDialog(Context context, int progressStyle, Theme.ResourcesProvider resourcesProvider) {
         super(context, R.style.TransparentDialog);
-        this.resourcesProvider = resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
+        this.resourcesProvider = resourcesProvider;
 
         progressViewStyle = progressStyle;
         backgroundColor = getThemedColor(backgroundColorKey = Theme.key_dialogBackground);
@@ -391,7 +398,9 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         if (!AndroidUtilities.isSafeToShow(getContext())) return;
         dismissed = false;
         super.show();
-        startEnterAnimation();
+        if (presenter != null) {
+            presenter.startEnter();
+        }
         if (progressViewContainer != null && progressViewStyle == ALERT_TYPE_SPINNER) {
             progressViewContainer.setScaleX(0);
             progressViewContainer.setScaleY(0);
@@ -573,22 +582,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                         }
 
                         final int dialogWidth = Math.min(maxWidth, calculatedWidth) + backgroundPaddings.left + backgroundPaddings.right;
-                        if (needStarsBalance) {
-                            final ViewGroup.LayoutParams lp = getLayoutParams();
-                            if (lp != null && lp.width != dialogWidth) {
-                                lp.width = dialogWidth;
-                                requestLayout();
-                            }
-                            return;
-                        }
-                        Window window = getWindow();
-                        WindowManager.LayoutParams params = new WindowManager.LayoutParams();
-                        params.copyFrom(window.getAttributes());
-                        params.width = dialogWidth;
-                        try {
-                            window.setAttributes(params);
-                        } catch (Throwable e) {
-                            FileLog.e(e);
+                        if (presenter != null) {
+                            presenter.setCardWidth(dialogWidth);
                         }
                     });
                 }
@@ -614,7 +609,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 onScrollChangedListener.onScrollChanged();
             }
 
-            getLocationOnScreen(containerViewLocation);
+            updateBlurPosition();
         }
 
         @Override
@@ -632,19 +627,34 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
         private Paint backgroundPaint;
         private final Rect blurDrawableBounds = new Rect();
-        private final int[] locationTmp = new int[2];
+        private final int[] parentLocation = new int[2];
+        private final Matrix blurMatrix = new Matrix();
+        private float blurX, blurY, blurScaleX = 1f, blurScaleY = 1f;
 
         private final ViewTreeObserver.OnPreDrawListener blurLocationListener = () -> {
-            if (blurDrawable != null) {
-                getLocationOnScreen(locationTmp);
-                if (locationTmp[0] != containerViewLocation[0] || locationTmp[1] != containerViewLocation[1]) {
-                    containerViewLocation[0] = locationTmp[0];
-                    containerViewLocation[1] = locationTmp[1];
-                    invalidate();
-                }
+            if (blurDrawable != null && updateBlurPosition()) {
+                invalidate();
             }
             return true;
         };
+
+        private boolean updateBlurPosition() {
+            if (!(getParent() instanceof View)) {
+                return false;
+            }
+            ((View) getParent()).getLocationOnScreen(parentLocation);
+            final float scaleX = getScaleX(), scaleY = getScaleY();
+            final float x = parentLocation[0] + getLeft() + getTranslationX() + getPivotX() * (1f - scaleX);
+            final float y = parentLocation[1] + getTop() + getTranslationY() + getPivotY() * (1f - scaleY);
+            if (x == blurX && y == blurY && scaleX == blurScaleX && scaleY == blurScaleY) {
+                return false;
+            }
+            blurX = x;
+            blurY = y;
+            blurScaleX = scaleX;
+            blurScaleY = scaleY;
+            return true;
+        }
 
         @Override
         protected void onAttachedToWindow() {
@@ -681,7 +691,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
                 if (blurDrawable != null) {
                     blurDrawable.setRadius(r);
-                    blurDrawable.setSourceOffset(containerViewLocation[0], containerViewLocation[1]);
+                    blurMatrix.set(blurSourceMatrix);
+                    blurMatrix.postTranslate(-blurX, -blurY);
+                    blurMatrix.postScale(blurScaleX != 0f ? 1f / blurScaleX : 1f, blurScaleY != 0f ? 1f / blurScaleY : 1f);
+                    blurMatrix.postTranslate(blurX, blurY);
+                    blurSource.setMatrix(blurMatrix);
+                    blurDrawable.setSourceOffset(blurX, blurY);
                     AndroidUtilities.rectTmp.roundOut(blurDrawableBounds);
                     blurDrawableBounds.right = (int) AndroidUtilities.rectTmp.right;
                     blurDrawableBounds.bottom = (int) AndroidUtilities.rectTmp.bottom;
@@ -962,39 +977,13 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 drawBackground = false;
             }
         }
-        View rootView = containerView;
-        if (needStarsBalance) {
-            if (fullscreenContainerView == null) {
-                fullscreenContainerView = new FrameLayout(getContext());
-                fullscreenContainerView.setOnClickListener(v -> {
-                    dismiss();
-                });
-            }
-            if (starsBalanceCloud == null) {
-                starsBalanceCloud = new BalanceCloud(getContext(), starsCurrentAccount, resourcesProvider);
-                ScaleStateListAnimator.apply(starsBalanceCloud);
-                starsBalanceCloud.setOnClickListener(v -> {
-                    new StarsIntroActivity.StarsOptionsSheet(getContext(), starsCurrentAccount, resourcesProvider).show();
-                });
-            }
-            AndroidUtilities.removeFromParent(containerView);
-            AndroidUtilities.removeFromParent(starsBalanceCloud);
-            fullscreenContainerView.addView(containerView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
-            fullscreenContainerView.addView(starsBalanceCloud, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 48, 0, 0));
-            rootView = fullscreenContainerView;
+        if (presenter != null) {
+            presenter.cancel();
         }
+        presenter = needStarsBalance ? new ScreenWindow() : new CardWindow();
+        final View rootView = presenter.createRoot();
         if (setContent) {
-            if (needStarsBalance) {
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-                lp.gravity = Gravity.FILL;
-                setContentView(rootView, lp);
-            } else if (customWidth > 0) {
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.gravity = Gravity.CENTER;
-                setContentView(rootView, lp);
-            } else {
-                setContentView(rootView);
-            }
+            presenter.setContentView(rootView);
         }
 
         final boolean hasButtons = positiveButtonText != null || negativeButtonText != null || negative2ButtonText != null || neutralButtonText != null;
@@ -1552,47 +1541,16 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         }
 
         Window window = getWindow();
+        presenter.prepareWindow(window, setContent);
         WindowManager.LayoutParams params = new WindowManager.LayoutParams();
         params.copyFrom(window.getAttributes());
-        if (needStarsBalance) {
-            params.width = WindowManager.LayoutParams.MATCH_PARENT;
-            params.height = WindowManager.LayoutParams.MATCH_PARENT;
-            params.flags |= WindowManager.LayoutParams.FLAG_FULLSCREEN;
-
-            lastScreenWidth = AndroidUtilities.displaySize.x;
-            containerView.getLayoutParams().width = getDialogWidth();
-            window.setWindowAnimations(R.style.DialogNoAnimation);
-        } else if (progressViewStyle == ALERT_TYPE_SPINNER) {
-            params.width = WindowManager.LayoutParams.MATCH_PARENT;
-        } else {
-            if (dimEnabled && !dimCustom) {
-                params.dimAmount = dimAlpha;
-                params.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
-            } else {
-                params.dimAmount = 0f;
-                params.flags ^= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
-            }
-
-            lastScreenWidth = AndroidUtilities.displaySize.x;
-            params.width = getDialogWidth();
-        }
-        if (setContent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            animatesWindow = true;
-            windowContentView = rootView;
-            window.setWindowAnimations(R.style.DialogNoAnimation);
-            windowDim = (params.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0 ? params.dimAmount : 0f;
-            if (windowDim > 0f) {
-                params.dimAmount = 0f;
-            }
-        }
+        lastScreenWidth = AndroidUtilities.displaySize.x;
+        presenter.setUpWindow(window, params, setContent);
         if (customView == null || !checkFocusable || !canTextInput(customView)) {
             params.flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
         } else {
             params.flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
             params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
-        }
-        if (Build.VERSION.SDK_INT >= 28) {
-            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
         }
 
         if (blurredBackground) {
@@ -1620,8 +1578,16 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     }
 
     private int getBlurTint() {
-        final int dimColor = ColorUtils.setAlphaComponent(0xFF000000, (int) (0xFF * dimAlpha));
+        final float dim = presenter != null ? presenter.getCurrentDim() : dimAlpha;
+        final int dimColor = ColorUtils.setAlphaComponent(0xFF000000, (int) (0xFF * dim));
         return ColorUtils.compositeColors(Theme.multAlpha(backgroundColor, blurOpacity), dimColor);
+    }
+
+    private void onDimChanged() {
+        if (blurDrawable != null) {
+            blurDrawable.updateColors();
+            containerView.invalidate();
+        }
     }
 
     private void prepareBlurSnapshot() {
@@ -1638,6 +1604,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 (float) AndroidUtilities.displaySize.x / bitmap.getWidth(),
                 (float) (AndroidUtilities.displaySize.y + AndroidUtilities.statusBarHeight + AndroidUtilities.navigationBarHeight) / bitmap.getHeight());
             blurSource.setMatrix(matrix);
+            blurSourceMatrix.set(matrix);
 
             blurDrawable = new BlurredBackgroundDrawableViewFactory(blurSource).create(containerView,
                 new BlurredBackgroundProviderBuilder(resourcesProvider)
@@ -1884,31 +1851,25 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         if (cancelDialog != null) {
             cancelDialog.dismiss();
         }
-        if (!startExitAnimation()) {
+        if (presenter == null || !presenter.startExit()) {
             dismissWindow();
         }
     }
 
     @Override
     public void onDetachedFromWindow() {
-        stopWindowAnimations();
+        if (presenter != null) {
+            presenter.onWindowRemoved();
+        }
         AndroidUtilities.cancelRunOnUIThread(showRunnable);
         releaseBlurSnapshot();
         super.onDetachedFromWindow();
     }
 
-    private void stopWindowAnimations() {
-        if (exiting && !exitKeyboardHidden && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && getWindow() != null) {
-            View decor = getWindow().peekDecorView();
-            if (decor != null) decor.setWindowInsetsAnimationCallback(null);
-        }
-        exiting = false;
-        AndroidUtilities.cancelRunOnUIThread(exitTimeout);
-        cancelWindowAnimation();
-    }
-
     private void dismissWindow() {
-        stopWindowAnimations();
+        if (presenter != null) {
+            presenter.onWindowRemoved();
+        }
         try {
             super.dismiss();
         } catch (Throwable ignore) {
@@ -1923,175 +1884,624 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
     private static final float WINDOW_ANIMATION_SCALE = 0.9f;
     private static final long WINDOW_ANIMATION_SCALE_DURATION = 220;
     private static final long WINDOW_ANIMATION_ALPHA_DURATION = 150;
+    private static final float CLOUD_ANIMATION_SCALE = 0.8f;
     private static final long EXIT_TIMEOUT = 500;
-
-    private boolean animatesWindow;
-    private View windowContentView;
-    private float windowDim;
-    private AnimatorSet windowAnimator;
-    private ValueAnimator dimAnimator;
-    private boolean exiting, exitAnimationEnded, exitKeyboardHidden;
-    private final Runnable exitTimeout = this::dismissWindow;
-    private boolean enterDimPending;
-    private final Runnable enterDimFallback = this::startEnterDim;
     private static final long ENTER_DIM_FALLBACK = 500;
 
-    private void cancelWindowAnimation() {
-        if (windowAnimator != null) {
-            final AnimatorSet animator = windowAnimator;
-            windowAnimator = null;
-            animator.cancel();
+    private WindowPresenter presenter;
+
+    private abstract class WindowPresenter {
+
+        private AnimatorSet animator;
+        private boolean exiting, exitAnimationEnded, exitKeyboardHidden;
+        private int exitId;
+        private final Runnable exitTimeout = AlertDialog.this::dismissWindow;
+        private View enterStartView;
+        private ViewTreeObserver.OnPreDrawListener enterStart;
+        protected boolean animates;
+
+        abstract View createRoot();
+
+        abstract void setContentView(View root);
+
+        void prepareWindow(Window window, boolean setContent) {
+
         }
-        enterDimPending = false;
-        AndroidUtilities.cancelRunOnUIThread(enterDimFallback);
-        if (dimAnimator != null) {
-            final ValueAnimator animator = dimAnimator;
-            dimAnimator = null;
-            animator.cancel();
+
+        abstract void setUpWindow(Window window, WindowManager.LayoutParams params, boolean setContent);
+
+        abstract void setCardWidth(int width);
+
+        abstract View getFadeView();
+
+        abstract boolean scalesCard();
+
+        @Nullable
+        View getScaledExtra() {
+            return null;
+        }
+
+        abstract void startEnterDim();
+
+        @Nullable
+        abstract Animator createExitDim();
+
+        abstract void cancelDim();
+
+        abstract float getCurrentDim();
+
+        void onWindowFocusChanged(boolean hasFocus) {
+
+        }
+
+        final boolean isExiting() {
+            return exiting;
+        }
+
+        final void cancel() {
+            removeEnterStart();
+            if (animator != null) {
+                final AnimatorSet a = animator;
+                animator = null;
+                a.cancel();
+            }
+            cancelDim();
+        }
+
+        final void startEnter() {
+            if (!animates || containerView == null) {
+                return;
+            }
+            final boolean fromExit = exiting;
+            exiting = false;
+            exitId++;
+            AndroidUtilities.cancelRunOnUIThread(exitTimeout);
+            cancel();
+            if (!fromExit) {
+                if (scalesCard()) {
+                    containerView.setScaleX(WINDOW_ANIMATION_SCALE);
+                    containerView.setScaleY(WINDOW_ANIMATION_SCALE);
+                }
+                final View extra = getScaledExtra();
+                if (extra != null) {
+                    extra.setScaleX(CLOUD_ANIMATION_SCALE);
+                    extra.setScaleY(CLOUD_ANIMATION_SCALE);
+                }
+                getFadeView().setAlpha(0f);
+            }
+            final Window window = getWindow();
+            final View decor = window != null ? window.peekDecorView() : null;
+            if (fromExit || decor == null || !decor.isAttachedToWindow() || decor.isLaidOut()) {
+                runEnter();
+                return;
+            }
+            enterStartView = decor;
+            enterStart = () -> {
+                removeEnterStart();
+                runEnter();
+                return true;
+            };
+            decor.getViewTreeObserver().addOnPreDrawListener(enterStart);
+        }
+
+        private void runEnter() {
+            animator = createAnimator(1f, 1f, null);
+            animator.start();
+            startEnterDim();
+        }
+
+        private void removeEnterStart() {
+            if (enterStart != null) {
+                final ViewTreeObserver observer = enterStartView.getViewTreeObserver();
+                if (observer.isAlive()) {
+                    observer.removeOnPreDrawListener(enterStart);
+                }
+                enterStart = null;
+                enterStartView = null;
+            }
+        }
+
+        final boolean startExit() {
+            if (!animates || containerView == null || !AlertDialog.super.isShowing()) {
+                return false;
+            }
+            final Window window = getWindow();
+            final View decor = window != null ? window.peekDecorView() : null;
+            if (decor == null || !decor.isAttachedToWindow()) {
+                return false;
+            }
+            final Activity activity = AndroidUtilities.findActivity(getContext());
+            if (activity != null && (activity.isFinishing() || activity.isDestroyed())) {
+                return false;
+            }
+            cancel();
+            exiting = true;
+            exitId++;
+            exitAnimationEnded = false;
+            exitKeyboardHidden = !(Build.VERSION.SDK_INT >= 30 && KeyboardHide.start(decor, () -> {
+                exitKeyboardHidden = true;
+                finishExitIfDone();
+            }));
+            final AnimatorSet a = animator = createAnimator(WINDOW_ANIMATION_SCALE, 0f, createExitDim());
+            a.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animator == a) {
+                        animator = null;
+                        exitAnimationEnded = true;
+                        finishExitIfDone();
+                    }
+                }
+            });
+            a.start();
+            AndroidUtilities.runOnUIThread(exitTimeout, EXIT_TIMEOUT + (long) (WINDOW_ANIMATION_SCALE_DURATION * getAnimatorDurationScale()));
+            return true;
+        }
+
+        final void onWindowRemoved() {
+            if (exiting && !exitKeyboardHidden && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && getWindow() != null) {
+                final View decor = getWindow().peekDecorView();
+                if (decor != null) decor.setWindowInsetsAnimationCallback(null);
+            }
+            exiting = false;
+            AndroidUtilities.cancelRunOnUIThread(exitTimeout);
+            cancel();
+        }
+
+        private float getAnimatorDurationScale() {
+            try {
+                return Math.max(0f, Settings.Global.getFloat(getContext().getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f));
+            } catch (Throwable e) {
+                return 1f;
+            }
+        }
+
+        private void finishExitIfDone() {
+            if (exiting && exitAnimationEnded && exitKeyboardHidden) {
+                removeAfterLastFrame();
+            }
+        }
+
+        private void removeAfterLastFrame() {
+            final Window window = getWindow();
+            final View decor = window != null ? window.peekDecorView() : null;
+            if (decor == null || !decor.isAttachedToWindow()) {
+                dismissWindow();
+                return;
+            }
+            final int id = exitId;
+            final Runnable remove = () -> {
+                if (exiting && exitId == id) {
+                    dismissWindow();
+                }
+            };
+            final Runnable afterFrame = () -> decor.postOnAnimation(remove);
+            decor.invalidate();
+            if (Build.VERSION.SDK_INT >= 29) {
+                FrameCommit.register(decor, afterFrame);
+            } else {
+                decor.postOnAnimation(afterFrame);
+            }
+        }
+
+        private AnimatorSet createAnimator(float scale, float alpha, @Nullable Animator dim) {
+            final ArrayList<Animator> animators = new ArrayList<>();
+            if (scalesCard()) {
+                addScaleAnimators(animators, containerView, scale);
+            }
+            final View extra = getScaledExtra();
+            if (extra != null) {
+                addScaleAnimators(animators, extra, scale == 1f ? 1f : CLOUD_ANIMATION_SCALE);
+            }
+            final View fadeView = getFadeView();
+            final ObjectAnimator alphaAnimator = ObjectAnimator.ofFloat(fadeView, View.ALPHA, fadeView.getAlpha(), alpha);
+            alphaAnimator.setDuration(WINDOW_ANIMATION_ALPHA_DURATION).setInterpolator(new DecelerateInterpolator(1.5f));
+            animators.add(alphaAnimator);
+            if (dim != null) {
+                animators.add(dim);
+            }
+            final AnimatorSet set = new AnimatorSet();
+            set.playTogether(animators);
+            return set;
+        }
+
+        private void addScaleAnimators(ArrayList<Animator> animators, View view, float scale) {
+            final Interpolator scaleInterpolator = new DecelerateInterpolator(2.5f);
+            final ObjectAnimator scaleX = ObjectAnimator.ofFloat(view, View.SCALE_X, view.getScaleX(), scale);
+            final ObjectAnimator scaleY = ObjectAnimator.ofFloat(view, View.SCALE_Y, view.getScaleY(), scale);
+            scaleX.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(scaleInterpolator);
+            scaleY.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(scaleInterpolator);
+            animators.add(scaleX);
+            animators.add(scaleY);
+        }
+
+        final ValueAnimator createDimAnimator(float from, float to, Utilities.Callback<Float> onUpdate) {
+            final ValueAnimator a = ValueAnimator.ofFloat(from, to);
+            a.addUpdateListener(v -> onUpdate.run((float) v.getAnimatedValue()));
+            a.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(CubicBezierInterpolator.EASE_OUT);
+            return a;
         }
     }
 
-    private void startEnterDim() {
-        if (!enterDimPending) {
-            return;
-        }
-        enterDimPending = false;
-        AndroidUtilities.cancelRunOnUIThread(enterDimFallback);
-        animateDim(windowDim);
-    }
+    private final class CardWindow extends WindowPresenter {
 
-    private void animateDim(float dim) {
-        final Window window = getWindow();
-        final View decor = window == null ? null : window.peekDecorView();
-        if (decor == null || windowDim <= 0f || !super.isShowing()) {
-            return;
+        private float windowDim;
+        private ValueAnimator dimAnimator;
+        private boolean enterDimPending;
+        private final Runnable enterDimFallback = this::runPendingEnterDim;
+
+        @Override
+        View createRoot() {
+            return containerView;
         }
-        if (dimAnimator != null) {
-            dimAnimator.cancel();
+
+        @Override
+        void setContentView(View root) {
+            if (customWidth > 0) {
+                final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.gravity = Gravity.CENTER;
+                AlertDialog.this.setContentView(root, lp);
+            } else {
+                AlertDialog.this.setContentView(root);
+            }
         }
-        final ValueAnimator animator = dimAnimator = ValueAnimator.ofFloat(window.getAttributes().dimAmount, dim);
-        animator.addUpdateListener(a -> {
-            if (dimAnimator != animator) return;
-            if (super.isShowing() && decor.isAttachedToWindow() && window.peekDecorView() == decor) {
-                try {
-                    window.setDimAmount((float) a.getAnimatedValue());
-                    return;
-                } catch (IllegalArgumentException error) {
-                    if (error.getMessage() == null || !error.getMessage().contains("not attached to window manager")) throw error;
+
+        @Override
+        void setUpWindow(Window window, WindowManager.LayoutParams params, boolean setContent) {
+            if (progressViewStyle == ALERT_TYPE_SPINNER) {
+                params.width = WindowManager.LayoutParams.MATCH_PARENT;
+            } else {
+                if (dimEnabled && !dimCustom) {
+                    params.dimAmount = dimAlpha;
+                    params.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+                } else {
+                    params.dimAmount = 0f;
+                    params.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+                }
+                params.width = getDialogWidth();
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            }
+            if (setContent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                animates = true;
+                params.windowAnimations = R.style.DialogNoAnimation;
+                windowDim = (params.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0 ? params.dimAmount : 0f;
+                if (windowDim > 0f) {
+                    params.dimAmount = 0f;
                 }
             }
-            dimAnimator = null;
-            animator.cancel();
-        });
-        animator.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(CubicBezierInterpolator.EASE_BOTH);
-        animator.start();
+        }
+
+        @Override
+        void setCardWidth(int width) {
+            final Window window = getWindow();
+            final WindowManager.LayoutParams params = new WindowManager.LayoutParams();
+            params.copyFrom(window.getAttributes());
+            params.width = width;
+            try {
+                window.setAttributes(params);
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        }
+
+        @Override
+        View getFadeView() {
+            return containerView;
+        }
+
+        @Override
+        boolean scalesCard() {
+            return true;
+        }
+
+        @Override
+        void startEnterDim() {
+            final Window window = getWindow();
+            final View decor = window != null ? window.peekDecorView() : null;
+            enterDimPending = true;
+            final boolean takesInput = window != null && (window.getAttributes().flags & WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM) == 0;
+            if (!takesInput || decor != null && decor.hasWindowFocus()) {
+                runPendingEnterDim();
+            } else {
+                AndroidUtilities.runOnUIThread(enterDimFallback, ENTER_DIM_FALLBACK);
+            }
+        }
+
+        @Override
+        void cancelDim() {
+            enterDimPending = false;
+            AndroidUtilities.cancelRunOnUIThread(enterDimFallback);
+            if (dimAnimator != null) {
+                final ValueAnimator a = dimAnimator;
+                dimAnimator = null;
+                a.cancel();
+            }
+        }
+
+        @Override
+        void onWindowFocusChanged(boolean hasFocus) {
+            if (hasFocus && enterDimPending) {
+                AndroidUtilities.cancelRunOnUIThread(enterDimFallback);
+                AndroidUtilities.runOnUIThread(enterDimFallback);
+            }
+        }
+
+        private void runPendingEnterDim() {
+            if (!enterDimPending) {
+                return;
+            }
+            enterDimPending = false;
+            AndroidUtilities.cancelRunOnUIThread(enterDimFallback);
+            final Animator a = createDim(windowDim);
+            if (a != null) {
+                a.start();
+            }
+        }
+
+        @Override
+        Animator createExitDim() {
+            return createDim(0f);
+        }
+
+        @Nullable
+        private Animator createDim(float dim) {
+            final Window window = getWindow();
+            final View decor = window == null ? null : window.peekDecorView();
+            if (decor == null || windowDim <= 0f || !AlertDialog.super.isShowing()) {
+                return null;
+            }
+            if (dimAnimator != null) {
+                dimAnimator.cancel();
+            }
+            final ValueAnimator[] holder = new ValueAnimator[1];
+            return holder[0] = dimAnimator = createDimAnimator(window.getAttributes().dimAmount, dim, value -> {
+                if (dimAnimator != holder[0]) return;
+                if (AlertDialog.super.isShowing() && decor.isAttachedToWindow() && window.peekDecorView() == decor) {
+                    try {
+                        window.setDimAmount(value);
+                    } catch (IllegalArgumentException error) {
+                        if (error.getMessage() == null || !error.getMessage().contains("not attached to window manager")) throw error;
+                        cancelDim();
+                        return;
+                    }
+                    onDimChanged();
+                } else {
+                    cancelDim();
+                }
+            });
+        }
+
+        @Override
+        float getCurrentDim() {
+            final Window window = getWindow();
+            if (!animates || window == null) {
+                return dimAlpha;
+            }
+            return window.getAttributes().dimAmount;
+        }
+    }
+
+    private final class ScreenWindow extends WindowPresenter {
+
+        private ScreenRootView root;
+        private FrameLayout content;
+        private FrameLayout cloudFrame;
+        private ValueAnimator dimAnimator;
+
+        @Override
+        View createRoot() {
+            root = new ScreenRootView(getContext());
+            content = new FrameLayout(getContext());
+            root.addView(content, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            root.setOnClickListener(v -> onTouchAround());
+            if (starsBalanceCloud == null) {
+                starsBalanceCloud = new BalanceCloud(getContext(), starsCurrentAccount, resourcesProvider);
+                ScaleStateListAnimator.apply(starsBalanceCloud);
+                starsBalanceCloud.setOnClickListener(v -> {
+                    new StarsIntroActivity.StarsOptionsSheet(getContext(), starsCurrentAccount, resourcesProvider).show();
+                });
+            }
+            AndroidUtilities.removeFromParent(containerView);
+            AndroidUtilities.removeFromParent(starsBalanceCloud);
+            cloudFrame = new FrameLayout(getContext());
+            cloudFrame.setClipChildren(false);
+            cloudFrame.addView(starsBalanceCloud, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+            content.addView(containerView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+            content.addView(cloudFrame, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 16, 0, 0));
+            ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+                final Insets i = AndroidUtilities.getDefaultWindowInsets(insets, true);
+                content.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+            fullscreenContainerView = content;
+            return root;
+        }
+
+        @Override
+        void setContentView(View root) {
+            AlertDialog.this.setContentView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        @Override
+        void prepareWindow(Window window, boolean setContent) {
+            if (!setContent) {
+                return;
+            }
+            AndroidUtilities.enableEdgeToEdge(window);
+            final Activity activity = AndroidUtilities.findActivity(getContext());
+            if (activity != null && activity.getWindow() != null) {
+                final Window activityWindow = activity.getWindow();
+                final WindowInsetsControllerCompat from = WindowCompat.getInsetsController(activityWindow, activityWindow.getDecorView());
+                final int flags = activityWindow.getDecorView().getSystemUiVisibility();
+                AndroidUtilities.setLightStatusBar(window, from.isAppearanceLightStatusBars() || (flags & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) != 0);
+                AndroidUtilities.setLightNavigationBar(AlertDialog.this, from.isAppearanceLightNavigationBars() || AndroidUtilities.getLightNavigationBar(activityWindow));
+            }
+        }
+
+        @Override
+        void setUpWindow(Window window, WindowManager.LayoutParams params, boolean setContent) {
+            final float dim = dimEnabled && !dimCustom ? dimAlpha : 0f;
+            root.setDimColor(ColorUtils.setAlphaComponent(Color.BLACK, (int) (0xFF * dim)));
+            params.width = WindowManager.LayoutParams.MATCH_PARENT;
+            params.height = WindowManager.LayoutParams.MATCH_PARENT;
+            params.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            params.dimAmount = setContent ? 0f : dim;
+            params.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
+            if (Build.VERSION.SDK_INT < 30) {
+                params.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR;
+            }
+            AndroidUtilities.applyEdgeToEdgeLayoutParams(params);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowFit.fitNoInsets(params);
+            }
+            containerView.getLayoutParams().width = getDialogWidth();
+            if (setContent) {
+                animates = true;
+                params.windowAnimations = R.style.DialogNoAnimation;
+            }
+        }
+
+        @Override
+        void setCardWidth(int width) {
+            final ViewGroup.LayoutParams lp = containerView.getLayoutParams();
+            if (lp != null && lp.width != width) {
+                lp.width = width;
+                containerView.requestLayout();
+            }
+        }
+
+        @Override
+        View getFadeView() {
+            return content;
+        }
+
+        @Override
+        boolean scalesCard() {
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || !blurredBackground || blurredNativeBackground;
+        }
+
+        @Override
+        View getScaledExtra() {
+            return cloudFrame;
+        }
+
+        @Override
+        void startEnterDim() {
+            createDim(1f).start();
+        }
+
+        @Override
+        Animator createExitDim() {
+            return createDim(0f);
+        }
+
+        private Animator createDim(float dim) {
+            if (dimAnimator != null) {
+                dimAnimator.cancel();
+            }
+            final ValueAnimator[] holder = new ValueAnimator[1];
+            return holder[0] = dimAnimator = createDimAnimator(root.getDim(), dim, value -> {
+                if (dimAnimator == holder[0]) {
+                    root.setDim(value);
+                    onDimChanged();
+                }
+            });
+        }
+
+        @Override
+        float getCurrentDim() {
+            return root == null ? 0f : Color.alpha(root.getDimColor()) / 255f * root.getDim();
+        }
+
+        @Override
+        void cancelDim() {
+            if (dimAnimator != null) {
+                final ValueAnimator a = dimAnimator;
+                dimAnimator = null;
+                a.cancel();
+            }
+        }
+    }
+
+    private static final class ScreenRootView extends FrameLayout {
+
+        private int dimColor;
+        private float dim;
+
+        ScreenRootView(Context context) {
+            super(context);
+        }
+
+        void setDimColor(int color) {
+            dimColor = color;
+            invalidate();
+        }
+
+        float getDim() {
+            return dim;
+        }
+
+        int getDimColor() {
+            return dimColor;
+        }
+
+        void setDim(float value) {
+            if (dim != value) {
+                dim = value;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void dispatchDraw(@NonNull Canvas canvas) {
+            if (dim > 0f && Color.alpha(dimColor) > 0) {
+                canvas.drawColor(Theme.multAlpha(dimColor, dim));
+            }
+            super.dispatchDraw(canvas);
+        }
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && enterDimPending) {
-            AndroidUtilities.cancelRunOnUIThread(enterDimFallback);
-            AndroidUtilities.runOnUIThread(enterDimFallback);
+        if (presenter != null) {
+            presenter.onWindowFocusChanged(hasFocus);
         }
     }
 
-    private void startEnterAnimation() {
-        if (!animatesWindow || containerView == null || windowContentView == null) {
-            return;
-        }
-        final boolean fromExit = exiting;
-        stopWindowAnimations();
-        if (!fromExit) {
-            containerView.setScaleX(WINDOW_ANIMATION_SCALE);
-            containerView.setScaleY(WINDOW_ANIMATION_SCALE);
-            windowContentView.setAlpha(0f);
-        }
-        windowAnimator = createWindowAnimator(1f, 1f);
-        windowAnimator.start();
-        final View decor = getWindow() != null ? getWindow().peekDecorView() : null;
-        if (decor != null && decor.hasWindowFocus()) {
-            animateDim(windowDim);
-        } else {
-            enterDimPending = true;
-            AndroidUtilities.runOnUIThread(enterDimFallback, ENTER_DIM_FALLBACK);
-        }
-    }
-
-    private boolean startExitAnimation() {
-        if (!animatesWindow || containerView == null || windowContentView == null || !super.isShowing()) {
-            return false;
-        }
-        final Window window = getWindow();
-        final View decor = window != null ? window.peekDecorView() : null;
-        if (decor == null || !decor.isAttachedToWindow()) {
-            return false;
-        }
-        final Activity activity = AndroidUtilities.findActivity(getContext());
-        if (activity != null && (activity.isFinishing() || activity.isDestroyed())) {
-            return false;
-        }
-        cancelWindowAnimation();
-        exiting = true;
-        exitAnimationEnded = false;
-        exitKeyboardHidden = !(Build.VERSION.SDK_INT >= 30 && KeyboardHide.start(decor, () -> {
-            exitKeyboardHidden = true;
-            finishExitIfDone();
-        }));
-        final AnimatorSet animator = windowAnimator = createWindowAnimator(WINDOW_ANIMATION_SCALE, 0f);
-        animator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                if (windowAnimator == animator) {
-                    windowAnimator = null;
-                    exitAnimationEnded = true;
-                    finishExitIfDone();
-                }
-            }
-        });
-        AndroidUtilities.runOnUIThread(exitTimeout, EXIT_TIMEOUT);
-        animateDim(0f);
-        animator.start();
-        return true;
-    }
-
-    private void finishExitIfDone() {
-        if (exiting && exitAnimationEnded && exitKeyboardHidden) {
-            dismissWindow();
-        }
-    }
-
-    private AnimatorSet createWindowAnimator(float scale, float alpha) {
-        final Interpolator scaleInterpolator = new DecelerateInterpolator(2.5f);
-        final Interpolator alphaInterpolator = new DecelerateInterpolator(1.5f);
-        final ArrayList<Animator> animators = new ArrayList<>();
-        final ObjectAnimator scaleX = ObjectAnimator.ofFloat(containerView, View.SCALE_X, containerView.getScaleX(), scale);
-        final ObjectAnimator scaleY = ObjectAnimator.ofFloat(containerView, View.SCALE_Y, containerView.getScaleY(), scale);
-        scaleX.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(scaleInterpolator);
-        scaleY.setDuration(WINDOW_ANIMATION_SCALE_DURATION).setInterpolator(scaleInterpolator);
-        animators.add(scaleX);
-        animators.add(scaleY);
-        final ObjectAnimator alphaAnimator = ObjectAnimator.ofFloat(windowContentView, View.ALPHA, windowContentView.getAlpha(), alpha);
-        alphaAnimator.setDuration(WINDOW_ANIMATION_ALPHA_DURATION).setInterpolator(alphaInterpolator);
-        animators.add(alphaAnimator);
-        final AnimatorSet set = new AnimatorSet();
-        set.playTogether(animators);
-        return set;
+    private boolean isExiting() {
+        return presenter != null && presenter.isExiting();
     }
 
     @Override
     public boolean isShowing() {
-        return super.isShowing() && !exiting;
+        return super.isShowing() && !isExiting();
     }
 
     @Override
     public boolean dispatchTouchEvent(@NonNull MotionEvent ev) {
-        return exiting || super.dispatchTouchEvent(ev);
+        return isExiting() || super.dispatchTouchEvent(ev);
     }
 
     @Override
     public boolean dispatchKeyEvent(@NonNull KeyEvent event) {
-        return exiting || super.dispatchKeyEvent(event);
+        return isExiting() || super.dispatchKeyEvent(event);
+    }
+
+    @RequiresApi(30)
+    private static final class WindowFit {
+        static void fitNoInsets(WindowManager.LayoutParams params) {
+            params.setFitInsetsTypes(0);
+        }
+    }
+
+    @RequiresApi(29)
+    private static final class FrameCommit {
+        static void register(View view, Runnable callback) {
+            view.getViewTreeObserver().registerFrameCommitCallback(callback);
+        }
     }
 
     @RequiresApi(30)
@@ -2135,9 +2545,27 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         blurDrawable = null;
     }
 
+    private boolean cancelable = true, canceledOnTouchOutside = true;
+
+    @Override
+    public void setCancelable(boolean flag) {
+        super.setCancelable(flag);
+        cancelable = flag;
+    }
+
     @Override
     public void setCanceledOnTouchOutside(boolean cancel) {
         super.setCanceledOnTouchOutside(cancel);
+        canceledOnTouchOutside = cancel;
+        if (cancel) {
+            cancelable = true;
+        }
+    }
+
+    private void onTouchAround() {
+        if (cancelable && canceledOnTouchOutside && isShowing()) {
+            cancel();
+        }
     }
 
     public void setTopImage(int resId, int backgroundColor) {

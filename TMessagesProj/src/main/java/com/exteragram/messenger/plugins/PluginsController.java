@@ -402,12 +402,12 @@ public class PluginsController {
         catch (Throwable t) { return null; }
     }
 
-    public org.telegram.tgnet.TLRPC.Update executeUpdateHook(String updateName, int account, org.telegram.tgnet.TLRPC.Update update) {
+    public org.telegram.tlgen.TLGen_Update executeUpdateHook(String updateName, int account, org.telegram.tlgen.TLGen_Update update) {
         try { return real.executeUpdateHook(updateName, account, update); }
         catch (Throwable t) { return update; }
     }
 
-    public org.telegram.tgnet.TLRPC.Updates executeUpdatesHook(String containerName, int account, org.telegram.tgnet.TLRPC.Updates updates) {
+    public org.telegram.tlgen.TLGen_Updates executeUpdatesHook(String containerName, int account, org.telegram.tlgen.TLGen_Updates updates) {
         try { return real.executeUpdatesHook(containerName, account, updates); }
         catch (Throwable t) { return updates; }
     }

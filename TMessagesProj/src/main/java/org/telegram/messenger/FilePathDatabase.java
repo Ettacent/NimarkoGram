@@ -238,6 +238,11 @@ public class FilePathDatabase {
         return false;
     }
 
+    String getCachedPath(long documentId, int dc, int type) {
+        String path = cache.get(documentId + "_" + dc + "_" + type);
+        return path == NULL_PATH ? null : path;
+    }
+
     public String getPath(long documentId, int dc, int type, boolean useQueue) {
         final long start = System.currentTimeMillis();
         final String key = documentId + "_" + dc + "_" + type;
@@ -253,73 +258,46 @@ public class FilePathDatabase {
             }
             return path;
         }
-        if (dispatchQueue != null && Thread.currentThread() == dispatchQueue) {
-            useQueue = false;
+        if (!useQueue || Thread.currentThread() == dispatchQueue) {
+            return readPath(documentId, dc, type, key);
         }
-        if (useQueue) {
-
-            CountDownLatch syncLatch = new CountDownLatch(1);
-            String[] res = new String[1];
-
-            postRunnable(() -> {
+        CountDownLatch syncLatch = new CountDownLatch(1);
+        String[] result = new String[1];
+        if (!getQueue().postRunnable(() -> {
+            try {
                 ensureDatabaseCreated();
-                if (database != null) {
-                    SQLiteCursor cursor = null;
-                    try {
-                        cursor = database.queryFinalized("SELECT path FROM paths WHERE document_id = " + documentId + " AND dc_id = " + dc + " AND type = " + type);
-                        if (cursor.next()) {
-                            res[0] = cursor.stringValue(0);
-                            if (BuildVars.DEBUG_VERSION) {
-                                FileLog.d("get file path id=" + documentId + " dc=" + dc + " type=" + type + " path=" + res[0] + " in " + (System.currentTimeMillis() - start) + "ms");
-                            }
-                        }
-                    } catch (Throwable e) {
-                        FileLog.e(e);
-                    } finally {
-                        if (cursor != null) {
-                            cursor.dispose();
-                        }
-                    }
-                }
-                syncLatch.countDown();
-            });
-            try {
-                syncLatch.await();
-            } catch (Exception ignore) {
-            }
-            if (res[0] != null) {
-                cache.put(key, res[0]);
-            } else {
-                cache.put(key, NULL_PATH);
-            }
-            return res[0];
-        } else {
-            if (database == null) {
-                return null;
-            }
-            SQLiteCursor cursor = null;
-            String res = null;
-            try {
-                cursor = database.queryFinalized("SELECT path FROM paths WHERE document_id = " + documentId + " AND dc_id = " + dc + " AND type = " + type);
-                if (cursor.next()) {
-                    res = cursor.stringValue(0);
-                    if (BuildVars.DEBUG_VERSION) {
-                        FileLog.d("get file path id=" + documentId + " dc=" + dc + " type=" + type + " path=" + res + " in " + (System.currentTimeMillis() - start) + "ms");
-                    }
-                }
-            } catch (SQLiteException e) {
+                result[0] = readPath(documentId, dc, type, key);
+            } catch (Exception e) {
                 FileLog.e(e);
             } finally {
-                if (cursor != null) {
-                    cursor.dispose();
-                }
+                syncLatch.countDown();
             }
-            if (res != null) {
-                cache.put(key, res);
-            } else {
-                cache.put(key, NULL_PATH);
+        })) return null;
+        try {
+            syncLatch.await();
+            return result[0];
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
+    private String readPath(long documentId, int dc, int type, String key) {
+        SQLiteDatabase db = database;
+        if (db == null) return null;
+        synchronized (db) {
+            SQLiteCursor cursor = null;
+            try {
+                cursor = db.queryFinalized("SELECT path FROM paths WHERE document_id = " + documentId + " AND dc_id = " + dc + " AND type = " + type);
+                String path = cursor.next() ? cursor.stringValue(0) : null;
+                cache.put(key, path == null ? NULL_PATH : path);
+                return path;
+            } catch (SQLiteException | RuntimeException e) {
+                FileLog.e(e);
+                return null;
+            } finally {
+                if (cursor != null) cursor.dispose();
             }
-            return res;
         }
     }
 
@@ -350,46 +328,73 @@ public class FilePathDatabase {
                 FileLog.d("put file path id=" + id + " dc=" + dc + " type=" + type + " path=" + path);
             }
             ensureDatabaseCreated();
-            if (database == null) {
-                return;
-            }
-            SQLitePreparedStatement state = null;
-            SQLitePreparedStatement deleteState = null;
-            try {
-                if (path != null) {
-                    deleteState = database.executeFast("DELETE FROM paths WHERE path = ?");
-                    deleteState.bindString(1, path);
-                    deleteState.step();
-
-                    state = database.executeFast("REPLACE INTO paths VALUES(?, ?, ?, ?, ?)");
-                    state.requery();
-                    state.bindLong(1, id);
-                    state.bindInteger(2, dc);
-                    state.bindInteger(3, type);
-                    state.bindString(4, path);
-                    state.bindInteger(5, flags);
-                    state.step();
-                    state.dispose();
-                    cache.put(id + "_" + dc + "_" + type, path);
-                    invalidateDirCache(path);
-                } else {
-                    database.executeFast("DELETE FROM paths WHERE document_id = " + id + " AND dc_id = " + dc + " AND type = " + type).stepThis().dispose();
-                    String prev = cache.put(id + "_" + dc + "_" + type, NULL_PATH);
-                    if (prev != null && prev != NULL_PATH) {
-                        invalidateDirCache(prev);
+            SQLiteDatabase db = database;
+            if (db == null) return;
+            String key = id + "_" + dc + "_" + type;
+            synchronized (db) {
+                boolean transaction = false;
+                try {
+                    if (path == null) {
+                        executePathUpdate(db, "DELETE FROM paths WHERE document_id = " + id + " AND dc_id = " + dc + " AND type = " + type);
+                    } else {
+                        executePathUpdate(db, "BEGIN IMMEDIATE");
+                        transaction = true;
+                        ArrayList<String> previous = new ArrayList<>();
+                        SQLiteCursor cursor = db.queryFinalized("SELECT document_id, dc_id, type FROM paths WHERE path = ?", path);
+                        try {
+                            while (cursor.next()) {
+                                previous.add(cursor.longValue(0) + "_" + cursor.intValue(1) + "_" + cursor.intValue(2));
+                            }
+                        } finally {
+                            cursor.dispose();
+                        }
+                        executePathUpdate(db, "DELETE FROM paths WHERE path = ?", path);
+                        SQLitePreparedStatement state = db.executeFast("REPLACE INTO paths VALUES(?, ?, ?, ?, ?)");
+                        try {
+                            state.bindLong(1, id);
+                            state.bindInteger(2, dc);
+                            state.bindInteger(3, type);
+                            state.bindString(4, path);
+                            state.bindInteger(5, flags);
+                            requirePathUpdate(state);
+                        } finally {
+                            state.dispose();
+                        }
+                        executePathUpdate(db, "COMMIT");
+                        transaction = false;
+                        for (String old : previous) {
+                            if (!key.equals(old)) cache.remove(old);
+                        }
+                        invalidateDirCache(path);
                     }
-                }
-            } catch (SQLiteException e) {
-                FileLog.e(e);
-            } finally {
-                if (deleteState != null) {
-                    deleteState.dispose();
-                }
-                if (state != null) {
-                    state.dispose();
+                    String prev = cache.put(key, path == null ? NULL_PATH : path);
+                    if (prev != null && prev != NULL_PATH && !prev.equals(path)) invalidateDirCache(prev);
+                } catch (SQLiteException | RuntimeException e) {
+                    if (transaction) {
+                        try {
+                            executePathUpdate(db, "ROLLBACK");
+                        } catch (SQLiteException rollback) {
+                            e.addSuppressed(rollback);
+                        }
+                    }
+                    FileLog.e(e);
                 }
             }
         });
+    }
+
+    private static void executePathUpdate(SQLiteDatabase db, String sql, String... path) throws SQLiteException {
+        SQLitePreparedStatement state = db.executeFast(sql);
+        try {
+            if (path.length != 0) state.bindString(1, path[0]);
+            requirePathUpdate(state);
+        } finally {
+            state.dispose();
+        }
+    }
+
+    private static void requirePathUpdate(SQLitePreparedStatement state) throws SQLiteException {
+        if (state.step() != 1) throw new SQLiteException(5, "File path database busy");
     }
 
     public void checkMediaExistance(ArrayList<MessageObject> messageObjects) {
@@ -460,7 +465,10 @@ public class FilePathDatabase {
         postRunnable(() -> {
             ensureDatabaseCreated();
             try {
-                database.executeFast("DELETE FROM paths WHERE 1").stepThis().dispose();
+                synchronized (database) {
+                    executePathUpdate(database, "DELETE FROM paths WHERE 1");
+                    cache.clear();
+                }
                 database.executeFast("DELETE FROM paths_by_dialog_id WHERE 1").stepThis().dispose();
             } catch (Exception e) {
                 FileLog.e(e);

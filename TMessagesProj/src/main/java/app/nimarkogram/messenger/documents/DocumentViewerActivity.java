@@ -227,6 +227,8 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
             notificationInlinePanel = new app.nimarkogram.messenger.notifications.NotificationInlinePanel(this, root)
                     .withOverlayAnchor(() -> actionBar == null ? 0
                             : Math.round(actionBar.getY() + actionBar.getHeight()));
+            root.controls.bringToFront();
+            actionBar.bringToFront();
         }
         return notificationInlinePanel;
     }
@@ -317,8 +319,9 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
             EditTextBoldCursor searchField = search.getSearchField();
             searchField.setImeOptions(EditorInfo.IME_ACTION_NEXT | EditorInfo.IME_FLAG_NO_FULLSCREEN
                     | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-            searchField.setOnKeyListener((view, key, event) -> handleSearchKey(key, event));
+            searchField.setOnKeyListener((view, key, event) -> generation == viewGeneration && handleSearchKey(key, event));
             searchField.setOnEditorActionListener((view, action, event) -> {
+                if (generation != viewGeneration) return true;
                 if (event != null) return handleSearchKey(event.getKeyCode(), event);
                 if (action != EditorInfo.IME_ACTION_SEARCH && action != EditorInfo.IME_ACTION_NEXT
                         && action != EditorInfo.IME_ACTION_PREVIOUS) return false;
@@ -1223,7 +1226,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
 
     private void animatePalette() {
         cancelPaletteAnimation();
-        if (!paletteInitialized || !motionEnabled() || appliedContentColors == null
+        if (!fullyVisible || !paletteInitialized || !motionEnabled() || appliedContentColors == null
                 || (appliedContentColors[6] != 0) != Theme.isCurrentThemeDark()) {
             applyColors();
             return;
@@ -1537,6 +1540,8 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     @Override public void onBecomeFullyHidden() {
         super.onBecomeFullyHidden();
         fullyVisible = false;
+        if (paletteAnimator != null) applyColors();
+        if (resumed) stopDocumentScrolling(true);
         pauseTransitions();
         if (officeView != null) officeView.pause();
         if (pdfView != null) pdfView.setRenderingPaused(true);
@@ -1554,6 +1559,7 @@ public final class DocumentViewerActivity extends BaseFragment implements Notifi
     private void closeContent() {
         if (root != null) restoreSearchField = actionBar != null && actionBar.isSearchFieldVisible();
         releaseInAppNotificationPanel();
+        if (searchPending) finishSearchPending();
         cancelPendingPage();
         if (pageDialog != null) {
             Dialog dialog = pageDialog;

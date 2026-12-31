@@ -431,6 +431,29 @@ public final class AudioRecordingSession {
     }
 
     @MainThread
+    public boolean restorePreview(@NonNull File file, long durationMs) {
+        requireMainThread();
+        if (state != State.IDLE || durationMs <= 0L || !file.isFile()) return false;
+        if (!ensureOutputDirectory()) return false;
+        diagnostics.log("restore requested: file=" + file.getName() + ", durationMs=" + durationMs);
+        synchronized (temporaryFiles) {
+            temporaryFiles.add(file);
+        }
+        OutputGeneration generation = new OutputGeneration(nextOutputId++, file);
+        generation.announcedBytes = file.length();
+        synchronized (outputLock) {
+            outputGeneration = generation;
+            outputExecutor.execute(() -> outputListener.onOutputStarted(generation.id, file));
+        }
+        retainedSamples = msToSamples(durationMs);
+        trimStartMs = 0L;
+        trimEndMs = samplesToMs(retainedSamples);
+        setState(State.PAUSING);
+        preparePreview();
+        return true;
+    }
+
+    @MainThread
     public boolean pauseRecording() {
         requireMainThread();
         if (state != State.RECORDING || capture == null) return false;

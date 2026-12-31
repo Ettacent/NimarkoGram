@@ -187,7 +187,17 @@ def _install_java_import_compat():
 
     def import_with_compat(name, globals=None, locals=None, fromlist=(), level=0):
         if (builtins.__import__ is import_with_compat or level or
-                name not in packages or not fromlist or fromlist[0] == "*"):
+                not fromlist or fromlist[0] == "*"):
+            return original(name, globals, locals, fromlist, level)
+        if ((name == "org.telegram.tgnet" or name.startswith("org.telegram.tgnet."))
+                and all(isinstance(item, str) and item.isidentifier() for item in fromlist)):
+            from tl_compat import import_members
+            members = import_members(name, fromlist)
+            if members:
+                module = ModuleType(name)
+                module.__dict__.update(members)
+                return module
+        if name not in packages:
             return original(name, globals, locals, fromlist, level)
         remapped = {}
         for member in fromlist:
@@ -260,6 +270,11 @@ def _install_jclass_compat():
             try:
                 return original(name)
             except Exception:
+                if name.startswith("org.telegram.tgnet."):
+                    from tl_compat import class_alias
+                    alias = class_alias(name)
+                    if alias is not None:
+                        return alias
                 current_name = _fallback_extera_class(name)
                 if current_name is None:
                     raise

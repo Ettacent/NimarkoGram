@@ -3,9 +3,14 @@ package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.Resources;
 import android.content.DialogInterface;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.VectorDrawable;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
@@ -22,18 +27,22 @@ import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 
+import app.nimarkogram.messenger.icons.AnimatedCallIcons;
+import app.nimarkogram.messenger.icons.AnimatedIconSpec;
+import app.nimarkogram.messenger.icons.IconResources;
+import app.nimarkogram.messenger.utils.ProfileAppearanceMotion;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
+import org.telegram.ui.Cells.SessionCell;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieImageView;
@@ -41,11 +50,11 @@ import org.telegram.ui.Components.Switch;
 
 public class SessionBottomSheet extends BottomSheet {
 
-    TLRPC.TL_authorization session;
+    TLGen_Authorization session;
     BaseFragment parentFragment;
     RLottieImageView imageView;
 
-    public SessionBottomSheet(BaseFragment fragment, TLRPC.TL_authorization session, boolean isCurrentSession, Callback callback) {
+    public SessionBottomSheet(BaseFragment fragment, TLGen_Authorization session, boolean isCurrentSession, Callback callback) {
         super(fragment.getParentActivity(), false);
         setOpenNoDelay(true);
         Context context = fragment.getParentActivity();
@@ -57,16 +66,7 @@ public class SessionBottomSheet extends BottomSheet {
         linearLayout.setOrientation(LinearLayout.VERTICAL);
         linearLayout.setPadding(dp(4), 0, dp(4), 0);
 
-        imageView = new RLottieImageView(context);
-        imageView.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                if (!imageView.isPlaying() && imageView.getAnimatedDrawable() != null) {
-                    imageView.getAnimatedDrawable().setCurrentFrame(40);
-                    imageView.playAnimation();
-                }
-            }
-        });
+        imageView = new SessionIconView(context, SessionCell.deviceIcon(session));
         imageView.setScaleType(ImageView.ScaleType.CENTER);
         linearLayout.addView(imageView, LayoutHelper.createLinear(70, 70, Gravity.CENTER_HORIZONTAL, 0, 16, 0, 0));
 
@@ -108,7 +108,6 @@ public class SessionBottomSheet extends BottomSheet {
             }
         }
         nameView.setText(stringBuilder);
-        setAnimation(session, imageView);
 
         ItemView applicationItemView = new ItemView(context, false);
         stringBuilder = new StringBuilder();
@@ -123,6 +122,17 @@ public class SessionBottomSheet extends BottomSheet {
         linearLayout.addView(applicationItemView);
 
         ItemView prevItem = applicationItemView;
+        if (session.sim_bind_primary) {
+            ItemView simItemView = new ItemView(context, false);
+            simItemView.valueText.setText(LocaleController.getString(R.string.SimBindSessionPrimary));
+            drawable = ContextCompat.getDrawable(context, R.drawable.msg_policy).mutate();
+            ThemeBind.drawableColorFilter(simItemView.iconView, drawable, Theme.key_windowBackgroundWhiteGrayIcon, PorterDuff.Mode.SRC_IN);
+            simItemView.iconView.setImageDrawable(drawable);
+            simItemView.descriptionText.setText(LocaleController.getString(R.string.SimBindSessionPrimaryInfo));
+            linearLayout.addView(simItemView);
+            prevItem.needDivider = true;
+            prevItem = simItemView;
+        }
         if (session.country.length() != 0) {
             ItemView locationItemView = new ItemView(context, false);
             locationItemView.valueText.setText(session.country);
@@ -278,16 +288,16 @@ public class SessionBottomSheet extends BottomSheet {
         setCustomView(scrollView);
     }
 
-    private boolean acceptCallsEnabled(TLRPC.TL_authorization session) {
+    private boolean acceptCallsEnabled(TLGen_Authorization session) {
         return session.api_id != 22;
     }
 
-    private boolean secretChatsEnabled(TLRPC.TL_authorization session) {
+    private boolean secretChatsEnabled(TLGen_Authorization session) {
         return session.api_id != 2040 && session.api_id != 2496;
     }
 
     private void uploadSessionSettings() {
-        TL_account.changeAuthorizationSettings req = new TL_account.changeAuthorizationSettings();
+        TLMethod_account_changeAuthorizationSettings req = new TLMethod_account_changeAuthorizationSettings();
         req.encrypted_requests_disabled = session.encrypted_requests_disabled;
         req.call_requests_disabled = session.call_requests_disabled;
         req.flags = 1 | 2;
@@ -309,87 +319,132 @@ public class SessionBottomSheet extends BottomSheet {
 
     }
 
-    private void setAnimation(TLRPC.TL_authorization session, RLottieImageView imageView) {
-        String platform = session.platform.toLowerCase();
-        if (platform.isEmpty()) {
-            platform = session.system_version.toLowerCase();
-        }
-        String deviceModel = session.device_model.toLowerCase();
-        int iconId;
-        int colorKey, colorKey2;
-        boolean animation = true;
+    private static final class SessionIconView extends RLottieImageView {
+        private final SessionCell.DeviceIcon device;
+        private Resources boundResources;
+        private long boundGeneration;
+        private boolean boundMotion;
+        private int boundTheme;
+        private AnimatedIconSpec motion;
+        private final float[] pose = new float[6];
+        private ValueAnimator animator;
+        private boolean playOnAttach;
 
-
-        if (deviceModel.contains("safari")) {
-            iconId = R.raw.safari_30;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (deviceModel.contains("edge")) {
-            iconId = R.raw.edge_30;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (deviceModel.contains("chrome")) {
-            iconId = R.raw.chrome_30;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (deviceModel.contains("firefox")) {
-            iconId = R.raw.firefox_30;
-            colorKey = Theme.key_avatar_backgroundRed;
-            colorKey2 = Theme.key_avatar_background2Red;
-        } else if (deviceModel.contains("opera") || deviceModel.contains("firefox") || deviceModel.contains("vivaldi")) {
-            animation = false;
-            if (deviceModel.contains("opera")) {
-                iconId = R.drawable.device_web_opera;
-            } else if (deviceModel.contains("firefox")) {
-                iconId = R.drawable.device_web_firefox;
-            } else {
-                iconId = R.drawable.device_web_other;
-            }
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (platform.contains("ubuntu")) {
-            iconId = R.raw.ubuntu_30;
-            colorKey = Theme.key_avatar_backgroundBlue;
-            colorKey2 = Theme.key_avatar_background2Blue;
-        } else if (platform.contains("linux")) {
-            iconId = R.raw.linux_30;
-            colorKey = Theme.key_avatar_backgroundBlue;
-            colorKey2 = Theme.key_avatar_background2Blue;
-        } else if (platform.contains("ios")) {
-            iconId = deviceModel.contains("ipad") ? R.raw.ipad_30 : R.raw.iphone_30;
-            colorKey = Theme.key_avatar_backgroundBlue;
-            colorKey2 = Theme.key_avatar_background2Blue;
-        } else if (platform.contains("windows")) {
-            iconId = R.raw.windows_30;
-            colorKey = Theme.key_avatar_backgroundCyan;
-            colorKey2 = Theme.key_avatar_background2Cyan;
-        } else if (platform.contains("macos")) {
-            iconId = R.raw.mac_30;
-            colorKey = Theme.key_avatar_backgroundCyan;
-            colorKey2 = Theme.key_avatar_background2Cyan;
-        } else if (platform.contains("android")) {
-            iconId = R.raw.android_30;
-            colorKey = Theme.key_avatar_backgroundGreen;
-            colorKey2 = Theme.key_avatar_background2Green;
-        } else {
-            if (session.app_name.toLowerCase().contains("desktop")) {
-                iconId = R.raw.windows_30;
-                colorKey = Theme.key_avatar_backgroundCyan;
-                colorKey2 = Theme.key_avatar_background2Cyan;
-            } else {
-                iconId = R.raw.chrome_30;
-                colorKey = Theme.key_avatar_backgroundPink;
-                colorKey2 = Theme.key_avatar_background2Pink;
-            }
+        SessionIconView(Context context, SessionCell.DeviceIcon device) {
+            super(context);
+            int color = device.color == -1 ? Theme.key_avatar_backgroundPink : device.color;
+            ThemeBind.fillBackground(this, Theme.createCircleDrawable(dp(42), Theme.getColor(color)), ThemeBind.of(color));
+            this.device = device;
+            refreshIcon();
+            setOnClickListener(v -> {
+                refreshIcon();
+                if (isPlaying() || !boundMotion) return;
+                if (getAnimatedDrawable() != null) getAnimatedDrawable().setCurrentFrame(40);
+                playAnimation();
+            });
+            setClickable(animator != null || getAnimatedDrawable() != null);
         }
 
-        ThemeBind.fillBackground(imageView, Theme.createCircleDrawable(dp(42), Theme.getColor(colorKey)), ThemeBind.of(colorKey));
-//        imageView.setBackground(new SessionCell.CircleGradientDrawable(AndroidUtilities.dp(42), Theme.getColor(colorKey), Theme.getColor(colorKey2)));
-        if (animation) {
-            int[] colors = new int[]{0x000000, Theme.getColor(colorKey)};
-            imageView.setAnimation(iconId, 50, 50, colors);
-        } else {
-            imageView.setImageDrawable(ContextCompat.getDrawable(getContext(), iconId));
+        private void refreshIcon() {
+            Resources resources = ApplicationLoader.applicationContext.getResources();
+            long generation = resources instanceof IconResources
+                    ? ((IconResources) resources).getReplacementGeneration() : -1;
+            boolean enabled = ProfileAppearanceMotion.isEnabled();
+            int theme = ThemeBind.generation();
+            if (boundResources == resources && boundGeneration == generation && boundMotion == enabled && boundTheme == theme) return;
+            boundTheme = theme;
+            boundResources = resources;
+            boundGeneration = generation;
+            boundMotion = enabled;
+            stopAnimation();
+            clearAnimationDrawable();
+            if (device.hasReplacement()) {
+                Drawable glyph = device.glyph();
+                if (glyph instanceof VectorDrawable) {
+                    int size = Math.max(1, Math.min(256, dp(24) * 2));
+                    Bitmap frame = Bitmap.createBitmap(resources.getDisplayMetrics(), size, size, Bitmap.Config.ARGB_8888);
+                    glyph.setBounds(0, 0, size, size);
+                    glyph.draw(new Canvas(frame));
+                    BitmapDrawable raster = new BitmapDrawable(resources, frame);
+                    raster.setFilterBitmap(true);
+                    glyph = raster;
+                }
+                setImageDrawable(glyph);
+                motion = AnimatedCallIcons.device(device.drawable);
+                animator = ValueAnimator.ofFloat(0, AnimatedCallIcons.DEVICE_END_FRAME);
+                animator.setDuration(540);
+                animator.setInterpolator(new android.view.animation.LinearInterpolator());
+                animator.addUpdateListener(a -> invalidate());
+            } else {
+                animator = null;
+                motion = null;
+                if (device.animation != 0 && enabled) {
+                    int color = device.color == -1 ? Theme.key_avatar_backgroundPink : device.color;
+                    setAnimation(device.animation, 50, 50, new int[]{0, Theme.getColor(color)});
+                } else {
+                    setImageDrawable(device.glyph());
+                }
+            }
+            setClickable(animator != null || getAnimatedDrawable() != null);
+        }
+
+        @Override public boolean isPlaying() {
+            return animator == null ? super.isPlaying() : animator.isStarted();
+        }
+
+        @Override public void playAnimation() {
+            refreshIcon();
+            if (!boundMotion) return;
+            if (animator == null) {
+                super.playAnimation();
+            } else if (!isAttachedToWindow()) {
+                playOnAttach = true;
+            } else if (!animator.isStarted()) {
+                animator.start();
+            }
+        }
+
+        @Override public void stopAnimation() {
+            playOnAttach = false;
+            if (animator != null) {
+                animator.cancel();
+                invalidate();
+            } else {
+                super.stopAnimation();
+            }
+        }
+
+        @Override protected void onAttachedToWindow() {
+            refreshIcon();
+            super.onAttachedToWindow();
+            if (playOnAttach) {
+                playOnAttach = false;
+                playAnimation();
+            }
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            stopAnimation();
+            super.onDetachedFromWindow();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            refreshIcon();
+            Drawable glyph = getDrawable();
+            if (motion == null || glyph == null) {
+                super.onDraw(canvas);
+                return;
+            }
+            float side = Math.max(1, Math.max(glyph.getIntrinsicWidth(), glyph.getIntrinsicHeight()));
+            float scale = Math.min(1f, dp(24) / side);
+            motion.sampleMotion((animator.isStarted() ? animator.getAnimatedFraction() : 0f) * AnimatedCallIcons.DEVICE_END_FRAME, pose);
+            float cx = getWidth() * .5f, cy = getHeight() * .5f;
+            int checkpoint = canvas.save();
+            canvas.translate(0, dp(50) * pose[1]);
+            canvas.rotate(pose[4], cx, cy);
+            canvas.scale(scale * pose[2], scale * pose[3], cx, cy);
+            super.onDraw(canvas);
+            canvas.restoreToCount(checkpoint);
         }
     }
 
@@ -452,7 +507,7 @@ public class SessionBottomSheet extends BottomSheet {
     }
 
     public interface Callback {
-        void onSessionTerminated(TLRPC.TL_authorization session);
+        void onSessionTerminated(TLGen_Authorization session);
     }
 
     @Override

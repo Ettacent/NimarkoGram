@@ -18,8 +18,8 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.broadcast.RtmpStreamPlayer;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.voip.PipEglRenderer;
 import org.telegram.ui.LaunchActivity;
@@ -238,7 +238,7 @@ public class LiveStoryPipContent implements PipContent {
         return content != null && content.isCurrent() && content.session.isFloating();
     }
 
-    public static @Nullable LivePlayer takePlayer(int account, long dialogId, @NonNull TLRPC.InputGroupCall call) {
+    public static @Nullable LivePlayer takePlayer(int account, long dialogId, @NonNull TLGen_InputGroupCall call) {
         final LiveStoryPipContent content = instance;
         if (content == null || !content.isCurrent() || content.account != account || content.player.dialogId != dialogId
                 || content.session.getState() != PipSession.STATE_FLOATING || !content.session.isFloating()

@@ -19,18 +19,23 @@ public final class PreReformRussian {
     }
 
     public static Result convert(String text, ArrayList<TLRPC.MessageEntity> entities) {
+        return convert(text, entities, Integer.MAX_VALUE);
+    }
+
+    public static Result convert(String text, ArrayList<TLRPC.MessageEntity> entities, int limit) {
         Result res = new Result();
         res.entities = entities;
         if (text == null || text.isEmpty()) { res.text = text; return res; }
         final int n = text.length();
 
         boolean[] prot = new boolean[n];
+        if (text.indexOf('$') >= 0) LatexHelper.protectFormulas(text, prot);
         if (entities != null) {
             for (int k = 0; k < entities.size(); k++) {
                 TLRPC.MessageEntity e = entities.get(k);
                 if (e == null || !isProtected(e)) continue;
                 int s = Math.max(0, e.offset);
-                int en = Math.min(n, e.offset + e.length);
+                int en = (int) Math.min(n, (long) e.offset + e.length);
                 for (int i = s; i < en; i++) prot[i] = true;
             }
         }
@@ -67,6 +72,10 @@ public final class PreReformRussian {
                 out.append(c);
                 i++;
             }
+        }
+        if (out.length() > limit) {
+            res.text = text;
+            return res;
         }
         map[n] = out.length();
         res.text = out.toString();
@@ -128,17 +137,14 @@ public final class PreReformRussian {
 
     private static ArrayList<TLRPC.MessageEntity> remapEntities(ArrayList<TLRPC.MessageEntity> entities, int[] map, int n) {
         if (entities == null || entities.isEmpty()) return entities;
-        for (int k = 0; k < entities.size(); k++) {
-            TLRPC.MessageEntity e = entities.get(k);
+        ArrayList<TLRPC.MessageEntity> mapped = new ArrayList<>(entities.size());
+        for (TLRPC.MessageEntity e : entities) {
             if (e == null) continue;
-            int s = e.offset, en = e.offset + e.length;
-            if (s < 0) s = 0; if (s > n) s = n;
-            if (en < 0) en = 0; if (en > n) en = n;
-            int ns = map[s], ne = map[en];
-            e.offset = ns;
-            e.length = Math.max(0, ne - ns);
+            int start = Math.min(n, Math.max(0, e.offset));
+            int end = (int) Math.min(n, Math.max(start, (long) e.offset + e.length));
+            mapped.add(e.copyWithRange(map[start], map[end] - map[start]));
         }
-        return entities;
+        return mapped;
     }
 
     private static boolean isProtected(TLRPC.MessageEntity e) {

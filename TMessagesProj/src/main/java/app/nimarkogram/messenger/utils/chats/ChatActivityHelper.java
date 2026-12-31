@@ -6,8 +6,8 @@
 
 package app.nimarkogram.messenger.utils.chats;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.MessageMenuInjector;
-import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.Manifest;
@@ -19,8 +19,6 @@ import android.text.TextUtils;
 import android.util.SparseArray;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
-import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -68,7 +66,6 @@ import org.telegram.ui.web.SearchEngine;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 import app.nimarkogram.messenger.AppConfig;
@@ -124,14 +121,77 @@ public class ChatActivityHelper extends BaseController {
 
     public final static int OPTION_NIMARKO_MEDIA_DOWNLOAD = 2050;
 
+    TLGen_Chat currentAdminChat(ChatActivity host, long chatId, int id) {
+        if (host == null || host.isFinished || host.getCurrentAccount() != currentAccount
+                || UserConfig.selectedAccount != currentAccount || getUserConfig().getClientUserId() <= 0) return null;
+        TLGen_Chat displayed = host.getCurrentChat();
+        if (displayed == null || displayed.id != chatId || !ChatMenuInjector.canOpenAdminAction(id, displayed)) return null;
+        TLGen_Chat chat = getMessagesController().getChat(chatId);
+        return chat != null && chat.id == chatId && ChatMenuInjector.canOpenAdminAction(id, chat) ? chat : null;
+    }
+
+    private TLGen_ChatFull reactionInfo(ChatActivity host, long chatId) {
+        TLGen_ChatFull info = getMessagesController().getChatFull(chatId);
+        if (info == null) info = host.getCurrentChatInfo();
+        return info != null && info.id == chatId ? info : null;
+    }
+
+    private void openReactions(ChatActivity host, TLGen_Chat chat) {
+        long chatId = chat.id;
+        TLGen_ChatFull info = reactionInfo(host, chatId);
+        if (info != null) {
+            showReactions(host, chat, info);
+            return;
+        }
+        long uid = getUserConfig().getClientUserId();
+        int login = getUserConfig().loginTime;
+        boolean channel = ChatObject.isChannel(chat);
+        java.util.function.BooleanSupplier valid = host.captureNavigationRequest();
+        MessagesStorage storage = getMessagesStorage();
+        storage.getStorageQueue().postRunnable(() -> {
+            TLGen_ChatFull local = storage.loadChatInfoInQueue(chatId, channel, false, false, 0);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (!valid.getAsBoolean() || getUserConfig().getClientUserId() != uid
+                        || getUserConfig().loginTime != login) return;
+                TLGen_Chat current = currentAdminChat(host, chatId, OPTION_FOR_ADMINS_REACTIONS);
+                if (current == null || ChatObject.isChannel(current) != channel) return;
+                TLGen_ChatFull latest = reactionInfo(host, chatId);
+                if (latest == null && local != null && local.id == chatId) latest = local;
+                if (latest != null) {
+                    showReactions(host, current, latest);
+                } else if (host.getFragmentView() != null && host.getParentActivity() != null) {
+                    BulletinFactory.of(host).createErrorBulletin(getString(R.string.DialogNotAvailable)).show();
+                }
+            });
+        });
+    }
+
+    private void showReactions(ChatActivity host, TLGen_Chat chat, TLGen_ChatFull info) {
+        if (ChatObject.isChannelAndNotMegaGroup(chat)) {
+            host.presentFragment(new ChatCustomReactionsEditActivity(chat.id, info));
+        } else {
+            Bundle args = new Bundle();
+            args.putLong(ChatReactionsEditActivity.KEY_CHAT_ID, chat.id);
+            ChatReactionsEditActivity screen = new ChatReactionsEditActivity(args);
+            screen.setInfo(info);
+            host.presentFragment(screen);
+        }
+    }
+
     public void checkActionBarOptions(
             int id,
             ChatActivity chatActivity, ActionBarMenuItem headerItem,
             ArrayList<MessageObject> messages,
             SparseArray<MessageObject>[] selectedMessagesIds,
             long mergeDialogId, int editTextStart, int editTextEnd,
-            TLRPC.TL_forumTopic forumTopic, TLRPC.Chat currentChat
+            TLRPC.TL_forumTopic forumTopic, TLGen_Chat currentChat
     ) {
+        TLGen_Chat adminChat = null;
+        if (id >= OPTION_FOR_ADMINS_REACTIONS && id <= OPTION_FOR_ADMINS_RECENT_ACTIONS) {
+            if (currentChat == null) return;
+            adminChat = currentAdminChat(chatActivity, currentChat.id, id);
+            if (adminChat == null) return;
+        }
         if (id == OPTION_ADVANCED_SEARCH) {
             createSearchWithIDAlert(chatActivity);
         } else if (id == OPTION_JUMP_TO_BEGINNING) {
@@ -175,43 +235,32 @@ public class ChatActivityHelper extends BaseController {
                 }
             }
         } else if (id == OPTION_FOR_ADMINS_REACTIONS) {
-            TLRPC.ChatFull info = MessagesStorage.getInstance(currentAccount).loadChatInfo(currentChat.id, ChatObject.isChannel(currentChat), new CountDownLatch(1), false, false);
-
-            if (info == null) return;
-            if (ChatObject.isChannelAndNotMegaGroup(currentChat)) {
-                chatActivity.presentFragment(new ChatCustomReactionsEditActivity(currentChat.id, info));
-            } else {
-                Bundle args = new Bundle();
-                args.putLong(ChatReactionsEditActivity.KEY_CHAT_ID, currentChat.id);
-                ChatReactionsEditActivity reactionsEditActivity = new ChatReactionsEditActivity(args);
-                reactionsEditActivity.setInfo(info);
-                chatActivity.presentFragment(reactionsEditActivity);
-            }
+            openReactions(chatActivity, adminChat);
         } else if (id == OPTION_FOR_ADMINS_PERMISSIONS) {
             Bundle args = new Bundle();
-            args.putLong("chat_id", currentChat.id);
-            args.putInt("type", !(ChatObject.isChannel(currentChat) && !currentChat.megagroup) && !currentChat.gigagroup ? ChatUsersActivity.TYPE_KICKED : ChatUsersActivity.TYPE_BANNED);
+            args.putLong("chat_id", adminChat.id);
+            args.putInt("type", !(ChatObject.isChannel(adminChat) && !adminChat.megagroup) && !adminChat.gigagroup ? ChatUsersActivity.TYPE_KICKED : ChatUsersActivity.TYPE_BANNED);
             ChatUsersActivity fragment = new ChatUsersActivity(args);
-            fragment.setInfo(getMessagesController().getChatFull(currentChat.id));
+            fragment.setInfo(getMessagesController().getChatFull(adminChat.id));
             chatActivity.presentFragment(fragment);
         } else if (id == OPTION_FOR_ADMINS_ADMINISTRATORS) {
             Bundle args = new Bundle();
-            args.putLong("chat_id", currentChat.id);
+            args.putLong("chat_id", adminChat.id);
             args.putInt("type", ChatUsersActivity.TYPE_ADMIN);
             ChatUsersActivity fragment = new ChatUsersActivity(args);
-            fragment.setInfo(getMessagesController().getChatFull(currentChat.id));
+            fragment.setInfo(getMessagesController().getChatFull(adminChat.id));
             chatActivity.presentFragment(fragment);
         } else if (id == OPTION_FOR_ADMINS_MEMBERS) {
             Bundle args = new Bundle();
-            args.putLong("chat_id", currentChat.id);
+            args.putLong("chat_id", adminChat.id);
             args.putInt("type", ChatUsersActivity.TYPE_USERS);
             ChatUsersActivity fragment = new ChatUsersActivity(args);
-            fragment.setInfo(getMessagesController().getChatFull(currentChat.id));
+            fragment.setInfo(getMessagesController().getChatFull(adminChat.id));
             chatActivity.presentFragment(fragment);
         } else if (id == OPTION_FOR_ADMINS_STATISTICS) {
-            chatActivity.presentFragment(StatisticActivity.create(currentChat, false));
+            chatActivity.presentFragment(StatisticActivity.create(adminChat, false));
         } else if (id == OPTION_FOR_ADMINS_RECENT_ACTIONS) {
-            chatActivity.presentFragment(new ChannelAdminLogActivity(currentChat));
+            chatActivity.presentFragment(new ChannelAdminLogActivity(adminChat));
         } else if (id == OPTION_TEXT_CODE) {
             if (chatActivity.getChatActivityEnterView() != null && chatActivity.getChatActivityEnterView().getEditField() != null) {
                 chatActivity.getChatActivityEnterView().getEditField().setSelectionOverride(editTextStart, editTextEnd);
@@ -259,7 +308,7 @@ public class ChatActivityHelper extends BaseController {
             ChatActivity chatActivity,
             MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup,
             long threadMessageId,
-            TLRPC.Chat currentChat
+            TLGen_Chat currentChat
     ) {
         switch (option) {
             case OPTION_FORWARD_WO_CAPTION: {
@@ -272,7 +321,7 @@ public class ChatActivityHelper extends BaseController {
                 Bundle args = new Bundle();
                 args.putBoolean("onlySelect", true);
                 args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_FORWARD);
-                args.putInt("messagesCount", 1);
+                args.putInt("messagesCount", selectedObjectGroup == null ? 1 : selectedObjectGroup.messages.size());
                 args.putInt("hasPoll", chatActivity.forwardingMessage.isPoll() ? (chatActivity.forwardingMessage.isPublicPoll() ? 2 : 1) : 0);
                 args.putBoolean("hasInvoice", chatActivity.forwardingMessage.isInvoice());
                 args.putBoolean("canSelectTopics", true);
@@ -310,7 +359,7 @@ public class ChatActivityHelper extends BaseController {
                 if (selectedObject.messageOwner == null
                         || selectedObject.messageOwner.reactions == null
                         || selectedObject.messageOwner.reactions.results == null) break;
-                ArrayList<TLRPC.InputStickerSet> stickerSets = new ArrayList<>();
+                ArrayList<TLGen_InputStickerSet> stickerSets = new ArrayList<>();
                 HashSet<Long> setIds = new HashSet<>();
                 for (int idx = 0; idx < selectedObject.messageOwner.reactions.results.size(); idx++) {
                     try {
@@ -320,7 +369,7 @@ public class ChatActivityHelper extends BaseController {
                         if (vr.documentId == 0) continue;
                         TLRPC.Document doc = AnimatedEmojiDrawable.findDocument(currentAccount, vr.documentId);
                         if (doc == null) continue;
-                        TLRPC.InputStickerSet stickerSet = MessageObject.getInputStickerSet(doc);
+                        TLGen_InputStickerSet stickerSet = MessageObject.getInputStickerSet(doc);
                         if (stickerSet == null) continue;
                         if (setIds.contains(stickerSet.id)) continue;
                         stickerSets.add(stickerSet);
@@ -405,8 +454,8 @@ public class ChatActivityHelper extends BaseController {
             return;
         }
 
-        TLRPC.User user = getMessagesController().getUser(chatID);
-        TLRPC.Chat chat = getMessagesController().getChat(chatID);
+        TLGen_User user = getMessagesController().getUser(chatID);
+        TLGen_Chat chat = getMessagesController().getChat(chatID);
 
         if (chat == null && inputID.startsWith("100") && inputID.length() > 10) {
             chatID = Long.parseLong(inputID.substring(3));
@@ -567,63 +616,7 @@ public class ChatActivityHelper extends BaseController {
 
         public static void attachTo(@NonNull RecyclerView recyclerView, @NonNull View contentView, ChatActivityEnterView chatActivityEnterView) {
             if (recyclerView == null || contentView == null || chatActivityEnterView == null) return;
-            final int VELOCITY_THRESHOLD = dp(AppConfig.hideKeyboardOnScrollIntensity * 1000);
-            final int invertedSensitivity = dp(10000)  - VELOCITY_THRESHOLD + 1;
-
-            recyclerView.addOnItemTouchListener(new RecyclerView.OnItemTouchListener() {
-                private VelocityTracker velocityTracker = null;
-
-                @Override
-                public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
-                    switch (e.getActionMasked()) {
-                        case MotionEvent.ACTION_DOWN:
-                            if (velocityTracker == null) {
-                                velocityTracker = VelocityTracker.obtain();
-                            } else {
-                                velocityTracker.clear();
-                            }
-                            velocityTracker.addMovement(e);
-                            break;
-
-                        case MotionEvent.ACTION_MOVE:
-                            if (velocityTracker != null) {
-                                velocityTracker.addMovement(e);
-                            }
-                            break;
-
-                        case MotionEvent.ACTION_UP:
-                            if (velocityTracker != null) {
-                                velocityTracker.addMovement(e);
-                                velocityTracker.computeCurrentVelocity(1000);
-                                float velocityY = velocityTracker.getYVelocity();
-
-                                if (Math.abs(velocityY) > invertedSensitivity && AppConfig.hideKeyboardOnScrollIntensity > 0) {
-                                    chatActivityEnterView.hidePopup(true);
-                                    AndroidUtilities.hideKeyboard(contentView);
-                                }
-
-                                velocityTracker.recycle();
-                                velocityTracker = null;
-                            }
-                            break;
-
-                        case MotionEvent.ACTION_CANCEL:
-                            if (velocityTracker != null) {
-                                velocityTracker.recycle();
-                                velocityTracker = null;
-                            }
-                            break;
-                    }
-
-                    return false;
-                }
-
-                @Override
-                public void onTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {}
-
-                @Override
-                public void onRequestDisallowInterceptTouchEvent(boolean disallowIntercept) {}
-            });
+            KeyboardHider.attachTo(recyclerView, contentView, chatActivityEnterView);
         }
     }
 }

@@ -32,7 +32,7 @@ import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CheckBox2;
 import app.nimarkogram.messenger.icons.CompactIconHelper;
 import org.telegram.ui.Components.CubicBezierInterpolator;
-import org.telegram.ui.Cells.BaseCell;
+import org.telegram.ui.Cells.RippleDrawableSafe;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieImageView;
 
@@ -85,7 +85,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
 
     public ActionBarMenuSubItem(Context context, int needCheck, boolean top, boolean bottom, Theme.ResourcesProvider resourcesProvider) {
         super(context);
-        this.resourcesProvider = resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
+        this.resourcesProvider = resourcesProvider;
 
         this.top = top;
         this.bottom = bottom;
@@ -490,7 +490,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
     }
 
     public static Drawable createNativeSelector(int color, int topRadius, int bottomRadius) {
-        return new BaseCell.RippleDrawableSafe(ColorStateList.valueOf(color), null,
+        return new RippleDrawableSafe(ColorStateList.valueOf(color), null,
                 new Theme.RippleRadMaskDrawable(topRadius, bottomRadius));
     }
 

@@ -8,6 +8,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
@@ -21,68 +22,70 @@ public final class KeyboardHider {
 
     private KeyboardHider() {}
 
+    public abstract static class SwipeListener extends RecyclerView.SimpleOnItemTouchListener {
+        private VelocityTracker tracker;
+        private float startX, startY;
+
+        protected abstract void hide(int intensity);
+
+        @Override
+        public final boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    recycle();
+                    if (AppConfig.hideKeyboardOnScrollIntensity <= 0) break;
+                    startX = event.getX();
+                    startY = event.getY();
+                    tracker = VelocityTracker.obtain();
+                    tracker.addMovement(event);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (tracker != null) tracker.addMovement(event);
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (tracker == null) break;
+                    int intensity = AppConfig.hideKeyboardOnScrollIntensity;
+                    float distance = Math.abs(event.getY() - startY);
+                    boolean vertical = distance > ViewConfiguration.get(rv.getContext()).getScaledTouchSlop()
+                            && distance > Math.abs(event.getX() - startX);
+                    boolean dismiss = false;
+                    if (vertical && intensity > 0) {
+                        tracker.addMovement(event);
+                        tracker.computeCurrentVelocity(1000);
+                        int threshold = dp(10000) - dp(Math.min(10, intensity) * 1000) + 1;
+                        dismiss = Math.abs(tracker.getYVelocity()) > threshold;
+                    }
+                    recycle();
+                    if (dismiss) hide(intensity);
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_POINTER_UP:
+                    recycle();
+                    break;
+            }
+            return false;
+        }
+
+        private void recycle() {
+            if (tracker != null) {
+                tracker.recycle();
+                tracker = null;
+            }
+        }
+    }
+
     public static void attachTo(
             @NonNull RecyclerView recyclerView,
             @NonNull View contentView,
             @NonNull ChatActivityEnterView chatActivityEnterView
     ) {
-
-        final int VELOCITY_THRESHOLD = dp(AppConfig.hideKeyboardOnScrollIntensity * 1000);
-        final int invertedSensitivity = dp(10000) - VELOCITY_THRESHOLD + 1;
-
-        recyclerView.addOnItemTouchListener(new RecyclerView.OnItemTouchListener() {
-            private VelocityTracker velocityTracker = null;
-
+        recyclerView.addOnItemTouchListener(new SwipeListener() {
             @Override
-            public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        if (velocityTracker == null) {
-                            velocityTracker = VelocityTracker.obtain();
-                        } else {
-                            velocityTracker.clear();
-                        }
-                        velocityTracker.addMovement(e);
-                        break;
-
-                    case MotionEvent.ACTION_MOVE:
-                        if (velocityTracker != null) {
-                            velocityTracker.addMovement(e);
-                        }
-                        break;
-
-                    case MotionEvent.ACTION_UP:
-                        if (velocityTracker != null) {
-                            velocityTracker.addMovement(e);
-                            velocityTracker.computeCurrentVelocity(1000);
-                            float velocityY = velocityTracker.getYVelocity();
-
-                            if (Math.abs(velocityY) > invertedSensitivity
-                                    && AppConfig.hideKeyboardOnScrollIntensity > 0) {
-                                chatActivityEnterView.hidePopup(true);
-                                AndroidUtilities.hideKeyboard(contentView);
-                            }
-
-                            velocityTracker.recycle();
-                            velocityTracker = null;
-                        }
-                        break;
-
-                    case MotionEvent.ACTION_CANCEL:
-                        if (velocityTracker != null) {
-                            velocityTracker.recycle();
-                            velocityTracker = null;
-                        }
-                        break;
-                }
-                return false;
+            protected void hide(int intensity) {
+                chatActivityEnterView.hidePopup(true);
+                AndroidUtilities.hideKeyboard(contentView);
             }
-
-            @Override
-            public void onTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {}
-
-            @Override
-            public void onRequestDisallowInterceptTouchEvent(boolean disallowIntercept) {}
         });
     }
 }

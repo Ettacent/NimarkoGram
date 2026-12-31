@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.preferences.components;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -68,7 +69,7 @@ public final class ReactionsPreview extends SettingsPreview {
 
     private void bind() {
         TLRPC.TL_message message = PreviewMessageCell.text(1, PreviewMessageCell.evening(), false, getString(R.string.NM_CP_Concert));
-        message.reactions = new TLRPC.TL_messageReactions();
+        message.reactions = new TLGen_MessageReactions_messageReactions();
         TLRPC.TL_reactionCount count = new TLRPC.TL_reactionCount();
         count.reaction = VisibleReaction.fromEmojicon(HEART).toTLReaction();
         count.count = 2;

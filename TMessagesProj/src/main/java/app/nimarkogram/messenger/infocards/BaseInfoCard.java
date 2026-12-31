@@ -125,9 +125,12 @@ public abstract class BaseInfoCard extends FrameLayout {
     private LoadingDrawable loadingDrawable;
     private final RectF loadingRect = new RectF();
 
+    private long nextRefreshAt;
+    private long resultExpiresAt;
     private final Runnable autoRefresh = new Runnable() {
         @Override
         public void run() {
+            if (!appearanceAttached || getWindowVisibility() != VISIBLE) return;
             try { onUpdateData(false); } catch (Throwable ignore) {}
             scheduleNext();
         }
@@ -644,8 +647,10 @@ public abstract class BaseInfoCard extends FrameLayout {
         updateRevealPosition();
     }
 
-    void previewData(float progress) {
-        if (textReveal < 1f) setTextReveal(progress);
+    void prepareCarouselValue() {
+        if (textReveal < 1f && !TextUtils.isEmpty(textView.getText())) {
+            setTextReveal(1f);
+        }
     }
 
     final void prepareDataFrame() {
@@ -676,7 +681,7 @@ public abstract class BaseInfoCard extends FrameLayout {
     }
 
     boolean shouldDeferCarouselData() {
-        return presentedText != null && !renderingInstantly && getVisibility() == VISIBLE && isShown() && getAlpha() > 0f
+        return !renderingInstantly && getVisibility() == VISIBLE && isShown() && getAlpha() > 0f
                 && getParent() instanceof InfoCardStripView
                 && ((InfoCardStripView) getParent()).isLayoutSuppressed();
     }
@@ -807,7 +812,7 @@ public abstract class BaseInfoCard extends FrameLayout {
         boolean previous = renderingInstantly;
         renderingInstantly = true;
         try {
-            onUpdateData(false);
+            refreshForDisplay();
         } finally {
             renderingInstantly = previous;
         }
@@ -902,6 +907,10 @@ public abstract class BaseInfoCard extends FrameLayout {
     public abstract void updateColors();
 
     public void onCardSelected() {
+        refreshForDisplay();
+    }
+
+    void refreshForDisplay() {
         onUpdateData(false);
     }
 
@@ -943,10 +952,22 @@ public abstract class BaseInfoCard extends FrameLayout {
         AndroidUtilities.cancelRunOnUIThread(autoRefresh);
     }
 
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        AndroidUtilities.cancelRunOnUIThread(autoRefresh);
+        if (appearanceAttached && visibility == VISIBLE && nextRefreshAt != 0) {
+            AndroidUtilities.runOnUIThread(autoRefresh, Math.max(0L, nextRefreshAt - android.os.SystemClock.elapsedRealtime()));
+        }
+    }
+
     private void scheduleNext() {
         AndroidUtilities.cancelRunOnUIThread(autoRefresh);
         long iv = getRefreshInterval();
-        if (iv > 0) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (resultExpiresAt > now) iv = Math.min(iv, resultExpiresAt - now);
+        nextRefreshAt = iv > 0 ? now + iv : 0L;
+        if (iv > 0 && appearanceAttached && getWindowVisibility() == VISIBLE) {
             AndroidUtilities.runOnUIThread(autoRefresh, iv);
         }
     }
@@ -955,7 +976,15 @@ public abstract class BaseInfoCard extends FrameLayout {
         lastUpdateMs = System.currentTimeMillis();
     }
 
+    protected final void markTimedResult(long receivedAt) {
+        long expiresAt = receivedAt + getRefreshInterval();
+        if (expiresAt == resultExpiresAt) return;
+        resultExpiresAt = expiresAt;
+        scheduleNext();
+    }
+
     protected boolean isRefreshDue() {
+        if (resultExpiresAt != 0) return android.os.SystemClock.elapsedRealtime() >= resultExpiresAt;
         long iv = getRefreshInterval();
         return iv <= 0 || System.currentTimeMillis() - lastUpdateMs >= iv;
     }

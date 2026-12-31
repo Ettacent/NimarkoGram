@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.quotes;
 
+import org.telegram.tlgen.*;
 import android.icu.text.BreakIterator;
 import android.text.TextUtils;
 
@@ -37,7 +38,7 @@ final class QuotePrivacyText {
         if (owner.rich_message != null) return QuoteRichMessage.body(owner, hidden);
         String caption = redactEntities(owner.message, owner.entities, hideDates);
         if (!(owner.media instanceof TLRPC.TL_messageMediaPoll)) return caption;
-        TLRPC.Poll poll = ((TLRPC.TL_messageMediaPoll) owner.media).poll;
+        TLGen_Poll poll = ((TLRPC.TL_messageMediaPoll) owner.media).poll;
         if (poll == null || !canProjectMedia(message)) return caption;
 
         StringBuilder text = new StringBuilder(caption);
@@ -196,7 +197,7 @@ final class QuotePrivacyText {
         long dialog = QuoteCreator.dialogId(owner);
         if (DialogObject.isEncryptedDialog(dialog)) return false;
         MessagesController controller = MessagesController.getInstance(message.currentAccount);
-        TLRPC.Chat chat = dialog < 0 ? controller.getChat(-dialog) : null;
+        TLGen_Chat chat = dialog < 0 ? controller.getChat(-dialog) : null;
         return !controller.isPeerNoForwards(dialog) && (chat == null || chat.restriction_reason == null
                 || chat.restriction_reason.isEmpty()) && !message.hasMediaSpoilers();
     }

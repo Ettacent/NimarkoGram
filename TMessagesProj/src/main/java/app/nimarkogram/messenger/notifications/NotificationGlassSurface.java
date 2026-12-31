@@ -166,13 +166,14 @@ final class NotificationGlassSurface implements ViewTreeObserver.OnPreDrawListen
             resourcesProvider = active.getResourceProvider();
             panelColors = BlurredBackgroundProviderImpl.topPanelChatActivity(resourcesProvider);
         }
-        background = animatedBackground.set(ColorUtils.setAlphaComponent(panelColors.getBackgroundColor(), 255));
-        int nextFill = animatedFill.set(panelColors.getBackgroundColor());
-        animatedStroke.set(panelColors.getStrokeColorTop());
-        animatedStrokeBottom.set(panelColors.getStrokeColorBottom());
-        animatedStrokeFull.set(panelColors.getStrokeColorFull());
+        boolean immediate = !InAppNotifications.motionEnabled();
+        background = animatedBackground.set(ColorUtils.setAlphaComponent(panelColors.getBackgroundColor(), 255), immediate);
+        int nextFill = animatedFill.set(panelColors.getBackgroundColor(), immediate);
+        animatedStroke.set(panelColors.getStrokeColorTop(), immediate);
+        animatedStrokeBottom.set(panelColors.getStrokeColorBottom(), immediate);
+        animatedStrokeFull.set(panelColors.getStrokeColorFull(), immediate);
         int previousShadow = animatedShadow.get();
-        if (previousShadow != animatedShadow.set(panelColors.getShadowColor()) && view.getParent() instanceof View) {
+        if (previousShadow != animatedShadow.set(panelColors.getShadowColor(), immediate) && view.getParent() instanceof View) {
             ((View) view.getParent()).invalidate();
         }
         if (fillColor != nextFill) {
@@ -369,7 +370,8 @@ final class NotificationGlassSurface implements ViewTreeObserver.OnPreDrawListen
             if (alpha == 0) return;
             Rect bounds = getBounds();
             if (bounds.isEmpty()) return;
-            if (!hasVisibleMaterial && incoming != null && incoming.isReady()) {
+            if (incoming != null && incoming.isReady()
+                    && (!hasVisibleMaterial || !InAppNotifications.motionEnabled())) {
                 if (current != null) current.release();
                 current = incoming;
                 incoming = null;
@@ -386,10 +388,10 @@ final class NotificationGlassSurface implements ViewTreeObserver.OnPreDrawListen
                 blendPaint.setAlpha(weight);
                 save = canvas.saveLayer(bounds.left, bounds.top, bounds.right, bounds.bottom, blendPaint);
                 incoming.glass.draw(canvas);
-                incoming.rendered = isMaterialVisible(canvas, bounds) && isViewVisible(incoming.sourceRoot);
-                if (incoming.rendered) view.postInvalidateOnAnimation();
                 canvas.restoreToCount(save);
                 canvas.restoreToCount(blend);
+                incoming.rendered = isMaterialVisible(canvas, bounds) && isViewVisible(incoming.sourceRoot);
+                if (incoming.rendered) view.postInvalidateOnAnimation();
             } else {
                 drawCurrent(canvas);
             }

@@ -100,7 +100,23 @@ public interface MenuOverlayHost {
 
     boolean getMenuItemGlassRect(ActionBarMenuItem item, RectF out);
 
+    @Nullable
     View getMenuView();
+
+    @Nullable
+    default View getMenuLiftedView() {
+        return null;
+    }
+
+    default float getMenuLiftedShape(RectF out) {
+        final View view = getMenuLiftedView();
+        out.set(0, 0, view.getWidth(), view.getHeight());
+        return 0;
+    }
+
+    default int getMenuLiftedClipTop() {
+        return 0;
+    }
 
     void setMenuOverlay(@Nullable SimpleActionBarMenuOverlay overlay, @Nullable ActionBarMenuItem item);
 
@@ -147,6 +163,14 @@ public interface MenuOverlayHost {
     }
 
     default int getMenuRise() {
+        return 0;
+    }
+
+    default int getMenuShiftX() {
+        return 0;
+    }
+
+    default int getMenuShiftY() {
         return 0;
     }
 

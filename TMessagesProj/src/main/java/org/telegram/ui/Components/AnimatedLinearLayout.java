@@ -22,6 +22,10 @@ import me.vkryl.android.animator.ListAnimator;
 import me.vkryl.core.lambda.Destroyable;
 
 public class AnimatedLinearLayout extends LinearLayout {
+    public interface ClippedPanel {
+        void updatePanelBounds(int height, boolean visible);
+    }
+
     public interface IndependentPanel {
         boolean isDirectResize();
         default float getLayoutCoverage() { return 1f; }
@@ -153,6 +157,8 @@ public class AnimatedLinearLayout extends LinearLayout {
     }
 
     private boolean skipNextAnimation;
+    private boolean collapsedPanelRemoved;
+    private boolean pendingPanelResize;
 
     public void setViewVisible(View child, boolean visible, boolean animated) {
         if (child == null) {
@@ -169,7 +175,11 @@ public class AnimatedLinearLayout extends LinearLayout {
                 holder.view.setVisibility(GONE);
             }
             if (!animated) {
-                skipNextAnimation = true;
+                if (!visible && child instanceof IndependentPanel panel && panel.isDirectResize() && panel.getLayoutCoverage() == 0f) {
+                    collapsedPanelRemoved = true;
+                } else {
+                    skipNextAnimation = true;
+                }
             }
             requestLayout();
         }
@@ -240,6 +250,7 @@ public class AnimatedLinearLayout extends LinearLayout {
         super.onLayout(changed, l, t, r, b);
 
         visibleHolders.clear();
+        boolean movingClip = false;
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View view = getChildAt(a);
             final Holder holder = viewHolders.get(view);
@@ -248,18 +259,31 @@ public class AnimatedLinearLayout extends LinearLayout {
             }
 
             holder.order = a;
+            if (collapsedPanelRemoved && view instanceof ClippedPanel && view.getVisibility() == VISIBLE) {
+                movingClip |= listAnimator.isAnimating() || holder.isVisible != holder.hasInAnimator
+                        || holder.height != view.getMeasuredHeight();
+            }
             if (view.getVisibility() == VISIBLE && holder.isVisible) {
                 visibleHolders.add(holder);
             }
         }
+        skipNextAnimation |= collapsedPanelRemoved && !movingClip;
+        collapsedPanelRemoved = false;
         Collections.sort(visibleHolders, comparator);
         boolean sizeChanged = false;
         boolean directResize = false;
         boolean otherSizeChanged = false;
         boolean otherTrackedSizeChanged = false;
+        boolean heightChanged = false;
+        boolean noticeEntering = false;
+        boolean clippedHeightChanged = false;
         for (Holder holder : visibleHolders) {
             if (trackedLayout != null) {
-                boolean resized = holder.width != holder.view.getMeasuredWidth() || holder.height != holder.view.getMeasuredHeight();
+                noticeEntering |= holder.view instanceof IndependentPanel && holder.view.getAlpha() < 1f;
+                boolean tallerOrShorter = holder.height != holder.view.getMeasuredHeight();
+                heightChanged |= tallerOrShorter;
+                clippedHeightChanged |= tallerOrShorter && holder.view instanceof ClippedPanel;
+                boolean resized = tallerOrShorter || holder.width != holder.view.getMeasuredWidth();
                 if (holder.trackSize) sizeChanged |= resized;
                 else otherSizeChanged |= resized;
                 boolean direct = holder.view instanceof IndependentPanel && ((IndependentPanel) holder.view).isDirectResize();
@@ -272,7 +296,17 @@ public class AnimatedLinearLayout extends LinearLayout {
             }
         }
         boolean sameItems = trackedLayout != null && trackedLayout.equals(visibleHolders);
-        if (!sameItems || skipNextAnimation || otherSizeChanged) {
+        boolean active = sameItems && !skipNextAnimation && getOrientation() == VERTICAL && listAnimator.isAnimating();
+        boolean pending = pendingPanelResize;
+        pendingPanelResize = active && noticeEntering && (clippedHeightChanged || pending) && !directResize;
+        if (pendingPanelResize) {
+            sizeChanged = otherSizeChanged = false;
+        } else if (pending) {
+            sizeChanged = true;
+        }
+        if (active && !heightChanged && !pending && (sizeChanged || otherSizeChanged)) {
+            listAnimator.retargetSize();
+        } else if (!sameItems || skipNextAnimation || otherSizeChanged) {
             listAnimator.reset(visibleHolders, !skipNextAnimation);
         }
         else if (sizeChanged) {
@@ -292,6 +326,17 @@ public class AnimatedLinearLayout extends LinearLayout {
             holder.hasInAnimator = true;
         }
 
+        if (getOrientation() == VERTICAL && listAnimator.isAnimating()) {
+            for (ListAnimator.Entry<Holder> entry : listAnimator) {
+                if (entry.item.isVisible || !(entry.item.view instanceof ClippedPanel)) continue;
+                int top = 0;
+                for (Holder holder : visibleHolders) {
+                    if (comparator.compare(holder, entry.item) >= 0) break;
+                    top += holder.getHeight() + holder.spacingStart + holder.spacingEnd;
+                }
+                listAnimator.setRemovalTop(entry, top);
+            }
+        }
         skipNextAnimation = false;
         checkViewsVisibility();
     }
@@ -301,6 +346,7 @@ public class AnimatedLinearLayout extends LinearLayout {
         super.onViewAdded(child);
         child.setVisibility(GONE);
         viewHolders.put(child, new Holder(child));
+        if (child instanceof ClippedPanel) setTrackChildSize(child);
     }
 
     @Override
@@ -339,6 +385,12 @@ public class AnimatedLinearLayout extends LinearLayout {
 
             final float factor = entry.getVisibility();
             setChildVisibilityFactor(view, factor);
+            if (view instanceof ClippedPanel clipped && getOrientation() == VERTICAL) {
+                clipped.updatePanelBounds(Math.round(pos.height()), entry.item.isVisible);
+            }
+            if (pendingPanelResize && view instanceof IndependentPanel && factor >= 1f && entry.item.isVisible) {
+                requestLayout();
+            }
         }
 
         final float animatedHeight = getMetadata().getTotalHeight();
@@ -365,6 +417,11 @@ public class AnimatedLinearLayout extends LinearLayout {
 
     public boolean isAnimating() {
         return listAnimator.isAnimating();
+    }
+
+    protected final void finishPanelAnimation() {
+        listAnimator.stopAnimation(true);
+        checkViewsVisibility();
     }
 
     protected void onItemsChanged() {

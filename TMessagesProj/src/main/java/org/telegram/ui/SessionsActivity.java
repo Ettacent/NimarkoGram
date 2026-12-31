@@ -61,7 +61,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BackDrawable;
@@ -109,8 +109,8 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
 
     private ArrayList<TLObject> sessions = new ArrayList<>();
     private ArrayList<TLObject> passwordSessions = new ArrayList<>();
-    private ArrayList<TL_account.TL_connectedBot> bots = new ArrayList<>();
-    private TLRPC.TL_authorization currentSession;
+    private ArrayList<TLGen_ConnectedBot> bots = new ArrayList<>();
+    private TLGen_Authorization currentSession;
     private boolean loading;
     private UndoView undoView;
 //    private RecyclerItemsEnterAnimator itemsEnterAnimator;
@@ -324,7 +324,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                             value = 365;
                         }
 
-                        final TL_account.setAuthorizationTTL req = new TL_account.setAuthorizationTTL();
+                        final TLMethod_account_setAuthorizationTTL req = new TLMethod_account_setAuthorizationTTL();
                         req.authorization_ttl_days = value;
                         ttlDays = value;
                         if (listAdapter != null) {
@@ -344,8 +344,8 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                 }
                 if (bots != null && !bots.isEmpty()) {
                     SpannableStringBuilder chatbots = new SpannableStringBuilder();
-                    for (final TL_account.TL_connectedBot bot : bots) {
-                        final TLRPC.User botUser = MessagesController.getInstance(currentAccount).getUser(bot.bot_id);
+                    for (final TLGen_ConnectedBot bot : bots) {
+                        final TLGen_User botUser = MessagesController.getInstance(currentAccount).getUser(bot.bot_id);
                         if (botUser == null) continue;
                         final String username = UserObject.getPublicUsername(botUser);
                         if (!TextUtils.isEmpty(username)) {
@@ -367,10 +367,10 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                         alsoTerminate -> {
                             if (!terminateOtherDeviceSessions(scope)) return;
                             if (alsoTerminate != null && alsoTerminate && bots != null && !bots.isEmpty()) {
-                                final TL_account.updateConnectedBot req = new TL_account.updateConnectedBot();
+                                final TLMethod_account_updateConnectedBot req = new TLMethod_account_updateConnectedBot();
                                 req.bot = MessagesController.getInstance(scope.account).getInputUser(bots.get(0).bot_id);
                                 req.deleted = true;
-                                req.recipients = new TL_account.TL_inputBusinessBotRecipients();
+                                req.recipients = new TLGen_InputBusinessBotRecipients();
                                 ConnectionsManager.getInstance(scope.account).sendRequest(req, (res, err) -> {
                                     AndroidUtilities.runOnUIThread(() -> {
                                         if (scope.isCurrent()) BusinessChatbotController.getInstance(scope.account).invalidate(true);
@@ -398,12 +398,12 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                     if (currentType == 0) {
                         terminateOtherDeviceSessions(scope);
                     } else {
-                        TL_account.resetWebAuthorizations req = new TL_account.resetWebAuthorizations();
+                        TLMethod_account_resetWebAuthorizations req = new TLMethod_account_resetWebAuthorizations();
                         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                             if (getParentActivity() == null) {
                                 return;
                             }
-                            if (error == null && response instanceof TLRPC.TL_boolTrue) {
+                            if (error == null && TLGen_Bool.boolTrue.is(response)) {
                                 BulletinFactory.of(SessionsActivity.this).createSimpleBulletin(R.raw.contact_check, getString(R.string.AllWebSessionsTerminated)).show();
                             } else {
                                 BulletinFactory.of(SessionsActivity.this).createSimpleBulletin(R.raw.error, getString(R.string.UnknownError)).show();
@@ -423,7 +423,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                 if (getParentActivity() == null) return;
                 if (bots == null || bots.isEmpty()) return;
                 final int index = position - botSessionsStartRow;
-                final TL_account.TL_connectedBot bot = bots.get(index);
+                final TLGen_ConnectedBot bot = bots.get(index);
                 new ChatbotSheet(getContext(), bot, () -> {
                     bots.remove(index);
                     updateRows();
@@ -436,21 +436,21 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                     return;
                 }
                 if (currentType == 0) {
-                    final TLRPC.TL_authorization authorization;
+                    final TLGen_Authorization authorization;
                     boolean isCurrentSession = false;
                     if (position == currentSessionRow) {
                         if (currentSession == null) return;
                         authorization = currentSession;
                         isCurrentSession = true;
                     } else if (position >= otherSessionsStartRow && position < otherSessionsEndRow) {
-                        authorization = (TLRPC.TL_authorization) sessions.get(position - otherSessionsStartRow);
+                        authorization = (TLGen_Authorization) sessions.get(position - otherSessionsStartRow);
                     } else {
-                        authorization = (TLRPC.TL_authorization) passwordSessions.get(position - passwordSessionsStartRow);
+                        authorization = (TLGen_Authorization) passwordSessions.get(position - passwordSessionsStartRow);
                     }
                     showSessionBottomSheet(authorization, isCurrentSession);
                     return;
                 }
-                final TLRPC.TL_webAuthorization selectedAuthorization = (TLRPC.TL_webAuthorization) sessions.get(position - otherSessionsStartRow);
+                final TLGen_WebAuthorization selectedAuthorization = (TLGen_WebAuthorization) sessions.get(position - otherSessionsStartRow);
                 final long selectedHash = selectedAuthorization.hash;
                 final long selectedBotId = selectedAuthorization.bot_id;
                 final int selectedAccount = currentAccount;
@@ -470,7 +470,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
 
                     FrameLayout frameLayout1 = new FrameLayout(getParentActivity());
 
-                    TLRPC.User user = MessagesController.getInstance(selectedAccount).getUser(selectedBotId);
+                    TLGen_User user = MessagesController.getInstance(selectedAccount).getUser(selectedBotId);
                     String name;
                     if (user != null) {
                         name = UserObject.getFirstName(user);
@@ -503,13 +503,13 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                     progressDialog.show();
 
                     if (currentType == 0) {
-                        final TLRPC.TL_authorization authorization;
+                        final TLGen_Authorization authorization;
                         if (position >= otherSessionsStartRow && position < otherSessionsEndRow) {
-                            authorization = (TLRPC.TL_authorization) sessions.get(position - otherSessionsStartRow);
+                            authorization = (TLGen_Authorization) sessions.get(position - otherSessionsStartRow);
                         } else {
-                            authorization = (TLRPC.TL_authorization) passwordSessions.get(position - passwordSessionsStartRow);
+                            authorization = (TLGen_Authorization) passwordSessions.get(position - passwordSessionsStartRow);
                         }
-                        TL_account.resetAuthorization req = new TL_account.resetAuthorization();
+                        TLMethod_account_resetAuthorization req = new TLMethod_account_resetAuthorization();
                         req.hash = authorization.hash;
                         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                             try {
@@ -527,7 +527,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                             }
                         }));
                     } else {
-                        TL_account.resetWebAuthorization req = new TL_account.resetWebAuthorization();
+                        TLMethod_account_resetWebAuthorization req = new TLMethod_account_resetWebAuthorization();
                         req.hash = selectedHash;
                         ConnectionsManager.getInstance(selectedAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                             try {
@@ -540,7 +540,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                                 loadSessions(true);
                                 for (int index = sessions.size() - 1; index >= 0; index--) {
                                     TLObject session = sessions.get(index);
-                                    if (session instanceof TLRPC.TL_webAuthorization && ((TLRPC.TL_webAuthorization) session).hash == selectedHash) {
+                                    if (session instanceof TLGen_WebAuthorization && ((TLGen_WebAuthorization) session).hash == selectedHash) {
                                         sessions.remove(index);
                                     }
                                 }
@@ -570,8 +570,8 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                 @Override
                 public void hide(boolean apply, int animated) {
                     if (!apply && getCurrentInfoObject() != null) {
-                        TLRPC.TL_authorization authorization = (TLRPC.TL_authorization) getCurrentInfoObject();
-                        TL_account.resetAuthorization req = new TL_account.resetAuthorization();
+                        TLGen_Authorization authorization = (TLGen_Authorization) getCurrentInfoObject();
+                        TLMethod_account_resetAuthorization req = new TLMethod_account_resetAuthorization();
                         req.hash = authorization.hash;
                         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                             if (error == null) {
@@ -634,8 +634,8 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
     private boolean terminateOtherDeviceSessions(DeviceSessionScope scope) {
         if (!beginDeviceAction(scope)) return false;
         ConnectionsManager manager = ConnectionsManager.getInstance(scope.account);
-        int id = manager.sendRequest(new TLRPC.TL_auth_resetAuthorizations(), (response, error) -> {
-            final boolean success = error == null && response instanceof TLRPC.TL_boolTrue;
+        int id = manager.sendRequest(new TLMethod_auth_resetAuthorizations(), (response, error) -> {
+            final boolean success = error == null && TLGen_Bool.boolTrue.is(response);
             final String errorText = error == null ? "" : error.text;
             AndroidUtilities.runOnUIThread(() -> {
                 if (!finishDeviceAction(scope)) return;
@@ -672,7 +672,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         BulletinFactory.of(this).createErrorBulletin(getString(label)).show();
     }
 
-    private void showSessionBottomSheet(TLRPC.TL_authorization authorization, boolean isCurrentSession) {
+    private void showSessionBottomSheet(TLGen_Authorization authorization, boolean isCurrentSession) {
         if (authorization == null) {
             return;
         }
@@ -681,14 +681,14 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         if (!scope.isCurrent()) return;
         final SessionBottomSheet bottomSheet = new SessionBottomSheet(this, authorization, isCurrentSession, new SessionBottomSheet.Callback() {
             @Override
-            public void onSessionTerminated(TLRPC.TL_authorization authorization) {
+            public void onSessionTerminated(TLGen_Authorization authorization) {
                 if (isCurrentSession || (authorization.flags & 1) != 0 || selectedHash == 0 ||
                         selectedHash != authorization.hash || !beginDeviceAction(scope)) return;
-                TL_account.resetAuthorization req = new TL_account.resetAuthorization();
+                TLMethod_account_resetAuthorization req = new TLMethod_account_resetAuthorization();
                 req.hash = selectedHash;
                 ConnectionsManager manager = ConnectionsManager.getInstance(scope.account);
                 int id = manager.sendRequest(req, (response, error) -> {
-                    final boolean success = error == null && response instanceof TLRPC.TL_boolTrue;
+                    final boolean success = error == null && TLGen_Bool.boolTrue.is(response);
                     final String errorText = error == null ? "" : error.text;
                     AndroidUtilities.runOnUIThread(() -> {
                         if (!finishDeviceAction(scope)) return;
@@ -698,10 +698,10 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                         }
                         sessionsLoadGeneration++;
                         loading = false;
-                        sessions.removeIf(item -> item instanceof TLRPC.TL_authorization &&
-                                ((TLRPC.TL_authorization) item).hash == req.hash);
-                        passwordSessions.removeIf(item -> item instanceof TLRPC.TL_authorization &&
-                                ((TLRPC.TL_authorization) item).hash == req.hash);
+                        sessions.removeIf(item -> item instanceof TLGen_Authorization &&
+                                ((TLGen_Authorization) item).hash == req.hash);
+                        passwordSessions.removeIf(item -> item instanceof TLGen_Authorization &&
+                                ((TLGen_Authorization) item).hash == req.hash);
                         updateRows();
                         if (listAdapter != null) listAdapter.notifyDataSetChanged();
                         loadSessions(true);
@@ -762,19 +762,19 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
             loading = true;
         }
         if (currentType == 0) {
-            TL_account.getAuthorizations req = new TL_account.getAuthorizations();
+            TLMethod_account_getAuthorizations req = new TLMethod_account_getAuthorizations();
             int reqId = ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 if (!isSessionLoadCurrent(generation, account, userId, loginSession)) {
                     return;
                 }
                 loading = false;
-                if (error == null && response instanceof TL_account.authorizations) {
+                if (error == null && response instanceof TLGen_account_Authorizations) {
                     sessions.clear();
                     passwordSessions.clear();
                     currentSession = null;
-                    TL_account.authorizations res = (TL_account.authorizations) response;
+                    TLGen_account_Authorizations res = (TLGen_account_Authorizations) response;
                     for (int a = 0, N = res.authorizations.size(); a < N; a++) {
-                        TLRPC.TL_authorization authorization = res.authorizations.get(a);
+                        TLGen_Authorization authorization = res.authorizations.get(a);
                         if ((authorization.flags & 1) != 0) {
                             currentSession = authorization;
                         } else if (authorization.password_pending) {
@@ -789,15 +789,15 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
             }));
             ConnectionsManager.getInstance(account).bindRequestToGuid(reqId, classGuid);
         } else {
-            TL_account.getWebAuthorizations req = new TL_account.getWebAuthorizations();
+            TLMethod_account_getWebAuthorizations req = new TLMethod_account_getWebAuthorizations();
             int reqId = ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 if (!isSessionLoadCurrent(generation, account, userId, loginSession)) {
                     return;
                 }
                 loading = false;
-                if (error == null && response instanceof TL_account.webAuthorizations) {
+                if (error == null && response instanceof TLGen_account_WebAuthorizations) {
                     sessions.clear();
-                    TL_account.webAuthorizations res = (TL_account.webAuthorizations) response;
+                    TLGen_account_WebAuthorizations res = (TLGen_account_WebAuthorizations) response;
                     MessagesController.getInstance(account).putUsers(res.users, false);
                     sessions.addAll(res.authorizations);
                 }
@@ -847,8 +847,8 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
         }
     }
 
-    private static TLRPC.TL_authorization createLocalSession() {
-        final TLRPC.TL_authorization session = new TLRPC.TL_authorization();
+    private static TLGen_Authorization createLocalSession() {
+        final TLGen_Authorization session = new TLGen_Authorization();
         session.flags = 1;
         session.current = true;
         session.platform = "Android";
@@ -1103,7 +1103,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                     } else if (position >= botSessionsStartRow && position < botSessionsEndRow) {
                         final int index = position - botSessionsStartRow;
                         if (bots == null || index < 0 || index >= bots.size()) return;
-                        final TL_account.TL_connectedBot bot = bots.get(index);
+                        final TLGen_ConnectedBot bot = bots.get(index);
                         sessionCell.setSession(bot, position != botSessionsEndRow - 1 && position != otherSessionsEndRow - 1);
                     } else if (position >= passwordSessionsStartRow && position < passwordSessionsEndRow) {
                         sessionCell.setSession(passwordSessions.get(position - passwordSessionsStartRow), position != passwordSessionsEndRow - 1);
@@ -1140,20 +1140,20 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                 return Objects.hash(0, 11);
             } else if (position >= otherSessionsStartRow && position < otherSessionsEndRow) {
                 TLObject session = sessions.get(position - otherSessionsStartRow);
-                if (session instanceof TLRPC.TL_authorization) {
-                    return Objects.hash(1, ((TLRPC.TL_authorization) session).hash);
-                } else if (session instanceof TLRPC.TL_webAuthorization) {
-                    return Objects.hash(1, ((TLRPC.TL_webAuthorization) session).hash);
+                if (session instanceof TLGen_Authorization) {
+                    return Objects.hash(1, ((TLGen_Authorization) session).hash);
+                } else if (session instanceof TLGen_WebAuthorization) {
+                    return Objects.hash(1, ((TLGen_WebAuthorization) session).hash);
                 }
             } else if (position >= botSessionsStartRow && position < botSessionsEndRow) {
-                TL_account.TL_connectedBot bot = bots.get(position - botSessionsStartRow);
+                TLGen_ConnectedBot bot = bots.get(position - botSessionsStartRow);
                 return Objects.hash(3, bot.bot_id);
             } else if (position >= passwordSessionsStartRow && position < passwordSessionsEndRow) {
                 TLObject session = passwordSessions.get(position - passwordSessionsStartRow);
-                if (session instanceof TLRPC.TL_authorization) {
-                    return Objects.hash(2, ((TLRPC.TL_authorization) session).hash);
-                } else if (session instanceof TLRPC.TL_webAuthorization) {
-                    return Objects.hash(2, ((TLRPC.TL_webAuthorization) session).hash);
+                if (session instanceof TLGen_Authorization) {
+                    return Objects.hash(2, ((TLGen_Authorization) session).hash);
+                } else if (session instanceof TLGen_WebAuthorization) {
+                    return Objects.hash(2, ((TLGen_WebAuthorization) session).hash);
                 }
             } else if (position == qrCodeRow) {
                 return Objects.hash(0, 12);
@@ -1380,9 +1380,9 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public void didFindQr(String link) {
-                if (response instanceof TLRPC.TL_authorization) {
-                    TLRPC.TL_authorization authorization = (TLRPC.TL_authorization) response;
-                    if (((TLRPC.TL_authorization) response).password_pending) {
+                if (response instanceof TLGen_Authorization) {
+                    TLGen_Authorization authorization = (TLGen_Authorization) response;
+                    if (((TLGen_Authorization) response).password_pending) {
                         passwordSessions.add(0, authorization);
                         repeatLoad = 4;
                         loadSessions(false);
@@ -1415,7 +1415,7 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
                         code = code.replaceAll("\\/", "_");
                         code = code.replaceAll("\\+", "-");
                         byte[] token = Base64.decode(code, Base64.URL_SAFE);
-                        TLRPC.TL_auth_acceptLoginToken req = new TLRPC.TL_auth_acceptLoginToken();
+                        TLMethod_auth_acceptLoginToken req = new TLMethod_auth_acceptLoginToken();
                         req.token = token;
                         getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                             this.response = response;

@@ -1,0 +1,26 @@
+<!-- Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M1.8,12a10.2,10.2 0,1 0,20.4,0a10.2,10.2 0,1 0,-20.4,0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4" android:startY="1"
+                android:endX="19" android:endY="22" android:startColor="#99FFFFFF"
+                android:centerColor="#43FFFFFF" android:endColor="#6BFFFFFF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M2.05,12a9.95,9.95 0,1 0,19.9,0a9.95,9.95 0,1 0,-19.9,0Z"
+        android:strokeWidth="0.89"
+        android:strokeLineCap="round" android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="4" android:startY="1"
+                android:endX="19" android:endY="22" android:startColor="#FFFFFFFF"
+                android:centerColor="#B3FFFFFF" android:endColor="#F5FFFFFF" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M14.68,9.3C13.94,7.09 9.16,7.42 9.16,9.91C9.16,12.72 14.94,11.33 14.94,14.14C14.94,16.65 10.08,17.07 9.2,14.73M12,6.18V7.62M12,16.43V17.88"
+        android:strokeWidth="1.94"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:strokeColor="#FFFFFFFF" />
+</vector>

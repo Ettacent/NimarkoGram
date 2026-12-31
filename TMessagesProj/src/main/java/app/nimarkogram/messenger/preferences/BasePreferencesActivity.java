@@ -8,19 +8,23 @@ import android.text.TextUtils;
 import android.view.View;
 
 import app.nimarkogram.messenger.utils.AppRestartHelper;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.core.view.ViewCompat;
 import app.nimarkogram.messenger.utils.ui.PopupUtils;
 import androidx.core.util.Consumer;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
-import org.telegram.messenger.Utilities;
+import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -57,6 +61,213 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         }
     };
 
+    private record SearchPosition(Object key, int index, int offset) {}
+    private SearchPosition restoredPosition;
+    private int searchAccount = -1;
+    private long searchUser;
+    private int searchLogin;
+
+    protected final void bindSearchSession() {
+        restoredPosition = null;
+        searchAccount = currentAccount;
+        searchUser = getUserConfig().getClientUserId();
+        searchLogin = getUserConfig().loginTime;
+    }
+
+    protected final boolean isSearchSessionCurrent() {
+        return !isFinished && currentAccount == searchAccount && currentAccount == UserConfig.selectedAccount
+                && searchUser != 0 && searchUser == getUserConfig().getClientUserId() && searchLogin == getUserConfig().loginTime;
+    }
+
+    protected final class SavedSearch {
+        public final String text;
+        private final boolean focused;
+        private final int start, end;
+        private final Function<UItem, Object> key;
+        private SearchPosition position;
+
+        public SavedSearch(EditText field, UniversalRecyclerView results, int top, Function<UItem, Object> key) {
+            text = field.getText().toString();
+            focused = field.hasFocus();
+            start = field.getSelectionStart();
+            end = field.getSelectionEnd();
+            this.key = key;
+            if (results == null) return;
+            LinearLayoutManager layout = results.layoutManager;
+            if (restoredPosition != null && layout.hasPendingScrollPosition(restoredPosition.index(), restoredPosition.offset())) {
+                position = restoredPosition;
+                return;
+            }
+            if (results.hasPendingAdapterUpdates()) return;
+            int first = layout.findFirstVisibleItemPosition();
+            UItem item = results.adapter.getItem(first);
+            View row = item == null ? null : layout.findViewByPosition(first);
+            if (row == null) return;
+            int offset = layout.getDecoratedTop(row) - ((RecyclerView.LayoutParams) row.getLayoutParams()).topMargin;
+            offset += results.canScrollVertically(-1) ? top : -results.getPaddingTop();
+            position = new SearchPosition(key.apply(item), first, offset);
+        }
+
+        public void restore(ActionBarMenuItem item, UniversalRecyclerView results, String query) {
+            item.openSearch(false);
+            item.setSearchFieldText(query, false);
+            EditText field = item.getSearchField();
+            if (!focused) {
+                if (field.isAttachedToWindow()) {
+                    field.clearFocus();
+                } else {
+                    field.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                        @Override public void onViewAttachedToWindow(View view) {
+                            view.removeOnAttachStateChangeListener(this);
+                            view.clearFocus();
+                        }
+
+                        @Override public void onViewDetachedFromWindow(View view) {}
+                    });
+                }
+            }
+            if (!text.equals(query)) field.selectAll();
+            else if (start >= 0 && end >= 0) {
+                field.setSelection(Math.min(start, field.length()), Math.min(end, field.length()));
+            }
+            if (position == null || position.key() == null) return;
+            int index = position.index();
+            UItem previous = results.adapter.getItem(index);
+            if (previous == null || !position.key().equals(key.apply(previous))) {
+                index = 0;
+                while (index < results.adapter.getItemCount()) {
+                    UItem row = results.adapter.getItem(index);
+                    if (row != null && position.key().equals(key.apply(row))) break;
+                    index++;
+                }
+                if (index == results.adapter.getItemCount()) return;
+            }
+            restoredPosition = new SearchPosition(position.key(), index, position.offset());
+            results.layoutManager.scrollToPositionWithOffset(index, position.offset(), false);
+        }
+    }
+
+    protected boolean isSamePreferenceTarget(UItem before, UItem now) {
+        return before.id == now.id && before.viewType == now.viewType
+                && (before.id != 0 || TextUtils.equals(before.text, now.text));
+    }
+
+    private final class PreferenceList extends UniversalRecyclerView {
+        private final android.os.Handler taps = new android.os.Handler(android.os.Looper.getMainLooper());
+        private final java.util.IdentityHashMap<View, UItem> displayed = new java.util.IdentityHashMap<>();
+        private UItem downItem;
+        private float downX, downY;
+
+        PreferenceList() {
+            super(BasePreferencesActivity.this, BasePreferencesActivity.this::fillItemsWithDescriptions, null, null);
+            setInstantClick(true);
+            useLayoutPositionOnClick = true;
+            setOnItemClickListener((v, pos, x, y) -> {
+                if (getPressedChildView() == v) {
+                    UItem target = downItem;
+                    float startX = downX;
+                    float startY = downY;
+                    taps.postDelayed(() -> {
+                        View row = currentTarget(v, pos, target, startX, startY);
+                        if (row != null) deliver(row, target, false, x, y);
+                    }, android.view.ViewConfiguration.getPressedStateDuration());
+                } else {
+                    deliver(v, adapter.getItem(pos), false, x, y);
+                }
+            });
+            setOnItemLongClickListener((v, pos) -> getPressedChildView() == v
+                    ? deliver(v, downItem, true, downX - v.getX(), downY - v.getY())
+                    : deliver(v, adapter.getItem(pos), true, 0, 0));
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean hasFocus) {
+            super.onWindowFocusChanged(hasFocus);
+            if (!hasFocus) cancelClickRunnables(true);
+        }
+
+        @Override
+        public void onChildAttachedToWindow(View child) {
+            super.onChildAttachedToWindow(child);
+            displayed.put(child, adapter.getItem(getChildAdapterPosition(child)));
+        }
+
+        @Override
+        public void onChildDetachedFromWindow(View child) {
+            displayed.remove(child);
+            super.onChildDetachedFromWindow(child);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            boolean rebinding = hasPendingAdapterUpdates();
+            super.onLayout(changed, l, t, r, b);
+            if (rebinding && !hasPendingAdapterUpdates()) {
+                for (int i = 0; i < getChildCount(); i++) {
+                    View child = getChildAt(i);
+                    displayed.put(child, adapter.getItem(getChildAdapterPosition(child)));
+                }
+            }
+        }
+
+        private boolean canUsePage() {
+            if (isPaused() || isFinished || hasShownSheet() || visibleDialog != null && visibleDialog.isShowing()) return false;
+            if (isLastFragment()) return true;
+            BaseFragment top = getParentLayout() == null ? null : getParentLayout().getLastFragment();
+            return top instanceof org.telegram.ui.ViewPagerActivity pager && !pager.isPaused() && !pager.isFinished
+                    && !pager.isPageTransitionRunning() && pager.getCurrentVisibleFragment() == BasePreferencesActivity.this
+                    && pager.hasExposedPage(BasePreferencesActivity.this) && !pager.hasShownSheet()
+                    && (pager.visibleDialog == null || !pager.visibleDialog.isShowing());
+        }
+
+        @Override
+        protected boolean allowSelectChildAtPosition(float x, float y) {
+            downX = x;
+            downY = y;
+            return super.allowSelectChildAtPosition(x, y);
+        }
+
+        @Override
+        protected boolean allowSelectChildAtPosition(View child) {
+            int position = getChildAdapterPosition(child);
+            downItem = position == NO_POSITION ? displayed.get(child) : adapter.getItem(position);
+            return downItem != null && downItem.enabled && child.isEnabled() && super.allowSelectChildAtPosition(child);
+        }
+
+        private View currentTarget(View original, int position, UItem target, float x, float y) {
+            if (original.getParent() == this && original.isAttachedToWindow()) return original;
+            if (target == null || target.id == 0 || hasPendingAdapterUpdates()) return null;
+            View child = findChildViewUnder(x, y);
+            return child != null && getChildAdapterPosition(child) == position ? child : null;
+        }
+
+        private boolean deliver(View v, UItem target, boolean held, float x, float y) {
+            if (this != listView || !canUsePage()
+                    || target == null || v == null || v.getParent() != this || !v.isAttachedToWindow()
+                    || !v.isShown() || !v.isEnabled()) return false;
+            int pos = getChildAdapterPosition(v);
+            if (pos == NO_POSITION && hasPendingAdapterUpdates()) pos = getChildLayoutPosition(v);
+            UItem item = adapter.getItem(pos);
+            if (item == null || !item.enabled || !isSamePreferenceTarget(target, item)) return false;
+            if (held) return BasePreferencesActivity.this.onLongClick(item, v, pos, x, y);
+            BasePreferencesActivity.this.onClick(item, v, pos, x, y);
+            return true;
+        }
+
+        @Override
+        public void cancelClickRunnables(boolean uncheck) {
+            super.cancelClickRunnables(uncheck);
+            taps.removeCallbacksAndMessages(null);
+            downItem = null;
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            cancelClickRunnables(true);
+            super.onDetachedFromWindow();
+        }
+    }
+
     @Override
     public View createView(Context context) {
         cancelPendingListWork();
@@ -78,11 +289,7 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         if (this.actionBar.menu == null) {
             this.actionBar.createMenu();
         }
-        final BasePreferencesActivity self = this;
-        UniversalRecyclerView universalRecyclerView = new UniversalRecyclerView(this,
-                (Utilities.Callback2<ArrayList<UItem>, UniversalAdapter>) self::fillItemsWithDescriptions,
-                (UItem item, View v, Integer pos, Float fx, Float fy) -> self.onClick(item, v, pos, fx, fy),
-                (UItem item, View v, Integer pos, Float fx, Float fy) -> self.onLongClick(item, v, pos, fx, fy));
+        UniversalRecyclerView universalRecyclerView = new PreferenceList();
         this.listView = universalRecyclerView;
         prepareListCallbacks();
         universalRecyclerView.setAccessibleItemClicks(true);
@@ -151,7 +358,7 @@ public abstract class BasePreferencesActivity extends BaseFragment {
     @Override
     public void onInsets(int i, int i2, int i3, int i4) {
         if (this.listView != null) {
-            this.listView.setPadding(0, 0, 0, i4);
+            listView.setPadding(listView.getPaddingLeft(), listView.getPaddingTop(), listView.getPaddingRight(), i4);
             this.listView.setClipToPadding(false);
         }
     }
@@ -162,6 +369,7 @@ public abstract class BasePreferencesActivity extends BaseFragment {
 
     @Override
     public void onPause() {
+        cancelRowActions();
         super.onPause();
         Bulletin.removeDelegate(this);
     }
@@ -198,7 +406,11 @@ public abstract class BasePreferencesActivity extends BaseFragment {
         if (listView == null || listView.adapter == null || layoutManager == null) {
             return;
         }
-        searchHighlight = new SettingsSearchHighlight(listView, i);
+        searchHighlight = new SettingsSearchHighlight(listView, i, () -> awaitingSearchItem(i));
+    }
+
+    protected boolean awaitingSearchItem(int itemId) {
+        return false;
     }
     protected void updateItemsAfterToggle() {
         if (toggleRowsRefreshPending || listView == null) return;
@@ -211,19 +423,32 @@ public abstract class BasePreferencesActivity extends BaseFragment {
             if (generation == listWorkGeneration && initialSearchItemId != null) scrollToItem(initialSearchItemId);
         };
     }
+    private void cancelRowActions() {
+        if (listView != null) {
+            listView.cancelClickRunnables(true);
+            listView.removeCallbacks(toggleRowsRefresh);
+        }
+        toggleRowsRefreshPending = false;
+    }
+
     private void cancelPendingListWork() {
         ++listWorkGeneration;
         if (searchHighlight != null) {
             searchHighlight.run();
             searchHighlight = null;
         }
-        if (listView != null) {
-            listView.removeCallbacks(initialSearchScroll);
-            listView.removeCallbacks(toggleRowsRefresh);
-        }
-        toggleRowsRefreshPending = false;
+        cancelRowActions();
+        if (listView != null) listView.removeCallbacks(initialSearchScroll);
         initialSearchScroll = null;
     }
+    @Override
+    public void clearViews() {
+        cancelPendingListWork();
+        listView = null;
+        layoutManager = null;
+        super.clearViews();
+    }
+
     @Override
     public void onFragmentDestroy() {
         cancelPendingListWork();

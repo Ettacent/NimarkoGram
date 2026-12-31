@@ -50,6 +50,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AnimatedTextView;
@@ -219,13 +220,13 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         if (media instanceof TLRPC.TL_messageMediaVideoStream) {
             final TLObject peer = MessagesController.getInstance(currentAccount).getUserOrChat(dialogId);
             appendImageKey(key, ImageLocation.getForUserOrChat(currentAccount, peer, ImageLocation.TYPE_SMALL), peer);
-            if (peer instanceof TLRPC.User) {
-                TLRPC.User user = (TLRPC.User) peer;
+            if (peer instanceof TLGen_User) {
+                TLGen_User user = (TLGen_User) peer;
                 key.append(':').append(UserObject.getUserName(user)).append(':').append(UserObject.getColorId(user));
                 if (user.photo != null) key.append(':').append(user.photo.photo_id).append(':')
                         .append(Utilities.bytesToHex(user.photo.stripped_thumb));
-            } else if (peer instanceof TLRPC.Chat) {
-                TLRPC.Chat chat = (TLRPC.Chat) peer;
+            } else if (peer instanceof TLGen_Chat) {
+                TLGen_Chat chat = (TLGen_Chat) peer;
                 key.append(':').append(chat.title).append(':').append(ChatObject.getColorId(chat));
                 if (chat.photo != null) key.append(':').append(chat.photo.photo_id).append(':')
                         .append(Utilities.bytesToHex(chat.photo.stripped_thumb));
@@ -268,10 +269,10 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         return who == titleDrawable || super.verifyDrawable(who);
     }
 
-    private TL_stories.PeerStories peerStories;
+    private TLGen_PeerStories peerStories;
     private boolean controllerStoriesObserved;
 
-    private TL_stories.PeerStories storiesForThisPeer(TL_stories.PeerStories stories) {
+    private TLGen_PeerStories storiesForThisPeer(TLGen_PeerStories stories) {
         if (dialogId == 0 || stories == null || stories.peer == null
                 || DialogObject.getPeerDialogId(stories.peer) != dialogId) return null;
         if (stories.stories != null) {
@@ -283,7 +284,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         return stories;
     }
 
-    private TL_stories.StoryItem storyForPreview(TL_stories.StoryItem story, TL_stories.PeerStories stateStories, int now) {
+    private TL_stories.StoryItem storyForPreview(TL_stories.StoryItem story, TLGen_PeerStories stateStories, int now) {
         if (story instanceof TL_stories.TL_storyItemDeleted
                 || story.expire_date != 0 && now > story.expire_date) return null;
         if (story instanceof TL_stories.TL_storyItemSkipped && stateStories != null && stateStories.stories != null) {
@@ -306,7 +307,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
                 || story.expire_date != 0 && now > story.expire_date) return null;
         return story;
     }
-    public void setStories(TL_stories.PeerStories peerStories) {
+    public void setStories(TLGen_PeerStories peerStories) {
         if (peerStories != null && storiesForThisPeer(peerStories) == null) return;
         this.peerStories = peerStories;
         updateStories(true, false);
@@ -340,12 +341,12 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
         final boolean me = dialogId == UserConfig.getInstance(currentAccount).getClientUserId();
         final int now = ConnectionsManager.getInstance(currentAccount).getCurrentTime();
         peerStories = storiesForThisPeer(peerStories);
-        TL_stories.PeerStories userFullStories = storiesForThisPeer(storiesController.getStoriesFromFullPeer(dialogId));
-        TL_stories.PeerStories stateStories = storiesForThisPeer(storiesController.getStories(dialogId));
+        TLGen_PeerStories userFullStories = storiesForThisPeer(storiesController.getStoriesFromFullPeer(dialogId));
+        TLGen_PeerStories stateStories = storiesForThisPeer(storiesController.getStories(dialogId));
         if (userFullStories != null || stateStories != null) {
             controllerStoriesObserved = true;
         }
-        final TL_stories.PeerStories userStories = userFullStories != null ? userFullStories
+        final TLGen_PeerStories userStories = userFullStories != null ? userFullStories
                 : stateStories != null ? stateStories
                 : controllerStoriesObserved ? null : storiesForThisPeer(peerStories);
         int max_read_id = storiesController.getMaxStoriesReadId(dialogId);
@@ -485,14 +486,14 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     private void updateGradientColors(boolean animated) {
         animated = animated && ProfileAppearanceMotion.isEnabled();
         if (dialogId >= 0) {
-            final TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
+            final TLGen_User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
             if (user != null && DialogObject.isEmojiStatusCollectible(user.emoji_status)) {
                 gradientTools.setColor(MessagesController.PeerColor.fromCollectible(user.emoji_status), animated);
             } else {
                 gradientTools.setUser(user, animated);
             }
         } else {
-            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+            TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
             if (chat != null && DialogObject.isEmojiStatusCollectible(chat.emoji_status)) {
                 gradientTools.setColor(MessagesController.PeerColor.fromCollectible(chat.emoji_status), animated);
             } else {
@@ -1405,7 +1406,7 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     private final Runnable onLongPressRunnable = () -> {
         if (tapTime < 0) return;
         tapTime = -1;
-        if (attached && isShown() && hasWindowFocus() && getWindowVisibility() == VISIBLE) onLongPress();
+        if (attached && getAlpha() > 0f && isShown() && hasWindowFocus() && getWindowVisibility() == VISIBLE) onLongPress();
     };
 
     private void cancelStoryPress() {
@@ -1421,7 +1422,17 @@ public class ProfileStoriesView extends View implements NotificationCenter.Notif
     }
 
     @Override
+    public void setAlpha(float alpha) {
+        if (alpha <= 0f) cancelStoryPress();
+        super.setAlpha(alpha);
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (getAlpha() <= 0f || getVisibility() != VISIBLE) {
+            cancelStoryPress();
+            return false;
+        }
         boolean hit;
         if (expandProgress < .9f) {
             hit = rect2.contains(event.getX(), event.getY());

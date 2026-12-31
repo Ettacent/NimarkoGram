@@ -1,0 +1,52 @@
+Subject: Parse only item property boxes as HEIF item properties
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index 9c49782b0c8b..06b1a336aa49 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -9189,6 +9189,8 @@
+     if (!st->codecpar->extradata_size)
+         // TODO: handle lhvC when present before hvcC
+         return 0;
++    if (c->cur_item_id != -1 && (st->disposition & AV_DISPOSITION_MULTILAYER))
++        return 0;
+
+     if (atom.size < 6 || st->codecpar->extradata_size < 23 ||
+         atom.size > INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE) {
+@@ -10166,7 +10168,7 @@
+                 index <<= 8;
+                 index |= avio_r8(pb);
+             }
+-            if (!index)
++            if (!index || item_id == -1)
+                 continue;
+             if (index > nb_atoms) {
+                 return AVERROR_INVALIDDATA;
+@@ -10445,6 +10447,17 @@
+ { 0, NULL }
+ };
+
++static int mov_is_item_property(int (*parse)(MOVContext*, AVIOContext*, MOVAtom))
++{
++    return parse == mov_read_glbl || parse == mov_read_lhvc ||
++           parse == mov_read_colr || parse == mov_read_pasp ||
++           parse == mov_read_clap || parse == mov_read_ispe ||
++           parse == mov_read_irot || parse == mov_read_imir ||
++           parse == mov_read_mdcv || parse == mov_read_clli ||
++           parse == mov_read_amve || parse == mov_read_dvcc_dvvc ||
++           parse == mov_read_auxc;
++}
++
+ static int mov_read_default(MOVContext *c, AVIOContext *pb, MOVAtom atom)
+ {
+     int64_t total_size = 0;
+@@ -10527,6 +10540,9 @@
+             c->meta_keys_count == 0) {
+             parse = mov_read_keys;
+         }
++
++        if (c->cur_item_id != -1 && !mov_is_item_property(parse))
++            parse = NULL;
+
+         if (!parse) { /* skip leaf atoms data */
+             avio_skip(pb, a.size);

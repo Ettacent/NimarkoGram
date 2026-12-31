@@ -24,7 +24,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.FileLog;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -46,7 +46,7 @@ import java.util.ArrayList;
 public class EnableTopicsActivity extends BaseFragment {
 
     private long dialogId;
-    private TLRPC.Chat currentChat;
+    private TLGen_Chat currentChat;
     private boolean forum;
     private boolean isTabs;
 

@@ -48,6 +48,7 @@ import android.text.Spanned;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import app.nimarkogram.messenger.utils.ui.SystemTextPaint;
+import app.nimarkogram.messenger.utils.ProfileAppearanceMotion;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.ActionMode;
@@ -154,6 +155,7 @@ public class EditTextBoldCursor extends EditTextEffects {
     private boolean hintVisible = true;
     private float hintAlpha = 1.0f;
     private long hintTextRevealStart;
+    private float hintRevealAlpha;
     private long hintLastUpdateTime;
     private boolean allowDrawCursor = true;
     private boolean forceCursorEnd = false;
@@ -201,7 +203,8 @@ public class EditTextBoldCursor extends EditTextEffects {
 
     public void setHintText2(CharSequence text, boolean animated) {
         if (hintAnimatedDrawable2 != null) {
-            hintAnimatedDrawable2.setText(text, !LocaleController.isRTL && animated);
+            hintAnimatedDrawable2.setText(text, animated && !LocaleController.isRTL && ProfileAppearanceMotion.isEnabled());
+            updateHintBounds();
         }
     }
 
@@ -263,13 +266,33 @@ public class EditTextBoldCursor extends EditTextEffects {
         init();
     }
 
+    private boolean hintHostVisible;
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        hintHostVisible = isVisible;
+        if (isVisible && hintAnimatedDrawable != null) invalidate();
+    }
+
+    private void invalidateAnimatedHint() {
+        if (hintHostVisible && (length() == 0 || transformHintToHeader)) invalidate();
+    }
+
     public void useAnimatedTextDrawable() {
         hintAnimatedDrawable = new AnimatedTextView.AnimatedTextDrawable() {
             @Override
+            public void setText(CharSequence text, boolean animated, boolean moveDown) {
+                super.setText(text, animated, moveDown);
+                updateHintBounds();
+            }
+
+            @Override
             public void invalidateSelf() {
-                invalidate();
+                invalidateAnimatedHint();
             }
         };
+        hintAnimatedDrawable.boundHintLayers = true;
         hintAnimatedDrawable.setEllipsizeByGradient(true);
         hintAnimatedDrawable.setTextColor(hintColor);
         hintAnimatedDrawable.setTextSize(getPaint().getTextSize());
@@ -277,12 +300,16 @@ public class EditTextBoldCursor extends EditTextEffects {
         hintAnimatedDrawable2 = new AnimatedTextView.AnimatedTextDrawable() {
             @Override
             public void invalidateSelf() {
-                invalidate();
+                invalidateAnimatedHint();
             }
         };
+        hintAnimatedDrawable2.boundHintLayers = true;
         hintAnimatedDrawable2.setGravity(Gravity.RIGHT);
+        hintAnimatedDrawable2.setOverrideFullWidth(dp(4000));
+        hintAnimatedDrawable2.setOnAnimationFinishListener(this::updateHintBounds);
         hintAnimatedDrawable2.setTextColor(hintColor);
         hintAnimatedDrawable2.setTextSize(getPaint().getTextSize());
+        updateHintBounds();
     }
 
     @Override
@@ -584,8 +611,11 @@ public class EditTextBoldCursor extends EditTextEffects {
     }
 
     public void setHintVisible(boolean value, boolean animated) {
-        if (hintVisible == value) {
-            return;
+        animated = animated && ProfileAppearanceMotion.isEnabled();
+        if (hintVisible == value && (animated || hintAlpha == (value ? 1f : 0f) && hintTextRevealStart == 0)) return;
+        if (hintTextRevealStart != 0) {
+            if (!value) hintAlpha *= hintRevealAlpha;
+            hintTextRevealStart = 0;
         }
         hintLastUpdateTime = System.currentTimeMillis();
         hintVisible = value;
@@ -625,13 +655,12 @@ public class EditTextBoldCursor extends EditTextEffects {
 
     @Override
     public void setTextSize(int unit, float size) {
-        if (hintAnimatedDrawable != null) {
-            hintAnimatedDrawable.setTextSize(dp(size));
-        }
-        if (hintAnimatedDrawable2 != null) {
-            hintAnimatedDrawable2.setTextSize(dp(size));
-        }
         super.setTextSize(unit, size);
+        if (hintAnimatedDrawable != null) {
+            hintAnimatedDrawable.setTextSize(getPaint().getTextSize());
+            hintAnimatedDrawable2.setTextSize(getPaint().getTextSize());
+            updateHintBounds();
+        }
     }
 
     public void setNextSetTextAnimated(boolean value) {
@@ -685,12 +714,7 @@ public class EditTextBoldCursor extends EditTextEffects {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         int currentSize = getMeasuredHeight() + (getMeasuredWidth() << 16);
-        if (hintAnimatedDrawable != null) {
-            hintAnimatedDrawable.setBounds(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());
-        }
-        if (hintAnimatedDrawable2 != null) {
-            hintAnimatedDrawable2.setBounds(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());
-        }
+        if (hintAnimatedDrawable != null) updateHintBounds();
         if (hintLayout != null && hintAnimatedDrawable == null) {
             if (lastSize != currentSize) {
                 setHintText(hint, false, hintLayout.getPaint());
@@ -716,12 +740,13 @@ public class EditTextBoldCursor extends EditTextEffects {
 
     public void setHintText(CharSequence text, boolean animated, TextPaint paint) {
         if (hintAnimatedDrawable != null) {
-            hintAnimatedDrawable.setText(text, !LocaleController.isRTL);
+            hintAnimatedDrawable.setText(text, animated && !LocaleController.isRTL && ProfileAppearanceMotion.isEnabled());
         } else {
             if (text == null) {
                 text = "";
             }
-            if (getMeasuredWidth() == 0) {
+            if (getMeasuredWidth() == 0 || animated && this instanceof EditTextCaption
+                    && (LocaleController.isRTL || !ProfileAppearanceMotion.isEnabled())) {
                 animated = false;
             }
             if (animated) {
@@ -792,9 +817,10 @@ public class EditTextBoldCursor extends EditTextEffects {
         if (!TextUtils.isEmpty(text)) {
             hintTextRevealStart = 0;
         } else if (lengthBefore > 0) {
+            hintRevealAlpha = 0;
             hintTextRevealStart = app.nimarkogram.messenger.AppConfig.nimarkoTextAnim
                     && !transformHintToHeader && hintVisible && isFocused()
-                    && getWindowToken() != null ? -1 : 0;
+                    && getWindowToken() != null && ProfileAppearanceMotion.isEnabled() ? -1 : 0;
         }
         if (transformHintToHeader && !transformHintToHeaderOnFocus) {
             checkHeaderVisibility(true);
@@ -877,6 +903,10 @@ public class EditTextBoldCursor extends EditTextEffects {
             return 1f;
         }
         if (hintTextRevealStart == 0) return 1f;
+        if (!ProfileAppearanceMotion.isEnabled()) {
+            hintTextRevealStart = 0;
+            return 1f;
+        }
         long now = SystemClock.uptimeMillis();
         if (hintTextRevealStart < 0) hintTextRevealStart = now;
         float progress = Math.max(0f, Math.min(1f, (now - hintTextRevealStart) / 300f));
@@ -896,7 +926,11 @@ public class EditTextBoldCursor extends EditTextEffects {
             if (TextUtils.isEmpty(text)) return;
             fitHint = new org.telegram.ui.Dictation.FitHintText(this, getPaint().getTextSize());
         }
-        fitHint.setText(text, animated);
+        if (hintAnimatedDrawable != null && !hintAnimatedDrawable.isAnimating()
+                && TextUtils.isEmpty(hintAnimatedDrawable.getText()) && !fitHint.isVisible()) {
+            animated = false;
+        }
+        fitHint.setText(text, animated && ProfileAppearanceMotion.isEnabled());
     }
 
     private float drawFitHint(Canvas canvas) {
@@ -907,6 +941,18 @@ public class EditTextBoldCursor extends EditTextEffects {
             (getPaddingTop() + getMeasuredHeight() - getPaddingBottom()) / 2f,
             getPaint().getTextSize(), hintColor, hintShaderOverride, (int) (Color.alpha(hintColor) * hintAlpha));
         return k;
+    }
+
+    private void updateHintBounds() {
+        int left = getPaddingLeft(), right = getMeasuredWidth() - getPaddingRight();
+        int top = getPaddingTop(), bottom = getMeasuredHeight() - getPaddingBottom();
+        hintAnimatedDrawable2.setBounds(left, top, right, bottom);
+        float timer = hintAnimatedDrawable2.getWidth();
+        int reserve = timer > 0 ? (int) Math.ceil(timer) + dp(2) : 0;
+        boolean rtl = reserve > 0 && hintAnimatedDrawable.isHintRtl();
+        hintAnimatedDrawable.setGravity(reserve == 0 ? 0 : rtl ? Gravity.RIGHT : Gravity.LEFT);
+        hintAnimatedDrawable.setBounds(rtl ? left + reserve : left, top, rtl ? right : right - reserve, bottom);
+        if (right - left > reserve) hintAnimatedDrawable.updateLayoutWidth();
     }
 
     private void drawHint(Canvas canvas) {
@@ -934,36 +980,43 @@ public class EditTextBoldCursor extends EditTextEffects {
             }
             invalidate();
         }
-        final float regularAlpha = hintAlpha * getHintTextRevealAlpha() * (1f - fitK);
+        hintRevealAlpha = getHintTextRevealAlpha();
+        final float regularAlpha = hintAlpha * hintRevealAlpha * (1f - fitK);
         if (regularAlpha <= 0f) {
             return;
         }
-        if (hintAnimatedDrawable != null && !TextUtils.isEmpty(hintAnimatedDrawable.getText()) && (hintVisible || hintAlpha != 0)) {
-            if (hintAnimatedDrawable2 != null) {
-                if (hintAnimatedDrawable.getCurrentWidth() + hintAnimatedDrawable2.getCurrentWidth() < getMeasuredWidth()) {
-                    canvas.save();
-                    canvas.translate(hintAnimatedDrawable2.getCurrentWidth() - getMeasuredWidth() + hintAnimatedDrawable.getCurrentWidth(), 0);
-                    hintAnimatedDrawable2.setAlpha((int) (Color.alpha(hintColor) * regularAlpha));
-                    hintAnimatedDrawable2.draw(canvas);
-                    canvas.restore();
-                    hintAnimatedDrawable.setRightPadding(0);
-                } else {
-                    canvas.save();
-                    canvas.translate(rightHintOffset, 0);
-                    hintAnimatedDrawable2.setAlpha((int) (Color.alpha(hintColor) * regularAlpha));
-                    hintAnimatedDrawable2.draw(canvas);
-                    canvas.restore();
-                    hintAnimatedDrawable.setRightPadding(hintAnimatedDrawable2.getCurrentWidth() + dp(2) - rightHintOffset);
-                }
-            } else {
-                hintAnimatedDrawable.setRightPadding(0);
+        if (hintAnimatedDrawable != null && (hintAnimatedDrawable.isAnimating()
+                || !TextUtils.isEmpty(hintAnimatedDrawable.getText())) && (hintVisible || hintAlpha != 0)) {
+            float timer = hintAnimatedDrawable2.getWidth();
+            if (timer > 0) {
+                int left = getPaddingLeft(), right = getMeasuredWidth() - getPaddingRight();
+                if (right <= left) return;
+                boolean rtl = hintAnimatedDrawable.getGravity() == Gravity.RIGHT;
+                float scale = Math.min(1f, (right - left) / timer);
+                float limit = Math.max(0, right - left - timer - dp(2));
+                float width = Math.min(hintAnimatedDrawable.getCurrentWidth(), limit);
+                float end = rtl ? right - width - dp(2) : left + width + timer;
+                if (!rtl && width >= limit) end += rightHintOffset;
+                end = Math.max(left + timer * scale, Math.min(right, end));
+                canvas.save();
+                canvas.translate(end - right, 0);
+                if (scale < 1f) canvas.scale(scale, scale, right, hintAnimatedDrawable2.getBounds().exactCenterY());
+                hintAnimatedDrawable2.setAlpha((int) (Color.alpha(hintColor) * regularAlpha));
+                hintAnimatedDrawable2.draw(canvas);
+                canvas.restore();
+                Rect label = hintAnimatedDrawable.getBounds();
+                if (label.width() <= 0) return;
+                canvas.save();
+                canvas.clipRect(rtl ? Math.max(label.left, end) : label.left, 0,
+                        rtl ? label.right : Math.min(label.right, end - timer), getMeasuredHeight());
             }
             hintAnimatedDrawable.setAlpha((int) (Color.alpha(hintColor) * regularAlpha));
             final android.graphics.Shader prevShader = hintAnimatedDrawable.getPaint().getShader();
             if (hintShaderOverride != null) hintAnimatedDrawable.getPaint().setShader(hintShaderOverride);
             hintAnimatedDrawable.draw(canvas);
+            if (timer > 0) canvas.restore();
             if (hintShaderOverride != null) hintAnimatedDrawable.getPaint().setShader(prevShader);
-        } else if (hintLayout != null && (hintVisible || hintAlpha != 0)) {
+        } else if (hintAnimatedDrawable == null && hintLayout != null && (hintVisible || hintAlpha != 0)) {
             int oldColor = getPaint().getColor();
 
             canvas.save();

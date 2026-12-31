@@ -132,7 +132,7 @@ object MainTabsManager {
 
     fun setSourceTabEnabled(account: Int, visible: Boolean) = setPreference(account, "nmSourceTabVisible", visible)
 
-    fun sourceTabTitle(account: Int): Int = if (isNewsAvailable(account)) R.string.NM_BT_News else R.string.NM_BT_Feed
+    fun sourceTabTitle(account: Int): Int = if (isNewsModeSelected(account)) R.string.NM_BT_News else R.string.NM_BT_Feed
 
     fun hasNewsSource(account: Int): Boolean =
         org.telegram.messenger.UserConfig.getInstance(account).isClientActivated && (isFeedEnabled(account) || isNewsAvailable(account))

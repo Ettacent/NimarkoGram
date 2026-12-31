@@ -2791,22 +2791,25 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
     }
 
     private void nmHandleCameraXDualFailure() {
+        final int primaryGeneration = nmCameraXOpenGeneration[0];
+        final int secondaryGeneration = nmCameraXOpenGeneration[1];
         AndroidUtilities.runOnUIThread(() -> {
-            if (!useCameraX) return;
+            if (!useCameraX || !dual || primaryGeneration != nmCameraXOpenGeneration[0]
+                    || secondaryGeneration != nmCameraXOpenGeneration[1]) return;
             dual = false;
             dualCameraAppeared = false;
             closingDualCamera = true;
-            ++nmCameraXOpenGeneration[1];
+            final int closeGeneration = ++nmCameraXOpenGeneration[1];
             CameraSessionWrapper secondary = cameraSession[1];
             final CameraSessionWrapper primary = cameraSession[0];
-            final int primaryGeneration = nmCameraXOpenGeneration[0];
             cameraSession[1] = null;
             previewSize[1] = null;
             pictureSize[1] = null;
             info[1] = null;
             Runnable finish = () -> AndroidUtilities.runOnUIThread(() -> {
+                if (closeGeneration != nmCameraXOpenGeneration[1]) return;
                 closingDualCamera = false;
-                if (!useCameraX) return;
+                if (!useCameraX || dual) return;
                 if (primaryGeneration == nmCameraXOpenGeneration[0]
                         && cameraSession[0] == primary
                         && primary != null && primary.cameraXSession != null) {
@@ -2841,6 +2844,7 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
             if (useCameraX) {
                 final int slot = i;
                 final int generation = ++nmCameraXOpenGeneration[slot];
+                if (slot == 1) closingDualCamera = false;
                 if (previewSize[slot] == null) updateCameraInfoSize(slot);
                 final Size cameraXTarget = isStory ? getCameraXStoryCaptureSize() : previewSize[slot];
                 final int targetWidth = cameraXTarget != null ? cameraXTarget.getWidth() : 1280;
@@ -2892,12 +2896,12 @@ public class CameraView extends app.nimarkogram.messenger.camera.BaseCameraView 
                                     previewSize[slot] = null;
                                     final int retryGeneration = ++nmCameraXOpenGeneration[slot];
                                     nmDestroyCameraSession(failed, true, null, () -> AndroidUtilities.runOnUIThread(() -> {
-                                        if (slot == 1 && dual) {
-                                            nmHandleCameraXDualFailure();
-                                            return;
-                                        }
                                         if (retryGeneration != nmCameraXOpenGeneration[slot]
                                                 || cameraSession[slot] != null || cameraThread == null) return;
+                                        if (slot == 1) {
+                                            if (dual) nmHandleCameraXDualFailure();
+                                            return;
+                                        }
                                         if (nmCameraXOpenRetries[slot]++ < NM_CAMERA2_MAX_OPEN_RETRIES) {
                                             updateCameraInfoSize(slot);
                                             cameraThread.reinitForNewCamera();

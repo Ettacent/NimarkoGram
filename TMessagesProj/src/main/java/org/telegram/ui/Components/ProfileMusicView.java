@@ -23,8 +23,10 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.MotionEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.View;
 
 import android.view.ViewTreeObserver;
@@ -59,6 +61,7 @@ public class ProfileMusicView extends View {
     private ProfileMusicView leadingView;
 
     private CharSequence authorText, titleText;
+    private long musicDocumentId;
     private Text outgoingAuthor, outgoingTitle;
     private float textProgress = 1f, outgoingTextAlpha;
     private long textStartedAt;
@@ -158,7 +161,7 @@ public class ProfileMusicView extends View {
     }
 
     private boolean isProfilePillVisible() {
-        if (!isAttachedToWindow() || !isShown() || getWindowVisibility() != VISIBLE || currentHeight <= 0) return false;
+        if (!isAttachedToWindow() || !isShown() || getWindowVisibility() != VISIBLE || !isPillShown()) return false;
         for (View view = this; view != null; view = view.getParent() instanceof View ? (View) view.getParent() : null) {
             if (view.getAlpha() <= 0f) return false;
         }
@@ -459,7 +462,14 @@ public class ProfileMusicView extends View {
         }
     }
 
+    public boolean showsMusicDocument(long documentId) {
+        return musicDocumentId == documentId;
+    }
+
     public void setMusicDocument(TLRPC.Document document) {
+        long nextId = document == null ? 0 : document.id;
+        if (musicDocumentId != nextId) bounce.setPressed(false);
+        musicDocumentId = nextId;
         CharSequence author = getAuthor(document);
         CharSequence title = getTitle(document);
         if (TextUtils.isEmpty(author)) {
@@ -549,6 +559,7 @@ public class ProfileMusicView extends View {
     }
 
     private float currentHeight;
+    private float scrollAlpha = 1f;
 
     private float targetPositionY;
     private float targetHeight;
@@ -567,21 +578,26 @@ public class ProfileMusicView extends View {
         return parentExpanded >= 0.8f;
     }
     public void updatePosition(float y, float newHeight) {
-        if (trailingView != null) trailingView.updatePosition(y, newHeight);
+        updatePosition(y, newHeight, 1f, false);
+    }
+
+    public void updateScrollPosition(float y, float newHeight, float alpha) {
+        updatePosition(y, newHeight, Utilities.clamp01(alpha), true);
+    }
+
+    private void updatePosition(float y, float newHeight, float alpha, boolean followsScroll) {
+        if (trailingView != null) trailingView.updatePosition(y, newHeight, alpha, followsScroll);
+        scrollAlpha = alpha;
         long now = android.os.SystemClock.uptimeMillis();
         boolean discontinuity = lastPositionUpdate != 0L
                 && now - lastPositionUpdate > 90L
                 && (Math.abs(targetPositionY - y) > dp(3) || Math.abs(targetHeight - newHeight) > dp(3));
-        animateGeometry = discontinuity || animateGeometry && targetPositionY == y && targetHeight == newHeight;
+        animateGeometry = !followsScroll && (discontinuity || animateGeometry && targetPositionY == y && targetHeight == newHeight);
         targetPositionY = y;
         targetHeight = newHeight;
         lastPositionUpdate = now;
-        if (!animateGeometry) {
-            animatedPositionY.force(y);
-            animatedHeight.force(newHeight);
-            currentHeight = newHeight;
-            setTranslationY(y - dp(12));
-        }
+        if (!animateGeometry) snapVerticalPosition();
+        if (!isPillShown()) bounce.setPressed(false);
         invalidateContentWidth();
     }
 
@@ -641,10 +657,48 @@ public class ProfileMusicView extends View {
         invalidateContentWidth();
     }
 
+    private float pillAlpha() {
+        return scrollAlpha * Utilities.clamp01(currentHeight / dp(21));
+    }
+
+    private boolean isPillShown() {
+        return getVisibility() == VISIBLE && getAlpha() * pillAlpha() * 255f >= 1f;
+    }
+
+    @Override
+    public boolean isImportantForAccessibility() {
+        return isPillShown() && super.isImportantForAccessibility();
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(@NonNull AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        if (!isPillShown()) {
+            info.setVisibleToUser(false);
+            info.setClickable(false);
+            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
+            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS);
+        }
+    }
+
+    @Override
+    public boolean performAccessibilityAction(int action, Bundle arguments) {
+        if ((action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+                && !isPillShown()) return false;
+        return super.performAccessibilityAction(action, arguments);
+    }
+
+    @Override
+    public boolean performClick() {
+        return isPillShown() && isEnabled() && super.performClick();
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        final float alpha = Utilities.clamp01((currentHeight) / dp(21));
-        if (alpha <= 0) return false;
+        if (!isPillShown() || !isEnabled()) {
+            bounce.setPressed(false);
+            return false;
+        }
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
             bounce.setPressed(rect.contains(event.getX(), event.getY()));
         } else if (event.getAction() == MotionEvent.ACTION_MOVE && bounce.isPressed()) {
@@ -654,7 +708,7 @@ public class ProfileMusicView extends View {
         } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
             bounce.setPressed(false);
         } else if (event.getAction() == MotionEvent.ACTION_UP) {
-            if (bounce.isPressed()) {
+            if (bounce.isPressed() && rect.contains(event.getX(), event.getY())) {
                 performClick();
             }
             bounce.setPressed(false);
@@ -678,6 +732,7 @@ public class ProfileMusicView extends View {
 
         final int iconSz = dp(13);
         icon.setBounds(0, (int) cy - iconSz / 2, iconSz, (int) cy + iconSz / 2);
+        icon.setAlpha(Math.round(255f * alpha));
         icon.draw(canvas);
 
         canvas.translate(dp(16.6f), 0);
@@ -701,6 +756,7 @@ public class ProfileMusicView extends View {
         canvas.translate(isProfileAnimationEnabled() ? Math.max(0f, contentDrawWidth - dp(16.6f) - dp(8))
                 : this.author.getWidth() + this.title.getWidth(), 0);
 
+        arrowPaint.setColor(Theme.multAlpha(textColor, 0.85f * alpha));
         arrowPaint.setStrokeWidth(dpf2(1.16f));
         canvas.translate(dpf2(4.8f), cy);
         if (!arrowRenderer.draw(canvas, arrowPath, arrowPaint, CompactChevronRenderer.RIGHT)) {
@@ -743,7 +799,7 @@ public class ProfileMusicView extends View {
         try {
         ProfileRowAnimation row = getProfileRowAnimation();
         if (row == null && !capturing) updateVerticalPosition();
-        final float alpha = Utilities.clamp01(currentHeight / dp(21));
+        final float alpha = pillAlpha();
         final float bannerT = Utilities.clamp01(bannerProgress);
         final float profileT = 1f - bannerT;
         final float scale = bounce.getScale(0.02f);
@@ -777,7 +833,9 @@ public class ProfileMusicView extends View {
         }
 
         contentDrawWidth = Math.max(0f, containerWidth - dp(16));
-        rect.set(left, dp(10), left + containerWidth, dp(10) + dp(17) * alpha);
+        final float heightFraction = Utilities.clamp01(currentHeight / dp(21));
+        final float top = lerp((float) dp(12), dp(10), heightFraction);
+        rect.set(left, top, left + containerWidth, top + dp(17) * heightFraction);
         canvas.save();
         canvas.scale(scale, scale, rect.centerX(), getHeight() / 2f);
 
@@ -836,6 +894,11 @@ public class ProfileMusicView extends View {
         canvas.save();
         canvas.clipPath(clipPath);
 
+        if (heightFraction < 1f) {
+            final float cy = getHeight() * 0.5f;
+            canvas.translate(0, rect.centerY() - cy);
+            canvas.scale(heightFraction, heightFraction, rect.centerX(), cy);
+        }
         canvas.translate(rect.left + dp(8), 0);
         drawContent(canvas, alpha);
         canvas.restore();

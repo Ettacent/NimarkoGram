@@ -32,6 +32,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
 import org.telegram.ui.Components.ColoredImageSpan;
@@ -64,7 +65,8 @@ public class Emoji {
     private static Bitmap[][] emojiBmp = new Bitmap[8][];
     private static boolean[][] loadingEmoji = new boolean[8][];
 
-    public final static HashMap<String, Integer> emojiUseHistory = new HashMap<>();
+    public static final Object RECENT_CHANGED = new Object();
+    public final static HashMap<String, Integer> emojiUseHistory = new java.util.LinkedHashMap<>();
     public final static ArrayList<String> recentEmoji = new ArrayList<>();
     public final static HashMap<String, String> emojiColor = new HashMap<>();
     private static boolean recentEmojiLoaded;
@@ -466,6 +468,31 @@ public class Emoji {
         }
     }
 
+    public static int textBoundary(CharSequence text, android.icu.text.BreakIterator boundaries, int end) {
+        if (end <= 0) return 0;
+        if (end >= text.length()) return text.length();
+        int at = boundaries.isBoundary(end) ? end : boundaries.preceding(end);
+        while (at > 0) {
+            int after = Character.codePointAt(text, at);
+            int before = Character.codePointBefore(text, at);
+            if (before != 0x200D && after != 0x200D && after != 0xFE0F && after != 0xFE0E
+                    && after != 0x20E3 && (after < 0x1F3FB || after > 0x1F3FF)
+                    && (after < 0xE0020 || after > 0xE007F)) break;
+            at = boundaries.preceding(at);
+        }
+        return Math.max(0, at);
+    }
+
+    public static int textChunkEnd(CharSequence text, android.icu.text.BreakIterator boundaries, int start, int end) {
+        int at = textBoundary(text, boundaries, end);
+        if (at > start) return at;
+        if (end > start && end < text.length() && Character.isHighSurrogate(text.charAt(end - 1))
+                && Character.isLowSurrogate(text.charAt(end))) {
+            return end == start + 1 ? end + 1 : end - 1;
+        }
+        return end;
+    }
+
     public static class EmojiSpanRange {
         public EmojiSpanRange(int start, int end, CharSequence code) {
             this.start = start;
@@ -800,7 +827,7 @@ public class Emoji {
         }
 
         final int currentAccount = UserConfig.selectedAccount;
-        TLRPC.InputStickerSet inputStickerSet = new TLRPC.TL_inputStickerSetShortName();
+        TLGen_InputStickerSet inputStickerSet = new TLGen_InputStickerSet_inputStickerSetShortName();
         inputStickerSet.short_name = "RestrictedEmoji";
         TLRPC.TL_messages_stickerSet set = MediaDataController.getInstance(currentAccount).getStickerSet(inputStickerSet, 0, false, true, update == null ? null : s -> update.run());
 
@@ -1111,18 +1138,27 @@ public class Emoji {
         }
     }
 
+    private static int recentLimit() {
+        return Math.max(1, Math.min(80, app.nimarkogram.messenger.AppConfig.recentEmojisAmplifier));
+    }
+
     public static void addRecentEmoji(String code) {
-        Integer count = emojiUseHistory.get(code);
-        if (count == null) {
-            count = 0;
+        if (TextUtils.isEmpty(code)) return;
+        Integer count = emojiUseHistory.remove(code);
+        if (count == null && emojiUseHistory.size() >= recentLimit()) {
+            String oldest = null;
+            int least = Integer.MAX_VALUE;
+            for (HashMap.Entry<String, Integer> entry : emojiUseHistory.entrySet()) {
+                if (oldest == null || entry.getValue() < least) {
+                    least = entry.getValue();
+                    oldest = entry.getKey();
+                }
+            }
+            emojiUseHistory.remove(oldest);
+            int index = recentEmoji.indexOf(oldest);
+            if (index >= 0) recentEmoji.set(index, code);
         }
-        int cap = Math.max(1, app.nimarkogram.messenger.AppConfig.recentEmojisAmplifier);
-        if (count == 0 && emojiUseHistory.size() >= cap) {
-            String emoji = recentEmoji.get(recentEmoji.size() - 1);
-            emojiUseHistory.remove(emoji);
-            recentEmoji.set(recentEmoji.size() - 1, code);
-        }
-        emojiUseHistory.put(code, ++count);
+        emojiUseHistory.put(code, count == null ? 1 : count == Integer.MAX_VALUE ? count : count + 1);
     }
 
     public static void removeRecentEmoji(String code) {
@@ -1138,6 +1174,7 @@ public class Emoji {
         for (HashMap.Entry<String, Integer> entry : emojiUseHistory.entrySet()) {
             recentEmoji.add(entry.getKey());
         }
+        Collections.reverse(recentEmoji);
         Collections.sort(recentEmoji, (lhs, rhs) -> {
             Integer count1 = emojiUseHistory.get(lhs);
             Integer count2 = emojiUseHistory.get(rhs);
@@ -1154,7 +1191,7 @@ public class Emoji {
             }
             return 0;
         });
-        int sortCap = Math.max(1, app.nimarkogram.messenger.AppConfig.recentEmojisAmplifier);
+        int sortCap = recentLimit();
         while (recentEmoji.size() > sortCap) {
             recentEmoji.remove(recentEmoji.size() - 1);
         }

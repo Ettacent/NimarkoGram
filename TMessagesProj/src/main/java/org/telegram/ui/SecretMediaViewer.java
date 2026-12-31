@@ -93,6 +93,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.utils.WindowVisibilityManager;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
@@ -1315,13 +1316,11 @@ public class SecretMediaViewer implements NotificationCenter.NotificationCenterD
 //                        }
 //
 //                        if (DialogObject.isChatDialog(dialogId)) {
-//                            TLRPC.Chat currentChat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
 //                            String username = ChatObject.getPublicUsername(currentChat);
 //                            if (username != null) {
 //                                url1 = "https://t.me/" + username + "/" + messageId + "?t=" + finalTimestamp;
 //                            }
 //                        } else {
-//                            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
 //                            String username = UserObject.getPublicUsername(user);
 //                            if (user != null && username != null) {
 //                                url1 = "https://t.me/" + username + "/" + messageId + "?t=" + finalTimestamp;

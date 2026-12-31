@@ -76,7 +76,7 @@ public class DictationRecognizer {
     private final HashMap<String, DictationAsr.Session.Snapshot> savedText = new HashMap<>();
     private String asrText = "";
     private int asrEpoch;           // the route's session: a newer one (tinylid switched) drops the older's text
-    private boolean asrLid;         // Auto-Detect: tinylid picks the language
+    private boolean asrLid;
     private boolean asrStarted;
     private boolean asrLidBusy, asrLidConfirmed, asrLidFinal;
     private int asrLidLastSize, asrLidStep;
@@ -204,14 +204,15 @@ public class DictationRecognizer {
     // ---------------------------------------------------------------- tinyasr
 
     private void startAsr() {
-        asrLid = DictationAsr.isAutoDetect();
+        final boolean auto = DictationAsr.isAutoDetect();
+        asrLid = DictationAsr.isLidPicking();
         if (asrLid) {
             if (forceDownload) {
                 DictationLid.ensureManual(context);
             } else {
                 DictationLid.ensureForAsr(context);
             }
-            if (DictationAsr.isHighPerformance()) {
+            if (auto && DictationAsr.isHighPerformance()) {
                 final String last = DictationLid.lastLanguage();
                 final DictationAsr.Route saved = last != null ? DictationAsr.routeFor(last, route) : null;
                 if (saved != null) route = saved;
@@ -235,7 +236,7 @@ public class DictationRecognizer {
             shownLanguage(route.first()); // chosen by hand
         }
         FileLog.d("Dictation: tinyasr route: " + route + " (candidates " + candidates + ", last sure " + DictationLid.lastLanguage() + ")");
-        if (asrLid && !DictationAsr.isLoaded(route.model) && !DictationAsr.isDownloaded(route.model)) {
+        if (asrLid && auto && !DictationAsr.isLoaded(route.model) && !DictationAsr.isDownloaded(route.model)) {
             FileLog.d("Dictation: tinyasr: waiting for tinylid before downloading " + route.model.name);
         } else {
             runAsr(route);
@@ -287,6 +288,7 @@ public class DictationRecognizer {
                 final int stable = openLen <= 0 ? committed.length() : DictationAsr.concat(committed, partial.substring(0, openLen), join).length();
                 if (!stopRequested) listener.onText(asrText, stable);
             });
+            asr.setContext(DictationAsr.contextFor(currentAccount, dialogId, (CharSequence) null));
             if (restore != null) {
                 FileLog.d("Dictation: tinyasr: restored " + key + " (" + restore.text.length() + " chars) from "
                     + (restore.pos / (DictationAudio.SAMPLE_RATE * 2 / 1000)) + " ms");
@@ -308,6 +310,25 @@ public class DictationRecognizer {
         runAsr(new DictationAsr.Route(m, lang, candidates), true);
     }
 
+    public void setAutoDetect() {
+        if (finished || stopRequested || !asrRoute || audio == null) return;
+        asrLid = true;
+        asrLidConfirmed = asrLidFinal = false;
+        asrLidSure = null;
+        asrLidLastProbs = null;
+        asrLidLastSize = asrLidStep = asrLidAnsweredMs = asrLidPrevSpeechMs = 0;
+        asrLidLastSpeechAt = 0;
+        shownLanguage = null;
+        if (forceDownload) {
+            DictationLid.ensureManual(context);
+        } else {
+            DictationLid.ensureForAsr(context);
+        }
+        FileLog.d("Dictation: tinyasr: Auto-Detect picked, tinylid on (route " + route + ")");
+        handler.removeCallbacks(asrLidTick);
+        handler.post(asrLidTick);
+    }
+
     private String shownLanguage;
 
     /** The language button's language: once words come, the one they're recognized in (and each switch after). */
@@ -318,7 +339,10 @@ public class DictationRecognizer {
     }
 
     private void stopAsr() {
-        if (asrLid && !asrLidConfirmed && !asrLidFinal && DictationLid.isReady() && audio != null) {
+        final boolean recheck = asrLidConfirmed;
+        final DictationLid.Verdict last = DictationLid.verdict(asrLidLastProbs, 0);
+        final boolean stale = !recheck || last != null && last.p < DictationLid.SWITCH_CONFIRMED;
+        if (asrLid && stale && !asrLidFinal && DictationLid.isReady() && audio != null) {
             asrLidFinal = true;
             final int epoch = asrEpoch;
             audio.stop();
@@ -332,17 +356,17 @@ public class DictationRecognizer {
                 if (v != null && v.sure) {
                     r = asrStarted ? DictationAsr.routeFor(v.lang, route) : DictationAsr.routeForCaptions(v.lang, route);
                     if (r != null) {
-                        DictationLid.saveLanguage(v.lang);
+                        if (v.p >= .6f) DictationLid.saveLanguage(v.lang);
                         shownLanguage(v.lang);
                     }
-                } else if (v != null && !("other".equals(v.lang) && v.p >= .6f)) {
+                } else if (!recheck && v != null && !("other".equals(v.lang) && v.p >= .6f)) {
                     r = DictationAsr.routeAmong(DictationLid.languages(), probs, route);
                     if (r != null && !DictationAsr.isHighPerformance() && r.langs.indexOf(',') >= 0) {
                         r = new DictationAsr.Route(r.model, r.first(), r.candidates);
                     }
                     if (r != null) shownLanguage(r.first());
                 }
-                FileLog.d("Dictation: tinyasr stop: tinylid " + speechMs + " ms speech in " + ms + " ms: " + v + " → " + (r != null ? r : "-"));
+                FileLog.d("Dictation: tinyasr stop" + (recheck ? " (recheck of " + asrLidSure + ")" : "") + ": tinylid " + speechMs + " ms speech in " + ms + " ms: " + v + " → " + (r != null ? r : "-"));
                 final boolean isOther = v != null && "other".equals(v.lang) && v.p >= .6f;
                 if (r != null && (asrStarted || speechMs >= 1000) && (!asrStarted || !(r.model == route.model && r.langs.equals(route.langs)))) {
                     runAsr(r); // finishes once started (stopRequested)
@@ -362,7 +386,10 @@ public class DictationRecognizer {
             if (asrLidLastProbs != null) {
                 DictationLid.measureSpeech(pcm, speechMs -> {
                     if (finished || epoch != asrEpoch) return;
-                    if (speechMs <= asrLidAnsweredMs) {
+                    if (recheck && speechMs - asrLidAnsweredMs < ASR_LID_STALE_MS) {
+                        saveConfirmed(last);
+                        finishAsr();
+                    } else if (speechMs <= asrLidAnsweredMs) {
                         applyStop.done(asrLidLastProbs, 0, asrLidAnsweredMs);
                     } else {
                         DictationLid.predict(pcm, minSpeech, asrLidLanguages(), applyStop);
@@ -373,6 +400,7 @@ public class DictationRecognizer {
             }
             return;
         }
+        if (recheck) saveConfirmed(last);
         if (!asrStarted) {
             final DictationAsr.Route kb = keyboardFallbackRoute();
             if (kb != null) {
@@ -383,6 +411,12 @@ public class DictationRecognizer {
             }
         }
         finishAsr();
+    }
+
+    private void saveConfirmed(DictationLid.Verdict last) {
+        if (asrLidSure != null && last != null && asrLidSure.equals(last.lang) && last.p >= .6f) {
+            DictationLid.saveLanguage(asrLidSure);
+        }
     }
 
     private DictationAsr.Route keyboardFallbackRoute() {
@@ -408,10 +442,12 @@ public class DictationRecognizer {
     // user 11-14: tinylid answers at 1, 2, 5 and 10 s of speech, and after every pause with new speech since its last answer
     private static final int[] ASR_LID_STEPS = {1000, 2000, 5000, 10000};
     private static final int ASR_LID_PAUSE_GROWTH_MS = 100; // less new speech than this over a tick: a pause
+    private static final int ASR_LID_STALE_MS = 1000;
     private static final long ASR_LID_SHORT_PAUSE_MS = 2000;
     private int asrLidPrevSpeechMs, asrLidAnsweredMs;
     private long asrLidLastSpeechAt;
     private float[] asrLidLastProbs;
+    private String asrLidSure;
 
     private final Runnable asrLidTick = new Runnable() {
         @Override
@@ -458,7 +494,7 @@ public class DictationRecognizer {
     };
 
     private String asrLidLanguages() {
-        if (!asrStarted) return DictationAsr.allSupportedLidLanguages();
+        if (!asrStarted && DictationAsr.isAutoDetect()) return DictationAsr.allSupportedLidLanguages();
         return DictationAsr.lidLanguages(DictationLid.languages(), route);
     }
 
@@ -485,13 +521,13 @@ public class DictationRecognizer {
             if (r == null) return; // a language no model knows: tinyasr stays on its route
             if (asrStarted && r.model == route.model && r.langs.equals(route.langs)) {
                 asrLidConfirmed = true;
-                DictationLid.saveLanguage(v.lang);
+                asrLidSure = v.lang;
                 shownLanguage(v.lang);
                 return;
             }
             if (asrLidConfirmed && v.p < DictationLid.SWITCH_CONFIRMED) return;
             asrLidConfirmed = true;
-            DictationLid.saveLanguage(v.lang);
+            asrLidSure = v.lang;
             shownLanguage(v.lang);
             FileLog.d("Dictation: tinyasr: switching to " + r);
             runAsr(r);

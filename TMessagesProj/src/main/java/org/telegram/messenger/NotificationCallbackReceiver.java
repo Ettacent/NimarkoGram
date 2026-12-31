@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -21,12 +23,12 @@ public class NotificationCallbackReceiver extends BroadcastReceiver {
         }
         ApplicationLoader.postInitApplication();
         int currentAccount = intent.getIntExtra("currentAccount", UserConfig.selectedAccount);
-        if (!UserConfig.isValidAccount(currentAccount)) {
+        if (!NotificationsController.NotificationTarget.canAct(intent)) {
             return;
         }
         long did = intent.getLongExtra("did", 777000);
         byte[] data = intent.getByteArrayExtra("data");
         int mid = intent.getIntExtra("mid", 0);
-        SendMessagesHelper.getInstance(currentAccount).sendNotificationCallback(did, mid, data);
+        if (did != 0 && mid != 0) SendMessagesHelper.getInstance(currentAccount).sendNotificationCallback(did, mid, data);
     }
 }

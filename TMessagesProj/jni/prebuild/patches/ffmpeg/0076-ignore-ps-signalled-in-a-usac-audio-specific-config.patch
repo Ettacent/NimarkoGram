@@ -1,0 +1,17 @@
+Subject: Ignore parametric stereo signalled in a USAC AudioSpecificConfig
+From: Michael Niedermayer <michael@niedermayer.cc>
+Date: Sat, 28 Nov 2026 10:31:39 +0100
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/e7d776b16d39dc648c3b9c394ccaacf930fa2832
+
+diff --git a/libavcodec/aac/aacdec_usac.c b/libavcodec/aac/aacdec_usac.c
+index e29457a1bd78..0f6da984a30e 100644
+--- a/libavcodec/aac/aacdec_usac.c
++++ b/libavcodec/aac/aacdec_usac.c
+@@ -623,6 +623,7 @@
+
+     m4ac->sampling_index = ff_aac_sample_rate_idx(m4ac->sample_rate);
+     m4ac->sbr = sbr_ratio > 0;
++    m4ac->ps = 0;
+     m4ac->chan_config = 0;
+
+     channel_config_idx = get_bits(gb, 5); /* channelConfigurationIndex */

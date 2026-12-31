@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 // [DICTATION] Orchestrates dictation inside the composer: Listening… (glow + live forming text + ✕ / stop / level
 // button), then the AI styles island above the input (Enhance / All Styles / ↶ reset) until the text is sent or cleared.
 // ChatActivityEnterView only provides the views through Host; everything else lives here.
@@ -266,7 +268,8 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
             rebuild = new DictationRebuild(et);
             et.addTextChangedListener(watcher);
         }
-        if (ai == null) {
+        if (ai == null || !ai.forAccount(host.getCurrentAccount())) {
+            if (ai != null) ai.cancel();
             ai = new DictationAi(host.getCurrentAccount());
         }
         updateColors();
@@ -379,6 +382,10 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         @Override
         public void afterTextChanged(Editable s) {
             if (selfEdit) return;
+            if (state == BUSY) {
+                finishAll();
+                return;
+            }
             if (state == LISTENING) {
                 // [DICT-MANUAL-EDIT] user 11-12: typing / fixing by hand while listening — what is in the field now is kept
                 // as it stands: the recogniser's text heard so far counts as consumed, and the next words go after the
@@ -1035,7 +1042,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         menu.setGrowUp(true).setMaxHeight(MENU_MAX_HEIGHT).setMinWidth(200).setKeepAnchorBackground(true).setAnchorFill(0); // the pill draws its own glass
         final int textColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, rp);
         final boolean auto = DictationAsr.isAutoDetect();
-        menu.addRow(new CheckRow(context, LocaleController.getString(R.string.SpeechToTextAutoDetect), textColor, auto), 44, () -> DictationAsr.setAutoDetect(true));
+        menu.addRow(new CheckRow(context, LocaleController.getString(R.string.SpeechToTextAutoDetect), textColor, auto), 44, this::selectAutoDetect);
         for (String lang : DictationAsr.languages()) {
             final boolean on = !auto && DictationAsr.isLanguageEnabled(lang);
             final DictationAsr.Model m = DictationAsr.modelOf(lang);
@@ -1075,6 +1082,14 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
             if (et != null) et.requestFocus();
         });
         menu.open();
+    }
+
+    private void selectAutoDetect() {
+        DictationAsr.setAutoDetect(true);
+        if (state == LISTENING && recognizer != null) {
+            overlay.setLanguage(null);
+            recognizer.setAutoDetect();
+        }
     }
 
     /** Picked from the language menu: the language alone from now on (as in the settings), its model downloading if
@@ -1168,6 +1183,38 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
     public static String variantFullName(String tag) {
         final String v = variantName(tag);
         return v == null ? languageName(tag) : languageName(tag) + " (" + v + ")";
+    }
+
+    private static final java.util.HashMap<String, String> LANGUAGE_COUNTRY = new java.util.HashMap<>();
+    static {
+        final String[] pairs = {
+            "en", "US", "ru", "RU", "uk", "UA", "be", "BY", "uz", "UZ", "kk", "KZ", "ky", "KG", "tg", "TJ", "tk", "TM",
+            "az", "AZ", "hy", "AM", "ka", "GE", "ar", "SA", "fa", "IR", "he", "IL", "iw", "IL", "tr", "TR", "de", "DE",
+            "fr", "FR", "es", "ES", "pt", "PT", "it", "IT", "nl", "NL", "pl", "PL", "cs", "CZ", "sk", "SK", "sl", "SI",
+            "hr", "HR", "sr", "RS", "bs", "BA", "mk", "MK", "bg", "BG", "ro", "RO", "hu", "HU", "el", "GR", "sq", "AL",
+            "da", "DK", "sv", "SE", "no", "NO", "nb", "NO", "nn", "NO", "fi", "FI", "et", "EE", "lv", "LV", "lt", "LT",
+            "is", "IS", "ga", "IE", "cy", "GB", "ca", "ES", "eu", "ES", "gl", "ES", "mt", "MT", "lb", "LU",
+            "zh", "CN", "yue", "HK", "wuu", "CN", "nan", "TW", "ja", "JP", "ko", "KR", "vi", "VN", "th", "TH", "id", "ID", "ms", "MY", "tl", "PH", "fil", "PH",
+            "km", "KH", "lo", "LA", "my", "MM", "mn", "MN", "hi", "IN", "bn", "BD", "ur", "PK", "pa", "IN", "gu", "IN",
+            "mr", "IN", "ta", "IN", "te", "IN", "kn", "IN", "ml", "IN", "or", "IN", "as", "IN", "ne", "NP", "si", "LK",
+            "ps", "AF", "ku", "IQ", "sw", "KE", "am", "ET", "so", "SO", "ha", "NG", "yo", "NG", "ig", "NG", "zu", "ZA",
+            "xh", "ZA", "af", "ZA", "mg", "MG", "rw", "RW", "tt", "RU", "ba", "RU", "ce", "RU", "cv", "RU",
+        };
+        for (int i = 0; i + 1 < pairs.length; i += 2) LANGUAGE_COUNTRY.put(pairs[i], pairs[i + 1]);
+    }
+
+    public static String languageFlag(String tag) {
+        if (tag == null) return null;
+        final String[] p = tag.replace('_', '-').split("-");
+        String country = null;
+        for (int i = 1; i < p.length && country == null; i++) {
+            final String s = p[i];
+            if (s.length() == 2 && Character.isLetter(s.charAt(0)) && Character.isLetter(s.charAt(1))) country = s.toUpperCase(java.util.Locale.ROOT);
+            else if ("gulf".equalsIgnoreCase(s)) country = "AE";
+            else if ("levantine".equalsIgnoreCase(s)) country = "LB";
+        }
+        if (country == null) country = LANGUAGE_COUNTRY.get(p[0].toLowerCase(java.util.Locale.ROOT));
+        return country != null ? LocaleController.getLanguageFlag(country) : null;
     }
 
     private static String capital(String s) {
@@ -1339,7 +1386,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
         ai.apply(style, src, (text, error) -> {
             if (text == null) showAiError(error);
             final long wait = Math.max(0, started + MIN_THINK - SystemClock.uptimeMillis());
-            AndroidUtilities.runOnUIThread(() -> done.run(text), wait);
+            ai.postResult(() -> done.run(text), wait);
         });
     }
 
@@ -1439,7 +1486,7 @@ public class DictationController implements DictationRecognizer.Listener, Dictat
             }
             // the thinking shimmer shows for at least MIN_THINK, then flows straight into the rebuild (one moment)
             final long wait = Math.max(0, busyStart + MIN_THINK - SystemClock.uptimeMillis());
-            AndroidUtilities.runOnUIThread(() -> {
+            ai.postResult(() -> {
                 if (state != BUSY) return;
                 setState(READY);
                 rebuildTo(text);

@@ -33,8 +33,7 @@ import com.android.billingclient.api.QueryPurchasesParams;
 
 import org.telegram.messenger.utils.BillingUtilities;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.LaunchActivity;
@@ -286,11 +285,11 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
         resultListeners.put(productId, listener);
     }
 
-    public void launchBillingFlow(Activity activity, AccountInstance accountInstance, TLRPC.InputStorePaymentPurpose paymentPurpose, List<BillingFlowParams.ProductDetailsParams> productDetails) {
+    public void launchBillingFlow(Activity activity, AccountInstance accountInstance, TLGen_InputStorePaymentPurpose paymentPurpose, List<BillingFlowParams.ProductDetailsParams> productDetails) {
         launchBillingFlow(activity, accountInstance, paymentPurpose, productDetails, null, false);
     }
 
-    public void launchBillingFlow(Activity activity, AccountInstance accountInstance, TLRPC.InputStorePaymentPurpose paymentPurpose, List<BillingFlowParams.ProductDetailsParams> productDetails, BillingFlowParams.SubscriptionUpdateParams subscriptionUpdateParams, boolean checkedConsume) {
+    public void launchBillingFlow(Activity activity, AccountInstance accountInstance, TLGen_InputStorePaymentPurpose paymentPurpose, List<BillingFlowParams.ProductDetailsParams> productDetails, BillingFlowParams.SubscriptionUpdateParams subscriptionUpdateParams, boolean checkedConsume) {
         if (!isReady() || activity == null || activity.isFinishing()
                 || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) {
             return;
@@ -313,7 +312,7 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
             }
         }
 
-        if ((paymentPurpose instanceof TLRPC.TL_inputStorePaymentGiftPremium || paymentPurpose instanceof TLRPC.TL_inputStorePaymentStarsTopup || paymentPurpose instanceof TLRPC.TL_inputStorePaymentStarsGift) && !checkedConsume) {
+        if ((paymentPurpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentGiftPremium || paymentPurpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentStarsTopup || paymentPurpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentStarsGift) && !checkedConsume) {
             FileLog.d("BillingController.launchBillingFlow, checking consumables");
             queryPurchases(BillingClient.ProductType.INAPP, (billingResult, list) -> {
                 if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK) {
@@ -433,7 +432,7 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
 
             if (!requestingTokens.contains(purchase.getPurchaseToken())) {
                 if (purchase.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
-                    Pair<AccountInstance, TLRPC.InputStorePaymentPurpose> opayload = BillingUtilities.extractDeveloperPayload(purchase);
+                    Pair<AccountInstance, TLGen_InputStorePaymentPurpose> opayload = BillingUtilities.extractDeveloperPayload(purchase);
                     if (opayload == null || opayload.first == null || opayload.second == null) {
                         FileLog.d("BillingController.onPurchasesUpdatedInternal: " + purchase.getOrderId() + " purchase is purchased, but failed to extract saved payload");
                         continue;
@@ -442,8 +441,8 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
                         FileLog.d("BillingController.onPurchasesUpdatedInternal: " + purchase.getOrderId() + " purchase is purchased and not acknowledged: assigning (accountId=" + opayload.first.getCurrentAccount() + ") (purpose=" + opayload.second + ")");
                         requestingTokens.add(purchase.getPurchaseToken());
 
-                        TLRPC.TL_payments_assignPlayMarketTransaction req = new TLRPC.TL_payments_assignPlayMarketTransaction();
-                        req.receipt = new TLRPC.TL_dataJSON();
+                        TLMethod_payments_assignPlayMarketTransaction req = new TLMethod_payments_assignPlayMarketTransaction();
+                        req.receipt = new TLGen_DataJSON();
                         req.receipt.data = purchase.getOriginalJson();
                         req.purpose = opayload.second;
 
@@ -456,7 +455,7 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
                         awaitingCount.incrementAndGet();
                         AccountInstance acc = opayload.first;
                         int requestFlags = ConnectionsManager.RequestFlagFailOnServerErrorsExceptFloodWait | ConnectionsManager.RequestFlagInvokeAfter;
-                        if (req.purpose instanceof TLRPC.TL_inputStorePaymentAuthCode) {
+                        if (req.purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentAuthCode) {
                             requestFlags |= ConnectionsManager.RequestFlagWithoutLogin;
                         }
                         acc.getConnectionsManager().sendRequest(req, (response, error) -> {
@@ -468,11 +467,11 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
 
                             requestingTokens.remove(purchase.getPurchaseToken());
 
-                            if (response instanceof TLRPC.Updates) {
+                            if (response instanceof TLGen_Updates) {
                                 FileLog.d("BillingController.onPurchasesUpdatedInternal: " + purchase.getOrderId() + " purchase is purchased and now assigned");
 
-                                if (req.purpose instanceof TLRPC.TL_inputStorePaymentAuthCode) {
-                                    for (TL_update.TL_updateSentPhoneCode u : findUpdatesAndRemove((TLRPC.Updates) response, TL_update.TL_updateSentPhoneCode.class)) {
+                                if (req.purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentAuthCode) {
+                                    for (TLGen_Update_updateSentPhoneCode u : findUpdatesAndRemove((TLGen_Updates) response, TLGen_Update_updateSentPhoneCode.class)) {
                                         AndroidUtilities.runOnUIThread(() -> {
                                             LoginActivity fragment = LaunchActivity.findFragment(LoginActivity.class);
                                             if (fragment == null) {
@@ -482,12 +481,12 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
                                                     lastFragment.presentFragment(fragment);
                                                 }
                                             }
-                                            fragment.open(((TLRPC.TL_inputStorePaymentAuthCode) req.purpose).phone_number, u.sent_code);
+                                            fragment.open(((TLGen_InputStorePaymentPurpose_inputStorePaymentAuthCode) req.purpose).phone_number, u.sent_code);
                                         });
                                     }
                                 }
 
-                                acc.getMessagesController().processUpdates((TLRPC.Updates) response, false);
+                                acc.getMessagesController().processUpdates((TLGen_Updates) response, false);
 
                                 for (String productId : purchase.getProducts()) {
                                     Consumer<BillingResult> listener = resultListeners.remove(productId);
@@ -541,14 +540,14 @@ public class BillingController implements PurchasesUpdatedListener, BillingClien
         }
     }
 
-    public void consumeGiftPurchase(Purchase purchase, TLRPC.InputStorePaymentPurpose purpose, Runnable onDone) {
-        if (purpose instanceof TLRPC.TL_inputStorePaymentGiftPremium ||
-            purpose instanceof TLRPC.TL_inputStorePaymentPremiumGiftCode ||
-            purpose instanceof TLRPC.TL_inputStorePaymentStarsTopup ||
-            purpose instanceof TLRPC.TL_inputStorePaymentStarsGift ||
-            purpose instanceof TLRPC.TL_inputStorePaymentPremiumGiveaway ||
-            purpose instanceof TLRPC.TL_inputStorePaymentStarsGiveaway ||
-            purpose instanceof TLRPC.TL_inputStorePaymentAuthCode
+    public void consumeGiftPurchase(Purchase purchase, TLGen_InputStorePaymentPurpose purpose, Runnable onDone) {
+        if (purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentGiftPremium ||
+            purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiftCode ||
+            purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentStarsTopup ||
+            purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentStarsGift ||
+            purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentPremiumGiveaway ||
+            purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentStarsGiveaway ||
+            purpose instanceof TLGen_InputStorePaymentPurpose_inputStorePaymentAuthCode
         ) {
             FileLog.d("BillingController consumeGiftPurchase " + purpose + " " + purchase.getOrderId() + " " + purchase.getPurchaseToken());
             billingClient.consumeAsync(

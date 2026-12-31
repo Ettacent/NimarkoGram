@@ -14,6 +14,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 
@@ -35,8 +36,19 @@ import org.telegram.utils.wallpaper.WallpaperGiftPatternPosition;
 import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Random;
+import java.util.WeakHashMap;
 
 public class MotionBackgroundDrawable extends Drawable {
+
+    public interface PixelsListener {
+        void onPixelsChanged(@NonNull Bitmap bitmap);
+    }
+
+    private static final WeakHashMap<PixelsListener, Boolean> pixelsListeners = new WeakHashMap<>();
+
+    public static void addPixelsListener(@NonNull PixelsListener listener) {
+        pixelsListeners.put(listener, Boolean.TRUE);
+    }
 
     private static final int ANIMATION_CACHE_BITMAPS_COUNT = 3;
 
@@ -241,6 +253,29 @@ public class MotionBackgroundDrawable extends Drawable {
         return patternBitmap != null;
     }
 
+    private final RectF gradientRect = new RectF(), gradientBitmapRect = new RectF();
+    private long patternGeneration;
+
+    public void getGradientMatrix(int bitmapWidth, int bitmapHeight, float left, float top, float right, float bottom, @NonNull Matrix out) {
+        final Bitmap pattern = patternBitmap;
+        if (pattern != null && intensity < 0) {
+            gradientRect.set(left, top, right, bottom);
+        } else {
+            final Bitmap cover = pattern != null ? pattern : currentBitmap;
+            final float w = right - left, h = bottom - top;
+            final float scale = Math.max(w / cover.getWidth(), h / cover.getHeight());
+            final float width = cover.getWidth() * scale, height = cover.getHeight() * scale;
+            final float x = left + (w - width) / 2, y = top + (h - height) / 2;
+            gradientRect.set(x, y, x + width, y + height);
+        }
+        gradientBitmapRect.set(0, 0, bitmapWidth, bitmapHeight);
+        out.setRectToRect(gradientBitmapRect, gradientRect, Matrix.ScaleToFit.FILL);
+    }
+
+    public long getPatternGeneration() {
+        return patternGeneration;
+    }
+
     public int[] getColors() {
         return colors;
     }
@@ -301,6 +336,7 @@ public class MotionBackgroundDrawable extends Drawable {
         this.intensity = intensity;
         this.patternBitmap = bitmap;
         this.doNotScalePattern = doNotScale;
+        patternGeneration++;
         invalidateParent();
     }
 
@@ -878,6 +914,13 @@ public class MotionBackgroundDrawable extends Drawable {
     }
 
     private void invalidateParent() {
+        if (currentBitmap != null && Looper.myLooper() == Looper.getMainLooper() && !pixelsListeners.isEmpty()) {
+            for (PixelsListener listener : pixelsListeners.keySet().toArray(new PixelsListener[0])) {
+                if (listener != null) {
+                    listener.onPixelsChanged(currentBitmap);
+                }
+            }
+        }
         invalidateSelf();
         if (parentView != null && parentView.get() != null) {
             parentView.get().invalidate();

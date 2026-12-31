@@ -45,8 +45,9 @@ import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -92,7 +93,7 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
     private TLRPC.TL_messages_stickerSet selectedStickerSet;
     private boolean removeStickerSet;
 
-    private TLRPC.ChatFull info;
+    private TLGen_ChatFull info;
     private final long chatId;
 
     private int infoRow;
@@ -266,9 +267,9 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
     }
 
     private void onStickerSetClicked(boolean isSelected, TLRPC.TL_messages_stickerSet stickerSet, boolean remote) {
-        TLRPC.InputStickerSet inputStickerSet = null;
+        TLGen_InputStickerSet inputStickerSet = null;
         if (remote) {
-            TLRPC.TL_inputStickerSetShortName inputStickerSetShortName = new TLRPC.TL_inputStickerSetShortName();
+            TLGen_InputStickerSet_inputStickerSetShortName inputStickerSetShortName = new TLGen_InputStickerSet_inputStickerSetShortName();
             inputStickerSetShortName.short_name = stickerSet.set.short_name;
             inputStickerSet = inputStickerSetShortName;
         }
@@ -374,7 +375,7 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
                 updateRows();
             }
         } else if (id == NotificationCenter.chatInfoDidLoad) {
-            TLRPC.ChatFull chatFull = (TLRPC.ChatFull) args[0];
+            TLGen_ChatFull chatFull = (TLGen_ChatFull) args[0];
             if (chatFull.id == chatId) {
                 if (info == null && getStickerSet(chatFull) != null) {
                     selectedStickerSet = MediaDataController.getInstance(currentAccount).getGroupStickerSetById(getStickerSet(chatFull));
@@ -390,7 +391,7 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
         }
     }
 
-    private TLRPC.StickerSet getStickerSet(TLRPC.ChatFull info) {
+    private TLRPC.StickerSet getStickerSet(TLGen_ChatFull info) {
         if (info == null) {
             return null;
         }
@@ -401,7 +402,7 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
         }
     }
 
-    public void setInfo(TLRPC.ChatFull chatFull) {
+    public void setInfo(TLGen_ChatFull chatFull) {
         info = chatFull;
         if (getStickerSet(info) != null) {
             selectedStickerSet = MediaDataController.getInstance(currentAccount).getGroupStickerSetById(getStickerSet(info));
@@ -420,26 +421,26 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
         if (info == null || getStickerSet(info) != null && selectedStickerSet != null && selectedStickerSet.set.id == getStickerSet(info).id || getStickerSet(info) == null && selectedStickerSet == null) {
             return;
         }
-        TLObject reqObject;
+        TLMethod<?> reqObject;
         if (isEmoji) {
-            TLRPC.TL_channels_setEmojiStickers req = new TLRPC.TL_channels_setEmojiStickers();
+            TLMethod_channels_setEmojiStickers req = new TLMethod_channels_setEmojiStickers();
             req.channel = MessagesController.getInstance(currentAccount).getInputChannel(chatId);
             if (removeStickerSet) {
-                req.stickerset = new TLRPC.TL_inputStickerSetEmpty();
+                req.stickerset = new TLGen_InputStickerSet_inputStickerSetEmpty();
             } else {
-                req.stickerset = new TLRPC.TL_inputStickerSetID();
+                req.stickerset = new TLGen_InputStickerSet_inputStickerSetID();
                 req.stickerset.id = selectedStickerSet.set.id;
                 req.stickerset.access_hash = selectedStickerSet.set.access_hash;
             }
             reqObject = req;
         } else {
-            TLRPC.TL_channels_setStickers req = new TLRPC.TL_channels_setStickers();
+            TLMethod_channels_setStickers req = new TLMethod_channels_setStickers();
             req.channel = MessagesController.getInstance(currentAccount).getInputChannel(chatId);
             if (removeStickerSet) {
-                req.stickerset = new TLRPC.TL_inputStickerSetEmpty();
+                req.stickerset = new TLGen_InputStickerSet_inputStickerSetEmpty();
             } else {
                 MessagesController.getEmojiSettings(currentAccount).edit().remove("group_hide_stickers_" + info.id).apply();
-                req.stickerset = new TLRPC.TL_inputStickerSetID();
+                req.stickerset = new TLGen_InputStickerSet_inputStickerSetID();
                 req.stickerset.id = selectedStickerSet.set.id;
                 req.stickerset.access_hash = selectedStickerSet.set.access_hash;
             }
@@ -625,15 +626,15 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
             }
             AndroidUtilities.runOnUIThread(lastCallback = () -> {
                 lastQuery = query;
-                TLObject req;
+                TLMethod<?> req;
                 final String q;
                 if (isEmoji) {
-                    TLRPC.TL_messages_searchEmojiStickerSets searchEmojiStickerSets = new TLRPC.TL_messages_searchEmojiStickerSets();
+                    TLMethod_messages_searchEmojiStickerSets searchEmojiStickerSets = new TLMethod_messages_searchEmojiStickerSets();
                     searchEmojiStickerSets.q = query;
                     q = searchEmojiStickerSets.q;
                     req = searchEmojiStickerSets;
                 } else {
-                    TLRPC.TL_messages_searchStickerSets searchStickerSets = new TLRPC.TL_messages_searchStickerSets();
+                    TLMethod_messages_searchStickerSets searchStickerSets = new TLMethod_messages_searchStickerSets();
                     searchStickerSets.q = query;
                     q = searchStickerSets.q;
                     req = searchStickerSets;
@@ -643,10 +644,10 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
                         return;
                     }
 
-                    if (response instanceof TLRPC.TL_messages_foundStickerSets) {
+                    if (response instanceof TLGen_messages_FoundStickerSets_foundStickerSets) {
                         List<TLRPC.TL_messages_stickerSet> newSearchEntries = new ArrayList<>();
-                        TLRPC.TL_messages_foundStickerSets foundStickerSets = (TLRPC.TL_messages_foundStickerSets) response;
-                        for (TLRPC.StickerSetCovered stickerSetCovered : foundStickerSets.sets) {
+                        TLGen_messages_FoundStickerSets_foundStickerSets foundStickerSets = (TLGen_messages_FoundStickerSets_foundStickerSets) response;
+                        for (TLGen_StickerSetCovered stickerSetCovered : foundStickerSets.sets) {
                             TLRPC.TL_messages_stickerSet set = new TLRPC.TL_messages_stickerSet();
                             set.set = stickerSetCovered.set;
                             set.documents = stickerSetCovered.covers;
@@ -990,9 +991,9 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
                 AndroidUtilities.runOnUIThread(lastCallback = () -> {
                     lastQuery = query;
                     final String q = query;
-                    TLRPC.TL_messages_getStickerSet req = new TLRPC.TL_messages_getStickerSet();
-                    req.stickerset = new TLRPC.TL_inputStickerSetShortName();
-                    ((TLRPC.TL_inputStickerSetShortName) req.stickerset).short_name = q;
+                    TLMethod_messages_getStickerSet req = new TLMethod_messages_getStickerSet();
+                    req.stickerset = new TLGen_InputStickerSet_inputStickerSetShortName();
+                    ((TLGen_InputStickerSet_inputStickerSetShortName) req.stickerset).short_name = q;
                     reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
                         if (!Objects.equals(lastQuery, q)) {
                             return;

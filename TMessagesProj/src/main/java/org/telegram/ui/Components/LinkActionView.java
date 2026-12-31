@@ -44,6 +44,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -94,9 +95,9 @@ public class LinkActionView extends LinearLayout {
     private long usersChatId;
     private String usersLink;
     private int usersUsage;
-    private TLRPC.TL_chatInviteExported usersInvite;
-    private ArrayList<TLRPC.User> loadedImporters;
-    private ArrayList<TLRPC.User> displayedImporters;
+    private TLGen_ExportedChatInvite usersInvite;
+    private ArrayList<TLGen_User> loadedImporters;
+    private ArrayList<TLGen_User> displayedImporters;
     private int importersGeneration;
     private int importersRequestId;
     private boolean usersDetached;
@@ -124,7 +125,8 @@ public class LinkActionView extends LinearLayout {
         optionsView.setImageDrawable(ContextCompat.getDrawable(context, R.drawable.ic_ab_other));
         optionsView.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
         optionsView.setScaleType(ImageView.ScaleType.CENTER);
-        frameLayout.addView(optionsView, LayoutHelper.createFrame(40, 48, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
+        optionsView.setPadding(AndroidUtilities.dp(16), 0, 0, 0);
+        frameLayout.addView(optionsView, LayoutHelper.createFrame(56, LayoutHelper.MATCH_PARENT, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
         addView(frameLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, containerPadding, 0, containerPadding, 0));
 
         LinearLayout linearLayout = new LinearLayout(context);
@@ -215,7 +217,7 @@ public class LinkActionView extends LinearLayout {
                 }
                 fragment.showDialog(new ShareAlert(getContext(), null, link, false, link, false, fragment.getResourceProvider()) {
                     @Override
-                    protected void onSend(LongSparseArray<TLRPC.Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
+                    protected void onSend(LongSparseArray<TLGen_Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
                         if (!showToast) return;
                         final String str;
                         if (dids != null && dids.size() == 1) {
@@ -251,6 +253,15 @@ public class LinkActionView extends LinearLayout {
 
         optionsView.setOnClickListener(view -> {
             if (actionBarPopupWindow != null) {
+                return;
+            }
+            if (bottomSheet == null && fragment != null && fragment.getSimpleActionBar() != null) {
+                final ItemOptions options = ItemOptions.makeOptions(fragment, optionsView)
+                    .addIf(!this.permanent && canEdit, R.drawable.msg_edit, LocaleController.getString(R.string.Edit), () -> delegate.editLink())
+                    .add(R.drawable.msg_qrcode, LocaleController.getString(R.string.GetQRCode), this::showQrCode)
+                    .addIf(!hideRevokeOption, R.drawable.msg_delete, LocaleController.getString(R.string.RevokeLink), true, this::revokeLink)
+                    .setGravity(Gravity.RIGHT);
+                fragment.showSimpleMenu(optionsView, options, true, -AndroidUtilities.dp(8), AndroidUtilities.dp(8));
                 return;
             }
             ActionBarPopupWindow.ActionBarPopupWindowLayout layout = new ActionBarPopupWindow.ActionBarPopupWindowLayout(context);
@@ -658,11 +669,11 @@ public class LinkActionView extends LinearLayout {
         this.delegate = delegate;
     }
 
-    public void setUsers(int usersCount, ArrayList<TLRPC.User> importers) {
+    public void setUsers(int usersCount, ArrayList<TLGen_User> importers) {
         setUsers(usersCount, importers, false);
     }
 
-    public void setUsers(int usersCount, ArrayList<TLRPC.User> importers, boolean animated) {
+    public void setUsers(int usersCount, ArrayList<TLGen_User> importers, boolean animated) {
         this.usersCount = usersCount;
         displayedImporters = importers;
         if (usersCount == 0) {
@@ -710,13 +721,13 @@ public class LinkActionView extends LinearLayout {
         loadedImporters = null;
         if (usersCount != 0 || displayedImporters != null) setUsers(0, null, false);
     }
-    private void showBoundUsers(ArrayList<TLRPC.User> importers, boolean animated) {
+    private void showBoundUsers(ArrayList<TLGen_User> importers, boolean animated) {
         if (usersCount != usersUsage || displayedImporters != importers) {
             setUsers(usersUsage, importers, animated);
         }
     }
 
-    public void loadUsers(TLRPC.TL_chatInviteExported invite, long chatId) {
+    public void loadUsers(TLGen_ExportedChatInvite invite, long chatId) {
         if (invite == null || TextUtils.isEmpty(invite.link) || fragment != null && fragment.isFinished) {
             clearUsersBinding();
             return;
@@ -740,11 +751,10 @@ public class LinkActionView extends LinearLayout {
         if (usersUsage <= 0 || loadedImporters != null || loadingImporters || usersDetached) return;
         final String requestLink = usersLink;
         final int generation = ++importersGeneration;
-        TLRPC.TL_messages_getChatInviteImporters req = new TLRPC.TL_messages_getChatInviteImporters();
-        req.flags |= 2;
+        TLMethod_messages_getChatInviteImporters req = new TLMethod_messages_getChatInviteImporters();
         req.link = requestLink;
         req.peer = MessagesController.getInstance(account).getInputPeer(-chatId);
-        req.offset_user = new TLRPC.TL_inputUserEmpty();
+        req.offset_user = new TLGen_InputUser_inputUserEmpty();
         req.limit = Math.min(usersUsage, 3);
         loadingImporters = true;
         importersRequestId = ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -754,8 +764,8 @@ public class LinkActionView extends LinearLayout {
                     || fragment != null && fragment.isFinished) return;
             importersRequestId = 0;
             loadingImporters = false;
-            if (error == null && response instanceof TLRPC.TL_messages_chatInviteImporters) {
-                loadedImporters = new ArrayList<>(((TLRPC.TL_messages_chatInviteImporters) response).users);
+            if (error == null && response instanceof TLGen_messages_ChatInviteImporters) {
+                loadedImporters = new ArrayList<>(((TLGen_messages_ChatInviteImporters) response).users);
                 usersInvite.importers = loadedImporters;
                 showBoundUsers(loadedImporters, true);
             }

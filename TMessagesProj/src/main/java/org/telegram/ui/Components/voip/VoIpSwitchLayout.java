@@ -25,6 +25,7 @@ import androidx.annotation.NonNull;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieDrawable;
 
@@ -74,6 +75,16 @@ public class VoIpSwitchLayout extends FrameLayout {
         newTextView.setVisibility(GONE);
     }
 
+    private static boolean motionEnabled() {
+        return SharedConfig.animationsEnabled() && (android.os.Build.VERSION.SDK_INT >= 26
+                ? ValueAnimator.areAnimatorsEnabled() : AndroidUtilities.getAnimatorDurationScale() > 0f);
+    }
+
+    @Override public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        if (!enabled && voIpButtonView != null) voIpButtonView.resetPress();
+    }
+
     private void setText(Type type, boolean isSelectedState) {
         final String newText;
         switch (type) {
@@ -105,7 +116,15 @@ public class VoIpSwitchLayout extends FrameLayout {
         }
         setContentDescription(newText);
 
-        if (currentTextView.getVisibility() == GONE && newTextView.getVisibility() == GONE) {
+        boolean animate = motionEnabled();
+        if (!animate) {
+            currentTextView.animate().setListener(null).cancel();
+            newTextView.animate().setListener(null).cancel();
+            currentTextView.setAlpha(1f);
+            currentTextView.setTranslationY(0);
+            newTextView.setVisibility(GONE);
+        }
+        if (!animate || currentTextView.getVisibility() == GONE && newTextView.getVisibility() == GONE) {
             currentTextView.setVisibility(VISIBLE);
             currentTextView.setText(newText);
             newTextView.setText(newText);
@@ -146,6 +165,12 @@ public class VoIpSwitchLayout extends FrameLayout {
         final VoIpButtonView oldVoIpButton = voIpButtonView;
         oldVoIpButton.setOnBtnClickedListener(null);
         voIpButtonView = newVoIpButtonView;
+        if (!motionEnabled()) {
+            newVoIpButtonView.setAlpha(1f);
+            oldVoIpButton.animate().cancel();
+            removeView(oldVoIpButton);
+            return;
+        }
         newVoIpButtonView.animate().alpha(1f).setDuration(250).start();
         oldVoIpButton.animate().alpha(0f).setDuration(250).setListener(new AnimatorListenerAdapter() {
             @Override
@@ -160,7 +185,8 @@ public class VoIpSwitchLayout extends FrameLayout {
     }
 
     public void setType(Type newType, boolean isSelected, boolean fast) {
-        if (this.type == newType && isSelected == voIpButtonView.isSelectedState) {
+        if (this.type == newType && isSelected == voIpButtonView.isSelectedState
+                && !(voIpButtonView.hasActiveTransition() && !motionEnabled())) {
             if (getVisibility() != View.VISIBLE) {
                 setVisibility(View.VISIBLE);
             }
@@ -210,7 +236,7 @@ public class VoIpSwitchLayout extends FrameLayout {
         }
 
         if (!ignoreSetState) {
-            voIpButtonView.setSelectedState(isSelected, this.type != null && !fast, newType);
+            voIpButtonView.setSelectedState(isSelected, this.type != null && !fast && motionEnabled(), newType);
         }
         setText(newType, isSelected);
         this.type = newType;
@@ -260,6 +286,11 @@ public class VoIpSwitchLayout extends FrameLayout {
             boolean packed = icon.hasPrivateCallArtwork();
             icon.setInvalidateOnProgressSet(packed);
             icon.setCurrentFrame(frame, packed);
+        }
+
+        private boolean hasActiveTransition() {
+            return animator != null && animator.isRunning() || selectedIcon != null && selectedIcon.isRunning()
+                    || singleIcon != null && singleIcon.isRunning();
         }
 
         public void setSelectedState(boolean selectedState, boolean animate, Type type) {
@@ -328,6 +359,11 @@ public class VoIpSwitchLayout extends FrameLayout {
                     }
                 }
             } else {
+                if (selectedIcon != null) selectedIcon.stop();
+                if (singleIcon != null && singleIcon.isRunning()) {
+                    singleIcon.stop();
+                    seekIcon(singleIcon, 0);
+                }
                 if (selectedState) {
                     selectedRadius = maxRadius;
                     unselectedRadius = 0;
@@ -376,6 +412,7 @@ public class VoIpSwitchLayout extends FrameLayout {
 
         @Override
         protected void onDetachedFromWindow() {
+            resetPress();
             backgroundProvider.detach(this);
             super.onDetachedFromWindow();
         }
@@ -383,7 +420,24 @@ public class VoIpSwitchLayout extends FrameLayout {
         private ValueAnimator pressedScaleAnimator;
         private float pressedScale = 1.0f;
 
+        private boolean trackingPress;
+
+        private void resetPress() {
+            trackingPress = false;
+            restoreScale();
+        }
+
+        private void restoreScale() {
+            if (pressedScaleAnimator != null) pressedScaleAnimator.cancel();
+            pressedScale = 1f;
+            invalidate();
+        }
+
         private void setPressedBtn(boolean pressed) {
+            if (!motionEnabled()) {
+                restoreScale();
+                return;
+            }
             if (pressedScaleAnimator != null) {
                 pressedScaleAnimator.cancel();
             }
@@ -498,13 +552,20 @@ public class VoIpSwitchLayout extends FrameLayout {
         @SuppressLint("ClickableViewAccessibility")
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            switch (event.getAction()) {
+            if (!isEnabled() || (getParent() instanceof View parent && !parent.isEnabled())) {
+                resetPress();
+                return false;
+            }
+            switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    trackingPress = true;
                     setPressedBtn(true);
                     startX = event.getX();
                     startY = event.getY();
                     break;
                 case MotionEvent.ACTION_UP:
+                    if (!trackingPress) return false;
+                    trackingPress = false;
                     setPressedBtn(false);
                     float endX = event.getX();
                     float endY = event.getY();
@@ -513,6 +574,7 @@ public class VoIpSwitchLayout extends FrameLayout {
                     }
                     break;
                 case MotionEvent.ACTION_CANCEL:
+                    trackingPress = false;
                     setPressedBtn(false);
                     break;
             }

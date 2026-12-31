@@ -202,7 +202,9 @@ public abstract class CustomPopupMenu {
                 anchor.setAlpha(anchorAlpha);
             }
             overlay.setOnClosed(null);
-            AndroidUtilities.removeFromParent(overlay);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (overlay.getParent() == root) root.removeView(overlay);
+            });
             finishShowing(generation);
         }
 

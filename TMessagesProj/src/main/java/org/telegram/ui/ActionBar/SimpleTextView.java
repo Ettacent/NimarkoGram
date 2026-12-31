@@ -193,6 +193,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
         return layoutY;
     }
 
+    public int getTextOffsetY() {
+        return offsetY;
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();

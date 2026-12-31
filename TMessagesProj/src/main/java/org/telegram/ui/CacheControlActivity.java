@@ -74,7 +74,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
@@ -242,6 +242,8 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
     private static long lastTotalSizeCalculatedTime;
     private static Long lastTotalSizeCalculated;
     private static Long lastDeviceTotalSize, lastDeviceTotalFreeSize;
+    private static long lastDeviceCheck;
+    private static String lastDeviceDirectory;
 
     public static void calculateTotalSize(Utilities.Callback<Long> onDone) {
         if (onDone == null) {
@@ -288,37 +290,51 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
     }
 
     public static void getDeviceTotalSize(Utilities.Callback2<Long, Long> onDone) {
-        if (lastDeviceTotalSize != null && lastDeviceTotalFreeSize != null) {
-            if (onDone != null) {
-                onDone.run(lastDeviceTotalSize, lastDeviceTotalFreeSize);
+        getDeviceTotalSize(false, onDone);
+    }
+
+    private static StatFs storageStats(String directory, boolean requireWritable) {
+        ArrayList<File> roots = AndroidUtilities.getRootDirs();
+        if (roots == null || roots.isEmpty()) return null;
+        File path = roots.get(0);
+        if (!TextUtils.isEmpty(directory)) {
+            for (File root : roots) {
+                if (root.getAbsolutePath().startsWith(directory) && (!requireWritable || root.canWrite())) {
+                    path = root;
+                    break;
+                }
             }
+        }
+        return new StatFs(path.getPath());
+    }
+
+    public static void getDeviceTotalSize(boolean refresh, Utilities.Callback2<Long, Long> onDone) {
+        String directory = SharedConfig.storageCacheDir;
+        if (!refresh && lastDeviceTotalSize != null && lastDeviceTotalFreeSize != null
+                && TextUtils.equals(directory, lastDeviceDirectory)
+                && android.os.SystemClock.elapsedRealtime() - lastDeviceCheck < 30_000L) {
+            if (onDone != null) onDone.run(lastDeviceTotalSize, lastDeviceTotalFreeSize);
             return;
         }
         Utilities.cacheClearQueue.postRunnable(() -> {
-            File path;
-            ArrayList<File> storageDirs = AndroidUtilities.getRootDirs();
-            String dir = (path = storageDirs.get(0)).getAbsolutePath();
-            if (!TextUtils.isEmpty(SharedConfig.storageCacheDir)) {
-                for (int a = 0, N = storageDirs.size(); a < N; a++) {
-                    File file = storageDirs.get(a);
-                    if (file.getAbsolutePath().startsWith(SharedConfig.storageCacheDir) && file.canWrite()) {
-                        path = file;
-                        break;
-                    }
-                }
-            }
             try {
-                StatFs stat = new StatFs(path.getPath());
-                final long blockSize = stat.getBlockSizeLong();
-                final long availableBlocks = stat.getAvailableBlocksLong();
-                final long blocksTotal = stat.getBlockCountLong();
-
+                StatFs stat = storageStats(directory, true);
+                if (stat == null) return;
+                long blockSize = stat.getBlockSizeLong();
+                long total = stat.getBlockCountLong() * blockSize;
+                long free = stat.getAvailableBlocksLong() * blockSize;
+                if (total <= 0 || free < 0 || free > total) return;
+                long measuredAt = android.os.SystemClock.elapsedRealtime();
                 AndroidUtilities.runOnUIThread(() -> {
-                    lastDeviceTotalSize = blocksTotal * blockSize;
-                    lastDeviceTotalFreeSize = availableBlocks * blockSize;
-                    if (onDone != null) {
-                        onDone.run(lastDeviceTotalSize, lastDeviceTotalFreeSize);
+                    if (!TextUtils.equals(directory, SharedConfig.storageCacheDir)) return;
+                    if (lastDeviceTotalSize == null || lastDeviceTotalFreeSize == null
+                            || measuredAt >= lastDeviceCheck || !TextUtils.equals(directory, lastDeviceDirectory)) {
+                        lastDeviceDirectory = directory;
+                        lastDeviceCheck = measuredAt;
+                        lastDeviceTotalSize = total;
+                        lastDeviceTotalFreeSize = free;
                     }
+                    if (onDone != null) onDone.run(total, free);
                 });
             } catch (Exception e) {
                 FileLog.e(e);
@@ -389,26 +405,13 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             totalSize = lastTotalSizeCalculated = cacheSize + cacheTempSize + videoSize + logsSize + audioSize + photoSize + documentsSize + musicSize + storiesSize + stickersCacheSize;
             lastTotalSizeCalculatedTime = System.currentTimeMillis();
 
-            File path;
-            ArrayList<File> storageDirs = AndroidUtilities.getRootDirs();
-            String dir = (path = storageDirs.get(0)).getAbsolutePath();
-            if (!TextUtils.isEmpty(SharedConfig.storageCacheDir)) {
-                for (int a = 0, N = storageDirs.size(); a < N; a++) {
-                    File file = storageDirs.get(a);
-                    if (file.getAbsolutePath().startsWith(SharedConfig.storageCacheDir)) {
-                        path = file;
-                        break;
-                    }
-                }
-            }
             try {
-                StatFs stat = new StatFs(path.getPath());
-                final long blockSize = stat.getBlockSizeLong();
-                final long availableBlocks = stat.getAvailableBlocksLong();
-                final long blocksTotal = stat.getBlockCountLong();
-
-                totalDeviceSize = blocksTotal * blockSize;
-                totalDeviceFreeSize = availableBlocks * blockSize;
+                StatFs stat = storageStats(SharedConfig.storageCacheDir, false);
+                if (stat != null) {
+                    long blockSize = stat.getBlockSizeLong();
+                    totalDeviceSize = stat.getBlockCountLong() * blockSize;
+                    totalDeviceFreeSize = stat.getAvailableBlocksLong() * blockSize;
+                }
             } catch (Exception e) {
                 FileLog.e(e);
             }
@@ -506,8 +509,8 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
             cacheModel.sortBySize();
             getMessagesStorage().getStorageQueue().postRunnable(() -> {
                 if (!current.getAsBoolean()) return;
-                ArrayList<TLRPC.User> users = new ArrayList<>();
-                ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+                ArrayList<TLGen_User> users = new ArrayList<>();
+                ArrayList<TLGen_Chat> chats = new ArrayList<>();
                 if (!unknownUsers.isEmpty()) {
                     try {
                         getMessagesStorage().getUsersInternal(unknownUsers, users);
@@ -1134,7 +1137,7 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
                 String name = entry.getName();
         if (docType == LISTDIR_DOCTYPE2_OTHER && entry.isDirectory() && "acache".equals(name)) return true;
 
-                if (docType > 0 && name.length() >= 4) {
+                if (docType > 0 && (name.length() >= 4 || !entry.isDirectory())) {
                     String namelc = name.toLowerCase();
                     boolean isMusic = namelc.endsWith(".mp3") || namelc.endsWith(".m4a");
                     boolean isEmoji = namelc.endsWith(".tgs") || namelc.endsWith(".webm");

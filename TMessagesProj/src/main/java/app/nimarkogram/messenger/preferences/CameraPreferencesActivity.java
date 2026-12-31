@@ -4,7 +4,6 @@
 
 package app.nimarkogram.messenger.preferences;
 
-import org.telegram.messenger.BuildVars;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
@@ -71,6 +70,7 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
     @Override
     public void onResume() {
         super.onResume();
+        if (cameraTypeSelector != null) cameraTypeSelector.syncSelection();
         if (listView != null && listView.adapter != null) listView.adapter.update(false);
     }
 
@@ -125,7 +125,7 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
                     getString(AppConfig.cameraControlButtonsRight
                             ? R.string.NM_ZoomSliderPosition_Right : R.string.NM_ZoomSliderPosition_Left)));
         }
-        if (BuildVars.DEBUG_VERSION) {
+        if (CameraXUtils.useInAppAttachmentCamera()) {
             items.add(SettingsHelper.asSwitchCG(disableAttachCameraRow, getString(R.string.NM_DisableCam), getString(R.string.NM_DisableCam_Desc))
                     .setChecked(AppConfig.disableAttachCamera)
             );
@@ -170,6 +170,7 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
         if (item.id == roundVideoSettingsRow) {
             presentFragment(new RoundVideoSettingsActivity());
         } else if (item.id == disableAttachCameraRow) {
+            if (!CameraXUtils.useInAppAttachmentCamera()) return;
             AppConfig.toggleDisableAttachCamera();
             SettingsHelper.updateCheckState(item, view, AppConfig.disableAttachCamera);
         } else if (item.id == cameraStabilisationRow) {
@@ -193,13 +194,12 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
             configStringKeys.add(getString(R.string.Default));
             configValues.add(AppConfig.CameraXFpsRangeDefault);
 
-            PopupHelper.show(configStringKeys, getString(R.string.NM_CAM_FpsRange), configValues.indexOf(AppConfig.cameraXFpsRange), getContext(), i -> {
+            PopupHelper.show(configStringKeys, getString(R.string.NM_CAM_FpsRange), configValues.indexOf(AppConfig.effectiveCameraFpsRange()), getContext(), i -> {
                 AppConfig.setCameraXFpsRange(configValues.get(i));
                 updateItemsAfterToggle();
             }, getResourceProvider());
         } else if (item.id == cameraXQualityRow) {
-            ArrayList<Integer> types = getAvailableCameraQualityHeights();
-            ArrayList<Integer> finalTypes = types;
+            ArrayList<Integer> finalTypes = getAvailableCameraQualityHeights();
             ArrayList<String> labels = finalTypes.stream().map(this::getCameraQualityText)
                     .collect(Collectors.toCollection(ArrayList::new));
             PopupHelper.show(labels, getString(R.string.NM_CameraQuality),
@@ -217,9 +217,10 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
             positions.add(getString(R.string.NM_ZoomSliderPosition_Right));
             PopupHelper.show(positions, getString(R.string.NM_CAM_ControlsSide),
                     AppConfig.cameraControlButtonsRight ? 1 : 0, getContext(), i -> {
+                        if (AppConfig.centerCameraControlButtons) return;
                         AppConfig.setCameraControlButtonsRight(i == 1);
                         updateItemsAfterToggle();
-                    });
+                    }, getResourceProvider());
         } else if (item.id == cameraImprovementsRow) {
             cameraImprovementsExpanded = !cameraImprovementsExpanded;
             updateItemsAfterToggle();
@@ -243,8 +244,8 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
                     && AppConfig.cameraXFpsRange
                     == AppConfig.CameraXFpsRange30to60) {
                 AppConfig.setCameraXFpsRange(AppConfig.CameraXFpsRange30to30);
-                updateItemsAfterToggle();
             }
+            updateItemsAfterToggle();
         }
     }
 
@@ -274,7 +275,7 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
     }
 
     private CharSequence getCameraAdvise() {
-        String advise = switch (AppConfig.cameraType) {
+        String advise = switch (CameraTypeSelector.selectedCameraType()) {
             case AppConfig.TELEGRAM_CAMERA -> getString(R.string.NM_DefaultCameraDesc);
             case AppConfig.CAMERA_X -> getString(R.string.NM_CameraXDesc);
             case AppConfig.CAMERA_2 -> getString(R.string.NM_Camera2Desc);
@@ -292,7 +293,7 @@ public class CameraPreferencesActivity extends UniversalPreferencesActivity {
     }
 
     private String getCameraXFpsRange() {
-        return switch (AppConfig.cameraXFpsRange) {
+        return switch (AppConfig.effectiveCameraFpsRange()) {
             case AppConfig.CameraXFpsRange25to30 -> "25-30";
             case AppConfig.CameraXFpsRange30to30 -> "30-30";
             case AppConfig.CameraXFpsRange30to60 -> "30-60";

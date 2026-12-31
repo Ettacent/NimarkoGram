@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -23,9 +25,14 @@ public class NotificationRepeat extends IntentService {
             return;
         }
         final int currentAccount = intent.getIntExtra("currentAccount", UserConfig.selectedAccount);
-        if (!UserConfig.isValidAccount(currentAccount)) {
+        ApplicationLoader.postInitApplication();
+        if (!NotificationsController.NotificationTarget.isCurrentNotification(intent)) {
             return;
         }
-        AndroidUtilities.runOnUIThread(() -> NotificationsController.getInstance(currentAccount).repeatNotificationMaybe());
+        AndroidUtilities.runOnUIThread(() -> {
+            if (NotificationsController.NotificationTarget.isCurrentNotification(intent)) {
+                NotificationsController.getInstance(currentAccount).repeatNotificationMaybe();
+            }
+        });
     }
 }

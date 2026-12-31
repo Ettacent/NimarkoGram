@@ -133,9 +133,11 @@ public class PluginsMenuWrapper {
         }
         boolean watchdogStarted = false;
         try {
+            com.chaquo.python.PyObject action = menuItemRecord.onClickCallback;
+            if (action == null) return;
             controller.getWatchdog().onPluginExecutionStarted(menuItemRecord.pluginId);
             watchdogStarted = true;
-            menuItemRecord.onClickCallback.call(this.contextData);
+            action.call(this.contextData);
         } catch (Exception e) {
             controller.getWatchdog()
                     .onPluginExecutionFailed(menuItemRecord.pluginId, e);

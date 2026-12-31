@@ -50,6 +50,7 @@ import org.telegram.messenger.XiaomiUtilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -364,16 +365,25 @@ public class TranslateAlert3 extends BottomSheetWithRecyclerListView {
         requestTranslate();
 
         if (onUseListener != null) {
-            button.setText("Use This Translation");
+            button.setText(getString(R.string.Apply));
             button.setOnClickListener(v -> {
-                if (translated != null) onUseListener.run(translated);
+                if (translatedLoading || translated == null) return;
+                onUseListener.run(translated);
                 dismiss();
             });
         }
     }
 
+    private long requestGeneration;
     private int requestId = -1;
+    @Override public void dismiss() {
+        cancelRequest();
+        super.dismiss();
+    }
+
     private void requestTranslate() {
+        if (requestId >= 0) cancelRequest();
+        final long owner = ++requestGeneration;
         final TLRPC.TL_textWithEntities fromText = new TLRPC.TL_textWithEntities();
         final CharSequence[] message = new CharSequence[] { text };
         fromText.entities = MediaDataController.getInstance(currentAccount).getEntities(message, true);
@@ -388,20 +398,19 @@ public class TranslateAlert3 extends BottomSheetWithRecyclerListView {
         translatedLoading = true;
 
         if (summarized && dialogId != 0 && messageId != 0) {
-            final TLRPC.TL_messages_summarizeText req = new TLRPC.TL_messages_summarizeText();
+            final TLMethod_messages_summarizeText req = new TLMethod_messages_summarizeText();
 
-            req.flags |= TLObject.FLAG_0;
             req.to_lang = to_lang;
 
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
             req.id = messageId;
 
             if (tone != 1) {
-                req.flags |= TLObject.FLAG_2;
                 req.tone = tones[tone];
             }
 
             requestId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+                if (owner != requestGeneration) return;
                 requestId = -1;
 
                 button.setLoading(false);
@@ -420,7 +429,7 @@ public class TranslateAlert3 extends BottomSheetWithRecyclerListView {
             });
         } else {
 
-            final TLRPC.TL_messages_translateText req = new TLRPC.TL_messages_translateText();
+            final TLMethod_messages_translateText req = new TLMethod_messages_translateText();
             req.to_lang = to_lang;
 
             if (dialogId != 0 && messageId != 0) {
@@ -433,11 +442,11 @@ public class TranslateAlert3 extends BottomSheetWithRecyclerListView {
             }
 
             if (tone != 1) {
-                req.flags |= TLObject.FLAG_2;
                 req.tone = tones[tone];
             }
 
             requestId = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+                if (owner != requestGeneration) return;
                 requestId = -1;
 
                 button.setLoading(false);
@@ -463,6 +472,7 @@ public class TranslateAlert3 extends BottomSheetWithRecyclerListView {
         adapter.update(true);
     }
     private void cancelRequest() {
+        ++requestGeneration;
         if (requestId >= 0) {
             ConnectionsManager.getInstance(currentAccount).cancelRequest(requestId, true);
             requestId = -1;

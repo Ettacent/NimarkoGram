@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Components;
 
+import org.telegram.tlgen.*;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -37,9 +38,19 @@ public final class ProfileAvatarPreview {
     private ProfileAvatarPreview(Shared shared) { this.shared = shared; }
 
     public static ProfileAvatarPreview capture(ImageReceiver source, int account, long dialogId, long photoId) {
+        return capture(source, account, dialogId, photoId, null, 1f);
+    }
+
+    public ProfileAvatarPreview captureWithImage(ImageReceiver source, float alpha) {
+        if (!(alpha > 0f) || !finite(alpha)) return null;
+        return capture(source, shared.account, shared.dialogId, shared.photoId, this, Math.min(1f, alpha));
+    }
+
+    private static ProfileAvatarPreview capture(ImageReceiver source, int account, long dialogId, long photoId,
+                                                ProfileAvatarPreview backing, float alpha) {
         if (Looper.myLooper() != Looper.getMainLooper() || !matchesPhoto(source, account, dialogId, photoId)
                 || !source.getVisible() || !(source.getAlpha() > 0f) || !finite(source.getAlpha())
-                || source.isForcePreview() || !hasReadyContent(source) || !captureCompositionAllowed(source)) return null;
+                || source.isForcePreview() || !hasReadyContent(source) || !captureCompositionAllowed(source, backing)) return null;
         Bitmap copy = null;
         try {
             String identity = captureIdentity(source);
@@ -56,9 +67,14 @@ public final class ProfileAvatarPreview {
             canvas.translate(-x, -y);
             final float outerAlpha = source.getAlpha();
             boolean drew;
-            source.setAlpha(1f);
+            source.setAlpha(alpha);
             try {
-                drew = source.draw(canvas);
+                if (backing != null) {
+                    backing.draw(canvas, x, y, width, height, 1f);
+                    drew = source.drawOverAvatarPreview(canvas);
+                } else {
+                    drew = source.draw(canvas);
+                }
             } finally {
                 source.setAlpha(outerAlpha);
             }
@@ -67,7 +83,7 @@ public final class ProfileAvatarPreview {
                     || width != source.getImageWidth() || height != source.getImageHeight()
                     || !matchesPhoto(source, account, dialogId, photoId)
                     || !identity.equals(captureIdentity(source)) || !hasReadyContent(source)
-                    || !captureCompositionAllowed(source)) {
+                    || !captureCompositionAllowed(source, backing)) {
                 copy.recycle();
                 return null;
             }
@@ -82,14 +98,19 @@ public final class ProfileAvatarPreview {
         return !Float.isNaN(value) && !Float.isInfinite(value);
     }
 
-    private static boolean captureCompositionAllowed(ImageReceiver source) {
+    private static boolean captureCompositionAllowed(ImageReceiver source, ProfileAvatarPreview backing) {
         float alpha = source.getCurrentAlpha();
-        if (!(alpha > 0f) || !finite(alpha)) return false;
+        if (!finite(alpha) || alpha < 0f) return false;
+        if (backing != null) return alpha > 0f && backing.isAvailable() && hasReadyImage(source);
+        if (alpha == 0f && !(source.isFadingFromThumb() && hasReadyImage(source))) return false;
         if (source.isCrossfadingWithOldImage() && !source.hasFullyVisibleImage()
                 && !(alpha >= 1f && renderable(source.getImageDrawable()))) return false;
         Drawable fallback = source.getStaticThumb();
-        return alpha >= 1f || !(fallback instanceof BitmapDrawable)
-                || fallback instanceof VectorAvatarThumbDrawable;
+        if (alpha >= 1f || !(fallback instanceof BitmapDrawable) || fallback instanceof VectorAvatarThumbDrawable) return true;
+        if (!hasReadyImage(source) || !renderable(fallback)) return false;
+        Object owner = source.getParentObject();
+        return owner instanceof TLGen_User user && user.photo != null && user.photo.strippedBitmap == fallback
+                || owner instanceof TLGen_Chat chat && chat.photo != null && chat.photo.strippedBitmap == fallback;
     }
 
     private static String captureIdentity(ImageReceiver source) {
@@ -120,12 +141,12 @@ public final class ProfileAvatarPreview {
         if (source == null || account < 0 || dialogId == 0 || photoId <= 0 || source.getCurrentAccount() != account) return false;
         Object parent = source.getParentObject();
         boolean peer;
-        if (parent instanceof TLRPC.User) {
-            TLRPC.User user = (TLRPC.User) parent;
+        if (parent instanceof TLGen_User) {
+            TLGen_User user = (TLGen_User) parent;
             if (dialogId <= 0 || user.id != dialogId || user.photo == null || user.photo.photo_id != photoId) return false;
             peer = true;
-        } else if (parent instanceof TLRPC.Chat) {
-            TLRPC.Chat chat = (TLRPC.Chat) parent;
+        } else if (parent instanceof TLGen_Chat) {
+            TLGen_Chat chat = (TLGen_Chat) parent;
             if (dialogId >= 0 || chat.id != -dialogId || chat.photo == null || chat.photo.photo_id != photoId) return false;
             peer = true;
         } else {
@@ -167,9 +188,12 @@ public final class ProfileAvatarPreview {
         return (negative ? value : -value) == dialogId;
     }
 
+    public static boolean hasReadyImage(ImageReceiver source) {
+        return source != null && (renderable(source.getMediaDrawable()) || renderable(source.getImageDrawable()));
+    }
+
     public static boolean hasReadyContent(ImageReceiver source) {
-        return source != null && (renderable(source.getMediaDrawable()) || renderable(source.getImageDrawable())
-                || renderable(source.getThumb()) || renderable(source.getStaticThumb()));
+        return hasReadyImage(source) || source != null && (renderable(source.getThumb()) || renderable(source.getStaticThumb()));
     }
 
     private static boolean renderable(Drawable drawable) {
@@ -186,11 +210,14 @@ public final class ProfileAvatarPreview {
         return drawable instanceof VectorAvatarThumbDrawable;
     }
 
-    public boolean matches(int account, long dialogId, long photoId) {
+    private boolean isAvailable() {
         synchronized (shared) {
-            return !released && shared.bitmap != null && shared.account == account
-                    && shared.dialogId == dialogId && shared.photoId == photoId;
+            return !released && shared.bitmap != null;
         }
+    }
+
+    public boolean matches(int account, long dialogId, long photoId) {
+        return shared.account == account && shared.dialogId == dialogId && shared.photoId == photoId && isAvailable();
     }
 
     public ProfileAvatarPreview retain() {

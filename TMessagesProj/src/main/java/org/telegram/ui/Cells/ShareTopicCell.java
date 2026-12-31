@@ -29,6 +29,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
@@ -100,11 +101,11 @@ public class ShareTopicCell extends FrameLayout {
         imageView.setImageDrawable(combinedDrawable);
     }
 
-    public void setTopic(TLRPC.Dialog dialog, TLRPC.TL_forumTopic topic, boolean checked, CharSequence name) {
+    public void setTopic(TLGen_Dialog dialog, TLRPC.TL_forumTopic topic, boolean checked, CharSequence name) {
         if (dialog == null) {
             return;
         }
-        TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialog.id);
+        TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialog.id);
         if (name != null) {
             nameTextView.setText(name);
         } else if (dialog.id > 0) {
@@ -125,7 +126,7 @@ public class ShareTopicCell extends FrameLayout {
 
             final long topicId = DialogObject.getPeerDialogId(topic.from_id);
             if (DialogObject.isUserDialog(topicId)) {
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(topicId);
+                TLGen_User user = MessagesController.getInstance(currentAccount).getUser(topicId);
                 ThemeBind.textColor(nameTextView, Theme.key_dialogTextBlack, resourcesProvider);
                 avatarDrawable.setInfo(currentAccount, user);
                 if (name != null) {
@@ -138,7 +139,7 @@ public class ShareTopicCell extends FrameLayout {
                 imageView.setForUserOrChat(user, avatarDrawable);
                 imageView.setRoundRadius(dp(28));
             } else {
-                TLRPC.Chat chat1 = MessagesController.getInstance(currentAccount).getChat(topicId);
+                TLGen_Chat chat1 = MessagesController.getInstance(currentAccount).getChat(topicId);
                 if (name != null) {
                     nameTextView.setText(name);
                 } else if (chat1 != null) {

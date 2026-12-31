@@ -24,7 +24,7 @@ import org.telegram.tgnet.OutputSerializedData;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.AnimatedFileDrawable;
 import org.telegram.ui.Components.Paint.PaintTypeface;
 import org.telegram.ui.Components.Paint.Views.LinkPreview;
@@ -61,11 +61,12 @@ public class VideoEditedInfo {
     public long estimatedSize;
     public long estimatedDuration;
     public boolean roundVideo;
+    public TLGen_VideoMessageDisplayMetadata displayMetadata;
     public boolean muted;
     public float volume = 1f;
     public long originalDuration;
-    public TLRPC.InputFile file;
-    public TLRPC.InputEncryptedFile encryptedFile;
+    public TLGen_InputFile file;
+    public TLGen_InputEncryptedFile encryptedFile;
     public byte[] key;
     public byte[] iv;
     public MediaController.SavedFilterState filterState;
@@ -92,9 +93,9 @@ public class VideoEditedInfo {
 
     public boolean alreadyScheduledConverting;
 
-    public boolean canceled;
+    public volatile boolean canceled;
     public boolean videoConvertFirstWrite;
-    public boolean needUpdateProgress = false;
+    public volatile boolean needUpdateProgress = false;
     public boolean shouldLimitFps = true;
     public boolean fromCamera;
 
@@ -190,7 +191,7 @@ public class VideoEditedInfo {
         public Canvas roundRadiusCanvas;
         public boolean firstSeek;
 
-        public TL_stories.MediaArea mediaArea;
+        public TLGen_MediaArea mediaArea;
         public TLRPC.MessageMedia media;
         public Weather.State weather;
         public float density;
@@ -245,7 +246,7 @@ public class VideoEditedInfo {
             textViewY = data.readFloat(exception);
             if (full) {
                 int magic = data.readInt32(exception);
-                if (magic == TLRPC.TL_null.constructor) {
+                if (magic == TLGen_Null.constructor) {
                     document = null;
                 } else {
                     document = TLRPC.Document.TLdeserialize(data, magic, exception);
@@ -253,7 +254,7 @@ public class VideoEditedInfo {
             }
             if (type == TYPE_LOCATION) {
                 density = data.readFloat(exception);
-                mediaArea = TL_stories.MediaArea.TLdeserialize(data, data.readInt32(exception), exception);
+                mediaArea = TLGen_MediaArea.TLdeserialize(data, data.readInt32(exception), exception);
                 media = TLRPC.MessageMedia.TLdeserialize(data, data.readInt32(exception), exception);
                 if (data.remaining() > 0) {
                     int magic = data.readInt32(exception);
@@ -266,10 +267,10 @@ public class VideoEditedInfo {
                 }
             } else if (type == TYPE_LINK) {
                 density = data.readFloat(exception);
-                mediaArea = TL_stories.MediaArea.TLdeserialize(data, data.readInt32(exception), exception);
+                mediaArea = TLGen_MediaArea.TLdeserialize(data, data.readInt32(exception), exception);
                 linkSettings = LinkPreview.WebPagePreview.TLdeserialize(data, data.readInt32(exception), exception);
             } else if (type == TYPE_REACTION) {
-                mediaArea = TL_stories.MediaArea.TLdeserialize(data, data.readInt32(exception), exception);
+                mediaArea = TLGen_MediaArea.TLdeserialize(data, data.readInt32(exception), exception);
             } else if (type == TYPE_ROUND) {
                 roundOffset = data.readInt64(exception);
                 roundLeft = data.readInt64(exception);
@@ -327,7 +328,7 @@ public class VideoEditedInfo {
             data.writeFloat(textViewY);
             if (full) {
                 if (document == null) {
-                    data.writeInt32(TLRPC.TL_null.constructor);
+                    data.writeInt32(TLGen_Null.constructor);
                 } else {
                     document.serializeToStream(data);
                 }
@@ -349,7 +350,7 @@ public class VideoEditedInfo {
                     data.writeInt32(0xdeadbeef);
                     data.writeString(((TLRPC.TL_messageMediaVenue) media).emoji);
                 } else {
-                    data.writeInt32(TLRPC.TL_null.constructor);
+                    data.writeInt32(TLGen_Null.constructor);
                 }
             } else if (type == TYPE_LINK) {
                 data.writeFloat(density);
@@ -373,7 +374,7 @@ public class VideoEditedInfo {
                 if (crop != null) {
                     crop.serializeToStream(data);
                 } else {
-                    data.writeInt32(TLRPC.TL_null.constructor);
+                    data.writeInt32(TLGen_Null.constructor);
                 }
             } else if (type == TYPE_WEATHER) {
                 if (weather == null) {
@@ -564,7 +565,7 @@ public class VideoEditedInfo {
                     collageParts.get(i).serializeToStream(serializedData);
                 }
             } else {
-                serializedData.writeInt32(TLRPC.TL_null.constructor);
+                serializedData.writeInt32(TLGen_Null.constructor);
             }
             filters = Utilities.bytesToHex(serializedData.toByteArray());
             serializedData.cleanup();

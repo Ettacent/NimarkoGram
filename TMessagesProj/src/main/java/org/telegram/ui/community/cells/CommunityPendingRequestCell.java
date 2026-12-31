@@ -31,7 +31,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.utils.RenderNodeEffects;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AvatarDrawable;
@@ -267,7 +267,7 @@ public class CommunityPendingRequestCell extends FrameLayout implements Theme.Co
 
     private void set(
             long dialogId,
-            TLRPC.User user,
+            TLGen_User user,
             ClickDelegate delegate,
             boolean isHidden,
             boolean needDivider) {
@@ -275,8 +275,8 @@ public class CommunityPendingRequestCell extends FrameLayout implements Theme.Co
         groupDialogId = dialogId;
         userDialogId = user.id;
 
-        final TLRPC.Chat chatToAdd = MessagesController.getInstance(currentAccount).getChat(-dialogId);
-        final TLRPC.User userToAdd = MessagesController.getInstance(currentAccount).getUser(dialogId);
+        final TLGen_Chat chatToAdd = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+        final TLGen_User userToAdd = MessagesController.getInstance(currentAccount).getUser(dialogId);
 
         titleView.setText(DialogObject.getName(dialogId));
         subtitleView.setText(AndroidUtilities.replaceSingleLinkKey(formatString(userToAdd != null ?
@@ -335,10 +335,10 @@ public class CommunityPendingRequestCell extends FrameLayout implements Theme.Co
 
     public static class Data {
         public final long dialogToAdd;
-        public final TLRPC.User requestFromUser;
+        public final TLGen_User requestFromUser;
         public final boolean isHidden;
 
-        private Data(long dialogToToAdd, TLRPC.User requestFromUser, boolean isHidden) {
+        private Data(long dialogToToAdd, TLGen_User requestFromUser, boolean isHidden) {
             this.dialogToAdd = dialogToToAdd;
             this.requestFromUser = requestFromUser;
             this.isHidden = isHidden;
@@ -363,7 +363,7 @@ public class CommunityPendingRequestCell extends FrameLayout implements Theme.Co
             final CommunityPendingRequestCell communityPendingRequestCell = (CommunityPendingRequestCell) view;
             Data d = (Data) item.object;
 
-            final TLRPC.User user = d.requestFromUser;
+            final TLGen_User user = d.requestFromUser;
             communityPendingRequestCell.set(d.dialogToAdd, user, (ClickDelegate) item.object2, d.isHidden, !item.hideDivider);
         }
 
@@ -378,7 +378,7 @@ public class CommunityPendingRequestCell extends FrameLayout implements Theme.Co
 
         public static UItem asPendingRequest(
             long dialogToAdd,
-            TLRPC.User requestFromUser,
+            TLGen_User requestFromUser,
             boolean isHidden,
             ClickDelegate delegate,
             boolean divider

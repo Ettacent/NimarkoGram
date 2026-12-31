@@ -131,7 +131,7 @@ public abstract class UniversalPreferencesActivity extends UniversalFragment {
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         if (listView != null) {
-            listView.setPadding(0, 0, 0, bottom);
+            listView.setPadding(listView.getPaddingLeft(), listView.getPaddingTop(), listView.getPaddingRight(), bottom);
             listView.setClipToPadding(false);
         }
     }

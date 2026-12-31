@@ -6,16 +6,16 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
 import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.text.Layout;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
-import android.text.StaticLayout;
-import android.text.style.ForegroundColorSpan;
+import android.text.TextUtils;
 import android.text.style.URLSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -37,18 +37,28 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ChatActivity;
-import org.telegram.ui.Components.AnimatedEmojiSpan;
+import org.telegram.ui.Components.AnimatedLinearLayout;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.ForegroundColorSpanThemable;
-import org.telegram.ui.Stories.recorder.HintView2;
 
-import app.nimarkogram.messenger.icons.CompactIconHelper;
-public class BotAdView extends FrameLayout {
+import app.nimarkogram.messenger.icons.IconResources;
+
+public class BotAdView extends FrameLayout implements AnimatedLinearLayout.ClippedPanel {
 
     private final LinearLayout layout;
+    private final LinearLayout titleLayout;
+    private CharSequence adLabel;
+    private CharSequence combinedTitle;
+    private boolean separateName;
+    private MessageObject boundMessage;
+    private String boundTitle, boundUrl;
+    private boolean touching;
+    private int panelHeight = -1;
+    private final Rect visibleBounds = new Rect();
+    private long iconGeneration = Long.MIN_VALUE;
     private final Theme.ResourcesProvider resourcesProvider;
     public final BackupImageView imageView;
     public final ImageView closeView;
@@ -63,17 +73,29 @@ public class BotAdView extends FrameLayout {
 
         layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.HORIZONTAL);
-        layout.setPadding(dp(16), dp(5), dp(8), dp(5));
+        layout.setBaselineAligned(false);
+        final boolean rtl = LocaleController.isRTL;
+        layout.setPadding(dp(rtl ? 8 : 16), dp(5), dp(rtl ? 16 : 8), dp(5));
         ScaleStateListAnimator.apply(layout, .025f, 1.4f);
         addView(layout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         ThemeBind.selectorBackground(this, Theme.createRadSelectorDrawable(Theme.multAlpha(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), .1f), 0, 0), null, ThemeBind.multAlpha(Theme.key_featuredStickers_addButton, .1f), resourcesProvider);
 
-        LinearLayout textLayout = new LinearLayout(context);
+        LinearLayout textLayout = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+                    fitTitle(MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         textLayout.setOrientation(LinearLayout.VERTICAL);
-        layout.addView(textLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 1, Gravity.LEFT));
+        layout.addView(textLayout, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1, Gravity.TOP));
 
-        LinearLayout titleLayout = new LinearLayout(context);
+        titleLayout = new LinearLayout(context);
+        titleLayout.setBaselineAligned(false);
+        titleLayout.setGravity(LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL);
         titleLayout.setOrientation(LinearLayout.HORIZONTAL);
         textLayout.addView(titleLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, Gravity.LEFT | Gravity.TOP, 0, 0, 0, 0));
 
@@ -91,9 +113,14 @@ public class BotAdView extends FrameLayout {
         removeView.setPadding(dp(6.33f), 0, dp(6.33f), 0);
         ThemeBind.fillBackground(removeView, Theme.createRoundRectDrawable(dp(9), Theme.multAlpha(Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), .10f)), ThemeBind.multAlpha(Theme.key_featuredStickers_addButton, .10f), resourcesProvider);
         removeView.setText(LocaleController.getString(R.string.BotAdWhat));
-        titleLayout.addView(removeView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 17, 0, Gravity.LEFT | Gravity.CENTER_VERTICAL, 5, 1, 0, 0));
+        removeView.setGravity(Gravity.CENTER);
+        removeView.setMinHeight(dp(17));
+        titleLayout.addView(removeView, rtl ? 0 : -1,
+                LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT,
+                        LayoutHelper.getAbsoluteGravityStart() | Gravity.CENTER_VERTICAL, rtl ? 0 : 5, 0, rtl ? 5 : 0, 0));
 
         channelTitleView = new TextView(context);
+        channelTitleView.setGravity(LayoutHelper.getAbsoluteGravityStart());
         channelTitleView.setVisibility(View.GONE);
         channelTitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         ThemeBind.textColor(channelTitleView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
@@ -102,6 +129,7 @@ public class BotAdView extends FrameLayout {
         NotificationCenter.listenEmojiLoading(channelTitleView);
 
         textView = new LinkSpanDrawable.LinksTextView(context);
+        textView.setGravity(LayoutHelper.getAbsoluteGravityStart());
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         ThemeBind.linkTextColor(textView, Theme.key_chat_messageLinkIn, resourcesProvider);
         ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
@@ -111,23 +139,122 @@ public class BotAdView extends FrameLayout {
         imageView = new BackupImageView(context);
         imageView.setRoundRadius(dp(4));
         imageView.setVisibility(View.GONE);
-        layout.addView(imageView, LayoutHelper.createLinear(48, 48, Gravity.RIGHT | Gravity.TOP, 10, 0, 2, 2));
+        layout.addView(imageView, rtl ? 0 : -1, LayoutHelper.createLinear(48, 48, Gravity.TOP, rtl ? 2 : 10, 0, rtl ? 10 : 2, 2));
 
         closeView = new ImageView(context);
-        closeView.setBackground(Theme.createSelectorDrawable(Theme.RIPPLE_MASK_CIRCLE_AUTO, Theme.multAlpha(Theme.getColor(Theme.key_dialogEmptyImage, resourcesProvider), .20f)));
+        ThemeBind.selectorBackground(closeView, Theme.createSelectorDrawable(
+                Theme.multAlpha(Theme.getColor(Theme.key_dialogEmptyImage, resourcesProvider), .20f),
+                Theme.RIPPLE_MASK_CIRCLE_20DP), null, ThemeBind.multAlpha(Theme.key_dialogEmptyImage, .20f), resourcesProvider);
         ScaleStateListAnimator.apply(closeView);
-        closeView.setImageDrawable(CompactIconHelper.getDrawable(context, R.drawable.msg_close));
-        closeView.setScaleType(ImageView.ScaleType.CENTER);
-        ThemeBind.colorFilter(closeView, Theme.key_chat_topPanelClose, resourcesProvider, PorterDuff.Mode.SRC_IN);
-        closeView.setOnClickListener(v -> {
-
-        });
+        updateCloseIcon();
+        closeView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        closeView.setContentDescription(LocaleController.getString(R.string.Close));
+        ThemeBind.colorFilter(closeView, ThemeBind.blend(Theme.key_chat_topPanelClose,
+                Theme.key_windowBackgroundWhiteBlackText, .35f), resourcesProvider, PorterDuff.Mode.SRC_IN);
         closeView.setVisibility(View.GONE);
-        layout.addView(closeView, LayoutHelper.createLinear(32, 32, Gravity.RIGHT | Gravity.TOP, 10, 3, 0, 2));
+        layout.addView(closeView, rtl ? 0 : -1, LayoutHelper.createLinear(40, 40, Gravity.TOP, rtl ? 0 : 2, 0, rtl ? 2 : 0, 0));
+    }
+
+    private void updateCloseIcon() {
+        long generation = closeView.getResources() instanceof IconResources icons ? icons.getReplacementGeneration() : 0L;
+        if (generation == iconGeneration) return;
+        closeView.setImageResource(R.drawable.msg_close);
+        iconGeneration = generation;
+    }
+
+    private void fitTitle(int width) {
+        if (width <= 0 || combinedTitle == null) return;
+        removeView.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+        int room = width - removeView.getMeasuredWidth() - dp(5) - titleView.getCompoundPaddingLeft() - titleView.getCompoundPaddingRight();
+        boolean stack = Layout.getDesiredWidth(adLabel, titleView.getPaint()) > room;
+        if (stack != (titleLayout.getOrientation() == LinearLayout.VERTICAL)) {
+            titleLayout.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams info = (LinearLayout.LayoutParams) removeView.getLayoutParams();
+            boolean rtl = LocaleController.isRTL;
+            info.setMargins(!stack && !rtl ? dp(5) : 0, stack && !rtl ? dp(2) : 0,
+                    !stack && rtl ? dp(5) : 0, stack && rtl ? dp(2) : 0);
+            removeView.setLayoutParams(info);
+        }
+        boolean split = !TextUtils.isEmpty(channelTitleView.getText()) && (stack
+                || TextUtils.indexOf(combinedTitle, '\n') >= 0
+                || Layout.getDesiredWidth(combinedTitle, titleView.getPaint()) > room);
+        if (split != separateName) {
+            separateName = split;
+            titleView.setText(split ? adLabel : combinedTitle);
+            channelTitleView.setVisibility(split ? VISIBLE : GONE);
+        }
+    }
+
+    @Override
+    public void updatePanelBounds(int requestedHeight, boolean visible) {
+        if (visible) panelHeight = requestedHeight;
+        else if (touching) cancelTouch();
+        if (panelHeight < 0) return;
+        final float scale = getScaleY();
+        int height = panelHeight;
+        if (scale > 0 && getAlpha() < 1f) {
+            float pivot = getPivotY();
+            height = (int) (pivot + (height * getAlpha() - pivot) / scale);
+        }
+        if (height >= getHeight()) {
+            if (visibleBounds.right > 0) {
+                visibleBounds.setEmpty();
+                setClipBounds(null);
+            }
+        } else {
+            visibleBounds.set(0, 0, getWidth(), Math.max(0, height));
+            setClipBounds(visibleBounds);
+        }
+    }
+
+    private boolean panelVisible() {
+        return !(getParent() instanceof AnimatedLinearLayout panel) || panel.isViewVisible(this);
+    }
+
+    private boolean cancelTouch() {
+        touching = false;
+        long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try {
+            return super.dispatchTouchEvent(cancel);
+        } finally {
+            cancel.recycle();
+        }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) {
+            float y = event.getY();
+            if (!panelVisible() || y < 0 || y >= getHeight() || event.getX() < 0 || event.getX() >= getWidth()
+                    || visibleBounds.right > 0 && y >= visibleBounds.bottom
+                    || getParent() instanceof AnimatedLinearLayout && y >= getHeight() * getAlpha()) {
+                return touching && cancelTouch();
+            }
+            touching = action == MotionEvent.ACTION_DOWN;
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            touching = false;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     public void set(ChatActivity chatActivity, MessageObject messageObject, Runnable onRemoveListener, Runnable onCloseListener) {
         if (messageObject == null) return;
+        if (boundMessage != null && (boundMessage != messageObject
+                || !TextUtils.equals(boundTitle, messageObject.sponsoredTitle)
+                || !TextUtils.equals(boundUrl, messageObject.sponsoredUrl))) {
+            if (touching) cancelTouch();
+            cancelPendingInputEvents();
+            setPressed(false);
+        }
+        boundMessage = messageObject;
+        boundTitle = messageObject.sponsoredTitle;
+        boundUrl = messageObject.sponsoredUrl;
+
+        String info = LocaleController.getString(R.string.BotAdWhat);
+        if (!TextUtils.equals(removeView.getText(), info)) removeView.setText(info);
+        closeView.setContentDescription(LocaleController.getString(R.string.Close));
 
         CharSequence channel = messageObject.sponsoredTitle;
         channel = Emoji.replaceEmoji(channel, titleView.getPaint().getFontMetricsInt(), false);
@@ -135,7 +262,13 @@ public class BotAdView extends FrameLayout {
         text = Emoji.replaceEmoji(text, textView.getPaint().getFontMetricsInt(), false);
         final String url = messageObject.sponsoredUrl;
 
-        boolean hasMedia;
+        boolean hasImage = messageObject.sponsoredMedia != null
+                ? messageObject.sponsoredMedia.document != null || messageObject.sponsoredMedia.photo != null
+                : messageObject.sponsoredPhoto != null;
+        if (!hasImage && imageView.getVisibility() == VISIBLE) {
+            var receiver = imageView.getImageReceiver();
+            if (receiver.hasImageSet() || receiver.hasPendingImageRequest()) imageView.setImageDrawable(null);
+        }
         if (messageObject.sponsoredMedia != null) {
             imageView.setVisibility(View.VISIBLE);
             closeView.setVisibility(View.GONE);
@@ -144,7 +277,8 @@ public class BotAdView extends FrameLayout {
                 imageView.setImage(
                     ImageLocation.getForDocument(messageObject.sponsoredMedia.document), "48_48",
                     ImageLocation.getForDocument(thumbSize, messageObject.sponsoredMedia.document), "48_48",
-                    null, 0, 0, null
+                    null, 0, 0, thumbSize instanceof TLRPC.TL_photoStrippedSize
+                            ? "bot_ad_doc_" + messageObject.sponsoredMedia.document.dc_id + "_" + messageObject.sponsoredMedia.document.id : null
                 );
             } else if (messageObject.sponsoredMedia.photo != null) {
                 TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(messageObject.sponsoredMedia.photo.sizes, 48, true, null, true);
@@ -155,7 +289,6 @@ public class BotAdView extends FrameLayout {
                     null, 0, 0, null
                 );
             }
-            hasMedia = true;
         } else if (messageObject.sponsoredPhoto != null) {
             TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(messageObject.sponsoredPhoto.sizes, 48, true, null, true);
             TLRPC.PhotoSize thumbSize = FileLoader.getClosestPhotoSizeWithSize(messageObject.sponsoredPhoto.sizes, 48, true, photoSize, false);
@@ -166,26 +299,18 @@ public class BotAdView extends FrameLayout {
             );
             imageView.setVisibility(View.VISIBLE);
             closeView.setVisibility(View.GONE);
-            hasMedia = true;
         } else {
             imageView.setVisibility(View.GONE);
+            updateCloseIcon();
             closeView.setVisibility(View.VISIBLE);
-            hasMedia = false;
         }
 
         SpannableStringBuilder title = new SpannableStringBuilder(LocaleController.getString(R.string.SponsoredMessageAd));
         title.setSpan(new ForegroundColorSpanThemable(Theme.key_featuredStickers_addButton, resourcesProvider), 0, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        title.append("  ");
-        title.append(channel);
-        if (titleView.getPaint().measureText(title.toString()) > AndroidUtilities.displaySize.x - dp(16 + 16 + 6.33f + 6.33f) - removeView.getPaint().measureText(removeView.getText().toString()) - dp(32) - dp(hasMedia ? 10 + 48 : 0)) {
-            title = new SpannableStringBuilder(LocaleController.getString(R.string.SponsoredMessageAd));
-            title.setSpan(new ForegroundColorSpanThemable(Theme.key_featuredStickers_addButton, resourcesProvider), 0, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            channelTitleView.setVisibility(View.VISIBLE);
-            channelTitleView.setText(channel);
-        } else {
-            channelTitleView.setVisibility(View.GONE);
-        }
-        titleView.setText(title);
+        adLabel = title;
+        combinedTitle = TextUtils.isEmpty(channel) ? title : new SpannableStringBuilder(title).append("  ").append(channel);
+        channelTitleView.setText(channel);
+        titleView.setText(separateName ? adLabel : combinedTitle);
         textView.setText(text);
 
         textView.setOnLinkPressListener(span -> {
@@ -203,11 +328,12 @@ public class BotAdView extends FrameLayout {
             span.onClick(textView);
         });
         removeView.setOnClickListener(v -> {
-            if (onRemoveListener != null) {
+            if (panelVisible() && onRemoveListener != null) {
                 onRemoveListener.run();
             }
         });
         setOnClickListener(v -> {
+            if (!panelVisible()) return;
             if (chatActivity != null) {
                 chatActivity.logSponsoredClicked(messageObject, false, false);
             }
@@ -215,7 +341,7 @@ public class BotAdView extends FrameLayout {
         });
 
         closeView.setOnClickListener(v -> {
-            if (onCloseListener != null) {
+            if (panelVisible() && onCloseListener != null) {
                 onCloseListener.run();
             }
         });

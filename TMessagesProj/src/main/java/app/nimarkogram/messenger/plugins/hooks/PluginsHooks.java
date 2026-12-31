@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.plugins.hooks;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -13,9 +14,9 @@ public interface PluginsHooks {
 
     SendMessagesHelper.SendMessageParams executeSendMessageHook(int i, SendMessagesHelper.SendMessageParams sendMessageParams);
 
-    TLRPC.Update executeUpdateHook(String str, int i, TLRPC.Update update);
+    TLGen_Update executeUpdateHook(String str, int i, TLGen_Update update);
 
-    TLRPC.Updates executeUpdatesHook(String str, int i, TLRPC.Updates updates);
+    TLGen_Updates executeUpdatesHook(String str, int i, TLGen_Updates updates);
 
     class PostRequestResult {
         public TLRPC.TL_error error;

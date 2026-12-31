@@ -823,9 +823,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             canvas.clipRect(0, -getTranslationY() + (occupyStatusBar ? getStatusBarInset() : 0), getMeasuredWidth(), getMeasuredHeight());
         }
         boolean result = super.drawChild(canvas, child, drawingTime);
-        if (supportsHolidayImage && !titleOverlayShown && (child == titleTextView[0] || child == titleTextView[1] || child == titlesContainer && useContainerForTitles)) {
+        if (supportsHolidayImage && (child == titleTextView[0] || child == titleTextView[1] || child == titlesContainer && useContainerForTitles)) {
             Drawable drawable = LocaleController.isRTL ? null : Theme.getCurrentHolidayDrawable();
-            if (drawable != null) {
+            if (!titleOverlayShown && drawable != null) {
                 SimpleTextView titleView = child == titlesContainer ? titleTextView[0] : (SimpleTextView) child;
                 if (titleView != null && titleView.getVisibility() == View.VISIBLE && titleView.getText() instanceof String
                         && !((String) titleView.getText()).isEmpty()) {
@@ -858,7 +858,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
             if (snowflakesEffect != null) {
                 if (!snowPaused) snowflakesEffect.onDraw(this, canvas);
-            } else if (!LocaleController.isRTL && fireworksEffect != null) {
+            } else if (!titleOverlayShown && !LocaleController.isRTL && fireworksEffect != null) {
                 fireworksEffect.onDraw(this, canvas);
             }
         }
@@ -1085,7 +1085,16 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         return Math.max(leftInset, Math.min(center - titleWidth / 2f, rightBound - titleWidth));
     }
 
+    protected boolean centerCustomTitle() {
+        return false;
+    }
+
     private int getCenteredTitleAvailableWidth(int width, int textLeft, boolean adaptive) {
+        if (!adaptive && !isSearchFieldVisible && centerCustomTitle()) {
+            int side = Math.max(textLeft, width - getCenterTitleRightBound(width));
+            int centered = width - 2 * side;
+            if (centered >= dp(72)) return centered;
+        }
         final boolean hasMenu = menu != null && menu.getVisibility() != GONE && menu.getMeasuredWidth() > 0;
         if (adaptive || hasFreeTitleSpace() || (!isSearchFieldVisible && (hasTitleBackButton() || hasMenu))) {
             return getLeftAlignedTitleAvailableWidth(width, textLeft);

@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.utils.text;
 
+import org.telegram.tgnet.TLMethod;
 import android.os.SystemClock;
 import android.util.LruCache;
 
@@ -88,7 +89,7 @@ public abstract class BaseTranslator {
             }
         }
 
-        synchronized void sendRequest(TLObject request, RequestDelegate callback) {
+        synchronized void sendRequest(TLMethod<?> request, RequestDelegate callback) {
             checkActive();
             requestManager = ConnectionsManager.getInstance(account);
             requestId = requestManager.sendRequestSync(request, callback, null, null, 0,

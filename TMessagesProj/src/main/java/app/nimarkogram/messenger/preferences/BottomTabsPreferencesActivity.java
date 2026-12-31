@@ -27,7 +27,7 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity imple
     private static final int ID_RESET_ORDER = 6;
     static final int ID_SHOW_FEED = 7;
     static final int ID_SHOW_SOURCE = 8;
-    private long ownerId;
+    private long ownerId = -1;
 
     private MainTabsPreviewCell editorCell;
 
@@ -82,20 +82,38 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity imple
         return currentAccount == org.telegram.messenger.UserConfig.selectedAccount && ownerId == getUserConfig().getClientUserId();
     }
 
+    private void releaseEditor() {
+        if (editorCell != null) {
+            editorCell.releaseEditor();
+            editorCell = null;
+        }
+    }
+
+    @Override
+    public void clearViews() {
+        releaseEditor();
+        super.clearViews();
+    }
+
+    @Override
+    public View createView(android.content.Context context) {
+        releaseEditor();
+        return super.createView(context);
+    }
+
     @Override
     public void onFragmentDestroy() {
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.activeAccountChanged);
         getNotificationCenter().removeObserver(this, NotificationCenter.appDidLogout);
         getNotificationCenter().removeObserver(this, NotificationCenter.appConfigUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
-        if (editorCell != null) {
-            editorCell.setOnReorderCommitted(null);
-        }
+        releaseEditor();
         super.onFragmentDestroy();
     }
 
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (isFinished || ownerId != -1 && !isCurrentOwner()) return;
         items.add(OrganizerToggleCell.Factory.of(ID_SHOW_TABS, R.string.NM_BT_ShowTabs,
                 R.string.NM_SettingsDesc_BottomTabs, AppConfig.showMainTabs));
 
@@ -156,8 +174,10 @@ public class BottomTabsPreferencesActivity extends BasePreferencesActivity imple
 
     @Override
     public void onClick(UItem item, View view, int position, float x, float y) {
-        if (!isCurrentOwner()) return;
+        if (isFinished || !isCurrentOwner()
+                || view != null && (fragmentView == null || view.getParent() != listView)) return;
         int id = item.id;
+        if (id != ID_SHOW_TABS && !AppConfig.showMainTabs) return;
         if (id == ID_SHOW_TABS) {
             AppConfig.toggleShowMainTabs();
             applyCheck(item, view, AppConfig.showMainTabs);

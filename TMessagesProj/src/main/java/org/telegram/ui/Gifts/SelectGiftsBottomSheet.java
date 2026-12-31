@@ -25,8 +25,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -79,7 +78,7 @@ public class SelectGiftsBottomSheet extends BottomSheetWithRecyclerListView impl
             long dialogId,
             int collectionId,
 
-            Utilities.Callback<ArrayList<TL_stars.SavedStarGift>> whenSelected
+            Utilities.Callback<ArrayList<TLGen_SavedStarGift>> whenSelected
     ) {
         super(fragment.getParentActivity(), fragment, new Params.Builder()
             .actionBarType(ActionBarType.SLIDING)
@@ -123,7 +122,7 @@ public class SelectGiftsBottomSheet extends BottomSheetWithRecyclerListView impl
                     } else if (dialogId >= 0) {
                         hiddenFilters = false;
                     } else {
-                        final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+                        final TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
                         hiddenFilters = ChatObject.canUserDoAction(chat, ChatObject.ACTION_POST);
                     }
 
@@ -206,10 +205,10 @@ public class SelectGiftsBottomSheet extends BottomSheetWithRecyclerListView impl
         buttonContainerInternal.setOnClickListener(v -> {
             if (selectedGiftIds.isEmpty()) return;
 
-            final ArrayList<TL_stars.SavedStarGift> selectedGifts = new ArrayList<>();
+            final ArrayList<TLGen_SavedStarGift> selectedGifts = new ArrayList<>();
             for (long msg_id : selectedGiftIds) {
-                TL_stars.SavedStarGift gift = null;
-                for (TL_stars.SavedStarGift g : list.gifts) {
+                TLGen_SavedStarGift gift = null;
+                for (TLGen_SavedStarGift g : list.gifts) {
                     if (g.msg_id != 0 && g.msg_id == msg_id || g.saved_id == msg_id) {
                         gift = g;
                         break;
@@ -285,7 +284,7 @@ public class SelectGiftsBottomSheet extends BottomSheetWithRecyclerListView impl
             return;
         }
         final UItem item = adapter.getItem(position - 1);
-        if (item == null || !(item.object instanceof TL_stars.SavedStarGift gift)
+        if (item == null || !(item.object instanceof TLGen_SavedStarGift gift)
                 || !StarsController.eq(cell.getSavedGift(), gift)) {
             return;
         }
@@ -363,7 +362,7 @@ public class SelectGiftsBottomSheet extends BottomSheetWithRecyclerListView impl
             items.add(UItem.asFlicker(9, FlickerLoadingView.STAR_GIFT).setSpanCount(1));
         } else {
             int spanCountLeft = 3;
-            for (TL_stars.SavedStarGift g : list.gifts) {
+            for (TLGen_SavedStarGift g : list.gifts) {
                 if (g.collection_id.contains(collectionId))
                     continue;
                 items.add(

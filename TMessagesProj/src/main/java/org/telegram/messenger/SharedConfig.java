@@ -34,7 +34,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.InputSerializedData;
 import org.telegram.tgnet.OutputSerializedData;
 import org.telegram.tgnet.SerializedData;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.SwipeGestureSettingsView;
@@ -217,7 +217,6 @@ public class SharedConfig {
     public static byte[] pushAuthKey;
     public static byte[] pushAuthKeyId;
     public static boolean forceForumTabs;
-    public static boolean profileNewDesign = false;
     public static boolean frameMetricsEnabled;
 
     public static String directShareHash;
@@ -297,6 +296,22 @@ public class SharedConfig {
     public static boolean pauseMusicOnRecord = false;
     public static boolean pauseMusicOnMedia = false;
     public static boolean compactMode = false;
+    private static int bubblesForced;
+    private static boolean bubblesForcedSaved;
+
+    public static void pushBubbles() {
+        if (bubblesForced++ == 0) {
+            bubblesForcedSaved = compactMode;
+            compactMode = false;
+        }
+    }
+
+    public static void popBubbles() {
+        if (bubblesForced > 0 && --bubblesForced == 0) {
+            compactMode = bubblesForcedSaved;
+        }
+    }
+
     public static boolean noiseSupression;
     public static boolean debugWebView;
     public static boolean widgetStaticLayers = true;
@@ -326,7 +341,7 @@ public class SharedConfig {
     public static boolean photoHighQualityDefault;
     public static boolean photoLiveDefault;
 
-    public static TLRPC.TL_help_appUpdate pendingAppUpdate;
+    public static TLGen_help_AppUpdate_appUpdate pendingAppUpdate;
     public static int pendingAppUpdateBuildVersion;
     public static long lastUpdateCheckTime;
 
@@ -655,7 +670,7 @@ public class SharedConfig {
                     byte[] arr = Base64.decode(update, Base64.DEFAULT);
                     if (arr != null) {
                         SerializedData data = new SerializedData(arr);
-                        pendingAppUpdate = (TLRPC.TL_help_appUpdate) TLRPC.help_AppUpdate.TLdeserialize(data, data.readInt32(false), false);
+                        pendingAppUpdate = (TLGen_help_AppUpdate_appUpdate) TLGen_help_AppUpdate.TLdeserialize(data, data.readInt32(false), false);
                         data.cleanup();
                     }
                 }
@@ -712,7 +727,6 @@ public class SharedConfig {
                     || app.nimarkogram.messenger.AppConfig.systemEmoji;
             useSystemBoldFont = preferences.getBoolean("useSystemBoldFont", false);
             forceForumTabs = preferences.getBoolean("forceForumTabs", false);
-            profileNewDesign = preferences.getBoolean("profileNewDesign", false);
             frameMetricsEnabled = preferences.getBoolean("frameMetricsEnabled", false);
             if (useSystemBoldFont) {
                 AndroidUtilities.mediumTypeface = null;
@@ -887,7 +901,7 @@ public class SharedConfig {
         return pendingAppUpdateBuildVersion == currentVersion;
     }
 
-    public static boolean setNewAppVersionAvailable(TLRPC.TL_help_appUpdate update) {
+    public static boolean setNewAppVersionAvailable(TLGen_help_AppUpdate_appUpdate update) {
         String updateVersionString = null;
         int versionCode = 0;
         try {
@@ -1235,12 +1249,6 @@ public class SharedConfig {
         editor.apply();
     }
 
-    public static void toggleProfileNewDesign() {
-        profileNewDesign = !profileNewDesign;
-        MessagesController.getGlobalMainSettings().edit().putBoolean("profileNewDesign", profileNewDesign).apply();
-        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.profileDesignChanged);
-    }
-
     public static void toggleFrameMetricsEnabled() {
         frameMetricsEnabled = !frameMetricsEnabled;
         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
@@ -1474,8 +1482,18 @@ public class SharedConfig {
         editor.apply();
     }
 
-    public static boolean isCompactMode(int currentAccount, long dialogId) {
-        return compactMode || dialogId > 0 && AppGlobalConfig.getInstance(currentAccount).agentBotIds.contains(dialogId);
+    public static final int MESSAGE_STYLE_BUBBLES = 0;
+    public static final int MESSAGE_STYLE_PLAIN = 1;
+
+    public static int getMessageStyle() {
+        return compactMode ? MESSAGE_STYLE_PLAIN : MESSAGE_STYLE_BUBBLES;
+    }
+
+    public static void setMessageStyle(int style) {
+        compactMode = style == MESSAGE_STYLE_PLAIN;
+        MessagesController.getGlobalMainSettings().edit()
+            .putBoolean("compactMode", compactMode)
+            .apply();
     }
 
     public static void toggleCompactMode() {

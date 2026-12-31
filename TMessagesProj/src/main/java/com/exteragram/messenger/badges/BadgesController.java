@@ -1,5 +1,6 @@
 package com.exteragram.messenger.badges;
 
+import org.telegram.tlgen.*;
 import android.content.Context;
 
 import com.exteragram.messenger.api.dto.BadgeDTO;
@@ -60,19 +61,19 @@ public final class BadgesController {
         return r(obj);
     }
 
-    public BadgeDTO o(TLRPC.User user) {
+    public BadgeDTO o(TLGen_User user) {
         return BadgeDTO.fromReal(real.o(user));
     }
 
-    public BadgeDTO getSecondaryBadge(TLRPC.User user) {
+    public BadgeDTO getSecondaryBadge(TLGen_User user) {
         return o(user);
     }
 
-    public BadgeDTO m(TLRPC.User user) {
+    public BadgeDTO m(TLGen_User user) {
         return BadgeDTO.fromReal(real.m(user));
     }
 
-    public BadgeDTO getDefaultBadge(TLRPC.User user) {
+    public BadgeDTO getDefaultBadge(TLGen_User user) {
         return m(user);
     }
 
@@ -96,16 +97,16 @@ public final class BadgesController {
     public BadgeDTO getSUPPORTER_BADGE() { return SUPPORTER_BADGE; }
     public BadgeDTO getTRUSTED_BADGE() { return TRUSTED_BADGE; }
 
-    public boolean e(TLRPC.User user) { return real.e(user); }
+    public boolean e(TLGen_User user) { return real.e(user); }
     public boolean d() { return real.d(); }
-    public boolean canChangeBadge(TLRPC.User user) { return e(user); }
+    public boolean canChangeBadge(TLGen_User user) { return e(user); }
     public boolean canChangeBadge() { return d(); }
-    public boolean u(TLRPC.User user) { return real.u(user); }
+    public boolean u(TLGen_User user) { return real.u(user); }
     public boolean w(long id) { return real.w(id); }
-    public boolean x(TLRPC.Chat chat) { return real.x(chat); }
+    public boolean x(TLGen_Chat chat) { return real.x(chat); }
     public boolean y(long id) { return real.y(id); }
 
-    public boolean z(TLRPC.User user, BadgeDTO badge) {
+    public boolean z(TLGen_User user, BadgeDTO badge) {
         return real.z(user, badge != null ? badge.toReal() : null);
     }
 

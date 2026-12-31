@@ -46,6 +46,10 @@ public final class HomeHeaderPreview extends LinearLayout implements Theme.Color
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         bar = new ActionBar(context, colors) {
+            @Override protected boolean centerCustomTitle() {
+                return AppConfig.customTitleEnabled && android.text.TextUtils.equals(getTitle(), AppConfig.customTitleText);
+            }
+
             private final AnimatedFloat opacity = new AnimatedFloat(this, 0, 240, CubicBezierInterpolator.EASE_BOTH);
             private final Rect visible = new Rect();
             private SnowflakesEffect snow;
@@ -104,8 +108,11 @@ public final class HomeHeaderPreview extends LinearLayout implements Theme.Color
         animator.setDuration(210);
         animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
         animator.addUpdateListener(value -> {
+            int span = search.getMeasuredHeight() + dp(6);
+            int before = Math.round(span * reveal);
             reveal = (float) value.getAnimatedValue();
-            requestLayout();
+            if (before != Math.round(span * reveal)) requestLayout();
+            else applyReveal(reveal);
         });
         animator.start();
         UiAnimationClock.track(animator);
@@ -118,13 +125,17 @@ public final class HomeHeaderPreview extends LinearLayout implements Theme.Color
         search.updateColors();
     }
 
-    @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        float t = reveal;
+    private void applyReveal(float t) {
         boolean separateSearch = AppConfig.showMainTabs && AppConfig.showSearchInTabs;
         FragmentFloatingButton.setAnimatedVisibility(searchButton, separateSearch ? 0f : 1f - t);
-        super.onMeasure(widthSpec, heightSpec);
         search.setAlpha(t);
         search.setTranslationY(-dp(6) * (1f - t));
+    }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        float t = reveal;
+        applyReveal(t);
+        super.onMeasure(widthSpec, heightSpec);
         int titleHeight = bar.getTitleTextView() == null ? bar.getMeasuredHeight()
                 : Math.max(dp(36), bar.getTitleTextView().getMeasuredHeight());
         titleInset = Math.max(0, (bar.getMeasuredHeight() - titleHeight) / 2);

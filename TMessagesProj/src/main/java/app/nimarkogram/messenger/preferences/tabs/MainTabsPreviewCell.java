@@ -587,8 +587,15 @@ public class MainTabsPreviewCell extends ViewGroup {
         return startDrag(index, tab) || holding;
     }
 
+    public void releaseEditor() {
+        invalidateActiveDrag();
+        cancelPendingInputEvents();
+        onReorderCommitted = null;
+        sourceTabs = null;
+    }
+
     private boolean isEditorOwner() {
-        return boundCurrentAccount == UserConfig.selectedAccount
+        return sourceTabs != null && AppConfig.showMainTabs && boundCurrentAccount == UserConfig.selectedAccount
                 && editorOwner == UserConfig.getInstance(boundCurrentAccount).getClientUserId();
     }
 

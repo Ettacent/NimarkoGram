@@ -22,11 +22,14 @@
 #include <jni.h>
 #include <stdlib.h>
 
+#include <atomic>
 #include <cstring>
 #include <new>
 
 #include <libyuv.h>
-#include <libyuv/scale.h>
+
+#include "videoframe/decode_threads.h"
+#include "videoframe/frame_writer.h"
 
 extern "C" {
 #ifdef __cplusplus
@@ -43,7 +46,6 @@ extern "C" {
 #include <libavutil/mem.h>
 #include <libavutil/opt.h>
 #include <libswresample/swresample.h>
-#include <libswscale/swscale.h>
 }
 
 #define LOG_TAG "ffmpeg_jni"
@@ -593,13 +595,13 @@ struct JniContext {
     jmethodID init_for_yuv_frame_method = nullptr;
 
     AVCodecContext* codecContext = nullptr;
-    SwsContext* swsContext = nullptr;
-    bool swsFullRange = false;
+    videoframe::FrameScratch frameScratch;
 
     ANativeWindow* native_window = nullptr;
     jobject surface = nullptr;
 
     int rotate_degree = 0;
+    std::atomic<bool> full_range{false};
     int native_window_width = 0;
     int native_window_height = 0;
     int native_window_format = 0;
@@ -643,166 +645,6 @@ constexpr int cvt_colorspace(AVColorSpace colorSpace) {
             return 3;  // COLORSPACE_BT2020
         default:
             return 0;  // COLORSPACE_UNKNOWN
-    }
-}
-
-const int* cvt_colorspace_coefficients(AVColorSpace colorSpace) {
-    switch (colorSpace) {
-        case AVCOL_SPC_BT709:
-            return sws_getCoefficients(SWS_CS_ITU709);
-
-        case AVCOL_SPC_BT2020_NCL:
-        case AVCOL_SPC_BT2020_CL:
-            return sws_getCoefficients(SWS_CS_BT2020);
-
-        case AVCOL_SPC_BT470BG:
-        case AVCOL_SPC_SMPTE170M:
-        case AVCOL_SPC_SMPTE240M:
-        default:
-            return sws_getCoefficients(SWS_CS_ITU601);
-    }
-}
-
-bool is_full_range(const AVFrame* frame) {
-    switch (static_cast<AVPixelFormat>(frame->format)) {
-        case AV_PIX_FMT_YUVJ420P:
-        case AV_PIX_FMT_YUVJ422P:
-        case AV_PIX_FMT_YUVJ444P:
-        case AV_PIX_FMT_YUVJ440P:
-        case AV_PIX_FMT_YUVJ411P:
-            return true;
-        default:
-            return frame->color_range == AVCOL_RANGE_JPEG;
-    }
-}
-
-/**
- * Converts a decoded frame to the requested pixel format and size.
- */
-AVFrame* cvt_format(JniContext* jniContext,
-                    AVFrame* src,
-                    AVPixelFormat dst_format,
-                    int dst_width,
-                    int dst_height) {
-    if (!jniContext || !src || dst_width <= 0 || dst_height <= 0) {
-        LOGE("Invalid arguments for pixel format conversion.");
-        return nullptr;
-    }
-
-    const AVPixelFormat src_format =
-            static_cast<AVPixelFormat>(src->format);
-
-    const bool full_range = is_full_range(src);
-    if (jniContext->swsFullRange != full_range) {
-        sws_freeContext(jniContext->swsContext);
-        jniContext->swsContext = nullptr;
-        jniContext->swsFullRange = full_range;
-    }
-
-    double filter_coefficients[] = {0.0, 1.0, 0.0};
-    SwsVector filter_vector = {filter_coefficients, 3};
-    SwsFilter filter = {&filter_vector, nullptr, &filter_vector, nullptr};
-
-    SwsContext* swsContext =
-            sws_getCachedContext(
-                    jniContext->swsContext,
-                    src->width,
-                    src->height,
-                    src_format,
-                    dst_width,
-                    dst_height,
-                    dst_format,
-                    SWS_BILINEAR,
-                    full_range ? &filter : NULL,
-                    NULL,
-                    NULL);
-
-    jniContext->swsContext = swsContext;
-
-    if (!swsContext) {
-        LOGE("Failed to allocate swsContext.");
-        return nullptr;
-    }
-
-    const int src_range =
-            full_range ? 1 : 0;
-    const int* coefficients =
-            cvt_colorspace_coefficients(src->colorspace);
-
-    const int colorspace_result =
-            sws_setColorspaceDetails(
-                    swsContext,
-                    coefficients,
-                    src_range,
-                    coefficients,
-                    0,
-                    0,
-                    1 << 16,
-                    1 << 16);
-
-    if (colorspace_result < 0) {
-        logError("sws_setColorspaceDetails", colorspace_result);
-        return nullptr;
-    }
-
-    AVFrame* dst = av_frame_alloc();
-    if (!dst) {
-        LOGE("Failed to allocate converted AVFrame.");
-        return nullptr;
-    }
-
-    const int props_result = av_frame_copy_props(dst, src);
-    if (props_result < 0) {
-        logError("av_frame_copy_props", props_result);
-        av_frame_free(&dst);
-        return nullptr;
-    }
-
-    dst->width = dst_width;
-    dst->height = dst_height;
-    dst->format = dst_format;
-    dst->color_range = AVCOL_RANGE_MPEG;
-
-    const int alloc_result = av_frame_get_buffer(dst, 0);
-    if (alloc_result < 0) {
-        logError("av_frame_get_buffer", alloc_result);
-        av_frame_free(&dst);
-        return nullptr;
-    }
-
-    const int scale_result =
-            sws_scale(
-                    swsContext,
-                    src->data,
-                    src->linesize,
-                    0,
-                    src->height,
-                    dst->data,
-                    dst->linesize);
-
-    if (scale_result <= 0) {
-        if (scale_result < 0) {
-            logError("sws_scale", scale_result);
-        } else {
-            LOGE("sws_scale produced no output.");
-        }
-        av_frame_free(&dst);
-        return nullptr;
-    }
-
-    return dst;
-}
-
-libyuv::RotationMode cvt_rotate(int degree) {
-    switch (degree) {
-        case 90:
-            return libyuv::kRotate90;
-        case 180:
-            return libyuv::kRotate180;
-        case 270:
-            return libyuv::kRotate270;
-        default:
-            return libyuv::kRotate0;
     }
 }
 
@@ -854,8 +696,11 @@ JniContext* createVideoContext(JNIEnv* env,
 
     codecContext->skip_loop_filter = AVDISCARD_DEFAULT;
     codecContext->skip_frame = AVDISCARD_DEFAULT;
-    codecContext->thread_count = threads;
-    codecContext->thread_type = FF_THREAD_FRAME;
+    const int decodeThreads = videoframe::decodeThreads(width, height);
+    if (decodeThreads > 1) {
+        codecContext->thread_count = decodeThreads;
+        codecContext->thread_type = FF_THREAD_FRAME;
+    }
     codecContext->err_recognition = AV_EF_IGNORE_ERR;
 
     AVDictionary* opts = NULL;
@@ -975,11 +820,6 @@ VIDEO_DECODER_FUNC(void, ffmpegRelease, jlong jContext) {
 
     if (jniContext->codecContext) {
         avcodec_free_context(&jniContext->codecContext);
-    }
-
-    if (jniContext->swsContext) {
-        sws_freeContext(jniContext->swsContext);
-        jniContext->swsContext = nullptr;
     }
 
     if (jniContext->surface != nullptr) {
@@ -1104,64 +944,44 @@ VIDEO_DECODER_FUNC(
         return videoError(jniContext, 6, AVERROR(EINVAL));
     }
 
-    AVFrame* rawFrame = av_frame_alloc();
-    if (!rawFrame) {
+    AVFrame* frame = av_frame_alloc();
+    if (!frame) {
         LOGE("Failed to allocate output frame.");
         return videoError(jniContext, 7, AVERROR(ENOMEM));
     }
 
     const int receiveResult =
             avcodec_receive_frame(
-                    jniContext->codecContext, rawFrame);
+                    jniContext->codecContext, frame);
 
     if (receiveResult == AVERROR(EAGAIN)) {
-        av_frame_free(&rawFrame);
+        av_frame_free(&frame);
         return VIDEO_DECODER_NEED_INPUT;
     }
 
     if (receiveResult == AVERROR_EOF) {
-        av_frame_free(&rawFrame);
+        av_frame_free(&frame);
         return VIDEO_DECODER_END_OF_STREAM;
     }
 
     if (receiveResult == AVERROR_INVALIDDATA) {
         logError("avcodec_receive_frame", receiveResult);
-        av_frame_free(&rawFrame);
+        av_frame_free(&frame);
         videoError(jniContext, 8, receiveResult);
         return VIDEO_DECODER_ERROR_INVALID_DATA;
     }
 
     if (receiveResult != 0) {
         logError("avcodec_receive_frame", receiveResult);
-        av_frame_free(&rawFrame);
+        av_frame_free(&frame);
         return videoError(jniContext, 8, receiveResult);
     }
 
     // The frame must still be dequeued from FFmpeg for decode-only input, but
     // there is no need to allocate/convert/copy it into the Java output buffer.
     if (decodeOnly) {
-        av_frame_free(&rawFrame);
+        av_frame_free(&frame);
         return VIDEO_DECODER_NEED_INPUT;
-    }
-
-    AVFrame* frame = rawFrame;
-
-    if (rawFrame->format != AV_PIX_FMT_YUV420P || is_full_range(rawFrame)) {
-        frame =
-                cvt_format(
-                        jniContext,
-                        rawFrame,
-                        AV_PIX_FMT_YUV420P,
-                        rawFrame->width,
-                        rawFrame->height);
-
-        if (!frame) {
-            av_frame_free(&rawFrame);
-            LOGW("Convert to YUV420P failed.");
-            return videoError(jniContext, 9, AVERROR(EINVAL));
-        }
-
-        av_frame_free(&rawFrame);
     }
 
     const int decodedWidth = frame->width;
@@ -1255,16 +1075,8 @@ VIDEO_DECODER_FUNC(
     const jlong dataCapacity =
             env->GetDirectBufferCapacity(dataObject);
 
-    const int uvHeight = (outputHeight + 1) / 2;
-
-    const size_t lengthY =
-            static_cast<size_t>(strideY) *
-            static_cast<size_t>(outputHeight);
-    const size_t lengthUv =
-            static_cast<size_t>(strideUv) *
-            static_cast<size_t>(uvHeight);
     const size_t requiredSize =
-            lengthY + 2u * lengthUv;
+            videoframe::i420Size(outputWidth, outputHeight);
 
     if (!data ||
         dataCapacity < 0 ||
@@ -1278,74 +1090,37 @@ VIDEO_DECODER_FUNC(
         return videoError(jniContext, 14, AVERROR(EINVAL));
     }
 
-    const libyuv::RotationMode rotate =
-            cvt_rotate(jniContext->rotate_degree);
-
-    const int rotateResult =
-            libyuv::I420Rotate(
-                    frame->data[0],
-                    frame->linesize[0],
-                    frame->data[1],
-                    frame->linesize[1],
-                    frame->data[2],
-                    frame->linesize[2],
+    jniContext->full_range.store(videoframe::isFullRange(frame), std::memory_order_relaxed);
+    const int format = frame->format;
+    const bool written =
+            videoframe::writeFrameI420(
+                    jniContext->frameScratch,
+                    frame,
+                    jniContext->rotate_degree,
                     data,
-                    strideY,
-                    data + lengthY,
-                    strideUv,
-                    data + lengthY + lengthUv,
-                    strideUv,
-                    decodedWidth,
-                    decodedHeight,
-                    rotate);
+                    requiredSize);
 
     env->DeleteLocalRef(dataObject);
     av_frame_free(&frame);
 
-    if (rotateResult != 0) {
-        LOGE("I420Rotate failed: %d", rotateResult);
-        return videoError(jniContext, 15, rotateResult);
+    if (!written) {
+        LOGE("writeFrameI420 failed: format=%d %dx%d",
+             format, decodedWidth, decodedHeight);
+        return videoError(jniContext, 15, AVERROR(EINVAL));
     }
 
     return VIDEO_DECODER_SUCCESS;
 }
 
-int I420ToRgba8888(int colorSpace,
-                   const uint8_t* srcY,
-                   int srcStrideY,
-                   const uint8_t* srcU,
-                   int srcStrideU,
-                   const uint8_t* srcV,
-                   int srcStrideV,
-                   uint8_t* dstRgba,
-                   int dstStrideRgba,
-                   int width,
-                   int height) {
-    // libyuv names formats by register order. On little-endian Android,
-    // I420ToABGR writes R,G,B,A bytes in memory, which matches RGBA_8888.
+videoframe::YuvMatrix cvt_matrix(int colorSpace) {
     switch (colorSpace) {
         case 2:  // COLORSPACE_BT709
-            return libyuv::H420ToABGR(
-                    srcY, srcStrideY,
-                    srcU, srcStrideU,
-                    srcV, srcStrideV,
-                    dstRgba, dstStrideRgba,
-                    width, height);
+            return videoframe::YuvMatrix::Bt709;
         case 3:  // COLORSPACE_BT2020
-            return libyuv::U420ToABGR(
-                    srcY, srcStrideY,
-                    srcU, srcStrideU,
-                    srcV, srcStrideV,
-                    dstRgba, dstStrideRgba,
-                    width, height);
+            return videoframe::YuvMatrix::Bt2020;
         case 1:  // COLORSPACE_BT601
         default:
-            return libyuv::I420ToABGR(
-                    srcY, srcStrideY,
-                    srcU, srcStrideU,
-                    srcV, srcStrideV,
-                    dstRgba, dstStrideRgba,
-                    width, height);
+            return videoframe::YuvMatrix::Bt601;
     }
 }
 
@@ -1594,17 +1369,22 @@ VIDEO_DECODER_FUNC(
                 const int dstStrideBytes = windowBuffer.stride * 4;
                 uint8_t* dstRgba = static_cast<uint8_t*>(windowBuffer.bits);
 
-                const int convertResult =
-                        I420ToRgba8888(
-                                colorSpace,
-                                srcY, srcStrideY,
-                                srcU, srcStrideUv,
-                                srcV, srcStrideUv,
-                                dstRgba, dstStrideBytes,
-                                frameWidth, frameHeight);
+                videoframe::PlanarView src;
+                src.data[0] = srcY;
+                src.data[1] = srcU;
+                src.data[2] = srcV;
+                src.stride[0] = srcStrideY;
+                src.stride[1] = src.stride[2] = srcStrideUv;
+                src.width = frameWidth;
+                src.height = frameHeight;
 
-                if (convertResult != 0) {
-                    LOGE("I420ToRgba8888 failed: %d", convertResult);
+                if (!videoframe::writeI420Rgba(
+                        src,
+                        cvt_matrix(colorSpace),
+                        jniContext->full_range.load(std::memory_order_relaxed),
+                        dstRgba,
+                        dstStrideBytes)) {
+                    LOGE("writeI420Rgba failed");
                     renderResult = VIDEO_DECODER_ERROR_OTHER;
                 }
             }

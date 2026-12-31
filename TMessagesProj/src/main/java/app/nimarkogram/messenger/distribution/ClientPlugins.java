@@ -1,6 +1,7 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 package app.nimarkogram.messenger.distribution;
 
+import org.telegram.tlgen.*;
 import android.content.Intent;
 import java.io.File;
 import java.io.PrintWriter;
@@ -129,8 +130,8 @@ public final class ClientPlugins {
         PluginsHooks.PostRequestResult result = PluginsController.getInstance().executePostRequestHook(name, account, response, error);
         return result == null ? null : new Post(result.response, result.error);
     }
-    public static TLRPC.Updates executeUpdatesHook(String name, int account, TLRPC.Updates updates) { return PluginsController.getInstance().executeUpdatesHook(name, account, updates); }
-    public static TLRPC.Update executeUpdateHook(String name, int account, TLRPC.Update update) { return PluginsController.getInstance().executeUpdateHook(name, account, update); }
+    public static TLGen_Updates executeUpdatesHook(String name, int account, TLGen_Updates updates) { return PluginsController.getInstance().executeUpdatesHook(name, account, updates); }
+    public static TLGen_Update executeUpdateHook(String name, int account, TLGen_Update update) { return PluginsController.getInstance().executeUpdateHook(name, account, update); }
     public static SendMessagesHelper.SendMessageParams executeSendMessageHook(int account, SendMessagesHelper.SendMessageParams message) { return PluginsController.getInstance().executeSendMessageHook(account, message); }
     public static boolean isPluginActive(String id) { return PluginsController.getInstance().isPluginActive(id); }
     public static List<MenuItem> getMenuItemsForLocation(String location, Map<String,Object> context) {

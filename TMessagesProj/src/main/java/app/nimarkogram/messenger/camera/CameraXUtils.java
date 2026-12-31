@@ -427,6 +427,10 @@ public final class CameraXUtils {
         return SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE;
     }
 
+    public static boolean useInAppAttachmentCamera() {
+        return org.telegram.messenger.SharedConfig.inappCamera && AppConfig.cameraType != CAMERA_SYSTEM;
+    }
+
     public static boolean isCurrentCameraCameraX() {
         return isCameraXSupported() && AppConfig.cameraType == CAMERA_X;
     }
@@ -1384,7 +1388,7 @@ public final class CameraXUtils {
 
     @Nullable
     public static Range<Integer> getTargetFpsRange() {
-        switch (AppConfig.cameraXFpsRange) {
+        switch (AppConfig.effectiveCameraFpsRange()) {
             case AppConfig.CameraXFpsRange25to30: return new Range<>(25, 30);
             case AppConfig.CameraXFpsRange30to30: return new Range<>(30, 30);
             case AppConfig.CameraXFpsRange30to60: return new Range<>(30, 60);

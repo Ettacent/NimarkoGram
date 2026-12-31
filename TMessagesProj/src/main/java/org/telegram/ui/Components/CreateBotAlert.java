@@ -39,7 +39,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_bots;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -85,10 +85,10 @@ public class CreateBotAlert {
     public static void show(
         Context context,
         int currentAccount,
-        TLRPC.User bot,
+        TLGen_User bot,
         TLRPC.TL_requestPeerTypeCreateBot peerType,
         boolean via_deeplink,
-        Utilities.Callback<TLRPC.User> onCreated,
+        Utilities.Callback<TLGen_User> onCreated,
         Theme.ResourcesProvider resourcesProvider,
         BulletinFactory bulletinFactory,
         boolean inWebApp
@@ -320,17 +320,16 @@ public class CreateBotAlert {
                 if (dismissed[0] || generation != checkGeneration[0]) {
                     return;
                 }
-            final TL_bots.checkUsername req = new TL_bots.checkUsername();
-            req.username = username;
-            checkingRequestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+                final TLMethod_bots_checkUsername req = new TLMethod_bots_checkUsername();
+                req.username = username;
+                checkingRequestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
                     if (dismissed[0] || generation != checkGeneration[0]) {
                         return;
                     }
                     checkingRequestId[0] = -1;
-                if (res instanceof TLRPC.TL_boolTrue) {
-                    checkedUsername[0] = username;
-                    create.setEnabled(true);
-
+                    if (TLGen_Bool.boolTrue.is(res)) {
+                        checkedUsername[0] = username;
+                        create.setEnabled(true);
                         showUsernameHint.run();
                         return;
                     }
@@ -369,7 +368,7 @@ public class CreateBotAlert {
             create.setEnabled(false);
             nameEdit.editText.setEnabled(false);
             usernameEdit.editText.setEnabled(false);
-            final TL_bots.createBot req = new TL_bots.createBot();
+            final TLMethod_bots_createBot req = new TLMethod_bots_createBot();
             req.via_deeplink = via_deeplink;
             req.username = checkedUsername[0];
             req.name = name;
@@ -386,7 +385,7 @@ public class CreateBotAlert {
                 if (newBot != null) {
                     sent[0] = true;
                     MessagesController.getInstance(currentAccount).putUser(newBot, false);
-                    final ArrayList<TLRPC.User> users = new ArrayList<>();
+                    final ArrayList<TLGen_User> users = new ArrayList<>();
                     users.add(newBot);
                     MessagesStorage.getInstance(currentAccount).putUsersAndChats(users, null, false, false);
                     if (onCreated != null) {

@@ -50,53 +50,6 @@ function loadLocalLanguage(path, code, title, alias) {
     }
 }
 
-const QUANTIFIER = /^\{\d+(?:,\d*)?\}/
-
-function normalizeEscapes(pattern) {
-    let result = ''
-    let inClass = false
-
-    for (let i = 0; i < pattern.length; i++) {
-        const c = pattern[i]
-
-        if (c === '\\') {
-            if (pattern[i + 1] === '0' && !/[0-7]/.test(pattern[i + 2] || '')) {
-                result += '\\x00'
-            } else if (pattern[i + 1] === 'v') {
-                result += '\\x0B'
-            } else {
-                result += pattern.substr(i, 2)
-            }
-            i++
-            continue
-        }
-
-        if (inClass) {
-            if (c === '[') {
-                result += '\\['
-                continue
-            }
-            if (c === '&' && pattern[i + 1] === '&') {
-                result += '\\&\\&'
-                i++
-                continue
-            }
-            if (c === ']') {
-                inClass = false
-            }
-        } else if (c === '[') {
-            inClass = true
-        } else if (c === '{' && !QUANTIFIER.test(pattern.substr(i))) {
-            result += '\\{'
-            continue
-        }
-
-        result += c
-    }
-
-    return result
-}
-
 function escapeNonAscii(pattern) {
     if (!/[^\x00-\x7F]/.test(pattern)) {
         return pattern
@@ -210,7 +163,47 @@ const EXTENSIONS = {
     htaccess: 'apacheconf',
 }
 
-async function generate() {
+const UNSUPPORTED = [
+    "bsl",
+    "coq",
+    "gherkin",
+    "jexl",
+    "kumir",
+    "pure",
+    "purescript",
+    "turtle",
+    "sparql"
+]
+
+function sanitize(pattern) {
+
+
+    pattern = pattern.replaceAll("\\uFFFF", "\\xFF");
+    pattern = pattern.replaceAll("[^]", "[\\s\\S]");
+
+
+    pattern = pattern.replaceAll("|[])", ")");
+    pattern = pattern.replaceAll(":[]", ":");
+
+    return escapeNonAscii(pattern)
+}
+
+async function load() {
+    await loadLanguages(Object.keys(components.languages))
+    console.log(`\nLoaded all ${langNumber} languages`)
+
+    loadLocalLanguage('./components/prism-tl.js', 'typelanguage', 'TypeLanguage', 'tl')
+    loadLocalLanguage('./components/prism-tlb.js', 'tlb', 'TypeLanguage-Binary', 'tlb')
+    loadLocalLanguage('./components/prism-fift.js', 'fift', 'Fift', 'fift')
+    loadLocalLanguage('./components/prism-func.js', 'func', 'FunC', ['func', 'fc'])
+    loadLocalLanguage('./components/prism-tact.js', 'tact', 'Tact', 'tact')
+    loadLocalLanguage('./components/prism-tolk.js', 'tolk', 'Tolk', 'tolk')
+
+    include(fs.readFileSync('./components/prism-diff-embedded.js'))
+    include(fs.readFileSync('./components/prism-kotlin.js'))
+}
+
+function generate(rewrite, unsupported) {
 
     var tempPatterns = []
     var tempLanguages = {}
@@ -244,19 +237,6 @@ async function generate() {
             delete copy.rest;
         }
 
-        function sanitize(pattern) {
-
-
-            pattern = pattern.replaceAll("\\uFFFF", "\\xFF");
-            pattern = pattern.replaceAll("[^]", "[\\s\\S]");
-
-
-            pattern = pattern.replaceAll("|[])", ")");
-            pattern = pattern.replaceAll(":[]", ":");
-
-            return escapeNonAscii(normalizeEscapes(pattern))
-        }
-
         for (var token in copy) {
             if (!copy.hasOwnProperty(token) || !copy[token]) {
                 continue;
@@ -277,7 +257,7 @@ async function generate() {
                 alias = Array.isArray(alias) ? alias.join(' ') : alias;
 
                 var pattern = patternObj.pattern || patternObj;
-                var patternStr = sanitize(pattern.toString())
+                var patternStr = rewrite(pattern.toString())
 
                 if (lookbehind) {
                     patternStr += "l"
@@ -317,32 +297,6 @@ async function generate() {
         tempGrammars.push(keys)
         return keys
     }
-
-    var unsupported = [
-        "bsl",
-        "coq",
-        "gherkin",
-        "jexl",
-        "kumir",
-        "pure",
-        "purescript",
-        "turtle",
-        "sparql"
-    ]
-
-    await loadLanguages(Object.keys(components.languages))
-    console.log(`\nLoaded all ${langNumber} languages`)
-    console.log("Processing...")
-
-    loadLocalLanguage('./components/prism-tl.js', 'typelanguage', 'TypeLanguage', 'tl')
-    loadLocalLanguage('./components/prism-tlb.js', 'tlb', 'TypeLanguage-Binary', 'tlb')
-    loadLocalLanguage('./components/prism-fift.js', 'fift', 'Fift', 'fift')
-    loadLocalLanguage('./components/prism-func.js', 'func', 'FunC', ['func', 'fc'])
-    loadLocalLanguage('./components/prism-tact.js', 'tact', 'Tact', 'tact')
-    loadLocalLanguage('./components/prism-tolk.js', 'tolk', 'Tolk', 'tolk')
-
-    include(fs.readFileSync('./components/prism-diff-embedded.js'))
-    include(fs.readFileSync('./components/prism-kotlin.js'))
 
     Object.keys(Prism.languages).forEach(lng => {
         if (unsupported.includes(lng) || !components.languages[lng]) {
@@ -422,7 +376,7 @@ async function generate() {
                 patternStr += allPatterns[i].alias
             }
             patternStr += ","
-            if (allPatterns[i].inside) {
+            if (allPatterns[i].inside !== undefined) {
                 patternStr += allPatterns[i].inside
             }
 
@@ -535,10 +489,15 @@ async function saveBlob(blob, filename) {
     fs.writeFileSync(filename, buffer)
 }
 
-const filepath = "libprisma/grammars.dat";
+async function main() {
+    await load()
 
-generate().then(blob => {
-    saveBlob(blob, filepath).then(() => {
-        console.log("Done! Saved to " + filepath)
-    })
-})
+    console.log("Processing...")
+    await saveBlob(generate(pattern => pattern, []), "rust/grammars.dat")
+}
+
+module.exports = { load }
+
+if (require.main === module) {
+    main()
+}

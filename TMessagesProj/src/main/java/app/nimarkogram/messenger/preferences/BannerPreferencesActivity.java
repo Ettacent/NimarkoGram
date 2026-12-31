@@ -20,7 +20,6 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
-import org.telegram.messenger.UserConfig;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.UItem;
@@ -33,7 +32,10 @@ import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 
 public class BannerPreferencesActivity extends BasePreferencesActivity {
 
-    private static final int FILE_PICK_CODE = 9901;
+    private static final int FIRST_PICK_CODE = 0x7000;
+    private static final int LAST_PICK_CODE = 0x7fff;
+    private static int nextPickCode = FIRST_PICK_CODE;
+    private int filePickCode;
     private static final long MAX_SIZE = 8L << 20;
 
     private static final int ID_ENABLED       = 100;
@@ -50,14 +52,13 @@ public class BannerPreferencesActivity extends BasePreferencesActivity {
     private boolean pickingGlobal;
     private boolean picking;
     private boolean processingFile;
-    private int pickAccount;
-    private long pickOwner;
+    private java.util.function.BooleanSupplier pickOwner;
     private boolean visible;
     private Runnable settingsReloader;
     private final Runnable statusPoll = new Runnable() {
         @Override public void run() {
-            if (!visible || isFinished) return;
-            if (BannerConfig.enabled && !picking && !processingFile) ctrl.refreshStatus(false);
+            if (!visible || isFinished || !BannerConfig.enabled) return;
+            if (!picking && !processingFile) ctrl.refreshStatus(false);
             AndroidUtilities.runOnUIThread(this, 30_000);
         }
     };
@@ -97,6 +98,7 @@ public class BannerPreferencesActivity extends BasePreferencesActivity {
     public void onFragmentDestroy() {
         visible = false;
         picking = false;
+        pickOwner = null;
         AndroidUtilities.cancelRunOnUIThread(statusPoll);
         ctrl.clearSettingsReloader(settingsReloader);
         super.onFragmentDestroy();
@@ -231,13 +233,16 @@ public class BannerPreferencesActivity extends BasePreferencesActivity {
                 BannerConfig.toggleEnabled();
                 item.checked = BannerConfig.enabled;
                 ctrl.setPollingEnabled(BannerConfig.enabled);
-                if (BannerConfig.enabled) ctrl.refreshStatus(false);
+                AndroidUtilities.cancelRunOnUIThread(statusPoll);
+                if (BannerConfig.enabled) statusPoll.run();
                 updateCheckState(view, BannerConfig.enabled);
                 updateItemsAfterToggle();
                 break;
             case ID_HIDE_AVATAR: {
-                boolean nv = !ctrl.hideAvatarFlag();
-                ctrl.setHideAvatarRemote(nv);
+                if (!"approved".equals(ctrl.statusString()) || !BannerConfig.enabled) return;
+                ctrl.setHideAvatarRemote(!ctrl.hideAvatarFlag());
+                item.checked = ctrl.hideAvatarFlag();
+                updateCheckState(view, item.checked);
                 break;
             }
             case ID_USE_AVATAR:
@@ -284,46 +289,61 @@ public class BannerPreferencesActivity extends BasePreferencesActivity {
     }
 
     private void openChooser() {
-        if (picking || processingFile || ctrl.isModerationSending()) return;
+        if (picking || processingFile || isFinished || isFinishing() || !BannerConfig.enabled || ctrl.isModerationSending()) return;
         try {
             Activity act = getParentActivity();
-            if (act == null) return;
+            if (act == null || act.isFinishing() || act.isDestroyed()) return;
+            if (nextPickCode > LAST_PICK_CODE) nextPickCode = FIRST_PICK_CODE;
+            filePickCode = nextPickCode++;
             picking = true;
-            pickAccount = UserConfig.selectedAccount;
-            pickOwner = UserConfig.getInstance(pickAccount).getClientUserId();
+            pickOwner = ctrl.captureSelectionOwner();
             Intent intent = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
                     .addCategory(Intent.CATEGORY_OPENABLE);
             intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/png", "video/mp4"});
             act.startActivityForResult(
                     Intent.createChooser(intent, LocaleController.getString(R.string.NM_BAN_PickFile)),
-                    FILE_PICK_CODE);
+                    filePickCode);
         } catch (Throwable t) {
             picking = false;
+            pickOwner = null;
             err(R.string.NM_BAN_NoAccess);
         }
     }
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
-        if (requestCode != FILE_PICK_CODE || !picking) return;
+        if (requestCode != filePickCode || !picking) return;
         picking = false;
+        final java.util.function.BooleanSupplier owner = pickOwner;
+        pickOwner = null;
+        if (visible) reload();
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return;
-        final int account = pickAccount;
-        final long owner = pickOwner;
-        if (!ownsSelection(account, owner)) { err(R.string.NM_BAN_AccountChanged); return; }
         final Uri uri = data.getData();
         final boolean global = pickingGlobal;
+        if (!canApplySelection(owner, global)) return;
         processingFile = true;
         reload();
-        Utilities.globalQueue.postRunnable(() -> processPickedFile(uri, global, account, owner));
+        if (!Utilities.globalQueue.postRunnable(() -> processPickedFile(uri, global, owner))) {
+            processingFile = false;
+            reload();
+            err(R.string.NM_BAN_NoAccess);
+        }
     }
 
-    private boolean ownsSelection(int account, long owner) {
-        return !isFinished && owner != 0 && UserConfig.selectedAccount == account
-                && UserConfig.getInstance(account).getClientUserId() == owner;
+    private boolean canApplySelection(java.util.function.BooleanSupplier owner, boolean global) {
+        if (isFinished || isFinishing() || !BannerConfig.enabled || ctrl.isModerationSending()) return false;
+        if (owner == null || !owner.getAsBoolean()) {
+            err(R.string.NM_BAN_AccountChanged);
+            return false;
+        }
+        String status = ctrl.statusString();
+        if (global && "blocked".equals(status)) { err(R.string.NM_BAN_BlockedError); return false; }
+        if (global && "pending".equals(status)) { err(R.string.NM_BAN_PendingError); return false; }
+        if (!global && "approved".equals(status)) { err(R.string.NM_BAN_LocalNa); return false; }
+        return true;
     }
 
-    private void processPickedFile(Uri uri, boolean global, int account, long owner) {
+    private void processPickedFile(Uri uri, boolean global, java.util.function.BooleanSupplier owner) {
         File tmp = null;
         InputStream in = null;
         FileOutputStream out = null;
@@ -359,9 +379,8 @@ public class BannerPreferencesActivity extends BasePreferencesActivity {
             final File upload = tmp;
             final long size = total;
             AndroidUtilities.runOnUIThread(() -> {
-                if (!ownsSelection(account, owner)) {
+                if (!canApplySelection(owner, global)) {
                     upload.delete();
-                    if (!isFinished) err(R.string.NM_BAN_AccountChanged);
                     return;
                 }
                 if (global) ctrl.submitModeration(upload, ext, size);

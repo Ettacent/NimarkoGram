@@ -1,0 +1,31 @@
+Subject: Don't collect USAC extension payloads that are not parsed
+From: Michael Niedermayer <michael@niedermayer.cc>
+Date: Thu, 17 Dec 2026 05:00:48 +0100
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/15e2ce76b43b2acc864c6b0203393dcf097f1071
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/38e3ad8a39ca197d652bd51ec50ec1fcc0818499
+
+diff --git a/libavcodec/aac/aacdec_usac.c b/libavcodec/aac/aacdec_usac.c
+index 0f6da984a30e..67fd92c11339 100644
+--- a/libavcodec/aac/aacdec_usac.c
++++ b/libavcodec/aac/aacdec_usac.c
+@@ -2008,8 +2008,20 @@
+         pl_frag_start = get_bits1(gb); /* usacExtElementStart */
+         pl_frag_end = get_bits1(gb); /* usacExtElementStop */
+     }
+
++    if (get_bits_left(gb) < 8LL * len) {
++        av_log(ac->avctx, AV_LOG_ERROR,
++               "Extension payload of %"PRIu32" bytes is not in the frame\n", len);
++        return AVERROR_INVALIDDATA;
++    }
++
++    if (!(pl_frag_start && pl_frag_end) &&
++        e->ext.type != ID_EXT_ELE_AUDIOPREROLL) {
++        skip_bits_long(gb, 8 * len);
++        return 0;
++    }
++
+     if (pl_frag_start)
+         e->ext.pl_data_offset = 0;
+
+     /* If an extension starts and ends this packet, we can directly use it below.

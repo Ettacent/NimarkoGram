@@ -76,6 +76,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
     public int leftPadding;
     private boolean needDivider;
     public int offsetFromImage = 71;
+    private boolean valueImageAlignedToValue;
     public int heightDp = 50;
     public int imageLeft = 21;
     private boolean inDialogs;
@@ -311,7 +312,8 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
 
         if (valueImageView.getVisibility() == VISIBLE) {
             viewTop = (height - valueImageView.getMeasuredHeight()) / 2 + dp(1);
-            viewLeft = LocaleController.isRTL ? dp(23) : width - valueImageView.getMeasuredWidth() - dp(23);
+            final int valueImageInset = valueImageAlignedToValue ? dp(leftPadding - 6) : dp(23);
+            viewLeft = LocaleController.isRTL ? valueImageInset : width - valueImageView.getMeasuredWidth() - valueImageInset;
             valueImageView.layout(viewLeft, viewTop, viewLeft + valueImageView.getMeasuredWidth(), viewTop + valueImageView.getMeasuredHeight());
         }
         if (checkBox != null && checkBox.getVisibility() == VISIBLE) {
@@ -850,6 +852,13 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         setWillNotDraw(!needDivider);
         if (emojiDrawable != null) {
             emojiDrawable.set((Drawable) null, false);
+        }
+    }
+
+    public void setValueImageAlignedToValue(boolean value) {
+        if (valueImageAlignedToValue != value) {
+            valueImageAlignedToValue = value;
+            requestLayout();
         }
     }
 

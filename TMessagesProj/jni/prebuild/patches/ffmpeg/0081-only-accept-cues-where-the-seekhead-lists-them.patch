@@ -1,0 +1,56 @@
+Subject: Only accept Cues where the SeekHead lists them
+
+diff --git a/libavformat/matroskadec.c b/libavformat/matroskadec.c
+index 1f6cb96b5cf4..a31b8c16ae7a 100644
+--- a/libavformat/matroskadec.c
++++ b/libavformat/matroskadec.c
+@@ -766,6 +766,11 @@
+     { MATROSKA_ID_TAGS,        EBML_LEVEL1, 0, 0, 0, { .n = matroska_tags } },
+     { MATROSKA_ID_SEEKHEAD,    EBML_LEVEL1, 0, 0, 0, { .n = matroska_seekhead } },
+     { 0 }   /* We don't want to go back to level 0, so don't add the parent. */
++};
++
++static EbmlSyntax matroska_cues[] = {
++    { MATROSKA_ID_CUES, EBML_LEVEL1, 0, 0, 0, { .n = matroska_index } },
++    { 0 }
+ };
+
+ static EbmlSyntax matroska_segments[] = {
+@@ -1920,7 +1925,7 @@
+ }
+
+ static int matroska_parse_seekhead_entry(MatroskaDemuxContext *matroska,
+-                                         int64_t pos)
++                                         EbmlSyntax *syntax, int64_t pos)
+ {
+     uint32_t saved_id  = matroska->current_id;
+     int64_t before_pos = avio_tell(matroska->ctx->pb);
+@@ -1941,7 +1946,7 @@
+             matroska->num_levels++;
+             matroska->current_id                   = 0;
+
+-            ret = ebml_parse(matroska, matroska_segment, matroska);
++            ret = ebml_parse(matroska, syntax, matroska);
+             if (ret == LEVEL_ENDED) {
+                 /* This can only happen if the seek brought us beyond EOF. */
+                 ret = AVERROR_EOF;
+@@ -1985,7 +1990,8 @@
+         if (id == MATROSKA_ID_CUES)
+             continue;
+
+-        if (matroska_parse_seekhead_entry(matroska, pos) < 0) {
++        if (matroska_parse_seekhead_entry(matroska, matroska_segment,
++                                          pos) < 0) {
+             // mark index as broken
+             matroska->cues_parsing_deferred = -1;
+             break;
+@@ -2037,7 +2043,8 @@
+     for (i = 0; i < matroska->num_level1_elems; i++) {
+         MatroskaLevel1Element *elem = &matroska->level1_elems[i];
+         if (elem->id == MATROSKA_ID_CUES && !elem->parsed) {
+-            if (matroska_parse_seekhead_entry(matroska, elem->pos) < 0)
++            if (matroska_parse_seekhead_entry(matroska, matroska_cues,
++                                              elem->pos) < 0)
+                 matroska->cues_parsing_deferred = -1;
+             elem->parsed = 1;
+             break;

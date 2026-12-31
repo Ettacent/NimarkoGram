@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import android.view.Gravity;
 
 import org.telegram.messenger.ChatObject;
@@ -21,11 +22,11 @@ public final class ChannelAvatarActions {
     private ChannelAvatarActions() {
     }
 
-    public static boolean canLeave(TLRPC.Chat chat) {
+    public static boolean canLeave(TLGen_Chat chat) {
         return chat != null && !chat.creator && !ChatObject.isNotInChat(chat);
     }
 
-    public static void showAvatarMenu(ChatActivity fragment, ChatMessageCell cell, TLRPC.Chat chat,
+    public static void showAvatarMenu(ChatActivity fragment, ChatMessageCell cell, TLGen_Chat chat,
                                       Runnable openChannel, Runnable onFeedChanged,
                                       Consumer<ArrayList<Integer>> onDeletedRows) {
         if (fragment == null || cell == null || chat == null || !TimelinePosts.isCurrentPost(fragment.getCurrentAccount(), cell.getMessageObject()) || cell.getMessageObject().getDialogId() != -chat.id) {
@@ -47,7 +48,7 @@ public final class ChannelAvatarActions {
                 .show();
     }
 
-    public static void leaveChannel(BaseFragment fragment, TLRPC.Chat chat,
+    public static void leaveChannel(BaseFragment fragment, TLGen_Chat chat,
                                     Runnable onFeedChanged,
                                     Consumer<ArrayList<Integer>> onDeletedRows) {
         if (fragment == null || chat == null || fragment.getParentActivity() == null) {

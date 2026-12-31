@@ -22,19 +22,21 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.drawable.Drawable;
+import android.graphics.RectF;
 import android.location.Location;
 import android.os.Bundle;
 import android.os.Vibrator;
+import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -49,11 +51,11 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.SimpleActionBarDoneButton;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Cells.GroupCreateUserCell;
 import org.telegram.ui.Cells.HeaderCell;
@@ -65,8 +67,6 @@ import org.telegram.ui.Components.AutoDeletePopupWrapper;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.EditTextEmoji;
-import org.telegram.ui.Components.FillLastLinearLayoutManager;
-import org.telegram.ui.Components.FragmentFloatingButton;
 import org.telegram.ui.Components.ImageUpdater;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ListView.AdapterWithDiffUtils;
@@ -75,7 +75,6 @@ import org.telegram.ui.Components.RLottieImageView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
-import org.telegram.ui.Components.VerticalPositionAutoAnimator;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -93,15 +92,12 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
     private RadialProgressView avatarProgressView;
     private AvatarDrawable avatarDrawable;
     private FrameLayout editTextContainer;
-    private FragmentFloatingButton floatingButton;
-    ActionBarPopupWindow popupWindow;
-
-    private Drawable shadowDrawable;
+    private SimpleActionBarDoneButton doneButton;
 
     private TLRPC.FileLocation avatar;
     private TLRPC.FileLocation avatarBig;
-    private TLRPC.InputFile inputPhoto;
-    private TLRPC.InputFile inputVideo;
+    private TLGen_InputFile inputPhoto;
+    private TLGen_InputFile inputVideo;
     private TLRPC.VideoSize inputEmojiMarkup;
     private String inputVideoPath;
     private double videoTimestamp;
@@ -129,7 +125,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
     private long avatarUploadGeneration;
     private boolean destroyed;
     private final static int done_button = 1;
-    private FillLastLinearLayoutManager linearLayoutManager;
+    private LinearLayoutManager linearLayoutManager;
 
     public interface GroupCreateFinalActivityDelegate {
         void didStartChatCreation();
@@ -174,7 +170,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
         }
         if (!usersToLoad.isEmpty()) {
             final CountDownLatch countDownLatch = new CountDownLatch(1);
-            final ArrayList<TLRPC.User> users = new ArrayList<>();
+            final ArrayList<TLGen_User> users = new ArrayList<>();
             MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
                 users.addAll(MessagesStorage.getInstance(currentAccount).getUsers(usersToLoad));
                 countDownLatch.countDown();
@@ -188,7 +184,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
                 return false;
             }
             if (!users.isEmpty()) {
-                for (TLRPC.User user : users) {
+                for (TLGen_User user : users) {
                     getMessagesController().putUser(user, true);
                 }
             } else {
@@ -278,7 +274,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
     }
 
     private void setDefaultGroupName() {
-        TLRPC.User currentUser = getUserConfig().getCurrentUser();
+        TLGen_User currentUser = getUserConfig().getCurrentUser();
         int members = selectedContacts.size() + 1;
         if (members >= 2 && members <= 5 && TextUtils.isEmpty(editText.getText())) {
             String txt = "";
@@ -339,20 +335,20 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
             editText.onDestroy();
         }
 
-        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setAllowOverlayTitle(true);
-        actionBar.setTitle(getString(R.string.NewGroup));
-        ThemeBind.backgroundColor(actionBar, Theme.key_windowBackgroundGray, getResourceProvider());
-        actionBar.setCastShadows(false);
-
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        setHasOwnBackground(true);
+        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        simpleActionBar.setTitle(getString(R.string.NewGroup));
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
                     finishFragment();
+                } else if (id == done_button) {
+                    onDonePressed();
                 }
             }
         });
+        doneButton = simpleActionBar.createDoneButton(done_button, getString(R.string.Create));
 
         SizeNotifierFrameLayout sizeNotifierFrameLayout = new SizeNotifierFrameLayout(context) {
 
@@ -366,7 +362,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
                 setMeasuredDimension(widthSize, heightSize);
                 heightSize -= getPaddingTop();
 
-                measureChildWithMargins(actionBar, widthMeasureSpec, 0, heightMeasureSpec, 0);
+                measureChildWithMargins(simpleActionBar, widthMeasureSpec, 0, heightMeasureSpec, 0);
 
                 int keyboardSize = measureKeyboardHeight();
                 if (keyboardSize > dp(20) && !editText.isPopupShowing()) {
@@ -378,7 +374,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
                 int childCount = getChildCount();
                 for (int i = 0; i < childCount; i++) {
                     View child = getChildAt(i);
-                    if (child == null || child.getVisibility() == GONE || child == actionBar) {
+                    if (child == null || child.getVisibility() == GONE || child == simpleActionBar) {
                         continue;
                     }
                     if (editText != null && editText.isPopupView(child)) {
@@ -473,31 +469,12 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
                 super.requestLayout();
             }
         };
-        ThemeBind.backgroundColor(sizeNotifierFrameLayout, Theme.key_windowBackgroundGray, getResourceProvider());
         fragmentView = sizeNotifierFrameLayout;
         fragmentView.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         fragmentView.setOnTouchListener((v, event) -> true);
 
-        shadowDrawable = context.getResources().getDrawable(R.drawable.greydivider_top).mutate();
-
-        LinearLayout linearLayout = new LinearLayout(context) {
-            @Override
-            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-                boolean result = super.drawChild(canvas, child, drawingTime);
-                if (child == listView && shadowDrawable != null) {
-                    int y = editTextContainer.getMeasuredHeight();
-                    shadowDrawable.setBounds(0, y, getMeasuredWidth(), y + shadowDrawable.getIntrinsicHeight());
-                    shadowDrawable.draw(canvas);
-                }
-                return result;
-            }
-        };
-        linearLayout.setOrientation(LinearLayout.VERTICAL);
-        sizeNotifierFrameLayout.addView(linearLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-
         editTextContainer = new FrameLayout(context);
-        ThemeBind.fillBackground(editTextContainer, Theme.createRoundRectDrawableShadowed(dp(16), getThemedColor(Theme.key_windowBackgroundWhite)), ThemeBind.of(Theme.key_windowBackgroundWhite), getResourceProvider());
-        linearLayout.addView(editTextContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 9, 0, 9, 0));
+        editTextContainer.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         avatarImage = new BackupImageView(context) {
             @Override
@@ -520,7 +497,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
         avatarDrawable.setInfo(5, null, null);
         avatarImage.setImageDrawable(avatarDrawable);
         avatarImage.setContentDescription(getString(R.string.ChoosePhoto));
-        editTextContainer.addView(avatarImage, LayoutHelper.createFrame(64, 64, Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), LocaleController.isRTL ? 0 : 16, 16, LocaleController.isRTL ? 16 : 0, 16));
+        editTextContainer.addView(avatarImage, LayoutHelper.createFrame(64, 64, Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), LocaleController.isRTL ? 0 : 16, 12, LocaleController.isRTL ? 16 : 0, 12));
 
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(0x55000000);
@@ -534,7 +511,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
                 }
             }
         };
-        editTextContainer.addView(avatarOverlay, LayoutHelper.createFrame(64, 64, Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), LocaleController.isRTL ? 0 : 16, 16, LocaleController.isRTL ? 16 : 0, 16));
+        editTextContainer.addView(avatarOverlay, LayoutHelper.createFrame(64, 64, Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), LocaleController.isRTL ? 0 : 16, 12, LocaleController.isRTL ? 16 : 0, 12));
         avatarOverlay.setOnClickListener(view -> {
             imageUpdater.openMenu(avatar != null, () -> {
                 avatar = null;
@@ -581,7 +558,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
         avatarEditor.setEnabled(false);
         avatarEditor.setClickable(false);
         avatarEditor.setPadding(dp(0), 0, 0, dp(1));
-        editTextContainer.addView(avatarEditor, LayoutHelper.createFrame(64, 64, Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), LocaleController.isRTL ? 0 : 15, 16, LocaleController.isRTL ? 15 : 0, 16));
+        editTextContainer.addView(avatarEditor, LayoutHelper.createFrame(64, 64, Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), LocaleController.isRTL ? 0 : 15, 12, LocaleController.isRTL ? 15 : 0, 12));
 
         avatarProgressView = new RadialProgressView(context) {
             @Override
@@ -593,11 +570,20 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
         avatarProgressView.setSize(dp(30));
         avatarProgressView.setProgressColor(0xffffffff);
         avatarProgressView.setNoProgress(false);
-        editTextContainer.addView(avatarProgressView, LayoutHelper.createFrame(64, 64, Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), LocaleController.isRTL ? 0 : 16, 16, LocaleController.isRTL ? 16 : 0, 16));
+        editTextContainer.addView(avatarProgressView, LayoutHelper.createFrame(64, 64, Gravity.TOP | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), LocaleController.isRTL ? 0 : 16, 12, LocaleController.isRTL ? 16 : 0, 12));
 
         showAvatarProgress(false, false);
 
-        editText = new EditTextEmoji(context, sizeNotifierFrameLayout, this, EditTextEmoji.STYLE_FRAGMENT, false);
+        editText = new EditTextEmoji(context, sizeNotifierFrameLayout, this, EditTextEmoji.STYLE_FRAGMENT, false) {
+            @Override
+            protected void createEmojiView() {
+                super.createEmojiView();
+                if (getEmojiView() != null) {
+                    getEmojiView().setBottomInset(AndroidUtilities.navigationBarHeight);
+                }
+            }
+        };
+        editText.includeNavigationBar = true;
         editText.setHint(chatType == ChatObject.CHAT_TYPE_CHAT || chatType == ChatObject.CHAT_TYPE_MEGAGROUP || chatType == ChatObject.CHAT_TYPE_FORUM ? getString(R.string.EnterGroupNamePlaceholder) : getString(R.string.EnterListName));
         if (nameToSet != null) {
             editText.setText(nameToSet);
@@ -608,17 +594,35 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
         InputFilter[] inputFilters = new InputFilter[1];
         inputFilters[0] = new InputFilter.LengthFilter(100);
         editText.setFilters(inputFilters);
+        editText.getEditText().addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                doneButton.setActive(s.length() > 0, true);
+            }
+        });
+        doneButton.setActive(editText.length() > 0, false);
         editTextContainer.addView(editText, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, LocaleController.isRTL ? 5 : 96, 0, LocaleController.isRTL ? 96 : 5, 0));
 
         listView = new RecyclerListView(context);
         listView.setSections();
-        linearLayoutManager = new FillLastLinearLayoutManager(context, LinearLayoutManager.VERTICAL, listView);
+        listView.setSectionsDrawBackground(true);
+        linearLayoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false);
 
         listView.setAdapter(adapter = new GroupCreateAdapter(context));
         listView.setLayoutManager(linearLayoutManager);
         listView.setVerticalScrollBarEnabled(false);
         listView.setVerticalScrollbarPosition(LocaleController.isRTL ? View.SCROLLBAR_POSITION_LEFT : View.SCROLLBAR_POSITION_RIGHT);
-        linearLayout.addView(listView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        sizeNotifierFrameLayout.addView(listView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         listView.setOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
@@ -642,77 +646,83 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
                 presentFragment(fragment);
             }
             if (view instanceof TextCell && chatType != ChatObject.CHAT_TYPE_FORUM) {
-                if (popupWindow != null && popupWindow.isShowing()) {
-                    return;
-                }
-                AutoDeletePopupWrapper autoDeletePopupWrapper = new AutoDeletePopupWrapper(getContext(), null, new AutoDeletePopupWrapper.Callback() {
-                    @Override
-                    public void dismiss() {
-                        popupWindow.dismiss();
-                    }
-
-                    @Override
-                    public void setAutoDeleteHistory(int time, int action) {
-                        ttlPeriod = time;
-                        AndroidUtilities.updateVisibleRows(listView);
-
-                    }
-                }, true, AutoDeletePopupWrapper.TYPE_GROUP_CREATE, null);
-
-                autoDeletePopupWrapper.updateItems(ttlPeriod);
-
-                popupWindow = new ActionBarPopupWindow(autoDeletePopupWrapper.windowLayout, LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
-                popupWindow.setPauseNotifications(true);
-                popupWindow.setDismissAnimationDuration(220);
-                popupWindow.setOutsideTouchable(true);
-                popupWindow.setClippingEnabled(true);
-                popupWindow.setAnimationStyle(R.style.PopupContextAnimation);
-                popupWindow.setFocusable(true);
-                autoDeletePopupWrapper.windowLayout.measure(View.MeasureSpec.makeMeasureSpec(dp(1000), View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(dp(1000), View.MeasureSpec.AT_MOST));
-                popupWindow.setInputMethodMode(ActionBarPopupWindow.INPUT_METHOD_NOT_NEEDED);
-                popupWindow.getContentView().setFocusableInTouchMode(true);
-                popupWindow.showAtLocation(getFragmentView(), 0, (int) (view.getX() + x), (int) (view.getY() + y + autoDeletePopupWrapper.windowLayout.getMeasuredHeight() / 2f));
-                popupWindow.dimBehind();
+                showAutoDeleteMenu((TextCell) view);
             }
         });
-
-        floatingButton = new FragmentFloatingButton(context, resourceProvider);
-        VerticalPositionAutoAnimator.attach(floatingButton);
-        sizeNotifierFrameLayout.addView(floatingButton, FragmentFloatingButton.createDefaultLayoutParams());
-        floatingButton.setOnClickListener(view -> {
-            if (donePressed || !isCreationOwnerCurrent()) {
-                return;
-            }
-            if (editText.length() == 0) {
-                Vibrator v = (Vibrator) getParentActivity().getSystemService(Context.VIBRATOR_SERVICE);
-                if (v != null) {
-                    v.vibrate(200);
-                }
-                AndroidUtilities.shakeView(editText);
-                return;
-            }
-            creationIntent = new Object();
-            donePressed = true;
-            AndroidUtilities.hideKeyboard(editText);
-            editText.setEnabled(false);
-
-            avatarOverlay.setEnabled(false);
-            if (imageUpdater.isUploadingImage()) {
-                createAfterUpload = true;
-            } else {
-                startChatCreation(false);
-            }
-        });
-
-        floatingButton.setContentDescription(getString(R.string.Done));
-        floatingButton.imageView.setImageResource(R.drawable.checkbig);
 
         if (donePressed) {
             editText.setEnabled(false);
             avatarOverlay.setEnabled(false);
-            showEditDoneProgress(!createAfterUpload);
+            showEditDoneProgress(true);
         }
         return fragmentView;
+    }
+
+    private void showAutoDeleteMenu(TextCell cell) {
+        final AutoDeletePopupWrapper wrapper = new AutoDeletePopupWrapper(getContext(), null, new AutoDeletePopupWrapper.Callback() {
+            @Override
+            public void dismiss() {
+                closeOpenMenuOverlay(true);
+            }
+
+            @Override
+            public void setAutoDeleteHistory(int time, int action) {
+                ttlPeriod = time;
+                AndroidUtilities.updateVisibleRows(listView);
+            }
+        }, false, AutoDeletePopupWrapper.TYPE_GROUP_CREATE, getResourceProvider());
+        wrapper.updateItems(ttlPeriod);
+        final View value = cell.valueTextView;
+        final float textWidth = cell.valueTextView.width();
+        final float h = cell.getHeight();
+        final float pad = dp(12);
+        final float width = Math.max(h, textWidth + pad * 2);
+        final float cy = value.getHeight() / 2f;
+        final RectF start = LocaleController.isRTL
+            ? new RectF(-pad, cy - h / 2f, -pad + width, cy + h / 2f)
+            : new RectF(value.getWidth() + pad - width, cy - h / 2f, value.getWidth() + pad, cy + h / 2f);
+        showSimpleMenu(value, start, -dp(8), dp(8), wrapper.windowLayout, true, null);
+    }
+
+    private void onDonePressed() {
+        if (donePressed || !isCreationOwnerCurrent()) {
+            return;
+        }
+        if (editText.length() == 0) {
+            Vibrator v = (Vibrator) getParentActivity().getSystemService(Context.VIBRATOR_SERVICE);
+            if (v != null) {
+                v.vibrate(200);
+            }
+            AndroidUtilities.shakeView(editText);
+            return;
+        }
+        creationIntent = new Object();
+        donePressed = true;
+        AndroidUtilities.hideKeyboard(editText);
+        editText.setEnabled(false);
+        avatarOverlay.setEnabled(false);
+        if (imageUpdater.isUploadingImage()) {
+            createAfterUpload = true;
+            showEditDoneProgress(true);
+        } else {
+            startChatCreation(false);
+        }
+    }
+
+    @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
+    @Override
+    public boolean isSupportEdgeToEdge() {
+        return true;
+    }
+
+    @Nullable
+    @Override
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return listView;
     }
 
     @Override
@@ -735,7 +745,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
     }
 
     @Override
-    public void didUploadPhoto(final TLRPC.InputFile photo, final TLRPC.InputFile video, double videoStartTimestamp, String videoPath, final TLRPC.PhotoSize bigSize, final TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
+    public void didUploadPhoto(final TLGen_InputFile photo, final TLGen_InputFile video, double videoStartTimestamp, String videoPath, final TLRPC.PhotoSize bigSize, final TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
         final long generation = avatarUploadGeneration;
         AndroidUtilities.runOnUIThread(() -> {
             if (!isCreationOwnerCurrent() || generation != avatarUploadGeneration) return;
@@ -811,19 +821,29 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
         showEditDoneProgress(true);
         if (notifyDelegate && delegate != null) delegate.didStartChatCreation();
         if (!isCreationIntentCurrent(intent)) return;
-        final ConnectionsManager requestConnections = getConnectionsManager();
-        reqConnections = requestConnections;
-        final int requestId = getMessagesController().createChat(editText.getText().toString(), selectedContacts, null, chatType, forImport, currentGroupCreateLocation, currentGroupCreateAddress, ttlPeriod, this, new MessagesController.CreateChatCallback() {
-            @Override
-            public boolean isCurrent() {
-                return isCreationIntentCurrent(intent);
-            }
+        final ConnectionsManager requestConnections;
+        final int requestId;
+        try {
+            requestConnections = getConnectionsManager();
+            reqConnections = requestConnections;
+            requestId = getMessagesController().createChat(editText.getText().toString(), selectedContacts,
+                    null, chatType, forImport, currentGroupCreateLocation, currentGroupCreateAddress, ttlPeriod,
+                    this, new MessagesController.CreateChatCallback() {
+                        @Override
+                        public boolean isCurrent() {
+                            return isCreationIntentCurrent(intent);
+                        }
 
-            @Override
-            public void onComplete(long chatId) {
-                finishChatCreation(intent, chatId);
-            }
-        });
+                        @Override
+                        public void onComplete(long chatId) {
+                            finishChatCreation(intent, chatId);
+                        }
+                    });
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+            finishChatCreation(intent, 0);
+            return;
+        }
         if (isCreationIntentCurrent(intent)) {
             reqId = requestId;
             if (requestId == 0) finishChatCreation(intent, 0);
@@ -985,8 +1005,8 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
     }
 
     private void showEditDoneProgress(final boolean show) {
-        if (floatingButton != null) {
-            floatingButton.setProgressVisible(show, true);
+        if (doneButton != null) {
+            doneButton.setLoading(show, true);
         }
     }
 
@@ -1001,7 +1021,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
         private final static int VIEW_TYPE_AUTO_DELETE = 4;
         private final static int VIEW_TYPE_TEXT_INFO_CELL = 5;
         private final static int VIEW_TYPE_TOPICS = 6;
-        private final static int VIEW_TYPE_LAST_EMPTY_VIEW = 7;
+        private final static int VIEW_TYPE_NAME = 7;
 
         ArrayList<InnerItem> items = new ArrayList<>();
 
@@ -1012,6 +1032,7 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
         @Override
         public void notifyDataSetChanged() {
             items.clear();
+            items.add(new InnerItem(VIEW_TYPE_NAME));
             items.add(new InnerItem(VIEW_TYPE_SHADOW_SECTION_CELL));
             if (chatType == ChatObject.CHAT_TYPE_FORUM) {
                 items.add(new InnerItem(VIEW_TYPE_TOPICS));
@@ -1021,17 +1042,16 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
                 items.add(new InnerItem(VIEW_TYPE_TEXT_INFO_CELL, getString(R.string.GroupCreateAutodeleteDescription)));
             }
             if (currentGroupCreateAddress != null) {
-                items.add(new InnerItem(VIEW_TYPE_HEADER_CELL));
+                items.add(new InnerItem(VIEW_TYPE_HEADER_CELL, getString(R.string.AttachLocation)));
                 items.add(new InnerItem(VIEW_TYPE_TEXT_SETTINGS));
                 items.add(new InnerItem(VIEW_TYPE_SHADOW_SECTION_CELL));
             }
             if (selectedContacts.size() > 0) {
-                items.add(new InnerItem(VIEW_TYPE_HEADER_CELL));
+                items.add(new InnerItem(VIEW_TYPE_HEADER_CELL, LocaleController.formatPluralString("Members", selectedContacts.size())));
                 usersStartRow = items.size();
                 for (int i = 0; i < selectedContacts.size(); i++) {
                     items.add(new InnerItem(VIEW_TYPE_USER_CELL));
                 }
-                items.add(new InnerItem(VIEW_TYPE_LAST_EMPTY_VIEW));
             }
 
             super.notifyDataSetChanged();
@@ -1076,10 +1096,11 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
                 default:
                     view = new TextSettingsCell(context);
                     break;
-                case VIEW_TYPE_LAST_EMPTY_VIEW:
-                    view = new View(context);
-                    view.setTag(RecyclerListView.TAG_NOT_SECTION);
-                    break;
+                case VIEW_TYPE_NAME:
+                    AndroidUtilities.removeFromParent(editTextContainer);
+                    final RecyclerListView.Holder holder = new RecyclerListView.Holder(editTextContainer);
+                    holder.setIsRecyclable(false);
+                    return holder;
             }
             return new RecyclerListView.Holder(view);
         }
@@ -1089,16 +1110,12 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
             switch (holder.getItemViewType()) {
                 case VIEW_TYPE_HEADER_CELL: {
                     HeaderCell cell = (HeaderCell) holder.itemView;
-                    if (currentGroupCreateAddress != null && position == 1) {
-                        cell.setText(getString(R.string.AttachLocation));
-                    } else {
-                        cell.setText(LocaleController.formatPluralString("Members", selectedContacts.size()));
-                    }
+                    cell.setText(items.get(position).string);
                     break;
                 }
                 case VIEW_TYPE_USER_CELL: {
                     GroupCreateUserCell cell = (GroupCreateUserCell) holder.itemView;
-                    TLRPC.User user = getMessagesController().getUser(selectedContacts.get(position - usersStartRow));
+                    TLGen_User user = getMessagesController().getUser(selectedContacts.get(position - usersStartRow));
                     cell.setObject(user, null, null);
                     cell.setDrawDivider(position != items.size() - 1);
                     break;
@@ -1210,9 +1227,6 @@ public class GroupCreateFinalActivity extends BaseFragment implements Notificati
     }
 
     private void cellDelegateThemeColors() {
-        if (floatingButton != null) {
-            floatingButton.updateColors();
-        }
     }
 
     @Override

@@ -1,0 +1,48 @@
+Subject: Reject H.264 slices overlapping already decoded macroblocks
+From: Dale Curtis <dalecurtis@chromium.org>
+Date: Wed, 11 Nov 2026 03:57:13 +0000
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/921877e766e5ebc95dbc374a22824ae5a87ca964
+
+diff --git a/libavcodec/h264_slice.c b/libavcodec/h264_slice.c
+index 8534881a29d6..e23914ad162b 100644
+--- a/libavcodec/h264_slice.c
++++ b/libavcodec/h264_slice.c
+@@ -2740,6 +2740,14 @@
+                              sl->mb_y, ER_MB_ERROR);
+                 return AVERROR_INVALIDDATA;
+             }
++            if (h->slice_table[sl->mb_x + sl->mb_y * h->mb_stride] != 0xFFFF) {
++                av_log(h->avctx, AV_LOG_ERROR, "Slice overlaps with previous at %d\n",
++                       sl->mb_x + sl->mb_y * h->mb_width);
++                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y)
++                    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
++                                 sl->mb_x - 1, sl->mb_y, ER_MB_ERROR);
++                return AVERROR_INVALIDDATA;
++            }
+
+             ret = ff_h264_decode_mb_cabac(h, sl);
+
+@@ -2809,6 +2817,14 @@
+                        sl->next_slice_idx);
+                 er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y, sl->mb_x,
+                              sl->mb_y, ER_MB_ERROR);
++                return AVERROR_INVALIDDATA;
++            }
++            if (h->slice_table[sl->mb_x + sl->mb_y * h->mb_stride] != 0xFFFF) {
++                av_log(h->avctx, AV_LOG_ERROR, "Slice overlaps with previous at %d\n",
++                       sl->mb_x + sl->mb_y * h->mb_width);
++                if (sl->mb_x != sl->resync_mb_x || sl->mb_y != sl->resync_mb_y)
++                    er_add_slice(sl, sl->resync_mb_x, sl->resync_mb_y,
++                                 sl->mb_x - 1, sl->mb_y, ER_MB_ERROR);
+                 return AVERROR_INVALIDDATA;
+             }
+
+@@ -2921,7 +2937,7 @@
+         h->postpone_filter = 0;
+
+         ret = decode_slice(avctx, &h->slice_ctx[0]);
+-        h->mb_y = h->slice_ctx[0].mb_y;
++        h->mb_y = FFMAX(h->mb_y, h->slice_ctx[0].mb_y);
+         if (ret < 0)
+             goto finish;
+     } else {

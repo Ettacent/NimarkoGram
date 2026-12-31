@@ -39,7 +39,7 @@ public class AlertDialogSwitchers {
                 Gravity.TOP));
 
         BottomSheet.Builder builder = new BottomSheet.Builder(context, false,
-                MessageSizeControls.mediaColors(Theme.getWindowsProvider(resourcesProvider)))
+                MessageSizeControls.mediaColors(resourcesProvider))
                 .setTitle(getString(R.string.NM_PV_MediaTitle), true)
                 .setTitleMultipleLines(true)
                 .setApplyTopPadding(false)

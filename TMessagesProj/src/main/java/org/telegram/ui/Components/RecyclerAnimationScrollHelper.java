@@ -354,6 +354,7 @@ public class RecyclerAnimationScrollHelper {
     }
 
     public void cancel() {
+        if (animator == null && !recyclerView.fastScrollAnimationRunning) return;
         if (animator != null) animator.cancel();
         clear();
     }

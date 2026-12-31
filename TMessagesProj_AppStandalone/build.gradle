@@ -2,6 +2,7 @@
 
 apply plugin: 'com.android.application'
 apply plugin: 'org.telegram.build-app-plugin'
+apply plugin: 'org.telegram.tl-methods'
 if (nimarkoFirebaseEnabled) {
     apply plugin: 'com.google.firebase.crashlytics'
 }

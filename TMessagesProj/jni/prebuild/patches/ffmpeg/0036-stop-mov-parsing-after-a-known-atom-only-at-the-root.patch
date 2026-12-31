@@ -1,0 +1,19 @@
+Subject: Stop MOV parsing after a known atom only at the root
+From: Romain Beauxis <romain.beauxis@gmail.com>
+Date: Tue, 15 Dec 2026 15:37:48 -0600
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/4dc3ec69d1a154da25df031ed631ad7a967879db
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index c1f8e71ee3e8..9c49782b0c8b 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -10538,7 +10538,8 @@
+                 c->atom_depth --;
+                 return err;
+             }
+-            if (c->found_moov && c->found_mdat && a.size <= INT64_MAX - start_pos &&
++            if (atom.type == MKTAG('r','o','o','t') &&
++                c->found_moov && c->found_mdat && a.size <= INT64_MAX - start_pos &&
+                 ((!(pb->seekable & AVIO_SEEKABLE_NORMAL) || c->fc->flags & AVFMT_FLAG_IGNIDX || c->frag_index.complete) ||
+                  start_pos + a.size == avio_size(pb))) {
+                 if (!(pb->seekable & AVIO_SEEKABLE_NORMAL) || c->fc->flags & AVFMT_FLAG_IGNIDX || c->frag_index.complete)

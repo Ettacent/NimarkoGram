@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.utils.chats.ChatsPasswordHelper;
 import org.telegram.messenger.MessageObject;
@@ -24,7 +25,7 @@ public final class PostAdmission {
         return original;
     }
 
-    public static boolean channel(int account, TLRPC.Chat chat, boolean archived) {
+    public static boolean channel(int account, TLGen_Chat chat, boolean archived) {
         MessagesController mc = MessagesController.getInstance(account);
         return TimelineController.isEligibleChannel(chat) && !app.nimarkogram.messenger.feed.NativeFeedSources.isServerDenied(account, -chat.id)
                 && (!archived || !AppConfig.askBiometricsToOpenArchive)
@@ -35,7 +36,7 @@ public final class PostAdmission {
 
     static boolean allows(int account, TLRPC.Message raw, long did) {
         MessagesController mc = MessagesController.getInstance(account);
-        TLRPC.Dialog dialog = mc.dialogs_dict.get(did);
+        TLGen_Dialog dialog = mc.dialogs_dict.get(did);
         if (!TimelineSourceConfig.getInstance(account).isShownInFeed(did)
                 || !channel(account, mc.getChat(-did), dialog != null && dialog.folder_id == 1)
                 || dialog == null && AppConfig.askBiometricsToOpenArchive) return false;
@@ -45,7 +46,7 @@ public final class PostAdmission {
     static boolean allowsPost(MessagesController mc, TLRPC.Message raw, long did) {
         if (did >= 0 || !(raw instanceof TLRPC.TL_message) || raw instanceof TLRPC.TL_message_secret
                 || raw instanceof TLRPC.TL_message_secret_layer72 || raw.action != null || !raw.post
-                || raw.id <= 0 || raw.date <= 0 || !(raw.peer_id instanceof TLRPC.TL_peerChannel)
+                || raw.id <= 0 || raw.date <= 0 || !(raw.peer_id instanceof TLGen_Peer_peerChannel)
                 || raw.peer_id.channel_id != -did || raw.peer_id.user_id != 0 || raw.peer_id.chat_id != 0
                 || raw.dialog_id != 0 && raw.dialog_id != did || raw.noforwards || restricted(mc, raw.restriction_reason)
                 || raw.destroyTime != 0 || raw.destroyTimeMillis != 0 || raw.ttl != 0 || raw.ttl_period != 0
@@ -108,9 +109,9 @@ public final class PostAdmission {
         return !row.isSponsored() && !row.isRestrictedMessage && (!AppConfig.isEnableMsgFilters() || !row.shouldBlockMessage());
     }
 
-    static boolean restricted(MessagesController controller, ArrayList<TLRPC.RestrictionReason> reasons) {
+    static boolean restricted(MessagesController controller, ArrayList<TLGen_RestrictionReason> reasons) {
         if (reasons == null) return true;
-        for (TLRPC.RestrictionReason reason : reasons) {
+        for (TLGen_RestrictionReason reason : reasons) {
             if (reason == null || "sensitive".equals(reason.reason)) return true;
         }
         return controller.getRestrictionReason(reasons) != null;

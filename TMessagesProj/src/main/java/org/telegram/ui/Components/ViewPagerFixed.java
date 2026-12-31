@@ -17,6 +17,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.text.TextPaint;
@@ -52,11 +53,12 @@ import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.Emoji;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ContentPageMotion;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
@@ -130,6 +132,13 @@ public class ViewPagerFixed extends FrameLayout {
         }
 
         onTabAnimationUpdate(manual);
+        if (canReverseManualScroll() && (manualScrolling != null || tabsAnimationInProgress)
+                && (!SharedConfig.animationsEnabled() || Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) {
+            Animator owner = manualScrolling != null ? manualScrolling : tabsAnimation;
+            if (owner != null) post(() -> {
+                if (owner == manualScrolling || owner == tabsAnimation) owner.end();
+            });
+        }
     }
 
     public interface OnTabAnimationUpdateListener {
@@ -263,6 +272,21 @@ public class ViewPagerFixed extends FrameLayout {
         return startedTracking || tabsAnimationInProgress || isManualScrolling();
     }
 
+    protected boolean canReverseManualScroll() { return false; }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (!canReverseManualScroll() || oldw <= 0 || w == oldw || viewPages[1] == null) return;
+        float oldTx = viewPages[0].getTranslationX();
+        int tx = Math.round(oldTx * w / oldw);
+        if (startedTracking) additionalOffset += tx - oldTx;
+        setTranslationX(viewPages[0], tx);
+        setTranslationX(viewPages[1], tx + (animatingForward ? w : -w));
+        onTabAnimationUpdateInternal(manualScrolling != null);
+    }
+
+    private boolean returningToCurrent;
     private ValueAnimator manualScrolling;
     private MotionEvent manualScrollDown;
 
@@ -270,8 +294,35 @@ public class ViewPagerFixed extends FrameLayout {
         return scrollToPosition(page, null);
     }
     public boolean scrollToPosition(int page, Boolean forwardOverride) {
+        if (startedTracking && canReverseManualScroll()) return false;
         if (adjacentGesture != null && tabsAnimationInProgress && tabsAnimation != null) {
             tabsAnimation.end();
+        }
+        if (canReverseManualScroll() && tabsAnimationInProgress && tabsAnimation != null && viewPages[1] != null
+                && (page == currentPosition || page == nextPosition)) {
+            boolean back = page == currentPosition;
+            if (back == backAnimation) return false;
+            float from = Math.abs(viewPages[0].getTranslationX()) / Math.max(1, getWidth());
+            tabsAnimation.removeAllListeners();
+            tabsAnimation.cancel();
+            tabsAnimation = null;
+            tabsAnimationInProgress = false;
+            maybeStartTracking = false;
+            startManualScroll(from, back);
+            return true;
+        }
+        if (manualScrolling != null && canReverseManualScroll() && viewPages[1] != null
+                && (page == currentPosition || page == nextPosition)) {
+            boolean back = page == currentPosition;
+            if (back == returningToCurrent) return false;
+            returningToCurrent = back;
+            float from = (float) manualScrolling.getAnimatedValue();
+            manualScrolling.setFloatValues(from, back ? 0f : 1f);
+            manualScrolling.setCurrentPlayTime(0);
+            if (!ContentPageMotion.enabled() || Math.abs(viewPages[back ? 0 : 1].getTranslationX()) < 1f) {
+                manualScrolling.end();
+            }
+            return true;
         }
         if (page == currentPosition || (manualScrolling != null && nextPosition == page)) {
             return false;
@@ -294,7 +345,13 @@ public class ViewPagerFixed extends FrameLayout {
             setTranslationX(viewPages[1], -tX);
         }
 
-        manualScrolling = ValueAnimator.ofFloat(0, 1);
+        startManualScroll(0f, false);
+        return true;
+    }
+
+    private void startManualScroll(float progressFrom, boolean back) {
+        returningToCurrent = back;
+        manualScrolling = ValueAnimator.ofFloat(progressFrom, back ? 0f : 1f);
         manualScrolling.addUpdateListener(anm -> {
             float progress = (float) anm.getAnimatedValue();
             if (viewPages[1] == null) {
@@ -319,7 +376,7 @@ public class ViewPagerFixed extends FrameLayout {
             @Override
             public void onAnimationEnd(Animator animation) {
                 if (viewPages[1] != null) {
-                    swapViews();
+                    if (!returningToCurrent) swapViews();
                     viewsByType.put(viewTypes[1], viewPages[1]);
                     removeView(viewPages[1]);
                     setTranslationX(viewPages[0], 0);
@@ -341,8 +398,7 @@ public class ViewPagerFixed extends FrameLayout {
         manualScrolling.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
         final ValueAnimator animation = manualScrolling;
         animation.start();
-        if (canGrabManualScroll() && !ContentPageMotion.enabled() && animation.isStarted()) animation.end();
-        return true;
+        if ((canGrabManualScroll() || canReverseManualScroll()) && !ContentPageMotion.enabled() && animation.isStarted()) animation.end();
     }
 
     protected long getManualScrollDuration() {
@@ -363,7 +419,7 @@ public class ViewPagerFixed extends FrameLayout {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             clearManualScrollTouch();
-            if (Math.abs(viewPages[1].getTranslationX()) < 1f) {
+            if (Math.abs(viewPages[returningToCurrent ? 0 : 1].getTranslationX()) < 1f) {
                 manualScrolling.end();
             } else {
                 manualScrollDown = MotionEvent.obtainNoHistory(event);
@@ -488,11 +544,13 @@ public class ViewPagerFixed extends FrameLayout {
     }
 
     protected ValueAnimator translateAnimator(View view, float toTx) {
+        final int width = canReverseManualScroll() ? getWidth() : 0;
         ValueAnimator a = ValueAnimator.ofFloat(view.getTranslationX(), toTx);
         a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(@NonNull ValueAnimator animation) {
-                setTranslationX(view, (float) animation.getAnimatedValue());
+                float tx = (float) animation.getAnimatedValue();
+                setTranslationX(view, width > 0 && width != getWidth() ? tx * getWidth() / width : tx);
             }
         });
         a.addListener(new AnimatorListenerAdapter() {
@@ -507,7 +565,7 @@ public class ViewPagerFixed extends FrameLayout {
             @Override
             public void onAnimationEnd(Animator animation) {
                 if (!canceled) {
-                    setTranslationX(view, toTx);
+                    setTranslationX(view, width > 0 && width != getWidth() ? toTx * getWidth() / width : toTx);
                 }
             }
         });
@@ -696,7 +754,7 @@ public class ViewPagerFixed extends FrameLayout {
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         if (adjacentGesture == null && !canGrabManualScroll()) return super.dispatchTouchEvent(event);
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            singlePageStroke = adjacentGesture != null && adjacentGesture.limitToOnePage(event);
+            singlePageStroke = canReverseManualScroll() || adjacentGesture != null && adjacentGesture.limitToOnePage(event);
         }
         try {
             return super.dispatchTouchEvent(event);
@@ -835,7 +893,7 @@ public class ViewPagerFixed extends FrameLayout {
     }
 
     private void moveTrackedPages(int dx) {
-        if (adjacentGesture != null && nextPosition >= 0) {
+        if ((adjacentGesture != null || singlePageStroke) && nextPosition >= 0) {
             int w = viewPages[0].getMeasuredWidth();
             if (singlePageStroke) {
                 int bounded = animatingForward ? MathUtils.clamp(dx, -w, 0) : MathUtils.clamp(dx, 0, w);
@@ -844,7 +902,7 @@ public class ViewPagerFixed extends FrameLayout {
             } else {
                 dx = Math.max(-w, Math.min(w, dx));
             }
-            releaseDistance.move(animatingForward ? -dx : dx);
+            if (releaseDistance != null) releaseDistance.move(animatingForward ? -dx : dx);
         }
         float scrollProgress = Math.abs(dx) / (float) viewPages[0].getMeasuredWidth();
         if (nextPosition == -1) {
@@ -1311,7 +1369,7 @@ public class ViewPagerFixed extends FrameLayout {
     }
 
     public int getSelectionForRebind() {
-        return viewPages[1] != null && (isManualScrolling() || tabsAnimationInProgress && !backAnimation)
+        return viewPages[1] != null && (isManualScrolling() && !returningToCurrent || tabsAnimationInProgress && !backAnimation)
                 ? nextPosition : currentPosition;
     }
 
@@ -1588,7 +1646,7 @@ public class ViewPagerFixed extends FrameLayout {
 
     private void startDragSettle() {
         AnimatorSet animation = tabsAnimation;
-        boolean immediate = adjacentGesture != null && !ContentPageMotion.enabled();
+        boolean immediate = (adjacentGesture != null || canReverseManualScroll()) && !ContentPageMotion.enabled();
         animation.start();
         if (immediate && animation.isStarted()) {
             animation.end();
@@ -2423,6 +2481,9 @@ public class ViewPagerFixed extends FrameLayout {
                 return;
             }
             adapter.notifyDataSetChanged();
+            if (wrapContent) {
+                requestLayout();
+            }
         }
 
         public int getCurrentTabId() {
@@ -2555,10 +2616,26 @@ public class ViewPagerFixed extends FrameLayout {
             return result;
         }
 
+        private boolean wrapContent;
+
+        public void setWrapContent(boolean wrapContent) {
+            if (this.wrapContent == wrapContent) return;
+            this.wrapContent = wrapContent;
+            requestLayout();
+        }
+
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            final int sides = getPaddingLeft() + getPaddingRight();
+            if (wrapContent) {
+                final int contentWidth = tabs.isEmpty() ? 0 : allTabsWidth + dp(7) + dp(7) + sides;
+                final int width = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                    ? contentWidth
+                    : Math.min(contentWidth, MeasureSpec.getSize(widthMeasureSpec));
+                widthMeasureSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+            }
             if (!tabs.isEmpty()) {
-                int width = MeasureSpec.getSize(widthMeasureSpec) - dp(7) - dp(7);
+                int width = MeasureSpec.getSize(widthMeasureSpec) - sides - dp(7) - dp(7);
                 int prevWidth = additionalTabWidth;
                 if (tabs.size() == 1 || selectorType == 9 || selectorType == 10) {
                     additionalTabWidth = 0;
@@ -2738,7 +2815,7 @@ public class ViewPagerFixed extends FrameLayout {
             invalidate();
             if (!isEditing && orderChanged) {
                 MessagesStorage.getInstance(UserConfig.selectedAccount).saveDialogFiltersOrder();
-                TLRPC.TL_messages_updateDialogFiltersOrder req = new TLRPC.TL_messages_updateDialogFiltersOrder();
+                TLMethod_messages_updateDialogFiltersOrder req = new TLMethod_messages_updateDialogFiltersOrder();
                 ArrayList<MessagesController.DialogFilter> filters = MessagesController.getInstance(UserConfig.selectedAccount).dialogFilters;
                 for (int a = 0, N = filters.size(); a < N; a++) {
                     MessagesController.DialogFilter filter = filters.get(a);

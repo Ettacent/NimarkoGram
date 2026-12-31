@@ -33,6 +33,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatActionCell;
@@ -97,6 +98,7 @@ public class ReactionsEffectOverlay {
     private long firstAnchorWait = -1L;
     private float lastButtonHeight;
     private boolean pendingButtonAnimation;
+    private boolean incomingCompanion;
     private final RectF incomingAnchor = new RectF();
     private final RectF candidateAnchor = new RectF();
     private final Rect visibleListBounds = new Rect();
@@ -170,15 +172,15 @@ public class ReactionsEffectOverlay {
 
         if (animationType == SHORT_ANIMATION) {
             Random random = new Random();
-            ArrayList<TLRPC.MessagePeerReaction> recentReactions = null;
+            ArrayList<TLGen_MessagePeerReaction> recentReactions = null;
             if (messageObject != null && messageObject.messageOwner.reactions != null) {
                 recentReactions = messageObject.messageOwner.reactions.recent_reactions;
             }
             if (recentReactions != null && chatActivity != null && chatActivity.getDialogId() < 0) {
                 for (int i = 0; i < recentReactions.size(); i++) {
                     if (reaction.equals(recentReactions.get(i).reaction) && recentReactions.get(i).unread) {
-                        TLRPC.User user;
-                        TLRPC.Chat chat;
+                        TLGen_User user;
+                        TLGen_Chat chat;
 
                         AvatarDrawable avatarDrawable = new AvatarDrawable();
                         ImageReceiver imageReceiver = new ImageReceiver();
@@ -376,7 +378,7 @@ public class ReactionsEffectOverlay {
                     if (drawingCell != null) {
                         if (lastButtonHeight == 0f) {
                             startTime = System.currentTimeMillis();
-                            performStartHaptic();
+                            if (!incomingCompanion) performStartHaptic();
                         }
                         lastDrawnToX = toX = incomingAnchor.left;
                         lastDrawnToY = toY = incomingAnchor.top;
@@ -582,7 +584,7 @@ public class ReactionsEffectOverlay {
                                         }
                                     });
                                 }
-                            } else if (previewMessage != null || startsAtButton && nextReactionOverlay != null) {
+                            } else if (previewMessage != null || startsAtButton) {
                                 if (nextReactionOverlay != null) {
                                     if (nextReactionOverlay == currentShortOverlay) nextReactionOverlay.beginAnimation();
                                     else if (!nextReactionOverlay.started && !nextReactionOverlay.dismissed) nextReactionOverlay.discardUnanchored();
@@ -713,7 +715,7 @@ public class ReactionsEffectOverlay {
         effectImageView = new AnimationView(context);
         emojiImageView = new AnimationView(context);
         emojiStaticImageView = new AnimationView(context);
-        TLRPC.TL_availableReaction availableReaction = null;
+        TLGen_AvailableReaction availableReaction = null;
         if (visibleReaction.emojicon != null) {
             availableReaction = MediaDataController.getInstance(currentAccount).getReactionsMap().get(reaction.emojicon);
         }
@@ -1037,7 +1039,7 @@ public class ReactionsEffectOverlay {
         if (standard && animationType == SHORT_ANIMATION && !LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_CHAT)
                 && cell instanceof ChatMessageCell preview && preview.getMessageObject() != null
                 && preview.getMessageObject().isSettingsPreview()) return null;
-        TLRPC.TL_availableReaction available = standard ? MediaDataController.getInstance(currentAccount).getReactionsMap().get(visibleReaction.emojicon) : null;
+        TLGen_AvailableReaction available = standard ? MediaDataController.getInstance(currentAccount).getReactionsMap().get(visibleReaction.emojicon) : null;
         if (standard && (available == null || !ReactionsUtils.hasReactionMedia(animationType == SHORT_ANIMATION
                 ? available.around_animation : animationType == ONLY_MOVE_ANIMATION ? available.appear_animation : available.activate_animation))) return null;
         ReactionsEffectOverlay companion = null;
@@ -1047,6 +1049,7 @@ public class ReactionsEffectOverlay {
         }
 
         ReactionsEffectOverlay reactionsEffectOverlay = new ReactionsEffectOverlay(baseFragment.getParentActivity(), baseFragment, reactionsLayout, cell, fromAnimationView, x, y, visibleReaction, currentAccount, animationType, false, incoming);
+        if (companion != null) companion.incomingCompanion = incoming;
         reactionsEffectOverlay.nextReactionOverlay = companion;
         if (animationType == SHORT_ANIMATION) {
             currentShortOverlay = reactionsEffectOverlay;

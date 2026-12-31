@@ -34,6 +34,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.FrameLayout;
 
@@ -43,6 +44,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AccountInstance;
@@ -72,6 +74,7 @@ import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
+import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SectionsScrollView;
@@ -304,9 +307,18 @@ public abstract class BaseFragment {
     }
     protected boolean overlaysInAppNotifications() { return false; }
 
+    protected boolean supportsListNotices() { return false; }
+
     public org.telegram.ui.Components.AnimatedLinearLayout getInAppNotificationPanel() {
-        if (!(fragmentView instanceof android.widget.FrameLayout) || actionBar == null
-                || actionBar.getParent() == fragmentView || !actionBar.shouldAddToContainer()) return null;
+        if (!(fragmentView instanceof android.widget.FrameLayout)) return null;
+        if (simpleActionBar != null && supportsListNotices()) {
+            if (isInBubbleMode() || parentLayout != null && parentLayout.isSheet()
+                    || simpleActionBar.getParent() != fragmentView || !(listViewForSimpleGlass instanceof RecyclerListView)
+                    || listViewForSimpleGlass.getParent() != fragmentView || !fragmentView.isShown()
+                    || !simpleActionBar.isShown() || isPaused() || isInPreviewMode()) return null;
+        } else if (actionBar == null || actionBar.getParent() == fragmentView || !actionBar.shouldAddToContainer()) {
+            return null;
+        }
         if (notificationInlinePanel == null || notificationInlinePanel.getParent() != fragmentView) {
             releaseInAppNotificationPanel();
             android.widget.FrameLayout root = (android.widget.FrameLayout) fragmentView;
@@ -741,6 +753,49 @@ public abstract class BaseFragment {
         }
         return simpleMenuOverlay;
     }
+
+    @Nullable
+    private SimpleButtonMenuHost simpleButtonMenuHost;
+
+    public void showSimpleMenu(View button, ItemOptions options, boolean down) {
+        showSimpleMenu(button, options, down, 0, 0);
+    }
+
+    public void showSimpleMenu(View button, ItemOptions options, boolean down, int shiftX, int shiftY) {
+        if (!(options.getLayout() instanceof ActionBarPopupWindow.ActionBarPopupWindowLayout) || !showSimpleMenu(button, null, shiftX, shiftY, (ActionBarPopupWindow.ActionBarPopupWindowLayout) options.getLayout(), down, null)) {
+            options.show();
+            return;
+        }
+        options.setOnDismiss(() -> closeOpenMenuOverlay(true));
+    }
+
+    public boolean showSimpleMenu(View button, ActionBarPopupWindow.ActionBarPopupWindowLayout content, boolean down, @Nullable Runnable onClosed) {
+        return showSimpleMenu(button, null, 0, 0, content, down, onClosed);
+    }
+
+    public boolean showSimpleMenu(View button, @Nullable RectF startRect, int shiftX, int shiftY, ActionBarPopupWindow.ActionBarPopupWindowLayout content, boolean down, @Nullable Runnable onClosed) {
+        if (simpleGlass == null || simpleActionBar == null || !button.isAttachedToWindow() || button.getWidth() <= 0) {
+            return false;
+        }
+        final SimpleActionBarMenuOverlay overlay = getSimpleMenuOverlay();
+        if (overlay == null) {
+            return false;
+        }
+        if (overlay.isOpened()) {
+            return true;
+        }
+        if (simpleButtonMenuHost == null) {
+            simpleButtonMenuHost = new SimpleButtonMenuHost(overlay, simpleGlass, getResourceProvider());
+        }
+        simpleButtonMenuHost.setButton(button);
+        simpleButtonMenuHost.setMenuDown(down);
+        simpleButtonMenuHost.setStartRect(startRect);
+        simpleButtonMenuHost.setMenuShift(shiftX, shiftY);
+        overlay.setOnClosed(onClosed);
+        overlay.open(simpleButtonMenuHost, content);
+        return true;
+    }
+
     public ActionBar createActionBar(Context context) {
         ActionBar actionBar = new ActionBar(context, getResourceProvider());
         ThemeBind.backgroundColor(actionBar, Theme.key_actionBarDefault, themedColors);
@@ -1361,10 +1416,16 @@ public abstract class BaseFragment {
         actionBarLayout[0].setIsSheet(true);
         LaunchActivity.instance.sheetFragmentsStack.add(actionBarLayout[0]);
         fragment.onTransitionAnimationStart(true, false);
+        final boolean edgeToEdge = fragment.isSupportEdgeToEdge();
         bottomSheet[0] = new BottomSheet(getParentActivity(), true, fragment.getResourceProvider()) {
             {
                 occupyNavigationBar = params != null && params.occupyNavigationBar;
-                drawNavigationBar = !occupyNavigationBar;
+                occupyNavigationBarWithoutKeyboard = edgeToEdge && !occupyNavigationBar;
+                useSmoothKeyboard = edgeToEdge && !occupyNavigationBar;
+                drawNavigationBar = !occupyNavigationBar && !edgeToEdge;
+                if (!edgeToEdge && fragment.useSimpleActionBar()) {
+                    behindKeyboardColorKey = Theme.key_windowBackgroundGray;
+                }
                 actionBarLayout[0].setFragmentStack(new ArrayList<>());
                 actionBarLayout[0].addFragmentToStack(fragment);
                 actionBarLayout[0].showLastFragment();
@@ -1385,8 +1446,10 @@ public abstract class BaseFragment {
             protected void onCreate(Bundle savedInstanceState) {
                 super.onCreate(savedInstanceState);
                 actionBarLayout[0].setWindow(bottomSheet[0].getWindow());
-                if (params == null || !params.occupyNavigationBar) {
-                    fixNavigationBarKey(Theme.key_dialogBackgroundGray);
+                if (edgeToEdge && (params == null || !params.occupyNavigationBar)) {
+                    AndroidUtilities.setLightNavigationBar(bottomSheet[0], AndroidUtilities.computePerceivedBrightness(fragment.getNavigationBarColor()) >= .721f);
+                } else if (params == null || !params.occupyNavigationBar) {
+                    fixNavigationBarKey(fragment.useSimpleActionBar() ? Theme.key_windowBackgroundGray : Theme.key_dialogBackgroundGray);
                 } else {
                     AndroidUtilities.setLightNavigationBar(bottomSheet[0], true);
                 }
@@ -1426,7 +1489,7 @@ public abstract class BaseFragment {
                 if (actionBarLayout[0] == null || actionBarLayout[0].getFragmentStack().size() <= 1) {
                     if (actionBarLayout[0] != null && !actionBarLayout[0].getFragmentStack().isEmpty()) {
                         final BaseFragment fragment = actionBarLayout[0].getFragmentStack().get(0);
-                        if (fragment.closeOpenMenuOverlay(true) || fragment.simpleActionBar != null && fragment.simpleActionBar.onBackPressed()) {
+                        if (fragment.closeOpenMenuOverlay(true) || fragment.simpleActionBar != null && fragment.simpleActionBar.onBackPressed() || !fragment.onBackPressed(true)) {
                             return;
                         }
                     }
@@ -1458,9 +1521,25 @@ public abstract class BaseFragment {
 
             @Override
             protected void onInsetsChanged() {
+                final WindowInsets lastInsets = getLastInsets();
+                if (edgeToEdge && actionBarLayout[0] != null && lastInsets != null) {
+                    final Insets systemInsets = AndroidUtilities.getDefaultWindowInsets(WindowInsetsCompat.toWindowInsetsCompat(lastInsets), false);
+                    final boolean keyboardShown = lastInsets.getSystemWindowInsetBottom() > AndroidUtilities.navigationBarHeight + dp(10);
+                    final Insets insets = Insets.of(0, systemInsets.top, 0, keyboardShown ? 0 : systemInsets.bottom);
+                    ViewCompat.dispatchApplyWindowInsets(actionBarLayout[0].getView(), new WindowInsetsCompat.Builder()
+                        .setInsets(WindowInsetsCompat.Type.systemBars(), insets)
+                        .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars(), insets)
+                        .build());
+                }
                 if (actionBarLayout[0] != null) {
                     for (BaseFragment baseFragment : actionBarLayout[0].getFragmentStack()) {
                         if (baseFragment.getFragmentView() != null) {
+                            if (!edgeToEdge && baseFragment.listViewForSimpleGlass != null) {
+                                final WindowInsetsCompat insets = new WindowInsetsCompat.Builder()
+                                    .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, getStatusBarHeight(), 0, occupyNavigationBar ? getBottomInset() : 0))
+                                    .build();
+                                baseFragment.onInsetsInternal(baseFragment.getFragmentView(), insets);
+                            }
                             baseFragment.getFragmentView().requestLayout();
                         }
                     }
@@ -1747,9 +1826,13 @@ public abstract class BaseFragment {
         return null;
     }
 
+    protected int getSimpleGlassBackgroundColorKey() {
+        return Theme.key_windowBackgroundGray;
+    }
+
     protected BaseFragmentSimpleGlass getBaseSimpleGlass() {
         if (simpleGlass == null) {
-            simpleGlass = new BaseFragmentSimpleGlass(glassEngine, () -> getThemedColor(Theme.key_windowBackgroundGray));
+            simpleGlass = new BaseFragmentSimpleGlass(glassEngine, () -> getThemedColor(getSimpleGlassBackgroundColorKey()));
         }
         return simpleGlass;
     }
@@ -1901,7 +1984,7 @@ public abstract class BaseFragment {
 
     protected Insets mSystemInsets = Insets.NONE;
 
-    private int getSimpleGlassTopInset() {
+    protected int getSimpleGlassTopInset() {
         if (simpleActionBar != null && simpleActionBar.getOccupyStatusBar()) {
             return Math.max(mSystemInsets.top, AndroidUtilities.statusBarHeight);
         }
@@ -1913,6 +1996,10 @@ public abstract class BaseFragment {
         mSystemInsets = insets;
         if (listViewForSimpleGlass != null) {
             BaseFragmentSimpleGlass.setListViewParams(listViewForSimpleGlass, getSimpleGlassTopInset(), mSystemInsets.bottom, ActionBar.getCurrentActionBarHeight(), 0);
+            if (notificationInlinePanel != null && simpleActionBar != null
+                    && notificationInlinePanel.getParent() == fragmentView) {
+                notificationInlinePanel.onListPaddingReset(listViewForSimpleGlass);
+            }
         }
         if (navigationBarFadeView != null) {
             final int visibility = mSystemInsets.bottom >= dp(40) ? View.VISIBLE : View.GONE;

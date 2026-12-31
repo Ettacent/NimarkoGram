@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.utils.chats;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.formatJoined;
 import static org.telegram.messenger.LocaleController.formatString;
@@ -46,13 +47,13 @@ public final class ChatsHelper2 {
     private ChatsHelper2() {}
 
     public static void injectChatActivityAvatarOnClickNew(
-            ChatActivity chatActivity, ChatActivity.ChatMessageCellDelegate chatMessageCellDelegate, ChatMessageCell cell, TLRPC.User user,
+            ChatActivity chatActivity, ChatActivity.ChatMessageCellDelegate chatMessageCellDelegate, ChatMessageCell cell, TLGen_User user,
             boolean enableMention, boolean enableSearchMessages
     ) {
         if (chatActivity.getContext() == null) return;
 
         ArrayList<TLRPC.ChatParticipant> participants = new ArrayList<>();
-        TLRPC.ChatFull chatInfo = chatActivity.getCurrentChatInfo();
+        TLGen_ChatFull chatInfo = chatActivity.getCurrentChatInfo();
         if (chatInfo != null && chatInfo.participants != null && chatInfo.participants.participants != null) {
             participants.addAll(chatInfo.participants.participants);
         }
@@ -166,10 +167,10 @@ public final class ChatsHelper2 {
     }
 
     public static String getActiveUsername(long userId) {
-        TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(userId);
+        TLGen_User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(userId);
         if (user == null) return "";
         String username = null;
-        ArrayList<TLRPC.TL_username> usernames = new ArrayList<>();
+        ArrayList<TLGen_Username> usernames = new ArrayList<>();
         if (user.usernames != null) {
             usernames.addAll(user.usernames);
         }
@@ -181,7 +182,7 @@ public final class ChatsHelper2 {
         }
         if (TextUtils.isEmpty(username)) {
             for (int i = 0; i < usernames.size(); i++) {
-                TLRPC.TL_username u = usernames.get(i);
+                TLGen_Username u = usernames.get(i);
                 if (u != null && u.active && !TextUtils.isEmpty(u.username)) {
                     username = u.username;
                     break;
@@ -191,41 +192,41 @@ public final class ChatsHelper2 {
         return username != null ? username : "";
     }
 
-    public static TLRPC.MessagesFilter getSearchFilterType() {
-        TLRPC.MessagesFilter filter;
+    public static TLGen_MessagesFilter getSearchFilterType() {
+        TLGen_MessagesFilter filter;
         switch (AppConfig.messagesSearchFilter) {
             case AppConfig.FILTER_PHOTOS:
-                filter = new TLRPC.TL_inputMessagesFilterPhotos();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterPhotos();
                 break;
             case AppConfig.FILTER_VIDEOS:
-                filter = new TLRPC.TL_inputMessagesFilterVideo();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterVideo();
                 break;
             case AppConfig.FILTER_VOICE_MESSAGES:
-                filter = new TLRPC.TL_inputMessagesFilterVoice();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterVoice();
                 break;
             case AppConfig.FILTER_VIDEO_MESSAGES:
-                filter = new TLRPC.TL_inputMessagesFilterRoundVideo();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterRoundVideo();
                 break;
             case AppConfig.FILTER_FILES:
-                filter = new TLRPC.TL_inputMessagesFilterDocument();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterDocument();
                 break;
             case AppConfig.FILTER_MUSIC:
-                filter = new TLRPC.TL_inputMessagesFilterMusic();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterMusic();
                 break;
             case AppConfig.FILTER_GIFS:
-                filter = new TLRPC.TL_inputMessagesFilterGif();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterGif();
                 break;
             case AppConfig.FILTER_GEO:
-                filter = new TLRPC.TL_inputMessagesFilterGeo();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterGeo();
                 break;
             case AppConfig.FILTER_CONTACTS:
-                filter = new TLRPC.TL_inputMessagesFilterContacts();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterContacts();
                 break;
             case AppConfig.FILTER_MENTIONS:
-                filter = new TLRPC.TL_inputMessagesFilterMyMentions();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterMyMentions();
                 break;
             default:
-                filter = new TLRPC.TL_inputMessagesFilterEmpty();
+                filter = new TLGen_MessagesFilter_inputMessagesFilterEmpty();
                 break;
         }
         return filter;
@@ -402,22 +403,10 @@ public final class ChatsHelper2 {
                 cf.showFieldPanelForReply(msg);
                 break;
             case AppConfig.MESSAGE_SLIDE_ACTION_SAVE: {
-                long chatID = getCustomChatID(cf.getCurrentAccount());
-
-                ArrayList<MessageObject> one = new ArrayList<>(Collections.singletonList(msg));
-                cf.getSendMessagesHelper().sendMessage(one, chatID, false, false, true, 0, null, -1, 0);
-
-                cf.createUndoView();
-                if (cf.getUndoView() == null) {
-                    return;
-                }
-                if (!BulletinFactory.of(cf).showForwardedBulletinWithTag(chatID, one.size())) {
-                    cf.getUndoView().showWithAction(chatID, UndoView.ACTION_FWD_MESSAGES, one.size());
-                }
+                ChatHelper2.saveMessages(cf, new ArrayList<>(Collections.singletonList(msg)), true, null, null);
                 break;
             }
             case AppConfig.MESSAGE_SLIDE_ACTION_TRANSLATE: {
-
                 String text = msg.messageOwner.message;
                 String toLang = TranslateAlert2.getToLanguage();
                 TranslateAlert2 alert = TranslateAlert2.showAlert(
@@ -462,8 +451,8 @@ public final class ChatsHelper2 {
     }
 
     public static void updateStickerSetCache(BaseFragment fragment, TLRPC.TL_messages_stickerSet stickerSet, boolean emoji, boolean isKeyboardVisible) {
-        TLRPC.TL_messages_getStickerSet req = new TLRPC.TL_messages_getStickerSet();
-        TLRPC.TL_inputStickerSetShortName input = new TLRPC.TL_inputStickerSetShortName();
+        TLMethod_messages_getStickerSet req = new TLMethod_messages_getStickerSet();
+        TLGen_InputStickerSet_inputStickerSetShortName input = new TLGen_InputStickerSet_inputStickerSetShortName();
         input.short_name = stickerSet.set.short_name;
         req.stickerset = input;
 

@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
@@ -18,10 +19,10 @@ import app.nimarkogram.messenger.feed.PostAdmission;
 
 final class FeedData {
     static final class Subscription {
-        final TLRPC.Chat chat;
+        final TLGen_Chat chat;
         final boolean archived;
 
-        Subscription(TLRPC.Chat chat, boolean archived) {
+        Subscription(TLGen_Chat chat, boolean archived) {
             this.chat = chat;
             this.archived = archived;
         }
@@ -56,7 +57,7 @@ final class FeedData {
                         continue;
                     }
                     try {
-                        TLRPC.Chat chat = TLRPC.Chat.TLdeserialize(data, data.readInt32(false), false);
+                        TLGen_Chat chat = TLGen_Chat.TLdeserialize(data, data.readInt32(false), false);
                         if (isBroadcast(chat)) {
                             chats.put(chat.id, new Subscription(chat, cursor.intValue(1) == 1));
                         }
@@ -78,17 +79,17 @@ final class FeedData {
 
     static void mergeLiveDialogs(Map<Long, Subscription> chats, MessagesController controller,
                                  Collection<Long> selected) {
-        for (TLRPC.Dialog dialog : controller.getAllDialogs()) {
+        for (TLGen_Dialog dialog : controller.getAllDialogs()) {
             if (DialogObject.isChatDialog(dialog.id) && !controller.isPromoDialog(dialog.id, true)
                     && (selected == null || selected.contains(-dialog.id))) {
-                TLRPC.Chat chat = controller.getChat(-dialog.id);
+                TLGen_Chat chat = controller.getChat(-dialog.id);
                 if (isBroadcast(chat)) {
                     chats.put(chat.id, new Subscription(chat, dialog.folder_id == 1));
                 }
             }
         }
         for (Map.Entry<Long, Subscription> entry : chats.entrySet()) {
-            TLRPC.Chat live = controller.getChat(entry.getKey());
+            TLGen_Chat live = controller.getChat(entry.getKey());
             Subscription cached = entry.getValue();
             if (live != null && !live.min && live != cached.chat) {
                 entry.setValue(new Subscription(live, cached.archived));
@@ -96,25 +97,25 @@ final class FeedData {
         }
     }
 
-    private static boolean isBroadcast(TLRPC.Chat chat) {
+    private static boolean isBroadcast(TLGen_Chat chat) {
         return chat != null && !chat.min && chat.broadcast && ChatObject.isChannelAndNotMegaGroup(chat)
                 && !chat.monoforum && chat.access_hash != 0;
     }
 
-    static boolean eligible(MessagesController controller, int account, TLRPC.Chat chat, boolean archived) {
+    static boolean eligible(MessagesController controller, int account, TLGen_Chat chat, boolean archived) {
         return canUseCachedChat(controller, chat) && PostAdmission.channel(account, chat, archived);
     }
 
-    private static boolean canUseCachedChat(MessagesController controller, TLRPC.Chat chat) {
+    private static boolean canUseCachedChat(MessagesController controller, TLGen_Chat chat) {
         if (chat == null) return false;
-        TLRPC.Chat live = controller.getChat(chat.id);
+        TLGen_Chat live = controller.getChat(chat.id);
         return live == null || live == chat || (!live.left && !ChatObject.isKickedFromChat(live)
                 && !live.noforwards && !live.restricted && !PostAdmission.restricted(controller, live.restriction_reason));
     }
 
-    static void putCachedChats(MessagesController controller, java.util.ArrayList<TLRPC.Chat> chats) {
+    static void putCachedChats(MessagesController controller, java.util.ArrayList<TLGen_Chat> chats) {
         if (chats == null) return;
-        for (TLRPC.Chat chat : chats) {
+        for (TLGen_Chat chat : chats) {
             if (canUseCachedChat(controller, chat)) controller.putChat(chat, true);
         }
     }

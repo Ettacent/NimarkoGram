@@ -53,6 +53,7 @@ final class SettingsIconMetrics {
         add(R.drawable.filled_earn_stars, 0.971f, -0.162f, 0.203f,  0.946f, -0.158f, 0.198f,  0.95f, 0.086f, -0.073f,  0.908f, -0.199f, 0.042f);
         add(R.drawable.filled_gram_earnings, 1.079f, -0.503f, -0.206f,  0.889f, -0.114f, 0.184f,  1.125f, -0.567f, -0.152f,  1.109f, -0.581f, -0.101f);
         add(R.drawable.settings_wallet, 0.809f, 0, 0.143f,  1.079f, -0.109f, 0.135f,  1.142f, 0.049f, 0.106f,  1.113f, -0.032f, -0.034f);
+        add(R.drawable.settings_dollar_circle, 1f, 0, 0,  0.899f, 0, 0,  0.911f, 0, 0,  0.932f, 0, 0);
         add(R.drawable.settings_business, 1.073f, -0.071f, 0.191f,  0.858f, 0, -0.146f,  1.035f, 0.094f, -0.029f,  0.927f, -0.012f, 0.139f);
         add(R.drawable.settings_gift, 1.116f, 0.002f, 0.587f,  0.9f, 0, 0.046f,  0.942f, 0.05f, 0.929f,  0.964f, -0.001f, 1.008f);
         add(R.drawable.settings_ask, 1.028f, -0.299f, -0.146f,  0.93f, 0.106f, -0.109f,  0.934f, 0.156f, 0.041f,  0.937f, 0.034f, -0.035f);

@@ -4,6 +4,7 @@
 
 package app.nimarkogram.messenger.utils.chats;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
@@ -247,20 +248,20 @@ public class ChatsHelper extends BaseController {
         });
     }
 
-    public long getEmojiIdFromReply(MessageObject messageObject, TLRPC.User currentUser) {
+    public long getEmojiIdFromReply(MessageObject messageObject, TLGen_User currentUser) {
         if (messageObject != null && messageObject.messageOwner != null && messageObject.replyMessageObject != null && messageObject.replyMessageObject.messageOwner != null && messageObject.replyMessageObject.messageOwner.from_id != null) {
             if (DialogObject.isEncryptedDialog(messageObject.replyMessageObject.getDialogId())) {
-                TLRPC.User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
+                TLGen_User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
                 if (user != null) {
                     return UserObject.getEmojiId(user);
                 }
             } else if (messageObject.replyMessageObject.isFromUser()) {
-                TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
+                TLGen_User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
                 if (user != null) {
                     return UserObject.getEmojiId(user);
                 }
             } else if (messageObject.replyMessageObject.isFromChannel()) {
-                TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
+                TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
                 if (chat != null) {
                     return ChatObject.getEmojiId(chat);
                 }
@@ -269,20 +270,20 @@ public class ChatsHelper extends BaseController {
         return 0;
     }
 
-    private int getEmojiBackgroundFromReply(MessageObject messageObject, TLRPC.User currentUser) {
+    private int getEmojiBackgroundFromReply(MessageObject messageObject, TLGen_User currentUser) {
         if (messageObject != null && messageObject.messageOwner != null && messageObject.replyMessageObject != null && messageObject.replyMessageObject.messageOwner != null && messageObject.replyMessageObject.messageOwner.from_id != null) {
             if (DialogObject.isEncryptedDialog(messageObject.replyMessageObject.getDialogId())) {
-                TLRPC.User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
+                TLGen_User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
                 if (user != null) {
                     return UserObject.getColorId(user);
                 }
             } else if (messageObject.replyMessageObject.isFromUser()) {
-                TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
+                TLGen_User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
                 if (user != null) {
                     return UserObject.getColorId(user);
                 }
             } else if (messageObject.replyMessageObject.isFromChannel()) {
-                TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
+                TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
                 if (chat != null) {
                     return ChatObject.getColorId(chat);
                 }
@@ -294,9 +295,9 @@ public class ChatsHelper extends BaseController {
     public void applyReplyBackground(MessageObject selectedObject, BaseFragment fragment) {
         long emojiDocumentId = getEmojiIdFromReply(selectedObject, MessagesController.getInstance(currentAccount).getUser(selectedObject.replyMessageObject.messageOwner.from_id.user_id));
         int colorId = getEmojiBackgroundFromReply(selectedObject, MessagesController.getInstance(currentAccount).getUser(selectedObject.replyMessageObject.messageOwner.from_id.user_id));
-        TLRPC.User me = UserConfig.getInstance(currentAccount).getCurrentUser();
+        TLGen_User me = UserConfig.getInstance(currentAccount).getCurrentUser();
 
-        final TL_account.updateColor req = new TL_account.updateColor();
+        final TLMethod_account_updateColor req = new TLMethod_account_updateColor();
         if (me.color == null) {
             me.color = new TLRPC.PeerColor();
             me.flags2 |= 256;
@@ -334,7 +335,7 @@ public class ChatsHelper extends BaseController {
         long emojiDocumentId = getEmojiIdFromReply(selectedObject, MessagesController.getInstance(currentAccount).getUser(selectedObject.replyMessageObject.messageOwner.from_id.user_id));
 
         AnimatedEmojiDrawable.getDocumentFetcher(currentAccount).fetchDocument(emojiDocumentId, document -> AndroidUtilities.runOnUIThread(() -> {
-            ArrayList<TLRPC.InputStickerSet> inputSets = new ArrayList<>(1);
+            ArrayList<TLGen_InputStickerSet> inputSets = new ArrayList<>(1);
             inputSets.add(MessageObject.getInputStickerSet(document));
             EmojiPacksAlert alert = new EmojiPacksAlert(fragment, fragment.getParentActivity(), themeDelegate, inputSets);
             alert.setDimBehindAlpha(100);
@@ -342,7 +343,7 @@ public class ChatsHelper extends BaseController {
         }));
     }
 
-    public void showCustomReactionsInfo(ChatActivity chatActivity, ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout, MessageObject message, MessageObject selectedObject, TLRPC.Chat currentChat, boolean isTopic) {
+    public void showCustomReactionsInfo(ChatActivity chatActivity, ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout, MessageObject message, MessageObject selectedObject, TLGen_Chat currentChat, boolean isTopic) {
         boolean buttonAvailable = (message != null && message.messageOwner != null && message.messageOwner.reactions != null
                 && ChatObject.isChannel(currentChat) && !ChatObject.canSendMessages(currentChat)
                 && (!currentChat.megagroup || !currentChat.gigagroup || !isTopic)
@@ -376,7 +377,7 @@ public class ChatsHelper extends BaseController {
                 || selectedObject.messageOwner == null
                 || selectedObject.messageOwner.reactions == null
                 || selectedObject.messageOwner.reactions.results == null) return 0;
-        ArrayList<TLRPC.InputStickerSet> customEmojiStickerSets = new ArrayList<>();
+        ArrayList<TLGen_InputStickerSet> customEmojiStickerSets = new ArrayList<>();
         HashSet<Long> setIds = new HashSet<>();
         for (int i = 0; i < selectedObject.messageOwner.reactions.results.size(); i++) {
             try {
@@ -386,7 +387,7 @@ public class ChatsHelper extends BaseController {
                 if (vr.documentId == 0) continue;
                 TLRPC.Document doc = AnimatedEmojiDrawable.findDocument(currentAccount, vr.documentId);
                 if (doc == null) continue;
-                TLRPC.InputStickerSet stickerSet = MessageObject.getInputStickerSet(doc);
+                TLGen_InputStickerSet stickerSet = MessageObject.getInputStickerSet(doc);
                 if (stickerSet == null) continue;
                 if (setIds.contains(stickerSet.id)) continue;
                 customEmojiStickerSets.add(stickerSet);
@@ -443,7 +444,10 @@ public class ChatsHelper extends BaseController {
     }
 
     public void makeReplyButtonClick(ChatActivity chatActivity, MessageObject selectedObject, boolean noForwards) {
-        if (noForwards || chatActivity.isInScheduleMode()) createReplyAction(chatActivity, selectedObject);
+        if (noForwards || chatActivity.isInScheduleMode()) {
+            createReplyAction(chatActivity, selectedObject);
+            return;
+        }
 
         switch (AppConfig.actionsBarLeftButton) {
             case AppConfig.ACTIONS_LEFT_REPLY:
@@ -545,50 +549,7 @@ public class ChatsHelper extends BaseController {
     }
 
     private void createNGSaveMessagesSelected(ChatActivity chatActivity) {
-        try {
-            long chatID = ChatHelper2.getCustomChatID(chatActivity.getCurrentAccount());
-
-            ArrayList<MessageObject> messages = getSelectedMessages(chatActivity);
-            forwardMessages(chatActivity, messages, false, true, 0, chatID);
-            chatActivity.createUndoView();
-            if (chatActivity.getUndoView() == null) {
-                return;
-            }
-            if (!BulletinFactory.of(chatActivity).showForwardedBulletinWithTag(chatID, messages.size())) {
-                chatActivity.getUndoView().showWithAction(chatID, UndoView.ACTION_FWD_MESSAGES, messages.size());
-            }
-        } catch (Exception ignore) {
-            chatActivity.clearSelectionMode();
-            Toast.makeText(chatActivity.getParentActivity(), getString(R.string.ErrorOccurred), Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private ArrayList<MessageObject> getSelectedMessages(ChatActivity chatActivity) {
-        ArrayList<MessageObject> fmessages = new ArrayList<>();
-
-        for (int a = 1; a >= 0; a--) {
-            ArrayList<Integer> ids = new ArrayList<>();
-            for (int b = 0; b < chatActivity.selectedMessagesIds[a].size(); b++) {
-                ids.add(chatActivity.selectedMessagesIds[a].keyAt(b));
-            }
-            Collections.sort(ids);
-            for (int b = 0; b < ids.size(); b++) {
-                Integer id = ids.get(b);
-                MessageObject messageObject = chatActivity.selectedMessagesIds[a].get(id);
-                if (messageObject != null) {
-                    fmessages.add(messageObject);
-                }
-            }
-            chatActivity.selectedMessagesCanCopyIds[a].clear();
-            chatActivity.selectedMessagesCanStarIds[a].clear();
-            chatActivity.selectedMessagesIds[a].clear();
-        }
-
-        chatActivity.hideActionMode();
-        chatActivity.updatePinnedMessageView(true);
-        chatActivity.updateVisibleRows();
-
-        return fmessages;
+        ChatHelper2.createSaveMessagesSelected(chatActivity);
     }
 
     public void forwardMessages(ChatActivity chatActivity, ArrayList<MessageObject> arrayList, boolean fromMyName, boolean notify, int scheduleDate, long did) {
@@ -647,7 +608,7 @@ public class ChatsHelper extends BaseController {
             }
 
             @Override
-            protected void onSend(LongSparseArray<TLRPC.Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
+            protected void onSend(LongSparseArray<TLGen_Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
                 chatActivity.createUndoView();
                 if (chatActivity.getUndoView() == null || !showToast) {
                     return;
@@ -682,7 +643,7 @@ public class ChatsHelper extends BaseController {
             messageTextToTranslate = getMessageCaption(selectedObject, selectedObjectGroup);
             if (messageTextToTranslate == null && selectedObject.isPoll()) {
                 try {
-                    TLRPC.Poll poll = ((TLRPC.TL_messageMediaPoll) selectedObject.messageOwner.media).poll;
+                    TLGen_Poll poll = ((TLRPC.TL_messageMediaPoll) selectedObject.messageOwner.media).poll;
                     StringBuilder pollText = new StringBuilder(poll.question.text).append("\n");
                     for (TLRPC.PollAnswer answer : poll.answers)
                         pollText.append("\n🔘 ").append(answer.text == null ? "" : answer.text.text);

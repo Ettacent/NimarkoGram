@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.preferences.components;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
@@ -53,7 +54,7 @@ public final class InputExamples extends SettingsPreview {
         if (quote) {
             ChatActivity.ReplyQuote selection = ChatActivity.ReplyQuote.from(getCells()[0].getMessageObject());
             if (selection != null) {
-                header.reply_from = new TLRPC.TL_messageFwdHeader();
+                header.reply_from = new TLGen_MessageFwdHeader_messageFwdHeader();
                 header.reply_from.flags = 32;
                 header.reply_from.from_name = getString(R.string.AppName);
                 header.flags |= 32;

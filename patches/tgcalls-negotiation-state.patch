@@ -1,10 +1,10 @@
 Modifications Copyright (C) 2026 Ettacent
 
 diff --git a/tgcalls/v2/ContentNegotiation.cpp b/tgcalls/v2/ContentNegotiation.cpp
+index 8d2bc2f..ea21df6 100644
 --- a/tgcalls/v2/ContentNegotiation.cpp
 +++ b/tgcalls/v2/ContentNegotiation.cpp
-@@ -336,10 +336,7 @@
-         return nullptr;
+@@ -337,8 +337,5 @@ std::unique_ptr<ContentNegotiationContext::NegotiationContents> ContentNegotiati
      }
 
 -    _needNegotiation = false;
@@ -14,18 +14,14 @@ diff --git a/tgcalls/v2/ContentNegotiation.cpp b/tgcalls/v2/ContentNegotiation.c
 +    auto channelIdOrder = _channelIdOrder;
 
      auto currentSessionDescription = currentSessionDescriptionFromCoordinatedState();
-
-@@ -347,7 +344,7 @@
-     offerOptions.offer_extmap_allow_mixed = true;
+@@ -348,5 +345,5 @@ std::unique_ptr<ContentNegotiationContext::NegotiationContents> ContentNegotiati
      offerOptions.bundle_enabled = true;
 
 -    for (const auto &id : _channelIdOrder) {
 +    for (const auto &id : channelIdOrder) {
          bool found = false;
 
-         for (const auto &channel : _outgoingChannelDescriptions) {
-@@ -375,15 +372,15 @@
-     }
+@@ -376,6 +373,6 @@ std::unique_ptr<ContentNegotiationContext::NegotiationContents> ContentNegotiati
 
      for (const auto &channel : _outgoingChannelDescriptions) {
 -        if (std::find(_channelIdOrder.begin(), _channelIdOrder.end(), channel.description.mid) == _channelIdOrder.end()) {
@@ -34,7 +30,7 @@ diff --git a/tgcalls/v2/ContentNegotiation.cpp b/tgcalls/v2/ContentNegotiation.c
 +            channelIdOrder.push_back(channel.description.mid);
 
              offerOptions.media_description_options.push_back(channel.description);
-         }
+@@ -383,6 +380,6 @@ std::unique_ptr<ContentNegotiationContext::NegotiationContents> ContentNegotiati
 
          for (const auto &content : _incomingChannels) {
 -            if (std::find(_channelIdOrder.begin(), _channelIdOrder.end(), contentIdBySsrc(content.ssrc)) == _channelIdOrder.end()) {
@@ -43,9 +39,7 @@ diff --git a/tgcalls/v2/ContentNegotiation.cpp b/tgcalls/v2/ContentNegotiation.c
 +                channelIdOrder.push_back(contentIdBySsrc(content.ssrc));
 
                  offerOptions.media_description_options.push_back(getIncomingContentDescription(content));
-             }
-@@ -396,5 +393,10 @@
-         return nullptr;
+@@ -397,4 +394,9 @@ std::unique_ptr<ContentNegotiationContext::NegotiationContents> ContentNegotiati
      }
      auto offer = offerOrError.MoveValue();
 +    _channelIdOrder = std::move(channelIdOrder);

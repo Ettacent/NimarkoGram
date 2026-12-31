@@ -224,6 +224,65 @@ public final class InfoCardsConfig {
         notifySettingsChanged(InfoCardType.WEATHER.id);
     }
 
+    private static boolean custom(int id) {
+        return id >= app.nimarkogram.messenger.infocards.custom.UserCards.FIRST_ID;
+    }
+
+    public static String portableLayout(String value) {
+        List<Integer> ids = parseList(value);
+        ids.removeIf(InfoCardsConfig::custom);
+        return serializeList(ids);
+    }
+
+    private static List<Integer> layoutIds(Object value) {
+        return parseList(value instanceof String ? (String) value : null);
+    }
+
+    private static void insertLocalCards(List<Integer> from, List<Integer> into) {
+        for (int i = 0; i < from.size(); i++) {
+            int id = from.get(i);
+            if (custom(id)) into.add(Math.min(i, into.size()), id);
+        }
+    }
+
+    private static List<Integer> localDefaultsForRestore() {
+        synchronized (InfoCardRegistry.class) {
+            List<Integer> ids = defaultActive();
+            if (!InfoCardRegistry.canPersistLayout()) throw new IllegalStateException();
+            return ids;
+        }
+    }
+
+    public static void restoreLayout(java.util.Map<String, Object> incoming, java.util.Map<String, ?> local) {
+        boolean hasIncoming = incoming.containsKey("activePills") || Boolean.TRUE.equals(incoming.get("layoutCustomized"));
+        boolean hasLocal = local.containsKey("activePills") || Boolean.TRUE.equals(local.get("layoutCustomized"));
+        Object selected = incoming.get("lastActivePillId");
+        if (selected instanceof Integer && custom((int) selected)) incoming.remove("lastActivePillId");
+        Object previous = local.get("lastActivePillId");
+        boolean keepSelection = !incoming.containsKey("lastActivePillId")
+                && previous instanceof Integer && custom((int) previous);
+        if (!hasIncoming && !hasLocal) {
+            if (keepSelection && localDefaultsForRestore().contains(previous)) {
+                incoming.put("lastActivePillId", previous);
+            }
+            return;
+        }
+        List<Integer> active = hasIncoming ? layoutIds(incoming.get("activePills")) : defaultActive();
+        List<Integer> hidden = hasIncoming ? layoutIds(incoming.get("hiddenPills")) : new ArrayList<>();
+        active.removeIf(InfoCardsConfig::custom);
+        hidden.removeIf(InfoCardsConfig::custom);
+        List<Integer> localActive = hasLocal ? layoutIds(local.get("activePills")) : localDefaultsForRestore();
+        List<Integer> localHidden = layoutIds(local.get("hiddenPills"));
+        insertLocalCards(localActive, active);
+        insertLocalCards(localHidden, hidden);
+        if (keepSelection && active.contains(previous)) {
+            incoming.put("lastActivePillId", previous);
+        }
+        incoming.put("activePills", serializeList(active));
+        incoming.put("hiddenPills", serializeList(hidden));
+        incoming.put("layoutCustomized", true);
+    }
+
     private static List<Integer> parseList(String s) {
         ArrayList<Integer> out = new ArrayList<>();
         if (s == null) return out;

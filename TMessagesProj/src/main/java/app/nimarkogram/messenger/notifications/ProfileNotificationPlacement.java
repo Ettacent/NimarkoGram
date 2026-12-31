@@ -19,8 +19,21 @@ public final class ProfileNotificationPlacement extends RecyclerView.ItemDecorat
     private int reservedRow = RecyclerView.NO_POSITION;
     private boolean released;
     private boolean reservationLayoutPending;
-    private boolean preserveHeaderAnchor;
-    private int preservedHeaderOffset;
+    private int preservedPosition = RecyclerView.NO_POSITION;
+    private int preservedOffset;
+    private final RecyclerView.OnScrollListener scrollListener = new RecyclerView.OnScrollListener() {
+        @Override public void onScrolled(RecyclerView view, int dx, int dy) {
+            if (dy != 0 && view.getLayoutManager() == layout && ownsPendingScroll()) {
+                preservedOffset -= dy;
+                layout.setPendingScrollPositionNoLayout(preservedPosition, preservedOffset, false);
+            }
+        }
+    };
+
+    private boolean ownsPendingScroll() {
+        return !released && reservationLayoutPending && preservedPosition >= 0
+                && layout.hasPendingScrollPosition(preservedPosition, preservedOffset);
+    }
 
     public ProfileNotificationPlacement(RecyclerView list, LinearLayoutManager layout, IntSupplier anchorRow) {
         this.list = list;
@@ -28,6 +41,7 @@ public final class ProfileNotificationPlacement extends RecyclerView.ItemDecorat
         this.anchorRow = anchorRow;
         list.addItemDecoration(this);
         list.addOnLayoutChangeListener(this);
+        list.addOnScrollListener(scrollListener);
     }
 
     public void setReservedHeight(int height) {
@@ -50,8 +64,7 @@ public final class ProfileNotificationPlacement extends RecyclerView.ItemDecorat
         int row = requestedHeight == 0 ? RecyclerView.NO_POSITION : getAnchorRow();
         int next = row < 0 ? 0 : requestedHeight;
         if (next == reservedHeight && row == reservedRow) return;
-        preserveHeaderAnchor = preserveHeaderAnchor && reservationLayoutPending
-                && layout.hasPendingScrollPosition(0, preservedHeaderOffset);
+        if (!ownsPendingScroll()) preservedPosition = RecyclerView.NO_POSITION;
         if (list.isShown() && list.getLayoutManager() == layout
                 && layout.getOrientation() == RecyclerView.VERTICAL
                 && !layout.hasPendingScrollPosition() && !layout.isSmoothScrolling()) {
@@ -64,11 +77,11 @@ public final class ProfileNotificationPlacement extends RecyclerView.ItemDecorat
                 first = header;
             }
             if (position != RecyclerView.NO_POSITION && first != null) {
-                preserveHeaderAnchor = position == 0;
+                preservedPosition = position;
                 int top = layout.getDecoratedTop(first)
                         - ((RecyclerView.LayoutParams) first.getLayoutParams()).topMargin;
-                layout.scrollToPositionWithOffset(position, top - list.getPaddingTop(), false);
-                if (preserveHeaderAnchor) preservedHeaderOffset = top - list.getPaddingTop();
+                preservedOffset = top - list.getPaddingTop();
+                layout.scrollToPositionWithOffset(position, preservedOffset, false);
             }
         }
         reservedHeight = next;
@@ -91,13 +104,13 @@ public final class ProfileNotificationPlacement extends RecyclerView.ItemDecorat
         reservationLayoutPending = false;
     }
     public boolean shouldPreserveHeaderAnchor() {
-        return !released && reservationLayoutPending && preserveHeaderAnchor;
+        return preservedPosition == 0 && ownsPendingScroll();
     }
 
     @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
                                          int oldLeft, int oldTop, int oldRight, int oldBottom) {
         reservationLayoutPending = false;
-        preserveHeaderAnchor = false;
+        preservedPosition = RecyclerView.NO_POSITION;
     }
 
     public int getAnchorBottom(int fallback) {
@@ -127,9 +140,10 @@ public final class ProfileNotificationPlacement extends RecyclerView.ItemDecorat
         requestedHeight = reservedHeight = 0;
         reservedRow = RecyclerView.NO_POSITION;
         reservationLayoutPending = false;
-        preserveHeaderAnchor = false;
+        preservedPosition = RecyclerView.NO_POSITION;
         list.removeCallbacks(this);
         list.removeOnLayoutChangeListener(this);
+        list.removeOnScrollListener(scrollListener);
         run();
     }
 }

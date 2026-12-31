@@ -279,13 +279,13 @@ public class BlurredBackgroundProviderImpl {
                 .setReadableTextColors(Theme.key_chat_topPanelMessage, Theme.key_chat_topPanelTitle)
                 .setBackgroundColor((r, isDark) -> {
                     if (!checkBlurEnabled(currentAccount, resourcesProvider)) {
-                        return ColorUtils.setAlphaComponent(Theme.getColor(isDark ?
-                            Theme.key_actionBarDefault : Theme.key_chat_topPanelBackground, r), 255);
+                        return Theme.compactNightLift(ColorUtils.setAlphaComponent(Theme.getColor(isDark ?
+                            Theme.key_actionBarDefault : Theme.key_chat_topPanelBackground, r), 255), r);
                     }
 
                     final float alpha = glassSurfaceOpacity(isDark);
                     final int colorBg = Theme.getColor(Theme.key_chat_topPanelBackground, r);
-                    return Theme.multAlpha(colorBg, alpha);
+                    return Theme.compactNightLift(Theme.multAlpha(colorBg, alpha), r);
                 })
                 .setStrokeColorTop(0xFFFFFFFF, 0x20FFFFFF)
                 .setStrokeColorBottom(0xFFFFFFFF, 0x14FFFFFF)
@@ -301,17 +301,25 @@ public class BlurredBackgroundProviderImpl {
     }
 
     public static BlurredBackgroundProvider simpleActionBar(Theme.ResourcesProvider resourcesProvider) {
+        return simpleActionBar(resourcesProvider, Theme.key_windowBackgroundGray, 0x16333333);
+    }
+
+    public static BlurredBackgroundProvider simpleActionBarOnWhite(Theme.ResourcesProvider resourcesProvider) {
+        return simpleActionBar(resourcesProvider, Theme.key_windowBackgroundWhite, 0x30333333);
+    }
+
+    private static BlurredBackgroundProvider simpleActionBar(Theme.ResourcesProvider resourcesProvider, int backgroundColorKey, int shadowColorLight) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
             .setReadableTextColors(Theme.key_actionBarDefaultTitle, Theme.key_actionBarDefaultSubtitle)
             .setBackgroundColor((r, isDark) -> {
                 final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.80f;
-                final int colorBg = Theme.getColor(Theme.key_windowBackgroundGray, r);
+                final int colorBg = Theme.getColor(backgroundColorKey, r);
                 final int colorTarget = Theme.getColor(Theme.key_windowBackgroundWhite, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
             })
             .setStrokeColorTop(0xFFFFFFFF, 0x20FFFFFF)
             .setStrokeColorBottom(0xFFFFFFFF, 0x14FFFFFF)
-            .setShadowColor(0x16333333, 0)
+            .setShadowColor(shadowColorLight, 0)
             .setShadowLayer(dpf2(24 / 3f), 0, dpf2(7f / 3f))
             .setStrokeWidth(dpf2(0.55f), dpf2(0.55f))
             .build();

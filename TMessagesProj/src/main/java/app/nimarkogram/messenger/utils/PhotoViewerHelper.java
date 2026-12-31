@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.utils;
 
+import org.telegram.tlgen.*;
 import android.content.Context;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -40,7 +41,7 @@ public class PhotoViewerHelper {
         this.actionBarContainer = actionBarContainer;
     }
 
-    public TLRPC.UserFull getUserFull() {
+    public TLGen_UserFull getUserFull() {
         if (parentFragment == null) return null;
         return parentFragment.getMessagesController().getUserFull(avatarsDialogId);
     }
@@ -54,7 +55,7 @@ public class PhotoViewerHelper {
 
     public String getUserAvatarDate() {
         TLRPC.Photo avatar = getCurrentAvatar();
-        TLRPC.UserFull userFull = getUserFull();
+        TLGen_UserFull userFull = getUserFull();
 
         if (avatar != null && avatar.date != 0) {
             return formatDate(avatar.date, null);
@@ -79,7 +80,7 @@ public class PhotoViewerHelper {
 
     public TLRPC.VideoSize getEmojiMarkup() {
         TLRPC.Photo avatar = getCurrentAvatar();
-        TLRPC.UserFull userFull = getUserFull();
+        TLGen_UserFull userFull = getUserFull();
 
         boolean hasVideoAvatar = false;
         if (avatar != null && avatar.video_sizes != null && !avatar.video_sizes.isEmpty()) {
@@ -132,7 +133,7 @@ public class PhotoViewerHelper {
 
                             Context ctx = parentFragment.getContext();
                             if (ctx == null) return;
-                            ArrayList<TLRPC.InputStickerSet> inputSets = new ArrayList<>();
+                            ArrayList<TLGen_InputStickerSet> inputSets = new ArrayList<>();
                             inputSets.add(MessageObject.getInputStickerSet(document));
                             new EmojiPacksAlert(
                                     parentFragment,
@@ -145,7 +146,7 @@ public class PhotoViewerHelper {
             subtitle.append(" | ").append(getString(R.string.NG_OpenEmojiPack));
         } else if (emojiMarkup instanceof TLRPC.TL_videoSizeStickerMarkup) {
             TLRPC.TL_videoSizeStickerMarkup markup = (TLRPC.TL_videoSizeStickerMarkup) emojiMarkup;
-            TLRPC.TL_inputStickerSetID inputStickerSet = new TLRPC.TL_inputStickerSetID();
+            TLGen_InputStickerSet_inputStickerSetID inputStickerSet = new TLGen_InputStickerSet_inputStickerSetID();
             inputStickerSet.access_hash = markup.stickerset.access_hash;
             inputStickerSet.id = markup.stickerset.id;
             if (actionBarContainer.subtitleTextView != null
@@ -177,13 +178,13 @@ public class PhotoViewerHelper {
             actionBarContainer.subtitleTextView.setOnClickListener(null);
         }
         TLRPC.Photo avatar = getCurrentAvatar();
-        TLRPC.Chat chat = parentFragment != null
+        TLGen_Chat chat = parentFragment != null
                 ? parentFragment.getMessagesController().getChat(-avatarsDialogId) : null;
 
         if (avatarsDialogId > 0) {
             return getUserAvatarDate();
         } else if (chat != null) {
-            TLRPC.ChatFull chatFull = parentFragment.getMessagesController().getChatFull(-avatarsDialogId);
+            TLGen_ChatFull chatFull = parentFragment.getMessagesController().getChatFull(-avatarsDialogId);
             if (avatar != null && avatar.date != 0) {
                 return ResourcesUtils.createDateAndTime((long) avatar.date);
             }

@@ -345,6 +345,10 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
     }
 
 
+    protected boolean requireSuccessfulSwap() {
+        return false;
+    }
+
     protected void onRenderError() {
     }
 
@@ -394,11 +398,13 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
                         rendererChanged = false;
                     }
                 }
+                if (cancelled) return;
                 if (!shouldSleep()) {
                     final long now = System.nanoTime();
                     float dt = (now - lastFrameTime) / 1_000_000_000f;
                     lastFrameTime = now;
-                    drawSingleFrame(dt);
+                    drawSingleFrame(dt, this);
+                    if (cancelled) return;
                     if (!readyPosted) {
                         readyPosted = true;
                         AndroidUtilities.runOnUIThread(() -> {
@@ -490,7 +496,8 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
         }
     }
 
-    private synchronized void drawSingleFrame(float dt) {
+    private synchronized void drawSingleFrame(float dt, RenderThread owner) {
+        if (owner.cancelled) return;
         checkCurrent();
         if (mRenderer != null) {
             int width = surfaceWidth, height = surfaceHeight;
@@ -508,13 +515,18 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
                 renderedHeight = height;
                 mRenderer.onSurfaceChanged(mGl, width, height);
             }
+            if (owner.cancelled) return;
             mRenderer.setDeltaTime(dt);
             mRenderer.onDrawFrame(mGl);
         }
         checkGlError();
+        if (owner.cancelled) return;
         boolean swapped = mEgl.eglSwapBuffers(mEglDisplay, mEglSurface);
         if (!swapped && type == Icon3D.TYPE_DIAMOND) {
             throw new IllegalStateException("Diamond buffer swap failed: " + mEgl.eglGetError());
+        }
+        if (!swapped && requireSuccessfulSwap()) {
+            throw new IllegalStateException("Icon buffer swap failed: " + mEgl.eglGetError());
         }
     }
 
@@ -552,6 +564,9 @@ public class GLIconTextureView extends TextureView implements TextureView.Surfac
         if (error != GL11.GL_NO_ERROR) {
             if (type == Icon3D.TYPE_DIAMOND) {
                 throw new IllegalStateException("Diamond GL error: 0x" + Integer.toHexString(error));
+            }
+            if (requireSuccessfulSwap()) {
+                throw new IllegalStateException("Icon GL error: 0x" + Integer.toHexString(error));
             }
         }
     }

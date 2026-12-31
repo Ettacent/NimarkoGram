@@ -49,8 +49,6 @@ public final class BannerController {
     private static final long FAIL_CD       = 30_000L;
     private static final long VER_CHECK_INT = 60_000L;
     private static final long STATUS_INT    = 300_000L;
-    private static final long MIN_VID       = 10_000L;
-    private static final long MIN_IMG       = 1_000L;
 
     private static final String[] ALLOWED_EXT = {".mp4", ".jpg", ".jpeg", ".png"};
 
@@ -80,7 +78,16 @@ public final class BannerController {
     private static final class Scope {
         final int account;
         final long uid;
-        Scope(int account, long uid) { this.account = account; this.uid = uid; }
+        final int loginTime;
+        Scope(int account, long uid) {
+            this.account = account;
+            this.uid = uid;
+            loginTime = UserConfig.getInstance(account).loginTime;
+        }
+        boolean ownsSlot() {
+            UserConfig config = UserConfig.getInstance(account);
+            return uid == config.getClientUserId() && loginTime == config.loginTime;
+        }
         String fileTag() { return account + "_" + uid; }
         @Override public boolean equals(Object o) {
             return o instanceof Scope && ((Scope) o).account == account && ((Scope) o).uid == uid;
@@ -132,11 +139,15 @@ public final class BannerController {
     private long statusActivityRevision;
     private boolean hideAvatarWorkerRunning;
     private Scope hideAvatarPendingScope;
+    private Scope hideAvatarRequestedScope;
     private boolean hideAvatarPendingValue;
     private long hideAvatarRequestSerial;
     private Scope hideAvatarReconcileScope;
     private int hideAvatarReconcileAttemptsLeft;
     private volatile long localBannerGeneration;
+    private volatile String checkedLocalPath;
+    private volatile long checkLocalAfter;
+    private final Map<CacheKey, Long> videoRetryAfter = new ConcurrentHashMap<>();
     private final Gson gson = new Gson();
 
     private final ExecutorService executor = Executors.newFixedThreadPool(4, new ThreadFactory() {
@@ -254,7 +265,8 @@ public final class BannerController {
             uid = 0L;
         }
         Scope scope = currentScope;
-        if (scope == null || scope.account != acc || scope.uid != uid) {
+        if (scope == null || scope.account != acc || scope.uid != uid
+                || scope.loginTime != UserConfig.getInstance(acc).loginTime) {
             switchScope(new Scope(acc, uid));
         }
         return uid;
@@ -263,10 +275,9 @@ public final class BannerController {
     private void switchScope(Scope next) {
         Scope previous;
         synchronized (this) {
-            if (next.account != UserConfig.selectedAccount
-                    || next.uid != UserConfig.getInstance(next.account).getClientUserId()) return;
+            if (next.account != UserConfig.selectedAccount || !next.ownsSlot()) return;
             previous = currentScope;
-            if (next.equals(previous)) return;
+            if (next.equals(previous) && next.loginTime == previous.loginTime) return;
             pausedVideoRetries.clear();
             synchronized (statusStateLock) {
                 statusRevision++;
@@ -275,6 +286,7 @@ public final class BannerController {
                 hideAvatarRevision++;
                 statusActivityRevision++;
                 hideAvatarPendingScope = null;
+                hideAvatarRequestedScope = null;
                 hideAvatarReconcileScope = null;
                 hideAvatarReconcileAttemptsLeft = 0;
                 hideAvatarRequestSerial++;
@@ -312,7 +324,6 @@ public final class BannerController {
             try {
                 if (displacedScope != null) cleanupScopeFiles(displacedScope);
                 if (!isCurrentScope(next)) return;
-                migrateLegacyScopeFiles(next);
                 readStatusCache(next);
                 readIndex(next, indexStartRevision);
             } finally {
@@ -345,6 +356,8 @@ public final class BannerController {
             loading.clear();
             usersNoBanner.clear();
             failTimes.clear();
+            videoRetryAfter.clear();
+            checkedLocalPath = null;
             checkTimes.clear();
             existsTimes.clear();
             deferredBannerLoads.clear();
@@ -355,7 +368,7 @@ public final class BannerController {
         try {
             return scope != null && scope == currentScope
                     && scope.account == UserConfig.selectedAccount
-                    && scope.uid == UserConfig.getInstance(scope.account).getClientUserId();
+                    && scope.ownsSlot();
         } catch (Throwable ignored) {
             return false;
         }
@@ -364,7 +377,7 @@ public final class BannerController {
     private boolean isScopeOwner(Scope scope) {
         try {
             return scope != null && scope.uid != 0L
-                    && scope.uid == UserConfig.getInstance(scope.account).getClientUserId();
+                    && scope.ownsSlot();
         } catch (Throwable ignored) {
             return false;
         }
@@ -377,19 +390,6 @@ public final class BannerController {
 
     private CacheKey key(long eid) { return new CacheKey(scope(), eid); }
     private static CacheKey key(Scope scope, long eid) { return new CacheKey(scope, eid); }
-
-    private void migrateLegacyScopeFiles(Scope scope) {
-        File scopedStatus = statusFile(scope);
-        File legacyStatus = new File(storageDir, "server_status_" + scope.account + ".json");
-        if (!scopedStatus.exists() && legacyStatus.exists()) {
-            legacyStatus.renameTo(scopedStatus);
-        }
-        File scopedIndex = indexFile(scope);
-        File legacyIndex = new File(cacheFolder, "cache_index.json");
-        if (!scopedIndex.exists() && legacyIndex.exists()) {
-            legacyIndex.renameTo(scopedIndex);
-        }
-    }
 
     private void cleanupScopeFiles(Scope scope) {
         safeRemove(statusFile(scope));
@@ -419,6 +419,27 @@ public final class BannerController {
         }
     }
 
+    public java.util.function.BooleanSupplier captureSelectionOwner() {
+        Scope owner = scope();
+        return () -> owner.uid != 0 && isCurrentScope(owner);
+    }
+
+    private void checkLocalFile(Scope owner, String path) {
+        long time = SystemClock.elapsedRealtime();
+        if (path.equals(checkedLocalPath) && time < checkLocalAfter) return;
+        checkedLocalPath = path;
+        checkLocalAfter = time + FAIL_CD;
+        executor.submit(() -> {
+            if (new File(path).isFile()) return;
+            synchronized (localBannerLock) {
+                if (!isCurrentScope(owner) || !path.equals(BannerConfig.getLocalBannerPath(owner.account, owner.uid))) return;
+                BannerConfig.setLocalBannerPath(owner.account, owner.uid, "");
+            }
+            reloadSettings();
+            invalidate();
+        });
+    }
+
     public Resolved resolve(long eid) {
         long my = myId();
         CacheKey k = key(eid);
@@ -432,7 +453,10 @@ public final class BannerController {
                 }
             } else {
                 String lp = BannerConfig.getLocalBannerPath(k.scope.account, k.scope.uid);
-                if (!TextUtils.isEmpty(lp)) bf = lp;
+                if (!TextUtils.isEmpty(lp)) {
+                    bf = lp;
+                    checkLocalFile(k.scope, lp);
+                }
             }
         } else {
             bf = findCachedBanner(k);
@@ -451,8 +475,9 @@ public final class BannerController {
             loadBannerAsync(k);
         }
     }
+
     private boolean shouldCheckBanner(CacheKey k) {
-        return !usersNoBanner.contains(k) || now() - getOr(checkTimes, k) > VER_CHECK_INT;
+        return !usersNoBanner.contains(k) || !isRecent(checkTimes, k, now(), VER_CHECK_INT);
     }
 
     public boolean shouldHideAvatar(long eid) {
@@ -498,13 +523,14 @@ public final class BannerController {
         if (phDownloading || placeholderFile == null) return;
         phDownloading = true;
         try {
-            if (placeholderFile.exists() && placeholderFile.length() > MIN_VID) {
+            if (validDownload(placeholderFile, "mp4")) {
                 phReady = true;
                 return;
             }
+            //noinspection ResultOfMethodCallIgnored
             placeholderFile.delete();
             if (BannerHttp.download(BannerHttp.PLACEHOLDER_URL, placeholderFile)
-                    && placeholderFile.length() > MIN_VID) {
+                    && validDownload(placeholderFile, "mp4")) {
                 phReady = true;
             }
         } catch (Throwable t) {
@@ -514,17 +540,16 @@ public final class BannerController {
         }
     }
 
-
     private String findCachedBanner(CacheKey k) {
         String p = cachedBanners.get(k);
         if (p == null) return null;
         long now = now();
-        if (now - getOr(existsTimes, k) > FAIL_CD) {
+        if (!isRecent(existsTimes, k, now, FAIL_CD)) {
             existsTimes.put(k, now);
             final String expectedPath = p;
             executor.submit(() -> verifyCachedBanner(k, expectedPath));
         }
-        if (now - getOr(checkTimes, k) > VER_CHECK_INT) {
+        if (!isRecent(checkTimes, k, now, VER_CHECK_INT)) {
             loadBannerAsync(k);
         }
         return p;
@@ -557,11 +582,14 @@ public final class BannerController {
                 deferredBannerLoads.add(k);
                 return;
             }
-            if (now() - getOr(failTimes, k) < FAIL_CD
+            if (SystemClock.elapsedRealtime() < getOr(videoRetryAfter, k)
+                    || isRecent(failTimes, k, now(), FAIL_CD)
                     || loading.putIfAbsent(k, request) != null) return;
+            videoRetryAfter.remove(k);
         }
         executor.submit(() -> syncBanner(k, request));
     }
+
     private boolean ownsBannerRequest(CacheKey k, Object request) {
         return isCurrentScope(k.scope) && loading.get(k) == request;
     }
@@ -687,14 +715,13 @@ public final class BannerController {
                         String v = e.getValue().getAsString();
                         CacheKey k = new CacheKey(scope, eid);
                         File f = new File(v);
-                        if (f.exists()) {
-                            if (isVideo(v) && f.length() < MIN_VID) { safeRemove(f); redl.add(k); }
-                            else {
-                                cachedBanners.put(k, v);
-                                bannerByPath.put(v, k);
-                                existsTimes.put(k, now);
-                            }
-                        } else redl.add(k);
+                        if (validFileSize(f)) {
+                            cachedBanners.put(k, v);
+                            bannerByPath.put(v, k);
+                            existsTimes.put(k, now);
+                        } else {
+                            redl.add(k);
+                        }
                     }
                     for (Map.Entry<String, com.google.gson.JsonElement> e : meta.entrySet()) {
                         long eid;
@@ -767,10 +794,14 @@ public final class BannerController {
         }
     }
 
-
     public String statusString() { return myStatus; }
     public boolean hasKnownStatus() { return statusEverFetched; }
-    public boolean hideAvatarFlag() { return myHideAvatar; }
+    public boolean hideAvatarFlag() {
+        synchronized (statusStateLock) {
+            return hideAvatarWorkerRunning && hideAvatarRequestedScope == currentScope
+                    ? hideAvatarPendingValue : myHideAvatar;
+        }
+    }
 
     private File statusFile(Scope scope) { return new File(storageDir, "server_status_" + scope.fileTag() + ".json"); }
 
@@ -927,10 +958,10 @@ public final class BannerController {
             checkTimes.remove(k);
             existsTimes.remove(k);
             usersNoBanner.remove(k);
+            videoRetryAfter.remove(k);
         }
         writeIndexAsync(k.scope);
     }
-
 
     private String ensureToken(final Scope scope) {
         if (!isScopeOwner(scope)) return null;
@@ -1023,11 +1054,12 @@ public final class BannerController {
         executor.submit(() -> {
             try {
                 long my = operationScope.uid;
-                if (!ownsSubmission(operationScope, operationRevision)) return;
+                if (!ownsSubmission(operationScope, operationRevision) || !BannerConfig.enabled
+                        || "pending".equals(myStatus) || "blocked".equals(myStatus)) return;
                 if (my == 0) { uiModeration(operationScope, operationRevision, R.string.NM_BAN_IdError); return; }
                 uiModeration(operationScope, operationRevision, R.string.NM_BAN_Sending);
                 String token = ensureToken(operationScope);
-                if (!ownsSubmission(operationScope, operationRevision)) return;
+                if (!ownsSubmission(operationScope, operationRevision) || !BannerConfig.enabled) return;
                 if (TextUtils.isEmpty(token)) { uiModeration(operationScope, operationRevision, R.string.NM_BAN_IdError); return; }
                 BannerHttp.SubmitResult r = BannerHttp.submit(tmp, ext, my, size, token);
                 if (r.httpCode == 401) {
@@ -1035,7 +1067,7 @@ public final class BannerController {
                     BannerConfig.setAuthToken(operationScope.account, operationScope.uid, "");
                     token = ensureToken(operationScope);
                     if (!ownsSubmission(operationScope, operationRevision)) return;
-                    if (!TextUtils.isEmpty(token)) r = BannerHttp.submit(tmp, ext, my, size, token);
+                    if (BannerConfig.enabled && !TextUtils.isEmpty(token)) r = BannerHttp.submit(tmp, ext, my, size, token);
                 }
                 if (!ownsSubmission(operationScope, operationRevision)) return;
                 if (r.needsStatusCheck()) {
@@ -1089,10 +1121,11 @@ public final class BannerController {
             return;
         }
         synchronized (statusStateLock) {
-            if (!isCurrentScope(operationScope)) return;
+            if (!isCurrentScope(operationScope) || !"approved".equals(myStatus) || !BannerConfig.enabled) return;
             statusRevision++;
             statusActivityRevision++;
             hideAvatarRequestSerial++;
+            hideAvatarRequestedScope = operationScope;
             hideAvatarPendingScope = operationScope;
             hideAvatarPendingValue = v;
             hideAvatarReconcileScope = operationScope;
@@ -1129,7 +1162,8 @@ public final class BannerController {
             final long operationRevision;
             synchronized (statusStateLock) {
                 operationScope = hideAvatarPendingScope;
-                if (operationScope == null || !isCurrentScope(operationScope)) {
+                if (operationScope == null || !isCurrentScope(operationScope)
+                        || !"approved".equals(myStatus) || !BannerConfig.enabled) {
                     hideAvatarPendingScope = null;
                     hideAvatarWorkerRunning = false;
                     break;
@@ -1304,8 +1338,7 @@ public final class BannerController {
         }
         executor.submit(() -> {
             String detectedExtension = detectBannerExtension(tmp);
-            if (tmp == null || !tmp.isFile() || tmp.length() <= 0 || tmp.length() > BannerHttp.MAX_SIZE
-                    || detectedExtension == null || !detectedExtension.equals(ext)) {
+            if (detectedExtension == null || !detectedExtension.equals(ext)) {
                 safeRemove(tmp);
                 uiErr(R.string.NM_BAN_InvalidFormat);
                 return;
@@ -1314,8 +1347,8 @@ public final class BannerController {
                     + "_" + UUID.randomUUID() + ext);
             boolean saved = false;
             synchronized (localBannerLock) {
-                if (operationGeneration != localBannerGeneration
-                        || !isCurrentScope(operationScope)) {
+                if (operationGeneration != localBannerGeneration || !BannerConfig.enabled
+                        || "approved".equals(myStatus) || !isCurrentScope(operationScope)) {
                     safeRemove(tmp);
                     return;
                 }
@@ -1342,8 +1375,8 @@ public final class BannerController {
                 safeRemove(tmp);
             }
             synchronized (localBannerLock) {
-                if (saved && operationGeneration == localBannerGeneration
-                        && isCurrentScope(operationScope)) {
+                if (saved && operationGeneration == localBannerGeneration && BannerConfig.enabled
+                        && !"approved".equals(myStatus) && isCurrentScope(operationScope)) {
                     for (String oe : ALLOWED_EXT) {
                         File old = new File(storageDir, "local_banner_" + operationScope.fileTag() + oe);
                         if (!old.equals(dest)) safeRemove(old);
@@ -1357,6 +1390,7 @@ public final class BannerController {
                     }
                 } else if (saved) {
                     safeRemove(dest);
+                    return;
                 }
             }
             if (saved && isCurrentScope(operationScope)
@@ -1427,6 +1461,7 @@ public final class BannerController {
                     return;
                 }
                 rmCachedUnlocked(k);
+                videoRetryAfter.put(k, SystemClock.elapsedRealtime() + VIDEO_RETRY_DELAY_MS);
                 usersNoBanner.remove(k);
             }
             writeIndexAsync(k.scope);
@@ -1434,13 +1469,11 @@ public final class BannerController {
         } catch (Throwable ignored) {}
     }
 
-
     public static boolean isBannerPluginFile(File file) {
         if (file == null) return false;
-        String n = file.getName().toLowerCase();
+        String n = file.getName().toLowerCase(java.util.Locale.ROOT);
         return n.contains("nimarkobanner") && n.endsWith(".plugin");
     }
-
 
     private void invalidate() {
         BannerRenderer r = BannerRenderer.peek();
@@ -1452,13 +1485,17 @@ public final class BannerController {
         return p.toLowerCase().endsWith(".mp4");
     }
 
+    static boolean validFileSize(File file) {
+        if (file == null || !file.isFile()) return false;
+        long size = file.length();
+        return size > 0 && size <= BannerHttp.MAX_SIZE;
+    }
+
     private static boolean validDownload(File f, String type) {
         try {
             if (f == null || !f.exists()) return false;
-            long len = f.length();
-            if ("mp4".equals(type)) return len >= MIN_VID && ".mp4".equals(detectBannerExtension(f));
-            if (len < MIN_IMG) return false;
             String actual = detectBannerExtension(f);
+            if ("mp4".equals(type)) return ".mp4".equals(actual);
             return ("jpg".equals(type) || "jpeg".equals(type)) ? ".jpg".equals(actual)
                     : "png".equals(type) && ".png".equals(actual);
         } catch (Throwable ignored) {
@@ -1467,9 +1504,7 @@ public final class BannerController {
     }
 
     public static String detectBannerExtension(File file) {
-        if (file == null || !file.isFile() || file.length() <= 0 || file.length() > BannerHttp.MAX_SIZE) {
-            return null;
-        }
+        if (!validFileSize(file)) return null;
         byte[] header = new byte[16];
         int headerSize = 0;
         try (FileInputStream in = new FileInputStream(file)) {
@@ -1490,7 +1525,7 @@ public final class BannerController {
                 BitmapFactory.Options decode = new BitmapFactory.Options();
                 decode.inSampleSize = 1;
                 int max = Math.max(bounds.outWidth, bounds.outHeight);
-                while (max / decode.inSampleSize > 2048) decode.inSampleSize <<= 1;
+                while (max > 2048L * decode.inSampleSize) decode.inSampleSize <<= 1;
                 Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath(), decode);
                 if (bitmap == null) return null;
                 bitmap.recycle();
@@ -1508,7 +1543,10 @@ public final class BannerController {
             extractor.setDataSource(file.getAbsolutePath());
             for (int i = 0; i < extractor.getTrackCount(); i++) {
                 String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("video/")) return ".mp4";
+                if (mime == null || !mime.startsWith("video/")) continue;
+                extractor.selectTrack(i);
+                if (extractor.getSampleTime() >= 0) return ".mp4";
+                extractor.unselectTrack(i);
             }
         } catch (Throwable ignored) {
         } finally {
@@ -1517,7 +1555,12 @@ public final class BannerController {
         return null;
     }
 
-    private static long now() { return System.currentTimeMillis(); }
+    private static long now() { return SystemClock.elapsedRealtime(); }
+
+    private static boolean isRecent(Map<CacheKey, Long> times, CacheKey key, long time, long interval) {
+        Long previous = times.get(key);
+        return previous != null && previous <= time && time - previous < interval;
+    }
 
     private static long getOr(Map<CacheKey, Long> m, CacheKey k) {
         Long v = m.get(k);
@@ -1525,7 +1568,7 @@ public final class BannerController {
     }
 
     private static void safeRemove(File f) {
-        try { if (f != null && f.exists()) //noinspection ResultOfMethodCallIgnored
+        try { if (f != null && f.exists())
             f.delete(); } catch (Throwable ignored) {}
     }
 

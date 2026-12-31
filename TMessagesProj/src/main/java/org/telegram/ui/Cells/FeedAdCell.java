@@ -33,6 +33,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.R;
 import org.telegram.ui.NewsIcons;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.ItemOptions;
@@ -140,7 +141,7 @@ public class FeedAdCell extends View implements ItemOptions.ScrimView {
         this.ad = ad;
         this.style = style;
         if (!same) {
-            TLRPC.TL_sponsoredMessage message = ad.message;
+            TLGen_SponsoredMessage message = ad.message;
             AvatarDrawable placeholder = new AvatarDrawable();
             placeholder.setInfo(ad.id, ad.name, null);
             TLRPC.PhotoSize avatarSize = message.photo != null ? FileLoader.getClosestPhotoSizeWithSize(message.photo.sizes, dp(48), true, null, true) : null;

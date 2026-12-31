@@ -23,7 +23,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -46,16 +46,16 @@ public class PasswordRequest {
 
     public static <Result extends TLObject> void open(
         int currentAccount,
-        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequest,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done
+        Utilities.CallbackReturn<TLGen_InputCheckPasswordSRP, TLMethod<Result>> makeRequest,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done
     ) {
         open(currentAccount, makeRequest, done, false, true);
     }
 
     public static <Result extends TLObject> void open(
         int currentAccount,
-        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        Utilities.CallbackReturn<TLGen_InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done,
         boolean sheet,
         boolean progress
     ) {
@@ -64,8 +64,8 @@ public class PasswordRequest {
 
     public static <Result extends TLObject> void openWithNavigation(
         int currentAccount,
-        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        Utilities.CallbackReturn<TLGen_InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done,
         boolean sheet, boolean progress, Navigation navigation
     ) {
         openWithNavigation(currentAccount, makeRequestReturn, done, sheet, progress, navigation, null);
@@ -73,8 +73,8 @@ public class PasswordRequest {
 
     static <Result extends TLObject> void openWithNavigation(
         int currentAccount,
-        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        Utilities.CallbackReturn<TLGen_InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done,
         boolean sheet, boolean progress, Navigation navigation, Runnable cancelled
     ) {
         init(currentAccount, makeRequestReturn, null, null, null, done, sheet, progress,
@@ -83,8 +83,8 @@ public class PasswordRequest {
 
     public static <Result extends TLObject> void open(
         int currentAccount,
-        Utilities.Callback2<TLRPC.InputCheckPasswordSRP, Utilities.Callback<TLMethod<Result>>> makeRequestCallback,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        Utilities.Callback2<TLGen_InputCheckPasswordSRP, Utilities.Callback<TLMethod<Result>>> makeRequestCallback,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done,
         boolean sheet,
         boolean progress
     ) {
@@ -93,8 +93,8 @@ public class PasswordRequest {
 
     public static <Result extends TLObject> void open(
         int currentAccount,
-        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequest,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        Utilities.CallbackReturn<TLGen_InputCheckPasswordSRP, TLMethod<Result>> makeRequest,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done,
         boolean sheet, boolean progress, Runnable cleanup
     ) {
         init(currentAccount, makeRequest, null, null, null, done, sheet, progress, new RequestScope(currentAccount, cleanup, null));
@@ -102,8 +102,8 @@ public class PasswordRequest {
 
     public static <Result extends TLObject> void open(
         int currentAccount,
-        Utilities.Callback2<TLRPC.InputCheckPasswordSRP, Utilities.Callback<TLMethod<Result>>> makeRequest,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        Utilities.Callback2<TLGen_InputCheckPasswordSRP, Utilities.Callback<TLMethod<Result>>> makeRequest,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done,
         boolean sheet, boolean progress, Runnable cleanup
     ) {
         init(currentAccount, null, makeRequest, null, null, done, sheet, progress, new RequestScope(currentAccount, cleanup, null));
@@ -111,8 +111,8 @@ public class PasswordRequest {
 
     public static <Result extends TLObject> void open(
         int currentAccount,
-        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequest,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        Utilities.CallbackReturn<TLGen_InputCheckPasswordSRP, TLMethod<Result>> makeRequest,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done,
         boolean sheet, boolean progress, Runnable cleanup, Runnable cancelled
     ) {
         init(currentAccount, makeRequest, null, null, null, done, sheet, progress,
@@ -242,7 +242,7 @@ public class PasswordRequest {
                 }
             };
         }
-        void setDelegate(TwoStepVerificationActivity fragment, Utilities.Callback<TLRPC.InputCheckPasswordSRP> delegate) {
+        void setDelegate(TwoStepVerificationActivity fragment, Utilities.Callback<TLGen_InputCheckPasswordSRP> delegate) {
             final boolean[] submitted = { false };
             fragment.setDelegate(1, password -> {
                 if (submitted[0] || !current()) return;
@@ -254,11 +254,11 @@ public class PasswordRequest {
 
     private static <Result extends TLObject> void init(
         int currentAccount,
-        Utilities.CallbackReturn<TLRPC.InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
-        Utilities.Callback2<TLRPC.InputCheckPasswordSRP, Utilities.Callback<TLMethod<Result>>> makeRequestCallback,
-        TLRPC.InputCheckPasswordSRP password,
+        Utilities.CallbackReturn<TLGen_InputCheckPasswordSRP, TLMethod<Result>> makeRequestReturn,
+        Utilities.Callback2<TLGen_InputCheckPasswordSRP, Utilities.Callback<TLMethod<Result>>> makeRequestCallback,
+        TLGen_InputCheckPasswordSRP password,
         TwoStepVerificationActivity passwordFragment,
-        Utilities.Callback3<Result, TLRPC.TL_error, TLRPC.InputCheckPasswordSRP> done,
+        Utilities.Callback3<Result, TLRPC.TL_error, TLGen_InputCheckPasswordSRP> done,
         boolean sheet,
         boolean progress,
         RequestScope scope
@@ -270,7 +270,7 @@ public class PasswordRequest {
             return;
         }
         final Activity parentActivity = lastFragment.getParentActivity();
-        final TLRPC.User currentUser = UserConfig.getInstance(currentAccount).getCurrentUser();
+        final TLGen_User currentUser = UserConfig.getInstance(currentAccount).getCurrentUser();
         if (parentActivity == null || currentUser == null) { scope.close(); return; }
 
         final AlertDialog progressDialog = new AlertDialog(lastFragment.getContext(), AlertDialog.ALERT_TYPE_SPINNER);
@@ -291,7 +291,7 @@ public class PasswordRequest {
                         if (passwordFragment != null) {
                             passwordFragment.needHideProgress();
                         }
-                        ConnectionsManager.getInstance(currentAccount).sendRequestTyped(new TL_account.getPassword(), AndroidUtilities::runOnUIThread, (response2, error2) -> {
+                        ConnectionsManager.getInstance(currentAccount).sendRequestTyped(new TLMethod_account_getPassword(), AndroidUtilities::runOnUIThread, (response2, error2) -> {
                             if (!scope.current()) return;
                             if (error2 == null) {
                                 TwoStepVerificationActivity passwordFragment2 = scope.passwordFragment();
@@ -388,7 +388,7 @@ public class PasswordRequest {
                             }
                         }, ConnectionsManager.RequestFlagWithoutLogin);
                     } else if ("SRP_ID_INVALID".equals(error.text)) {
-                        ConnectionsManager.getInstance(currentAccount).sendRequestTyped(new TL_account.getPassword(), AndroidUtilities::runOnUIThread, (response2, error2) -> {
+                        ConnectionsManager.getInstance(currentAccount).sendRequestTyped(new TLMethod_account_getPassword(), AndroidUtilities::runOnUIThread, (response2, error2) -> {
                             if (!scope.current()) return;
                             if (error2 == null) {
                                 TwoStepVerificationActivity fragment = passwordFragment;
@@ -405,7 +405,7 @@ public class PasswordRequest {
                                         scope.present(lastFragment2, newFragment, sheet);
                                     });
                                 }
-                                TL_account.Password currentPassword = (TL_account.Password) response2;
+                                TLGen_account_Password currentPassword = (TLGen_account_Password) response2;
                                 fragment.setCurrentPasswordInfo(null, currentPassword);
                                 TwoStepVerificationActivity.initPasswordNewAlgo(currentPassword);
                                 if (passwordFragment == null) return;

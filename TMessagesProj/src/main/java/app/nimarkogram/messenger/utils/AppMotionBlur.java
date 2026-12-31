@@ -293,7 +293,14 @@ public final class AppMotionBlur implements ViewTreeObserver.OnPreDrawListener,
         requireMainThread();
         reset();
         ViewGroup root = rootReference.get();
-        if (root != null && canUse(root)) root.postInvalidateOnAnimation();
+        if (root == null || detached) return;
+        if (!enabled || !AppConfig.motionBlur) {
+            snapshots.clear();
+            unbindObserver();
+            return;
+        }
+        if (root.isAttachedToWindow()) bindObserver(root);
+        if (canUse(root)) root.postInvalidateOnAnimation();
     }
 
     public void reset() {
@@ -307,11 +314,7 @@ public final class AppMotionBlur implements ViewTreeObserver.OnPreDrawListener,
             clearEntry(entry);
             entry.motion.reset();
         }
-        frameScheduled = false;
-        ViewGroup root = rootReference.get();
-        if (root != null) {
-            root.removeCallbacks(idleFrame);
-        }
+        if (frameScheduled) cancelIdleFrame(rootReference.get());
     }
 
     public void detach() {
@@ -340,6 +343,7 @@ public final class AppMotionBlur implements ViewTreeObserver.OnPreDrawListener,
                 || root.getWindowVisibility() != View.VISIBLE || root.getAlpha() <= 0.01f
                 || root.getWidth() <= 0 || root.getHeight() <= 0) {
             if (lastFrameNs != 0L || hasMotion) reset();
+            if (!paused && (!enabled || !AppConfig.motionBlur)) unbindObserver();
             return true;
         }
         bindObserver(root);
@@ -376,7 +380,7 @@ public final class AppMotionBlur implements ViewTreeObserver.OnPreDrawListener,
         if (hasMotion && !frameScheduled) {
             frameScheduled = true;
             root.postOnAnimation(idleFrame);
-        } else if (!hasMotion) {
+        } else if (!hasMotion && frameScheduled) {
             cancelIdleFrame(root);
         }
         return true;
@@ -886,7 +890,7 @@ public final class AppMotionBlur implements ViewTreeObserver.OnPreDrawListener,
 
     private void cancelIdleFrame(ViewGroup root) {
         frameScheduled = false;
-        root.removeCallbacks(idleFrame);
+        if (root != null) root.removeCallbacks(idleFrame);
     }
 
     private void bindObserver(ViewGroup root) {

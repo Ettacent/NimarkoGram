@@ -137,6 +137,10 @@ public class SnowflakesEffect {
             this.color = color;
             particlePaint.setColor(color);
             particleThinPaint.setColor(color);
+            if (batchParticlesBuffer == null) {
+                bitmapPaint.setColorFilter(new android.graphics.PorterDuffColorFilter(
+                        color | 0xff000000, android.graphics.PorterDuff.Mode.SRC_IN));
+            }
         }
     }
 

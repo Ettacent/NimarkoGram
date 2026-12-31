@@ -9,13 +9,13 @@
 #include <algorithm>
 #include <cinttypes>
 #include <cmath>
+#include <android/log.h>
 #include <deque>
 #include <openssl/rand.h>
 #include <openssl/sha.h>
 #include "ConnectionsManager.h"
 #include "EngineHost.h"
 #include "Datacenter.h"
-#include "Connection.h"
 #include "Request.h"
 #include "ByteArray.h"
 #include "BuffersStorage.h"
@@ -108,26 +108,15 @@ struct EngineSetupStorage {
     }
 };
 
-void ConnectionsManager::setRustEngineRequested(bool value) {
-    rustEngineRequested.store(value);
-}
-
-bool ConnectionsManager::isEngineMode() {
-    return engineMode;
-}
-
 void ConnectionsManager::initEngine() {
-    if (!rustEngineRequested.load() || engineMode) {
+    if (engine != nullptr) {
         return;
     }
     if (EngineHost::getInstance() == nullptr) {
-        if (LOGS_ENABLED) DEBUG_E("account%d: mtproto-engine unavailable, tgnet sessions stay", instanceNum);
-        return;
+        __android_log_assert(nullptr, "tgnet", "mtproto-engine did not start (ABI %u)", mt_engine_abi_version());
     }
-    engineMode = true;
     engine = new EngineState();
     engineLoadTemporaryKeys();
-    if (LOGS_ENABLED) DEBUG_D("account%d: sessions run on the Rust MTProto engine", instanceNum);
 }
 
 void ConnectionsManager::engineCollectAddresses(Datacenter *datacenter, bool media, uint32_t connectionType, EngineSetupStorage &storage) {
@@ -305,7 +294,7 @@ EngineSession *ConnectionsManager::getEngineSession(Datacenter *datacenter, uint
     }
 
     bool cdn = datacenter->isCdnDatacenter;
-    bool media = Connection::isMediaConnectionType((ConnectionType) baseType) && datacenter->hasMediaAddress();
+    bool media = isMediaConnectionType(baseType) && datacenter->hasMediaAddress();
     EngineSetupStorage storage;
     engineCollectAddresses(datacenter, media, connectionType, storage);
     if (storage.addresses.empty()) {
@@ -425,7 +414,7 @@ void ConnectionsManager::engineMakeAuthKey(Datacenter *datacenter) {
                         engine->cdnKeys[key->dc_id] = key->public_key;
                     }
                     if (LOGS_ENABLED) DEBUG_D("account%d: engine: %d CDN keys", instanceNum, (int32_t) config->public_keys.size());
-                    processRequestQueue(AllConnectionTypes, 0);
+                    processRequestQueue();
                 }, nullptr, nullptr, RequestFlagEnableUnauthorized | RequestFlagWithoutLogin, DEFAULT_DATACENTER_ID, ConnectionTypeGeneric, true);
             }
             return;
@@ -983,7 +972,7 @@ void ConnectionsManager::engineCheckReachability() {
     delegate->onRequestNewServerIpAndPort(requestingSecondAddress, instanceNum);
 }
 
-void ConnectionsManager::processRequestQueueEngine() {
+void ConnectionsManager::processRequestQueue() {
     engineCheckProxyTimeouts();
     if (getCurrentTimeMonotonicMillis() < packetRetryNotBefore) return;
     auto retireOrDefer = [&](requestsList &queue, requestsIter iter, PacketBuildStatus status) {
@@ -1001,7 +990,6 @@ void ConnectionsManager::processRequestQueueEngine() {
         failed->onComplete(nullptr, &error, currentNetworkType, 0, failed->messageId, dc);
     };
     std::map<uint32_t, uint32_t> downloadRunning;
-    std::map<uint32_t, uint32_t> downloadCancelRunning;
     std::vector<uint32_t> unknownDatacenters;
     std::vector<Datacenter *> keylessDatacenters;
     std::vector<Datacenter *> unauthorized;
@@ -1040,11 +1028,7 @@ void ConnectionsManager::processRequestQueueEngine() {
     for (auto iter = runningRequests.begin(); iter != runningRequests.end();) {
         Request *request = iter->get();
         if (request->cancelled) {
-            if (request->doNotClearOnDrop && currentTime > request->clearAfter) {
-                iter = runningRequests.erase(iter);
-            } else {
-                iter++;
-            }
+            iter++;
             continue;
         }
         uint32_t datacenterId = request->datacenterId;
@@ -1062,8 +1046,7 @@ void ConnectionsManager::processRequestQueueEngine() {
                 }
                 break;
             case ConnectionTypeDownload: {
-                auto &map = request->isCancelRequest() ? downloadCancelRunning : downloadRunning;
-                map[datacenterId]++;
+                downloadRunning[datacenterId]++;
                 break;
             }
             case ConnectionTypeUpload:
@@ -1207,13 +1190,12 @@ void ConnectionsManager::processRequestQueueEngine() {
                     }
                     break;
                 }
-                auto &map = request->isCancelRequest() ? downloadCancelRunning : downloadRunning;
-                uint32_t max = request->isCancelRequest() ? MAX_DOWNLOAD_REQUESTS_CANCELS : (currentUserPremium ? MAX_DOWNLOAD_REQUESTS_PREMIUM : MAX_DOWNLOAD_REQUESTS);
-                if (map[datacenterId] >= max) {
+                uint32_t max = currentUserPremium ? MAX_DOWNLOAD_REQUESTS_PREMIUM : MAX_DOWNLOAD_REQUESTS;
+                if (downloadRunning[datacenterId] >= max) {
                     iter++;
                     continue;
                 }
-                map[datacenterId]++;
+                downloadRunning[datacenterId]++;
                 break;
             }
             case ConnectionTypeUpload:
@@ -1253,7 +1235,7 @@ void ConnectionsManager::processRequestQueueEngine() {
     for (auto datacenter : keylessDatacenters) {
         engineMakeAuthKey(datacenter);
     }
-    if (currentUserId) {
+    if (currentUserId && !simBindFrozen) {
         for (auto datacenter : unauthorized) {
             uint32_t id = datacenter->getDatacenterId();
             if (id != currentDatacenterId && id != movingToDatacenterId && !datacenter->isExportingAuthorization()) {
@@ -1264,9 +1246,6 @@ void ConnectionsManager::processRequestQueueEngine() {
 }
 
 void ConnectionsManager::onEngineEvent(uint64_t handle, EngineEvent &event) {
-    if (!engineMode) {
-        return;
-    }
     auto checkIter = engine->proxyChecks.find(handle);
     if (checkIter != engine->proxyChecks.end()) {
         EngineProxyCheck &check = checkIter->second;
@@ -1407,7 +1386,7 @@ void ConnectionsManager::onEngineEvent(uint64_t handle, EngineEvent &event) {
             }
             saveConfig();
             if (LOGS_ENABLED) DEBUG_D("account%d: engine made the permanent key 0x%" PRIx64 " of dc%u", instanceNum, datacenter->authKeyPermId, datacenterId);
-            processRequestQueue(AllConnectionTypes, datacenterId);
+            processRequestQueue();
             break;
         }
         case MTEventKindAddressResult: {
@@ -1433,7 +1412,7 @@ void ConnectionsManager::onEngineEvent(uint64_t handle, EngineEvent &event) {
             bool madeHere = (event.flags & 1) == 0;
             if (madeHere && session.madeTemporaryKey.size() == 256 && engineKeyId(session.madeTemporaryKey.data()) == event.integer1) {
                 engineShareTemporaryKey(session, event.integer1, (int32_t) event.integer2, (int64_t) event.requestId);
-                processRequestQueue(0, 0);
+                processRequestQueue();
             }
             break;
         }
@@ -1590,7 +1569,7 @@ void ConnectionsManager::onEngineRequestEvent(EngineSession &session, EngineEven
         if (LOGS_ENABLED) DEBUG_E("account%d: engine request %" PRIu64 " token %d - %s failed %d: %s", instanceNum, event.requestId, token, typeid(*request->rawRequest).name(), event.code, event.text.c_str());
         if (event.code == 500 && event.text == "TEMP_KEY_ROTATED") {
             request->minStartTime = 0;
-            processRequestQueue(0, 0);
+            processRequestQueue();
             return;
         }
         if (isEngineTerminalError(event.text)) {
@@ -1602,14 +1581,14 @@ void ConnectionsManager::onEngineRequestEvent(EngineSession &session, EngineEven
             request->completed = true;
             removeRequestFromGuid(token);
             runningRequests.erase(iter);
-            processRequestQueue(0, 0);
+            processRequestQueue();
             return;
         }
         if (event.code == 303) {
             uint32_t migrateTo = parseMigrateError(event.text);
             if (migrateTo != DEFAULT_DATACENTER_ID && acceptsMigrateError(session.datacenterId, migrateTo)) {
                 moveToDatacenter(migrateTo);
-                processRequestQueue(0, 0);
+                processRequestQueue();
                 return;
             }
         }
@@ -1626,5 +1605,5 @@ void ConnectionsManager::onEngineRequestEvent(EngineSession &session, EngineEven
     }
     result.reset();
     delete data;
-    processRequestQueue(0, 0);
+    processRequestQueue();
 }

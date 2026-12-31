@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.preferences.components;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
@@ -29,7 +30,7 @@ public final class MessageSettingsPreview extends SettingsPreview {
         int hour = PreviewMessageCell.evening();
         PreviewMessageCell forward = new PreviewMessageCell(context, account, owner.getResourceProvider());
         TLRPC.TL_message concert = PreviewMessageCell.text(1, hour + 42 * 60 + 53, true, getString(R.string.NM_CP_Concert));
-        concert.fwd_from = new TLRPC.TL_messageFwdHeader();
+        concert.fwd_from = new TLGen_MessageFwdHeader_messageFwdHeader();
         concert.fwd_from.flags = 32;
         concert.fwd_from.from_name = getString(R.string.NM_CP_Park);
         concert.fwd_from.date = concert.date - 79 * 60;
@@ -43,7 +44,7 @@ public final class MessageSettingsPreview extends SettingsPreview {
         answer.reply_to.flags = 16;
         answer.reply_to.reply_to_msg_id = answer.replyMessage.id;
         answer.flags |= TLRPC.MESSAGE_FLAG_REPLY;
-        TLRPC.TL_webPage page = new TLRPC.TL_webPage();
+        TLGen_WebPage_webPage page = new TLGen_WebPage_webPage();
         page.flags = 2 | 4 | 8;
         page.site_name = getString(R.string.NM_CP_Map);
         page.title = getString(R.string.NM_CP_Stage);

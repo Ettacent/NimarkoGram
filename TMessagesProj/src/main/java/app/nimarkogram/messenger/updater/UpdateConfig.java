@@ -102,8 +102,11 @@ public final class UpdateConfig {
     }
 
     public static void setLastUpdate(String version, int versionCode, String url, String changelog, String size, String uploadDate, String changelogs, long sizeBytes, String sha256) {
-        prefs().edit()
-                .putString("lastUpdateVersion", version == null ? "" : version)
+        SharedPreferences settings = prefs();
+        SharedPreferences.Editor editor = settings.edit();
+        int previousCode = settings.getInt("lastUpdateVersionCode", 0);
+        if (previousCode > 0 && previousCode != versionCode) editor.remove("apkSha256");
+        editor.putString("lastUpdateVersion", version == null ? "" : version)
                 .putInt("lastUpdateVersionCode", versionCode)
                 .putString("lastUpdateUrl", url == null ? "" : url)
                 .putString("lastUpdateChangelog", changelog == null ? "" : changelog)

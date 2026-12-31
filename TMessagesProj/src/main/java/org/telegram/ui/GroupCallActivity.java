@@ -130,9 +130,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
-import org.telegram.tgnet.tl.TL_account;
-import org.telegram.tgnet.tl.TL_phone;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
@@ -338,12 +336,12 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
     PrivateVideoPreviewDialog previewDialog;
 
-    private TLRPC.Peer selfPeer;
+    private TLGen_Peer selfPeer;
     private TLObject userSwitchObject;
 
     private final Paint listViewBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private final ArrayList<TLRPC.GroupCallParticipant> oldParticipants = new ArrayList<>();
+    private final ArrayList<TLGen_GroupCallParticipant> oldParticipants = new ArrayList<>();
     private final ArrayList<ChatObject.VideoParticipant> oldVideoParticipants = new ArrayList<>();
     private final ArrayList<Long> oldInvited = new ArrayList<>();
     private final ArrayList<Long> oldShadyJoin = new ArrayList<>();
@@ -369,9 +367,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private float switchToButtonInt2;
     private ValueAnimator scheduleAnimator;
 
-    private TLRPC.InputPeer schedulePeer;
+    private TLGen_InputPeer schedulePeer;
     @Nullable
-    public TLRPC.Chat currentChat;
+    public TLGen_Chat currentChat;
     public ChatObject.Call call;
     private final boolean scheduleHasFewPeers;
     private final String scheduledHash;
@@ -719,7 +717,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
         private RLottieImageView imageView;
         private TextView textView;
-        private TLRPC.GroupCallParticipant currentParticipant;
+        private TLGen_GroupCallParticipant currentParticipant;
         private RLottieDrawable speakerDrawable;
 
         private boolean captured;
@@ -738,7 +736,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         private float[] volumeAlphas = new float[3];
         private boolean dragging;
 
-        public VolumeSlider(Context context, TLRPC.GroupCallParticipant participant) {
+        public VolumeSlider(Context context, TLGen_GroupCallParticipant participant) {
             super(context);
             setWillNotDraw(false);
             currentParticipant = participant;
@@ -882,7 +880,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             final long id = MessageObject.getPeerId(currentParticipant.peer);
             final boolean stream = isStreamParticipant(currentParticipant);
             if (!stream) {
-                TLRPC.GroupCallParticipant active = call.participants.get(id);
+                TLGen_GroupCallParticipant active = call.participants.get(id);
                 if (active == null) {
                     return;
                 }
@@ -1158,7 +1156,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         if (id == NotificationCenter.groupCallUpdated) {
             Long callId = (Long) args[1];
             if (call != null && call.call != null && call.call.id == callId) {
-                if (call.call instanceof TLRPC.TL_groupCallDiscarded) {
+                if (call.call instanceof TLGen_GroupCall_groupCallDiscarded) {
                     dismiss();
                 } else {
                     if (creatingServiceTime == 0 && (muteButtonState == MUTE_BUTTON_STATE_CANCEL_REMINDER || muteButtonState == MUTE_BUTTON_STATE_START_NOW || muteButtonState == MUTE_BUTTON_STATE_SET_REMINDER) && !call.isScheduled()) {
@@ -1238,9 +1236,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                             }
                             boolean hasInDialogs = false;
                             try {
-                                ArrayList<TLRPC.Dialog> dialogs = accountInstance.getMessagesController().getAllDialogs();
+                                ArrayList<TLGen_Dialog> dialogs = accountInstance.getMessagesController().getAllDialogs();
                                 if (dialogs != null) {
-                                    for (TLRPC.Dialog dialog : dialogs) {
+                                    for (TLGen_Dialog dialog : dialogs) {
                                         if (dialog.id == justJoinedId) {
                                             hasInDialogs = true;
                                             break;
@@ -1249,12 +1247,12 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                                 }
                             } catch (Exception ignore) {}
                             if (DialogObject.isUserDialog(justJoinedId)) {
-                                TLRPC.User user = accountInstance.getMessagesController().getUser(justJoinedId);
+                                TLGen_User user = accountInstance.getMessagesController().getUser(justJoinedId);
                                 if (user != null && (call.call.participants_count < 250 || UserObject.isContact(user) || user.verified || hasInDialogs)) {
                                     getUndoView().showWithAction(0, UndoView.ACTION_VOIP_USER_JOINED, user, currentChat, null, null);
                                 }
                             } else {
-                                TLRPC.Chat chat = accountInstance.getMessagesController().getChat(-justJoinedId);
+                                TLGen_Chat chat = accountInstance.getMessagesController().getChat(-justJoinedId);
                                 if (chat != null && (call.call.participants_count < 250 || !ChatObject.isNotInChat(chat) || chat.verified || hasInDialogs)) {
                                     getUndoView().showWithAction(0, UndoView.ACTION_VOIP_USER_JOINED, chat, currentChat, null, null);
                                 }
@@ -1322,14 +1320,14 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 dismiss();
             }
         } else if (id == NotificationCenter.chatInfoDidLoad) {
-            TLRPC.ChatFull chatFull = (TLRPC.ChatFull) args[0];
+            TLGen_ChatFull chatFull = (TLGen_ChatFull) args[0];
             if (chatFull.id == getChatId()) {
                 updateItems();
                 updateState(isShowing(), false);
             }
             long selfId = MessageObject.getPeerId(selfPeer);
             if (call != null && chatFull.id == -selfId) {
-                TLRPC.GroupCallParticipant participant = call.participants.get(selfId);
+                TLGen_GroupCallParticipant participant = call.participants.get(selfId);
                 if (participant != null) {
                     participant.about = chatFull.about;
                     applyCallParticipantUpdates(true);
@@ -1371,9 +1369,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             Long uid = (Long) args[0];
             long selfId = MessageObject.getPeerId(selfPeer);
             if (call != null && selfId == uid) {
-                TLRPC.GroupCallParticipant participant = call.participants.get(selfId);
+                TLGen_GroupCallParticipant participant = call.participants.get(selfId);
                 if (participant != null) {
-                    TLRPC.UserFull userInfo = (TLRPC.UserFull) args[1];
+                    TLGen_UserFull userInfo = (TLGen_UserFull) args[1];
                     participant.about = userInfo.about;
                     applyCallParticipantUpdates(true);
                     AndroidUtilities.updateVisibleRows(listView);
@@ -1419,10 +1417,10 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
         setAmplitude(amplitude * 4000.0f);
         if (call != null && listView != null) {
-            TLRPC.GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
+            TLGen_GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
             if (participant != null) {
                 if (!renderersContainer.inFullscreenMode) {
-                    ArrayList<TLRPC.GroupCallParticipant> array = delayedGroupCallUpdated ? oldParticipants : call.visibleParticipants;
+                    ArrayList<TLGen_GroupCallParticipant> array = delayedGroupCallUpdated ? oldParticipants : call.visibleParticipants;
                     int idx = array.indexOf(participant);
                     if (idx >= 0) {
 
@@ -1621,7 +1619,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         if (changingPermissions) {
             return;
         }
-        TLRPC.Chat newChat = accountInstance.getMessagesController().getChat(getChatId());
+        TLGen_Chat newChat = accountInstance.getMessagesController().getChat(getChatId());
         if (newChat != null) {
             currentChat = newChat;
         }
@@ -1639,7 +1637,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             disableComments.setVisibility(View.GONE);
         }
 
-        TLRPC.GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
+        TLGen_GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
 
         if (call == null || call.isScheduled() || participant != null && !participant.can_self_unmute && participant.muted) {
             noiseItem.setVisibility(View.GONE);
@@ -1808,14 +1806,14 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
     }
 
-    public static void create(LaunchActivity activity, AccountInstance account, TLRPC.Chat scheduleChat, TLRPC.InputPeer schedulePeer, boolean hasFewPeers, String scheduledHash) {
+    public static void create(LaunchActivity activity, AccountInstance account, TLGen_Chat scheduleChat, TLGen_InputPeer schedulePeer, boolean hasFewPeers, String scheduledHash) {
         if (groupCallInstance != null || RtmpStreamActivity.instance != null || activity == null || activity.isFinishing() || activity.isDestroyed() || account == null) return;
         final int accountId = account.getCurrentAccount();
         final long ownerId = account.getUserConfig().getClientUserId();
         final long ownerSession = app.nimarkogram.messenger.notifications.InAppNotifications.session(accountId);
         if (!app.nimarkogram.messenger.notifications.InAppNotifications.isCurrent(accountId, ownerId, ownerSession)) return;
         final ChatObject.Call call;
-        final TLRPC.Chat chat;
+        final TLGen_Chat chat;
         if (schedulePeer != null) {
             if (scheduleChat == null) return;
             call = account.getMessagesController().getGroupCall(scheduleChat.id, false);
@@ -1829,7 +1827,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             final Intent owner = VoIPPreNotificationService.bindOwner(new Intent(), service);
             if (!VoIPPreNotificationService.isCurrentServiceAction(service, owner)) return;
             call = service.groupCall;
-            if (call == null || !(call.call instanceof TLRPC.TL_groupCall)
+            if (call == null || !(call.call instanceof TLGen_GroupCall_groupCall)
                     || call.currentAccount == null || call.currentAccount.getCurrentAccount() != accountId) return;
             if (call.call != null && call.call.rtmp_stream && !call.isScheduled()) {
                 RtmpStreamActivity.create(activity, account, call);
@@ -1848,7 +1846,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private RenderNode renderNodeBlur;
     private float renderNodeBlurScale;
 
-    private GroupCallActivity(Activity context, AccountInstance account, ChatObject.Call groupCall, TLRPC.Chat chat, TLRPC.InputPeer schedulePeer, boolean scheduleHasFewPeers, String scheduledHash) {
+    private GroupCallActivity(Activity context, AccountInstance account, ChatObject.Call groupCall, TLGen_Chat chat, TLGen_InputPeer schedulePeer, boolean scheduleHasFewPeers, String scheduledHash) {
         super(context, true, true, null);
         AndroidUtilities.enableEdgeToEdge(getWindow());
 
@@ -1991,17 +1989,17 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
                     builder.setPositiveButton(getString(R.string.VoipGroupEnd), (dialogInterface, i) -> {
                         if (call.isScheduled()) {
-                            TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
+                            TLGen_ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
                             if (chatFull != null) {
                                 chatFull.flags &= ~2097152;
                                 chatFull.call = null;
                                 accountInstance.getNotificationCenter().postNotificationName(NotificationCenter.groupCallUpdated, getChatId(), call.call.id, false);
                             }
-                            TL_phone.discardGroupCall req = new TL_phone.discardGroupCall();
+                            TLMethod_phone_discardGroupCall req = new TLMethod_phone_discardGroupCall();
                             req.call = call.getInputGroupCall();
                             accountInstance.getConnectionsManager().sendRequest(req, (response, error) -> {
-                                if (response instanceof TLRPC.TL_updates) {
-                                    TLRPC.TL_updates updates = (TLRPC.TL_updates) response;
+                                if (response instanceof TLGen_Updates_updates) {
+                                    TLGen_Updates_updates updates = (TLGen_Updates_updates) response;
                                     accountInstance.getMessagesController().processUpdates(updates, false);
                                 }
                             });
@@ -2229,7 +2227,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         if (call == null || peer1 == null) {
                             return;
                         }
-                        final TLRPC.Peer selectedPeer = getCallJoinPeer(peer1);
+                        final TLGen_Peer selectedPeer = getCallJoinPeer(peer1);
                         final long selectedId = MessageObject.getPeerId(selectedPeer);
                         if (selectedId == 0) {
                             return;
@@ -2241,16 +2239,16 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                             }
                             selfPeer = selectedPeer;
                             GroupCallActivity.this.schedulePeer = peer1;
-                            TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
+                            TLGen_ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
                             if (chatFull != null) {
                                 chatFull.groupcall_default_join_as = selfPeer;
-                                if (chatFull instanceof TLRPC.TL_chatFull) {
+                                if (chatFull instanceof TLGen_ChatFull_chatFull) {
                                     chatFull.flags |= 32768;
                                 } else {
                                     chatFull.flags |= 67108864;
                                 }
                             }
-                            TL_phone.saveDefaultGroupCallJoinAs req = new TL_phone.saveDefaultGroupCallJoinAs();
+                            TLMethod_phone_saveDefaultGroupCallJoinAs req = new TLMethod_phone_saveDefaultGroupCallJoinAs();
                             req.peer = MessagesController.getInputPeer(currentChat);
                             req.join_as = peer1;
                             accountInstance.getConnectionsManager().sendRequest(req, (response, error) -> {
@@ -2359,7 +2357,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             }
         });
 
-        TLRPC.InputPeer peer;
+        TLGen_InputPeer peer;
         if (schedulePeer != null) {
             peer = schedulePeer;
         } else {
@@ -2369,10 +2367,10 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
         VoIPService.audioLevelsCallback = (uids, levels, voice) -> {
             for (int a = 0; a < uids.length; a++) {
-                TLRPC.GroupCallParticipant participant = call.participantsBySources.get(uids[a]);
+                TLGen_GroupCallParticipant participant = call.participantsBySources.get(uids[a]);
                 if (participant != null) {
                     if (!renderersContainer.inFullscreenMode) {
-                        ArrayList<TLRPC.GroupCallParticipant> array = delayedGroupCallUpdated ? oldParticipants : call.visibleParticipants;
+                        ArrayList<TLGen_GroupCallParticipant> array = delayedGroupCallUpdated ? oldParticipants : call.visibleParticipants;
                         int idx = array.indexOf(participant);
                         if (idx >= 0) {
                             RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(idx + listAdapter.usersStartRow);
@@ -3571,11 +3569,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
                     ItemOptions.makeOptions(container, resourcesProvider, cell)
                         .addIf(invited.isCalling(), R.drawable.msg_endcall, getString(R.string.GroupCallStopCallingInvite), () -> {
-                            final TL_phone.declineConferenceCallInvite req = new TL_phone.declineConferenceCallInvite();
+                            final TLMethod_phone_declineConferenceCallInvite req = new TLMethod_phone_declineConferenceCallInvite();
                             req.msg_id = invited.msg_id;
                             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> {
-                                if (res instanceof TLRPC.Updates) {
-                                    MessagesController.getInstance(currentAccount).processUpdates((TLRPC.Updates) res, false);
+                                if (res instanceof TLGen_Updates) {
+                                    MessagesController.getInstance(currentAccount).processUpdates((TLGen_Updates) res, false);
                                 }
                             });
                             if (call != null) {
@@ -3585,11 +3583,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                             }
                         })
                         .add(R.drawable.msg_remove, getString(R.string.GroupCallDiscardInvite), () -> {
-                            final TL_phone.declineConferenceCallInvite req = new TL_phone.declineConferenceCallInvite();
+                            final TLMethod_phone_declineConferenceCallInvite req = new TLMethod_phone_declineConferenceCallInvite();
                             req.msg_id = invited.msg_id;
                             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> {
-                                if (res instanceof TLRPC.Updates) {
-                                    MessagesController.getInstance(currentAccount).processUpdates((TLRPC.Updates) res, false);
+                                if (res instanceof TLGen_Updates) {
+                                    MessagesController.getInstance(currentAccount).processUpdates((TLGen_Updates) res, false);
                                 }
                             });
                             final ArrayList<Integer> ids = new ArrayList<>();
@@ -3622,7 +3620,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     getLink(false);
                     return;
                 }
-                TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
+                TLGen_ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
                 if (chatFull == null) {
                     return;
                 }
@@ -3667,37 +3665,37 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         for (final long userId : users) {
                             call.addInvitedUser(userId);
 
-                            final TL_phone.inviteConferenceCallParticipant req = new TL_phone.inviteConferenceCallParticipant();
-                            req.call = new TLRPC.TL_inputGroupCall();
+                            final TLMethod_phone_inviteConferenceCallParticipant req = new TLMethod_phone_inviteConferenceCallParticipant();
+                            req.call = new TLGen_InputGroupCall_inputGroupCall();
                             req.call.id = call.call.id;
                             req.call.access_hash = call.call.access_hash;
                             req.user_id = MessagesController.getInstance(currentAccount).getInputUser(userId);
                             req.video = video;
                             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> {
-                                if (res instanceof TLRPC.Updates) {
-                                    final TLRPC.Updates updates = (TLRPC.Updates) res;
+                                if (res instanceof TLGen_Updates) {
+                                    final TLGen_Updates updates = (TLGen_Updates) res;
                                     MessagesController.getInstance(currentAccount).processUpdates(updates, false);
                                     AndroidUtilities.runOnUIThread(() -> {
                                         int msg_id = 0;
-                                        if (updates.update instanceof TL_update.TL_updateNewMessage) {
-                                            final TL_update.TL_updateNewMessage updateNewMessage = (TL_update.TL_updateNewMessage) updates.update;
-                                            if (updateNewMessage.message != null && updateNewMessage.message.action instanceof TLRPC.TL_messageActionConferenceCall) {
+                                        if (updates.update instanceof TLGen_Update_updateNewMessage) {
+                                            final TLGen_Update_updateNewMessage updateNewMessage = (TLGen_Update_updateNewMessage) updates.update;
+                                            if (updateNewMessage.message != null && updateNewMessage.message.action instanceof TLGen_MessageAction_messageActionConferenceCall) {
                                                 msg_id = updateNewMessage.message.id;
                                             }
-                                        } else if (updates.update instanceof TL_update.TL_updateMessageID) {
-                                            final TL_update.TL_updateMessageID u = (TL_update.TL_updateMessageID) updates.update;
+                                        } else if (updates.update instanceof TLGen_Update_updateMessageID) {
+                                            final TLGen_Update_updateMessageID u = (TLGen_Update_updateMessageID) updates.update;
                                             msg_id = u.id;
                                         } else if (updates.updates != null) {
                                             for (int i = 0; i < updates.updates.size(); ++i) {
-                                                final TLRPC.Update u = updates.updates.get(i);
-                                                if (u instanceof TL_update.TL_updateNewMessage) {
-                                                    final TL_update.TL_updateNewMessage updateNewMessage = (TL_update.TL_updateNewMessage) u;
-                                                    if (updateNewMessage.message != null && updateNewMessage.message.action instanceof TLRPC.TL_messageActionConferenceCall) {
+                                                final TLGen_Update u = updates.updates.get(i);
+                                                if (u instanceof TLGen_Update_updateNewMessage) {
+                                                    final TLGen_Update_updateNewMessage updateNewMessage = (TLGen_Update_updateNewMessage) u;
+                                                    if (updateNewMessage.message != null && updateNewMessage.message.action instanceof TLGen_MessageAction_messageActionConferenceCall) {
                                                         msg_id = updateNewMessage.message.id;
                                                         break;
                                                     }
-                                                } else if (u instanceof TL_update.TL_updateMessageID) {
-                                                    msg_id = ((TL_update.TL_updateMessageID) u).id;
+                                                } else if (u instanceof TLGen_Update_updateMessageID) {
+                                                    msg_id = ((TLGen_Update_updateMessageID) u).id;
                                                     break;
                                                 }
                                             }
@@ -3712,8 +3710,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                                 }
                                 if (invitedCount.incrementAndGet() == totalCount && !restrictedUsers.isEmpty()) {
                                     AndroidUtilities.runOnUIThread(() -> {
-                                        final TL_account.getRequirementsToContact req3 = new TL_account.getRequirementsToContact();
-                                        ArrayList<TLRPC.User> users2 = new ArrayList<>();
+                                        final TLMethod_users_getRequirementsToContact req3 = new TLMethod_users_getRequirementsToContact();
+                                        ArrayList<TLGen_User> users2 = new ArrayList<>();
                                         ArrayList<Long> premiumBlockedUsers = new ArrayList<>();
                                         ArrayList<Long> premiumInviteBlockedUsers = new ArrayList<>();
                                         for (long userId1 : restrictedUsers) {
@@ -3735,9 +3733,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                                         } else {
                                             ConnectionsManager.getInstance(currentAccount).sendRequest(req3, (res3, err3) -> AndroidUtilities.runOnUIThread(() -> {
                                                 if (res3 instanceof Vector) {
-                                                    Vector<TL_account.RequirementToContact> result = (Vector<TL_account.RequirementToContact>) res3;
+                                                    Vector<TLGen_RequirementToContact> result = (Vector<TLGen_RequirementToContact>) res3;
                                                     for (int i = 0; i < Math.min(users2.size(), result.objects.size()); ++i) {
-                                                        if (result.objects.get(i) instanceof TL_account.requirementToContactPremium) {
+                                                        if (result.objects.get(i) instanceof TLGen_RequirementToContact_requirementToContactPremium) {
                                                             premiumBlockedUsers.add(users2.get(i).id);
                                                         }
                                                     }
@@ -4379,11 +4377,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
                     } catch (Exception ignored) {}
                     startingGroupCall = true;
-                    TL_phone.startScheduledGroupCall req = new TL_phone.startScheduledGroupCall();
+                    TLMethod_phone_startScheduledGroupCall req = new TLMethod_phone_startScheduledGroupCall();
                     req.call = call.getInputGroupCall();
                     accountInstance.getConnectionsManager().sendRequest(req, (response, error) -> {
                         if (response != null) {
-                            accountInstance.getMessagesController().processUpdates((TLRPC.Updates) response, false);
+                            accountInstance.getMessagesController().processUpdates((TLGen_Updates) response, false);
                         }
                     });
                 } else if (muteButtonState == MUTE_BUTTON_STATE_CANCEL_REMINDER || muteButtonState == MUTE_BUTTON_STATE_SET_REMINDER) {
@@ -4392,13 +4390,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                             reminderHintView.hide();
                         }
                     }
-                    TL_phone.toggleGroupCallStartSubscription req = new TL_phone.toggleGroupCallStartSubscription();
+                    TLMethod_phone_toggleGroupCallStartSubscription req = new TLMethod_phone_toggleGroupCallStartSubscription();
                     req.call = call.getInputGroupCall();
                     call.call.schedule_start_subscribed = !call.call.schedule_start_subscribed;
                     req.subscribed = call.call.schedule_start_subscribed;
                     accountInstance.getConnectionsManager().sendRequest(req, (response, error) -> {
                         if (response != null) {
-                            accountInstance.getMessagesController().processUpdates((TLRPC.Updates) response, false);
+                            accountInstance.getMessagesController().processUpdates((TLGen_Updates) response, false);
                         }
                     });
                     updateMuteButton(call.call.schedule_start_subscribed ? MUTE_BUTTON_STATE_CANCEL_REMINDER : MUTE_BUTTON_STATE_SET_REMINDER, true);
@@ -4955,7 +4953,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
                 final long dialogId = avatarsViewPager.getDialogId();
                 if (dialogId > 0) {
-                    TLRPC.User user = accountInstance.getMessagesController().getUser(dialogId);
+                    TLGen_User user = accountInstance.getMessagesController().getUser(dialogId);
                     final ImageLocation imageLocation = ImageLocation.getForUserOrChat(accountInstance.getCurrentAccount(), user, ImageLocation.TYPE_BIG);
                     final ImageLocation thumbLocation = ImageLocation.getForUserOrChat(accountInstance.getCurrentAccount(), user, ImageLocation.TYPE_SMALL);
                     avatarsViewPager.initIfEmpty(null, imageLocation, thumbLocation, false);
@@ -5169,7 +5167,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     }
                     return;
                 }
-                final TLRPC.GroupCallParticipant participant = call != null ? call.participantsBySources.get(ssrc) : null;
+                final TLGen_GroupCallParticipant participant = call != null ? call.participantsBySources.get(ssrc) : null;
                 if (participant != null) {
                     liveCaptionsView.setCaption(accountInstance.getCurrentAccount(), MessageObject.getPeerId(participant.peer), id, text, ended);
                 }
@@ -5520,21 +5518,21 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 scheduleStartAt = (int) (calendar.getTimeInMillis() / 1000);
                 updateScheduleUI(false);
 
-                TL_phone.createGroupCall req = new TL_phone.createGroupCall();
+                TLMethod_phone_createGroupCall req = new TLMethod_phone_createGroupCall();
                 req.peer = MessagesController.getInputPeer(chat);
                 req.random_id = Utilities.random.nextInt();
                 req.schedule_date = scheduleStartAt;
                 req.flags |= 2;
                 account.getConnectionsManager().sendRequest(req, (response, error) -> {
                     if (response != null) {
-                        TLRPC.Updates updates = (TLRPC.Updates) response;
+                        TLGen_Updates updates = (TLGen_Updates) response;
                         for (int a = 0; a < updates.updates.size(); a++) {
-                            TLRPC.Update update = updates.updates.get(a);
-                            if (update instanceof TL_update.TL_updateGroupCall) {
-                                TL_update.TL_updateGroupCall updateGroupCall = (TL_update.TL_updateGroupCall) update;
+                            TLGen_Update update = updates.updates.get(a);
+                            if (update instanceof TLGen_Update_updateGroupCall) {
+                                TLGen_Update_updateGroupCall updateGroupCall = (TLGen_Update_updateGroupCall) update;
                                 AndroidUtilities.runOnUIThread(() -> {
                                     call = new ChatObject.Call();
-                                    call.call = new TLRPC.TL_groupCall();
+                                    call.call = new TLGen_GroupCall_groupCall();
                                     call.call.participants_count = 0;
                                     call.call.version = 1;
                                     call.call.can_start_video = true;
@@ -6156,7 +6154,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         int speakingIndex = 0;
         for (int i = 0; i < call.currentSpeakingPeers.size(); i++) {
             long key = call.currentSpeakingPeers.keyAt(i);
-            TLRPC.GroupCallParticipant participant = call.currentSpeakingPeers.get(key);
+            TLGen_GroupCallParticipant participant = call.currentSpeakingPeers.get(key);
             if (participant.self || renderersContainer.isVisible(participant) || visiblePeerIds.get(key, 0) == 1) {
                 continue;
             }
@@ -6165,8 +6163,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 spannableStringBuilder = new SpannableStringBuilder();
             }
             if (speakingIndex < 2) {
-                TLRPC.User user = peerId > 0 ? MessagesController.getInstance(currentAccount).getUser(peerId) : null;
-                TLRPC.Chat chat = peerId < 0 ? MessagesController.getInstance(currentAccount).getChat(-peerId) : null;
+                TLGen_User user = peerId > 0 ? MessagesController.getInstance(currentAccount).getUser(peerId) : null;
+                TLGen_Chat chat = peerId < 0 ? MessagesController.getInstance(currentAccount).getChat(-peerId) : null;
                 if (user == null && chat == null) {
                     continue;
                 }
@@ -6459,9 +6457,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private String[] invites = new String[2];
 
     private void getLink(boolean copy) {
-        TLRPC.Chat newChat = accountInstance.getMessagesController().getChat(getChatId());
+        TLGen_Chat newChat = accountInstance.getMessagesController().getChat(getChatId());
         if (newChat != null && !ChatObject.isPublic(newChat)) {
-            TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
+            TLGen_ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
             String url, username;
             if (!TextUtils.isEmpty(username = ChatObject.getPublicUsername(currentChat))) {
                 url = accountInstance.getMessagesController().linkPrefix + "/" + username;
@@ -6469,11 +6467,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 url = chatFull != null && chatFull.exported_invite != null ? chatFull.exported_invite.link : null;
             }
             if (TextUtils.isEmpty(url)) {
-                TLRPC.TL_messages_exportChatInvite req = new TLRPC.TL_messages_exportChatInvite();
+                TLMethod_messages_exportChatInvite req = new TLMethod_messages_exportChatInvite();
                 req.peer = MessagesController.getInputPeer(currentChat);
                 accountInstance.getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (response instanceof TLRPC.TL_chatInviteExported) {
-                        TLRPC.TL_chatInviteExported invite = (TLRPC.TL_chatInviteExported) response;
+                    if (response instanceof TLGen_ExportedChatInvite) {
+                        TLGen_ExportedChatInvite invite = (TLGen_ExportedChatInvite) response;
                         if (chatFull != null) {
                             chatFull.exported_invite = invite;
                         } else {
@@ -6490,12 +6488,12 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             }
             for (int a = 0; a < 2; a++) {
                 int num = a;
-                TL_phone.exportGroupCallInvite req = new TL_phone.exportGroupCallInvite();
+                TLMethod_phone_exportGroupCallInvite req = new TLMethod_phone_exportGroupCallInvite();
                 req.call = call.getInputGroupCall();
                 req.can_self_unmute = a == 1;
                 accountInstance.getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (response instanceof TL_phone.exportedGroupCallInvite) {
-                        TL_phone.exportedGroupCallInvite invite = (TL_phone.exportedGroupCallInvite) response;
+                    if (response instanceof TLGen_phone_ExportedGroupCallInvite) {
+                        TLGen_phone_ExportedGroupCallInvite invite = (TLGen_phone_ExportedGroupCallInvite) response;
                         invites[num] = invite.link;
                     } else {
                         invites[num] = "";
@@ -6556,7 +6554,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             }
             shareAlert = new ShareAlert(getContext(), null, null, message, urlMuted, false, urlUnmuted, urlMuted, false, true) {
                 @Override
-                protected void onSend(LongSparseArray<TLRPC.Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
+                protected void onSend(LongSparseArray<TLGen_Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
                     if (!showToast) return;
                     if (dids.size() == 1) {
                         getUndoView().showWithAction(dids.valueAt(0).id, UndoView.ACTION_VOIP_INVITE_LINK_SENT, count);
@@ -6587,20 +6585,20 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         if (call == null) {
             return;
         }
-        TLRPC.User user = accountInstance.getMessagesController().getUser(id);
+        TLGen_User user = accountInstance.getMessagesController().getUser(id);
         if (user == null) {
             return;
         }
         final AlertDialog[] progressDialog = new AlertDialog[]{new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER)};
-        TL_phone.inviteToGroupCall req = new TL_phone.inviteToGroupCall();
+        TLMethod_phone_inviteToGroupCall req = new TLMethod_phone_inviteToGroupCall();
         req.call = call.getInputGroupCall();
-        TLRPC.TL_inputUser inputUser = new TLRPC.TL_inputUser();
+        TLGen_InputUser_inputUser inputUser = new TLGen_InputUser_inputUser();
         inputUser.user_id = user.id;
         inputUser.access_hash = user.access_hash;
         req.users.add(inputUser);
         int requestId = accountInstance.getConnectionsManager().sendRequest(req, (response, error) -> {
             if (response != null) {
-                accountInstance.getMessagesController().processUpdates((TLRPC.Updates) response, false);
+                accountInstance.getMessagesController().processUpdates((TLGen_Updates) response, false);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (call != null && !delayedGroupCallUpdated) {
                         call.addInvitedUser(id);
@@ -6835,7 +6833,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 getUndoView().showWithAction(0, UndoView.ACTION_VOIP_USER_CHANGED, userSwitchObject, currentChat, null, null);
                 userSwitchObject = null;
             }
-            TLRPC.GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
+            TLGen_GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
             if (!voIPService.micSwitching && participant != null && !participant.can_self_unmute && participant.muted && !canManageCall()) {
                 cancelMutePress();
                 if (participant.raise_hand_rating != 0) {
@@ -6861,7 +6859,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
         boolean outgoingVideoIsActive = VoIPService.getSharedInstance() != null && VoIPService.getSharedInstance().getVideoState(false) == Instance.VIDEO_STATE_ACTIVE;
 
-        TLRPC.GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
+        TLGen_GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
         boolean mutedByAdmin = participant != null && !participant.can_self_unmute && participant.muted && !canManageCall();
         boolean cameraButtonVisible;
         boolean flipButtonVisible;
@@ -6940,7 +6938,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
 
         final boolean outgoingVideoIsActive = VoIPService.getSharedInstance() != null && VoIPService.getSharedInstance().getVideoState(false) == Instance.VIDEO_STATE_ACTIVE;
-        TLRPC.GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
+        TLGen_GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
         boolean mutedByAdmin = participant != null && !participant.can_self_unmute && participant.muted && !canManageCall();
         boolean cameraButtonVisible;
         boolean flipButtonVisible;
@@ -7100,7 +7098,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             newSubtext = getString(R.string.VoipMutedTapedForSpeakInfo);
             changed = bigMicDrawable.setCustomEndFrame(136);
         } else {
-            TLRPC.GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
+            TLGen_GroupCallParticipant participant = call.participants.get(MessageObject.getPeerId(selfPeer));
             if (mutedByAdmin = participant != null && !participant.can_self_unmute && participant.muted && !canManageCall()) {
                 if (muteButtonState == MUTE_BUTTON_STATE_CANCEL_REMINDER) {
                     changed = bigMicDrawable.setCustomEndFrame(311);
@@ -7321,7 +7319,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         final long selfId = service.getSelfId();
         service.hangUp(discard ? 1 : 0);
         if (call != null) {
-            TLRPC.GroupCallParticipant participant = call.participants.get(selfId);
+            TLGen_GroupCallParticipant participant = call.participants.get(selfId);
             if (participant != null) {
                 call.participants.delete(selfId);
                 call.sortedParticipants.remove(participant);
@@ -7337,7 +7335,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             }
 
             for (int i = 0; i < call.sortedParticipants.size(); i++) {
-                TLRPC.GroupCallParticipant participant1 = call.sortedParticipants.get(i);
+                TLGen_GroupCallParticipant participant1 = call.sortedParticipants.get(i);
                 participant1.lastActiveDate = participant1.lastSpeakTime;
             }
         }
@@ -7358,7 +7356,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
         final Intent actionOwner = VoIPPreNotificationService.bindOwner(new Intent(), service);
         if (!VoIPPreNotificationService.isCurrentServiceAction(service, actionOwner)) return;
-        TLRPC.Chat currentChat = service.getChat();
+        TLGen_Chat currentChat = service.getChat();
         ChatObject.Call call = service.groupCall;
 
         if (doNotAsk || !ChatObject.canManageCalls(currentChat)) {
@@ -7454,7 +7452,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
     private AnimatorSet scrimAnimatorSet;
     private ActionBarPopupWindow scrimPopupWindow;
 
-    private boolean isStreamParticipant(TLRPC.GroupCallParticipant participant) {
+    private boolean isStreamParticipant(TLGen_GroupCallParticipant participant) {
         return participant != null && call != null && call.rtmpStreamParticipant != null &&
                 call.rtmpStreamParticipant.participant == participant;
     }
@@ -7464,8 +7462,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         return service != null && call != null && service.groupCall == call && service.getAccount() == currentAccount ? service : null;
     }
 
-    private TLRPC.Peer getCallJoinPeer(TLRPC.InputPeer peer) {
-        if (peer == null || peer instanceof TLRPC.TL_inputPeerSelf) {
+    private TLGen_Peer getCallJoinPeer(TLGen_InputPeer peer) {
+        if (peer == null || peer instanceof TLGen_InputPeer_inputPeerSelf) {
             return accountInstance.getMessagesController().getPeer(accountInstance.getUserConfig().getClientUserId());
         }
         return MessagesController.getPeerFromInputPeer(peer);
@@ -7473,9 +7471,9 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
     private TLObject getCallParticipantObject(long peerId) {
         if (peerId > 0) {
-            TLRPC.User user = accountInstance.getMessagesController().getUser(peerId);
+            TLGen_User user = accountInstance.getMessagesController().getUser(peerId);
             if (user == null) {
-                TLRPC.User self = accountInstance.getUserConfig().getCurrentUser();
+                TLGen_User self = accountInstance.getUserConfig().getCurrentUser();
                 if (self != null && self.id == peerId) {
                     return self;
                 }
@@ -7483,13 +7481,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             return user;
         }
         if (peerId < 0) {
-            TLRPC.Chat chat = accountInstance.getMessagesController().getChat(-peerId);
+            TLGen_Chat chat = accountInstance.getMessagesController().getChat(-peerId);
             return chat == null && currentChat != null && currentChat.id == -peerId ? currentChat : chat;
         }
         return null;
     }
 
-    private void processSelectedOption(TLRPC.GroupCallParticipant participant, long peerId, int option) {
+    private void processSelectedOption(TLGen_GroupCallParticipant participant, long peerId, int option) {
         VoIPService voIPService = getActiveCallService();
         if (voIPService == null || (participant == null && option != 3)) {
             return;
@@ -7532,12 +7530,12 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
 
             avatarDrawable.setInfo(currentAccount, object);
             String name;
-            if (object instanceof TLRPC.User) {
-                TLRPC.User user = (TLRPC.User) object;
+            if (object instanceof TLGen_User) {
+                TLGen_User user = (TLGen_User) object;
                 imageView.setForUserOrChat(user, avatarDrawable);
                 name = UserObject.getFirstName(user);
             } else {
-                TLRPC.Chat chat = (TLRPC.Chat) object;
+                TLGen_Chat chat = (TLGen_Chat) object;
                 imageView.setForUserOrChat(chat, avatarDrawable);
                 name = chat.title;
             }
@@ -7578,24 +7576,24 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                         return;
                     }
                     if (voIPService.isConference()) {
-                        if (voIPService.conference != null && object instanceof TLRPC.User) {
-                            TLRPC.User user = (TLRPC.User) object;
+                        if (voIPService.conference != null && object instanceof TLGen_User) {
+                            TLGen_User user = (TLGen_User) object;
                             voIPService.conference.kick(user.id);
                             call.addKickedUser(user.id);
                             getUndoView().showWithAction(0, UndoView.ACTION_VOIP_KICKED, user, null, null, null);
                         }
-                    } else if (object instanceof TLRPC.User) {
-                        TLRPC.User user = (TLRPC.User) object;
+                    } else if (object instanceof TLGen_User) {
+                        TLGen_User user = (TLGen_User) object;
                         accountInstance.getMessagesController().deleteParticipantFromChat(getChatId(), user);
                         getUndoView().showWithAction(0, UndoView.ACTION_VOIP_REMOVED, user, null, null, null);
                     } else {
-                        TLRPC.Chat chat = (TLRPC.Chat) object;
+                        TLGen_Chat chat = (TLGen_Chat) object;
                         accountInstance.getMessagesController().deleteParticipantFromChat(getChatId(), null, chat, false, false);
                         getUndoView().showWithAction(0, UndoView.ACTION_VOIP_REMOVED, chat, null, null, null);
                     }
                 });
-            } else if (object instanceof TLRPC.User) {
-                TLRPC.User user = (TLRPC.User) object;
+            } else if (object instanceof TLGen_User) {
+                TLGen_User user = (TLGen_User) object;
                 builder.setPositiveButton(getString(R.string.VoipGroupAdd), (dialogInterface, i) -> {
                     if (getActiveCallService() != voIPService) {
                         return;
@@ -7651,7 +7649,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             if (currentAvatarUpdater != null && currentAvatarUpdater.isUploadingImage()) {
                 return;
             }
-            TLRPC.User user = accountInstance.getUserConfig().getCurrentUser();
+            TLGen_User user = accountInstance.getUserConfig().getCurrentUser();
             if (user == null) {
                 return;
             }
@@ -7757,7 +7755,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
 
         boolean showWithAvatarPreview = !isLandscapeMode && !isTabletMode && !AndroidUtilities.isInMultiwindow;
-        TLRPC.GroupCallParticipant participant = view.getParticipant();
+        TLGen_GroupCallParticipant participant = view.getParticipant();
         if (participant == null) {
             return false;
         }
@@ -7851,12 +7849,12 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         ArrayList<Integer> icons = new ArrayList<>(2);
         ArrayList<Integer> options = new ArrayList<>(2);
         boolean isAdmin = false;
-        if (participant.peer instanceof TLRPC.TL_peerUser) {
+        if (participant.peer instanceof TLGen_Peer_peerUser) {
             if (ChatObject.isChannel(currentChat)) {
                 TLRPC.ChannelParticipant p = accountInstance.getMessagesController().getAdminInChannel(participant.peer.user_id, getChatId());
                 isAdmin = p != null && (p instanceof TLRPC.TL_channelParticipantCreator || p.admin_rights != null && p.admin_rights.manage_call);
             } else {
-                TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
+                TLGen_ChatFull chatFull = accountInstance.getMessagesController().getChatFull(getChatId());
                 if (chatFull != null && chatFull.participants != null) {
                     for (int a = 0, N = chatFull.participants.participants.size(); a < N; a++) {
                         TLRPC.ChatParticipant chatParticipant = chatFull.participants.participants.get(a);
@@ -7969,7 +7967,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     return;
                 }
                 long id = MessageObject.getPeerId(participant.peer);
-                TLRPC.GroupCallParticipant active = isStreamParticipant(participant) ? participant : call.participants.get(id);
+                TLGen_GroupCallParticipant active = isStreamParticipant(participant) ? participant : call.participants.get(id);
                 int option = options.get(i);
                 if (active != null || option == 6 || option == 8) {
                     processSelectedOption(active != null ? active : participant, id, option);
@@ -8000,15 +7998,15 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         final ImageLocation imageLocation;
         final ImageLocation thumbLocation;
         if (peerId > 0) {
-            TLRPC.User currentUser = accountInstance.getMessagesController().getUser(peerId);
+            TLGen_User currentUser = accountInstance.getMessagesController().getUser(peerId);
             imageLocation = ImageLocation.getForUserOrChat(accountInstance.getCurrentAccount(), currentUser, ImageLocation.TYPE_BIG);
             thumbLocation = ImageLocation.getForUserOrChat(accountInstance.getCurrentAccount(), currentUser, ImageLocation.TYPE_SMALL);
-            final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(peerId);
+            final TLGen_UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(peerId);
             if (userFull == null) {
                 MessagesController.getInstance(currentAccount).loadUserInfo(currentUser, false, 0);
             }
         } else {
-            TLRPC.Chat currentChat = accountInstance.getMessagesController().getChat(-peerId);
+            TLGen_Chat currentChat = accountInstance.getMessagesController().getChat(-peerId);
             imageLocation = ImageLocation.getForUserOrChat(accountInstance.getCurrentAccount(), currentChat, ImageLocation.TYPE_BIG);
             thumbLocation = ImageLocation.getForUserOrChat(accountInstance.getCurrentAccount(), currentChat, ImageLocation.TYPE_SMALL);
         }
@@ -8576,7 +8574,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                     break;
                 case VIEW_TYPE_PARTICIPANT: {
                     GroupCallUserCell userCell = (GroupCallUserCell) holder.itemView;
-                    TLRPC.GroupCallParticipant participant;
+                    TLGen_GroupCallParticipant participant;
                     int row = position - usersStartRow;
                     if (delayedGroupCallUpdated) {
                         if (row >= 0 && row < oldParticipants.size()) {
@@ -8938,8 +8936,8 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                 return oldItem.equals(newItem);
             } else if ((newItemPosition >= listAdapter.usersStartRow && newItemPosition < listAdapter.usersEndRow) &&
                     (oldItemPosition >= oldUsersStartRow && oldItemPosition < oldUsersEndRow)) {
-                TLRPC.GroupCallParticipant oldItem = oldParticipants.get(oldItemPosition - oldUsersStartRow);
-                TLRPC.GroupCallParticipant newItem = call.visibleParticipants.get(newItemPosition - listAdapter.usersStartRow);
+                TLGen_GroupCallParticipant oldItem = oldParticipants.get(oldItemPosition - oldUsersStartRow);
+                TLGen_GroupCallParticipant newItem = call.visibleParticipants.get(newItemPosition - listAdapter.usersStartRow);
                 return MessageObject.getPeerId(oldItem.peer) == MessageObject.getPeerId(newItem.peer) && (oldItemPosition == newItemPosition || oldItem.lastActiveDate == oldItem.active_date);
             } else if (newItemPosition >= listAdapter.invitedStartRow && newItemPosition < listAdapter.invitedEndRow &&
                     oldItemPosition >= oldInvitedStartRow && oldItemPosition < oldInvitedEndRow) {
@@ -9000,7 +8998,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             return;
         }
 
-        final TL_phone.toggleGroupCallSettings req = new TL_phone.toggleGroupCallSettings();
+        final TLMethod_phone_toggleGroupCallSettings req = new TLMethod_phone_toggleGroupCallSettings();
         req.call = call.getInputGroupCall();
         req.join_muted = call.call.join_muted;
         accountInstance.getConnectionsManager().sendRequestTyped(req, Utilities.stageQueue::postRunnable, (updates, error) -> {
@@ -9017,7 +9015,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             return;
         }
 
-        final TL_phone.toggleGroupCallSettings req = new TL_phone.toggleGroupCallSettings();
+        final TLMethod_phone_toggleGroupCallSettings req = new TLMethod_phone_toggleGroupCallSettings();
         req.call = call.getInputGroupCall();
         req.messages_enabled = enabled;
         pendingCommentsEnabled = enabled;
@@ -9071,11 +9069,11 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         }
 
         @Override
-        public void didUploadPhoto(TLRPC.InputFile photo, TLRPC.InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
+        public void didUploadPhoto(TLGen_InputFile photo, TLGen_InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
             AndroidUtilities.runOnUIThread(() -> {
                 if (photo != null || video != null || emojiMarkup != null) {
                     if (peerId > 0) {
-                        TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
+                        TLMethod_photos_uploadProfilePhoto req = new TLMethod_photos_uploadProfilePhoto();
                         if (photo != null) {
                             req.file = photo;
                             req.flags |= 1;
@@ -9097,7 +9095,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                                 uploadingImageLocation = null;
                             }
                             if (error == null) {
-                                TLRPC.User user = accountInstance.getMessagesController().getUser(accountInstance.getUserConfig().getClientUserId());
+                                TLGen_User user = accountInstance.getMessagesController().getUser(accountInstance.getUserConfig().getClientUserId());
                                 if (user == null) {
                                     user = accountInstance.getUserConfig().getCurrentUser();
                                     if (user == null) {
@@ -9107,7 +9105,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                                 } else {
                                     accountInstance.getUserConfig().setCurrentUser(user);
                                 }
-                                TLRPC.TL_photos_photo photos_photo = (TLRPC.TL_photos_photo) response;
+                                TLGen_photos_Photo photos_photo = (TLGen_photos_Photo) response;
                                 ArrayList<TLRPC.PhotoSize> sizes = photos_photo.photo.sizes;
                                 TLRPC.PhotoSize small = FileLoader.getClosestPhotoSizeWithSize(sizes, 150);
                                 TLRPC.PhotoSize big = FileLoader.getClosestPhotoSizeWithSize(sizes, 800);
@@ -9143,13 +9141,13 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                                 }
 
                                 accountInstance.getMessagesController().getDialogPhotos(user.id).reset();
-                                ArrayList<TLRPC.User> users = new ArrayList<>();
+                                ArrayList<TLGen_User> users = new ArrayList<>();
                                 users.add(user);
                                 accountInstance.getMessagesStorage().putUsersAndChats(users, null, false, true);
 
                                 final ImageLocation imageLocation;
                                 final ImageLocation thumbLocation;
-                                TLRPC.User currentUser = accountInstance.getMessagesController().getUser(peerId);
+                                TLGen_User currentUser = accountInstance.getMessagesController().getUser(peerId);
                                 imageLocation = ImageLocation.getForUser(accountInstance.getCurrentAccount(), currentUser, ImageLocation.TYPE_BIG);
                                 thumbLocation = ImageLocation.getForUser(accountInstance.getCurrentAccount(), currentUser, ImageLocation.TYPE_SMALL);
                                 ImageLocation thumb = ImageLocation.getForLocal(avatarBig);
@@ -9177,7 +9175,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                                 uploadingImageLocation = null;
                             }
 
-                            TLRPC.Chat currentChat = accountInstance.getMessagesController().getChat(-peerId);
+                            TLGen_Chat currentChat = accountInstance.getMessagesController().getChat(-peerId);
                             ImageLocation imageLocation = ImageLocation.getForChat(currentChat, ImageLocation.TYPE_BIG);
                             ImageLocation thumbLocation = ImageLocation.getForChat(currentChat, ImageLocation.TYPE_SMALL);
                             ImageLocation thumb = ImageLocation.getForLocal(avatarBig);
@@ -9497,7 +9495,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         private void updateEmoji() {
             if (real == null || lastEmoji == null) return;
             final int currentAccount = UserConfig.getProductionAccount();
-            final TLRPC.InputStickerSet inputStickerSet = new TLRPC.TL_inputStickerSetShortName();
+            final TLGen_InputStickerSet inputStickerSet = new TLGen_InputStickerSet_inputStickerSetShortName();
             inputStickerSet.short_name = "StaticEmoji";
             final TLRPC.TL_messages_stickerSet set = MediaDataController.getInstance(currentAccount).getStickerSet(inputStickerSet, 0, false, true, loaded -> updateEmoji());
             if (set == null) return;
@@ -10038,14 +10036,14 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
         final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER);
         progressDialog.showDelayed(300);
 
-        final TL_phone.exportGroupCallInvite req = new TL_phone.exportGroupCallInvite();
-        req.call = new TLRPC.TL_inputGroupCall();
+        final TLMethod_phone_exportGroupCallInvite req = new TLMethod_phone_exportGroupCallInvite();
+        req.call = new TLGen_InputGroupCall_inputGroupCall();
         req.call.id = call.call.id;
         req.call.access_hash = call.call.access_hash;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
             progressDialog.dismiss();
-            if (res instanceof TL_phone.exportedGroupCallInvite) {
-                final TL_phone.exportedGroupCallInvite r = (TL_phone.exportedGroupCallInvite) res;
+            if (res instanceof TLGen_phone_ExportedGroupCallInvite) {
+                final TLGen_phone_ExportedGroupCallInvite r = (TLGen_phone_ExportedGroupCallInvite) res;
                 CallLogActivity.showCallLinkSheet(getContext(), currentAccount, req.call, r.link, resourcesProvider, false, call != null && call.call != null && call.call.creator);
             } else if (err != null) {
                 BulletinFactory.of(topBulletinContainer, new DarkBlueThemeResourcesProvider())
@@ -10278,7 +10276,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
             return;
         }
 
-        final TLRPC.InputGroupCall inputGroupCall = call.getInputGroupCall();
+        final TLGen_InputGroupCall inputGroupCall = call.getInputGroupCall();
         if (inputGroupCall == null) {
             return;
         }

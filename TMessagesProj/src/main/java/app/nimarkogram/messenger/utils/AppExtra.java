@@ -4,10 +4,12 @@
 
 package app.nimarkogram.messenger.utils;
 
+import org.telegram.tlgen.*;
 import android.content.Intent;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.tl.TL_account;
+
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
@@ -68,7 +70,7 @@ public final class AppExtra {
     public static void getRegistrationDate(BaseFragment fragment, Activity parentActivity, long userID, long chatId) {
 
         if (chatId != 0L) {
-            TLRPC.Chat chat = fragment.getMessagesController().getChat(chatId);
+            TLGen_Chat chat = fragment.getMessagesController().getChat(chatId);
             if (chat != null) {
                 CharSequence date;
                 if (ChatObject.isInChat(chat)) {
@@ -96,18 +98,16 @@ public final class AppExtra {
             }
         }
 
-        TLRPC.PeerSettings peerSettings = fragment.getMessagesController() != null
+        TLGen_PeerSettings peerSettings = fragment.getMessagesController() != null
                 ? fragment.getMessagesController().getPeerSettings(userID) : null;
         String regDateFromTelegram = peerSettings != null ? peerSettings.registration_month : null;
 
         if (regDateFromTelegram != null) {
             BulletinFactory.of(fragment.getLayoutContainer(), fragment.getResourceProvider())
-
                     .createSimpleBulletin(R.raw.chats_infotip, regDateFromTelegram)
                     .setDuration(Bulletin.DURATION_PROLONG)
                     .show();
         }
-
     }
 
     public static final class RegistrationInfo {
@@ -130,7 +130,7 @@ public final class AppExtra {
 
     public static RegistrationInfo resolveRegistrationInfo(BaseFragment fragment, long userID) {
         MessagesController mc = fragment != null ? fragment.getMessagesController() : null;
-        TLRPC.PeerSettings peerSettings = mc != null ? mc.getPeerSettings(userID) : null;
+        TLGen_PeerSettings peerSettings = mc != null ? mc.getPeerSettings(userID) : null;
         String regMonth = peerSettings != null ? peerSettings.registration_month : null;
         if (regMonth == null || regMonth.isEmpty()) {
             return new RegistrationInfo(0L, "", "", "", null);
@@ -195,10 +195,10 @@ public final class AppExtra {
         if (parentActivity == null) return;
         try {
             int account = UserConfig.selectedAccount;
-            TLRPC.UserFull full = MessagesController.getInstance(account).getUserFull(userId);
+            TLGen_UserFull full = MessagesController.getInstance(account).getUserFull(userId);
             if (full == null || full.birthday == null) return;
-            TL_account.TL_birthday b = full.birthday;
-            TLRPC.User user = MessagesController.getInstance(account).getUser(userId);
+            TLGen_Birthday b = full.birthday;
+            TLGen_User user = MessagesController.getInstance(account).getUser(userId);
             String title = user != null && user.first_name != null
                     ? "Birthday of " + user.first_name
                     : "Birthday";
@@ -220,13 +220,12 @@ public final class AppExtra {
         }
     }
 
-    public static StringBuilder getProfileDC(TLRPC.User user, TLRPC.Chat chat) {
+    public static StringBuilder getProfileDC(TLGen_User user, TLGen_Chat chat) {
         return getProfileDC(UserConfig.selectedAccount, user, chat);
     }
 
-    public static StringBuilder getProfileDC(int account, TLRPC.User user, TLRPC.Chat chat) {
+    public static StringBuilder getProfileDC(int account, TLGen_User user, TLGen_Chat chat) {
         int dcId = resolveDcId(account, user, chat);
-
         return new StringBuilder("DC: ").append(validProfileDC(dcId)
                 ? profileDCDetails(dcId) : getString(R.string.NumberUnknown));
     }
@@ -260,12 +259,11 @@ public final class AppExtra {
         return LocaleController.formatString(R.string.NM_ProfileInfo_Id, new java.text.DecimalFormat("#,###", symbols).format(id));
     }
 
-    public static int resolveDcId(TLRPC.User user, TLRPC.Chat chat) {
+    public static int resolveDcId(TLGen_User user, TLGen_Chat chat) {
         return resolveDcId(UserConfig.selectedAccount, user, chat);
     }
 
-    public static int resolveDcId(int account, TLRPC.User user, TLRPC.Chat chat) {
-
+    public static int resolveDcId(int account, TLGen_User user, TLGen_Chat chat) {
         if (chat != null && chat.photo != null && chat.photo.dc_id > 0) {
             return chat.photo.dc_id;
         }
@@ -293,7 +291,7 @@ public final class AppExtra {
             return user.photo.dc_id;
         }
 
-        TLRPC.UserFull userFull = MessagesController.getInstance(account).getUserFull(user.id);
+        TLGen_UserFull userFull = MessagesController.getInstance(account).getUserFull(user.id);
         if (userFull != null) {
             if (userFull.profile_photo != null && userFull.profile_photo.dc_id > 0) {
                 return userFull.profile_photo.dc_id;
@@ -309,16 +307,15 @@ public final class AppExtra {
     private static volatile Field cachedUserDcIdField;
     private static volatile boolean userDcIdFieldResolved;
 
-    private static int readDirectUserDcId(TLRPC.User user) {
+    private static int readDirectUserDcId(TLGen_User user) {
         try {
             if (!userDcIdFieldResolved) {
                 synchronized (AppExtra.class) {
                     if (!userDcIdFieldResolved) {
                         Field f = null;
                         try {
-                            f = TLRPC.User.class.getField("dc_id");
+                            f = TLGen_User.class.getField("dc_id");
                         } catch (NoSuchFieldException ignored) {
-
                         }
                         cachedUserDcIdField = f;
                         userDcIdFieldResolved = true;

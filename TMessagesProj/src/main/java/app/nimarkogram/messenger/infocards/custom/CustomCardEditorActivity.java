@@ -1986,8 +1986,9 @@ public class CustomCardEditorActivity extends BaseFragment {
                     pageLauncher(target).requestFocus();
                 }
             }
-            if (scroll != null && (changed || pendingScroll >= 0)) {
-                if (pendingScroll >= 0) {
+            boolean restore = pendingScroll >= 0;
+            if (scroll != null && (changed || restore)) {
+                if (restore) {
                     scroll.scrollTo(0, previousOffset);
                     pendingScroll = -1;
                 }
@@ -1997,6 +1998,7 @@ public class CustomCardEditorActivity extends BaseFragment {
                     focused.getDrawingRect(rect);
                     focused.requestRectangleOnScreen(rect, true);
                 }
+                if (restore) scroll.fling(0);
                 keepRestoredScroll = false;
             }
             if (enteringPage != null) {

@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui;
 
 import android.animation.Animator;
@@ -36,6 +38,8 @@ public class VoiceMessageEnterTransition implements MessageEnterTransitionContai
     private final Paint gradientPaint;
     private final LinearGradient gradientShader;
     private final int messageId;
+    private final int cellVersion;
+    private final int circleVersion;
     MessageEnterTransitionContainer container;
     private final Theme.ResourcesProvider resourcesProvider;
 
@@ -46,8 +50,10 @@ public class VoiceMessageEnterTransition implements MessageEnterTransitionContai
         this.listView = listView;
 
         messageView.setEnterTransitionInProgress(true);
+        cellVersion = messageView.getEnterTransitionVersion();
 
         recordCircle = chatActivityEnterView.getRecordCircle();
+        circleVersion = recordCircle == null ? 0 : ++recordCircle.voiceEnterVersion;
         if (recordCircle != null) {
             fromRadius = recordCircle.drawingCircleRadius;
             recordCircle.voiceEnterTransitionInProgress = true;
@@ -76,10 +82,14 @@ public class VoiceMessageEnterTransition implements MessageEnterTransitionContai
         animator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                messageView.setEnterTransitionInProgress(false);
+                if (messageView.getEnterTransitionVersion() == cellVersion) {
+                    messageView.setEnterTransitionInProgress(false);
+                }
                 container.removeTransition(VoiceMessageEnterTransition.this);
-                if (recordCircle != null) {
+                if (recordCircle != null && recordCircle.voiceEnterVersion == circleVersion) {
                     recordCircle.skipDraw = false;
+                    recordCircle.voiceEnterTransitionInProgress = false;
+                    recordCircle.invalidate();
                 }
             }
         });
@@ -93,11 +103,11 @@ public class VoiceMessageEnterTransition implements MessageEnterTransitionContai
         animator.start();
     }
 
-    float lastToCx;
-    float lastToCy;
-
     @Override
     public void onDraw(Canvas canvas) {
+        if (messageView.getEnterTransitionVersion() != cellVersion || messageView.getMessageObject() == null
+                || messageView.getMessageObject().stableId != messageId
+                || recordCircle != null && recordCircle.voiceEnterVersion != circleVersion) return;
         float step1Time = 0.6f;
         float moveProgress = progress;
         float hideWavesProgress = progress > step1Time ? 1f : progress / step1Time;
@@ -105,19 +115,8 @@ public class VoiceMessageEnterTransition implements MessageEnterTransitionContai
         float fromCx = recordCircle == null ? 0 : recordCircle.drawingCx + recordCircle.getX() - container.getX();
         float fromCy = recordCircle == null ? 0 : recordCircle.drawingCy + recordCircle.getY() - container.getY();
 
-        float toCy;
-        float toCx;
-
-        if (messageView.getMessageObject().stableId != messageId) {
-            toCx = lastToCx;
-            toCy = lastToCy;
-        } else {
-            toCy = messageView.getRadialProgress().getProgressRect().centerY() + messageView.getY() + listView.getY() - container.getY();
-            toCx = messageView.getRadialProgress().getProgressRect().centerX() + messageView.getX() + listView.getX() - container.getX();
-        }
-
-        lastToCx = toCx;
-        lastToCy = toCy;
+        float toCy = messageView.getRadialProgress().getProgressRect().centerY() + messageView.getY() + listView.getY() - container.getY();
+        float toCx = messageView.getRadialProgress().getProgressRect().centerX() + messageView.getX() + listView.getX() - container.getX();
 
         float progress = CubicBezierInterpolator.DEFAULT.getInterpolation(moveProgress);
         float xProgress = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(moveProgress);
@@ -147,27 +146,35 @@ public class VoiceMessageEnterTransition implements MessageEnterTransitionContai
 
         canvas.drawCircle(cx, cy, radius, circlePaint);
 
-        canvas.save();
-        float scale = radius / toRadius;
-        canvas.scale(scale, scale, cx, cy);
-        float tx = cx - messageView.getRadialProgress().getProgressRect().centerX();
-        float ty = cy - messageView.getRadialProgress().getProgressRect().centerY();
-        canvas.translate(tx, ty);
-        messageView.getRadialProgress().setOverrideAlpha(progress);
-        messageView.getRadialProgress().setDrawBackground(false);
-        messageView.drawVoiceOnce(canvas, progress, () -> {
-            messageView.getRadialProgress().draw(canvas);
-            canvas.translate(-tx, -ty);
-            canvas.scale(1f / scale, 1f / scale, cx, cy);
-            if (recordCircle != null) {
-                recordCircle.drawIcon(canvas, (int) fromCx, (int) fromCy, 1f - moveProgress);
-            }
-            canvas.scale(scale, scale, cx, cy);
-            canvas.translate(tx, ty);
-        });
-        messageView.getRadialProgress().setDrawBackground(true);
-        messageView.getRadialProgress().setOverrideAlpha(1f);
-        canvas.restore();
+        if (radius <= 0f || toRadius <= 0f) return;
+        final float scale = radius / toRadius;
+        final var radial = messageView.getRadialProgress();
+        final float targetX = radial.getProgressRect().centerX();
+        final float targetY = radial.getProgressRect().centerY();
+        final int save = canvas.save();
+        try {
+            canvas.translate(cx, cy);
+            canvas.scale(scale, scale);
+            canvas.translate(-targetX, -targetY);
+            radial.setDrawBackground(false);
+            messageView.drawVoiceOnce(canvas, progress, () -> {
+                if (progress > 0f) {
+                    int layer = progress < 1f ? canvas.saveLayerAlpha(radial.getProgressRect(), Math.round(255 * progress)) : -1;
+                    radial.draw(canvas);
+                    if (layer >= 0) canvas.restoreToCount(layer);
+                }
+                if (recordCircle != null && progress < 1f) {
+                    int iconSave = canvas.save();
+                    canvas.translate(targetX, targetY);
+                    canvas.scale(1f / scale, 1f / scale);
+                    recordCircle.drawIcon(canvas, 0, 0, 1f - progress);
+                    canvas.restoreToCount(iconSave);
+                }
+            });
+        } finally {
+            radial.setDrawBackground(true);
+            canvas.restoreToCount(save);
+        }
 
 //        if (container.getMeasuredHeight() > 0) {
 //            gradientMatrix.setTranslate(0, clipBottom);

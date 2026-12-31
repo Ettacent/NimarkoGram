@@ -40,8 +40,8 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.utils.tlutils.AmountUtils;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.AccountFrozenAlert;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BackDrawable;
@@ -362,7 +362,7 @@ public class TONIntroActivity extends GradientHeaderActivity implements Notifica
             starBalanceTitleView.setText(LocaleController.getString(R.string.YourTonBalance));
         }
 
-        final TLRPC.TL_payments_starsRevenueStats stats = BotStarsController.getInstance(currentAccount).getTONRevenueStats(getUserConfig().getClientUserId(), false);
+        final TLGen_payments_StarsRevenueStats stats = BotStarsController.getInstance(currentAccount).getTONRevenueStats(getUserConfig().getClientUserId(), false);
         if (walletWithdraw) return;
         updateButtons(stats != null && stats.status != null && stats.status.overall_revenue.positive(), true);
     }

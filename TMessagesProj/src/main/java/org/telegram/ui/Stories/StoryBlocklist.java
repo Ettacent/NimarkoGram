@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 Ettacent */
 package org.telegram.ui.Stories;
 
+import org.telegram.tgnet.TLMethod;
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.notifications.InAppNotifications;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.DialogObject;
@@ -114,7 +116,7 @@ final class StoryBlocklist {
         return owner != 0;
     }
 
-    private void request(TLObject query, Utilities.Callback<TLObject> callback) {
+    private void request(TLMethod<?> query, Utilities.Callback<TLObject> callback) {
         Request operation = new Request(callback);
         pending = operation;
         AndroidUtilities.runOnUIThread(operation, REQUEST_TIMEOUT);
@@ -192,7 +194,7 @@ final class StoryBlocklist {
 
     private void nextPage() {
         if (read == null) return;
-        TLRPC.TL_contacts_getBlocked query = new TLRPC.TL_contacts_getBlocked();
+        TLMethod_contacts_getBlocked query = new TLMethod_contacts_getBlocked();
         query.my_stories_from = true;
         query.offset = read.offset;
         query.limit = PAGE_SIZE;
@@ -200,15 +202,15 @@ final class StoryBlocklist {
     }
 
     private void onPage(TLObject response) {
-        if (!(response instanceof TLRPC.TL_contacts_blocked) && !(response instanceof TLRPC.TL_contacts_blockedSlice)) {
+        if (!(response instanceof TLGen_contacts_Blocked_blocked) && !(response instanceof TLGen_contacts_Blocked_blockedSlice)) {
             failRead();
             return;
         }
-        TLRPC.contacts_Blocked page = (TLRPC.contacts_Blocked) response;
-        boolean slice = page instanceof TLRPC.TL_contacts_blockedSlice;
+        TLGen_contacts_Blocked page = (TLGen_contacts_Blocked) response;
+        boolean slice = page instanceof TLGen_contacts_Blocked_blockedSlice;
         if (slice && (page.count < 0 || read.count >= 0 && read.count != page.count)) read.invalid = true;
         if (slice) read.count = page.count;
-        for (TLRPC.TL_peerBlocked item : page.blocked) {
+        for (TLGen_PeerBlocked item : page.blocked) {
             long id = item == null || item.peer_id == null ? 0 : DialogObject.getPeerDialogId(item.peer_id);
             if (id == 0 || !read.ids.add(id)) read.invalid = true;
         }
@@ -271,7 +273,7 @@ final class StoryBlocklist {
 
     private void updateFull(long id, boolean blocked) {
         if (id <= 0) return;
-        TLRPC.UserFull full = MessagesController.getInstance(account).getUserFull(id);
+        TLGen_UserFull full = MessagesController.getInstance(account).getUserFull(id);
         if (full != null) full.blocked_my_stories_from = blocked;
     }
 
@@ -280,20 +282,20 @@ final class StoryBlocklist {
         if (write != null && write.main && write.edits.containsKey(id)) write.updated.add(id);
     }
 
-    void receivedMainPage(TLRPC.contacts_Blocked page, boolean reset) {
+    void receivedMainPage(TLGen_contacts_Blocked page, boolean reset) {
         if (!validOwner() || page == null || page.blocked == null) return;
-        if (reset && (page instanceof TLRPC.TL_contacts_blocked || page.count == page.blocked.size())) {
+        if (reset && (page instanceof TLGen_contacts_Blocked_blocked || page.count == page.blocked.size())) {
             mainComplete = true;
             mainUpdates.clear();
         } else if (!reset) {
             LongSparseIntArray loaded = MessagesController.getInstance(account).blockePeers;
-            if (loaded != null && (page instanceof TLRPC.TL_contacts_blocked || loaded.size() == page.count)) {
+            if (loaded != null && (page instanceof TLGen_contacts_Blocked_blocked || loaded.size() == page.count)) {
                 mainComplete = true;
                 mainUpdates.clear();
                 for (int i = 0; i < loaded.size(); i++) mainUpdates.put(loaded.keyAt(i), true);
             }
         }
-        for (TLRPC.TL_peerBlocked item : page.blocked) {
+        for (TLGen_PeerBlocked item : page.blocked) {
             if (item != null && item.peer_id != null) mainUpdates.put(DialogObject.getPeerDialogId(item.peer_id), true);
         }
         changed.run();
@@ -380,12 +382,12 @@ final class StoryBlocklist {
         sendChanges();
     }
 
-    private TLRPC.InputPeer peer(long id) {
+    private TLGen_InputPeer peer(long id) {
         MessagesController controller = MessagesController.getInstance(account);
         if (id == 0 || id == owner || id > 0 && controller.getUser(id) == null
                 || id < 0 && controller.getChat(-id) == null) return null;
-        TLRPC.InputPeer peer = controller.getInputPeer(id);
-        return peer instanceof TLRPC.TL_inputPeerEmpty ? null : peer;
+        TLGen_InputPeer peer = controller.getInputPeer(id);
+        return peer instanceof TLGen_InputPeer_inputPeerEmpty ? null : peer;
     }
 
     private boolean matchesSelection() {
@@ -418,26 +420,26 @@ final class StoryBlocklist {
         }
         long id = write.queue.removeFirst();
         boolean block = write.edits.get(id);
-        TLRPC.InputPeer peer = peer(id);
+        TLGen_InputPeer peer = peer(id);
         if (peer == null) {
             finishWrite(false);
             return;
         }
-        TLObject command;
+        TLMethod<?> command;
         if (block) {
-            TLRPC.TL_contacts_block req = new TLRPC.TL_contacts_block();
+            TLMethod_contacts_block req = new TLMethod_contacts_block();
             req.my_stories_from = !write.main;
             req.id = peer;
             command = req;
         } else {
-            TLRPC.TL_contacts_unblock req = new TLRPC.TL_contacts_unblock();
+            TLMethod_contacts_unblock req = new TLMethod_contacts_unblock();
             req.my_stories_from = !write.main;
             req.id = peer;
             command = req;
         }
         write.updated.remove(id);
         request(command, response -> {
-            if (!(response instanceof TLRPC.TL_boolTrue)) {
+            if (!(TLGen_Bool.boolTrue.is(response))) {
                 finishWrite(false);
                 return;
             }

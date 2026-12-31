@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.preferences.components;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
@@ -43,7 +44,7 @@ abstract class SettingsPreview extends ThemePreviewMessagesCell implements Theme
     private final Rect visible = new Rect();
     private final AnimatedFloat snowOpacity = new AnimatedFloat(this, 0, 240, CubicBezierInterpolator.EASE_BOTH);
     private SnowflakesEffect snow;
-    private TLRPC.WallPaper currentOverride;
+    private TLGen_WallPaper currentOverride;
     private Drawable dialogBackground;
     private boolean overrideDark;
     private boolean dark = Theme.isCurrentThemeDark();
@@ -61,15 +62,15 @@ abstract class SettingsPreview extends ThemePreviewMessagesCell implements Theme
         fragment = owner;
     }
 
-    private TLRPC.WallPaper sourceWallpaper() {
+    private TLGen_WallPaper sourceWallpaper() {
         if (SharedConfig.compactMode || fragment == null || fragment.getCurrentAccount() != UserConfig.selectedAccount
                 || !(fragment.getResourceProvider() instanceof ChatActivity.ThemeDelegate context)) return null;
-        TLRPC.WallPaper wallpaper = context.getCurrentWallpaper();
+        TLGen_WallPaper wallpaper = context.getCurrentWallpaper();
         return wallpaper != null && (wallpaper.creator || AppConfig.customWallpapers) ? wallpaper : null;
     }
 
     protected final void updateWallpaper(boolean animate) {
-        TLRPC.WallPaper wallpaper = sourceWallpaper();
+        TLGen_WallPaper wallpaper = sourceWallpaper();
         boolean night = Theme.isCurrentThemeDark();
         if (currentOverride == wallpaper && (wallpaper == null || overrideDark == night)) return;
         currentOverride = wallpaper;

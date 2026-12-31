@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable;
 
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ChatBackgroundDrawable;
+import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.utils.glass.source.GlassSource;
 import org.telegram.utils.glass.source.GlassSourceBitmap;
@@ -25,6 +26,9 @@ public class WallpaperBitmapProvider {
     private final GlassSourceBitmap sourceBitmap = new GlassSourceBitmap();
 
     private static final Rect tmpRect = new Rect();
+
+    private MotionBackgroundDrawable placedDrawable;
+    private GlassSourceBitmap.Placement placement;
 
     public GlassSource updateSourceFromBackgroundViewDrawable(
         Drawable drawable
@@ -42,12 +46,18 @@ public class WallpaperBitmapProvider {
                 return sourceColor;
             }
             sourceBitmap.setBitmap(motionDrawable.getBitmap());
+            if (placedDrawable != motionDrawable) {
+                placedDrawable = motionDrawable;
+                placement = SizeNotifierFrameLayout.servicePlacement(motionDrawable);
+            }
+            sourceBitmap.setPlacement(placement);
             return sourceBitmap;
         }
 
         if (drawable instanceof BitmapDrawable) {
             final Bitmap bitmap = blurredFromBitmap.get(((BitmapDrawable) drawable).getBitmap());
             sourceBitmap.setBitmap(bitmap);
+            sourceBitmap.setPlacement(null);
             return sourceBitmap;
         }
 
@@ -64,6 +74,7 @@ public class WallpaperBitmapProvider {
             drawable.setBounds(tmpRect);
             sourceBitmap.endRecording();
             sourceBitmap.setBitmap(blurredFromBitmap.get(sourceBitmap.getBitmap()));
+            sourceBitmap.setPlacement(null);
         }
 
         return sourceBitmap;

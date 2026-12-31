@@ -1,0 +1,17 @@
+Subject: Don't abort when a demuxer changed the codec of an H.264 stream
+
+diff --git a/libavformat/demux.c b/libavformat/demux.c
+index e6847ddf7a95..a7eb8d9ec4dd 100644
+--- a/libavformat/demux.c
++++ b/libavformat/demux.c
+@@ -785,7 +785,9 @@
+     if (st->codecpar->codec_id != AV_CODEC_ID_H264) return 1;
+     if (!sti->info) // if we have left find_stream_info then nb_decoded_frames won't increase anymore for stream copy
+         return 1;
+-    av_assert0(sti->avctx->codec_id == AV_CODEC_ID_H264 || (sti->avctx->codec_id == AV_CODEC_ID_NONE && !avcodec_is_open(sti->avctx)));
++    if (sti->avctx->codec_id != AV_CODEC_ID_H264 &&
++        (sti->avctx->codec_id != AV_CODEC_ID_NONE || avcodec_is_open(sti->avctx)))
++        return 1;
+ #if CONFIG_H264_DECODER
+     if (sti->avctx->has_b_frames && avcodec_is_open(sti->avctx) &&
+         avpriv_h264_has_num_reorder_frames(sti->avctx) == sti->avctx->has_b_frames)

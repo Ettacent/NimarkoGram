@@ -30,6 +30,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.core.view.ViewCompat;
 
+import androidx.viewpager.widget.EmojiViewPager;
 import androidx.viewpager.widget.PagerAdapter;
 import androidx.viewpager.widget.ViewPager;
 import org.telegram.messenger.AndroidUtilities;
@@ -191,6 +192,10 @@ public class IconPackSelectorActivity extends BaseFragment implements Notificati
             }
         });
         footer = new LinearLayout(context) {
+            @Override protected void onVisibilityChanged(View changed, int visibility) {
+                super.onVisibilityChanged(changed, visibility);
+                if (footer == this && visibility != VISIBLE) cancelApplyPress();
+            }
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = Math.min(MeasureSpec.getSize(widthSpec), dp(560));
                 super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightSpec);
@@ -205,10 +210,12 @@ public class IconPackSelectorActivity extends BaseFragment implements Notificati
                 if (indicator != null) indicator.setPosition(position + offset);
             }
             @Override public void onPageSelected(int position) {
+                cancelApplyPress();
                 previewValue = VALUES[logicalIndex(position, rtl)];
                 refreshSelection();
             }
             @Override public void onPageScrollStateChanged(int state) {
+                if (state != ViewPager.SCROLL_STATE_IDLE) cancelApplyPress();
                 pagerScrollState = state;
                 refreshSelection();
             }
@@ -322,7 +329,14 @@ public class IconPackSelectorActivity extends BaseFragment implements Notificati
         return transition;
     }
 
+    private void cancelApplyPress() {
+        if (applyButton == null) return;
+        applyButton.cancelPendingInputEvents();
+        applyButton.setPressed(false);
+    }
+
     private void finishPresentationAnimations() {
+        cancelApplyPress();
         if (applyButton instanceof IconPackApplyButton) ((IconPackApplyButton) applyButton).finishTransition();
         int selected = normalizedValue(AppConfig.iconReplacement);
         for (int i = 0; i < cards.size(); i++) cards.get(i).setApplied(VALUES[i] == selected, false);
@@ -402,6 +416,7 @@ public class IconPackSelectorActivity extends BaseFragment implements Notificati
         super.onTransitionAnimationStart(isOpen, backward);
     }
     @Override public void onPause() {
+        if (pager != null) pager.finishPageTransition();
         finishPresentationAnimations();
         super.onPause();
     }
@@ -521,8 +536,9 @@ public class IconPackSelectorActivity extends BaseFragment implements Notificati
         super.onFragmentDestroy();
     }
 
-    private class PreviewPager extends ViewPager {
+    private class PreviewPager extends EmojiViewPager {
         PreviewPager(Context context) { super(context); }
+        @Override public boolean isPageMotionEnabled() { return allowMotion(); }
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int pageWidth = Math.max(1, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
             int height = 0;

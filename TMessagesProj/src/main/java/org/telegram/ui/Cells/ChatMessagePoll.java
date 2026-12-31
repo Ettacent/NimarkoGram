@@ -67,6 +67,7 @@ import org.telegram.messenger.utils.tlutils.TlUtils;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.MessageDrawable;
 import org.telegram.ui.Cells.ChatMessageCell.PollButton;
 import org.telegram.ui.ActionBar.Theme;
@@ -136,7 +137,7 @@ class ChatMessagePoll {
     int mediaPressedIndex = PollAttachedMediaPack.INDEX_NONE;
     private float timerTransitionProgress;
     private PollTimerIconRenderer pollTimerIconRenderer;
-    private TLRPC.PollResults lastResultsObj;
+    private TLGen_PollResults lastResultsObj;
     AvatarsListDrawable recentVotersDrawable;
     private Paint cutAvatarPaint;
     private Paint checkPaint;
@@ -517,7 +518,7 @@ class ChatMessagePoll {
                 boolean votersWasSet = false;
                 if (!media.results.results.isEmpty()) {
                     for (int b = 0, N2 = media.results.results.size(); b < N2; b++) {
-                        TLRPC.PollAnswerVoters answer = media.results.results.get(b);
+                        TLGen_PollAnswerVoters answer = media.results.results.get(b);
                         if (Arrays.equals(button.answer.option, answer.option)) {
                             if (button.pollButtonDrawable != null) {
                                 final boolean isCouterVisible = !cell.isBot && (cell.pollVoted || cell.pollResultsPreview || cell.pollClosed || (hasVoteRestrictions && (!hideResults || hasResults)));
@@ -621,7 +622,7 @@ class ChatMessagePoll {
         } else if (m instanceof TLRPC.TL_messageMediaToDo) {
             TLRPC.TL_messageMediaToDo media = (TLRPC.TL_messageMediaToDo) m;
             for (int a = 0, N = media.todo.list.size(); a < N; a++) {
-                TLRPC.TodoItem task = media.todo.list.get(a);
+                TLGen_TodoItem task = media.todo.list.get(a);
                 boolean translated = false;
                 CharSequence answerText = new SpannableStringBuilder(task.title.text);
                 answerText = Emoji.replaceEmoji(answerText, Theme.chat_audioTitlePaint.getFontMetricsInt(), false, null, DynamicDrawableSpan.ALIGN_BOTTOM, 1.0f, emojisCount);
@@ -670,7 +671,7 @@ class ChatMessagePoll {
                 }
                 button.chosen = false;
                 if (!media.completions.isEmpty()) {
-                    for (TLRPC.TodoCompletion completion : media.completions) {
+                    for (TLGen_TodoCompletion completion : media.completions) {
                         if (completion.id == task.id) {
                             button.chosen = true;
                             TLObject obj = MessagesController.getInstance(cell.currentAccount).getUserOrChat(DialogObject.getPeerDialogId(completion.completed_by));
@@ -819,7 +820,7 @@ class ChatMessagePoll {
             }
         }
 
-        final TLRPC.PollResults results = media.results;
+        final TLGen_PollResults results = media.results;
         final boolean canViewHiddenResultsWithoutVote = !cell.pollVoted && !cell.pollClosed && hasResults && results != null && results.total_voters != 0 && media.poll.creator;
         final boolean canVote = !cell.pollVoted && !cell.pollClosed && !hasVoteRestrictions;
         final boolean isAnonymousPoll = !media.poll.public_voters;
@@ -1461,7 +1462,7 @@ class ChatMessagePoll {
             } else if (cell.needDrawAvatar()) {
                 x = dp(20 + 48);
             } else {
-                x = dp(20);
+                x = dp(20) + cell.getCompactAvatarColumnWidth();
             }
         }
         if (cell.transitionParams.animateBackgroundBoundsInner) {

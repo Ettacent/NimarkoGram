@@ -21,10 +21,11 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.InsetDrawable;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.util.Log;
@@ -689,12 +690,12 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             TextView tab = (TextView) tabsContainer.getChildAt(a);
             if (!changed && tab.getBackground() != null) continue;
             tab.setTextColor(currentPosition == a ? active : inactive);
-            tab.setBackground(
-                new InsetDrawable(
-                    Theme.createSelectorDrawable(Theme.multAlpha(active, .15f), Theme.RIPPLE_MASK_ROUNDRECT_6DP, dp(14)),
-                    dp(4), dp(4), dp(4), dp(4)
-                )
-            );
+            tab.setBackground(new TabBackground(
+                Theme.createSelectorDrawable(Theme.multAlpha(active, .15f), Theme.RIPPLE_MASK_ROUNDRECT_6DP, dp(14))
+            ));
+            if (compactPills) {
+                tab.setPadding(dp(16), 0, dp(16), 0);
+            }
         }
         if (changed) {
             selectorDrawable.setColor(Theme.multAlpha(active, .15f));
@@ -707,6 +708,48 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             backgroundDrawable.updateColors();
         }
     }
+    private static final int PILL_HEIGHT_DP = 28;
+
+    private boolean compactPills;
+
+    public void setCompactPills(boolean compact) {
+        if (compactPills == compact) return;
+        compactPills = compact;
+        updateColors();
+        requestLayout();
+    }
+
+    private int getPillInset(int height) {
+        if (!compactPills || backgroundDrawable != null) {
+            return dp(4);
+        }
+        return Math.max(dp(4), (height - dp(PILL_HEIGHT_DP)) / 2);
+    }
+
+    private class TabBackground extends DrawableWrapper {
+        TabBackground(Drawable drawable) {
+            super(drawable);
+        }
+
+        @Override
+        protected void onBoundsChange(Rect bounds) {
+            final Drawable drawable = getDrawable();
+            if (drawable == null) return;
+            final int vertical = getPillInset(bounds.height());
+            drawable.setBounds(bounds.left + dp(4), bounds.top + vertical, bounds.right - dp(4), bounds.bottom - vertical);
+        }
+
+        @Override
+        public boolean getPadding(Rect padding) {
+            if (compactPills) {
+                padding.set(0, 0, 0, 0);
+                return false;
+            }
+            padding.set(dp(4), dp(4), dp(4), dp(4));
+            return true;
+        }
+    }
+
     @Override
     public void addColorKeys(HashSet<Integer> colors) {
         colors.add(activeTextColorKey);
@@ -757,6 +800,12 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         canvas.restore();
     }
 
+    final int getAnimatedSidePadding() {
+        if (!rectT.isInProgress()) return getPaddingLeft();
+        checkBoundsAndClipping();
+        return rect.isEmpty() ? getPaddingLeft() : Math.round(rect.left) - dp(7);
+    }
+
     private boolean isOpen = true;
     public void setOpen(boolean open) {
         if (open == isOpen) return;
@@ -797,11 +846,12 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
             }
             int wasAlpha = selectorDrawable.getAlpha();
             selectorDrawable.setAlpha((int) (wasAlpha * tabsContainer.getAlpha()));
+            final int vertical = getPillInset(height - getPaddingTop() - getPaddingBottom());
             selectorDrawable.setBounds(
                 getPaddingLeft() + (int) l + dp(4),
-                getPaddingTop() + dp(4),
+                getPaddingTop() + vertical,
                 getPaddingLeft() + (int) r - dp(4),
-                height - getPaddingBottom() - dp(4)
+                height - getPaddingBottom() - vertical
             );
             if (app.nimarkogram.messenger.AppConfig.tabStyleStroke) {
                 selectorDrawable.setStroke(AndroidUtilities.dp(1), processColor(Theme.getColor(activeTextColorKey, resourcesProvider)));

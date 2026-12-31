@@ -2,6 +2,7 @@
 
 package com.exteragram.messenger.preferences.chats.components;
 
+import org.telegram.tlgen.*;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -77,11 +78,11 @@ public class MessagesPreviewCell extends LinearLayout {
                 : LocaleController.getString(R.string.AppName);
         message.media = new TLRPC.TL_messageMediaEmpty();
         message.out = !incoming;
-        message.from_id = new TLRPC.TL_peerUser();
+        message.from_id = new TLGen_Peer_peerUser();
         message.from_id.user_id = incoming
                 ? 1L
                 : UserConfig.getInstance(account).getClientUserId();
-        message.peer_id = new TLRPC.TL_peerUser();
+        message.peer_id = new TLGen_Peer_peerUser();
         message.peer_id.user_id = incoming ? 1L : 0L;
 
         MessageObject object = new MessageObject(account, message, true, false);

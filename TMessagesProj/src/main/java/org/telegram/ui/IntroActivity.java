@@ -70,8 +70,8 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -121,6 +121,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     private Drawable logoDrawable;
     private CharSequence[] titles;
     private String[] messages;
+    private boolean rtlPages;
     private volatile int currentViewPagerPage;
     private volatile float introScroll;
     private volatile EGLThread eglThread;
@@ -139,6 +140,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     public boolean onFragmentCreate() {
         MessagesController.getGlobalMainSettings().edit().putLong("intro_crashed_time", System.currentTimeMillis()).apply();
 
+        rtlPages = LocaleController.isRTL;
         titles = new CharSequence[]{
                 null,
                 LocaleController.getString(R.string.Page2Title),
@@ -290,13 +292,13 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 if (width == 0) {
                     return;
                 }
-                float offset = (position * width + positionOffsetPixels - currentViewPagerPage * width) / width;
-                introScroll = offset;
+                final float offset = positionOffsetPixels / width;
+                introScroll = pageIndex(position) - currentViewPagerPage + (rtlPages ? -offset : offset);
             }
 
             @Override
             public void onPageSelected(int i) {
-                currentViewPagerPage = i;
+                currentViewPagerPage = pageIndex(i);
             }
 
             @Override
@@ -446,13 +448,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     public void onResume() {
         super.onResume();
         if (justCreated) {
-            if (LocaleController.isRTL) {
-                viewPager.setCurrentItem(6);
-                lastPage = 6;
-            } else {
-                viewPager.setCurrentItem(0);
-                lastPage = 0;
-            }
+            lastPage = pageIndex(0);
+            viewPager.setCurrentItem(lastPage, false);
             justCreated = false;
         }
         AndroidUtilities.lockOrientation(getParentActivity(), ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
@@ -509,7 +506,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         if (englishInfo == null || systemInfo == null || englishInfo == systemInfo) {
             return;
         }
-        TLRPC.TL_langpack_getStrings req = new TLRPC.TL_langpack_getStrings();
+        TLMethod_langpack_getStrings req = new TLMethod_langpack_getStrings();
+        req.lang_pack = "android";
         if (systemInfo != currentLocaleInfo) {
             req.lang_code = systemInfo.getLangCode();
             localeInfo = systemInfo;
@@ -525,8 +523,8 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 if (vector.objects.isEmpty()) {
                     return;
                 }
-                final TLRPC.LangPackString string = (TLRPC.LangPackString) vector.objects.get(0);
-                if (string instanceof TLRPC.TL_langPackString) {
+                final TLGen_LangPackString string = (TLGen_LangPackString) vector.objects.get(0);
+                if (string instanceof TLGen_LangPackString_langPackString) {
                     AndroidUtilities.runOnUIThread(() -> {
                         if (!destroyed) {
                             switchLanguageTextView.setText(string.value);
@@ -559,6 +557,10 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
             return set;
         }
         return null;
+    }
+
+    private int pageIndex(int position) {
+        return rtlPages ? titles.length - 1 - position : position;
     }
 
     private class IntroAdapter extends PagerAdapter {
@@ -606,8 +608,9 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
             container.addView(frameLayout, 0);
 
-            headerTextView.setText(titles[position]);
-            messageTextView.setText(AndroidUtilities.replaceTags(messages[position]));
+            final int page = pageIndex(position);
+            headerTextView.setText(titles[page]);
+            messageTextView.setText(AndroidUtilities.replaceTags(messages[page]));
 
             return frameLayout;
         }
@@ -621,7 +624,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         public void setPrimaryItem(@NonNull ViewGroup container, int position, @NonNull Object object) {
             super.setPrimaryItem(container, position, object);
             bottomPages.setCurrentPage(position);
-            currentViewPagerPage = position;
+            currentViewPagerPage = pageIndex(position);
         }
 
         @Override

@@ -123,7 +123,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.AccountFrozenAlert;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -849,6 +849,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
     private boolean fastClose;
     public void close(boolean animated) {
+        final boolean keepDraft = splitDraft != null && outputEntry == splitDraft && outputEntry.isDraft;
+        splitDraft = null;
+        cancelSplit();
         if (!isShown) {
             return;
         }
@@ -867,7 +870,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             privacySheet = null;
         }
 
-        if (outputEntry != null && !outputEntry.isEditSaved) {
+        if (outputEntry != null && !outputEntry.isEditSaved && !keepDraft) {
             if (wasSend && outputEntry.isEdit || outputEntry.draftId != 0) {
                 outputEntry.editedMedia = false;
             }
@@ -1002,7 +1005,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             }
         }
 
-        if (whenOpenDone != null) {
+        if (cameraPaused) {
+            whenOpenDone = null;
+        } else if (whenOpenDone != null) {
             whenOpenDone.run();
             whenOpenDone = null;
         } else {
@@ -1022,6 +1027,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     }
 
     private void onCloseDone() {
+        cancelSplit();
         if (!isShown) {
             return;
         }
@@ -1031,9 +1037,11 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             captionEdit.editText.onDestroy();
         }
         AndroidUtilities.unlockOrientation(activity);
+        if (outputFile != null && !wasSend) {
+            CameraController.getInstance().stopViewRecording(outputFile, true);
+        }
         if (cameraView != null) {
             if (outputFile != null && !wasSend) {
-                CameraController.getInstance().stopViewRecording(outputFile, true);
                 File actual = cameraView.resolveRecordingFile(outputFile);
                 if (actual != null && actual != outputFile) actual.delete();
             } else if (takingVideo) {
@@ -1375,7 +1383,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 if (openCloseAnimator != null && openCloseAnimator.isRunning() || galleryOpenCloseSpringAnimator != null || galleryOpenCloseAnimator != null || qrLinkView != null && qrLinkView.inTouch() || recordControl.isTouch() || cameraView != null && cameraView.isDualTouch() || scaling || zoomControlView != null && zoomControlView.isTouch() || inCheck()) {
                     return false;
                 }
-                if (takingVideo || takingPhoto || currentPage != PAGE_CAMERA) {
+                if (takingVideo || stoppingTakingVideo || takingPhoto || currentPage != PAGE_CAMERA) {
                     return false;
                 }
                 if (!scrollingX) {
@@ -1947,7 +1955,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     private String botLang;
     private TLRPC.InputMedia botEdit;
 
-    private TLRPC.InputPeer livePeer;
+    private TLGen_InputPeer livePeer;
     private StoryPrivacyBottomSheet.StoryPrivacy livePrivacy = new StoryPrivacyBottomSheet.StoryPrivacy();
 
     private CollageLayout lastCollageLayout;
@@ -2652,6 +2660,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         timelineView.setMaxCount(1);
         videoTimelineContainerView = new FrameLayout(context);
         videoTimelineContainerView.addView(timelineView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, TimelineView.heightDp(), Gravity.FILL_HORIZONTAL | Gravity.BOTTOM, 0, 0, 0, 0));
+        timelineView.setTimeHintContainer(videoTimelineContainerView);
         videoTimeView = new VideoTimeView(context);
         videoTimeView.setVisibility(View.GONE);
         videoTimeView.show(false, false);
@@ -3048,7 +3057,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             }
         };
         modeSwitcherView.setOnSwitchModeListener(newMode -> {
-            if (takingPhoto || takingVideo) {
+            if (takingPhoto || takingVideo || stoppingTakingVideo) {
                 return;
             }
 
@@ -3284,7 +3293,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     .setWarnUsers(getUsersFrom(captionEdit.getText()))
                     .whenSelectedPeer(peer -> {
                         if (outputEntry != editing || !InAppNotifications.isCurrent(currentAccount, owner, session)) return;
-                        outputEntry.peer = peer == null ? new TLRPC.TL_inputPeerSelf() : peer;
+                        outputEntry.peer = peer == null ? new TLGen_InputPeer_inputPeerSelf() : peer;
                         if (entries != null) {
                             for (StoryEntry entry : entries) {
                                 entry.peer = outputEntry.peer;
@@ -3374,12 +3383,12 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         private final long owner;
         private final long session;
         private final org.telegram.tgnet.RequestDelegate done;
-        private final TL_stories.TL_startLive start;
+        private final TLMethod_stories_startLive start;
         private int requestId;
         private int checkId;
         private boolean finished;
 
-        LiveStartRequest(int account, TL_stories.TL_startLive start, org.telegram.tgnet.RequestDelegate done) {
+        LiveStartRequest(int account, TLMethod_stories_startLive start, org.telegram.tgnet.RequestDelegate done) {
             this.account = account;
             this.session = InAppNotifications.session(account);
             this.owner = UserConfig.getInstance(account).getClientUserId();
@@ -3396,8 +3405,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             requestId = ConnectionsManager.getInstance(account).sendRequest(start, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 requestId = 0;
                 if (finished) {
-                    if (err == null && res instanceof TLRPC.Updates && InAppNotifications.isCurrent(account, owner, session)) {
-                        MessagesController.getInstance(account).processUpdates((TLRPC.Updates) res, false);
+                    if (err == null && res instanceof TLGen_Updates && InAppNotifications.isCurrent(account, owner, session)) {
+                        MessagesController.getInstance(account).processUpdates((TLGen_Updates) res, false);
                     }
                     return;
                 }
@@ -3413,16 +3422,16 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 finish(null, null);
                 return;
             }
-            TL_stories.TL_stories_getPeerStories query = new TL_stories.TL_stories_getPeerStories();
+            TLMethod_stories_getPeerStories query = new TLMethod_stories_getPeerStories();
             query.peer = start.peer;
             AndroidUtilities.runOnUIThread(this, 10000);
             checkId = ConnectionsManager.getInstance(account).sendRequest(query, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (finished) return;
                 checkId = 0;
-                if (err == null && res instanceof TL_stories.TL_stories_peerStories
+                if (err == null && res instanceof TLGen_stories_PeerStories
                         && InAppNotifications.isCurrent(account, owner, session)) {
-                    TL_stories.PeerStories stories = ((TL_stories.TL_stories_peerStories) res).stories;
-                    long peer = start.peer instanceof TLRPC.TL_inputPeerSelf ? owner : DialogObject.getPeerDialogId(start.peer);
+                    TLGen_PeerStories stories = ((TLGen_stories_PeerStories) res).stories;
+                    long peer = start.peer instanceof TLGen_InputPeer_inputPeerSelf ? owner : DialogObject.getPeerDialogId(start.peer);
                     if (stories != null && peer != 0 && DialogObject.getPeerDialogId(stories.peer) == peer) {
                         for (TL_stories.StoryItem item : stories.stories) {
                             if (item != null && item.media instanceof TLRPC.TL_messageMediaVideoStream
@@ -3479,10 +3488,10 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     }
 
                     final boolean isFrontface = cameraView == null || cameraView.isFrontface();
-                    final TL_stories.TL_startLive req2 = new TL_stories.TL_startLive();
+                    final TLMethod_stories_startLive req2 = new TLMethod_stories_startLive();
                     req2.noforwards = !allowScreenshots;
-                    req2.peer = sendAs == null ? new TLRPC.TL_inputPeerSelf() : sendAs;
-                    final long dialogId = sendAs == null || sendAs instanceof TLRPC.TL_inputPeerSelf ? UserConfig.getInstance(currentAccount).getClientUserId() : DialogObject.getPeerDialogId(sendAs);
+                    req2.peer = sendAs == null ? new TLGen_InputPeer_inputPeerSelf() : sendAs;
+                    final long dialogId = sendAs == null || sendAs instanceof TLGen_InputPeer_inputPeerSelf ? UserConfig.getInstance(currentAccount).getClientUserId() : DialogObject.getPeerDialogId(sendAs);
                     req2.privacy_rules.addAll(privacy.rules);
                     req2.random_id = Utilities.random.nextLong();
                     req2.rtmp_stream = isRtmpStream;
@@ -3493,28 +3502,28 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                             if (cancelled != null) cancelled.run();
                             return;
                         }
-                        if (err2 == null && res2 instanceof TLRPC.Updates) {
-                            MessagesController.getInstance(currentAccount).processUpdates((TLRPC.Updates) res2, false);
+                        if (err2 == null && res2 instanceof TLGen_Updates) {
+                            MessagesController.getInstance(currentAccount).processUpdates((TLGen_Updates) res2, false);
                             if (submitting != privacySheet || !isShown) {
                                 if (cancelled != null) cancelled.run();
                                 return;
                             }
 
                             int storyId = -1;
-                            for (TL_update.TL_updateStoryID u : findUpdates((TLRPC.Updates) res2, TL_update.TL_updateStoryID.class)) {
+                            for (TLGen_Update_updateStoryID u : findUpdates((TLGen_Updates) res2, TLGen_Update_updateStoryID.class)) {
                                 if (u.random_id == req2.random_id) {
                                     storyId = u.id;
                                     break;
                                 }
                             }
                             TL_stories.StoryItem storyItem = null;
-                            for (TL_stories.TL_updateStory u : findUpdates((TLRPC.Updates) res2, TL_stories.TL_updateStory.class)) {
+                            for (TLGen_Update_updateStory u : findUpdates((TLGen_Updates) res2, TLGen_Update_updateStory.class)) {
                                 if (u.story != null && (u.story.id == storyId || storyId == -1)) {
                                     storyItem = u.story;
                                     break;
                                 }
                             }
-                            TLRPC.InputGroupCall call = null;
+                            TLGen_InputGroupCall call = null;
                             if (storyItem != null && storyItem.media instanceof TLRPC.TL_messageMediaVideoStream) {
                                 call = ((TLRPC.TL_messageMediaVideoStream) storyItem.media).call;
                             }
@@ -3533,7 +3542,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                                 }
 
                                 final TL_stories.StoryItem finalStoryItem = storyItem;
-                                final TLRPC.InputGroupCall finalCall = call;
+                                final TLGen_InputGroupCall finalCall = call;
                                 AndroidUtilities.runOnUIThread(() -> {
                                     if (!InAppNotifications.isCurrent(currentAccount, owner, session)) return;
                                     if (!isRtmpStream) {
@@ -3561,7 +3570,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                         }
                         if (cancelled != null) cancelled.run();
                         if (privacySheet != submitting || submitting.isDismissed()) return;
-                        if (res2 instanceof TL_stories.TL_stories_peerStories
+                        if (res2 instanceof TLGen_stories_PeerStories
                                 || err2 != null && err2.text != null && err2.text.startsWith("STORY_LIVE_ALREADY_")) {
                             new AlertDialog.Builder(getContext(), resourcesProvider)
                                     .setTitle(getString(R.string.LiveStoryAlreadyStreamingTitle))
@@ -3579,14 +3588,14 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         privacySheet.show();
     }
 
-    private TLRPC.InputPeer getLivePeer() {
+    private TLGen_InputPeer getLivePeer() {
         if (livePeer != null) {
             return livePeer;
         }
         if (selectedDialogId != 0) {
             return MessagesController.getInstance(currentAccount).getInputPeer(selectedDialogId);
         }
-        return new TLRPC.TL_inputPeerSelf();
+        return new TLGen_InputPeer_inputPeerSelf();
     }
 
     private Bitmap getUiBlurBitmap() {
@@ -3609,7 +3618,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 if (span != null) {
                     try {
                         Long userId = Long.parseLong(span.getURL());
-                        TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(userId);
+                        TLGen_User user = MessagesController.getInstance(currentAccount).getUser(userId);
                         if (user != null && !UserObject.isUserSelf(user) && UserObject.getPublicUsername(user) != null && !users.contains(user)) {
                             users.add(UserObject.getPublicUsername(user));
                         }
@@ -3627,7 +3636,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     if (u != -1) {
                         String username = caption.subSequence(u, i).toString();
                         TLObject obj = MessagesController.getInstance(currentAccount).getUserOrChat(username);
-                        if (obj instanceof TLRPC.User && !((TLRPC.User) obj).bot && !UserObject.isUserSelf((TLRPC.User) obj) && ((TLRPC.User) obj).id != 777000 && !UserObject.isReplyUser((TLRPC.User) obj) && !users.contains(username)) {
+                        if (obj instanceof TLGen_User && !((TLGen_User) obj).bot && !UserObject.isUserSelf((TLGen_User) obj) && ((TLGen_User) obj).id != 777000 && !UserObject.isReplyUser((TLGen_User) obj) && !users.contains(username)) {
                             users.add(username);
                         }
                     }
@@ -3637,7 +3646,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             if (u != -1) {
                 String username = caption.subSequence(u, caption.length()).toString();
                 TLObject obj = MessagesController.getInstance(currentAccount).getUserOrChat(username);
-                if (obj instanceof TLRPC.User && !((TLRPC.User) obj).bot && !UserObject.isUserSelf((TLRPC.User) obj) && ((TLRPC.User) obj).id != 777000 && !UserObject.isReplyUser((TLRPC.User) obj) && !users.contains(username)) {
+                if (obj instanceof TLGen_User && !((TLGen_User) obj).bot && !UserObject.isUserSelf((TLGen_User) obj) && ((TLGen_User) obj).id != 777000 && !UserObject.isReplyUser((TLGen_User) obj) && !users.contains(username)) {
                     users.add(username);
                 }
             }
@@ -3669,6 +3678,230 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         }
     }
 
+    private SplitUpload pendingSplit;
+    private StoryEntry splitDraft;
+
+    private void cancelSplit() {
+        if (pendingSplit != null) pendingSplit.stop(false);
+    }
+
+    private boolean canPublishSplit(StoryEntry entry, int count) {
+        MessagesController controller = MessagesController.getInstance(currentAccount);
+        if (controller.isFrozen()) return false;
+        StoriesController stories = controller.getStoriesController();
+        if (entry.botId != 0) return stories.canPostStories(entry.botId);
+        long peer = entry.storyPeerId();
+        if (peer < 0) return stories.canPostStories(peer);
+        if (peer != 0 && peer != UserConfig.getInstance(currentAccount).getClientUserId()) return false;
+        int limit = UserConfig.getInstance(currentAccount).isPremium()
+                ? controller.config.storyExpiringLimitPremium.get() : controller.config.storyExpiringLimitDefault.get();
+        return count <= limit - stories.getMyStoriesCount();
+    }
+
+private static final class SplitSource {
+        final long size;
+        final Object identity;
+        final Object modified;
+
+        SplitSource(long size, Object identity, Object modified) {
+            this.size = size;
+            this.identity = identity;
+            this.modified = modified;
+        }
+
+        static SplitSource read(File file) {
+            if (file == null) return null;
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    java.nio.file.attribute.BasicFileAttributes attrs = java.nio.file.Files.readAttributes(
+                            file.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
+                    if (!attrs.isRegularFile()) return null;
+                    Object key = attrs.fileKey();
+                    if (key != null) return new SplitSource(attrs.size(), key, attrs.lastModifiedTime());
+                }
+                android.system.StructStat stat = android.system.Os.stat(file.getAbsolutePath());
+                return new SplitSource(stat.st_size, stat.st_dev + "/" + stat.st_ino, file.lastModified());
+            } catch (android.system.ErrnoException | java.io.IOException | RuntimeException error) {
+                return null;
+            }
+        }
+
+        boolean matches(File file) {
+            SplitSource now = read(file);
+            return now != null && size == now.size && size > 0 && identity.equals(now.identity)
+                    && modified.equals(now.modified);
+        }
+    }
+
+    private final class SplitUpload {
+        final StoryEntry head;
+        final UploadSelection selection;
+        final long owner, session, duration, draftId, bot;
+        final int login, period;
+        final boolean draft, pinned, screenshots;
+        final String caption;
+        final SplitSource source;
+        Object[] inputs;
+        final float left, right;
+        final File file;
+        final long total;
+        final ArrayList<StoryEntry> parts = new ArrayList<>();
+        AlertDialog progress;
+
+        SplitUpload(StoryEntry head, UploadSelection selection, long owner, long session) {
+            this.head = head;
+            this.selection = selection;
+            this.owner = owner;
+            this.session = session;
+            login = UserConfig.getInstance(currentAccount).loginTime;
+            duration = head.duration;
+            draftId = head.draftId;
+            bot = head.botId;
+            file = head.file;
+            source = SplitSource.read(file);
+            draft = head.isDraft;
+            splitDraft = draft ? head : null;
+            pinned = head.pinned;
+            screenshots = head.allowScreenshots;
+            period = head.period;
+            caption = captionEdit == null ? null : captionEdit.getText().toString();
+            left = head.left;
+            right = head.right;
+            total = (long) ((right - left) * duration);
+            parts.add(head);
+        }
+
+        Object[] filesAndLayers() {
+            return new Object[]{head.paintFile, head.paintBlurFile, head.paintEntitiesFile, head.messageFile,
+                    head.messageVideoMaskFile, head.backgroundFile, head.filterFile, head.round, head.roundThumb,
+                    head.audioPath, head.mediaEntities, head.crop};
+        }
+
+        boolean current() {
+            return pendingSplit == this && preparingUpload && outputEntry == head && entries == null
+                    && instance == StoryRecorder.this && isShown && !prepareClosing && !wasSend
+                    && currentPage == PAGE_PREVIEW && !cameraPaused && !videoError && !switchingStory
+                    && windowView != null && windowView.isAttachedToWindow() && windowView.isShown()
+                    && activity != null && !activity.isFinishing() && !activity.isDestroyed()
+                    && currentAccount == UserConfig.selectedAccount && owner != 0
+                    && InAppNotifications.isCurrent(currentAccount, owner, session)
+                    && login == UserConfig.getInstance(currentAccount).loginTime
+                    && head.file == file && head.draftId == draftId && head.botId == bot
+                    && head.duration == duration && head.left == left && head.right == right
+                    && head.getTotalCount() > 1 && head.shareUserIds == null
+                    && (bot != 0 || selection.peerId < 0 || !MessagesController.getInstance(currentAccount)
+                            .getStoriesController().hasKnownStoryLimit(head.getTotalCount()))
+                    && captionEdit != null && !captionEdit.isCaptionOverLimit()
+                    && TextUtils.equals(caption, captionEdit.getText())
+                    && pinned == head.pinned && screenshots == head.allowScreenshots && period == head.period
+                    && (inputs == null || Arrays.equals(inputs, filesAndLayers()))
+                    && draft == head.isDraft && (!draft || MessagesController.getInstance(currentAccount)
+                            .getStoriesController().getDraftsController().drafts.contains(head))
+                    && selection.matches(head);
+        }
+
+        void start() {
+            if (!current()) {
+                stop(false);
+                return;
+            }
+            inputs = filesAndLayers();
+            try {
+                progress = new AlertDialog.Builder(getContext(), resourcesProvider)
+                        .setMessage(getString(R.string.Loading))
+                        .setNegativeButton(getString(R.string.Cancel), (d, i) -> stop(false))
+                        .setOnPreDismissListener(d -> stop(false))
+                        .create();
+                progress.show();
+            } catch (RuntimeException e) {
+                stop(true);
+                return;
+            }
+            next();
+        }
+
+        void next() {
+            if (!current() || !progress.isShowing() || progress.isDismissed()) {
+                stop(false);
+                return;
+            }
+            long start = parts.size() * TimelineView.MAX_SELECT_DURATION;
+            long length = Math.min(total - start, TimelineView.MAX_SELECT_DURATION);
+            if (length < TimelineView.MIN_SELECT_DURATION) {
+                commit();
+                return;
+            }
+            head.copyForSegment(copy -> {
+                if (copy == null || !current() || !selection.matches(copy)) {
+                    stop(copy == null);
+                    return false;
+                }
+                copy.isDraft = false;
+                copy.draftId = 0;
+                copy.draftDate = 0;
+                copy.left = left + (float) start / duration;
+                copy.right = left + (float) (start + length) / duration;
+                copy.caption = "";
+                if (copy.privacy != null) copy.privacy = copy.privacy.snapshot();
+                if (copy.albums != null) copy.albums = new java.util.HashSet<>(copy.albums);
+                parts.add(copy);
+                AndroidUtilities.runOnUIThread(this::next);
+                return true;
+            });
+        }
+
+        void stop(boolean failed) {
+            if (pendingSplit != this) return;
+            pendingSplit = null;
+            preparingUpload = false;
+            for (int i = 1; i < parts.size(); i++) parts.get(i).releasePublishedEditCopies();
+            if (progress != null && !progress.isDismissed()) progress.dismiss();
+            if (outputEntry == head && previewView != null) previewView.updatePauseReason(5, false);
+            if (failed && isShown && outputEntry == head && !cameraPaused && activity != null
+                    && !activity.isFinishing() && !activity.isDestroyed() && InAppNotifications.isCurrent(currentAccount, owner, session)) {
+                android.widget.Toast.makeText(getContext(), getString(R.string.ErrorOccurred), android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
+
+        void commit() {
+            if (!canPublishSplit(head, parts.size())) {
+                stop(true);
+                return;
+            }
+            if (source == null || !source.matches(file)) {
+                stop(true);
+                return;
+            }
+            for (StoryEntry part : parts) {
+                if (part.file == null || (part.file != file && part.file.length() != source.size) || !selection.matches(part)) {
+                    stop(true);
+                    return;
+                }
+            }
+            if (!current()) {
+                stop(false);
+                return;
+            }
+            pendingSplit = null;
+            splitDraft = null;
+            progress.dismiss();
+            entries = parts;
+            selectedEntries = new ArrayList<>();
+            selectedEntriesOrder = new ArrayList<>();
+            for (int i = 0; i < parts.size(); i++) {
+                selectedEntries.add(i);
+                selectedEntriesOrder.add(i);
+            }
+            head.right = left + (float) TimelineView.MAX_SELECT_DURATION / duration;
+            if (head.mediaEntities == null) head.mediaEntities = new ArrayList<>();
+            try {
+                uploadInternal(true, selection);
+            } finally {
+                preparingUpload = false;
+            }
+        }
+    }
+
     private boolean preparingUpload = false;
     private void upload(boolean asStory) {
         if (preparingUpload || outputEntry == null) return;
@@ -3677,9 +3910,25 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
         final UploadSelection selection = asStory ? new UploadSelection(selected) : null;
         preparingUpload = true;
+        final SplitUpload split = asStory && entries == null && selected.getTotalCount() > 1
+                ? new SplitUpload(selected, selection, owner, session) : null;
+        pendingSplit = split;
         applyPaintInBackground(() -> {
+            if (split != null) {
+                if (!split.current()) {
+                    split.stop(false);
+                    return;
+                }
+                applyPaintMessage();
+                split.start();
+                return;
+            }
             preparingUpload = false;
             if (!InAppNotifications.isCurrent(currentAccount, owner, session) || outputEntry != selected) {
+                if (previewView != null) previewView.updatePauseReason(5, false);
+                return;
+            }
+            if (entries == null && selected.getTotalCount() > 1) {
                 if (previewView != null) previewView.updatePauseReason(5, false);
                 return;
             }
@@ -3757,17 +4006,6 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             entry.cancelCheckStickers();
         };
 
-        if (entries == null) {
-            entries = outputEntry.cutIntoEntries();
-            if (entries != null) {
-                selectedEntries = new ArrayList<>();
-                selectedEntriesOrder = new ArrayList<>();
-                for (int i = 0; i < entries.size(); ++i) {
-                    selectedEntries.add(i);
-                    selectedEntriesOrder.add(i);
-                }
-            }
-        }
         if (entries != null) {
             for (Integer index : selectedEntriesOrder) {
                 if (!selectedEntries.contains(index)) continue;
@@ -3796,7 +4034,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         }
 
         long sendAsDialogId = UserConfig.getInstance(currentAccount).clientUserId;
-        if (outputEntry.peer != null && !(outputEntry.peer instanceof TLRPC.TL_inputPeerSelf)) {
+        if (outputEntry.peer != null && !(outputEntry.peer instanceof TLGen_InputPeer_inputPeerSelf)) {
             sendAsDialogId = DialogObject.getPeerDialogId(outputEntry.peer);
         }
         outputEntry = null;
@@ -4058,7 +4296,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
         @Override
         public void onPhotoShoot() {
-            if (cameraPaused || takingPhoto || takingVideo || awaitingPlayer || currentPage != PAGE_CAMERA || cameraView == null || !cameraView.isInited()) {
+            if (cameraPaused || takingPhoto || takingVideo || stoppingTakingVideo || awaitingPlayer || currentPage != PAGE_CAMERA || cameraView == null || !cameraView.isInited()) {
                 return;
             }
             cameraHint.hide();
@@ -4553,7 +4791,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
         @Override
         public void onGalleryClick() {
-            if (currentPage == PAGE_CAMERA && !takingPhoto && !takingVideo && requestGalleryPermission()) {
+            if (currentPage == PAGE_CAMERA && !takingPhoto && !takingVideo && !stoppingTakingVideo && requestGalleryPermission()) {
                 animateGalleryListView(true);
             }
         }
@@ -4756,6 +4994,10 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     }
 
     public boolean onBackPressed() {
+        if (pendingSplit != null) {
+            cancelSplit();
+            return false;
+        }
         if (openCloseAnimator != null && openCloseAnimator.isRunning()) {
             return false;
         }
@@ -4763,7 +5005,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             return false;
         }
         if (takingVideo) {
-            recordControl.stopRecording();
+            if (pendingVideoStart != null) cancelPendingVideoStart();
+            else recordControl.stopRecording();
             return false;
         }
         if (takingPhoto) {
@@ -4820,14 +5063,14 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         if (outputEntry == null || !outputEntry.isRepost) {
             captionEdit.setReply(null, null);
         } else {
-            TLRPC.Peer peer = outputEntry.repostPeer;
+            TLGen_Peer peer = outputEntry.repostPeer;
             CharSequence peerName;
-            if (peer instanceof TLRPC.TL_peerUser) {
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(peer.user_id);
+            if (peer instanceof TLGen_Peer_peerUser) {
+                TLGen_User user = MessagesController.getInstance(currentAccount).getUser(peer.user_id);
                 String name = UserObject.getUserName(user);
                 peerName = outputEntry.repostPeerName = new SpannableStringBuilder(MessageObject.userSpan()).append(" ").append(name);
             } else {
-                TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-DialogObject.getPeerDialogId(peer));
+                TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-DialogObject.getPeerDialogId(peer));
                 String name = chat == null ? "" : chat.title;
                 peerName = outputEntry.repostPeerName = new SpannableStringBuilder(MessageObject.userSpan()).append(" ").append(name);
             }
@@ -4897,6 +5140,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             return;
         }
 
+        cancelSplit();
         final int oldPage = currentPage;
         currentPage = page;
 
@@ -5595,13 +5839,13 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 titleTextView.setTranslationX(-dp(6));
                 SpannableString avatar = new SpannableString("a");
                 avatar.setSpan(span, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                if (outputEntry.repostPeer instanceof TLRPC.TL_peerUser) {
-                    TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(outputEntry.repostPeer.user_id);
+                if (outputEntry.repostPeer instanceof TLGen_Peer_peerUser) {
+                    TLGen_User user = MessagesController.getInstance(currentAccount).getUser(outputEntry.repostPeer.user_id);
                     span.setUser(user);
                     title.append(avatar).append("  ");
                     title.append(UserObject.getUserName(user));
                 } else {
-                    TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-DialogObject.getPeerDialogId(outputEntry.repostPeer));
+                    TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-DialogObject.getPeerDialogId(outputEntry.repostPeer));
                     span.setChat(chat);
                     title.append(avatar).append("  ");
                     title.append(chat != null ? chat.title : "");
@@ -6543,12 +6787,14 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             return;
         }
 
-        outputEntry.clearPaint();
+        final SplitUpload split = pendingSplit;
+        final boolean keepLayers = split != null && split.draft;
+        if (!keepLayers) outputEntry.clearPaint();
         final boolean hasChanges = paintView.hasChanges();
         final boolean hasBlur = paintView.hasBlur();
         final int resultWidth = outputEntry.resultWidth;
         final int resultHeight = outputEntry.resultHeight;
-        Utilities.searchQueue.postRunnable(() -> {
+        boolean posted = Utilities.searchQueue.postRunnable(() -> {
 
             ArrayList<VideoEditedInfo.MediaEntity> mediaEntities = new ArrayList<>();
 
@@ -6556,8 +6802,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             if (!outputEntry.isVideo) {
                 outputEntry.averageDuration = Utilities.clamp(paintView.getLcm(), 7500L, 5000L);
             }
-            List<TLRPC.InputDocument> masks = paintView.getMasks();
-            final List<TLRPC.InputDocument> stickers = masks != null ? new ArrayList<>(masks) : null;
+            List<TLGen_InputDocument> masks = paintView.getMasks();
+            final List<TLGen_InputDocument> stickers = masks != null ? new ArrayList<>(masks) : null;
             final boolean isVideo = outputEntry.isVideo;
             final boolean wouldBeVideo = outputEntry.wouldBeVideo();
 
@@ -6673,25 +6919,29 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
             final ArrayList<VideoEditedInfo.MediaEntity> finalMediaEntities = mediaEntities;
             AndroidUtilities.runOnUIThread(() -> {
+                if (split != null && !split.current()) {
+                    split.stop(false);
+                    return;
+                }
                 try {
-                    if (outputEntry.paintFile != null) {
+                    if (!keepLayers && outputEntry.paintFile != null) {
                         outputEntry.paintFile.delete();
                     }
                 } catch (Exception ignore) {}
                 try {
-                    if (outputEntry.paintEntitiesFile != null) {
+                    if (!keepLayers && outputEntry.paintEntitiesFile != null) {
                         outputEntry.paintEntitiesFile.delete();
                     }
                 } catch (Exception ignore) {}
                 try {
-                    if (outputEntry.paintBlurFile != null) {
+                    if (!keepLayers && outputEntry.paintBlurFile != null) {
                         outputEntry.paintBlurFile.delete();
                     }
                 } catch (Exception ignore) {}
                 outputEntry.paintFile = null;
                 outputEntry.paintEntitiesFile = null;
                 outputEntry.paintBlurFile = null;
-                if (outputEntry.backgroundFile != null) {
+                if (!keepLayers && outputEntry.backgroundFile != null) {
                     try {
                         outputEntry.backgroundFile.delete();
                     } catch (Exception e) {
@@ -6699,7 +6949,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     }
                     outputEntry.backgroundFile = null;
                 }
-                if (outputEntry.messageVideoMaskFile != null) {
+                if (!keepLayers && outputEntry.messageVideoMaskFile != null) {
                     try {
                         outputEntry.messageVideoMaskFile.delete();
                     } catch (Exception e) {
@@ -6722,6 +6972,14 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 }
             });
         });
+        if (!posted) {
+            if (split != null) {
+                split.stop(true);
+            } else {
+                preparingUpload = false;
+                if (previewView != null) previewView.updatePauseReason(5, false);
+            }
+        }
     }
 
     private void applyPaintSwitching(Runnable whenDone) {
@@ -6750,8 +7008,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             if (!outputEntry.isVideo) {
                 outputEntry.averageDuration = Utilities.clamp(paintView.getLcm(), 7500L, 5000L);
             }
-            List<TLRPC.InputDocument> masks = paintView.getMasks();
-            final List<TLRPC.InputDocument> stickers = masks != null ? new ArrayList<>(masks) : null;
+            List<TLGen_InputDocument> masks = paintView.getMasks();
+            final List<TLGen_InputDocument> stickers = masks != null ? new ArrayList<>(masks) : null;
             final boolean isVideo = outputEntry.isVideo;
             final boolean wouldBeVideo = outputEntry.wouldBeVideo();
 
@@ -6964,7 +7222,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         if (!outputEntry.isVideo) {
             outputEntry.averageDuration = Utilities.clamp(paintView.getLcm(), 7500L, 5000L);
         }
-        List<TLRPC.InputDocument> masks = paintView.getMasks();
+        List<TLGen_InputDocument> masks = paintView.getMasks();
         outputEntry.stickers = masks != null ? new ArrayList<>(masks) : null;
         final boolean isVideo = outputEntry.isVideo;
         final boolean wouldBeVideo = outputEntry.wouldBeVideo();
@@ -7305,7 +7563,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
     @SuppressLint("ClickableViewAccessibility")
     private void createCameraView() {
-        if (cameraView != null || getContext() == null) {
+        if (cameraView != null || activity == null || instance != this || !isShown || cameraPaused
+                || currentPage != PAGE_CAMERA || awaitingPlayer || prepareClosing || activity.isFinishing() || activity.isDestroyed()
+                || activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             return;
         }
         cameraView = new DualCameraView(getContext(), getCameraFace(), false, true) {
@@ -7648,7 +7908,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     private boolean requestedCameraPermission;
 
     private void requestCameraPermission(boolean force) {
-        if (requestedCameraPermission && !force) {
+        if (cameraPaused || currentPage != PAGE_CAMERA || activity == null || instance != this) {
             return;
         }
         noCameraPermission = false;
@@ -7656,6 +7916,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && activity != null) {
             noCameraPermission = activity.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED;
             if (noCameraPermission) {
+                if (requestedCameraPermission && !force) return;
                 Drawable iconDrawable = getContext().getResources().getDrawable(R.drawable.story_camera).mutate();
                 iconDrawable.setColorFilter(new PorterDuffColorFilter(0x3dffffff, PorterDuff.Mode.MULTIPLY));
                 CombinedDrawable drawable = new CombinedDrawable(new ColorDrawable(0xff222222), iconDrawable);
@@ -7685,6 +7946,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         }
 
         if (!noCameraPermission) {
+            if (requestedCameraPermission) collageLayoutView.setCameraThumb(null);
+            requestedCameraPermission = false;
             if (CameraController.getInstance().isCameraInitied()) {
                 createCameraView();
             } else {
@@ -7774,10 +8037,12 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         }
     }
     private void onPauseInternal() {
+        cancelSplit();
         cameraPaused = true;
         if (takingVideo && pendingVideoStart == null) {
             CameraController.getInstance().stopViewRecording(outputFile, false);
             resetRecordingControls();
+            stoppingTakingVideo = outputFile != null;
         }
         destroyCameraView(false);
         if (captionEdit != null) {
@@ -7799,7 +8064,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         final boolean granted = grantResults != null && grantResults.length == 1 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         if (requestCode == 111) {
             noCameraPermission = !granted;
-            if (granted && currentPage == PAGE_CAMERA) {
+            if (granted && !cameraPaused && currentPage == PAGE_CAMERA) {
+                requestedCameraPermission = false;
                 collageLayoutView.setCameraThumb(null);
                 if (CameraController.getInstance().isCameraInitied()) {
                     createCameraView();

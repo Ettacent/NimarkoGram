@@ -11,7 +11,6 @@
 package org.telegram.ui.Components;
 
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Region;
@@ -20,21 +19,21 @@ import android.os.Looper;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 
-import androidx.core.graphics.ColorUtils;
 import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ServiceFill;
+import org.telegram.ui.ActionBar.ServiceType;
 
 public final class MessageSwipeIndicator {
     private static final float SPRING_MULTIPLIER = 2000f;
 
     private final View host;
-    private final Theme.ResourcesProvider provider;
+    private final ServiceFill serviceFill;
     private final Paint outlineActionBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint outlineActionBackgroundDarkenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final FloatValueHolder slidingDrawableVisibilityProgress;
     private final FloatValueHolder slidingFillProgress;
@@ -51,7 +50,7 @@ public final class MessageSwipeIndicator {
     public MessageSwipeIndicator(View host, Theme.ResourcesProvider provider, FloatValueHolder visibility,
                                 FloatValueHolder fill, FloatValueHolder ring) {
         this.host = host;
-        this.provider = provider;
+        serviceFill = new ServiceFill(provider);
         slidingDrawableVisibilityProgress = visibility;
         slidingFillProgress = fill;
         slidingOuterRingProgress = ring;
@@ -62,9 +61,6 @@ public final class MessageSwipeIndicator {
         outlineActionBackgroundPaint.setStyle(Paint.Style.STROKE);
         outlineActionBackgroundPaint.setStrokeCap(Paint.Cap.ROUND);
         outlineActionBackgroundPaint.setStrokeWidth(AndroidUtilities.dp(2));
-        outlineActionBackgroundDarkenPaint.setStyle(Paint.Style.STROKE);
-        outlineActionBackgroundDarkenPaint.setStrokeCap(Paint.Cap.ROUND);
-        outlineActionBackgroundDarkenPaint.setStrokeWidth(AndroidUtilities.dp(2));
     }
 
     private SpringAnimation spring(FloatValueHolder holder, float stiffness, float damping) {
@@ -96,26 +92,14 @@ public final class MessageSwipeIndicator {
     }
 
     public void draw(Canvas canvas, float translationX, float centerY, boolean outgoing) {
+        draw(canvas, translationX, centerY, outgoing, AndroidUtilities.displaySize.y, host.getY());
+    }
+
+    public void draw(Canvas canvas, float translationX, float centerY, boolean outgoing, int serviceHeight, float serviceTop) {
         if (Thread.currentThread() != Looper.getMainLooper().getThread()) {
             return;
         }
-        Paint chatActionBackgroundPaint = Theme.getThemePaint(Theme.key_paint_chatActionBackground, provider);
-        Paint chatActionBackgroundDarkenPaint = Theme.chat_actionBackgroundGradientDarkenPaint;
-        if (outlineActionBackgroundPaint.getColor() != chatActionBackgroundPaint.getColor()) {
-            outlineActionBackgroundPaint.setColor(chatActionBackgroundPaint.getColor());
-        }
-        if (outlineActionBackgroundDarkenPaint.getColor() != chatActionBackgroundDarkenPaint.getColor()) {
-            outlineActionBackgroundDarkenPaint.setColor(chatActionBackgroundDarkenPaint.getColor());
-        }
-        if (outlineActionBackgroundPaint.getShader() != chatActionBackgroundPaint.getShader()) {
-            outlineActionBackgroundPaint.setShader(chatActionBackgroundPaint.getShader());
-        }
-        if (outlineActionBackgroundDarkenPaint.getShader() != chatActionBackgroundDarkenPaint.getShader()) {
-            outlineActionBackgroundDarkenPaint.setShader(chatActionBackgroundDarkenPaint.getShader());
-        }
-
         float fillProgress = slidingFillProgress.getValue() / SPRING_MULTIPLIER;
-        int wasDarkenColor = outlineActionBackgroundDarkenPaint.getColor();
 
         if (fillProgress > 1) {
             slidingBeyondMax = true;
@@ -164,46 +148,19 @@ public final class MessageSwipeIndicator {
 
         float clearScale = slidingBeyondMax ? 0f : 1f - fillProgress;
 
-        boolean gradientService = provider == null ? Theme.hasGradientService() : provider.hasGradientService();
-        boolean isDark = ColorUtils.calculateLuminance(Theme.getColor(Theme.key_windowBackgroundWhite, provider)) <= 0.5f;
+        serviceFill.setPosition(host.getMeasuredWidth(), serviceHeight, 0, serviceTop);
         if (iconProgress != 0) {
             AndroidUtilities.rectTmp.set((int) (x - AndroidUtilities.dp(16) * scale + outlineActionBackgroundPaint.getStrokeWidth() / 2f), (int) (y - AndroidUtilities.dp(16) * scale + outlineActionBackgroundPaint.getStrokeWidth() / 2f), (int) (x + AndroidUtilities.dp(16) * scale - outlineActionBackgroundPaint.getStrokeWidth() / 2f), (int) (y + AndroidUtilities.dp(16) * scale - outlineActionBackgroundPaint.getStrokeWidth() / 2f));
-            Theme.applyServiceShaderMatrix(host.getMeasuredWidth(), AndroidUtilities.displaySize.y, 0, host.getY() + AndroidUtilities.rectTmp.top);
             if (fillProgress == 0) {
-                int outlineAlpha = outlineActionBackgroundPaint.getAlpha();
-                outlineActionBackgroundPaint.setAlpha((int) (outlineAlpha * iconProgress));
+                serviceFill.applyRaw(ServiceType.ACTION, outlineActionBackgroundPaint, iconProgress);
                 canvas.drawArc(AndroidUtilities.rectTmp, -90, 360 * progress, false, outlineActionBackgroundPaint);
-                outlineActionBackgroundPaint.setAlpha(outlineAlpha);
-
-                if (gradientService) {
-                    outlineAlpha = outlineActionBackgroundDarkenPaint.getAlpha();
-                    if (isDark) {
-                        outlineActionBackgroundDarkenPaint.setColor(Color.WHITE);
-                    }
-                    outlineActionBackgroundDarkenPaint.setAlpha((int) (outlineAlpha * iconProgress));
-                    canvas.drawArc(AndroidUtilities.rectTmp, -90, 360 * progress, false, outlineActionBackgroundDarkenPaint);
-                }
             }
         }
         AndroidUtilities.rectTmp.set((int) (x - AndroidUtilities.dp(16) * scale), (int) (y - AndroidUtilities.dp(16) * scale), (int) (x + AndroidUtilities.dp(16) * scale), (int) (y + AndroidUtilities.dp(16) * scale));
-        Theme.applyServiceShaderMatrix(host.getMeasuredWidth(), AndroidUtilities.displaySize.y, 0, host.getY() + AndroidUtilities.rectTmp.top);
         path.rewind();
         path.addRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(16) * scale, AndroidUtilities.dp(16) * scale, Path.Direction.CW);
 
-        int wasAlpha = chatActionBackgroundPaint.getAlpha();
-        chatActionBackgroundPaint.setAlpha((int) (iconProgress * 0.6f * progress * wasAlpha));
-        canvas.drawPath(path, chatActionBackgroundPaint);
-        chatActionBackgroundPaint.setAlpha(wasAlpha);
-
-        if (gradientService) {
-            wasAlpha = Theme.chat_actionBackgroundGradientDarkenPaint.getAlpha();
-            if (isDark) {
-                Theme.chat_actionBackgroundGradientDarkenPaint.setColor(Color.WHITE);
-            }
-            Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha((int) (iconProgress * 0.6f * progress * wasAlpha));
-            canvas.drawPath(path, Theme.chat_actionBackgroundGradientDarkenPaint);
-            Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha(wasAlpha);
-        }
+        canvas.drawPath(path, serviceFill.getPaint(ServiceType.ACTION, iconProgress * 0.6f * progress));
 
         if (clearScale != 0f) {
             AndroidUtilities.rectTmp.set((int) (x - AndroidUtilities.dp(16) * clearScale), (int) (y - AndroidUtilities.dp(16) * clearScale), (int) (x + AndroidUtilities.dp(16) * clearScale), (int) (y + AndroidUtilities.dp(16) * clearScale));
@@ -215,24 +172,10 @@ public final class MessageSwipeIndicator {
         }
 
         AndroidUtilities.rectTmp.set((int) (x - AndroidUtilities.dp(16) * scale), (int) (y - AndroidUtilities.dp(16) * scale), (int) (x + AndroidUtilities.dp(16) * scale), (int) (y + AndroidUtilities.dp(16) * scale));
-        Theme.applyServiceShaderMatrix(host.getMeasuredWidth(), AndroidUtilities.displaySize.y, 0, host.getY() + AndroidUtilities.rectTmp.top);
         path.rewind();
         path.addRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(16) * scale, AndroidUtilities.dp(16) * scale, Path.Direction.CW);
 
-        wasAlpha = chatActionBackgroundPaint.getAlpha();
-        chatActionBackgroundPaint.setAlpha((int) (iconProgress * 0.4f * wasAlpha));
-        canvas.drawPath(path, chatActionBackgroundPaint);
-        chatActionBackgroundPaint.setAlpha(wasAlpha);
-
-        if (gradientService) {
-            wasAlpha = Theme.chat_actionBackgroundGradientDarkenPaint.getAlpha();
-            if (isDark) {
-                Theme.chat_actionBackgroundGradientDarkenPaint.setColor(Color.WHITE);
-            }
-            Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha((int) (iconProgress * 0.4f * wasAlpha));
-            canvas.drawPath(path, Theme.chat_actionBackgroundGradientDarkenPaint);
-            Theme.chat_actionBackgroundGradientDarkenPaint.setAlpha(wasAlpha);
-        }
+        canvas.drawPath(path, serviceFill.getPaint(ServiceType.ACTION, iconProgress * 0.4f));
         if (clearScale != 0f) {
             canvas.restore();
         }
@@ -245,28 +188,11 @@ public final class MessageSwipeIndicator {
             float width = (1f - outerRingProgress) * wasWidth;
             if (width != 0f) {
                 AndroidUtilities.rectTmp.set((int) (x - AndroidUtilities.dp(16) * outScale + width), (int) (y - AndroidUtilities.dp(16) * outScale + width), (int) (x + AndroidUtilities.dp(16) * outScale - width), (int) (y + AndroidUtilities.dp(16) * outScale - width));
-                Theme.applyServiceShaderMatrix(host.getMeasuredWidth(), AndroidUtilities.displaySize.y, 0, host.getY() + AndroidUtilities.rectTmp.top);
 
-                wasAlpha = outlineActionBackgroundPaint.getAlpha();
-                outlineActionBackgroundPaint.setAlpha((int) (wasAlpha * iconProgress));
-
+                serviceFill.applyRaw(ServiceType.ACTION, outlineActionBackgroundPaint, iconProgress);
                 outlineActionBackgroundPaint.setStrokeWidth(width);
                 canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(16) * outScale, AndroidUtilities.dp(16) * outScale, outlineActionBackgroundPaint);
                 outlineActionBackgroundPaint.setStrokeWidth(wasWidth);
-
-                outlineActionBackgroundPaint.setAlpha(wasAlpha);
-
-                if (gradientService) {
-                    wasAlpha = outlineActionBackgroundDarkenPaint.getAlpha();
-                    if (isDark) {
-                        outlineActionBackgroundDarkenPaint.setColor(Color.WHITE);
-                    }
-                    outlineActionBackgroundDarkenPaint.setAlpha((int) (wasAlpha * iconProgress));
-
-                    outlineActionBackgroundDarkenPaint.setStrokeWidth(width);
-                    canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(16) * outScale, AndroidUtilities.dp(16) * outScale, outlineActionBackgroundDarkenPaint);
-                    outlineActionBackgroundDarkenPaint.setStrokeWidth(wasWidth);
-                }
             }
         }
 
@@ -278,8 +204,5 @@ public final class MessageSwipeIndicator {
         replyIconDrawable.setBounds((int) (x - replyIconDrawable.getIntrinsicWidth() / 2 * scale), (int) (y - replyIconDrawable.getIntrinsicHeight() / 2 * scale), (int) (x + replyIconDrawable.getIntrinsicWidth() / 2 * scale), (int) (y + replyIconDrawable.getIntrinsicHeight() / 2 * scale));
         replyIconDrawable.draw(canvas);
         replyIconDrawable.setAlpha(255);
-
-        outlineActionBackgroundDarkenPaint.setColor(wasDarkenColor);
-        chatActionBackgroundDarkenPaint.setColor(wasDarkenColor);
     }
 }

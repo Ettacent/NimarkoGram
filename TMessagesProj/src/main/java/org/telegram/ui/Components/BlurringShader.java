@@ -1196,6 +1196,15 @@ public class BlurringShader {
                     } else if (base != null) {
                         base.setBounds(bounds);
                         base.draw(canvas);
+                        getPadding(rect);
+                        AndroidUtilities.rectTmp.set(
+                            bounds.left + rect.left,
+                            bounds.top + rect.top,
+                            bounds.right - rect.right,
+                            bounds.bottom - rect.bottom
+                        );
+                        dimPaint.setColor(-14145495);
+                        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, dimPaint);
                     } else {
                         dimPaint.setColor(-14145495);
                         if (r > 0) {

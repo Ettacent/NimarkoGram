@@ -4,6 +4,7 @@
 package app.nimarkogram.messenger.utils.folders;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.RectF;
 import android.os.Build;
 import android.view.ViewGroup;
@@ -14,6 +15,7 @@ import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.FilterTabsView;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
@@ -22,8 +24,6 @@ import org.telegram.ui.Components.blur3.capture.IBlur3Capture;
 import org.telegram.ui.DialogsActivity;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,64 +73,104 @@ public final class FoldersHelper {
     }
 
     private static final Gson GSON = new Gson();
+    private static final Object GROUPS_LOCK = new Object();
 
     public static final int COLOR_UNSET = 0;
 
+    private static String styleKey(long owner, int folderId, String name) {
+        return "nimarkoFolder." + owner + "." + folderId + "." + name;
+    }
+
+    private static int readStyle(int account, int folderId, String name) {
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT || folderId < 0) return 0;
+        UserConfig config = UserConfig.getInstance(account);
+        long owner = config.getClientUserId();
+        if (owner <= 0) return 0;
+        return config.getPreferences().getInt(styleKey(owner, folderId, name), 0);
+    }
+
+    private static void writeStyle(int folderId, String name, int value) {
+        int account = UserConfig.selectedAccount;
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT || folderId < 0) return;
+        UserConfig config = UserConfig.getInstance(account);
+        long owner = config.getClientUserId();
+        if (owner <= 0) return;
+        String key = styleKey(owner, folderId, name);
+        SharedPreferences.Editor edit = config.getPreferences().edit();
+        if (value == 0) edit.remove(key);
+        else edit.putInt(key, value);
+        edit.apply();
+    }
+
+    public static void clearStyle(int account, int folderId) {
+        if (folderId <= 0 || account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT) return;
+        UserConfig config = UserConfig.getInstance(account);
+        long owner = config.getClientUserId();
+        if (owner <= 0) return;
+        String color = styleKey(owner, folderId, "color");
+        String badge = styleKey(owner, folderId, "badge");
+        SharedPreferences prefs = config.getPreferences();
+        GroupStore store = new GroupStore(prefs, owner);
+        synchronized (GROUPS_LOCK) {
+            SharedPreferences.Editor edit = null;
+            if (prefs.contains(store.key)) {
+                Map<String, List<Integer>> groups = store.read();
+                boolean changed = false;
+                for (var it = groups.values().iterator(); it.hasNext();) {
+                    List<Integer> ids = it.next();
+                    if (ids != null && ids.removeIf(id -> id != null && id == folderId)) {
+                        if (ids.isEmpty()) it.remove();
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    edit = prefs.edit();
+                    store.put(edit, groups);
+                }
+            }
+            if (prefs.contains(color) || prefs.contains(badge)) {
+                if (edit == null) edit = prefs.edit();
+                edit.remove(color).remove(badge);
+            }
+            if (edit != null) edit.apply();
+        }
+    }
+
     public static int getFolderColor(int folderId, int defaultColor) {
-        Map<Integer, Integer> colors = AppConfig.folderColors;
-        if (colors == null) return defaultColor;
-        Integer v = colors.get(folderId);
-        return (v == null || v == COLOR_UNSET) ? defaultColor : v;
+        int color = readStyle(UserConfig.selectedAccount, folderId, "color");
+        return color == COLOR_UNSET ? defaultColor : color;
     }
 
     public static void setFolderColor(int folderId, int color) {
-        if (AppConfig.folderColors == null) {
-            AppConfig.folderColors = new HashMap<>();
-        }
-        if (color == COLOR_UNSET) {
-            AppConfig.folderColors.remove(folderId);
-        } else {
-            AppConfig.folderColors.put(folderId, color);
-        }
-        AppConfig.saveFolderColors();
+        writeStyle(folderId, "color", color);
     }
 
     public static boolean hasFolderColor(int folderId) {
-        Map<Integer, Integer> colors = AppConfig.folderColors;
-        if (colors == null) return false;
-        Integer v = colors.get(folderId);
-        return v != null && v != COLOR_UNSET;
+        return getFolderColor(folderId, COLOR_UNSET) != COLOR_UNSET;
+    }
+
+    private static int badge(int account, int folderId) {
+        int mode = readStyle(account, folderId, "badge");
+        return mode == AppConfig.FOLDER_BADGE_DOT || mode == AppConfig.FOLDER_BADGE_HIDDEN
+                ? mode : AppConfig.FOLDER_BADGE_NUMBER;
     }
 
     public static int getFolderBadgeMode(int folderId) {
-        Map<Integer, Integer> modes = AppConfig.folderBadgeMode;
-        if (modes == null) return AppConfig.FOLDER_BADGE_NUMBER;
-        Integer v = modes.get(folderId);
-        if (v == null) return AppConfig.FOLDER_BADGE_NUMBER;
-        if (v < AppConfig.FOLDER_BADGE_NUMBER || v > AppConfig.FOLDER_BADGE_HIDDEN) {
-            return AppConfig.FOLDER_BADGE_NUMBER;
-        }
-        return v;
+        return badge(UserConfig.selectedAccount, folderId);
     }
 
     public static void setFolderBadgeMode(int folderId, int mode) {
-        if (AppConfig.folderBadgeMode == null) {
-            AppConfig.folderBadgeMode = new HashMap<>();
-        }
-        if (mode == AppConfig.FOLDER_BADGE_NUMBER) {
-            AppConfig.folderBadgeMode.remove(folderId);
-        } else {
-            AppConfig.folderBadgeMode.put(folderId, mode);
-        }
-        AppConfig.saveFolderBadgeMode();
+        writeStyle(folderId, "badge", mode == AppConfig.FOLDER_BADGE_DOT || mode == AppConfig.FOLDER_BADGE_HIDDEN
+                ? mode : AppConfig.FOLDER_BADGE_NUMBER);
     }
 
     public static int filterTabCounter(int folderId, int rawCount) {
-        if (AppConfig.tabsNoUnread) return 0;
-        int mode = getFolderBadgeMode(folderId);
-        if (mode == AppConfig.FOLDER_BADGE_HIDDEN) return 0;
-        if (mode == AppConfig.FOLDER_BADGE_DOT) return 0;
-        return rawCount;
+        return filterTabCounter(UserConfig.selectedAccount, folderId, rawCount);
+    }
+
+    public static int filterTabCounter(int account, int folderId, int rawCount) {
+        return AppConfig.tabsNoUnread || badge(account, folderId) != AppConfig.FOLDER_BADGE_NUMBER
+                ? 0 : rawCount;
     }
 
     public static boolean shouldShowDot(int folderId, int rawCount) {
@@ -159,43 +199,83 @@ public final class FoldersHelper {
         return target;
     }
 
-    public static Map<String, List<Integer>> getFolderGroups() {
-        String json = AppConfig.folderGroupsJson;
-        if (json == null || json.isEmpty()) return new LinkedHashMap<>();
-        try {
-            Map<String, List<Integer>> m = GSON.fromJson(json,
-                    new TypeToken<LinkedHashMap<String, List<Integer>>>() {}.getType());
-            return m != null ? m : new LinkedHashMap<>();
-        } catch (Throwable ignored) {
+    private static final class GroupStore {
+        final SharedPreferences prefs;
+        final String key;
+
+        GroupStore(SharedPreferences prefs, long owner) {
+            this.prefs = prefs;
+            key = "nimarkoFolder." + owner + ".groups";
+        }
+
+        Map<String, List<Integer>> read() {
+            String json = prefs.getString(key, null);
+            if (json == null || json.isEmpty()) return new LinkedHashMap<>();
+            try {
+                Map<String, List<Integer>> groups = GSON.fromJson(json,
+                        new TypeToken<LinkedHashMap<String, List<Integer>>>() {}.getType());
+                if (groups != null) return groups;
+            } catch (RuntimeException ignored) {
+            }
             return new LinkedHashMap<>();
+        }
+
+        void put(SharedPreferences.Editor edit, Map<String, List<Integer>> groups) {
+            if (groups == null || groups.isEmpty()) edit.remove(key);
+            else edit.putString(key, GSON.toJson(groups));
+        }
+
+        void save(Map<String, List<Integer>> groups) {
+            SharedPreferences.Editor edit = prefs.edit();
+            put(edit, groups);
+            edit.apply();
         }
     }
 
+    private static GroupStore selectedGroups() {
+        int account = UserConfig.selectedAccount;
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT) return null;
+        UserConfig config = UserConfig.getInstance(account);
+        long owner = config.getClientUserId();
+        return owner > 0 ? new GroupStore(config.getPreferences(), owner) : null;
+    }
+
+    public static Map<String, List<Integer>> getFolderGroups() {
+        GroupStore store = selectedGroups();
+        return store == null ? new LinkedHashMap<>() : store.read();
+    }
+
     public static void setFolderGroups(Map<String, List<Integer>> groups) {
-        AppConfig.setFolderGroupsJson(
-                GSON.toJson(groups == null ? Collections.emptyMap() : groups));
+        GroupStore store = selectedGroups();
+        synchronized (GROUPS_LOCK) {
+            if (store != null) store.save(groups);
+        }
     }
 
     public static void addFolderToGroup(String groupName, int folderId) {
         if (groupName == null || groupName.isEmpty()) return;
-        Map<String, List<Integer>> groups = getFolderGroups();
-        List<Integer> ids = groups.get(groupName);
-        if (ids == null) {
-            ids = new ArrayList<>();
-            groups.put(groupName, ids);
+        GroupStore store = selectedGroups();
+        if (store == null) return;
+        synchronized (GROUPS_LOCK) {
+            Map<String, List<Integer>> groups = store.read();
+            List<Integer> ids = groups.computeIfAbsent(groupName, name -> new ArrayList<>());
+            if (ids.contains(folderId)) return;
+            ids.add(folderId);
+            store.save(groups);
         }
-        if (!ids.contains(folderId)) ids.add(folderId);
-        setFolderGroups(groups);
     }
 
     public static void removeFolderFromGroup(String groupName, int folderId) {
         if (groupName == null || groupName.isEmpty()) return;
-        Map<String, List<Integer>> groups = getFolderGroups();
-        List<Integer> ids = groups.get(groupName);
-        if (ids == null) return;
-        ids.remove(Integer.valueOf(folderId));
-        if (ids.isEmpty()) groups.remove(groupName);
-        setFolderGroups(groups);
+        GroupStore store = selectedGroups();
+        if (store == null) return;
+        synchronized (GROUPS_LOCK) {
+            Map<String, List<Integer>> groups = store.read();
+            List<Integer> ids = groups.get(groupName);
+            if (ids == null || !ids.removeIf(id -> id != null && id == folderId)) return;
+            if (ids.isEmpty()) groups.remove(groupName);
+            store.save(groups);
+        }
     }
 
     public static boolean isInGroup(int folderId) {

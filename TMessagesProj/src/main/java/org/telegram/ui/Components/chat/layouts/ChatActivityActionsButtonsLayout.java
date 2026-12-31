@@ -2,11 +2,13 @@
 
 package org.telegram.ui.Components.chat.layouts;
 
+import android.graphics.PorterDuffColorFilter;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
@@ -144,7 +146,6 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
         forwardButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         forwardButton.setPadding(AndroidUtilities.dp(21), 0, AndroidUtilities.dp(21), 0);
         forwardButton.setCompoundDrawablePadding(AndroidUtilities.dp(6));
-        ThemeBind.textColor(forwardButton, Theme.key_glass_defaultText, resourcesProvider);
         forwardButton.setTypeface(AndroidUtilities.bold());
 
         if (button == replyButton && AppConfig.actionsBarLeftButton != AppConfig.ACTIONS_LEFT_REPLY) {
@@ -158,10 +159,11 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
         }
 
         Drawable image = getContext().getResources().getDrawable(iconRes).mutate();
-        ThemeBind.drawableColorFilter(this, image, Theme.key_glass_defaultIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         forwardButton.setCompoundDrawablesWithIntrinsicBounds(iconLeft ? image : null, null, iconLeft ? null : image, null);
 
         button.textView = forwardButton;
+        button.icon = image;
+        applyColors(button);
         button.button.addView(forwardButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
 
     }
@@ -184,7 +186,37 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
         forwardButton.button.setEnabled(enabled);
     }
 
+
+
+
+
+
+    private void applyColors(ButtonHolder button) {
+        final boolean primary = Theme.isCompactMode(resourcesProvider);
+        final int text = Theme.getColor(primary ? Theme.key_windowBackgroundWhiteBlackText : Theme.key_glass_defaultText, resourcesProvider);
+        final int icon = Theme.getColor(primary ? Theme.key_windowBackgroundWhiteBlackText : Theme.key_glass_defaultIcon, resourcesProvider);
+        button.textView.setTextColor(text);
+        button.icon.setColorFilter(new PorterDuffColorFilter(icon, PorterDuff.Mode.MULTIPLY));
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+        if (appliedDark == null || dark != appliedDark || Theme.isCompactMode(resourcesProvider) != appliedCompact) {
+            appliedCompact = Theme.isCompactMode(resourcesProvider);
+            appliedDark = dark;
+            applyColors(replyButton);
+            applyColors(forwardButton);
+        }
+        super.dispatchDraw(canvas);
+    }
+
+    private Boolean appliedDark;
+    private boolean appliedCompact;
+
     public void updateColors() {
+        applyColors(replyButton);
+        applyColors(forwardButton);
         replyButton.button.updateColors();
         forwardButton.button.updateColors();
     }
@@ -226,6 +258,7 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
     private class ButtonHolder implements FactorAnimator.Target {
         public ChatActivityBlurredRoundButton button;
         public TextView textView;
+        public Drawable icon;
 
         public BoolAnimator visibilityAnimator = new BoolAnimator(0, this, CubicBezierInterpolator.EASE_OUT_QUINT, 320, true);
         public BoolAnimator enabledAnimator = new BoolAnimator(1, this, CubicBezierInterpolator.EASE_OUT_QUINT, 320, true);

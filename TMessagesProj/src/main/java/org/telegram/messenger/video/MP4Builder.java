@@ -98,10 +98,6 @@ public class MP4Builder {
         fc.position(oldPosition);
         mdat.setDataOffset(0);
         mdat.setContentSize(0);
-        fos.flush();
-        if (allowSyncFiles) {
-            fos.getFD().sync();
-        }
     }
 
     public long writeSampleData(int trackIndex, ByteBuffer byteBuf, MediaCodec.BufferInfo bufferInfo, boolean writeLength) throws Exception {
@@ -173,10 +169,6 @@ public class MP4Builder {
         dataOffset += bufferInfo.size;
 
         if (flush) {
-            fos.flush();
-            if (allowSyncFiles) {
-                fos.getFD().sync();
-            }
             return fc.position();
         }
         return 0;
@@ -206,7 +198,6 @@ public class MP4Builder {
 
         Box moov = createMovieBox(currentMp4Movie);
         moov.getBox(fc);
-        fos.flush();
         if (allowSyncFiles) {
             fos.getFD().sync();
         }
@@ -221,11 +212,7 @@ public class MP4Builder {
             return;
         }
 
-        fos.flush();
         final long wasPosition = fc.position();
-        if (allowSyncFiles) {
-            fos.getFD().sync();
-        }
 
         AndroidUtilities.copyFile(currentMp4Movie.getCacheFile(), into);
 

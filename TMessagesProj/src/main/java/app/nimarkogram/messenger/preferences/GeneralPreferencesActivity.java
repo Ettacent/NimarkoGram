@@ -4,6 +4,7 @@
 
 package app.nimarkogram.messenger.preferences;
 
+import org.telegram.tlgen.*;
 import android.content.res.AssetFileDescriptor;
 import app.nimarkogram.messenger.notifications.InAppNotifications;
 import java.io.IOException;
@@ -107,8 +108,8 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
     private static final int slowNetworkMode = 14;
 
 
-    private boolean uiAlive;
-    private int uiGeneration;
+    private volatile boolean uiAlive;
+    private volatile int uiGeneration;
     private Runnable premiumBulletinRunnable;
 
     public GeneralPreferencesActivity() {
@@ -117,6 +118,15 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
     private GeneralPreferencesActivity(int page) {
         this.page = page;
+    }
+
+    public static String notificationSearchTerms() {
+        return getString(R.string.NM_InAppNotifications) + " " + getString(R.string.InAppNotifications)
+                + " " + getString(R.string.NM_InAppNotifications_SearchTerms);
+    }
+
+    public static UniversalPreferencesActivity forInAppNotifications() {
+        return forSetting(inAppNotificationsRow).openAtSetting(inAppNotificationsRow);
     }
 
     public static GeneralPreferencesActivity forSetting(int itemId) {
@@ -139,6 +149,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
     @Override
     public boolean onFragmentCreate() {
+        configRequest = null;
         uiAlive = true;
         uiGeneration++;
         return super.onFragmentCreate();
@@ -146,6 +157,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
 
     @Override
     public void onFragmentDestroy() {
+        configRequest = null;
         uiAlive = false;
         uiGeneration++;
         if (premiumBulletinRunnable != null) {
@@ -565,7 +577,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
                 popupLayout.setSelected(Long.parseLong(selectedReaction.substring(9)));
             } catch (Exception ignored) {}
         }
-        List<TLRPC.TL_availableReaction> availableReactions = getMediaDataController().getReactionsList();
+        List<TLGen_AvailableReaction> availableReactions = getMediaDataController().getReactionsList();
         ArrayList<ReactionsLayoutInBubble.VisibleReaction> reactions = new ArrayList<>(20);
         for (int i = 0; i < availableReactions.size(); ++i) {
             ReactionsLayoutInBubble.VisibleReaction reaction = new ReactionsLayoutInBubble.VisibleReaction();
@@ -601,74 +613,170 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
         AndroidUtilities.runOnUIThread(premiumBulletinRunnable, 200);
     }
 
-    private static final int REQ_EXPORT_CONFIG = 49801;
-    private static final int REQ_IMPORT_CONFIG = 49802;
+    private static int nextConfigCode = 49801;
+    private volatile ConfigRequest configRequest;
 
-    private void exportConfig() {
-        try {
-            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/json");
-            intent.putExtra(Intent.EXTRA_TITLE, "nimarkogram_config.json");
-            startActivityForResult(intent, REQ_EXPORT_CONFIG);
-        } catch (Throwable t) {
-            Toast.makeText(getContext(), getString(R.string.NM_Config_Error), Toast.LENGTH_SHORT).show();
+    private static final class ConfigRequest {
+        final int code, generation, account, login;
+        final long owner;
+        final boolean export;
+        final java.lang.ref.WeakReference<Activity> host;
+        boolean started, retryAllowed;
+
+        ConfigRequest(GeneralPreferencesActivity page, Activity activity, boolean export) {
+            code = nextConfigCode++;
+            if (nextConfigCode >= 50000) nextConfigCode = 49801;
+            this.export = export;
+            generation = page.uiGeneration;
+            account = page.currentAccount;
+            UserConfig user = UserConfig.getInstance(account);
+            owner = user.getClientUserId();
+            login = user.loginTime;
+            host = new java.lang.ref.WeakReference<>(activity);
+        }
+
+        boolean current(GeneralPreferencesActivity page) {
+            if (page == null || page.configRequest != this || !page.uiAlive || generation != page.uiGeneration
+                    || page.currentAccount != account || UserConfig.selectedAccount != account) return false;
+            UserConfig user = UserConfig.getInstance(account);
+            return owner != 0 && user.getClientUserId() == owner && login == user.loginTime;
+        }
+
+        boolean attached(GeneralPreferencesActivity page) {
+            Activity activity = host.get();
+            return current(page) && !page.isFinished && !page.isFinishing()
+                    && activity != null && page.getParentActivity() == activity
+                    && !activity.isFinishing() && !activity.isDestroyed()
+                    && (page.getParentLayout() == null || page.getParentLayout().getLastFragment() == page);
         }
     }
 
+    private void exportConfig() {
+        chooseConfig(true);
+    }
+
     private void importConfig() {
+        chooseConfig(false);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (configRequest != null && !configRequest.started) configRequest.retryAllowed = true;
+    }
+
+    private void chooseConfig(boolean export) {
+        Activity activity = getParentActivity();
+        if (activity == null || !uiAlive || currentAccount != UserConfig.selectedAccount) return;
+        if (configRequest != null && configRequest.attached(this)
+                && (configRequest.started || !configRequest.retryAllowed)) return;
+        ConfigRequest request = new ConfigRequest(this, activity, export);
+        configRequest = request;
+        if (!request.attached(this)) {
+            configRequest = null;
+            return;
+        }
         try {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            Intent intent = new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("*/*");
-            startActivityForResult(intent, REQ_IMPORT_CONFIG);
-        } catch (Throwable t) {
-            Toast.makeText(getContext(), getString(R.string.NM_Config_Error), Toast.LENGTH_SHORT).show();
+            intent.setType(export ? "application/json" : "*/*");
+            if (export) intent.putExtra(Intent.EXTRA_TITLE, "nimarkogram_config.json");
+            startActivityForResult(intent, request.code);
+        } catch (RuntimeException e) {
+            finishConfig(request, null);
         }
     }
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
-        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return;
-        Activity parentActivity = getParentActivity();
-        Context context = getContext();
-        if (!uiAlive || parentActivity == null || context == null) return;
+        ConfigRequest request = configRequest;
+        if (request == null || request.code != requestCode || request.started) return;
+        if (resultCode != Activity.RESULT_OK || !request.attached(this)) {
+            configRequest = null;
+            return;
+        }
+        if (data == null || data.getData() == null) {
+            finishConfig(request, null);
+            return;
+        }
+        request.started = true;
         Uri uri = data.getData();
-        if (requestCode == REQ_EXPORT_CONFIG) {
-            try (OutputStream os = parentActivity.getContentResolver().openOutputStream(uri)) {
-                os.write(ConfigBackup.exportJson().getBytes(StandardCharsets.UTF_8));
-                os.flush();
-                Toast.makeText(context, getString(R.string.NM_Config_Exported), Toast.LENGTH_SHORT).show();
-            } catch (Throwable t) {
-                Toast.makeText(context, getString(R.string.NM_Config_Error), Toast.LENGTH_SHORT).show();
+        java.lang.ref.WeakReference<GeneralPreferencesActivity> page = new java.lang.ref.WeakReference<>(this);
+        try {
+            android.content.ContentResolver resolver = getParentActivity().getApplicationContext().getContentResolver();
+            new Thread(() -> transferConfig(page, request, resolver, uri), "ConfigDocument").start();
+        } catch (RuntimeException e) {
+            finishConfig(request, null);
+        }
+    }
+
+    private static void transferConfig(java.lang.ref.WeakReference<GeneralPreferencesActivity> page,
+                                       ConfigRequest request, android.content.ContentResolver resolver, Uri uri) {
+        String result = null;
+        try {
+            if (!request.current(page.get())) return;
+            if (request.export) {
+                byte[] contents = ConfigBackup.exportJson().getBytes(StandardCharsets.UTF_8);
+                if (!request.current(page.get())) return;
+                try (OutputStream os = resolver.openOutputStream(uri)) {
+                    if (!request.current(page.get())) return;
+                    os.write(contents);
+                    os.flush();
+                }
+                result = "";
+            } else {
+                result = readConfig(resolver, uri);
             }
-        } else if (requestCode == REQ_IMPORT_CONFIG) {
-            try (InputStream is = parentActivity.getContentResolver().openInputStream(uri)) {
-                if (is == null) throw new IOException("Unable to open config");
-                try (AssetFileDescriptor afd = parentActivity.getContentResolver()
-                        .openAssetFileDescriptor(uri, "r")) {
-                    if (afd != null && afd.getLength() > MAX_CONFIG_IMPORT_BYTES) {
-                        throw new IOException("Config is too large");
-                    }
+        } catch (Exception ignored) {
+        } finally {
+            final String payload = result;
+            AndroidUtilities.runOnUIThread(() -> {
+                GeneralPreferencesActivity target = page.get();
+                if (target != null) target.finishConfig(request, payload);
+            });
+        }
+    }
+
+    private void finishConfig(ConfigRequest request, String payload) {
+        if (configRequest != request) return;
+        boolean valid = request.attached(this);
+        configRequest = null;
+        if (!valid) return;
+        int message = R.string.NM_Config_Error;
+        if (payload != null) {
+            if (request.export) {
+                message = R.string.NM_Config_Exported;
+            } else {
+                try {
+                    if (ConfigBackup.looksLikeBackup(payload) && ConfigBackup.importJson(payload, () -> {
+                        if (uiAlive && request.generation == uiGeneration && getParentActivity() != null
+                                && currentAccount == request.account && currentAccount == UserConfig.selectedAccount
+                                && getUserConfig().getClientUserId() == request.owner && getUserConfig().loginTime == request.login) {
+                            showRestartBulletin();
+                        }
+                    })) return;
+                    message = R.string.NM_Config_ImportEmpty;
+                } catch (Exception ignored) {
                 }
-                ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
-                byte[] buf = new byte[4096];
-                int n;
-                int total = 0;
-                while ((n = is.read(buf)) != -1) {
-                    if (n > MAX_CONFIG_IMPORT_BYTES - total) {
-                        throw new IOException("Config is too large");
-                    }
-                    bos.write(buf, 0, n);
-                    total += n;
-                }
-                String json = new String(bos.toByteArray(), StandardCharsets.UTF_8);
-                if (!ConfigBackup.looksLikeBackup(json) || !ConfigBackup.importJson(json, this::showRestartBulletin)) {
-                    Toast.makeText(context, getString(R.string.NM_Config_ImportEmpty), Toast.LENGTH_SHORT).show();
-                }
-            } catch (Throwable t) {
-                Toast.makeText(context, getString(R.string.NM_Config_Error), Toast.LENGTH_SHORT).show();
             }
+        }
+        Toast.makeText(getContext(), getString(message), Toast.LENGTH_SHORT).show();
+    }
+
+    private static String readConfig(android.content.ContentResolver resolver, Uri uri) throws IOException {
+        try (InputStream is = resolver.openInputStream(uri)) {
+            if (is == null) throw new IOException("Unable to open config");
+            try (AssetFileDescriptor afd = resolver.openAssetFileDescriptor(uri, "r")) {
+                if (afd != null && afd.getLength() > MAX_CONFIG_IMPORT_BYTES) throw new IOException("Config is too large");
+            }
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                if (n > MAX_CONFIG_IMPORT_BYTES - bos.size()) throw new IOException("Config is too large");
+                bos.write(buf, 0, n);
+            }
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 
@@ -705,7 +813,7 @@ public class GeneralPreferencesActivity extends UniversalPreferencesActivity {
                 } catch (Exception ignore) {}
             }
             if (r != null) {
-                TLRPC.TL_availableReaction reaction = getMediaDataController().getReactionsMap().get(r);
+                TLGen_AvailableReaction reaction = getMediaDataController().getReactionsMap().get(r);
                 if (reaction != null && reaction.static_icon != null) {
                     imageDrawable.set(reaction.static_icon, animated);
                     return;

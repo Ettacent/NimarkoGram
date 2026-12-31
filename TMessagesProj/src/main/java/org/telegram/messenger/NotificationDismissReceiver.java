@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -19,8 +21,9 @@ public class NotificationDismissReceiver extends BroadcastReceiver {
         if (intent == null) {
             return;
         }
+        ApplicationLoader.postInitApplication();
         int currentAccount = intent.getIntExtra("currentAccount", UserConfig.selectedAccount);
-        if (!UserConfig.isValidAccount(currentAccount)) {
+        if (!NotificationsController.NotificationTarget.isCurrentNotification(intent)) {
             return;
         }
         long dialogId = intent.getLongExtra("dialogId", 0);
@@ -31,10 +34,16 @@ public class NotificationDismissReceiver extends BroadcastReceiver {
             NotificationsController.getInstance(currentAccount).processIgnoreStoryReactions();
         } else if (dialogId == 0) {
             FileLog.d("set dismissDate of global to " + date);
-            MessagesController.getNotificationsSettings(currentAccount).edit().putInt("dismissDate", date).commit();
+            storeDate(currentAccount, "dismissDate", date);
         } else {
             FileLog.d("set dismissDate of " + dialogId + " to " + date);
-            MessagesController.getNotificationsSettings(currentAccount).edit().putInt("dismissDate" + dialogId, date).commit();
+            long topicId = intent.getLongExtra("topic_id", 0);
+            storeDate(currentAccount, "dismissDate" + NotificationsController.getSharedPrefKey(dialogId, topicId), date);
         }
+    }
+
+    private static void storeDate(int account, String key, int date) {
+        android.content.SharedPreferences prefs = MessagesController.getNotificationsSettings(account);
+        if (date > prefs.getInt(key, 0)) prefs.edit().putInt(key, date).apply();
     }
 }

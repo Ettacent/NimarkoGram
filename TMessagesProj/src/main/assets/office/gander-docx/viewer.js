@@ -530,7 +530,7 @@
       case 'insets':insets(message);break;
       case 'query':
         if (!Number.isInteger(message.revision) || message.revision < queryRevision) break;
-        cancelPageNavigation(!message.query);
+        cancelPageNavigation(true);
         pendingFindSteps = 0;
         restoreMatch = message.restoreMatch;
         queryRevision = message.revision;

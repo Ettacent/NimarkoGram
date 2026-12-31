@@ -3,7 +3,9 @@
 
 package app.nimarkogram.messenger.utils.chats;
 
+import org.telegram.tlgen.*;
 import android.util.Base64;
+
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.DatePickerDialog;
@@ -75,11 +77,11 @@ public class MessageHelper extends BaseController {
         return localInstance;
     }
 
-    public void createDeleteHistoryAlert(BaseFragment fragment, TLRPC.Chat chat, TLRPC.TL_forumTopic forumTopic, long mergeDialogId, Theme.ResourcesProvider resourcesProvider) {
+    public void createDeleteHistoryAlert(BaseFragment fragment, TLGen_Chat chat, TLRPC.TL_forumTopic forumTopic, long mergeDialogId, Theme.ResourcesProvider resourcesProvider) {
         createDeleteHistoryAlert(fragment, chat, forumTopic, mergeDialogId, -1, resourcesProvider);
     }
 
-    private void createDeleteHistoryAlert(BaseFragment fragment, TLRPC.Chat chat, TLRPC.TL_forumTopic forumTopic, long mergeDialogId, int before, Theme.ResourcesProvider resourcesProvider) {
+    private void createDeleteHistoryAlert(BaseFragment fragment, TLGen_Chat chat, TLRPC.TL_forumTopic forumTopic, long mergeDialogId, int before, Theme.ResourcesProvider resourcesProvider) {
         if (fragment == null || fragment.getParentActivity() == null || chat == null) {
             return;
         }
@@ -328,13 +330,13 @@ public class MessageHelper extends BaseController {
         void run(int count, Runnable deleteAction);
     }
 
-    private void doSearchMessages(BaseFragment fragment, CountDownLatch latch, ArrayList<Integer> messageIds, TLRPC.InputPeer peer, int replyMessageId, TLRPC.InputPeer fromId, int before, int offsetId, long hash, AlertDialog progressDialog) {
-        var req = new TLRPC.TL_messages_search();
+    private void doSearchMessages(BaseFragment fragment, CountDownLatch latch, ArrayList<Integer> messageIds, TLGen_InputPeer peer, int replyMessageId, TLGen_InputPeer fromId, int before, int offsetId, long hash, AlertDialog progressDialog) {
+        var req = new TLMethod_messages_search();
         req.peer = peer;
         req.limit = 100;
         req.q = "";
         req.offset_id = offsetId;
-        req.filter = new TLRPC.TL_inputMessagesFilterEmpty();
+        req.filter = new TLGen_MessagesFilter_inputMessagesFilterEmpty();
         long dialogId = DialogObject.getPeerDialogId(peer);
         boolean isMonoForum = getMessagesStorage().isMonoForum(dialogId);
         if (!isMonoForum) {
@@ -359,8 +361,8 @@ public class MessageHelper extends BaseController {
                     FileLog.e(e);
                 }
             });
-            if (response instanceof TLRPC.messages_Messages res) {
-                if (response instanceof TLRPC.TL_messages_messagesNotModified || res.messages.isEmpty()) {
+            if (response instanceof TLGen_messages_Messages res) {
+                if (response instanceof TLGen_messages_Messages_messagesNotModified || res.messages.isEmpty()) {
                     latch.countDown();
                     return;
                 }

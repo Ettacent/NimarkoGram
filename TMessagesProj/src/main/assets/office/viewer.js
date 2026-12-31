@@ -1641,6 +1641,7 @@
       if (motion !== motionGeneration || motionFrame !== frameId) return;
       motionFrame = 0;
       if (!live(s) || document.hidden || now - start > 1200) {stopMotion();return;}
+      if (now <= previous) {motionFrame = frameId = requestAnimationFrame(frame);return;}
       const dt = Math.min(32, now - previous);
       previous = now;
       const x = host.scrollLeft,y = host.scrollTop;
@@ -1717,7 +1718,11 @@
       if (Math.hypot(next.center.x - gesture.start.x, next.center.y - gesture.start.y) > 8) releasePageSelection(s);
       if (gesture.host) {
         const x = gesture.host.scrollLeft,y = gesture.host.scrollTop;
-        gesture.host.scrollTo({ left: x + dx, top: y + dy, behavior: 'instant' });
+        const left = x + dx + (gesture.remainderX || 0),top = y + dy + (gesture.remainderY || 0);
+        gesture.host.scrollTo({ left, top, behavior: 'instant' });
+        const rx = left - gesture.host.scrollLeft,ry = top - gesture.host.scrollTop;
+        gesture.remainderX = Math.abs(rx) < 1 ? rx : 0;
+        gesture.remainderY = Math.abs(ry) < 1 ? ry : 0;
       }
       const dt = Math.max(1, next.time - gesture.time);
       gesture.vx = dt > 100 ? dx / dt : gesture.vx * 0.3 + dx / dt * 0.7;

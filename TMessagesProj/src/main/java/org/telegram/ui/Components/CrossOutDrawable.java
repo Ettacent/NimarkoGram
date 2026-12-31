@@ -39,7 +39,7 @@ public class CrossOutDrawable extends Drawable {
     private float lenOffsetTop;
     private float lenOffsetBottom;
 
-    private final Theme.ResourcesProvider resourcesProvider;
+    private Theme.ResourcesProvider resourcesProvider;
     private ColorFilter callerColorFilter;
     private boolean colorFilterDirty;
     private boolean lastDark;
@@ -173,6 +173,14 @@ public class CrossOutDrawable extends Drawable {
     @Override
     public int getOpacity() {
         return PixelFormat.TRANSPARENT;
+    }
+
+    public CrossOutDrawable setResourcesProvider(Theme.ResourcesProvider resourcesProvider) {
+        this.resourcesProvider = resourcesProvider;
+        colorFilterDirty = true;
+        color = 0;
+        invalidateSelf();
+        return this;
     }
 
     public void setColorKey(int colorKey) {

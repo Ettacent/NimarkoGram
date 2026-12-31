@@ -77,7 +77,7 @@ public final class NotificationListInset {
                 if (position != startPosition || layout.getStackFromEnd() && top > previousPadding + 1) {
                     targetTop = top;
                 } else if (next > previous) {
-                    targetTop = top < previousPadding - 1 ? top : top + next - previous;
+                    targetTop = top < previousPadding ? top : top + next - previous;
                 } else {
                     targetTop = Math.min(top, writtenTop);
                 }
@@ -94,6 +94,22 @@ public final class NotificationListInset {
             active = false;
         }
         return changed;
+    }
+
+    void alignAfterRemoval() {
+        if (anchorLayout == null || anchorLayout != list.getLayoutManager() || list.isComputingLayout()
+                || list.hasPendingAdapterUpdates() || anchorLayout.getReverseLayout() || anchorLayout.getStackFromEnd()
+                || anchorPosition != 0 || anchorOffset != 0 || !anchorLayout.hasPendingScrollPosition(0, 0)) return;
+        View first = anchorLayout.findViewByPosition(0);
+        if (first == null) return;
+        int top = anchorLayout.getDecoratedTop(first) - ((RecyclerView.LayoutParams) first.getLayoutParams()).topMargin;
+        if (top > list.getPaddingTop()) list.offsetChildrenVertical(list.getPaddingTop() - top);
+    }
+
+    void rebasePadding() {
+        if (applied == 0) return;
+        writtenTop = list.getPaddingTop() + applied;
+        list.setPadding(list.getPaddingLeft(), writtenTop, list.getPaddingRight(), list.getPaddingBottom());
     }
 
     public void release() {

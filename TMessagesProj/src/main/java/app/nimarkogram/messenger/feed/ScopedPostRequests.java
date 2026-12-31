@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessageObject;
 import org.telegram.tgnet.TLObject;
@@ -41,16 +42,16 @@ public final class ScopedPostRequests {
     }
 
     private static TLObject apply(TLObject request, Source source) {
-        if (request instanceof TLRPC.TL_channels_exportMessageLink link) {
+        if (request instanceof TLMethod_channels_exportMessageLink link) {
             if (link.channel == null || link.channel.channel_id != -source.dialog || !matches(link.id, source)) return null;
             link.id = source.realId;
-        } else if (request instanceof TLRPC.TL_messages_sendReaction reaction) {
+        } else if (request instanceof TLMethod_messages_sendReaction reaction) {
             if (!matches(reaction.peer, reaction.msg_id, source)) return null;
             reaction.msg_id = source.realId;
-        } else if (request instanceof TLRPC.TL_messages_sendVote vote) {
+        } else if (request instanceof TLMethod_messages_sendVote vote) {
             if (!matches(vote.peer, vote.msg_id, source)) return null;
             vote.msg_id = source.realId;
-        } else if (request instanceof TLRPC.TL_messages_transcribeAudio audio) {
+        } else if (request instanceof TLMethod_messages_transcribeAudio audio) {
             if (!matches(audio.peer, audio.msg_id, source)) return null;
             audio.msg_id = source.realId;
         } else {
@@ -59,7 +60,7 @@ public final class ScopedPostRequests {
         return request;
     }
 
-    private static boolean matches(TLRPC.InputPeer peer, int id, Source source) {
+    private static boolean matches(TLGen_InputPeer peer, int id, Source source) {
         return peer != null && DialogObject.getPeerDialogId(peer) == source.dialog && matches(id, source);
     }
 

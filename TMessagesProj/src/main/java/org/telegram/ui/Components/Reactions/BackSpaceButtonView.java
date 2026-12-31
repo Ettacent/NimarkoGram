@@ -33,6 +33,7 @@ public class BackSpaceButtonView extends FrameLayout {
     private final ImageView backspaceButton;
     private boolean backspacePressed;
     private boolean backspaceOnce;
+    private Runnable repeat;
     private Utilities.Callback<Boolean> onBackspace;
 
     public BackSpaceButtonView(@NonNull Context context, Theme.ResourcesProvider resourcesProvider) {
@@ -54,8 +55,10 @@ public class BackSpaceButtonView extends FrameLayout {
                     backspaceOnce = false;
                     postBackspaceRunnable(350);
                 } else if (event.getAction() == MotionEvent.ACTION_CANCEL || event.getAction() == MotionEvent.ACTION_UP) {
-                    backspacePressed = false;
-                    if (!backspaceOnce) {
+                    if (event.getAction() == MotionEvent.ACTION_CANCEL) lastClick = 0;
+                    boolean tap = backspacePressed && !backspaceOnce && event.getAction() == MotionEvent.ACTION_UP;
+                    stopRepeating();
+                    if (tap) {
                         if (onBackspace != null) {
                             onBackspace.run(false);
                             try {
@@ -110,8 +113,20 @@ public class BackSpaceButtonView extends FrameLayout {
         this.onBackspace = onBackspace;
     }
 
+    private void stopRepeating() {
+        backspacePressed = false;
+        if (repeat != null) AndroidUtilities.cancelRunOnUIThread(repeat);
+        repeat = null;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        stopRepeating();
+        super.onDetachedFromWindow();
+    }
+
     private void postBackspaceRunnable(final int time) {
-        AndroidUtilities.runOnUIThread(() -> {
+        repeat = () -> {
             if (!backspacePressed) {
                 return;
             }
@@ -122,8 +137,9 @@ public class BackSpaceButtonView extends FrameLayout {
                 } catch (Exception ignored) {}
             }
             backspaceOnce = true;
-            postBackspaceRunnable(Math.max(50, time - 100));
-        }, time);
+            if (backspacePressed) postBackspaceRunnable(Math.max(50, time - 100));
+        };
+        AndroidUtilities.runOnUIThread(repeat, time);
     }
 
     private int getThemedColor(int key) {

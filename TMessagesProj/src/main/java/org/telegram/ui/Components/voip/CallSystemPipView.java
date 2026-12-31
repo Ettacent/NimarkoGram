@@ -22,7 +22,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.voip.Instance;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.messenger.voip.VoIPService;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.LayoutHelper;
 import org.webrtc.RendererCommon;
 
@@ -39,7 +39,7 @@ final class CallSystemPipView extends FrameLayout {
 
     private static final long FIRST_FRAME_WAIT_MS = 1200;
 
-    private @Nullable TLRPC.User shownUser;
+    private @Nullable TLGen_User shownUser;
     private boolean videoShown = false;
     private long createdAt = android.os.SystemClock.elapsedRealtime();
     private boolean released;
@@ -101,7 +101,7 @@ final class CallSystemPipView extends FrameLayout {
         if (service == null) {
             return;
         }
-        final TLRPC.User user = service.getUser();
+        final TLGen_User user = service.getUser();
         if (user != null && user != shownUser) {
             shownUser = user;
             avatarView.setPeer(service.getAccount(), user);

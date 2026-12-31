@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Components;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.graphics.Canvas;
@@ -55,7 +56,7 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
     private MessagesStorage.WidgetStateToken widgetStateToken;
     private String boundUrl;
     private boolean attached, refreshingWidget, layoutRefreshRequested;
-    private TL_iv.RichMessage layoutRefreshTarget;
+    private TLGen_RichMessage layoutRefreshTarget;
     private boolean running;
     private static final long SETTLE_MS = 1500, SETTLE_DELAY_MS = 200;
     private long runSince;
@@ -267,7 +268,7 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
         }
     }
 
-    private void refreshLayout(TL_iv.RichMessage rich) {
+    private void refreshLayout(TLGen_RichMessage rich) {
         MessageObject object = root.messageObject;
         if (!attached || object == null || rich == null || object.richLayout != root || rich == root.richMessage
                 || layoutRefreshRequested && layoutRefreshTarget == rich) return;

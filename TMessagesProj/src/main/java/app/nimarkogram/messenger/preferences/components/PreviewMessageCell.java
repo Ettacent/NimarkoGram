@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.preferences.components;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -68,8 +69,8 @@ class PreviewMessageCell extends ChatMessageCell {
         message.id = id;
         message.date = date;
         message.flags = TLRPC.MESSAGE_FLAG_HAS_FROM_ID | TLRPC.MESSAGE_FLAG_HAS_MEDIA;
-        message.from_id = new TLRPC.TL_peerUser();
-        message.peer_id = new TLRPC.TL_peerUser();
+        message.from_id = new TLGen_Peer_peerUser();
+        message.peer_id = new TLGen_Peer_peerUser();
         message.media = new TLRPC.TL_messageMediaEmpty();
         message.message = text;
         message.out = outgoing;
@@ -78,7 +79,7 @@ class PreviewMessageCell extends ChatMessageCell {
 
     void bindReaction(TLRPC.TL_message message, VisibleReaction choice) {
         if (choice != null) {
-            message.reactions = new TLRPC.TL_messageReactions();
+            message.reactions = new TLGen_MessageReactions_messageReactions();
             TLRPC.TL_reactionCount count = new TLRPC.TL_reactionCount();
             count.reaction = choice.toTLReaction();
             count.count = 1;

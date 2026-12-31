@@ -1,0 +1,18 @@
+Subject: Refuse an HEVC frame start that follows frame thread setup
+
+diff --git a/libavcodec/hevc/hevcdec.c b/libavcodec/hevc/hevcdec.c
+index e3ac7be05699..dfed5ab316cb 100644
+--- a/libavcodec/hevc/hevcdec.c
++++ b/libavcodec/hevc/hevcdec.c
+@@ -3742,6 +3742,11 @@
+         (s->nuh_layer_id > 0 && !(s->layers_active_decode & (1 << layer_idx))))
+         return 0;
+
++    if (nal_idx > s->finish_setup_nal_idx && show_bits1(gb)) {
++        av_log(s->avctx, AV_LOG_ERROR, "Frame start after the thread setup.\n");
++        return AVERROR_INVALIDDATA;
++    }
++
+     // the first slice of this picture was skipped, so drop the remaining
+     // slices before parsing, the context is stale for them
+     if (s->skipping_frame && !show_bits1(gb))

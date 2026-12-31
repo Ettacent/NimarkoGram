@@ -4,9 +4,12 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Region;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -28,6 +31,17 @@ public class RoundVideoShadow extends Drawable {
         float cy = getBounds().centerY();
         float r = (getBounds().width() - AndroidUtilities.dp(8)) / 2f;
         canvas.drawCircle(cx, cy - AndroidUtilities.dp(1), r, paint);
+    }
+
+    public void draw(@NonNull Canvas canvas, @NonNull Path silhouette) {
+        canvas.save();
+        if (Build.VERSION.SDK_INT >= 26) {
+            canvas.clipOutPath(silhouette);
+        } else {
+            canvas.clipPath(silhouette, Region.Op.DIFFERENCE);
+        }
+        canvas.drawPath(silhouette, paint);
+        canvas.restore();
     }
 
     @Override

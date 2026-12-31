@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.badges;
 
+import org.telegram.tlgen.*;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
@@ -253,11 +254,11 @@ public final class BadgesController {
         try {
             long id;
             boolean isUser;
-            if (obj instanceof TLRPC.User) {
-                id = ((TLRPC.User) obj).id;
+            if (obj instanceof TLGen_User) {
+                id = ((TLGen_User) obj).id;
                 isUser = true;
-            } else if (obj instanceof TLRPC.Chat) {
-                id = ((TLRPC.Chat) obj).id;
+            } else if (obj instanceof TLGen_Chat) {
+                id = ((TLGen_Chat) obj).id;
                 isUser = false;
             } else {
                 return null;
@@ -276,13 +277,13 @@ public final class BadgesController {
         return i(obj) != null;
     }
 
-    public BadgeDTO o(TLRPC.User user) {
+    public BadgeDTO o(TLGen_User user) {
         BadgeDTO b = i(user);
         if (b != null && z(user, b)) return b;
         return null;
     }
 
-    public BadgeDTO m(TLRPC.User user) {
+    public BadgeDTO m(TLGen_User user) {
         return null;
     }
 
@@ -292,7 +293,7 @@ public final class BadgesController {
 
     public BadgeDTO h() {
         try {
-            TLRPC.User cu = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+            TLGen_User cu = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
             return i(cu);
         } catch (Throwable ignored) {
             return null;
@@ -303,7 +304,7 @@ public final class BadgesController {
     public BadgeDTO n() { return SUPPORTER_BADGE; }
     public BadgeDTO p() { return TRUSTED_BADGE; }
 
-    public boolean e(TLRPC.User user) {
+    public boolean e(TLGen_User user) {
         if (user == null) return false;
         BadgeEntry e = getUserEntry(user.id);
         if (e != null && e.getCanChangeBadge()) return true;
@@ -312,14 +313,14 @@ public final class BadgesController {
 
     public boolean d() {
         try {
-            TLRPC.User cu = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+            TLGen_User cu = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
             return e(cu);
         } catch (Throwable ignored) {
             return false;
         }
     }
 
-    public boolean u(TLRPC.User user) {
+    public boolean u(TLGen_User user) {
         return user != null && w(user.id);
     }
 
@@ -328,7 +329,7 @@ public final class BadgesController {
         return e != null && e.getStatus() == ProfileStatus.DEVELOPER;
     }
 
-    public boolean x(TLRPC.Chat chat) {
+    public boolean x(TLGen_Chat chat) {
         if (chat == null) return false;
         BadgeEntry entry = getChatEntry(chat.id);
         return entry != null && entry.getStatus() == ProfileStatus.DEVELOPER;
@@ -338,7 +339,7 @@ public final class BadgesController {
         return false;
     }
 
-    public boolean z(TLRPC.User user, BadgeDTO badge) {
+    public boolean z(TLGen_User user, BadgeDTO badge) {
         if (user == null || badge == null) return false;
         if (!e(user)) return false;
         BadgeDTO statusBadge = m(user);
@@ -347,7 +348,7 @@ public final class BadgesController {
 
     public boolean q() {
         try {
-            TLRPC.User cu = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+            TLGen_User cu = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
             return r(cu);
         } catch (Throwable ignored) {
             return false;
@@ -356,7 +357,7 @@ public final class BadgesController {
 
     public boolean t() {
         try {
-            TLRPC.User cu = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+            TLGen_User cu = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
             return u(cu);
         } catch (Throwable ignored) {
             return false;

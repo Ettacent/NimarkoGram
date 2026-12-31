@@ -49,6 +49,7 @@ import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.ForegroundDetector;
 import org.telegram.ui.Components.ItemOptions;
@@ -433,7 +434,7 @@ public class ApplicationLoader extends Application implements androidx.work.Conf
             } else {
                 ConnectionsManager.getInstance(a);
             }
-            TLRPC.User user = UserConfig.getInstance(a).getCurrentUser();
+            TLGen_User user = UserConfig.getInstance(a).getCurrentUser();
             if (user != null) {
                 warmMediaPreferences(a, user.id);
                 MessagesController.getInstance(a).putUser(user, true);
@@ -681,14 +682,17 @@ public class ApplicationLoader extends Application implements androidx.work.Conf
 
         app.nimarkogram.messenger.diagnostics.CrashDiagnostics.recordEvent("startup", "native_library", "begin");
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
-        app.nimarkogram.messenger.diagnostics.CrashDiagnostics.recordEvent("startup", "native_library", "complete");
-
+        if (!NativeLoader.loaded()) {
+            app.nimarkogram.messenger.diagnostics.CrashDiagnostics.recordEvent("startup", "native_library", "load_failed");
+            throw new RuntimeException("can't load native libraries " + Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder(), NativeLoader.getLoadError());
+        }
         try {
             ConnectionsManager.native_setJava(false);
         } catch (UnsatisfiedLinkError error) {
-            Error loadError = NativeLoader.getLoadError();
-            throw new RuntimeException("can't load native libraries " +  Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder(), loadError != null ? loadError : error);
+            app.nimarkogram.messenger.diagnostics.CrashDiagnostics.recordEvent("startup", "native_library", "jni_failed");
+            throw new RuntimeException("can't initialize native libraries " + Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder(), error);
         }
+        app.nimarkogram.messenger.diagnostics.CrashDiagnostics.recordEvent("startup", "native_library", "complete");
         new ForegroundDetector(this) {
             @Override
             public void onActivityStarted(Activity activity) {
@@ -1164,7 +1168,7 @@ public class ApplicationLoader extends Application implements androidx.work.Conf
         return false;
     }
 
-    public boolean showUpdateAppPopup(Context context, TLRPC.TL_help_appUpdate update, int account) {
+    public boolean showUpdateAppPopup(Context context, TLGen_help_AppUpdate_appUpdate update, int account) {
         return false;
     }
 
@@ -1176,11 +1180,7 @@ public class ApplicationLoader extends Application implements androidx.work.Conf
         return null;
     }
 
-    public TLRPC.Update parseTLUpdate(int constructor) {
-        return null;
-    }
-
-    public void processUpdate(int currentAccount, TLRPC.Update update) {
+    public void processUpdate(int currentAccount, TLGen_Update update) {
 
     }
 

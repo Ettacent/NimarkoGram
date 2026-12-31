@@ -1,6 +1,7 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 package org.telegram.ui;
 
+import org.telegram.tgnet.TLMethod;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -84,9 +85,7 @@ import org.telegram.messenger.utils.OnPostDrawView;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
-import org.telegram.tgnet.tl.TL_forum;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -229,7 +228,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     private boolean removeFragmentOnTransitionEnd;
     private boolean finishDialogRightSlidingPreviewOnTransitionEnd;
-    TLRPC.ChatFull chatFull;
+    TLGen_ChatFull chatFull;
     boolean canShowCreateTopic;
     private UnreadCounterTextView bottomOverlayChatText;
     private int bottomButtonType;
@@ -245,7 +244,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     private boolean bottomPannelVisible = true;
     private float searchAnimationProgress = 0f;
     private float topPanelAnimatedInset;
-    private TL_stories.TL_premium_boostsStatus boostsStatus;
+    private TLGen_premium_BoostsStatus boostsStatus;
 
     private long startArchivePullingTime;
     private boolean scrollingManually;
@@ -353,8 +352,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     private boolean createGroupCall;
 
     private void checkGroupCallJoin(boolean fromServer) {
-        TLRPC.Chat currentChat = getMessagesController().getChat(chatId);
-        TLRPC.ChatFull chatInfo = getMessagesController().getChatFull(chatId);
+        TLGen_Chat currentChat = getMessagesController().getChat(chatId);
+        TLGen_ChatFull chatInfo = getMessagesController().getChatFull(chatId);
         if (groupCall == null || voiceChatHash == null && !openVideoChat || !openAnimationEnded) {
             if (voiceChatHash != null && fromServer && chatInfo != null && chatInfo.call == null && fragmentView != null && getParentActivity() != null) {
                 BulletinFactory.of(this).createSimpleBulletin(R.raw.linkbroken, getString(R.string.LinkHashExpired)).show();
@@ -379,13 +378,13 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     private static BaseFragment getTopicsOrChat(MessagesController messagesController, MessagesStorage messagesStorage, Bundle args) {
         long chatId = args.getLong("chat_id");
         if (chatId != 0L) {
-            TLRPC.Dialog dialog = messagesController.getDialog(-chatId);
+            TLGen_Dialog dialog = messagesController.getDialog(-chatId);
             if (dialog != null) {
                 return dialog.view_forum_as_messages
                         ? new ChatActivity(args)
                         : new TopicsFragment(args);
             }
-            TLRPC.ChatFull chatFull = messagesController.getChatFull(chatId);
+            TLGen_ChatFull chatFull = messagesController.getChatFull(chatId);
             if (chatFull == null) {
                 chatFull = messagesStorage.loadChatInfo(chatId, true, new CountDownLatch(1), false, false);
             }
@@ -649,7 +648,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                         presentFragment(chatActivity);
                         break;
                     case add_member_id:
-                        TLRPC.ChatFull chatFull = getMessagesController().getChatFull(chatId);
+                        TLGen_ChatFull chatFull = getMessagesController().getChatFull(chatId);
                         if (TopicsFragment.this.chatFull != null && TopicsFragment.this.chatFull.participants != null) {
                             chatFull.participants = TopicsFragment.this.chatFull.participants;
                         }
@@ -664,17 +663,17 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                             InviteMembersBottomSheet bottomSheet = new InviteMembersBottomSheet(context, currentAccount, users, chatFull.id, TopicsFragment.this, themeDelegate) {
                                 @Override
                                 protected boolean canGenerateLink() {
-                                    TLRPC.Chat chat = getMessagesController().getChat(chatId);
+                                    TLGen_Chat chat = getMessagesController().getChat(chatId);
                                     return chat != null && ChatObject.canUserDoAdminAction(chat, ChatObject.ACTION_INVITE);
                                 }
                             };
                             bottomSheet.setDelegate((users1, fwdCount) -> {
                                 int N = users1.size();
                                 int[] finished = new int[1];
-                                TLRPC.TL_messages_invitedUsers totalInvitedUsers = new TLRPC.TL_messages_invitedUsers();
-                                totalInvitedUsers.updates = new TLRPC.TL_updates();
+                                TLGen_messages_InvitedUsers totalInvitedUsers = new TLGen_messages_InvitedUsers();
+                                totalInvitedUsers.updates = new TLGen_Updates_updates();
                                 for (int a = 0; a < N; a++) {
-                                    TLRPC.User user = users1.get(a);
+                                    TLGen_User user = users1.get(a);
                                     getMessagesController().addUserToChat(chatId, user, fwdCount, null, TopicsFragment.this, false, () -> {}, null, invitedUsers -> {
                                         if (invitedUsers != null) {
                                             totalInvitedUsers.missing_invitees.addAll(invitedUsers.missing_invitees);
@@ -684,7 +683,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                                             if (totalInvitedUsers.missing_invitees.isEmpty()) {
                                                 BulletinFactory.of(TopicsFragment.this).createUsersAddedBulletin(users1, getMessagesController().getChat(chatId)).show();
                                             } else {
-                                                TLRPC.Chat chat = getMessagesController().getChat(chatId);
+                                                TLGen_Chat chat = getMessagesController().getChat(chatId);
                                                 AlertsCreator.checkRestrictedInviteUsers(currentAccount, chat, totalInvitedUsers);
                                             }
                                         }
@@ -695,7 +694,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                         }
                         break;
                     case boost_group_id: {
-                        TLRPC.Chat chatLocal = getMessagesController().getChat(chatId);
+                        TLGen_Chat chatLocal = getMessagesController().getChat(chatId);
                         if (ChatObject.hasAdminRights(chatLocal)) {
                             BoostsActivity boostsActivity = new BoostsActivity(-chatId);
                             boostsActivity.setBoostsStatus(boostsStatus);
@@ -713,7 +712,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                         }, 200);
                         break;
                     case delete_chat_id:
-                        TLRPC.Chat chatLocal = getMessagesController().getChat(chatId);
+                        TLGen_Chat chatLocal = getMessagesController().getChat(chatId);
                         AlertsCreator.createClearOrDeleteDialogAlert(TopicsFragment.this, false, chatLocal, null, false, true, false, false, (param) -> {
                             getNotificationCenter().removeObserver(TopicsFragment.this, NotificationCenter.closeChats);
                             getNotificationCenter().postNotificationName(NotificationCenter.closeChats);
@@ -1487,7 +1486,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
         contentView.addView(topPanelLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 0, -14, 0, 0));
 
-        TLRPC.Chat currentChat = getCurrentChat();
+        TLGen_Chat currentChat = getCurrentChat();
         if (currentChat != null) {
             pendingRequestsDelegate = new ChatActivityMemberRequestsDelegate(this, currentChat);
             topPanelLayout.addView(pendingRequestsDelegate.getView(), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
@@ -1671,7 +1670,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     private void openProfile(boolean byAvatar) {
         if (byAvatar) {
-            TLRPC.Chat chat = getCurrentChat();
+            TLGen_Chat chat = getCurrentChat();
             if (chat != null && (chat.photo == null || chat.photo instanceof TLRPC.TL_chatPhotoEmpty)) {
                 byAvatar = false;
             }
@@ -2643,7 +2642,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         if (createTopicSubmenu == null) {
             return;
         }
-        TLRPC.Chat chatLocal = getMessagesController().getChat(chatId);
+        TLGen_Chat chatLocal = getMessagesController().getChat(chatId);
         canShowCreateTopic = !ChatObject.isNotInChat(getMessagesController().getChat(chatId)) && ChatObject.canCreateTopic(chatLocal) && !searching && !openedForSelect && !loadingTopics;
         createTopicSubmenu.setVisibility(canShowCreateTopic ? View.VISIBLE : View.GONE);
         hideFloatingButton(!canShowCreateTopic, animated);
@@ -2749,7 +2748,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
             cell.setChecked(selectedTopics.contains(id), true);
 
-            TLRPC.Chat currentChat = getMessagesController().getChat(chatId);
+            TLGen_Chat currentChat = getMessagesController().getChat(chatId);
 
             if (!selectedTopics.isEmpty()) {
                 chekActionMode();
@@ -3028,13 +3027,13 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         if (fragmentView == null || avatarContainer == null) {
             return;
         }
-        TLRPC.Chat chatLocal = getMessagesController().getChat(chatId);
-        TLRPC.User userLocal = getMessagesController().getUser(-chatId);
+        TLGen_Chat chatLocal = getMessagesController().getChat(chatId);
+        TLGen_User userLocal = getMessagesController().getUser(-chatId);
 
         if (UserObject.isBotForum(userLocal)) {
             avatarContainer.setUserAvatar(userLocal);
         } else if (ChatObject.isMonoForum(chatLocal)) {
-            final TLRPC.Chat mfChatLocal = getMessagesController().getChat(chatLocal.linked_monoforum_id);
+            final TLGen_Chat mfChatLocal = getMessagesController().getChat(chatLocal.linked_monoforum_id);
             if (mfChatLocal != null) {
                 avatarContainer.setChatAvatar(mfChatLocal);
             }
@@ -3170,7 +3169,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     }
 
     private void updateSubtitle() {
-        TLRPC.ChatFull chatFull = getMessagesController().getChatFull(chatId);
+        TLGen_ChatFull chatFull = getMessagesController().getChatFull(chatId);
         if (chatFull != null && this.chatFull != null && this.chatFull.participants != null) {
             chatFull.participants = this.chatFull.participants;
         }
@@ -3178,7 +3177,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         String newSubtitle;
         if (chatFull != null) {
             if (chatFull.participants_count <= 0) {
-                TLRPC.Chat chat = getMessagesController().getChat(chatId);
+                TLGen_Chat chat = getMessagesController().getChat(chatId);
                 if (chat == null) {
                     newSubtitle = getString(R.string.Loading);
                 } else if (ChatObject.isPublic(chat)) {
@@ -3233,7 +3232,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
         updateTopicsList(false, false);
 
-        TLRPC.Chat chatLocal = getMessagesController().getChat(chatId);
+        TLGen_Chat chatLocal = getMessagesController().getChat(chatId);
         if (ChatObject.isChannel(chatLocal)) {
             getMessagesController().startShortPoll(chatLocal, classGuid, false);
         }
@@ -3245,10 +3244,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                     && settingsPreloadInFlight.add(settingsPreloadKey);
         }
         if (shouldPreloadSettings) {
-            TL_account.getNotifyExceptions exceptionsReq = new TL_account.getNotifyExceptions();
-            exceptionsReq.peer = new TLRPC.TL_inputNotifyPeer();
-            exceptionsReq.flags |= 1;
-            ((TLRPC.TL_inputNotifyPeer) exceptionsReq.peer).peer = getMessagesController().getInputPeer(-chatId);
+            TLMethod_account_getNotifyExceptions exceptionsReq = new TLMethod_account_getNotifyExceptions();
+            exceptionsReq.peer = new TLGen_InputNotifyPeer_inputNotifyPeer();
+            ((TLGen_InputNotifyPeer_inputNotifyPeer) exceptionsReq.peer).peer = getMessagesController().getInputPeer(-chatId);
             getConnectionsManager().sendRequest(exceptionsReq, (response, error) -> {
                 synchronized (settingsPreloadLock) {
                     settingsPreloadInFlight.remove(settingsPreloadKey);
@@ -3299,7 +3297,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didUpdateConnectionState);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.dialogsUnreadCounterChanged);
 
-        TLRPC.Chat chatLocal = getMessagesController().getChat(chatId);
+        TLGen_Chat chatLocal = getMessagesController().getChat(chatId);
         if (ChatObject.isChannel(chatLocal)) {
             getMessagesController().startShortPoll(chatLocal, classGuid, true);
         }
@@ -3424,7 +3422,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         if (id == NotificationCenter.dialogsUnreadCounterChanged) {
             updateUnreadBackBadge();
         } else if (id == NotificationCenter.chatInfoDidLoad) {
-            TLRPC.ChatFull chatFull = (TLRPC.ChatFull) args[0];
+            TLGen_ChatFull chatFull = (TLGen_ChatFull) args[0];
             if (chatFull.id == chatId) {
                 if (chatFull.participants != null && this.chatFull != null) {
                     this.chatFull.participants = chatFull.participants;
@@ -3439,7 +3437,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             updateChatInfo();
         } else if (id == NotificationCenter.chatWasBoostedByUser) {
             if (chatId == -(long) args[2]) {
-                boostsStatus = (TL_stories.TL_premium_boostsStatus) args[0];
+                boostsStatus = (TLGen_premium_BoostsStatus) args[0];
             }
         } else if (id == NotificationCenter.topicsDidLoaded) {
             Long chatId = (Long) args[0];
@@ -3544,11 +3542,11 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     @Override
     public ChatObject.Call getGroupCall() {
-        return groupCall != null && groupCall.call instanceof TLRPC.TL_groupCall ? groupCall : null;
+        return groupCall != null && groupCall.call instanceof TLGen_GroupCall_groupCall ? groupCall : null;
     }
 
     @Override
-    public TLRPC.Chat getCurrentChat() {
+    public TLGen_Chat getCurrentChat() {
         return getMessagesController().getChat(chatId);
     }
 
@@ -4265,7 +4263,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
         }
 
-        private void sendSearchRequest(SearchOwner owner, SearchRequest request, TLObject payload, boolean topics) {
+        private void sendSearchRequest(SearchOwner owner, SearchRequest request, TLMethod<?> payload, boolean topics) {
             Runnable failed = () -> {
                 if (topics) receiveSearchTopics(owner, request, null);
                 else receiveSearchMessages(owner, request, null);
@@ -4522,7 +4520,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             } else if (DialogObject.isUserDialog(dialogId)) {
                 args.putLong("user_id", dialogId);
             } else {
-                TLRPC.Chat chat = AccountInstance.getInstance(currentAccount).getMessagesController().getChat(-dialogId);
+                TLGen_Chat chat = AccountInstance.getInstance(currentAccount).getMessagesController().getChat(-dialogId);
                 if (chat != null && chat.migrated_to != null) {
                     args.putLong("migrated_to", dialogId);
                     dialogId = -chat.migrated_to.channel_id;
@@ -4663,9 +4661,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             if (!isCurrentSearch(owner) || !owner.query.equals(searchString) || owner.messageRequest != null) {
                 return;
             }
-            TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
+            TLMethod_messages_search req = new TLMethod_messages_search();
             req.peer = MessagesController.getInstance(searchAccount).getInputPeer(-chatId);
-            req.filter = new TLRPC.TL_inputMessagesFilterEmpty();
+            req.filter = new TLGen_MessagesFilter_inputMessagesFilterEmpty();
             req.limit = 20;
             req.q = searchString;
             if (!searchResultMessages.isEmpty()) {
@@ -4683,12 +4681,11 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 //            } else {
 //                req.offset_rate = 0;
 //                req.offset_id = 0;
-//                req.offset_peer = new TLRPC.TL_inputPeerEmpty();
 //            }
             sendSearchRequest(owner, request, req, false);
         }
 
-        private boolean publishSearchMetadata(SearchOwner owner, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats,
+        private boolean publishSearchMetadata(SearchOwner owner, ArrayList<TLGen_User> users, ArrayList<TLGen_Chat> chats,
                 ArrayList<TLRPC.TL_forumTopic> topics, ArrayList<TLRPC.Message> messages) {
             if (!isCurrentSearch(owner)) return false;
             MessagesController controller = MessagesController.getInstance(searchAccount);
@@ -4718,8 +4715,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             messagesIsLoading = false;
             isLoading = false;
             canLoadMore = false;
-            if (response instanceof TLRPC.messages_Messages) {
-                TLRPC.messages_Messages result = (TLRPC.messages_Messages) response;
+            if (response instanceof TLGen_messages_Messages) {
+                TLGen_messages_Messages result = (TLGen_messages_Messages) response;
                 if (!publishSearchMetadata(owner, result.users, result.chats, result.topics, result.messages)) return;
                 ArrayList<MessageObject> accepted = new ArrayList<>();
                 for (TLRPC.Message message : result.messages) {
@@ -4754,7 +4751,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             if (!isCurrentSearch(owner) || MessagesController.getInstance(searchAccount).isMonoForum(-chatId)) {
                 return;
             }
-            TL_forum.TL_messages_getForumTopicsByID req = new TL_forum.TL_messages_getForumTopicsByID();
+            TLMethod_messages_getForumTopicsByID req = new TLMethod_messages_getForumTopicsByID();
             for (MessageObject message : searchResultMessages) {
                 TLRPC.TL_forumTopic topic = findSearchTopic(message);
                 if (topic != null && topic.topicStartMessage != null) continue;
@@ -4778,8 +4775,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             }
             request.completed = true;
             request.token = 0;
-            if (!isCurrentSearch(owner) || !(response instanceof TLRPC.TL_messages_forumTopics)) return;
-            TLRPC.TL_messages_forumTopics result = (TLRPC.TL_messages_forumTopics) response;
+            if (!isCurrentSearch(owner) || !(response instanceof TLGen_messages_ForumTopics)) return;
+            TLGen_messages_ForumTopics result = (TLGen_messages_ForumTopics) response;
             if (publishSearchMetadata(owner, result.users, result.chats, result.topics, result.messages)) {
                 updateRows();
             }

@@ -3,6 +3,7 @@
 package app.nimarkogram.messenger.plugins.ui;
 
 import android.graphics.Canvas;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import app.nimarkogram.messenger.plugins.models.CustomSetting;
@@ -68,9 +69,10 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
     private final Plugin plugin;
     private final PluginsController.PluginRuntimeToken runtimeToken;
     private final PluginsController.PluginSettingsUiSource settingsUiSource;
+    private List<SettingItem> renderedDefinitions;
+    private final Runnable onEditRejected = this::refreshChangedDefinitions;
     private ActionBarMenuItem resetItem;
     private String settingsLinkPrefix;
-    private Integer targetSettingItemId;
     private String targetSettingName;
     private boolean runtimeLossFinishScheduled;
 
@@ -78,6 +80,8 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
     private boolean resetPending;
     private long resetOperation;
     private long resetRevision;
+    private record PendingSwitch(PluginsController.PluginSettingsUiEdit edit, boolean checked) {}
+    private final HashMap<String, PendingSwitch> pendingSwitches = new HashMap<>();
     private final HashMap<Object, View[]> customViewCache = new HashMap<>();
 
     public PluginSettingsActivity(Plugin plugin) {
@@ -107,7 +111,6 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
                 plugin != null ? plugin.getId() : null, runtimeToken, list,
                 pyObject == null ? null : () -> parseSettingsResult(pyObject.call(), definitionsRuntime));
         this.targetSettingName = str2;
-        this.targetSettingItemId = null;
         this.settingsLinkPrefix = null;
     }
 
@@ -200,13 +203,17 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
     @Override
     public void clearViews() {
         customViewCache.clear();
+        renderedDefinitions = null;
         resetItem = null;
         super.clearViews();
+        listView = null;
+        layoutManager = null;
     }
 
     @Override
     public void onFragmentDestroy() {
         settingsUiDestroyed = true;
+        renderedDefinitions = null;
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginSettingsRegistered);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginSettingsUnregistered);
         PluginUiRegistry.unregisterRuntimeOwnedUi(runtimeToken, this);
@@ -214,6 +221,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         createSubFragmentCallback = null;
         resetOperation++;
         resetPending = false;
+        pendingSwitches.clear();
         resetItem = null;
         customViewCache.clear();
         super.onFragmentDestroy();
@@ -222,7 +230,11 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
     @Override
     public void onResume() {
         super.onResume();
-        if (resetItem != null) resetItem.setEnabled(!resetPending);
+        if (resetItem != null) {
+            resetItem.setEnabled(!resetPending);
+            AndroidUtilities.updateViewVisibilityAnimated(resetItem,
+                    PluginsController.getInstance().hasPluginSettingsPreferences(plugin.getId()), 0.5f, false);
+        }
     }
 
     @Override
@@ -237,7 +249,9 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
 
     private void clearRetainedPythonReferences() {
         createSubFragmentCallback = null;
+        renderedDefinitions = null;
         settingsUiSource.clearPluginUiReferences(runtimeToken);
+        pendingSwitches.clear();
         customViewCache.clear();
     }
 
@@ -345,7 +359,6 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
             actionBarMenuItemAddItem.setContentDescription(LocaleController.getString(R.string.Reset));
             actionBarMenuItemAddItem.setEnabled(!resetPending);
             AndroidUtilities.updateViewVisibilityAnimated(this.resetItem, PluginsController.getInstance().hasPluginSettingsPreferences(this.plugin.getId()), 0.5f, false);
-            this.resetItem.setTag(null);
             this.resetItem.setOnClickListener(view -> {
                 if (resetPending || !isSettingsUiActive()) return;
                 AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), getResourceProvider());
@@ -376,15 +389,18 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
     }
 
     public void checkTargetSetting() {
-        if (this.targetSettingItemId != null && this.listView != null && this.listView.adapter != null) {
-            final int pos = this.listView.findPositionByItemId(this.targetSettingItemId);
-            if (pos >= 0 && pos < this.listView.adapter.getItemCount()) {
-                this.listView.highlightRow(() -> {
-                    this.layoutManager.scrollToPositionWithOffset(pos, AndroidUtilities.dp(60.0f));
-                    return pos;
-                });
-            }
-            this.targetSettingItemId = null;
+        if (TextUtils.isEmpty(targetSettingName) || listView == null || listView.adapter == null) return;
+        for (int i = 0; i < listView.adapter.getItemCount(); i++) {
+            SettingItem item = listView.adapter.getItem(i).settingItem;
+            if (item == null || !targetSettingName.equals(item.linkAlias)) continue;
+            targetSettingName = null;
+            final int pos = i;
+            final LinearLayoutManager manager = layoutManager;
+            listView.highlightRow(() -> {
+                manager.scrollToPositionWithOffset(pos, AndroidUtilities.dp(60.0f));
+                return pos;
+            });
+            return;
         }
     }
 
@@ -393,6 +409,11 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         if (this.plugin == null) return;
 
         List<SettingItem> currentSettings = settingsUiSource.getDefinitions();
+        if (createSubFragmentCallback != null) renderedDefinitions = currentSettings;
+        if (!customViewCache.isEmpty()) {
+            if (currentSettings == null) customViewCache.clear();
+            else customViewCache.keySet().retainAll(currentSettings);
+        }
 
         if (currentSettings == null && this.createSubFragmentCallback != null) {
 
@@ -481,7 +502,11 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
                 case "switch":
                     SwitchSetting sws = (SwitchSetting) item;
                     if (sws.key != null && sws.text != null) {
-                        boolean val = PluginsController.getInstance().getPluginSettingBoolean(this.plugin.getId(), sws.key, sws.defaultValue);
+                        PluginsController controller = PluginsController.getInstance();
+                        PendingSwitch pending = pendingSwitches.get(sws.key);
+                        boolean val = pending != null && controller.isPluginSettingsUiEditCurrent(pending.edit())
+                                ? pending.checked()
+                                : controller.getPluginSettingBoolean(this.plugin.getId(), sws.key, sws.defaultValue);
                         if (sws.subtext != null) {
                             uItem = UItem.asButtonCheck(0, sws.text, sws.subtext);
                         } else {
@@ -506,6 +531,9 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
                     EditTextSetting ets = (EditTextSetting) item;
                     if (ets.key != null && ets.hint != null) {
                         uItem = PluginEditTextCell.Factory.as(this.plugin, ets, settingsUiSource);
+                        if (createSubFragmentCallback != null) {
+                            uItem.onBind(view -> ((PluginEditTextCell) view).setOnEditRejected(onEditRejected));
+                        }
                     }
                     break;
                 case "custom":
@@ -647,12 +675,6 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
 
             if (uItem != null) {
                 uItem.id = getStableId(item);
-                if (uItem.settingItem != null && !TextUtils.isEmpty(uItem.settingItem.linkAlias) && !TextUtils.isEmpty(this.targetSettingName)) {
-                    if (uItem.settingItem.linkAlias.equals(this.targetSettingName)) {
-                        this.targetSettingItemId = uItem.id;
-                        this.targetSettingName = null;
-                    }
-                }
                 items.add(uItem);
             }
         }
@@ -682,6 +704,23 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
     }
 
     @Override
+    protected boolean isSamePreferenceTarget(UItem before, UItem now) {
+        if (!super.isSamePreferenceTarget(before, now)) return false;
+        SettingItem old = before.settingItem;
+        SettingItem current = now.settingItem;
+        if (old == current) return true;
+        if (old == null || current == null || old.getClass() != current.getClass()
+                || !Objects.equals(old.runtimeToken, current.runtimeToken)
+                || !TextUtils.equals(old.linkAlias, current.linkAlias)) return false;
+        if (old instanceof TextSetting text && current instanceof TextSetting next) {
+            return TextUtils.equals(text.text, next.text) && (!TextUtils.isEmpty(text.linkAlias)
+                    || text.onClickCallback == next.onClickCallback && text.onLongClickCallback == next.onLongClickCallback
+                    && text.createSubFragmentCallback == next.createSubFragmentCallback);
+        }
+        return before.object2 instanceof String && before.object2.equals(now.object2);
+    }
+
+    @Override
     public void onClick(final UItem uItem, View view, int i, float f, float f2) {
         if (uItem == null || this.plugin == null || !isSettingsUiActive()) return;
 
@@ -692,6 +731,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
             return;
         }
         if (settingItem instanceof TextSetting) {
+            if (!isCurrentActionSetting(settingItem)) return;
             final TextSetting textSetting = (TextSetting) settingItem;
             if (textSetting.createSubFragmentCallback != null) {
                 openNestedSettings(uItem.text, textSetting, textSetting.createSubFragmentCallback);
@@ -709,20 +749,18 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
 
         if (uItem.object2 instanceof String) {
             String key = (String) uItem.object2;
-            if (view instanceof TextCheckCell) {
+            if (settingItem instanceof SwitchSetting && (view instanceof TextCheckCell || view instanceof NotificationsCheckCell)) {
                 PluginsController.PluginSettingsUiEdit edit =
                         PluginsController.getInstance().capturePluginSettingsUiEdit(settingsUiSource, settingItem);
-                boolean newState = !((TextCheckCell) view).isChecked();
-                ((TextCheckCell) view).setChecked(newState);
+                if (edit == null) return;
+                boolean newState = !uItem.checked;
+                if (view instanceof TextCheckCell cell) {
+                    cell.setChecked(newState);
+                } else {
+                    ((NotificationsCheckCell) view).setChecked(newState);
+                }
                 uItem.setChecked(newState);
-                applySettingsUiEdit(edit, newState);
-            } else if (view instanceof NotificationsCheckCell) {
-                PluginsController.PluginSettingsUiEdit edit =
-                        PluginsController.getInstance().capturePluginSettingsUiEdit(settingsUiSource, settingItem);
-                boolean newState = !((NotificationsCheckCell) view).isChecked();
-                ((NotificationsCheckCell) view).setChecked(newState);
-                uItem.setChecked(newState);
-                applySettingsUiEdit(edit, newState);
+                applySettingsUiEdit(key, edit, newState);
             } else if (view instanceof TextCell) {
                 if (settingItem instanceof SelectorSetting) {
                     showSelectorDialog(uItem, view, key);
@@ -761,7 +799,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         }
     }
 
-    private boolean canOpenNestedSettings(SettingItem setting) {
+    private boolean isCurrentActionSetting(SettingItem setting) {
         if (settingsUiDestroyed || !isExactRuntimeCurrent() || !runtimeToken.equals(setting.runtimeToken)) return false;
         List<SettingItem> current = settingsUiSource.getDefinitions();
         if (current == null || !current.contains(setting)) return false;
@@ -789,7 +827,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
                 AndroidUtilities.runOnUIThread(() -> {
                     PluginSettingsActivity screen = owner.get();
                     if (screen != null && screen.fragmentView == ownerView.get() && screen.isSettingsUiActive()
-                            && screen.canOpenNestedSettings(setting) && screen.getParentActivity() != null) {
+                            && screen.isCurrentActionSetting(setting) && screen.getParentActivity() != null) {
                         PluginSettingsActivity sub =
                                 new com.exteragram.messenger.plugins.ui.PluginSettingsActivity(target, title, items, callback);
                         screen.presentFragment(sub.setSettingsLinkPrefix(prefix));
@@ -805,7 +843,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
                                                  WeakReference<View> ownerView, SettingItem setting) {
         PluginSettingsActivity screen = owner.get();
         return screen != null && ownerView.get() != null && ownerView.get() == screen.fragmentView
-                && screen.canOpenNestedSettings(setting);
+                && screen.isCurrentActionSetting(setting);
     }
 
     private boolean isRuntimeCurrentForUi() {
@@ -838,6 +876,13 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         }
     }
 
+    private void refreshChangedDefinitions() {
+        if (listView != null && listView.adapter != null && isSettingsUiActive()
+                && renderedDefinitions != settingsUiSource.getDefinitions()) {
+            listView.adapter.update(true);
+        }
+    }
+
     private void refreshSettingsUi() {
         if (listView != null && listView.adapter != null) listView.adapter.update(true);
         if (resetItem != null) {
@@ -847,12 +892,15 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         }
     }
 
-    private void applySettingsUiEdit(PluginsController.PluginSettingsUiEdit edit, Object value) {
+    private void applySettingsUiEdit(String key, PluginsController.PluginSettingsUiEdit edit, Object value) {
+        PendingSwitch pending = value instanceof Boolean checked ? new PendingSwitch(edit, checked) : null;
+        if (pending != null) pendingSwitches.put(key, pending);
         PluginsController controller = PluginsController.getInstance();
         WeakReference<PluginSettingsActivity> owner = new WeakReference<>(this);
         controller.applyPluginSettingsUiEdit(edit, value, result -> {
             PluginSettingsActivity screen = owner.get();
-            if (screen == null || !screen.isSettingsUiActive() || edit != null && !controller.isPluginSettingsUiEditCurrent(edit)) return;
+            if (screen == null || pending != null && !screen.pendingSwitches.remove(key, pending)) return;
+            if (!screen.isSettingsUiActive() || !controller.isPluginSettingsUiEditCurrent(edit)) return;
             screen.refreshSettingsUi();
             if (result == PluginsController.PluginSettingsUiResult.FAILED) {
                 BulletinFactory.of(screen).createErrorBulletin(
@@ -884,7 +932,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
                 return true;
             }
         }
-        return onSettingLongClick(uItem.settingItem, view);
+        return isCurrentActionSetting(uItem.settingItem) && onSettingLongClick(uItem.settingItem, view);
     }
 
     private boolean onSettingLongClick(SettingItem setting, View anchor) {
@@ -950,7 +998,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
         builder.setView(layout);
         builder.setPositiveButton(LocaleController.getString(R.string.Done), (dialog, which) -> {
             String val = editText.getText().toString();
-            if (isSettingsUiActive()) applySettingsUiEdit(edit, val);
+            if (isSettingsUiActive()) applySettingsUiEdit(key, edit, val);
         });
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
 
@@ -989,7 +1037,7 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements
             layout.addView(cell);
             cell.setOnClickListener(v -> {
                 if (dialogRef.get() != null) dialogRef.get().dismiss();
-                if (isSettingsUiActive()) applySettingsUiEdit(edit, index);
+                if (isSettingsUiActive()) applySettingsUiEdit(key, edit, index);
             });
         }
 

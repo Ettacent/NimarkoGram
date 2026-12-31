@@ -30,6 +30,8 @@ public class CacheCard extends BaseInfoCard {
     
     private final DataProgress storage = new DataProgress(0f, 650L);
     private boolean sizeRequestPending;
+    private long reuseUntil;
+    private long fractionRetryAt;
     private boolean lifecycleAttached;
     private long lifecycleGeneration;
     private long fractionRequestGeneration;
@@ -104,7 +106,16 @@ public class CacheCard extends BaseInfoCard {
     }
 
     @Override
+    void refreshForDisplay() {
+        refresh(true, false);
+    }
+
+    @Override
     public void onUpdateData(boolean force) {
+        refresh(false, force);
+    }
+
+    private void refresh(boolean allowReuse, boolean force) {
         if (!lifecycleAttached || !isAttachedToWindow()) return;
         
         if (cachedFraction >= 0f) setStorageFraction(cachedFraction);
@@ -114,7 +125,10 @@ public class CacheCard extends BaseInfoCard {
             startLoading();
         }
         
-        if (!sizeRequestPending) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean recent = now < reuseUntil;
+        boolean reuseFraction = !force && (recent || allowReuse && sizeRequestPending);
+        if (!sizeRequestPending && (!allowReuse || !recent)) {
             sizeRequestPending = true;
             final long generation = lifecycleGeneration;
             sizeCallback = requestSizeComputationWeak(() -> {
@@ -123,16 +137,19 @@ public class CacheCard extends BaseInfoCard {
                     sizeCallback = null;
                     setText(cachedSizeText, true);
                     stopLoading();
+                    reuseUntil = android.os.SystemClock.elapsedRealtime() + 30_000L;
                     markDataUpdated();
                 }
             });
         }
 
+        if (reuseFraction && (fractionRetryAt == 0L || now < fractionRetryAt)) return;
         try {
             final long generation = lifecycleGeneration;
             final long fractionGeneration = ++fractionRequestGeneration;
+            fractionRetryAt = now + 3_000L;
             final WeakReference<CacheCard> cardRef = new WeakReference<>(this);
-            CacheControlActivity.getDeviceTotalSize((deviceTotal, deviceFree) -> {
+            CacheControlActivity.getDeviceTotalSize(force, (deviceTotal, deviceFree) -> {
                 CacheCard card = cardRef.get();
                 if (card == null || !card.lifecycleAttached
                         || generation != card.lifecycleGeneration
@@ -142,6 +159,7 @@ public class CacheCard extends BaseInfoCard {
                 }
                 if (deviceTotal == null || deviceTotal <= 0 || deviceFree == null || deviceFree < 0) return;
                 cachedFraction = (float) (Math.max(0L, deviceTotal - deviceFree) / (double) deviceTotal);
+                card.fractionRetryAt = 0L;
                 card.setStorageFraction(cachedFraction);
             });
         } catch (Throwable ignore) {
@@ -219,6 +237,8 @@ public class CacheCard extends BaseInfoCard {
     @Override
     protected void onDetachedFromWindow() {
         lifecycleAttached = false;
+        reuseUntil = 0L;
+        fractionRetryAt = 0L;
         lifecycleGeneration++;
         fractionRequestGeneration++;
         sizeRequestPending = false;

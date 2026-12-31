@@ -13,7 +13,7 @@ import android.text.TextUtils;
 
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -159,9 +159,9 @@ public final class SimInfoReader {
     }
 
     @SuppressLint("MissingPermission")
-    public static ArrayList<TL_account.inputSimBindDiagnosticSubscription> readSubscriptions(Context context, int[] outReady) {
+    public static ArrayList<TLGen_InputSimBindDiagnosticSubscription> readSubscriptions(Context context, int[] outReady) {
         outReady[0] = 0;
-        final ArrayList<TL_account.inputSimBindDiagnosticSubscription> list = new ArrayList<>();
+        final ArrayList<TLGen_InputSimBindDiagnosticSubscription> list = new ArrayList<>();
         if (!hasTelephony(context)) {
             return list;
         }
@@ -218,8 +218,8 @@ public final class SimInfoReader {
         }
     }
 
-    private static TL_account.inputSimBindDiagnosticSubscription diagnosticSubscription(TelephonyManager tm, int subId, int slot, int state) {
-        final TL_account.inputSimBindDiagnosticSubscription s = new TL_account.inputSimBindDiagnosticSubscription();
+    private static TLGen_InputSimBindDiagnosticSubscription diagnosticSubscription(TelephonyManager tm, int subId, int slot, int state) {
+        final TLGen_InputSimBindDiagnosticSubscription s = new TLGen_InputSimBindDiagnosticSubscription();
         s.subscription_id = subId;
         if (slot >= 0 && slot <= 7) {
             s.slot_index = slot;
@@ -241,7 +241,7 @@ public final class SimInfoReader {
         return s;
     }
 
-    private static int subscriptionIdOfSlot(Context context, int slot) {
+    static int subscriptionIdOfSlot(Context context, int slot) {
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 final int id = SubscriptionManager.getSubscriptionId(slot);

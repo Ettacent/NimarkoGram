@@ -2,15 +2,16 @@
 
 package org.telegram.messenger;
 
+import org.telegram.tgnet.TLMethod;
+import org.telegram.tgnet.TLRPC;
 import app.nimarkogram.messenger.feed.NativeFeedSources;
 import app.nimarkogram.messenger.feed.TimelineController;
 import app.nimarkogram.messenger.feed.TimelinePosts;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Stories.StoriesStorage;
 
@@ -46,12 +47,12 @@ public class ChatMessagesMetadataController {
         this.chatActivity = chatActivity;
     }
 
-    public static TLRPC.MessageReplies mergeReplyCounters(TLRPC.MessageReplies stored, TLRPC.MessageReplies update, boolean increment) {
+    public static TLGen_MessageReplies mergeReplyCounters(TLGen_MessageReplies stored, TLGen_MessageReplies update, boolean increment) {
         if (update == null) return stored;
         if (!increment && stored != null && update.replies_pts <= stored.replies_pts
                 && update.read_max_id <= stored.read_max_id && update.max_id <= stored.max_id) return stored;
-        TLRPC.MessageReplies next = copyReplyCounters(increment ? stored : update);
-        if (next == null) next = new TLRPC.TL_messageReplies();
+        TLGen_MessageReplies next = copyReplyCounters(increment ? stored : update);
+        if (next == null) next = new TLGen_MessageReplies_messageReplies();
         if (increment) {
             next.replies += update.replies;
             if (update.recent_repliers != null) {
@@ -65,9 +66,9 @@ public class ChatMessagesMetadataController {
         return next;
     }
 
-    public static TLRPC.MessageReplies copyReplyCounters(TLRPC.MessageReplies source) {
+    public static TLGen_MessageReplies copyReplyCounters(TLGen_MessageReplies source) {
         if (source == null) return null;
-        TLRPC.MessageReplies copy = new TLRPC.TL_messageReplies();
+        TLGen_MessageReplies copy = new TLGen_MessageReplies_messageReplies();
         copy.flags = source.flags;
         copy.comments = source.comments;
         copy.replies = source.replies;
@@ -159,7 +160,7 @@ public class ChatMessagesMetadataController {
 
     private void loadStoriesForMessages(ArrayList<MessageObject> visibleObjects) {
         for (int i = 0; i < visibleObjects.size(); i++) {
-            TL_stories.TL_stories_getStoriesByID req = new TL_stories.TL_stories_getStoriesByID();
+            TLMethod_stories_getStoriesByID req = new TLMethod_stories_getStoriesByID();
             MessageObject messageObject = visibleObjects.get(i);
             TL_stories.StoryItem storyItem = new TL_stories.TL_storyItem();
             if (messageObject.type == MessageObject.TYPE_STORY || messageObject.type == MessageObject.TYPE_STORY_MENTION) {
@@ -178,7 +179,7 @@ public class ChatMessagesMetadataController {
             sendRequest(req, mediaRequests, MAX_MEDIA_REQUESTS, false, (response, error) -> {
                 TL_stories.StoryItem newStoryItem = null;
                 if (response != null) {
-                    TL_stories.TL_stories_stories stories = (TL_stories.TL_stories_stories) response;
+                    TLGen_stories_Stories stories = (TLGen_stories_Stories) response;
                     if (stories.stories.size() > 0) {
                         newStoryItem = stories.stories.get(0);
                     }
@@ -237,7 +238,7 @@ public class ChatMessagesMetadataController {
     }
 
     private void loadReactionsForMessages(long dialogId, LinkedHashSet<Integer> messageIds) {
-        TLRPC.TL_messages_getMessagesReactions req = new TLRPC.TL_messages_getMessagesReactions();
+        TLMethod_messages_getMessagesReactions req = new TLMethod_messages_getMessagesReactions();
         req.peer = chatActivity.getMessagesController().getInputPeer(dialogId);
         if (chatActivity.isFeedSearch()) {
             loadScopedReactions(dialogId, messageIds, req);
@@ -245,11 +246,11 @@ public class ChatMessagesMetadataController {
         }
         req.id.addAll(messageIds);
         sendRequest(req, reactionsRequests, MAX_REACTIONS_REQUESTS, true, (response, error) -> {
-            if (error == null && response instanceof TLRPC.Updates) {
-                TLRPC.Updates updates = (TLRPC.Updates) response;
+            if (error == null && response instanceof TLGen_Updates) {
+                TLGen_Updates updates = (TLGen_Updates) response;
                 for (int i = 0; i < updates.updates.size(); i++) {
-                    if (updates.updates.get(i) instanceof TL_update.TL_updateMessageReactions) {
-                        ((TL_update.TL_updateMessageReactions) updates.updates.get(i)).updateUnreadState = false;
+                    if (updates.updates.get(i) instanceof TLGen_Update_updateMessageReactions) {
+                        ((TLGen_Update_updateMessageReactions) updates.updates.get(i)).updateUnreadState = false;
                     }
                 }
                 chatActivity.getMessagesController().processUpdates(updates, false);
@@ -257,9 +258,9 @@ public class ChatMessagesMetadataController {
         });
     }
 
-    private void loadScopedReactions(long dialog, LinkedHashSet<Integer> ids, TLRPC.TL_messages_getMessagesReactions request) {
+    private void loadScopedReactions(long dialog, LinkedHashSet<Integer> ids, TLMethod_messages_getMessagesReactions request) {
         int account = chatActivity.getCurrentAccount();
-        if (!(request.peer instanceof TLRPC.TL_inputPeerChannel) || request.peer.channel_id != -dialog
+        if (!(request.peer instanceof TLGen_InputPeer_inputPeerChannel) || request.peer.channel_id != -dialog
                 || request.peer.access_hash == 0) return;
         int guid = chatActivity.getClassGuid();
         TimelineController controller = TimelineController.getInstance(account);
@@ -280,9 +281,9 @@ public class ChatMessagesMetadataController {
             }
             if (destroyed || chatActivity.getCurrentAccount() != account || TimelineController.peekInstance(account) != controller
                     || controller.getDisplayedStore(guid) != displayed) return;
-            if (!(response instanceof TLRPC.Updates updates)) return;
+            if (!(response instanceof TLGen_Updates updates)) return;
             updates.updates.removeIf(item -> {
-                if (!(item instanceof TL_update.TL_updateMessageReactions update) || DialogObject.getPeerDialogId(update.peer) != dialog
+                if (!(item instanceof TLGen_Update_updateMessageReactions update) || DialogObject.getPeerDialogId(update.peer) != dialog
                         || !versions.containsKey(update.msg_id)
                         || !controller.isPostVersionCurrent(dialog, update.msg_id, versions.get(update.msg_id), true)) return true;
                 update.updateUnreadState = false;
@@ -300,12 +301,12 @@ public class ChatMessagesMetadataController {
     }
 
     private void loadExtendedMediaForMessages(long dialogId, LinkedHashSet<Integer> messageIds) {
-        TLRPC.TL_messages_getExtendedMedia req = new TLRPC.TL_messages_getExtendedMedia();
+        TLMethod_messages_getExtendedMedia req = new TLMethod_messages_getExtendedMedia();
         req.peer = chatActivity.getMessagesController().getInputPeer(dialogId);
         req.id.addAll(messageIds);
         sendRequest(req, mediaRequests, MAX_MEDIA_REQUESTS, false, (response, error) -> {
-            if (error == null && response instanceof TLRPC.Updates) {
-                chatActivity.getMessagesController().processUpdates((TLRPC.Updates) response, false);
+            if (error == null && response instanceof TLGen_Updates) {
+                chatActivity.getMessagesController().processUpdates((TLGen_Updates) response, false);
             }
         });
     }
@@ -318,7 +319,7 @@ public class ChatMessagesMetadataController {
         lastCheckedAdapter = null;
     }
 
-    private void sendRequest(TLObject request, ArrayDeque<PendingRequest> requests, int limit, boolean notifyServer, RequestDelegate callback) {
+    private void sendRequest(TLMethod<?> request, ArrayDeque<PendingRequest> requests, int limit, boolean notifyServer, RequestDelegate callback) {
         PendingRequest pending = new PendingRequest(requests, callback);
         PendingRequest oldest;
         synchronized (requests) {

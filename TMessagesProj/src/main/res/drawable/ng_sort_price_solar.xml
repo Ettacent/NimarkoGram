@@ -1,0 +1,13 @@
+<!-- Copyright (C) 2026 Ettacent -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp" android:height="16dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M14.9,20.28A9.39,9.39 0,1 1,20.59,10.07M13.68,9.29C12.79,7.61 8.94,7.78 8.94,9.86C8.94,12.26 13.74,11.1 13.74,13.58C13.74,15.72 9.91,15.83 8.91,14.18M11.29,6.7V8.03M11.29,15.53V16.85"
+        android:strokeWidth="1.85"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:strokeColor="#FFFFFFFF" />
+    <path android:pathData="M19.09,12.72V21.1M15.99,18L19.09,21.1L22.19,18"
+        android:strokeWidth="2.03"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:strokeColor="#FFFFFFFF" />
+</vector>

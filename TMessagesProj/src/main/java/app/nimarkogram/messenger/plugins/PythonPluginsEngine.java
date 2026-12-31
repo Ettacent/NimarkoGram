@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.plugins;
 
+import org.telegram.tlgen.*;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -1999,7 +2000,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
 
     @Override
     public boolean isPlugin(File file) {
-        return file != null && file.getName().toLowerCase().endsWith(PluginsConstants.PLUGINS_EXT);
+        return file != null && file.getName().toLowerCase(Locale.ROOT).endsWith(PluginsConstants.PLUGINS_EXT);
     }
 
     @Override
@@ -2422,6 +2423,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
 
                     module.callAttr("setswitchinterval", 0.01d);
                     if (AppConfig.pluginsSafeMode) {
+                        getPluginsController().clearPluginStartupActivations();
                         getPluginsController().notifyPluginsChanged();
                         if (runnable != null) {
                             AndroidUtilities.runOnUIThread(runnable);
@@ -2473,7 +2475,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
 
                             if (RECOVERY_BLOCKED_PLUGIN_IDS.contains(
                                     pluginId)) {
-                                if (parsedPlugin == null) {
+                                if (parsedPlugin == null || !pluginId.equals(parsedPlugin.getId())) {
                                     parsedPlugin =
                                             createBoundedMetadataPlugin(
                                                     file, pluginId);
@@ -2491,7 +2493,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
 
                             if (getPluginsController().preferences.getBoolean(
                                     "plugin_crashed_" + pluginId, false)) {
-                                if (parsedPlugin == null) {
+                                if (parsedPlugin == null || !pluginId.equals(parsedPlugin.getId())) {
                                     parsedPlugin =
                                             createBoundedMetadataPlugin(
                                                     file, pluginId);
@@ -2540,7 +2542,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                                                                     + pluginId,
                                                             false));
                         } catch (Throwable validationFailure) {
-                            if (parsedPlugin == null) {
+                            if (parsedPlugin == null || !pluginId.equals(parsedPlugin.getId())) {
                                 parsedPlugin = createBoundedMetadataPlugin(
                                         file, pluginId);
                             }
@@ -6261,17 +6263,17 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
     }
 
     @Override
-    public PluginsController.HookResult<TLRPC.Update> executeUpdateHook(final String str, final int i, TLRPC.Update update, String str2) {
-        return executeHook(str2, update, TLRPC.Update.class, PluginsConstants.UPDATE, (pyObject, obj) -> callBound(str2, pyObject, "on_update_hook", str, Integer.valueOf(i), obj), obj -> FileLog.e("Failed to execute on_update_hook for " + str, (PyException) obj));
+    public PluginsController.HookResult<TLGen_Update> executeUpdateHook(final String str, final int i, TLGen_Update update, String str2) {
+        return executeHook(str2, update, TLGen_Update.class, PluginsConstants.UPDATE, (pyObject, obj) -> callBound(str2, pyObject, "on_update_hook", str, Integer.valueOf(i), obj), obj -> FileLog.e("Failed to execute on_update_hook for " + str, (PyException) obj));
     }
 
     @Override
-    public PluginsController.HookResult<TLRPC.Update> executeUpdateHook(
-            final String str, final int i, TLRPC.Update update,
+    public PluginsController.HookResult<TLGen_Update> executeUpdateHook(
+            final String str, final int i, TLGen_Update update,
             String pluginId,
             PluginsController.PluginRuntimeToken expectedRuntime) {
         return executeHook(
-                pluginId, update, TLRPC.Update.class,
+                pluginId, update, TLGen_Update.class,
                 PluginsConstants.UPDATE,
                 (pyObject, obj) -> callBound(
                         pluginId, pyObject, "on_update_hook",
@@ -6283,17 +6285,17 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
     }
 
     @Override
-    public PluginsController.HookResult<TLRPC.Updates> executeUpdatesHook(final String str, final int i, TLRPC.Updates updates, String str2) {
-        return executeHook(str2, updates, TLRPC.Updates.class, PluginsConstants.UPDATES, (pyObject, obj) -> callBound(str2, pyObject, "on_updates_hook", str, Integer.valueOf(i), obj), obj -> FileLog.e("Failed to execute on_updates_hook for " + str, (PyException) obj));
+    public PluginsController.HookResult<TLGen_Updates> executeUpdatesHook(final String str, final int i, TLGen_Updates updates, String str2) {
+        return executeHook(str2, updates, TLGen_Updates.class, PluginsConstants.UPDATES, (pyObject, obj) -> callBound(str2, pyObject, "on_updates_hook", str, Integer.valueOf(i), obj), obj -> FileLog.e("Failed to execute on_updates_hook for " + str, (PyException) obj));
     }
 
     @Override
-    public PluginsController.HookResult<TLRPC.Updates> executeUpdatesHook(
-            final String str, final int i, TLRPC.Updates updates,
+    public PluginsController.HookResult<TLGen_Updates> executeUpdatesHook(
+            final String str, final int i, TLGen_Updates updates,
             String pluginId,
             PluginsController.PluginRuntimeToken expectedRuntime) {
         return executeHook(
-                pluginId, updates, TLRPC.Updates.class,
+                pluginId, updates, TLGen_Updates.class,
                 PluginsConstants.UPDATES,
                 (pyObject, obj) -> callBound(
                         pluginId, pyObject, "on_updates_hook",

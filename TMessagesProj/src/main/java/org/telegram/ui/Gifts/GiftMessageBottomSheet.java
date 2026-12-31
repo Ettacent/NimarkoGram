@@ -8,10 +8,11 @@ import static org.telegram.messenger.AndroidUtilities.getActivity;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
 import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
-import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.Menu;
@@ -31,14 +32,16 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
-import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.BottomSheet;
+import org.telegram.ui.ActionBar.ServiceBackground;
+import org.telegram.ui.ActionBar.ServiceType;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ChatActivity;
+import org.telegram.ui.ChatBackgroundDrawable;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
@@ -46,7 +49,6 @@ import org.telegram.ui.Components.ChatActivityEnterView;
 import org.telegram.ui.Components.CheckBox2;
 import org.telegram.ui.Components.HintsController;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
@@ -61,8 +63,8 @@ import org.telegram.ui.Components.chat.WallpaperBitmapProvider;
 import org.telegram.ui.Components.inset.WindowAnimatedInsetsProvider;
 import org.telegram.ui.Components.inset.WindowInsetsStateHolder;
 import org.telegram.ui.Stories.recorder.PreviewView;
-
-import me.vkryl.android.animator.FactorAnimator;
+import org.telegram.ui.WrappedResourceProvider;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 
 public class GiftMessageBottomSheet extends BottomSheet {
     public static final long TRANSITION_DURATION = 350;
@@ -73,6 +75,8 @@ public class GiftMessageBottomSheet extends BottomSheet {
     private final WallpaperBitmapProvider wallpaperBitmapProvider = new WallpaperBitmapProvider();
     private final @NonNull GlassSourceWrapped navbarContentSourceWallpaper;
     private final @NonNull BlurredBackgroundDrawableViewFactory navbarContentDrawableFactory;
+    private final ServiceBackground serviceBackground = new ServiceBackground();
+    private final Theme.ResourcesProvider serviceResourcesProvider;
 
     private final ChatInputViewsContainer chatInputViewsContainer;
     private final FrameLayout chatInputBubbleContainer;
@@ -89,7 +93,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
 
     private final int captionLimit;
     private int codepointCount;
-    private boolean hideMyName;
+    private boolean hideMyName = true;
 
     private ChatActivityEnterView.SendButton writeButton;
 
@@ -104,6 +108,12 @@ public class GiftMessageBottomSheet extends BottomSheet {
         this.toDialogId = toDialogId;
         this.captionLimit = MessagesController.getInstance(currentAccount).config.stargiftsMessageLengthMax.get();
 
+        serviceResourcesProvider = new WrappedResourceProvider(resourcesProvider) {
+            @Override
+            public ServiceBackground getServiceBackground() {
+                return serviceBackground;
+            }
+        };
         navbarContentSourceWallpaper = new GlassSourceWrapped();
         navbarContentDrawableFactory = new BlurredBackgroundDrawableViewFactory(navbarContentSourceWallpaper);
         containerView = sizeNotifierFrameLayout = new SizeNotifierFrameLayout(context) {
@@ -128,7 +138,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
                 if (child == backgroundView) {
                     if (navbarContentSourceWallpaper.getSource() instanceof GlassSourceBitmap) {
                         ((GlassSourceBitmap) navbarContentSourceWallpaper.getSource())
-                                .setParentSize(getWidth(), getHeight(), 0);
+                                .setParentSize(getWidth(), getHeight());
                     }
                     navbarContentSourceWallpaper.draw(canvas, 0, 0, getWidth(), getHeight());
                     return false;
@@ -148,6 +158,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
 
                 final GlassSource source = wallpaperBitmapProvider.updateSourceFromBackgroundViewDrawable(drawable);
                 navbarContentSourceWallpaper.setSource(source);
+                updateServiceBackground(drawable, source, resourcesProvider);
             }
         };
         containerView.setPadding(backgroundPaddingLeft, 0, backgroundPaddingLeft, 0);
@@ -162,7 +173,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
         starGiftUniqueActionView = new StarGiftUniqueActionView(context, currentAccount, resourcesProvider);
         starGiftUniqueActionView.set(gift, UserConfig.getInstance(currentAccount).getClientUserId(), null, LocaleController.getString(R.string.GiftMessageSendNow), false);
         starGiftUniqueActionView.setPadding(0, dp(4), 0, dp(4));
-        starGiftUniqueActionView.setLayoutBackground(Theme.createServiceDrawable(AndroidUtilities.dp(18), starGiftUniqueActionView, containerView, getThemedPaint(Theme.key_paint_chatActionBackground)));
+        starGiftUniqueActionView.setLayoutBackground(Theme.createServiceDrawable(AndroidUtilities.dp(18), starGiftUniqueActionView, containerView, serviceResourcesProvider));
         sizeNotifierFrameLayout.addView(starGiftUniqueActionView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
 
         chatInputViewsContainer = new ChatInputViewsContainer(context);
@@ -396,7 +407,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
         writeButton.setCircleSize(dp(38), dp(38));
         writeButton.setCirclePadding(dp(6), dp(8));
         writeButton.newCounterPos = true;
-        containerView.addView(writeButton, LayoutHelper.createFrame(110, 50, Gravity.RIGHT | Gravity.BOTTOM));
+        containerView.addView(writeButton, LayoutHelper.createFrame(110, 54, Gravity.RIGHT | Gravity.BOTTOM));
         writeButton.setScrimViewBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
         writeButton.setOnClickListener(v -> {
             if (captionLimit - codepointCount < 0) {
@@ -416,7 +427,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
         previewInChatHeader.setText(LocaleController.getString(R.string.GiftMessagePreviewInChat));
         previewInChatHeader.setGravity(Gravity.CENTER);
         previewInChatHeader.setPadding(dp(10), 0, dp(10), 0);
-        previewInChatHeader.setBackground(Theme.createServiceDrawable(AndroidUtilities.dp(23) / 2, previewInChatHeader, containerView, getThemedPaint(Theme.key_paint_chatActionBackground)));
+        previewInChatHeader.setBackground(Theme.createServiceDrawable(AndroidUtilities.dp(23) / 2, previewInChatHeader, containerView, serviceResourcesProvider));
         containerView.addView(previewInChatHeader, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 23, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 
         publicCheckboxButton = new FrameLayout(context);
@@ -439,7 +450,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
         starGiftUniqueActionView.getLayout().setOnMessageClickListener(() -> commentView.openKeyboardInternal());
         publicCheckboxView.setDrawBackgroundAsArc(10);
         publicCheckboxButton.addView(publicCheckboxView, LayoutHelper.createFrame(18, 18, Gravity.CENTER_VERTICAL | Gravity.LEFT, 10, 0, 0, 0));
-        publicCheckboxButton.setBackground(Theme.createServiceDrawable(AndroidUtilities.dp(16), publicCheckboxButton, containerView, getThemedPaint(Theme.key_paint_chatActionBackground)));
+        publicCheckboxButton.setBackground(Theme.createServiceDrawable(AndroidUtilities.dp(16), publicCheckboxButton, containerView, serviceResourcesProvider));
         publicCheckboxButton.setOnClickListener(v -> {
             hideMyName = !hideMyName;
             publicCheckboxView.setChecked(!hideMyName, true);
@@ -451,7 +462,7 @@ public class GiftMessageBottomSheet extends BottomSheet {
         closeButton.setScaleType(ImageView.ScaleType.CENTER);
         closeButton.setImageResource(R.drawable.ic_close_white);
         closeButton.setBackground(Blur3Utils.wrapCenteredDrawable(
-            Theme.createServiceDrawable(AndroidUtilities.dp(16), closeButton, containerView, getThemedPaint(Theme.key_paint_chatActionBackground)),
+            Theme.createServiceDrawable(AndroidUtilities.dp(16), closeButton, containerView, serviceResourcesProvider),
             dp(32), dp(32)));
         closeButton.setOnClickListener(v -> dismiss());
         containerView.addView(closeButton, LayoutHelper.createFrame(56, 56, Gravity.TOP | Gravity.RIGHT));
@@ -460,6 +471,41 @@ public class GiftMessageBottomSheet extends BottomSheet {
         ScaleStateListAnimator.apply(closeButton);
 
         ViewCompat.setOnApplyWindowInsetsListener(containerView, this::onApplyWindowInsets);
+    }
+
+    private void updateServiceBackground(Drawable drawable, GlassSource source, Theme.ResourcesProvider resourcesProvider) {
+        final ServiceBackground themeBackground = Theme.getServiceBackground(resourcesProvider);
+        serviceBackground.setColor(ServiceType.ACTION, themeBackground.getColor(ServiceType.ACTION));
+        serviceBackground.setColor(ServiceType.ACTION_SELECTED, themeBackground.getColor(ServiceType.ACTION_SELECTED));
+
+        final Bitmap bitmap = source instanceof GlassSourceBitmap ? ((GlassSourceBitmap) source).getBitmap() : null;
+        if (bitmap == null) {
+            serviceBackground.setSource(null, null);
+            serviceBackground.setMatrix(ServiceType.ACTION, null, 0xFF);
+            serviceBackground.setMatrix(ServiceType.ACTION_SELECTED, null, 0xFF);
+            return;
+        }
+        serviceBackground.setSource(bitmap, ((GlassSourceBitmap) source).getPlacement());
+
+        if (drawable instanceof ChatBackgroundDrawable) {
+            drawable = ((ChatBackgroundDrawable) drawable).getDrawable(false);
+        }
+        final boolean isDark = Theme.isCurrentThemeDark();
+        ColorMatrix colorMatrix = new ColorMatrix();
+        colorMatrix.setSaturation(1.6f);
+        if (drawable instanceof MotionBackgroundDrawable) {
+            AndroidUtilities.multiplyBrightnessColorMatrix(colorMatrix, isDark ? .97f : .92f);
+            AndroidUtilities.adjustBrightnessColorMatrix(colorMatrix, isDark ? +.12f : -.06f);
+        } else {
+            AndroidUtilities.multiplyBrightnessColorMatrix(colorMatrix, isDark ? .9f : .84f);
+            AndroidUtilities.adjustBrightnessColorMatrix(colorMatrix, isDark ? -.04f : +.06f);
+        }
+        serviceBackground.setMatrix(ServiceType.ACTION, colorMatrix, 0xFF);
+
+        colorMatrix = new ColorMatrix(colorMatrix);
+        AndroidUtilities.adjustSaturationColorMatrix(colorMatrix, +.26f);
+        AndroidUtilities.multiplyBrightnessColorMatrix(colorMatrix, .92f);
+        serviceBackground.setMatrix(ServiceType.ACTION_SELECTED, colorMatrix, 0xFF);
     }
 
     protected Paint getThemedPaint(String paintKey) {

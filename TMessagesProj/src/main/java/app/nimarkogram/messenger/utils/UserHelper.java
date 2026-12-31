@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.utils;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
@@ -150,7 +151,7 @@ public class UserHelper extends BaseController {
 
     public CharSequence getCreationDate(long userID, boolean telegram, String telegramDate) {
         CharSequence dateInfo;
-        TLRPC.User user = getMessagesController().getUser(userID);
+        TLGen_User user = getMessagesController().getUser(userID);
         String name = ContactsController.formatName(user.first_name, user.last_name);
         CharSequence formattedDate = formattedDates.get(dateKey(getUserConfig().getClientUserId(), userID));
 
@@ -183,7 +184,7 @@ public class UserHelper extends BaseController {
     }
 
     public void addBirthdayEvent(Activity parentActivity, long userID) {
-        TLRPC.UserFull userFull = getMessagesController().getUserFull(userID);
+        TLGen_UserFull userFull = getMessagesController().getUserFull(userID);
         if (userFull != null && userFull.birthday != null) {
             try {
                 Calendar cal = Calendar.getInstance();

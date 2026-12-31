@@ -32,11 +32,12 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import app.nimarkogram.messenger.AppConfig;
+import app.nimarkogram.messenger.infocards.InfoCardsConfig;
+import app.nimarkogram.messenger.infocards.custom.UserCards;
 
 public final class ConfigBackup {
 
     private static final String MAGIC = "nimarkoconfig";
-
     private static final int VERSION = 4;
     private static final int MAX_BACKUP_BYTES = 2 * 1024 * 1024;
     private static final int MAX_NAMESPACES = 16;
@@ -78,11 +79,7 @@ public final class ConfigBackup {
             "askPasscodeBeforeDelete"));
 
     private static final Set<String> JSON_STRING_BACKED_MAIN_KEYS = new HashSet<>(Arrays.asList(
-            "folderColors",
-            "folderBadgeMode",
             "messageMenuOrder",
-            "chatCompactOverrideOn",
-            "chatCompactOverrideOff",
             "pinnedPlugins"));
 
     private static final Map<String, Map<String, String>> FIXED_SCHEMA = buildFixedSchema();
@@ -145,9 +142,12 @@ public final class ConfigBackup {
         if (PREFS_MAIN.equals(namespace)) {
             if (org.telegram.messenger.BuildConfig.NIMARKO_PLAY && (key.startsWith("plugins") || key.startsWith("nimarkoMediaYt"))) return null;
             if (isDeviceLocalSecurityKey(key)) return null;
-
             if (key.startsWith("customSavedMessages") || key.startsWith("nimarkoSavedMessages")) return null;
             if (key.startsWith("notificationReaction_") || key.startsWith("notificationReactionEmoji_")) return null;
+            if ("chatCompactOverrideOn".equals(key) || "chatCompactOverrideOff".equals(key)) return null;
+            if ("msgFiltersExcludedChats".equals(key) || "msgFiltersChatWhitelist".equals(key)
+                    || "msgFiltersChatBlacklist".equals(key)) return null;
+            if ("folderColors".equals(key) || "folderBadgeMode".equals(key) || "folderGroupsJson".equals(key)) return null;
             if (JSON_STRING_BACKED_MAIN_KEYS.contains(key)) return "s";
             try {
                 Field field = AppConfig.class.getDeclaredField(key);
@@ -209,6 +209,15 @@ public final class ConfigBackup {
         Map<String, ?> snapshot = preferences.getAll();
         for (Map.Entry<String, ?> entry : snapshot.entrySet()) {
             Object portableValue = entry.getValue();
+            if (PREFS_INFO_CARDS.equals(namespace)) {
+                String key = entry.getKey();
+                if (("activePills".equals(key) || "hiddenPills".equals(key)) && portableValue instanceof String) {
+                    portableValue = InfoCardsConfig.portableLayout((String) portableValue);
+                } else if ("lastActivePillId".equals(key) && portableValue instanceof Integer
+                        && (int) portableValue >= UserCards.FIRST_ID) {
+                    continue;
+                }
+            }
             if (PREFS_PLUGINS.equals(namespace) && entry.getKey().startsWith("plugin_enabled_")
                     && !isPluginRuntimeMetadataKey(entry.getKey()) && portableValue instanceof Boolean) {
                 String pluginId = entry.getKey().substring("plugin_enabled_".length());
@@ -223,6 +232,7 @@ public final class ConfigBackup {
             else tagged.put("v", portableValue);
             data.put(entry.getKey(), tagged);
         }
+        validateNamespace(namespace, data);
         return data;
     }
 
@@ -248,6 +258,7 @@ public final class ConfigBackup {
     private static final class PendingNamespace {
         final String name;
         final Map<String, Object> values = new LinkedHashMap<>();
+        boolean unsupported;
         PendingNamespace(String name) { this.name = name; }
     }
 
@@ -320,6 +331,7 @@ public final class ConfigBackup {
             }
             pending.values.put(key, decoded);
         }
+        pending.unsupported = data.length() > 0 && pending.values.isEmpty();
         return pending;
     }
 
@@ -349,6 +361,9 @@ public final class ConfigBackup {
         SharedPreferences preferences = prefs(pending.name);
         SharedPreferences.Editor editor = preferences.edit();
         Map<String, ?> current = preferences.getAll();
+        if (PREFS_INFO_CARDS.equals(pending.name)) {
+            InfoCardsConfig.restoreLayout(pending.values, current);
+        }
         if (PREFS_WSBYPASS.equals(pending.name)) {
             Object calls = pending.values.get("voip_bypass_enabled");
             if (calls == null) calls = current.get("voip_bypass_enabled");
@@ -485,6 +500,10 @@ public final class ConfigBackup {
             if (version == 1) {
                 JSONObject data = root.optJSONObject("data");
                 if (data == null) return false;
+                JSONObject icon = data.optJSONObject("iconReplacement");
+                if (icon != null && icon.length() == 2 && "b".equals(icon.opt("t")) && icon.opt("v") instanceof Boolean) {
+                    icon.put("t", "i").put("v", icon.getBoolean("v") ? AppConfig.ICON_REPLACE_SOLAR : AppConfig.ICON_REPLACE_NONE);
+                }
                 pending.add(validateNamespace(PREFS_MAIN, data));
             } else {
                 JSONObject namespaces = root.optJSONObject("namespaces");
@@ -496,20 +515,16 @@ public final class ConfigBackup {
                     if (!availableNamespace(name)) continue;
                     pending.add(validateNamespace(name, namespaces.optJSONObject(name)));
                 }
-
-                if (version >= 3) {
-                    List<String> fullSnapshotNamespaces = version >= 4
-                            ? PORTABLE_NAMESPACES
-                            : PORTABLE_NAMESPACES.subList(0, PORTABLE_NAMESPACES.size() - 1);
-                    for (String name : fullSnapshotNamespaces) {
-                        if (!availableNamespace(name)) continue;
-                        boolean found = false;
-                        for (PendingNamespace p : pending) if (name.equals(p.name)) { found = true; break; }
-                        if (!found) pending.add(new PendingNamespace(name));
-                    }
-                }
             }
 
+            pending.removeIf(p -> p.unsupported);
+            if (pending.stream().allMatch(p -> p.values.isEmpty())
+                    && (pendingPortablePythonSettings == null || pendingPortablePythonSettings.length() == 0)) {
+                Set<String> explicit = new HashSet<>();
+                for (PendingNamespace namespace : pending) explicit.add(namespace.name);
+                if (!explicit.contains(PREFS_MAIN) || !explicit.contains(PREFS_BANNERS)
+                        || !explicit.contains(PREFS_INFO_CARDS)) return false;
+            }
             snapshots = new HashMap<>();
             for (PendingNamespace p : pending) snapshots.put(p.name, portableSnapshot(p.name));
             JSONObject mergedPythonSettings = withPluginSettings

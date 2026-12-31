@@ -5,20 +5,72 @@ package org.telegram.utils.glass.source;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.Build;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-public final class GlassSourceBitmap implements GlassSource {
+
+public final class GlassSourceBitmap implements GlassSourcePaint {
+
+    public interface Placement {
+        void getMatrix(int bitmapWidth, int bitmapHeight, float width, float height, @NonNull Matrix out);
+
+        default long getGenerationId() {
+            return 0;
+        }
+    }
+
+    public static final Placement CENTER_CROP = GlassSourceBitmap::buildCenterCropMatrix;
+
+    private static final class FixedPlacement implements Placement {
+        final Matrix matrix = new Matrix();
+        long generation;
+
+        @Override
+        public void getMatrix(int bitmapWidth, int bitmapHeight, float width, float height, @NonNull Matrix out) {
+            out.set(matrix);
+        }
+
+        @Override
+        public long getGenerationId() {
+            return generation;
+        }
+    }
+
+    private static final class PlacedMatrix {
+        final Matrix matrix = new Matrix();
+        private @Nullable Placement placement;
+        private long generation;
+        private int bitmapWidth = -1, bitmapHeight = -1;
+        private float width = -1, height = -1;
+
+        Matrix get(@NonNull Placement placement, @NonNull Bitmap bitmap, float width, float height) {
+            final long generation = placement.getGenerationId();
+            if (this.placement != placement || this.generation != generation || bitmapWidth != bitmap.getWidth() || bitmapHeight != bitmap.getHeight() || this.width != width || this.height != height) {
+                this.placement = placement;
+                this.generation = generation;
+                bitmapWidth = bitmap.getWidth();
+                bitmapHeight = bitmap.getHeight();
+                this.width = width;
+                this.height = height;
+                placement.getMatrix(bitmapWidth, bitmapHeight, width, height, matrix);
+            }
+            return matrix;
+        }
+    }
+
     private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Matrix bitmapMatrix = new Matrix();
+    private final PlacedMatrix parentMatrix = new PlacedMatrix();
+    private final FixedPlacement fixedPlacement = new FixedPlacement();
+    private @NonNull Placement placement = CENTER_CROP;
     private @Nullable BitmapShader bitmapShader;
     private @Nullable Bitmap bitmap;
+    private int parentWidth, parentHeight;
 
     public GlassSourceBitmap() {
         bitmapPaint.setFilterBitmap(true);
@@ -37,23 +89,72 @@ public final class GlassSourceBitmap implements GlassSource {
         if (bitmap != null) {
             bitmapShader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
             bitmapPaint.setShader(bitmapShader);
-            updateMatrix();
         }
     }
 
+    public void setPlacement(@Nullable Placement placement) {
+        this.placement = placement != null ? placement : CENTER_CROP;
+    }
+
+    public @NonNull Placement getPlacement() {
+        return placement;
+    }
+
     public void setMatrix(Matrix matrix) {
-        bitmapMatrix.set(matrix);
+        fixedPlacement.matrix.set(matrix);
+        fixedPlacement.generation++;
+        placement = fixedPlacement;
+    }
+
+    public void setParentSize(int width, int height) {
+        parentWidth = width;
+        parentHeight = height;
     }
 
     public Matrix getMatrix() {
-        return bitmapMatrix;
+        if (bitmap == null) {
+            parentMatrix.matrix.reset();
+            return parentMatrix.matrix;
+        }
+        return parentMatrix.get(placement, bitmap, parentWidth, parentHeight);
     }
 
     public @Nullable Bitmap getBitmap() {
         return bitmap;
     }
 
-    private final Matrix matrixForDraw = new Matrix();
+    @Override
+    public void applyTo(@NonNull Paint paint, float width, float height, float x, float y, float alpha) {
+        if (bitmap == null || bitmap.isRecycled()) {
+            paint.setShader(null);
+            paint.setColor(Color.TRANSPARENT);
+            return;
+        }
+        final PaintShader shader = paint.getShader() instanceof PaintShader && ((PaintShader) paint.getShader()).bitmap == bitmap
+            ? (PaintShader) paint.getShader()
+            : new PaintShader(bitmap);
+        shader.localMatrix.set(shader.placed.get(placement, bitmap, width, height));
+        shader.localMatrix.postTranslate(-x, -y);
+        shader.setLocalMatrix(shader.localMatrix);
+        paint.setShader(shader);
+        paint.setFilterBitmap(true);
+        paint.setColor(Color.BLACK);
+        paint.setAlpha(GlassSourcePaint.alpha(0xFF, alpha));
+    }
+
+    private static final class PaintShader extends BitmapShader {
+        final Bitmap bitmap;
+        final PlacedMatrix placed = new PlacedMatrix();
+        final Matrix localMatrix = new Matrix();
+
+        PaintShader(Bitmap bitmap) {
+            super(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            this.bitmap = bitmap;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+            }
+        }
+    }
 
     @Override
     public void draw(@NonNull Canvas canvas, float left, float top, float right, float bottom) {
@@ -61,36 +162,9 @@ public final class GlassSourceBitmap implements GlassSource {
             return;
         }
 
-        matrixForDraw.set(bitmapMatrix);
-        matrixForDraw.postTranslate(left, top);
-        bitmapShader.setLocalMatrix(bitmapMatrix);
+        bitmapShader.setLocalMatrix(getMatrix());
 
         canvas.drawRect(left, top, right, bottom, bitmapPaint);
-    }
-
-
-
-    private final Path roundRectPath = new Path();
-    private final float[] roundRectRadii = new float[8];
-
-    public void drawRoundRect(@NonNull Canvas canvas, @NonNull RectF rect, float topRadius, float bottomRadius, float alpha) {
-        if (bitmap == null || bitmap.isRecycled() || bitmapShader == null || alpha <= 0f) {
-            return;
-        }
-        bitmapShader.setLocalMatrix(bitmapMatrix);
-        bitmapPaint.setAlpha(Math.round(0xFF * Math.min(1f, alpha)));
-        if (topRadius <= 0f && bottomRadius <= 0f) {
-            canvas.drawRect(rect, bitmapPaint);
-        } else if (topRadius == bottomRadius) {
-            canvas.drawRoundRect(rect, topRadius, topRadius, bitmapPaint);
-        } else {
-            roundRectRadii[0] = roundRectRadii[1] = roundRectRadii[2] = roundRectRadii[3] = topRadius;
-            roundRectRadii[4] = roundRectRadii[5] = roundRectRadii[6] = roundRectRadii[7] = bottomRadius;
-            roundRectPath.rewind();
-            roundRectPath.addRoundRect(rect, roundRectRadii, Path.Direction.CW);
-            canvas.drawPath(roundRectPath, bitmapPaint);
-        }
-        bitmapPaint.setAlpha(0xFF);
     }
 
     private Bitmap bitmapInternal;
@@ -122,54 +196,15 @@ public final class GlassSourceBitmap implements GlassSource {
         return bitmapInternal != null;
     }
 
-    protected int parentWidth, parentHeight, actionBarHeight;
 
-    public final void setParentSize(int width, int height, int actionBarHeight) {
-        if (this.parentWidth != width || this.parentHeight != height || this.actionBarHeight != actionBarHeight) {
-            this.parentWidth = width;
-            this.parentHeight = height;
-            this.actionBarHeight = actionBarHeight;
-            updateMatrix();
-        }
-    }
 
-    private void updateMatrix() {
-        if (bitmap == null) {
-            bitmapMatrix.reset();
-            return;
-        }
-
-        buildCenterCropMatrix(bitmapMatrix,
-            bitmap.getWidth(), bitmap.getHeight(),
-            parentWidth, parentHeight, actionBarHeight);
-    }
-
-    private static void buildCenterCropMatrix(
-            Matrix m,
-            int bitmapWidth, int bitmapHeight,
-            int parentWidth, int parentHeight,
-            int parentPaddingTop
-    ) {
+    private static void buildCenterCropMatrix(int bitmapWidth, int bitmapHeight, float parentWidth, float parentHeight, @NonNull Matrix m) {
         m.reset();
-
-        final int parentInternalWidth = parentWidth;
-        final int parentInternalHeight = parentHeight - parentPaddingTop;
-        if (bitmapWidth <= 0 || bitmapHeight <= 0 || parentInternalWidth <= 0 || parentInternalHeight <= 0) {
+        if (bitmapWidth <= 0 || bitmapHeight <= 0 || parentWidth <= 0 || parentHeight <= 0) {
             return;
         }
-
-        float scale = Math.max(
-                (float) parentInternalWidth  / (float) bitmapWidth,
-                (float) parentInternalHeight / (float) bitmapHeight
-        );
-
-        float scaledW = bitmapWidth  * scale;
-        float scaledH = bitmapHeight * scale;
-
-        float dx = (parentInternalWidth  - scaledW) * 0.5f;
-        float dy = (parentInternalHeight - scaledH) * 0.5f;
-
+        final float scale = Math.max(parentWidth / bitmapWidth, parentHeight / bitmapHeight);
         m.setScale(scale, scale);
-        m.postTranslate(dx, dy + parentPaddingTop);
+        m.postTranslate((parentWidth - bitmapWidth * scale) * 0.5f, (parentHeight - bitmapHeight * scale) * 0.5f);
     }
 }

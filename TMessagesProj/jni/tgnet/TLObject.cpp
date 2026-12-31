@@ -41,7 +41,3 @@ bool TLObject::getObjectSizeChecked(uint32_t &size) {
     size = calculator.capacity();
     return !calculator.hasWriteError() && size <= INT32_MAX;
 }
-
-bool TLObject::isNeedLayer() {
-    return false;
-}

@@ -1,10 +1,11 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger;
 
+import org.telegram.tlgen.*;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-
-import androidx.core.app.NotificationManagerCompat;
 
 import org.telegram.tgnet.TLRPC;
 
@@ -15,19 +16,19 @@ public class NotificationReactReceiver extends BroadcastReceiver {
         if (intent == null) {
             return;
         }
+        ApplicationLoader.postInitApplication();
         long dialogId = intent.getLongExtra("dialog_id", 0);
         int maxId = intent.getIntExtra("max_id", 0);
         int currentAccount = intent.getIntExtra("currentAccount", 0);
         String reaction = intent.getStringExtra("reaction");
-        int notificationId = intent.getIntExtra("notification_id", 0);
         if (dialogId == 0 || maxId == 0 || reaction == null || reaction.isEmpty()
-                || !UserConfig.isValidAccount(currentAccount)) {
+                || !NotificationsController.NotificationTarget.canAct(intent)) {
             return;
         }
 
         final AccountInstance acc = AccountInstance.getInstance(currentAccount);
 
-        TLRPC.TL_messages_sendReaction req = new TLRPC.TL_messages_sendReaction();
+        TLMethod_messages_sendReaction req = new TLMethod_messages_sendReaction();
         req.peer = acc.getMessagesController().getInputPeer(dialogId);
         req.msg_id = maxId;
         if (reaction.startsWith("animated_")) {
@@ -47,17 +48,13 @@ public class NotificationReactReceiver extends BroadcastReceiver {
         }
 
         acc.getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (response instanceof TLRPC.Updates) {
-                acc.getMessagesController().processUpdates((TLRPC.Updates) response, false);
+            if (response instanceof TLGen_Updates && NotificationsController.NotificationTarget.isCurrentNotification(intent)) {
+                acc.getMessagesController().processUpdates((TLGen_Updates) response, false);
             }
         });
 
         try {
-            acc.getMessagesController().markDialogAsRead(dialogId, maxId, maxId, 0, false, 0, 0, true, 0);
-        } catch (Throwable ignore) {}
-
-        try {
-            NotificationManagerCompat.from(context).cancel(notificationId);
+            NotificationsController.markNotificationRead(currentAccount, dialogId, intent.getLongExtra("topic_id", 0), maxId, false);
         } catch (Throwable ignore) {}
     }
 }

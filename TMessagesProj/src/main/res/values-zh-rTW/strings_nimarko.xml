@@ -500,6 +500,7 @@
     <string name="NM_MP_ProfileBackgroundColor_Desc">在展開的頂端區域使用個人資料顏色</string>
     <string name="NM_MP_ProfileBackgroundEmoji_Desc">在展開的頂端區域顯示個人資料表情</string>
     <string name="NM_InAppNotifications">應用程式內通知橫幅</string>
+    <string name="NM_InAppNotifications_SearchTerms">應用程式內通知 應用程式內提醒 訊息橫幅 快顯通知 頂部通知</string>
     <string name="NM_InAppNotificationsDesc">在頂端顯示新訊息。向下拉可展開內容，向上滑可收合或關閉，點按可開啟聊天。</string>
     <string name="NM_InAppNotificationsPreview">顯示範例</string>
     <string name="NM_InAppNotificationsSample">新訊息會顯示在這裡</string>
@@ -585,4 +586,26 @@
     <string name="NM_PrivacyPolicySummary">NimarkoGram 如何處理你的資料</string>
     <string name="NM_SettingsPreviewAlert">通知預覽</string>
     <string name="NM_SettingsProxySummary">伺服器與連線</string>
+    <string name="NM_PluginTiming">外掛程式執行時間</string>
+    <string name="NM_PluginTimingHelp">開始 60 秒的測量後，再次執行該操作。僅對主執行緒中已完成的呼叫進行取樣。結果只保留在本機記憶體中。</string>
+    <string name="NM_PluginTimingNone">未記錄到呼叫。</string>
+    <string name="NM_PluginTimingResults">顯示每個外掛程式單次呼叫的最長耗時。</string>
+    <string name="NM_PluginTimingLine">%1$s 毫秒</string>
+    <string name="NM_PluginTimingPeak">最長呼叫時間</string>
+    <string name="NM_PluginTimingTotal">呼叫總次數</string>
+    <string name="NM_PluginTimingLimit">只顯示最先執行的 64 個外掛程式。</string>
+    <string name="NM_PluginTimingCalls_one">呼叫 %1$d 次</string>
+    <string name="NM_PluginTimingCalls_other">呼叫 %1$d 次</string>
+    <string name="NM_SettingsChangedSwitches">已變更的開關</string>
+    <string name="NM_PluginTimingStart">開始測量</string>
+    <string name="NM_PluginTimingStop">結束測量</string>
+    <string name="NM_PluginTimingRunning">重複要檢查的操作。您可以離開此頁面，測量會在 60 秒後自動結束。</string>
+    <string name="NM_CAM_TelegramPipHint">在支援的裝置上，Telegram 錄影模式可透過子母畫面同時顯示兩個鏡頭的影像。</string>
+    <string name="NM_SaveVoiceTranscript">加入轉錄文字</string>
+    <string name="NM_SaveVoiceTranscriptConfirm">以下文字將傳送至 Telegram，並加入你的語音訊息。所有能查看該訊息的人都可以閱讀這段文字。</string>
+    <string name="NM_RoundShapePicker">影片訊息形狀</string>
+    <string name="NM_RoundShapeCircle">圓形</string>
+    <string name="NM_RoundShapeHeart">心形</string>
+    <string name="NM_RoundShapeHexagon">六邊形</string>
+    <string name="NM_RoundShapeSquircle">圓角正方形</string>
 </resources>

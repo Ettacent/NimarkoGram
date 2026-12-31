@@ -39,9 +39,8 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tgnet.TLMethod;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarDoneButton;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -79,7 +78,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private CharSequence bioInfo;
     private CharSequence birthdayInfo;
 
-    private ArrayList<TL_account.TL_connectedBot> bots = new ArrayList<>();
+    private ArrayList<TLGen_ConnectedBot> bots = new ArrayList<>();
 
     @Override
     protected CharSequence getTitle() {
@@ -124,7 +123,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             bioInfo = getString(R.string.EditProfileBioInfo2);
             bioInfoHash = Objects.hash(0);
         } else {
-            final ArrayList<TLRPC.PrivacyRule> bioRules = getContactsController().getPrivacyRules(ContactsController.PRIVACY_RULES_TYPE_BIO);
+            final ArrayList<TLGen_PrivacyRule> bioRules = getContactsController().getPrivacyRules(ContactsController.PRIVACY_RULES_TYPE_BIO);
             if (bioRules == null) {
                 bioInfo = getString(R.string.Loading);
                 bioInfoHash = Objects.hash(1);
@@ -134,40 +133,40 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
                 boolean hadAllowContacts = false;
                 int currentPlus = 0, currentMinus = 0;
                 for (int a = 0; a < bioRules.size(); a++) {
-                    final TLRPC.PrivacyRule rule = bioRules.get(a);
-                    if (rule instanceof TLRPC.TL_privacyValueAllowChatParticipants) {
-                        final TLRPC.TL_privacyValueAllowChatParticipants privacyValueAllowChatParticipants = (TLRPC.TL_privacyValueAllowChatParticipants) rule;
+                    final TLGen_PrivacyRule rule = bioRules.get(a);
+                    if (rule instanceof TLGen_PrivacyRule_privacyValueAllowChatParticipants) {
+                        final TLGen_PrivacyRule_privacyValueAllowChatParticipants privacyValueAllowChatParticipants = (TLGen_PrivacyRule_privacyValueAllowChatParticipants) rule;
                         for (int b = 0, N = privacyValueAllowChatParticipants.chats.size(); b < N; b++) {
-                            final TLRPC.Chat chat = getMessagesController().getChat(privacyValueAllowChatParticipants.chats.get(b));
+                            final TLGen_Chat chat = getMessagesController().getChat(privacyValueAllowChatParticipants.chats.get(b));
                             if (chat != null) {
                                 currentPlus += Math.max(0, chat.participants_count - 1);
                             }
                         }
-                    } else if (rule instanceof TLRPC.TL_privacyValueDisallowChatParticipants) {
-                        final TLRPC.TL_privacyValueDisallowChatParticipants privacyValueDisallowChatParticipants = (TLRPC.TL_privacyValueDisallowChatParticipants) rule;
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueDisallowChatParticipants) {
+                        final TLGen_PrivacyRule_privacyValueDisallowChatParticipants privacyValueDisallowChatParticipants = (TLGen_PrivacyRule_privacyValueDisallowChatParticipants) rule;
                         for (int b = 0, N = privacyValueDisallowChatParticipants.chats.size(); b < N; b++) {
-                            final TLRPC.Chat chat = getMessagesController().getChat(privacyValueDisallowChatParticipants.chats.get(b));
+                            final TLGen_Chat chat = getMessagesController().getChat(privacyValueDisallowChatParticipants.chats.get(b));
                             if (chat != null) {
                                 currentMinus += Math.max(0, chat.participants_count - 1);
                             }
                         }
-                    } else if (rule instanceof TLRPC.TL_privacyValueAllowUsers) {
-                        final TLRPC.TL_privacyValueAllowUsers privacyValueAllowUsers = (TLRPC.TL_privacyValueAllowUsers) rule;
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueAllowUsers) {
+                        final TLGen_PrivacyRule_privacyValueAllowUsers privacyValueAllowUsers = (TLGen_PrivacyRule_privacyValueAllowUsers) rule;
                         currentPlus += privacyValueAllowUsers.users.size();
-                    } else if (rule instanceof TLRPC.TL_privacyValueDisallowUsers) {
-                        final TLRPC.TL_privacyValueDisallowUsers privacyValueDisallowUsers = (TLRPC.TL_privacyValueDisallowUsers) rule;
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueDisallowUsers) {
+                        final TLGen_PrivacyRule_privacyValueDisallowUsers privacyValueDisallowUsers = (TLGen_PrivacyRule_privacyValueDisallowUsers) rule;
                         currentMinus += privacyValueDisallowUsers.users.size();
-                    } else if (rule instanceof TLRPC.TL_privacyValueAllowAll) {
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueAllowAll) {
                         type = 0;
-                    } else if (rule instanceof TLRPC.TL_privacyValueDisallowAll && !hadAllowContacts) {
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueDisallowAll && !hadAllowContacts) {
                         type = 1;
-                    } else if (rule instanceof TLRPC.TL_privacyValueAllowContacts) {
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueAllowContacts) {
                         hadAllowContacts = true;
                         type = 2;
                     } else if (type == -1) {
-                        if (rule instanceof TLRPC.TL_privacyValueAllowAll) {
+                        if (rule instanceof TLGen_PrivacyRule_privacyValueAllowAll) {
                             type = 0;
-                        } else if (rule instanceof TLRPC.TL_privacyValueDisallowAll && !hadAllowContacts) {
+                        } else if (rule instanceof TLGen_PrivacyRule_privacyValueDisallowAll && !hadAllowContacts) {
                             type = 1;
                         } else {
                             type = 2;
@@ -357,7 +356,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         items.add(UItem.asCustom(bioEdit));
         items.add(UItem.asShadow(bioInfo));
 
-        final TLRPC.User user = getUserConfig().getCurrentUser();
+        final TLGen_User user = getUserConfig().getCurrentUser();
         items.add(UItem.asHeader(getString(R.string.EditAccountInfoHeader)));
         if (user != null) {
             numberRow = items.size();
@@ -376,16 +375,16 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             items.add(SettingsActivity.SettingCell.Factory.of(INFO_BIRTHDAY, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.filled_birthday, getString(R.string.AddBirthday), null));
         }
         if (!getContactsController().getLoadingPrivacyInfo(ContactsController.PRIVACY_RULES_TYPE_BIRTHDAY)) {
-            ArrayList<TLRPC.PrivacyRule> rules = getContactsController().getPrivacyRules(ContactsController.PRIVACY_RULES_TYPE_BIRTHDAY);
+            ArrayList<TLGen_PrivacyRule> rules = getContactsController().getPrivacyRules(ContactsController.PRIVACY_RULES_TYPE_BIRTHDAY);
             if (rules != null && birthdayInfo == null) {
                 String string = getString(R.string.EditProfileBirthdayInfoContacts);
                 if (!rules.isEmpty()) {
                     for (int i = 0; i < rules.size(); ++i) {
-                        if (rules.get(i) instanceof TLRPC.TL_privacyValueAllowContacts) {
+                        if (rules.get(i) instanceof TLGen_PrivacyRule_privacyValueAllowContacts) {
                             string = getString(R.string.EditProfileBirthdayInfoContacts);
                             break;
                         }
-                        if (rules.get(i) instanceof TLRPC.TL_privacyValueAllowAll || rules.get(i) instanceof TLRPC.TL_privacyValueDisallowAll) {
+                        if (rules.get(i) instanceof TLGen_PrivacyRule_privacyValueAllowAll || rules.get(i) instanceof TLGen_PrivacyRule_privacyValueDisallowAll) {
                             string = getString(R.string.EditProfileBirthdayInfo);
                         }
                     }
@@ -411,8 +410,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         }
         if (bots != null && !bots.isEmpty()) {
             final StringBuilder value = new StringBuilder();
-            for (final TL_account.TL_connectedBot bot : bots) {
-                final TLRPC.User botUser = MessagesController.getInstance(currentAccount).getUser(bot.bot_id);
+            for (final TLGen_ConnectedBot bot : bots) {
+                final TLGen_User botUser = MessagesController.getInstance(currentAccount).getUser(bot.bot_id);
                 if (botUser != null) {
                     if (value.length() > 0) value.append(", ");
                     value.append(UserObject.getUserName(botUser));
@@ -454,7 +453,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         items.add(UItem.asShadow(-4, null));
     }
 
-    public static String profileBirthdayString(TL_account.TL_birthday birthday, boolean today) {
+    public static String profileBirthdayString(TLGen_Birthday birthday, boolean today) {
         String date = birthdayString(birthday);
         if (birthday == null) return date;
         if ((birthday.flags & 1) == 0) {
@@ -469,7 +468,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         }
     }
 
-    public static String birthdayString(TL_account.TL_birthday birthday) {
+    public static String birthdayString(TLGen_Birthday birthday) {
         if (birthday == null) {
             return "—";
         }
@@ -579,7 +578,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
                 listView.adapter.update(true);
             }
         } else if (id == NotificationCenter.updatedChatbot) {
-            final TL_account.connectedBots bots = BusinessChatbotController.getInstance(currentAccount).getValue();
+            final TLGen_account_ConnectedBots bots = BusinessChatbotController.getInstance(currentAccount).getValue();
             this.bots = bots != null && bots.connected_bots != null ? bots.connected_bots : new ArrayList<>();
             if (listView != null) {
                 listView.adapter.update(true);
@@ -607,7 +606,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private String currentFirstName;
     private String currentLastName;
     private String currentBio;
-    private TL_account.TL_birthday currentBirthday;
+    private TLGen_Birthday currentBirthday;
     private long currentChannel;
     private long selectedChannelId;
     private ProfileUpdates.Change editSession;
@@ -615,8 +614,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private int pendingSaves;
 
 
-    private TL_account.TL_birthday birthday;
-    private TLRPC.Chat channel;
+    private TLGen_Birthday birthday;
+    private TLGen_Chat channel;
 
     private boolean hadHours, hadLocation;
 
@@ -673,13 +672,13 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         if (valueSet) return;
 
         final long selfId = getUserConfig().getClientUserId();
-        TLRPC.UserFull userFull = getMessagesController().getUserFull(selfId);
+        TLGen_UserFull userFull = getMessagesController().getUserFull(selfId);
         if (userFull == null) {
             getMessagesController().loadUserInfo(getUserConfig().getCurrentUser(), true, getClassGuid());
             return;
         }
 
-        TLRPC.User user = userFull.user;
+        TLGen_User user = userFull.user;
         if (user == null) {
             user = getUserConfig().getCurrentUser();
         }
@@ -722,7 +721,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         );
     }
 
-    public static boolean birthdaysEqual(TL_account.TL_birthday a, TL_account.TL_birthday b) {
+    public static boolean birthdaysEqual(TLGen_Birthday a, TLGen_Birthday b) {
         return !((a == null) == (b != null) || a != null && (a.day != b.day || a.month != b.month || a.year != b.year));
     }
 
@@ -742,24 +741,23 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             return;
         }
 
-        final ArrayList<TLObject> requests = new ArrayList<>();
-        final TL_account.updateProfile profile = new TL_account.updateProfile();
-        profile.first_name = firstNameEdit.getText().toString();
-        profile.last_name = lastNameEdit.getText().toString();
-        profile.about = bioEdit.getText().toString();
-        if (!TextUtils.isEmpty(profile.first_name) && !TextUtils.equals(currentFirstName, profile.first_name)) profile.flags |= 1;
-        if (!TextUtils.equals(currentLastName == null ? "" : currentLastName, profile.last_name)) profile.flags |= 2;
-        if (!TextUtils.equals(currentBio == null ? "" : currentBio, profile.about)) profile.flags |= 4;
-        if (profile.flags != 0) requests.add(profile);
+        final ArrayList<TLMethod<?>> requests = new ArrayList<>();
+        final TLMethod_account_updateProfile profile = new TLMethod_account_updateProfile();
+        final String firstName = firstNameEdit.getText().toString();
+        final String lastName = lastNameEdit.getText().toString();
+        final String about = bioEdit.getText().toString();
+        if (!TextUtils.isEmpty(firstName) && !TextUtils.equals(currentFirstName, firstName)) profile.first_name = firstName;
+        if (!TextUtils.equals(currentLastName == null ? "" : currentLastName, lastName)) profile.last_name = lastName;
+        if (!TextUtils.equals(currentBio == null ? "" : currentBio, about)) profile.about = about;
+        if (profile.first_name != null || profile.last_name != null || profile.about != null) requests.add(profile);
 
         if (!birthdaysEqual(currentBirthday, birthday)) {
-            TL_account.updateBirthday req = new TL_account.updateBirthday();
+            TLMethod_account_updateBirthday req = new TLMethod_account_updateBirthday();
             req.birthday = birthday;
-            if (birthday != null) req.flags |= 1;
             requests.add(req);
         }
         if (currentChannel != selectedChannelId) {
-            TL_account.updatePersonalChannel req = new TL_account.updatePersonalChannel();
+            TLMethod_account_updatePersonalChannel req = new TLMethod_account_updatePersonalChannel();
             req.channel = MessagesController.getInputChannel(channel);
             if (req.channel.channel_id != selectedChannelId) {
                 if (explicit) BulletinFactory.of(this).createErrorBulletin(getString(R.string.UnknownError)).show();
@@ -776,26 +774,26 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         explicitSave |= explicit;
         pendingSaves = requests.size();
         if (explicit) doneButton.setLoading(true, true);
-        for (TLObject req : requests) {
+        for (TLMethod<?> req : requests) {
             final ProfileUpdates.Change change = getMessagesController().profileUpdates().begin();
             getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (!change.isCurrent()) return;
                 boolean accepted = err == null && change.apply(req, res);
                 if (accepted) {
                     if (req == profile) {
-                        if ((profile.flags & 1) != 0) currentFirstName = profile.first_name;
-                        if ((profile.flags & 2) != 0) currentLastName = profile.last_name;
-                        if ((profile.flags & 4) != 0) currentBio = profile.about;
-                    } else if (req instanceof TL_account.updateBirthday) {
-                        currentBirthday = ((TL_account.updateBirthday) req).birthday;
-                    } else if (req instanceof TL_account.updatePersonalChannel) {
-                        currentChannel = ((TL_account.updatePersonalChannel) req).channel.channel_id;
+                        if (profile.first_name != null) currentFirstName = profile.first_name;
+                        if (profile.last_name != null) currentLastName = profile.last_name;
+                        if (profile.about != null) currentBio = profile.about;
+                    } else if (req instanceof TLMethod_account_updateBirthday) {
+                        currentBirthday = ((TLMethod_account_updateBirthday) req).birthday;
+                    } else if (req instanceof TLMethod_account_updatePersonalChannel) {
+                        currentChannel = ((TLMethod_account_updatePersonalChannel) req).channel.channel_id;
                     }
                 }
                 pendingSaves--;
                 if (editorClosed || isFinished || currentAccount != UserConfig.selectedAccount) return;
                 if (!accepted) {
-                    if (req instanceof TL_account.updateBirthday && err != null && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
+                    if (req instanceof TLMethod_account_updateBirthday && err != null && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
                         if (getContext() != null) {
                             showDialog(new AlertDialog.Builder(getContext(), resourceProvider)
                                     .setTitle(getString(R.string.PrivacyBirthdayTooOftenTitle))
@@ -826,7 +824,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         }
 
         public boolean loaded, loading;
-        public final ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+        public final ArrayList<TLGen_Chat> chats = new ArrayList<>();
 
         public void invalidate() {
             loaded = false;
@@ -835,12 +833,12 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         public void fetch() {
             if (loaded || loading) return;
             loading = true;
-            TLRPC.TL_channels_getAdminedPublicChannels req = new TLRPC.TL_channels_getAdminedPublicChannels();
+            TLMethod_channels_getAdminedPublicChannels req = new TLMethod_channels_getAdminedPublicChannels();
             req.for_personal = for_personal;
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (res instanceof TLRPC.messages_Chats) {
+                if (res instanceof TLGen_messages_Chats) {
                     chats.clear();
-                    chats.addAll(((TLRPC.messages_Chats) res).chats);
+                    chats.addAll(((TLGen_messages_Chats) res).chats);
                 }
                 MessagesController.getInstance(currentAccount).putChats(chats, false);
                 loading = false;

@@ -1,0 +1,20 @@
+Subject: Check init_get_bits8() in the Ogg Theora header
+From: Michael Niedermayer <michael@niedermayer.cc>
+Date: Sat, 28 Nov 2026 06:27:48 +0100
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/63c41dc784a23a7d1dd024a09bdb0f501a668d72
+
+diff --git a/libavformat/oggparsetheora.c b/libavformat/oggparsetheora.c
+index e104d63229e0..305dd34b35f5 100644
+--- a/libavformat/oggparsetheora.c
++++ b/libavformat/oggparsetheora.c
+@@ -61,7 +61,9 @@
+         GetBitContext gb;
+         AVRational timebase;
+
+-        init_get_bits(&gb, os->buf + os->pstart, os->psize * 8);
++        err = init_get_bits8(&gb, os->buf + os->pstart, os->psize);
++        if (err < 0)
++            return err;
+
+         /* 0x80"theora" */
+         skip_bits_long(&gb, 7 * 8);

@@ -33,7 +33,7 @@ import org.telegram.tgnet.AbstractSerializedData;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.OutputSerializedData;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AlertsCreator;
@@ -572,26 +572,25 @@ public class Weather {
         final ConnectionsManager connectionsManager = ConnectionsManager.getInstance(account);
         final String username = messagesController.config.weatherSearchUsername.get();
 
-        final TLRPC.User[] bot = new TLRPC.User[] { messagesController.getUser(username) };
+        final TLGen_User[] bot = new TLGen_User[] { messagesController.getUser(username) };
         Runnable request = () -> {
             if (cancelled[0]) return;
-            TLRPC.TL_messages_getInlineBotResults req2 = new TLRPC.TL_messages_getInlineBotResults();
+            TLMethod_messages_getInlineBotResults req2 = new TLMethod_messages_getInlineBotResults();
             req2.bot = messagesController.getInputUser(bot[0]);
             req2.query = "";
             req2.offset = "";
-            req2.flags |= 1;
-            req2.geo_point = new TLRPC.TL_inputGeoPoint();
+            req2.geo_point = new TLGen_InputGeoPoint_inputGeoPoint();
             req2.geo_point.lat = lat;
             req2.geo_point._long = lng;
-            req2.peer = new TLRPC.TL_inputPeerEmpty();
+            req2.peer = new TLGen_InputPeer_inputPeerEmpty();
 
             currentReqId[0] = connectionsManager.sendRequest(req2, (res2, err2) -> AndroidUtilities.runOnUIThread(() -> {
                 if (cancelled[0]) return;
                 currentReqId[0] = 0;
-                if (res2 instanceof TLRPC.messages_BotResults) {
-                    TLRPC.messages_BotResults r = (TLRPC.messages_BotResults) res2;
+                if (res2 instanceof TLGen_messages_BotResults) {
+                    TLGen_messages_BotResults r = (TLGen_messages_BotResults) res2;
                     if (!r.results.isEmpty()) {
-                        TLRPC.BotInlineResult rr = r.results.get(0);
+                        TLGen_BotInlineResult rr = r.results.get(0);
                         final String emoji = rr.title;
                         final float temp;
                         try {
@@ -618,13 +617,13 @@ public class Weather {
         };
 
         if (bot[0] == null) {
-            TLRPC.TL_contacts_resolveUsername req = new TLRPC.TL_contacts_resolveUsername();
+            TLMethod_contacts_resolveUsername req = new TLMethod_contacts_resolveUsername();
             req.username = username;
             currentReqId[0] = connectionsManager.sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (cancelled[0]) return;
                 currentReqId[0] = 0;
-                if (res instanceof TLRPC.TL_contacts_resolvedPeer) {
-                    TLRPC.TL_contacts_resolvedPeer r = (TLRPC.TL_contacts_resolvedPeer) res;
+                if (res instanceof TLGen_contacts_ResolvedPeer) {
+                    TLGen_contacts_ResolvedPeer r = (TLGen_contacts_ResolvedPeer) res;
                     messagesController.putUsers(r.users, false);
                     messagesController.putChats(r.chats, false);
                     long uid = DialogObject.getPeerDialogId(r.peer);

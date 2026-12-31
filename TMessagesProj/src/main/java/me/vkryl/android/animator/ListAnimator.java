@@ -378,6 +378,13 @@ public final class ListAnimator<T> implements Iterable<ListAnimator.Entry<T>> {
     }
   }
 
+  public void setRemovalTop (Entry<T> entry, int top) {
+    if (animator == null || !entry.isBeingRemoved) return;
+    RectF rect = entry.getRectF();
+    entry.measuredPositionRect.setTo(rect.left, top, rect.right, top + rect.height());
+    entry.measuredPositionRect.applyAnimation(animator.getFactor());
+  }
+
   public void retargetSize () {
     retargetingSize = true;
     try {

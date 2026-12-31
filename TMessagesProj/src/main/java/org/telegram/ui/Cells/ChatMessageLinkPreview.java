@@ -45,8 +45,8 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_keyboard;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.AnimatedEmojiSpan;
@@ -930,7 +930,7 @@ class ChatMessageLinkPreview {
                         } else {
                             MediaController.getInstance().pauseMessage(cell.currentMessageObject);
                         }
-                    } else if (cell.drawInstantView || cell.currentMessageObject != null && cell.currentMessageObject.currentEvent != null && cell.currentMessageObject.currentEvent.action instanceof TLRPC.TL_channelAdminLogEventActionEditMessage) {
+                    } else if (cell.drawInstantView || cell.currentMessageObject != null && cell.currentMessageObject.currentEvent != null && cell.currentMessageObject.currentEvent.action instanceof TLGen_ChannelAdminLogEventAction_channelAdminLogEventActionEditMessage) {
                         if (cell.delegate != null) {
                             cell.delegate.didPressInstantButton(cell, cell.drawInstantViewType);
                         }
@@ -939,7 +939,7 @@ class ChatMessageLinkPreview {
                             cell.delegate.didPressImage(cell, cell.lastTouchX, cell.lastTouchY, true);
                         }
                     } else if (cell.currentMessageObject != null && !cell.currentMessageObject.preview) {
-                        TLRPC.WebPage webPage = MessageObject.getMedia(cell.currentMessageObject.messageOwner).webpage;
+                        TLGen_WebPage webPage = MessageObject.getMedia(cell.currentMessageObject.messageOwner).webpage;
                         if (webPage != null && !TextUtils.isEmpty(webPage.embed_url) ) {
                             if (cell.delegate != null) {
                                 cell.delegate.needOpenWebView(cell.currentMessageObject, webPage.embed_url, webPage.site_name, webPage.title, webPage.url, webPage.embed_width, webPage.embed_height);
@@ -1013,7 +1013,7 @@ class ChatMessageLinkPreview {
                                 cell.playSoundEffect(SoundEffectConstants.CLICK);
                             }
                         } else if (!cell.currentMessageObject.preview) {
-                            TLRPC.WebPage webPage = MessageObject.getMedia(cell.currentMessageObject.messageOwner).webpage;
+                            TLGen_WebPage webPage = MessageObject.getMedia(cell.currentMessageObject.messageOwner).webpage;
                             if (webPage != null && !TextUtils.isEmpty(webPage.embed_url)) {
                                 cell.delegate.needOpenWebView(cell.currentMessageObject, webPage.embed_url, webPage.site_name, webPage.title, webPage.url, webPage.embed_width, webPage.embed_height);
                             } else if (cell.buttonState == -1 || cell.buttonState == 3) {

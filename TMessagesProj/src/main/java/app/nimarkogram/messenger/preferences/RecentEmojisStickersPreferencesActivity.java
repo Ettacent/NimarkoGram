@@ -6,6 +6,7 @@ import android.view.View;
 
 import java.util.ArrayList;
 
+import org.telegram.messenger.Emoji;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.NotificationCenter;
@@ -78,11 +79,15 @@ public class RecentEmojisStickersPreferencesActivity extends BasePreferencesActi
     private int appliedStickers = AppConfig.recentStickersAmplifier;
 
     private void notifyReload() {
-        if (appliedEmojis == AppConfig.recentEmojisAmplifier && appliedStickers == AppConfig.recentStickersAmplifier) return;
-        appliedEmojis = AppConfig.recentEmojisAmplifier;
-        appliedStickers = AppConfig.recentStickersAmplifier;
-        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiLoaded);
-        getNotificationCenter().postNotificationName(
-                NotificationCenter.recentDocumentsDidLoad, false, MediaDataController.TYPE_IMAGE);
+        if (appliedEmojis != AppConfig.recentEmojisAmplifier) {
+            appliedEmojis = AppConfig.recentEmojisAmplifier;
+            Emoji.sortEmoji();
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiLoaded, Emoji.RECENT_CHANGED);
+        }
+        if (appliedStickers != AppConfig.recentStickersAmplifier) {
+            appliedStickers = AppConfig.recentStickersAmplifier;
+            getNotificationCenter().postNotificationName(
+                    NotificationCenter.recentDocumentsDidLoad, false, MediaDataController.TYPE_IMAGE);
+        }
     }
 }

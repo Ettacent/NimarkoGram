@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 /*
  * This is the source code of Telegram for Android v. 5.x.x.
  * It is licensed under GNU GPL v. 2 or later.
@@ -21,7 +23,7 @@ public class PopupReplyReceiver extends BroadcastReceiver {
         }
         ApplicationLoader.postInitApplication();
         int currentAccount = intent.getIntExtra("currentAccount", UserConfig.selectedAccount);
-        if (!UserConfig.isValidAccount(currentAccount)) {
+        if (!NotificationsController.NotificationTarget.canAct(intent)) {
             return;
         }
         NotificationsController.getInstance(currentAccount).forceShowPopupForReply();

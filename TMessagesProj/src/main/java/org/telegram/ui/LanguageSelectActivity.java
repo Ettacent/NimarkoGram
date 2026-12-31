@@ -120,6 +120,11 @@ public class LanguageSelectActivity extends BaseFragment implements Notification
     }
 
     @Override
+    protected boolean supportsListNotices() {
+        return true;
+    }
+
+    @Override
     protected boolean useSimpleActionBar() {
         return true;
     }

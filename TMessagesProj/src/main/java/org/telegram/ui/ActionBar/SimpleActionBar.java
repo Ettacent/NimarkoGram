@@ -861,6 +861,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                         MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY), 0);
             }
         }
+        measureSideChildren(width, height);
         updateTitleInsets(width);
         if (actionMode != null) {
             setMargins(actionMode, 0, rowTop, dp(10));
@@ -899,8 +900,8 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         final boolean onLeft = isBrowseMenuOnLeft();
         final int leftControls = (hasBackButton() ? dp(46) : 0) + (onLeft ? (int) Math.ceil(menuWidth) : 0);
         final int rightControls = (int) Math.ceil(doneSpace + (onLeft ? 0 : menuWidth));
-        final int leftInset = Math.max(titleMinSideInset, dp(18) + leftControls);
-        final int rightInset = Math.max(titleMinSideInset, dp(18) + rightControls);
+        final int leftInset = Math.max(Math.max(titleMinSideInset, sideChildrenInsets[0]), dp(18) + leftControls);
+        final int rightInset = Math.max(Math.max(titleMinSideInset, sideChildrenInsets[1]), dp(18) + rightControls);
         int menuItems = 0;
         if (menu != null && menu.getVisibility() != GONE) {
             for (int i = 0; i < menu.getChildCount(); i++) {
@@ -912,6 +913,22 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             }
         }
         titleLayout.setInsets(leftInset, rightInset, menuItems > 2 || Math.max(leftInset, rightInset) * 2 >= width);
+    }
+
+    private final int[] sideChildrenInsets = new int[2];
+
+    private void measureSideChildren(int width, int height) {
+        sideChildrenInsets[0] = sideChildrenInsets[1] = 0;
+        for (int i = 0, N = getChildCount(); i < N; i++) {
+            final View child = getChildAt(i);
+            if (isOwnChild(child) || child.getVisibility() == GONE) continue;
+            final LayoutParams lp = (LayoutParams) child.getLayoutParams();
+            final int horizontal = Gravity.getAbsoluteGravity(lp.gravity, getLayoutDirection()) & Gravity.HORIZONTAL_GRAVITY_MASK;
+            if (lp.width == LayoutParams.MATCH_PARENT || horizontal != Gravity.LEFT && horizontal != Gravity.RIGHT) continue;
+            measureChildWithMargins(child, MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), 0, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY), 0);
+            final int side = horizontal == Gravity.LEFT ? 0 : 1;
+            sideChildrenInsets[side] = Math.max(sideChildrenInsets[side], lp.leftMargin + child.getMeasuredWidth() + lp.rightMargin + dp(6));
+        }
     }
 
     private boolean isOwnChild(View child) {
@@ -2283,6 +2300,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             titleViews[0].setTranslationY(0);
             titleViews[0].setText(value);
             titleViews[0].setVisibility(TextUtils.isEmpty(value) ? INVISIBLE : VISIBLE);
+            requestLayout();
         }
 
         void setTitleAnimated(CharSequence value, boolean fromBottom, long duration, Interpolator interpolator) {
@@ -2416,15 +2434,14 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             final int available = getAvailableWidth(width);
             for (SimpleTextView view : titleViews) {
                 if (view != null && view.getVisibility() != GONE) {
-                    view.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST),
-                        MeasureSpec.makeMeasureSpec(dp(24) + view.getPaddingTop() + view.getPaddingBottom(), MeasureSpec.AT_MOST));
+                    measureToText(view, available, dp(24) + view.getPaddingTop() + view.getPaddingBottom());
                 }
             }
             if (hasSubtitle()) {
-                subtitleView.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.AT_MOST));
+                measureToText(subtitleView, available, dp(20));
             }
             if (subtitleOutView != null && subtitleOutView.getVisibility() != GONE) {
-                subtitleOutView.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(20), MeasureSpec.AT_MOST));
+                measureToText(subtitleOutView, available, dp(20));
             }
             for (int i = 0, N = getChildCount(); i < N; i++) {
                 final View child = getChildAt(i);
@@ -2433,6 +2450,16 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                 }
             }
             setMeasuredDimension(width, height);
+        }
+
+        private void measureToText(SimpleTextView view, int available, int maxHeight) {
+            final int heightSpec = MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST);
+            view.forceLayout();
+            view.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST), heightSpec);
+            final int fit = Math.min(available, view.getPaddingLeft() + view.getTextWidth() + view.getSideDrawablesSize() + view.getPaddingRight());
+            if (fit != view.getMeasuredWidth()) {
+                view.measure(MeasureSpec.makeMeasureSpec(fit, MeasureSpec.EXACTLY), heightSpec);
+            }
         }
 
         @Override

@@ -37,6 +37,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
@@ -189,7 +190,7 @@ public class ReactedUserHolderView extends FrameLayout implements Theme.Colorabl
         }
     }
 
-    public void setUserReaction(TLRPC.User user, TLRPC.Chat chat, TLRPC.Reaction reaction, boolean like, long date, TL_stories.StoryItem storyItem, boolean isForward, boolean dateIsSeen, boolean animated) {
+    public void setUserReaction(TLGen_User user, TLGen_Chat chat, TLRPC.Reaction reaction, boolean like, long date, TL_stories.StoryItem storyItem, boolean isForward, boolean dateIsSeen, boolean animated) {
         TLObject u = user;
         if (u == null) {
             u = chat;
@@ -341,12 +342,12 @@ public class ReactedUserHolderView extends FrameLayout implements Theme.Colorabl
         subtitleView.setTranslationX(hasReactImage && LocaleController.isRTL ? AndroidUtilities.dp(30) : 0);
     }
 
-    public void setUserReaction(TLRPC.MessagePeerReaction reaction) {
+    public void setUserReaction(TLGen_MessagePeerReaction reaction) {
         if (reaction == null) {
             return;
         }
-        TLRPC.User user = null;
-        TLRPC.Chat chat = null;
+        TLGen_User user = null;
+        TLGen_Chat chat = null;
         long dialogId = MessageObject.getPeerId(reaction.peer_id);
         if (dialogId > 0) {
             user = MessagesController.getInstance(currentAccount).getUser(dialogId);
@@ -381,7 +382,7 @@ public class ReactedUserHolderView extends FrameLayout implements Theme.Colorabl
         params.onDetachFromWindow();
     }
 
-    public void setObject(TLRPC.User user, long date, boolean b) {
+    public void setObject(TLGen_User user, long date, boolean b) {
 
     }
 

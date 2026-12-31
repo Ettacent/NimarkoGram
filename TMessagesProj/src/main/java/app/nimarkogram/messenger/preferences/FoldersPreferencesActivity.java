@@ -46,6 +46,12 @@ public class FoldersPreferencesActivity extends BasePreferencesActivity {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        if (previewCell != null) previewCell.refresh();
+    }
+
+    @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(LocaleController.getString(R.string.NM_SettingsSectionFolderTabs)));
         items.add(UItem.asCheck(ID_HIDE_ALL_CHATS, LocaleController.getString(R.string.NM_FO_TabsHideAllChats))
@@ -77,6 +83,7 @@ public class FoldersPreferencesActivity extends BasePreferencesActivity {
 
     @Override
     public void onClick(UItem item, View view, int position, float x, float y) {
+        if (isFinished || view != null && (fragmentView == null || view.getParent() != listView)) return;
         int id = item.id;
         if (id != ID_TAB_ICON_TYPE && previewCell != null) previewCell.prepareChange();
         if (id == ID_HIDE_ALL_CHATS) {

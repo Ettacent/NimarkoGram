@@ -18,14 +18,11 @@ import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Point;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
-import android.graphics.PorterDuffXfermode;
-import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
@@ -429,10 +426,6 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
     }
 
     private Paint backgroundPaint = new Paint();
-    private final Paint fadePaint = new Paint();
-    private LinearGradient bottomFade, moreFade;
-    private int bottomFadeHeight, moreFadeWidth;
-
     @Override
     public void draw(Canvas canvas) {
         super.draw(canvas);
@@ -440,52 +433,28 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
         View parent = (View) getParent();
         float alpha = parent == null ? 1f : (float) Math.pow(parent.getAlpha(), 2f);
 
-        final float moreAlpha = shouldExpand && showMoreTextView.getVisibility() == View.VISIBLE ? showMoreTextBackgroundView.getAlpha() * alpha : 0f;
-        final float bottomAlpha = shouldExpand ? bottomShadow.getAlpha() : 0f;
-        final int layer = moreAlpha > 0 || bottomAlpha > 0 ? canvas.saveLayer(0, 0, getWidth(), getHeight(), null) : -1;
         drawText(canvas);
-        if (moreAlpha > 0) {
-            final int left = showMoreTextBackgroundView.getLeft(), width = showMoreTextBackgroundView.getPaddingLeft();
-            if (moreFade == null || moreFadeWidth != width) {
-                moreFade = new LinearGradient(0, 0, width, 0, 0, 0xFF000000, Shader.TileMode.CLAMP);
-                moreFadeWidth = width;
-            }
+
+        float viewAlpha = showMoreTextBackgroundView.getAlpha();
+        if (viewAlpha > 0) {
             canvas.save();
-            canvas.translate(left, 0);
-            fadePaint.setShader(moreFade);
-            fadePaint.setXfermode(DST_OUT);
-            fadePaint.setAlpha((int) (0xFF * moreAlpha));
-            canvas.drawRect(0, showMoreTextBackgroundView.getTop(), showMoreTextBackgroundView.getWidth(), showMoreTextBackgroundView.getBottom(), fadePaint);
+            canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (viewAlpha * 255), Canvas.ALL_SAVE_FLAG);
+            showMoreBackgroundDrawable.setAlpha((int) (alpha * 255));
+            canvas.translate(showMoreTextBackgroundView.getLeft(), showMoreTextBackgroundView.getTop());
+            showMoreTextBackgroundView.draw(canvas);
             canvas.restore();
         }
-        if (bottomAlpha > 0) {
-            final int height = bottomShadow.getHeight();
-            if (bottomFade == null || bottomFadeHeight != height) {
-                bottomFade = new LinearGradient(0, 0, 0, height, 0, 0xFF000000, Shader.TileMode.CLAMP);
-                bottomFadeHeight = height;
-            }
+        viewAlpha = bottomShadow.getAlpha();
+        if (viewAlpha > 0) {
             canvas.save();
-            canvas.translate(0, bottomShadow.getTop());
-            fadePaint.setShader(bottomFade);
-            fadePaint.setXfermode(DST_OUT);
-            fadePaint.setAlpha((int) (0xFF * bottomAlpha));
-            canvas.drawRect(bottomShadow.getLeft(), 0, bottomShadow.getRight(), height, fadePaint);
-            canvas.restore();
-        }
-        if (layer >= 0) {
-            canvas.restoreToCount(layer);
-        }
-        if (moreAlpha > 0) {
-            canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * moreAlpha), Canvas.ALL_SAVE_FLAG);
-            canvas.translate(showMoreTextBackgroundView.getLeft() + showMoreTextView.getLeft(), showMoreTextBackgroundView.getTop() + showMoreTextView.getTop());
-            showMoreTextView.draw(canvas);
+            canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (viewAlpha * 255), Canvas.ALL_SAVE_FLAG);
+            canvas.translate(bottomShadow.getLeft(), bottomShadow.getTop());
+            bottomShadow.draw(canvas);
             canvas.restore();
         }
 
         container.draw(canvas);
     }
-
-    private static final PorterDuffXfermode DST_OUT = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
 
     final float SPACE = dp(3f);
     private void drawText(Canvas canvas) {

@@ -506,6 +506,7 @@
     <string name="NM_MP_ProfileBackgroundColor_Desc">Использовать цвета профиля в раскрытой шапке</string>
     <string name="NM_MP_ProfileBackgroundEmoji_Desc">Показывать эмодзи профиля в раскрытой шапке</string>
     <string name="NM_InAppNotifications">Уведомления внутри приложения</string>
+    <string name="NM_InAppNotifications_SearchTerms">внутренние уведомления уведомления в приложении внутри приложения баннеры всплывающие уведомления оповещения пуши</string>
     <string name="NM_InAppNotificationsDesc">Новые сообщения появляются сверху. Потяните вниз, чтобы раскрыть текст, вверх — свернуть или скрыть. Нажатие открывает чат.</string>
     <string name="NM_InAppNotificationsPreview">Показать пример</string>
     <string name="NM_InAppNotificationsSample">Здесь появятся новые сообщения</string>
@@ -658,4 +659,28 @@
     <string name="NM_PrivacyPolicySummary">Как NimarkoGram обрабатывает ваши данные</string>
     <string name="NM_SettingsPreviewAlert">Как выглядит уведомление</string>
     <string name="NM_SettingsProxySummary">Серверы и подключение</string>
+    <string name="NM_PluginTiming">Время работы плагинов</string>
+    <string name="NM_PluginTimingHelp">Начните замер и повторите нужное действие. Результаты останутся на этом устройстве.</string>
+    <string name="NM_PluginTimingNone">Вызовов не зафиксировано. Повторите замер и воспользуйтесь плагином.</string>
+    <string name="NM_PluginTimingResults">Указано время самого долгого вызова каждого плагина в основном потоке.</string>
+    <string name="NM_PluginTimingLine">%1$s мс</string>
+    <string name="NM_PluginTimingPeak">Самый долгий вызов</string>
+    <string name="NM_PluginTimingTotal">Всего вызовов</string>
+    <string name="NM_PluginTimingLimit">Показаны только первые 64 плагина, которые сработали за время замера.</string>
+    <string name="NM_PluginTimingCalls_one">%1$d вызов</string>
+    <string name="NM_PluginTimingCalls_other">%1$d вызовов</string>
+    <string name="NM_PluginTimingCalls_few">%1$d вызова</string>
+    <string name="NM_PluginTimingCalls_many">%1$d вызовов</string>
+    <string name="NM_SettingsChangedSwitches">Изменённые переключатели</string>
+    <string name="NM_PluginTimingStart">Начать замер</string>
+    <string name="NM_PluginTimingStop">Завершить замер</string>
+    <string name="NM_PluginTimingRunning">Можно уйти с этого экрана и повторить нужное действие. Замер длится до минуты.</string>
+    <string name="NM_CAM_TelegramPipHint">На совместимых устройствах в режиме Telegram можно снимать обеими камерами с эффектом «Картинка в картинке».</string>
+    <string name="NM_SaveVoiceTranscript">Добавить расшифровку</string>
+    <string name="NM_SaveVoiceTranscriptConfirm">Текст ниже будет отправлен в Telegram и добавлен к вашему голосовому сообщению. Его смогут прочитать все, кому доступно сообщение.</string>
+    <string name="NM_RoundShapePicker">Форма видеосообщения</string>
+    <string name="NM_RoundShapeCircle">Круг</string>
+    <string name="NM_RoundShapeHeart">Сердце</string>
+    <string name="NM_RoundShapeHexagon">Шестиугольник</string>
+    <string name="NM_RoundShapeSquircle">Скруглённый квадрат</string>
 </resources>

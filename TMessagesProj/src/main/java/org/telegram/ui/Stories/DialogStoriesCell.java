@@ -68,7 +68,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarAnimatedSubtitleOverlayContainer;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -491,15 +491,20 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         if (!storiesController.hasStories(cell.dialogId) && !storiesController.hasUploadingStories(cell.dialogId)) {
             return;
         }
-        TL_stories.PeerStories userStories = storiesController.getStories(cell.dialogId);
+        TLGen_PeerStories userStories = storiesController.getStories(cell.dialogId);
         long startFromDialogId = cell.dialogId;
         if (globalCancelable != null) {
             globalCancelable.cancel();
             globalCancelable = null;
         }
 
+        if (currentAccount != UserConfig.selectedAccount) return;
+        StoriesUtilities.StoryLoading loading = new StoriesUtilities.StoryLoading(storiesController, startFromDialogId);
         Runnable runnable = () -> {
-            if (fragment == null || fragment.getParentActivity() == null) {
+            if (!loading.current()) return;
+            if (fragment == null || fragment.getParentActivity() == null || cell.dialogId != startFromDialogId
+                    || !storiesController.hasStories(startFromDialogId) && !storiesController.hasUploadingStories(startFromDialogId)) {
+                loading.run();
                 return;
             }
             int position = cell.position;
@@ -544,8 +549,18 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
                     }
                 }
             }
+            if (!AndroidUtilities.isContextSafe(getContext()) || position < 0 || position >= peerIds.size()
+                    || peerIds.get(position) != startFromDialogId) {
+                loading.run();
+                return;
+            }
             StoryViewer storyViewer = fragment.getOrCreateStoryViewer();
-            storyViewer.doOnAnimationReady(() -> storiesController.setLoading(startFromDialogId, false));
+            if (storyViewer.isShowing) {
+                loading.run();
+                return;
+            }
+            storyViewer.doOnAnimationReady(loading);
+            AndroidUtilities.runOnUIThread(loading, 3000);
             boolean finalOnlySelfStories = onlySelfStories;
             storyViewer.open(getContext(), null, peerIds, position, null, null, StoriesListPlaceProvider.of(recyclerListView).with(forward -> {
                 if (finalOnlySelfStories) {
@@ -560,7 +575,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         if (overscroll) {
             runnable.run();
         } else {
-            globalCancelable = cell.cancellable = StoriesUtilities.ensureStoryFileLoaded(userStories, runnable);
+            globalCancelable = cell.cancellable = StoriesUtilities.ensureStoryFileLoaded(currentAccount, userStories, runnable, loading, null);
             if (globalCancelable != null) {
                 storiesController.setLoading(cell.dialogId, true);
             }
@@ -605,7 +620,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
             items.add(new Item(UserConfig.getInstance(currentAccount).getClientUserId()));
         }
 
-        ArrayList<TL_stories.PeerStories> allStories = type == TYPE_ARCHIVE ? storiesController.getHiddenList() : storiesController.getDialogListStories();
+        ArrayList<TLGen_PeerStories> allStories = type == TYPE_ARCHIVE ? storiesController.getHiddenList() : storiesController.getDialogListStories();
         for (int i = 0; i < allStories.size(); i++) {
             long dialogId = DialogObject.getPeerDialogId(allStories.get(i).peer);
             if (dialogId != UserConfig.getInstance(currentAccount).getClientUserId()) {
@@ -1386,7 +1401,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         listViewMini.invalidate();
         invalidate();
         for (int i = 0; i < items.size(); i++) {
-            TL_stories.PeerStories stories = storiesController.getStories(items.get(i).dialogId);
+            TLGen_PeerStories stories = storiesController.getStories(items.get(i).dialogId);
             if (stories != null) {
                 storiesController.preloadUserStories(stories);
             }
@@ -1512,8 +1527,8 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         public boolean isLast;
         public boolean isFirst;
         public StoriesUtilities.EnsureStoryFileLoadedObject cancellable;
-        TLRPC.User user;
-        TLRPC.Chat chat;
+        TLGen_User user;
+        TLGen_Chat chat;
 
         AvatarDrawable avatarDrawable = new AvatarDrawable();
         public ImageReceiver avatarImage = new ImageReceiver(this);
@@ -1582,7 +1597,6 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
             boolean animated = this.dialogId == dialogId;
             if (!animated) {
                 if (cancellable != null) {
-                    storiesController.setLoading(this.dialogId, false);
                     cancellable.cancel();
                     cancellable = null;
                 }
@@ -2214,7 +2228,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
 
     private Drawable premiumStar;
 
-    public void updateStatus(TLRPC.User user, boolean animated) {
+    public void updateStatus(TLGen_User user, boolean animated) {
         if (statusDrawable == null || actionBar == null) {
             return;
         }

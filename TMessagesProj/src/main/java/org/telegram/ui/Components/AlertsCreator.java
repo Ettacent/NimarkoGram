@@ -10,6 +10,8 @@
 
 package org.telegram.ui.Components;
 
+import org.telegram.messenger.simbinding.SimBindActivity;
+import org.telegram.messenger.simbinding.SimBindController;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.replaceTags;
 import static org.telegram.messenger.LocaleController.formatPluralString;
@@ -95,6 +97,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.ProfileUpdates;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
+import app.nimarkogram.messenger.notifications.InAppNotifications;
 import org.telegram.messenger.NotificationsController;
 import org.telegram.messenger.OneUIUtilities;
 import org.telegram.messenger.R;
@@ -110,11 +113,8 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
-import org.telegram.tgnet.tl.TL_ephemeral;
-import org.telegram.tgnet.tl.TL_phone;
 import org.telegram.tgnet.tl.TL_stars;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -360,6 +360,12 @@ public class AlertsCreator {
         if (error == null || error.code == 406 || error.text == null) {
             return null;
         }
+        if (SimBindController.ERROR_REQUIRED.equals(error.text)) {
+            return null;
+        }
+        if (SimBindController.ERROR_LIMITED.equals(error.text)) {
+            return fragment != null ? SimBindActivity.showLimitedAlert(fragment) : null;
+        }
         if ("BALANCE_TOO_LOW".equalsIgnoreCase(error.text)) {
             final long price = StarsController.getAllowedPaidStars(request);
             final long dialogId = StarsController.getPeer(request);
@@ -383,7 +389,7 @@ public class AlertsCreator {
             if (dialogId >= 0) {
                 username = UserObject.getFirstName(MessagesController.getInstance(currentAccount).getUser(dialogId));
             } else {
-                TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+                TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
                 if (chat != null) {
                     username = chat.title;
                 }
@@ -393,12 +399,12 @@ public class AlertsCreator {
             }
             showSimpleAlert(fragment, LocaleController.getString(R.string.MessagePremiumErrorTitle), LocaleController.formatString(R.string.MessagePremiumErrorMessage, username));
             MessagesController.getInstance(currentAccount).invalidateUserPremiumBlocked(dialogId, 0);
-        } else if (request instanceof TLRPC.TL_messages_initHistoryImport || request instanceof TLRPC.TL_messages_checkHistoryImportPeer || request instanceof TLRPC.TL_messages_checkHistoryImport || request instanceof TLRPC.TL_messages_startHistoryImport) {
-            TLRPC.InputPeer peer;
-            if (request instanceof TLRPC.TL_messages_initHistoryImport) {
-                peer = ((TLRPC.TL_messages_initHistoryImport) request).peer;
-            } else if (request instanceof TLRPC.TL_messages_startHistoryImport) {
-                peer = ((TLRPC.TL_messages_startHistoryImport) request).peer;
+        } else if (request instanceof TLMethod_messages_initHistoryImport || request instanceof TLMethod_messages_checkHistoryImportPeer || request instanceof TLMethod_messages_checkHistoryImport || request instanceof TLMethod_messages_startHistoryImport) {
+            TLGen_InputPeer peer;
+            if (request instanceof TLMethod_messages_initHistoryImport) {
+                peer = ((TLMethod_messages_initHistoryImport) request).peer;
+            } else if (request instanceof TLMethod_messages_startHistoryImport) {
+                peer = ((TLMethod_messages_startHistoryImport) request).peer;
             } else {
                 peer = null;
             }
@@ -410,7 +416,7 @@ public class AlertsCreator {
             } else if (error.text.contains("USER_NOT_MUTUAL_CONTACT")) {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ImportErrorTitle), LocaleController.getString(R.string.ImportMutualError));
             } else if (error.text.contains("IMPORT_PEER_TYPE_INVALID")) {
-                if (peer instanceof TLRPC.TL_inputPeerUser) {
+                if (peer instanceof TLGen_InputPeer_inputPeerUser) {
                     showSimpleAlert(fragment, LocaleController.getString(R.string.ImportErrorTitle), LocaleController.getString(R.string.ImportErrorChatInvalidUser));
                 } else {
                     showSimpleAlert(fragment, LocaleController.getString(R.string.ImportErrorTitle), LocaleController.getString(R.string.ImportErrorChatInvalidGroup));
@@ -430,7 +436,7 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ImportErrorTitle), LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text);
             }
-        } else if (request instanceof TL_account.saveSecureValue || request instanceof TL_account.getAuthorizationForm) {
+        } else if (request instanceof TLMethod_account_saveSecureValue || request instanceof TLMethod_account_getAuthorizationForm) {
             if (fragment == null) {
                 fragment = LaunchActivity.getLastFragment();
             }
@@ -443,21 +449,21 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text);
             }
-        } else if (request instanceof TLRPC.TL_channels_joinChannel ||
-                request instanceof TLRPC.TL_channels_editAdmin ||
-                request instanceof TLRPC.TL_channels_inviteToChannel ||
-                request instanceof TLRPC.TL_messages_addChatUser ||
-                request instanceof TLRPC.TL_messages_startBot ||
-                request instanceof TLRPC.TL_channels_editBanned ||
-                request instanceof TLRPC.TL_messages_editChatDefaultBannedRights ||
-                request instanceof TLRPC.TL_messages_editChatAdmin ||
-                request instanceof TLRPC.TL_messages_migrateChat ||
-                request instanceof TL_phone.inviteToGroupCall) {
+        } else if (request instanceof TLMethod_channels_joinChannel ||
+                request instanceof TLMethod_channels_editAdmin ||
+                request instanceof TLMethod_channels_inviteToChannel ||
+                request instanceof TLMethod_messages_addChatUser ||
+                request instanceof TLMethod_messages_startBot ||
+                request instanceof TLMethod_channels_editBanned ||
+                request instanceof TLMethod_messages_editChatDefaultBannedRights ||
+                request instanceof TLMethod_messages_editChatAdmin ||
+                request instanceof TLMethod_messages_migrateChat ||
+                request instanceof TLMethod_phone_inviteToGroupCall) {
             if (fragment != null && error.text.equals("CHANNELS_TOO_MUCH")) {
                 if (fragment.getParentActivity() != null) {
                     fragment.showDialog(new LimitReachedBottomSheet(fragment, fragment.getParentActivity(), LimitReachedBottomSheet.TYPE_TO0_MANY_COMMUNITIES, currentAccount, null));
                 } else {
-                    if (request instanceof TLRPC.TL_channels_joinChannel || request instanceof TLRPC.TL_channels_inviteToChannel) {
+                    if (request instanceof TLMethod_channels_joinChannel || request instanceof TLMethod_channels_inviteToChannel) {
                         fragment.presentFragment(new TooManyCommunitiesActivity(TooManyCommunitiesActivity.TYPE_JOIN));
                     } else {
                         fragment.presentFragment(new TooManyCommunitiesActivity(TooManyCommunitiesActivity.TYPE_EDIT));
@@ -474,7 +480,7 @@ public class AlertsCreator {
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.needShowAlert, 1);
                 }
             }
-        } else if (request instanceof TLRPC.TL_messages_createChat) {
+        } else if (request instanceof TLMethod_messages_createChat) {
             if (fragment == null) {
                 fragment = LaunchActivity.getLastFragment();
             }
@@ -490,7 +496,7 @@ public class AlertsCreator {
             } else {
                 showAddUserAlert(error, fragment, false, false, request);
             }
-        } else if (request instanceof TLRPC.TL_channels_createChannel) {
+        } else if (request instanceof TLMethod_channels_createChannel) {
             if (fragment == null) {
                 fragment = LaunchActivity.getLastFragment();
             }
@@ -506,7 +512,7 @@ public class AlertsCreator {
             } else {
                 showAddUserAlert(error, fragment, false, false, request);
             }
-        } else if (request instanceof TLRPC.TL_messages_editMessage) {
+        } else if (request instanceof TLMethod_messages_editMessage) {
             if (!error.text.equals("MESSAGE_NOT_MODIFIED")) {
                 if (fragment != null) {
                     showSimpleAlert(fragment, LocaleController.getString(R.string.EditMessageError));
@@ -515,34 +521,45 @@ public class AlertsCreator {
                 }
             }
         } else if (request instanceof TLRPC.TL_messages_sendMessage ||
-                request instanceof TL_ephemeral.TL_sendMessage ||
+                request instanceof TLMethod_ephemeral_sendMessage ||
                 request instanceof TLRPC.TL_messages_sendMedia ||
-                request instanceof TLRPC.TL_messages_sendInlineBotResult ||
-                request instanceof TLRPC.TL_messages_forwardMessages ||
-                request instanceof TLRPC.TL_messages_sendMultiMedia ||
-                request instanceof TLRPC.TL_messages_sendScheduledMessages) {
+                request instanceof TLMethod_messages_sendInlineBotResult ||
+                request instanceof TLMethod_messages_forwardMessages ||
+                request instanceof TLMethod_messages_sendMultiMedia ||
+                request instanceof TLMethod_messages_sendScheduledMessages) {
             long dialogId = 0;
             if (request instanceof TLRPC.TL_messages_sendMessage) {
                 dialogId = DialogObject.getPeerDialogId(((TLRPC.TL_messages_sendMessage) request).peer);
             } else if (request instanceof TLRPC.TL_messages_sendMedia) {
                 dialogId = DialogObject.getPeerDialogId(((TLRPC.TL_messages_sendMedia) request).peer);
-            } else if (request instanceof TL_ephemeral.TL_sendMessage) {
-                dialogId = DialogObject.getPeerDialogId(((TL_ephemeral.TL_sendMessage) request).peer);
-            } else if (request instanceof TLRPC.TL_messages_sendInlineBotResult) {
-                dialogId = DialogObject.getPeerDialogId(((TLRPC.TL_messages_sendInlineBotResult) request).peer);
-            } else if (request instanceof TLRPC.TL_messages_forwardMessages) {
-                dialogId = DialogObject.getPeerDialogId(((TLRPC.TL_messages_forwardMessages) request).to_peer);
-            } else if (request instanceof TLRPC.TL_messages_sendMultiMedia) {
-                dialogId = DialogObject.getPeerDialogId(((TLRPC.TL_messages_sendMultiMedia) request).peer);
-            } else if (request instanceof TLRPC.TL_messages_sendScheduledMessages) {
-                dialogId = DialogObject.getPeerDialogId(((TLRPC.TL_messages_sendScheduledMessages) request).peer);
+            } else if (request instanceof TLMethod_ephemeral_sendMessage) {
+                dialogId = DialogObject.getPeerDialogId(((TLMethod_ephemeral_sendMessage) request).peer);
+            } else if (request instanceof TLMethod_messages_sendInlineBotResult) {
+                dialogId = DialogObject.getPeerDialogId(((TLMethod_messages_sendInlineBotResult) request).peer);
+            } else if (request instanceof TLMethod_messages_forwardMessages) {
+                dialogId = DialogObject.getPeerDialogId(((TLMethod_messages_forwardMessages) request).to_peer);
+            } else if (request instanceof TLMethod_messages_sendMultiMedia) {
+                dialogId = DialogObject.getPeerDialogId(((TLMethod_messages_sendMultiMedia) request).peer);
+            } else if (request instanceof TLMethod_messages_sendScheduledMessages) {
+                dialogId = DialogObject.getPeerDialogId(((TLMethod_messages_sendScheduledMessages) request).peer);
             }
-            if (error.text != null && error.text.startsWith("CHAT_SEND_") && error.text.endsWith("FORBIDDEN")) {
+            final String slowMode = "SLOWMODE_WAIT_";
+            if (error.text.startsWith(slowMode)) {
+                String delay = error.text.substring(slowMode.length());
+                int seconds = TextUtils.isDigitsOnly(delay) ? Utilities.parseInt(delay) : 0;
+                String message = seconds > 0
+                        ? LocaleController.formatString("SlowModeHint", R.string.SlowModeHint, AndroidUtilities.formatDuration(seconds, false))
+                        : LocaleController.getString(R.string.SlowmodeSendError);
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, message);
+            } else if (error.text.startsWith("CHAT_SEND_") && error.text.endsWith("FORBIDDEN")) {
                 String errorText = error.text;
-                TLRPC.Chat chat = dialogId < 0 ? MessagesController.getInstance(currentAccount).getChat(-dialogId) : null;
+                TLGen_Chat chat = dialogId < 0 ? MessagesController.getInstance(currentAccount).getChat(-dialogId) : null;
                 switch (error.text) {
                     case "CHAT_SEND_PLAIN_FORBIDDEN":
                         errorText = ChatObject.getRestrictedErrorText(chat, ChatObject.ACTION_SEND_PLAIN);
+                        break;
+                    case "CHAT_SEND_MEDIA_FORBIDDEN":
+                        errorText = ChatObject.getRestrictedErrorText(chat, ChatObject.ACTION_SEND_MEDIA);
                         break;
                     case "CHAT_SEND_PHOTOS_FORBIDDEN":
                         errorText = ChatObject.getRestrictedErrorText(chat, ChatObject.ACTION_SEND_PHOTO);
@@ -590,7 +607,7 @@ public class AlertsCreator {
                         break;
                 }
             }
-        } else if (request instanceof TLRPC.TL_messages_importChatInvite) {
+        } else if (request instanceof TLMethod_messages_importChatInvite) {
             if (fragment == null) {
                 fragment = LaunchActivity.getLastFragment();
             }
@@ -609,11 +626,11 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.JoinToGroupErrorNotExist));
             }
-        } else if (request instanceof TLRPC.TL_messages_getAttachedStickers) {
+        } else if (request instanceof TLMethod_messages_getAttachedStickers) {
             if (fragment != null && fragment.getParentActivity() != null) {
                 Toast.makeText(fragment.getParentActivity(), LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text, Toast.LENGTH_SHORT).show();
             }
-        } else if (request instanceof TL_account.confirmPhone || request instanceof TL_account.verifyPhone || request instanceof TL_account.verifyEmail) {
+        } else if (request instanceof TLMethod_account_confirmPhone || request instanceof TLMethod_account_verifyPhone || request instanceof TLMethod_account_verifyEmail) {
             if (error.text.contains("PHONE_CODE_EMPTY") || error.text.contains("PHONE_CODE_INVALID") || error.text.contains("CODE_INVALID") || error.text.contains("CODE_EMPTY")) {
                 return showSimpleAlert(fragment, LocaleController.getString(R.string.InvalidCode));
             } else if (error.text.contains("PHONE_CODE_EXPIRED") || error.text.contains("EMAIL_VERIFY_EXPIRED")) {
@@ -623,7 +640,7 @@ public class AlertsCreator {
             } else {
                 return showSimpleAlert(fragment, error.text);
             }
-        } else if (request instanceof TLRPC.TL_auth_resendCode) {
+        } else if (request instanceof TLMethod_auth_resendCode) {
             if (error.text.contains("PHONE_NUMBER_INVALID")) {
                 return showSimpleAlert(fragment, LocaleController.getString(R.string.InvalidPhoneNumber));
             } else if (error.text.contains("PHONE_CODE_EMPTY") || error.text.contains("PHONE_CODE_INVALID")) {
@@ -635,7 +652,7 @@ public class AlertsCreator {
             } else if (error.code != -1000) {
                 return showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text);
             }
-        } else if (request instanceof TL_account.sendConfirmPhoneCode) {
+        } else if (request instanceof TLMethod_account_sendConfirmPhoneCode) {
             if (error.code == 400) {
                 return showSimpleAlert(fragment, LocaleController.getString(R.string.CancelLinkExpired));
             } else {
@@ -645,7 +662,7 @@ public class AlertsCreator {
                     return showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred));
                 }
             }
-        } else if (request instanceof TL_account.changePhone) {
+        } else if (request instanceof TLMethod_account_changePhone) {
             if (error.text.contains("PHONE_NUMBER_INVALID")) {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.InvalidPhoneNumber));
             } else if (error.text.contains("PHONE_CODE_EMPTY") || error.text.contains("PHONE_CODE_INVALID")) {
@@ -659,7 +676,7 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, error.text);
             }
-        } else if (request instanceof TL_account.sendChangePhoneCode) {
+        } else if (request instanceof TLMethod_account_sendChangePhoneCode) {
             if (error.text.contains("PHONE_NUMBER_INVALID")) {
                 LoginActivity.needShowInvalidAlert(fragment, (String) args[0], false);
             } else if (error.text.contains("PHONE_CODE_EMPTY") || error.text.contains("PHONE_CODE_INVALID")) {
@@ -675,7 +692,7 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred));
             }
-        } else if (request instanceof TL_account.updateUsername || request instanceof TLRPC.TL_channels_updateUsername) {
+        } else if (request instanceof TLMethod_account_updateUsername || request instanceof TLMethod_channels_updateUsername) {
             switch (error.text) {
                 case "USERNAME_INVALID":
                     showSimpleAlert(fragment, LocaleController.getString(R.string.UsernameInvalid));
@@ -687,19 +704,19 @@ public class AlertsCreator {
                     showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred));
                     break;
             }
-        } else if (request instanceof TLRPC.TL_contacts_importContacts) {
+        } else if (request instanceof TLMethod_contacts_importContacts) {
             if (error.text.startsWith("FLOOD_WAIT")) {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.FloodWait));
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text);
             }
-        } else if (request instanceof TL_account.getPassword || request instanceof TL_account.getTmpPassword) {
+        } else if (request instanceof TLMethod_account_getPassword || request instanceof TLMethod_account_getTmpPassword) {
             if (error.text.startsWith("FLOOD_WAIT")) {
                 showSimpleToast(fragment, getFloodWaitString(error.text));
             } else {
                 showSimpleToast(fragment, error.text);
             }
-        } else if (request instanceof TLRPC.TL_payments_sendPaymentForm) {
+        } else if (request instanceof TLMethod_payments_sendPaymentForm) {
             switch (error.text) {
                 case "BOT_PRECHECKOUT_FAILED":
                     showSimpleToast(fragment, LocaleController.getString(R.string.PaymentPrecheckoutFailed));
@@ -711,7 +728,7 @@ public class AlertsCreator {
                     showSimpleToast(fragment, error.text);
                     break;
             }
-        } else if (request instanceof TLRPC.TL_payments_validateRequestedInfo) {
+        } else if (request instanceof TLMethod_payments_validateRequestedInfo) {
             switch (error.text) {
                 case "SHIPPING_NOT_AVAILABLE":
                     showSimpleToast(fragment, LocaleController.getString(R.string.PaymentNoShippingMethod));
@@ -720,7 +737,7 @@ public class AlertsCreator {
                     showSimpleToast(fragment, error.text);
                     break;
             }
-        } else if (request instanceof TLRPC.TL_payments_assignPlayMarketTransaction) {
+        } else if (request instanceof TLMethod_payments_assignPlayMarketTransaction) {
             showSimpleAlert(fragment, LocaleController.getString(R.string.PaymentConfirmationError) + "\n" + error.text);
         }
 
@@ -762,7 +779,7 @@ public class AlertsCreator {
         return builder.show();
     }
 
-    public static AlertDialog.Builder createLanguageAlert(LaunchActivity activity, final TLRPC.TL_langPackLanguage language) {
+    public static AlertDialog.Builder createLanguageAlert(LaunchActivity activity, final TLGen_LangPackLanguage language) {
         if (language == null) {
             return null;
         }
@@ -862,10 +879,10 @@ public class AlertsCreator {
 
     public static boolean checkSlowMode(Context context, int currentAccount, long did, boolean few) {
         if (DialogObject.isChatDialog(did)) {
-            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
+            TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
             if (chat != null && chat.slowmode_enabled && !ChatObject.hasAdminRights(chat)) {
                 if (!few) {
-                    TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chat.id);
+                    TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chat.id);
                     if (chatFull == null) {
                         chatFull = MessagesStorage.getInstance(currentAccount).loadChatInfo(chat.id, ChatObject.isChannel(chat), new CountDownLatch(1), false, false);
                     }
@@ -942,7 +959,6 @@ public class AlertsCreator {
     }
 
     public static void createSimpleTextInputAlert(Context context, BaseFragment fragment, final String title, final String info, final String hint, final String name, int maxLength, String positiveButton, Theme.ResourcesProvider resourcesProvider, MessagesStorage.StringCallback whenDone) {
-        resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
         final Activity activity = AndroidUtilities.findActivity(context);
         final View currentFocus = activity != null ? activity.getCurrentFocus() : null;
 
@@ -1043,7 +1059,7 @@ public class AlertsCreator {
         editText.setSelection(editText.getText().length());
     }
 
-    public static void showAddLinkToPoll(Context context, Theme.ResourcesProvider resourcesProvider, String existingUrl, TLRPC.WebPage webPage, Utilities.Callback<String> whenDone, @Nullable Runnable onDelete) {
+    public static void showAddLinkToPoll(Context context, Theme.ResourcesProvider resourcesProvider, String existingUrl, TLGen_WebPage webPage, Utilities.Callback<String> whenDone, @Nullable Runnable onDelete) {
         final Activity activity = AndroidUtilities.findActivity(context);
         final View currentFocus = activity != null ? activity.getCurrentFocus() : null;
 
@@ -1313,8 +1329,8 @@ public class AlertsCreator {
         builder.setView(linearLayout);
 
         for (long chatId : chats) {
-            final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(chatId);
-            final TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chatId);
+            final TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(chatId);
+            final TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chatId);
             if (chat == null) {
                 continue;
             }
@@ -1363,8 +1379,8 @@ public class AlertsCreator {
         builder.setView(linearLayout);
 
         for (long chatId : chats) {
-            final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(chatId);
-            final TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chatId);
+            final TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(chatId);
+            final TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chatId);
             if (chat == null) {
                 continue;
             }
@@ -1398,8 +1414,8 @@ public class AlertsCreator {
         }
 
         AccountInstance accountInstance = fragment.getAccountInstance();
-        TLRPC.User user = peerId > 0 ? accountInstance.getMessagesController().getUser(peerId) : null;
-        TLRPC.Chat chat = peerId < 0 ? accountInstance.getMessagesController().getChat(-peerId) : null;
+        TLGen_User user = peerId > 0 ? accountInstance.getMessagesController().getUser(peerId) : null;
+        TLGen_Chat chat = peerId < 0 ? accountInstance.getMessagesController().getChat(-peerId) : null;
         if (user == null && chat == null) {
             return;
         }
@@ -1442,7 +1458,7 @@ public class AlertsCreator {
             } else {
                 accountInstance.getMessagesStorage().deleteUserChatHistory(fragment.getDialogId(), -chat.id);
             }
-            TLRPC.TL_contacts_blockFromReplies request = new TLRPC.TL_contacts_blockFromReplies();
+            TLMethod_contacts_blockFromReplies request = new TLMethod_contacts_blockFromReplies();
             request.msg_id = messageObject.getId();
             request.delete_message = true;
             request.delete_history = true;
@@ -1462,8 +1478,8 @@ public class AlertsCreator {
                 }
             }
             accountInstance.getConnectionsManager().sendRequest(request, (response, error) -> {
-                if (response instanceof TLRPC.Updates) {
-                    accountInstance.getMessagesController().processUpdates((TLRPC.Updates) response, false);
+                if (response instanceof TLGen_Updates) {
+                    accountInstance.getMessagesController().processUpdates((TLGen_Updates) response, false);
                 }
             });
         });
@@ -1476,7 +1492,7 @@ public class AlertsCreator {
         }
     }
 
-    public static void showBlockReportSpamAlert(BaseFragment fragment, long dialog_id, TLRPC.User currentUser, TLRPC.Chat currentChat, TLRPC.EncryptedChat encryptedChat, boolean isLocation, TLRPC.ChatFull chatInfo, MessagesStorage.IntCallback callback, Theme.ResourcesProvider resourcesProvider) {
+    public static void showBlockReportSpamAlert(BaseFragment fragment, long dialog_id, TLGen_User currentUser, TLGen_Chat currentChat, TLRPC.EncryptedChat encryptedChat, boolean isLocation, TLGen_ChatFull chatInfo, MessagesStorage.IntCallback callback, Theme.ResourcesProvider resourcesProvider) {
         if (fragment == null || fragment.getParentActivity() == null) {
             return;
         }
@@ -1518,8 +1534,8 @@ public class AlertsCreator {
             cells = null;
             if (currentChat != null && isLocation) {
                 builder.setTitle(LocaleController.getString(R.string.ReportUnrelatedGroup));
-                if (chatInfo != null && chatInfo.location instanceof TLRPC.TL_channelLocation) {
-                    TLRPC.TL_channelLocation location = (TLRPC.TL_channelLocation) chatInfo.location;
+                if (chatInfo != null && chatInfo.location instanceof TLGen_ChannelLocation_channelLocation) {
+                    TLGen_ChannelLocation_channelLocation location = (TLGen_ChannelLocation_channelLocation) chatInfo.location;
                     builder.setMessage(replaceTags(LocaleController.formatString("ReportUnrelatedGroupText", R.string.ReportUnrelatedGroupText, location.address)));
                 } else {
                     builder.setMessage(LocaleController.getString(R.string.ReportUnrelatedGroupTextNoAddress));
@@ -1573,7 +1589,8 @@ public class AlertsCreator {
         if (parentFragment == null || parentFragment.getParentActivity() == null) {
             return;
         }
-        boolean enabled;
+        final long owner = UserConfig.getInstance(currentAccount).getClientUserId();
+        final long session = InAppNotifications.session(currentAccount);
         boolean defaultEnabled = NotificationsController.getInstance(currentAccount).isGlobalNotificationsEnabled(did, false, false);
 
         String[] descriptions = new String[]{
@@ -1622,25 +1639,13 @@ public class AlertsCreator {
             textView.setText(descriptions[a]);
             linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, Gravity.LEFT | Gravity.TOP));
             textView.setOnClickListener(v -> {
+                if (!InAppNotifications.isCurrent(currentAccount, owner, session)) return;
                 int i = (Integer) v.getTag();
                 if (i == 0) {
                     if (did != 0) {
-                        SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
-                        SharedPreferences.Editor editor = preferences.edit();
-                        if (defaultEnabled) {
-                            editor.remove("notify2_" + did);
-                        } else {
-                            editor.putInt("notify2_" + did, 0);
-                        }
-                        MessagesStorage.getInstance(currentAccount).setDialogFlags(did, 0);
-                        editor.commit();
-                        TLRPC.Dialog dialog = MessagesController.getInstance(currentAccount).dialogs_dict.get(did);
-                        if (dialog != null) {
-                            dialog.notify_settings = new TLRPC.TL_peerNotifySettings();
-                        }
-                        NotificationsController.getInstance(currentAccount).updateServerNotificationsSettings(did, topicId);
+                        NotificationsController.getInstance(currentAccount).muteDialog(did, topicId, false);
                         if (resultCallback != null) {
-                            if (defaultEnabled) {
+                            if (defaultEnabled && topicId == 0) {
                                 resultCallback.run(0);
                             } else {
                                 resultCallback.run(1);
@@ -1658,24 +1663,19 @@ public class AlertsCreator {
                         parentFragment.presentFragment(new NotificationsCustomSettingsActivity(globalType, exceptions, autoExceptions));
                     }
                 } else {
-                    int untilTime = ConnectionsManager.getInstance(currentAccount).getCurrentTime();
-                    if (i == 1) {
-                        untilTime += 60 * 60;
-                    } else if (i == 2) {
-                        untilTime += 60 * 60 * 48;
-                    } else if (i == 4) {
-                        untilTime = Integer.MAX_VALUE;
+                    int duration = i == 1 ? 3600 : i == 2 ? 48 * 3600 : Integer.MAX_VALUE;
+                    if (did != 0) {
+                        NotificationsController.getInstance(currentAccount).muteUntil(did, topicId, duration);
+                    } else {
+                        int until = (int) Math.min(Integer.MAX_VALUE, (long) ConnectionsManager.getInstance(currentAccount).getCurrentTime() + duration);
+                        NotificationsController.getInstance(currentAccount).setGlobalNotificationsEnabled(globalType, until);
                     }
-                    NotificationsController.getInstance(currentAccount).muteUntil(did, topicId, untilTime);
                     if (did != 0 && resultCallback != null) {
-                        if (i == 4 && !defaultEnabled) {
+                        if (i == 4 && !defaultEnabled && topicId == 0) {
                             resultCallback.run(0);
                         } else {
                             resultCallback.run(1);
                         }
-                    }
-                    if (did == 0) {
-                        NotificationsController.getInstance(currentAccount).setGlobalNotificationsEnabled(globalType, Integer.MAX_VALUE);
                     }
                 }
 
@@ -1804,13 +1804,13 @@ public class AlertsCreator {
         showOpenUrlAlert(context, url, punycode, tryTelegraph, ask, forceNotInternalForApps, inlineReturn, progress, null, resourcesProvider);
     }
 
-    public static void showOpenUrlAlert(BaseFragment fragment, String url, boolean punycode, boolean tryTelegraph, boolean ask, boolean forceNotInternalForApps, Browser.Progress progress, @Nullable TLRPC.WebPage webPage, Theme.ResourcesProvider resourcesProvider) {
+    public static void showOpenUrlAlert(BaseFragment fragment, String url, boolean punycode, boolean tryTelegraph, boolean ask, boolean forceNotInternalForApps, Browser.Progress progress, @Nullable TLGen_WebPage webPage, Theme.ResourcesProvider resourcesProvider) {
         if (fragment == null || fragment.getParentActivity() == null) return;
         long inlineReturn = (fragment instanceof ChatActivity) ? ((ChatActivity) fragment).getInlineReturn() : 0;
         showOpenUrlAlert(fragment.getParentActivity(), url, punycode, tryTelegraph, ask, forceNotInternalForApps, inlineReturn, progress, webPage, resourcesProvider);
     }
 
-    public static void showOpenUrlAlert(Context context, String url, boolean punycode, boolean tryTelegraph, boolean ask, boolean forceNotInternalForApps, long inlineReturn, Browser.Progress progress, @Nullable TLRPC.WebPage webPage, Theme.ResourcesProvider resourcesProvider) {
+    public static void showOpenUrlAlert(Context context, String url, boolean punycode, boolean tryTelegraph, boolean ask, boolean forceNotInternalForApps, long inlineReturn, Browser.Progress progress, @Nullable TLGen_WebPage webPage, Theme.ResourcesProvider resourcesProvider) {
         if (!AndroidUtilities.isContextSafe(context)) return;
         final String scheme = url == null ? null : Uri.parse(url).getScheme();
         if (Browser.isInternalUrl(url, null) || !ask || "mailto".equalsIgnoreCase(scheme)) {
@@ -1822,7 +1822,7 @@ public class AlertsCreator {
         showOpenUrlConfirmation(context, url, punycode, webPage, resourcesProvider, open);
     }
 
-    public static void showOpenUrlConfirmation(Context context, String url, boolean punycode, @Nullable TLRPC.WebPage webPage,
+    public static void showOpenUrlConfirmation(Context context, String url, boolean punycode, @Nullable TLGen_WebPage webPage,
                                                Theme.ResourcesProvider resourcesProvider, Runnable open) {
         if (!AndroidUtilities.isContextSafe(context)) return;
         final String urlFinal = Browser.formatUrlForDisplay(url, punycode);
@@ -1980,7 +1980,7 @@ public class AlertsCreator {
         int currentAccount = fragment.getCurrentAccount();
         final SharedPreferences preferences = MessagesController.getMainSettings(currentAccount);
         long uid = AndroidUtilities.getPrefIntOrLong(preferences, "support_id2", 0);
-        TLRPC.User supportUser = null;
+        TLGen_User supportUser = null;
         if (uid != 0) {
             supportUser = MessagesController.getInstance(currentAccount).getUser(uid);
             if (supportUser == null) {
@@ -1990,7 +1990,7 @@ public class AlertsCreator {
                         byte[] datacentersBytes = Base64.decode(userString, Base64.DEFAULT);
                         if (datacentersBytes != null) {
                             SerializedData data = new SerializedData(datacentersBytes);
-                            supportUser = TLRPC.User.TLdeserialize(data, data.readInt32(false), false);
+                            supportUser = TLGen_User.TLdeserialize(data, data.readInt32(false), false);
                             if (supportUser != null && supportUser.id == 333000) {
                                 supportUser = null;
                             }
@@ -2007,10 +2007,10 @@ public class AlertsCreator {
             final AlertDialog progressDialog = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
             progressDialog.setCanCancel(false);
             progressDialog.show();
-            TLRPC.TL_help_getSupport req = new TLRPC.TL_help_getSupport();
+            TLMethod_help_getSupport req = new TLMethod_help_getSupport();
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
                 if (error == null) {
-                    final TLRPC.TL_help_support res = (TLRPC.TL_help_support) response;
+                    final TLGen_help_Support res = (TLGen_help_Support) response;
                     AndroidUtilities.runOnUIThread(() -> {
                         SharedPreferences.Editor editor = preferences.edit();
                         editor.putLong("support_id2", res.user.id);
@@ -2024,7 +2024,7 @@ public class AlertsCreator {
                         } catch (Exception e) {
                             FileLog.e(e);
                         }
-                        ArrayList<TLRPC.User> users = new ArrayList<>();
+                        ArrayList<TLGen_User> users = new ArrayList<>();
                         users.add(res.user);
                         MessagesStorage.getInstance(currentAccount).putUsersAndChats(users, null, true, true);
                         MessagesController.getInstance(currentAccount).putUser(res.user, false);
@@ -2050,7 +2050,7 @@ public class AlertsCreator {
         }
     }
 
-    public static void createImportDialogAlert(BaseFragment fragment, String title, String message, TLRPC.User user, TLRPC.Chat chat, Runnable onProcessRunnable) {
+    public static void createImportDialogAlert(BaseFragment fragment, String title, String message, TLGen_User user, TLGen_Chat chat, Runnable onProcessRunnable) {
         if (fragment == null || fragment.getParentActivity() == null || chat == null && user == null) {
             return;
         }
@@ -2133,7 +2133,7 @@ public class AlertsCreator {
         fragment.showDialog(alertDialog);
     }
 
-    public static void createBotLaunchAlert(BaseFragment fragment, TLRPC.User user, Runnable onConfirm, Runnable onDismiss) {
+    public static void createBotLaunchAlert(BaseFragment fragment, TLGen_User user, Runnable onConfirm, Runnable onDismiss) {
         Context context = fragment.getContext();
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
 
@@ -2242,7 +2242,7 @@ public class AlertsCreator {
         }));
     }
 
-    public static void createBotLaunchAlert(BaseFragment fragment, AtomicBoolean allowWrite, TLRPC.User user, Runnable loadBotSheet) {
+    public static void createBotLaunchAlert(BaseFragment fragment, AtomicBoolean allowWrite, TLGen_User user, Runnable loadBotSheet) {
         if (fragment == null) {
             return;
         }
@@ -2372,6 +2372,25 @@ public class AlertsCreator {
         }));
     }
 
+    private static java.util.function.BooleanSupplier paidMessageSession(int account) {
+        UserConfig config = UserConfig.getInstance(account);
+        long owner = config.getClientUserId();
+        int login = config.loginTime;
+        int selected = UserConfig.selectedAccount;
+        long session = InAppNotifications.session(account);
+        return () -> UserConfig.selectedAccount == selected && login == config.loginTime
+                && InAppNotifications.isCurrent(account, owner, session);
+    }
+
+    public static long getPaidMessagePrice(int currentAccount, long dialogId) {
+        MessagesController controller = MessagesController.getInstance(currentAccount);
+        long price = controller.getSendPaidMessagesStars(dialogId);
+        if (price <= 0 && dialogId > 0) {
+            price = DialogObject.getMessagesStarsPrice(controller.isUserContactBlocked(dialogId));
+        }
+        return price;
+    }
+
     public static boolean ensurePaidMessagesMultiConfirmationTopicKeys(int currentAccount, ArrayList<MessagesStorage.TopicKey> topicKeys, int messagesCount, Utilities.Callback<HashMap<Long, Long>> confirmed) {
         HashSet<Long> dialogIds = new HashSet<>();
         if (topicKeys != null) {
@@ -2394,10 +2413,7 @@ public class AlertsCreator {
         HashMap<Long, Long> prices = new HashMap<>();
         int _totalChatsCount = 0;
         for (long did : dialogIds) {
-            long price = MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(did);
-            if (price <= 0 && did > 0) {
-                price = DialogObject.getMessagesStarsPrice(MessagesController.getInstance(currentAccount).isUserContactBlocked(did));
-            }
+            long price = getPaidMessagePrice(currentAccount, did);
             prices.put(did, price);
             _totalPrice += price;
             StarsController.getInstance(currentAccount).sendingMessagesCount.put(did, messagesCount);
@@ -2420,6 +2436,9 @@ public class AlertsCreator {
             return false;
         }
 
+        final ArrayList<Long> recipients = new ArrayList<>(dialogIds);
+        final java.util.function.BooleanSupplier sender = paidMessageSession(currentAccount);
+        final java.util.function.BooleanSupplier current = () -> sender.getAsBoolean() && recipients.equals(dialogIds);
         final Activity activity = AndroidUtilities.getActivity();
         final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
         final Theme.ResourcesProvider resourcesProvider = getStarsDialogResourcesProvider(lastFragment);
@@ -2429,25 +2448,26 @@ public class AlertsCreator {
         sb.append(" ");
         sb.append(replaceTags(LocaleController.formatPluralStringComma("MessageLockedStarsConfirmMessageMulti2", (int) totalPrice, LocaleController.formatPluralStringComma("MessageLockedStarsConfirmMessageMulti2Messages", messagesCount * Math.max(1, totalChats)))));
         showAlertWithCheckboxWithBalance(activity, currentAccount, getString(R.string.MessageLockedStarsConfirmTitle), sb, getString(R.string.MessageLockedStarsConfirmMessageDontAsk), LocaleController.formatPluralStringComma("MessageLockedStarsConfirmMessagePay", messagesCount), dontAsk -> {
+            if (!current.getAsBoolean()) return;
             if (dontAsk) {
                 SharedPreferences.Editor e = MessagesController.getInstance(currentAccount).getMainSettings().edit();
-                for (long dialogId : dialogIds) {
-                    long price = MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(dialogId);
-                    if (price <= 0 && dialogId > 0) {
-                        price = DialogObject.getMessagesStarsPrice(MessagesController.getInstance(currentAccount).isUserContactBlocked(dialogId));
-                    }
+                for (Map.Entry<Long, Long> entry : prices.entrySet()) {
+                    long dialogId = entry.getKey();
+                    long price = entry.getValue();
+                    if (price <= 0 || price != getPaidMessagePrice(currentAccount, dialogId)) continue;
                     e.putLong("ask_paid_message_" + dialogId + "_price", price);
                     StarsController.getInstance(currentAccount).justAgreedToNotAskDialogs.put(dialogId, System.currentTimeMillis());
                 }
                 e.apply();
             }
             final Runnable gotBalance = () -> {
+                if (!current.getAsBoolean()) return;
                 final long balance = StarsController.getInstance(currentAccount).getBalance().amount;
                 if (balance < totalPrice) {
                     if (activity == null) return;
-                    final long dialogId = dialogIds.get(0);
+                    final long dialogId = recipients.get(0);
                     new StarsIntroActivity.StarsNeededSheet(activity, currentAccount, resourcesProvider, totalPrice, StarsIntroActivity.StarsNeededSheet.TYPE_PRIVATE_MESSAGE, DialogObject.getShortName(currentAccount, dialogId), () -> {
-                        confirmed.run(prices);
+                        if (current.getAsBoolean()) confirmed.run(prices);
                     }, dialogId).show();
                 } else {
                     confirmed.run(prices);
@@ -2463,11 +2483,7 @@ public class AlertsCreator {
     }
 
     public static boolean needsPaidMessageAlert(int currentAccount, long dialogId) {
-        long _send_paid_messages_stars = MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(dialogId);
-        if (_send_paid_messages_stars <= 0 && dialogId > 0) {
-            _send_paid_messages_stars = DialogObject.getMessagesStarsPrice(MessagesController.getInstance(currentAccount).isUserContactBlocked(dialogId));
-        }
-        final long send_paid_messages_stars = _send_paid_messages_stars;
+        final long send_paid_messages_stars = getPaidMessagePrice(currentAccount, dialogId);
         return (
             send_paid_messages_stars > 0 &&
             send_paid_messages_stars > MessagesController.getInstance(currentAccount).getMainSettings().getLong("ask_paid_message_" + dialogId + "_price", 0L)
@@ -2481,11 +2497,7 @@ public class AlertsCreator {
     public static boolean ensurePaidMessageConfirmation(int currentAccount, long dialogId, int count, Utilities.Callback<Long> confirmedPrice, long stars) {
         if (confirmedPrice == null) return false;
 
-        long _send_paid_messages_stars = MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(dialogId);
-        if (_send_paid_messages_stars <= 0 && dialogId > 0) {
-            _send_paid_messages_stars = DialogObject.getMessagesStarsPrice(MessagesController.getInstance(currentAccount).isUserContactBlocked(dialogId));
-        }
-        final long send_paid_messages_stars = _send_paid_messages_stars;
+        final long send_paid_messages_stars = getPaidMessagePrice(currentAccount, dialogId);
         final long price = count * send_paid_messages_stars;
 
         StarsController.getInstance(currentAccount).sendingMessagesCount.put(dialogId, count);
@@ -2494,8 +2506,11 @@ public class AlertsCreator {
             return false;
         }
 
+        final java.util.function.BooleanSupplier current = paidMessageSession(currentAccount);
         showPayForMessageAlert(currentAccount, dialogId, send_paid_messages_stars, count, () -> {
+            if (!current.getAsBoolean()) return;
             final Runnable gotBalance = () -> {
+                if (!current.getAsBoolean()) return;
                 final long balance = StarsController.getInstance(currentAccount).getBalance().amount;
                 if (balance < price) {
                     final Activity activity = AndroidUtilities.getActivity();
@@ -2504,7 +2519,7 @@ public class AlertsCreator {
 
                     if (activity == null) return;
                     new StarsIntroActivity.StarsNeededSheet(activity, currentAccount, resourcesProvider, price, StarsIntroActivity.StarsNeededSheet.TYPE_PRIVATE_MESSAGE, DialogObject.getShortName(currentAccount, dialogId), () -> {
-                        confirmedPrice.run(send_paid_messages_stars);
+                        if (current.getAsBoolean()) confirmedPrice.run(send_paid_messages_stars);
                     }, dialogId).show();
                 } else {
                     confirmedPrice.run(send_paid_messages_stars);
@@ -2527,6 +2542,7 @@ public class AlertsCreator {
             return;
         }
 
+        final java.util.function.BooleanSupplier current = paidMessageSession(currentAccount);
         final Activity activity = AndroidUtilities.getActivity();
         final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
         final Theme.ResourcesProvider resourcesProvider = getStarsDialogResourcesProvider(lastFragment);
@@ -2552,11 +2568,14 @@ public class AlertsCreator {
             sb.append(replaceTags(LocaleController.formatPluralStringComma("MessageLockedStarsConfirmMessage2Many2", messagesCount)));
         }
         showAlertWithCheckboxWithBalance(activity, currentAccount, getString(R.string.MessageLockedStarsConfirmTitle), sb, getString(R.string.MessageLockedStarsConfirmMessageDontAsk), LocaleController.formatPluralStringComma("MessageLockedStarsConfirmMessagePay", messagesCount), dontAsk -> {
-            if (dontAsk) {
+            if (!current.getAsBoolean()) return;
+            if (dontAsk && stars == getPaidMessagePrice(currentAccount, dialogId)) {
                 MessagesController.getInstance(currentAccount).getMainSettings().edit().putLong("ask_paid_message_" + dialogId + "_price", stars).apply();
                 StarsController.getInstance(currentAccount).justAgreedToNotAskDialogs.put(dialogId, System.currentTimeMillis());
             }
-            AndroidUtilities.runOnUIThread(confirmed);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (current.getAsBoolean()) confirmed.run();
+            });
         }, resourcesProvider);
     }
 
@@ -2569,7 +2588,10 @@ public class AlertsCreator {
     }
 
     public static AlertDialog showAlertWithCheckbox(Context context, CharSequence title, CharSequence message, CharSequence check, CharSequence button, Utilities.Callback<Boolean> onAction, Theme.ResourcesProvider resourcesProvider, boolean withBalance, int starsCurrentAccount) {
-        if (context == null) {
+        if (withBalance) {
+            Activity activity = AndroidUtilities.findActivity(context);
+            if (activity == null || activity.isFinishing() || activity.isDestroyed()) return null;
+        } else if (context == null) {
             onAction.run(false);
             return null;
         }
@@ -2647,18 +2669,18 @@ public class AlertsCreator {
         return d;
     }
 
-    public static void createClearOrDeleteDialogAlert(BaseFragment fragment, boolean clear, TLRPC.Chat chat, TLRPC.User user, boolean secret, boolean canDeleteHistory, MessagesStorage.BooleanCallback onProcessRunnable) {
+    public static void createClearOrDeleteDialogAlert(BaseFragment fragment, boolean clear, TLGen_Chat chat, TLGen_User user, boolean secret, boolean canDeleteHistory, MessagesStorage.BooleanCallback onProcessRunnable) {
         createClearOrDeleteDialogAlert(fragment, clear, false, chat, user, secret, false, false, canDeleteHistory, onProcessRunnable, fragment != null ? fragment.getResourceProvider() : null);
     }
 
-    public static void createClearOrDeleteDialogAlert(BaseFragment fragment, boolean clear, TLRPC.Chat chat, TLRPC.User user, boolean secret, boolean checkDeleteForAll, boolean forceDeleteForAll, boolean canDeleteHistory, MessagesStorage.BooleanCallback onProcessRunnable) {
+    public static void createClearOrDeleteDialogAlert(BaseFragment fragment, boolean clear, TLGen_Chat chat, TLGen_User user, boolean secret, boolean checkDeleteForAll, boolean forceDeleteForAll, boolean canDeleteHistory, MessagesStorage.BooleanCallback onProcessRunnable) {
         createClearOrDeleteDialogAlert(fragment, clear, false, chat, user, secret, checkDeleteForAll, forceDeleteForAll, canDeleteHistory, onProcessRunnable, fragment != null ? fragment.getResourceProvider() : null);
     }
 
     public static void createClearOrDeleteDialogAlert(
         BaseFragment fragment,
         boolean clear, boolean second,
-        TLRPC.Chat chat, TLRPC.User user,
+        TLGen_Chat chat, TLGen_User user,
         boolean secret, boolean checkDeleteForAll, boolean forceDeleteForAll, boolean canDeleteHistory,
         MessagesStorage.BooleanCallback onProcessRunnable,
         Theme.ResourcesProvider resourcesProvider
@@ -2741,7 +2763,7 @@ public class AlertsCreator {
         frameLayout.addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 24, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, (LocaleController.isRTL ? 22 : 65), 7.66f, (LocaleController.isRTL ? 65 : 22), 0));
         frameLayout.addView(messageTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 24, 49, 24, 1));
 
-        final TLRPC.Chat mfChat = ChatObject.isMonoForum(chat) ? fragment.getMessagesController().getMonoForumLinkedChat(chat.id) : null;
+        final TLGen_Chat mfChat = ChatObject.isMonoForum(chat) ? fragment.getMessagesController().getMonoForumLinkedChat(chat.id) : null;
         boolean canRevokeInbox = user != null && !user.bot && user.id != selfUserId && MessagesController.getInstance(account).canRevokePmInbox;
         int revokeTimeLimit;
         if (user != null) {
@@ -2755,7 +2777,7 @@ public class AlertsCreator {
 
         boolean lastMessageIsJoined = false;
         ArrayList<MessageObject> dialogMessages = user != null ? MessagesController.getInstance(account).dialogMessage.get(user.id) : null;
-        if (dialogMessages != null && dialogMessages.size() == 1 && dialogMessages.get(0) != null && dialogMessages.get(0).messageOwner != null && (dialogMessages.get(0).messageOwner.action instanceof TLRPC.TL_messageActionUserJoined || dialogMessages.get(0).messageOwner.action instanceof TLRPC.TL_messageActionContactSignUp)) {
+        if (dialogMessages != null && dialogMessages.size() == 1 && dialogMessages.get(0) != null && dialogMessages.get(0).messageOwner != null && (dialogMessages.get(0).messageOwner.action instanceof TLRPC.TL_messageActionUserJoined || dialogMessages.get(0).messageOwner.action instanceof TLGen_MessageAction_messageActionContactSignUp)) {
             lastMessageIsJoined = true;
         }
 
@@ -2949,11 +2971,11 @@ public class AlertsCreator {
                     final AlertDialog dialog = builder.create();
                     final Browser.Progress progress = dialog.makeButtonLoading(AlertDialog.BUTTON_POSITIVE);
                     progress.init();
-                    final TLRPC.TL_channels_getFutureCreatorAfterLeave req = new TLRPC.TL_channels_getFutureCreatorAfterLeave();
-                    req.channel = MessagesController.getInputChannel(chat);
+                    final TLMethod_messages_getFutureChatCreatorAfterLeave req = new TLMethod_messages_getFutureChatCreatorAfterLeave();
+                    req.peer = MessagesController.getInputPeer(chat);
                     ConnectionsManager.getInstance(account).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (futureCreatorAfterLeave, err) -> {
                         progress.end();
-                        if (futureCreatorAfterLeave instanceof TLRPC.TL_userEmpty)
+                        if (futureCreatorAfterLeave instanceof TLGen_User_userEmpty)
                             futureCreatorAfterLeave = null;
                         if (futureCreatorAfterLeave == null) {
                             if (onProcessRunnable != null) {
@@ -2961,7 +2983,7 @@ public class AlertsCreator {
                             }
                             return;
                         }
-                        final TLRPC.User finalFutureCreator = futureCreatorAfterLeave;
+                        final TLGen_User finalFutureCreator = futureCreatorAfterLeave;
                         showLeaveGroupWithFutureOwner(fragment, chat, finalFutureCreator, () -> {
                             new SelectChatUserSheet(context, chat, finalFutureCreator, () -> {
                                 NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.closeChats);
@@ -2993,12 +3015,12 @@ public class AlertsCreator {
         }
     }
 
-    public static void showLeaveGroupWithFutureOwner(BaseFragment fragment, TLRPC.Chat chat, TLRPC.User futureCreator, Runnable onAppointNewOwner, Runnable onLeave) {
+    public static void showLeaveGroupWithFutureOwner(BaseFragment fragment, TLGen_Chat chat, TLGen_User futureCreator, Runnable onAppointNewOwner, Runnable onLeave) {
         if (fragment == null || fragment.getParentActivity() == null || chat == null)
             return;
 
         final Context context = fragment.getContext();
-        final TLRPC.User self = UserConfig.getInstance(fragment.getCurrentAccount()).getCurrentUser();
+        final TLGen_User self = UserConfig.getInstance(fragment.getCurrentAccount()).getCurrentUser();
         final boolean channel = ChatObject.isChannelAndNotMegaGroup(chat);
 
         final FrameLayout topView = new FrameLayout(context);
@@ -3142,7 +3164,7 @@ public class AlertsCreator {
         }
     }
 
-    public static void createClearDaysDialogAlert(BaseFragment fragment, int days, TLRPC.User user, TLRPC.Chat chat, boolean canDeleteHistory, MessagesStorage.BooleanCallback onProcessRunnable, Theme.ResourcesProvider resourcesProvider) {
+    public static void createClearDaysDialogAlert(BaseFragment fragment, int days, TLGen_User user, TLGen_Chat chat, boolean canDeleteHistory, MessagesStorage.BooleanCallback onProcessRunnable, Theme.ResourcesProvider resourcesProvider) {
         if (fragment == null || fragment.getParentActivity() == null || (user == null && chat == null)) {
             return;
         }
@@ -3253,7 +3275,7 @@ public class AlertsCreator {
         }
     }
 
-    public static void createCallDialogAlert(BaseFragment fragment, TLRPC.User user, boolean videoCall) {
+    public static void createCallDialogAlert(BaseFragment fragment, TLGen_User user, boolean videoCall) {
         if (fragment == null || fragment.getParentActivity() == null || user == null || UserObject.isDeleted(user) || UserConfig.getInstance(fragment.getCurrentAccount()).getClientUserId() == user.id) {
             return;
         }
@@ -3310,7 +3332,7 @@ public class AlertsCreator {
 
         AlertDialog dialog = new AlertDialog.Builder(context).setView(frameLayout)
                 .setPositiveButton(LocaleController.getString(R.string.Call), (dialogInterface, i) -> {
-                    final TLRPC.UserFull userFull = fragment.getMessagesController().getUserFull(user.id);
+                    final TLGen_UserFull userFull = fragment.getMessagesController().getUserFull(user.id);
                     VoIPHelper.startCall(user, videoCall, userFull != null && userFull.video_calls_available, fragment.getParentActivity(), userFull, fragment.getAccountInstance());
                 })
                 .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
@@ -3318,7 +3340,7 @@ public class AlertsCreator {
         fragment.showDialog(dialog);
     }
 
-    private static void saveOwnProfile(int account, long peerId, TL_account.updateProfile req, int bulletin) {
+    private static void saveOwnProfile(int account, long peerId, TLMethod_account_updateProfile req, int bulletin) {
         if (peerId != UserConfig.getInstance(account).getClientUserId()) return;
         ProfileUpdates.Change change = MessagesController.getInstance(account).profileUpdates().begin();
         ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
@@ -3339,7 +3361,7 @@ public class AlertsCreator {
         dialogView.setClipChildren(false);
 
         if (peerId < 0) {
-            TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-peerId);
+            TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-peerId);
             if (chatFull == null) {
                 MessagesController.getInstance(currentAccount).loadFullChat(-peerId, ConnectionsManager.generateClassGuid(), true);
             }
@@ -3409,7 +3431,7 @@ public class AlertsCreator {
         builder.setView(dialogView);
         AlertDialog.OnButtonClickListener onDoneListener = (dialogInterface, i) -> {
             if (peerId > 0) {
-                final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(UserConfig.getInstance(currentAccount).getClientUserId());
+                final TLGen_UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(UserConfig.getInstance(currentAccount).getClientUserId());
                 final String newName = editTextView.getText().toString().replace("\n", " ").replaceAll(" +", " ").trim();
                 if (userFull != null) {
                     String currentName = userFull.about;
@@ -3423,12 +3445,11 @@ public class AlertsCreator {
                     }
                 }
 
-                final TL_account.updateProfile req = new TL_account.updateProfile();
+                final TLMethod_account_updateProfile req = new TLMethod_account_updateProfile();
                 req.about = newName;
-                req.flags |= 4;
                 saveOwnProfile(currentAccount, peerId, req, Bulletin.TYPE_BIO_CHANGED);
             } else {
-                TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-peerId);
+                TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(-peerId);
                 final String newAbout = editTextView.getText().toString();
                 if (chatFull != null) {
                     String currentName = chatFull.about;
@@ -3474,14 +3495,14 @@ public class AlertsCreator {
         String currentName;
         String currentLastName = null;
         if (DialogObject.isUserDialog(peerId)) {
-            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(peerId);
+            TLGen_User user = MessagesController.getInstance(currentAccount).getUser(peerId);
             if (user == null) {
                 return;
             }
             currentName = user.first_name;
             currentLastName = user.last_name;
         } else {
-            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-peerId);
+            TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-peerId);
             if (chat == null) {
                 return;
             }
@@ -3545,7 +3566,7 @@ public class AlertsCreator {
                 return;
             }
             if (peerId > 0) {
-                TLRPC.User currentUser = MessagesController.getInstance(currentAccount).getUser(peerId);
+                TLGen_User currentUser = MessagesController.getInstance(currentAccount).getUser(peerId);
                 if (currentUser == null) {
                     dialogInterface.dismiss();
                     return;
@@ -3565,13 +3586,12 @@ public class AlertsCreator {
                     dialogInterface.dismiss();
                     return;
                 }
-                TL_account.updateProfile req = new TL_account.updateProfile();
-                req.flags = 3;
+                TLMethod_account_updateProfile req = new TLMethod_account_updateProfile();
                 req.first_name = newFirst;
                 req.last_name = newLast;
                 saveOwnProfile(currentAccount, peerId, req, Bulletin.TYPE_NAME_CHANGED);
             } else {
-                TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-peerId);
+                TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-peerId);
                 String newFirst = firstNameEditTextView.getText().toString();
                 if (chat == null || TextUtils.equals(chat.title, newFirst)) {
                     dialogInterface.dismiss();
@@ -3611,7 +3631,7 @@ public class AlertsCreator {
 
     }
 
-    public static void showChatWithAdmin(BaseFragment fragment, TLRPC.User user, String chatWithAdmin, boolean isChannel, int chatWithAdminDate) {
+    public static void showChatWithAdmin(BaseFragment fragment, TLGen_User user, String chatWithAdmin, boolean isChannel, int chatWithAdminDate) {
         if (fragment.getParentActivity() == null) {
             return;
         }
@@ -3710,18 +3730,18 @@ public class AlertsCreator {
         return popupWindow;
     }
 
-    public static void checkRestrictedInviteUsers(int currentAccount, TLRPC.Chat currentChat, TLRPC.TL_messages_invitedUsers invitedUsers) {
+    public static void checkRestrictedInviteUsers(int currentAccount, TLGen_Chat currentChat, TLGen_messages_InvitedUsers invitedUsers) {
         if (invitedUsers == null || invitedUsers.missing_invitees.isEmpty() || currentChat == null) {
             return;
         }
-        final ArrayList<TLRPC.User> users = new ArrayList<>();
+        final ArrayList<TLGen_User> users = new ArrayList<>();
         final ArrayList<Long> pmLockedUsers = new ArrayList<>();
         final ArrayList<Long> inviteLockedUsers = new ArrayList<>();
-        for (TLRPC.TL_missingInvitee missing_invitee : invitedUsers.missing_invitees) {
-            TLRPC.User user = null;
+        for (TLGen_MissingInvitee missing_invitee : invitedUsers.missing_invitees) {
+            TLGen_User user = null;
             if (invitedUsers.updates != null) {
                 for (int i = 0; i < invitedUsers.updates.users.size(); ++i) {
-                    TLRPC.User u = invitedUsers.updates.users.get(i);
+                    TLGen_User u = invitedUsers.updates.users.get(i);
                     if (u.id == missing_invitee.user_id) {
                         user = u;
                         break;
@@ -3759,7 +3779,7 @@ public class AlertsCreator {
         void run(boolean report, boolean delete);
     };
 
-    public static void createBlockDialogAlert(BaseFragment fragment, int count, boolean reportSpam, TLRPC.User user, BlockDialogCallback onProcessRunnable) {
+    public static void createBlockDialogAlert(BaseFragment fragment, int count, boolean reportSpam, TLGen_User user, BlockDialogCallback onProcessRunnable) {
         if (fragment == null || fragment.getParentActivity() == null || count == 1 && user == null) {
             return;
         }
@@ -3827,7 +3847,7 @@ public class AlertsCreator {
             return null;
         }
 
-        ArrayList<TLRPC.TL_timezone> timezones = new ArrayList<>(TimezonesController.getInstance(currentAccount).getTimezones());
+        ArrayList<TLGen_Timezone> timezones = new ArrayList<>(TimezonesController.getInstance(currentAccount).getTimezones());
         Collections.sort(timezones, (a, b) -> a.utc_offset - b.utc_offset);
 
         ScheduleDatePickerColors datePickerColors = new ScheduleDatePickerColors();
@@ -4528,7 +4548,7 @@ public class AlertsCreator {
         final boolean[] notify = new boolean[] { true };
         ActionBarMenuItem optionsButton = null;
         if (DialogObject.isUserDialog(dialogId) && dialogId != selfUserId) {
-            TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
+            TLGen_User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
             if (user != null && !user.bot && user.status != null && user.status.expires > 0) {
                 String name = UserObject.getFirstName(user);
                 if (name.length() > 10) {
@@ -4833,8 +4853,8 @@ public class AlertsCreator {
                 notifyHint[0] = null;
             }
 
-            final TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
-            final TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
+            final TLGen_User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
+            final TLGen_Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
 
             final HintView2 hint = notifyHint[0] = new HintView2(context, HintView2.DIRECTION_BOTTOM);
             hint.setRoundingWithCornerEffect(false);
@@ -5042,8 +5062,8 @@ public class AlertsCreator {
     public static BottomSheet.Builder createBirthdayPickerDialog(
         Context context,
         String title, String button,
-        TL_account.TL_birthday currentBirthday,
-        final Utilities.Callback<TL_account.TL_birthday> whenSelectedBirthday,
+        TLGen_Birthday currentBirthday,
+        final Utilities.Callback<TLGen_Birthday> whenSelectedBirthday,
         Runnable addPrivacyText,
         boolean showRemoveYear,
         boolean showDelete,
@@ -5243,15 +5263,15 @@ public class AlertsCreator {
 
             final int currentAccount = UserConfig.selectedAccount;
             Runnable setText = () -> {
-                ArrayList<TLRPC.PrivacyRule> rules = ContactsController.getInstance(currentAccount).getPrivacyRules(ContactsController.PRIVACY_RULES_TYPE_BIRTHDAY);
+                ArrayList<TLGen_PrivacyRule> rules = ContactsController.getInstance(currentAccount).getPrivacyRules(ContactsController.PRIVACY_RULES_TYPE_BIRTHDAY);
                 String string = getString(R.string.EditProfileBirthdayInfoContacts);
                 if (rules != null && !rules.isEmpty()) {
                     for (int i = 0; i < rules.size(); ++i) {
-                        if (rules.get(i) instanceof TLRPC.TL_privacyValueAllowContacts) {
+                        if (rules.get(i) instanceof TLGen_PrivacyRule_privacyValueAllowContacts) {
                             string = getString(R.string.EditProfileBirthdayInfoContacts);
                             break;
                         }
-                        if (rules.get(i) instanceof TLRPC.TL_privacyValueAllowAll || rules.get(i) instanceof TLRPC.TL_privacyValueDisallowAll) {
+                        if (rules.get(i) instanceof TLGen_PrivacyRule_privacyValueAllowAll || rules.get(i) instanceof TLGen_PrivacyRule_privacyValueDisallowAll) {
                             string = getString(R.string.EditProfileBirthdayInfo);
                         }
                     }
@@ -5292,7 +5312,7 @@ public class AlertsCreator {
         ScaleStateListAnimator.apply(buttonTextView, .02f, 1.2f);
         container.addView(buttonTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, Gravity.LEFT | Gravity.BOTTOM, 16, showRemoveYear ? 0 : 15, 16, showDelete ? 0 : 16));
         buttonTextView.setOnClickListener(v -> {
-            TL_account.TL_birthday b = new TL_account.TL_birthday();
+            TLGen_Birthday b = new TLGen_Birthday();
             b.day   = dayPicker.getValue();
             b.month = 1 + monthPicker.getValue();
             if (yearPicker.getValue() != undefinedYear) {
@@ -6627,6 +6647,9 @@ public class AlertsCreator {
             return null;
         }
 
+        final int account = fragment.getCurrentAccount();
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        final long session = InAppNotifications.session(account);
         BottomSheet.Builder builder = new BottomSheet.Builder(fragment.getParentActivity(), false, resourcesProvider);
         builder.setTitle(LocaleController.getString(R.string.Notifications), true);
         CharSequence[] items = new CharSequence[]{
@@ -6636,7 +6659,8 @@ public class AlertsCreator {
                 LocaleController.getString(R.string.MuteDisable)
         };
         builder.setItems(items, (dialogInterface, i) -> {
-                    int setting;
+                    if (fragment.getCurrentAccount() != account || !InAppNotifications.isCurrent(account, owner, session)) return;
+            int setting;
                     if (i == 0) {
                         setting = NotificationsController.SETTING_MUTE_HOUR;
                     } else if (i == 1) {
@@ -6646,7 +6670,7 @@ public class AlertsCreator {
                     } else {
                         setting = NotificationsController.SETTING_MUTE_FOREVER;
                     }
-                    NotificationsController.getInstance(UserConfig.selectedAccount).setDialogNotificationsSettings(dialog_id, topicId, setting);
+                    NotificationsController.getInstance(account).setDialogNotificationsSettings(dialog_id, topicId, setting);
                     if (BulletinFactory.canShowBulletin(fragment)) {
                         BulletinFactory.createMuteBulletin(fragment, setting, 0, resourcesProvider).show();
                     }
@@ -6660,6 +6684,10 @@ public class AlertsCreator {
             return null;
         }
 
+        final ArrayList<Long> targets = dialog_ids == null ? null : new ArrayList<>(dialog_ids);
+        final int account = fragment.getCurrentAccount();
+        final long owner = UserConfig.getInstance(account).getClientUserId();
+        final long session = InAppNotifications.session(account);
         BottomSheet.Builder builder = new BottomSheet.Builder(fragment.getParentActivity(), false, resourcesProvider);
         builder.setTitle(LocaleController.getString(R.string.Notifications), true);
         CharSequence[] items = new CharSequence[]{
@@ -6669,7 +6697,8 @@ public class AlertsCreator {
                 LocaleController.getString(R.string.MuteDisable)
         };
         builder.setItems(items, (dialogInterface, i) -> {
-                    int setting;
+                    if (fragment.getCurrentAccount() != account || !InAppNotifications.isCurrent(account, owner, session)) return;
+            int setting;
                     if (i == 0) {
                         setting = NotificationsController.SETTING_MUTE_HOUR;
                     } else if (i == 1) {
@@ -6679,10 +6708,10 @@ public class AlertsCreator {
                     } else {
                         setting = NotificationsController.SETTING_MUTE_FOREVER;
                     }
-                    if (dialog_ids != null) {
-                        for (int j = 0; j < dialog_ids.size(); ++j) {
-                            long dialog_id = dialog_ids.get(j);
-                            NotificationsController.getInstance(UserConfig.selectedAccount).setDialogNotificationsSettings(dialog_id, topicId, setting);
+                    if (targets != null) {
+                        for (int j = 0; j < targets.size(); ++j) {
+                            long dialog_id = targets.get(j);
+                            NotificationsController.getInstance(account).setDialogNotificationsSettings(dialog_id, topicId, setting);
                         }
                     }
                     if (BulletinFactory.canShowBulletin(fragment)) {
@@ -6708,26 +6737,26 @@ public class AlertsCreator {
         }
 
         final Utilities.Callback2<Integer, String> report = (type, message) -> {
-            TL_account.reportProfilePhoto request = new TL_account.reportProfilePhoto();
+            TLMethod_account_reportProfilePhoto request = new TLMethod_account_reportProfilePhoto();
             request.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialog_id);
-            TLRPC.TL_inputPhoto inputPhoto = new TLRPC.TL_inputPhoto();
+            TLGen_InputPhoto_inputPhoto inputPhoto = new TLGen_InputPhoto_inputPhoto();
             inputPhoto.id = photo.id;
             inputPhoto.file_reference = photo.file_reference;
             inputPhoto.access_hash = photo.access_hash;
             request.photo_id = inputPhoto;
             request.message = "";
             if (type == REPORT_TYPE_SPAM) {
-                request.reason = new TLRPC.TL_inputReportReasonSpam();
+                request.reason = TLGen_ReportReason.inputReportReasonSpam;
             } else if (type == REPORT_TYPE_VIOLENCE) {
-                request.reason = new TLRPC.TL_inputReportReasonViolence();
+                request.reason = TLGen_ReportReason.inputReportReasonViolence;
             } else if (type == REPORT_TYPE_CHILD_ABUSE) {
-                request.reason = new TLRPC.TL_inputReportReasonChildAbuse();
+                request.reason = TLGen_ReportReason.inputReportReasonChildAbuse;
             } else if (type == REPORT_TYPE_PORNOGRAPHY) {
-                request.reason = new TLRPC.TL_inputReportReasonPornography();
+                request.reason = TLGen_ReportReason.inputReportReasonPornography;
             } else if (type == REPORT_TYPE_ILLEGAL_DRUGS) {
-                request.reason = new TLRPC.TL_inputReportReasonIllegalDrugs();
+                request.reason = TLGen_ReportReason.inputReportReasonIllegalDrugs;
             } else if (type == REPORT_TYPE_PERSONAL_DETAILS) {
-                request.reason = new TLRPC.TL_inputReportReasonPersonalDetails();
+                request.reason = TLGen_ReportReason.inputReportReasonPersonalDetails;
             }
             ConnectionsManager.getInstance(currentAccount).sendRequest(request, null);
             BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createReportSent(resourcesProvider).show();
@@ -6938,7 +6967,7 @@ public class AlertsCreator {
                 break;
             case "CHAT_ADMIN_BAN_REQUIRED":
             case "USER_KICKED":
-                if (request instanceof TLRPC.TL_channels_inviteToChannel) {
+                if (request instanceof TLMethod_channels_inviteToChannel) {
                     builder.setMessage(LocaleController.getString(R.string.AddUserErrorBlacklisted));
                 } else {
                     builder.setMessage(LocaleController.getString(R.string.AddAdminErrorBlacklisted));
@@ -6958,7 +6987,7 @@ public class AlertsCreator {
                 break;
             case "CHANNELS_TOO_MUCH":
                 builder.setTitle(LocaleController.getString(R.string.ChannelTooMuchTitle));
-                if (request instanceof TLRPC.TL_channels_createChannel) {
+                if (request instanceof TLMethod_channels_createChannel) {
                     builder.setMessage(LocaleController.getString(R.string.ChannelTooMuch));
                 } else {
                     builder.setMessage(LocaleController.getString(R.string.ChannelTooMuchJoin));
@@ -7215,7 +7244,7 @@ public class AlertsCreator {
         return builder.create();
     }
 
-    public static Dialog createLocationUpdateDialog(final Activity parentActivity, boolean expand, TLRPC.User user, final MessagesStorage.IntCallback callback, Theme.ResourcesProvider resourcesProvider) {
+    public static Dialog createLocationUpdateDialog(final Activity parentActivity, boolean expand, TLGen_User user, final MessagesStorage.IntCallback callback, Theme.ResourcesProvider resourcesProvider) {
         final int[] selected = new int[1];
 
         String[] descriptions = new String[]{
@@ -7679,7 +7708,7 @@ public class AlertsCreator {
         final LinearLayout linearLayout = new LinearLayout(parentActivity);
         linearLayout.setOrientation(LinearLayout.VERTICAL);
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            TLRPC.User u = UserConfig.getInstance(a).getCurrentUser();
+            TLGen_User u = UserConfig.getInstance(a).getCurrentUser();
             if (u != null) {
                 AccountSelectCell cell = new AccountSelectCell(parentActivity, false);
                 cell.setAccount(a, false);
@@ -7709,7 +7738,7 @@ public class AlertsCreator {
 
     private static boolean nmDeleteAlertBypassBiometric = false;
 
-    public static void createDeleteMessagesAlert(BaseFragment fragment, TLRPC.User user, TLRPC.Chat chat, TLRPC.EncryptedChat encryptedChat, TLRPC.ChatFull chatInfo, long mergeDialogId, MessageObject selectedMessage, SparseArray<MessageObject>[] selectedMessages, MessageObject.GroupedMessages selectedGroup, int topicId, int mode, TLRPC.ChannelParticipant[] channelParticipants, Runnable onDelete, Runnable hideDim, Theme.ResourcesProvider resourcesProvider) {
+    public static void createDeleteMessagesAlert(BaseFragment fragment, TLGen_User user, TLGen_Chat chat, TLRPC.EncryptedChat encryptedChat, TLGen_ChatFull chatInfo, long mergeDialogId, MessageObject selectedMessage, SparseArray<MessageObject>[] selectedMessages, MessageObject.GroupedMessages selectedGroup, int topicId, int mode, TLRPC.ChannelParticipant[] channelParticipants, Runnable onDelete, Runnable hideDim, Theme.ResourcesProvider resourcesProvider) {
         final boolean scheduled = mode == ChatActivity.MODE_SCHEDULED;
         final boolean isSavedMessages = mode == ChatActivity.MODE_SAVED;
         final boolean quickReplies = mode == ChatActivity.MODE_QUICK_REPLIES;
@@ -7910,17 +7939,17 @@ public class AlertsCreator {
         if (chat != null && chat.megagroup && !scheduled && !isSavedMessages) {
             ArrayList<MessageObject> messages = new ArrayList<>();
             if (selectedMessage != null) {
-                if (selectedMessage.messageOwner.action == null || selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionEmpty ||
-                        selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionChatDeleteUser ||
-                        selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionChatJoinedByLink ||
-                        selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionChatAddUser) {
+                if (selectedMessage.messageOwner.action == null || selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionEmpty ||
+                        selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionChatDeleteUser ||
+                        selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionChatJoinedByLink ||
+                        selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionChatAddUser) {
                     if (selectedGroup != null) {
                         messages.addAll(selectedGroup.messages);
                     } else {
                         messages.add(selectedMessage);
                     }
                 }
-                boolean hasOutgoing = !selectedMessage.isSendError() && selectedMessage.getDialogId() == mergeDialogId && (selectedMessage.messageOwner.action == null || selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionEmpty) && selectedMessage.isOut() && (currentDate - selectedMessage.messageOwner.date) <= revokeTimeLimit;
+                boolean hasOutgoing = !selectedMessage.isSendError() && selectedMessage.getDialogId() == mergeDialogId && (selectedMessage.messageOwner.action == null || selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionEmpty) && selectedMessage.isOut() && (currentDate - selectedMessage.messageOwner.date) <= revokeTimeLimit;
                 if (hasOutgoing) {
                     myMessagesCount++;
                 }
@@ -7955,11 +7984,11 @@ public class AlertsCreator {
                     })
                     .filter(Objects::nonNull)
                     .filter(userOrChat -> {
-                        if (userOrChat instanceof TLRPC.User) {
-                            TLRPC.User user1 = (TLRPC.User) userOrChat;
+                        if (userOrChat instanceof TLGen_User) {
+                            TLGen_User user1 = (TLGen_User) userOrChat;
                             return user1.id != clientUserId;
-                        } else if (userOrChat instanceof TLRPC.Chat) {
-                            TLRPC.Chat chat1 = (TLRPC.Chat) userOrChat;
+                        } else if (userOrChat instanceof TLGen_Chat) {
+                            TLGen_Chat chat1 = (TLGen_Chat) userOrChat;
                             return !ChatObject.hasAdminRights(chat1);
                         }
                         return false;
@@ -7976,7 +8005,7 @@ public class AlertsCreator {
                     int[] responseCounter = new int[1];
 
                     for (int i = 0; i < participantCount; i++) {
-                        TLRPC.TL_channels_getParticipant req = new TLRPC.TL_channels_getParticipant();
+                        TLMethod_channels_getParticipant req = new TLMethod_channels_getParticipant();
                         req.channel = MessagesController.getInputChannel(chat);
                         req.participant = MessagesController.getInputPeer(actionParticipants.get(i));
                         final int index = i;
@@ -7985,7 +8014,7 @@ public class AlertsCreator {
                             requestIds[index] = 0;
 
                             if (response != null) {
-                                TLRPC.TL_channels_channelParticipant participant = (TLRPC.TL_channels_channelParticipant) response;
+                                TLGen_channels_ChannelParticipant participant = (TLGen_channels_ChannelParticipant) response;
                                 channelParticipantsLoad[index] = participant.participant;
                             }
 
@@ -8056,11 +8085,11 @@ public class AlertsCreator {
                 if (selectedMessage != null) {
                     boolean hasOutgoing = !selectedMessage.isSendError() && (
                             selectedMessage.messageOwner.action == null ||
-                                    selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionEmpty ||
-                                    selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionPhoneCall ||
-                                    selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionPinMessage ||
-                                    selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionGeoProximityReached ||
-                                    selectedMessage.messageOwner.action instanceof TLRPC.TL_messageActionSetChatTheme) && (selectedMessage.isOut() || canRevokeInbox || ChatObject.hasAdminRights(chat)) && (currentDate - selectedMessage.messageOwner.date) <= revokeTimeLimit;
+                                    selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionEmpty ||
+                                    selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionPhoneCall ||
+                                    selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionPinMessage ||
+                                    selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionGeoProximityReached ||
+                                    selectedMessage.messageOwner.action instanceof TLGen_MessageAction_messageActionSetChatTheme) && (selectedMessage.isOut() || canRevokeInbox || ChatObject.hasAdminRights(chat)) && (currentDate - selectedMessage.messageOwner.date) <= revokeTimeLimit;
                     if (hasOutgoing) {
                         myMessagesCount++;
                     }
@@ -8070,10 +8099,10 @@ public class AlertsCreator {
                         for (int b = 0; b < selectedMessages[a].size(); b++) {
                             MessageObject msg = selectedMessages[a].valueAt(b);
                             if (!(msg.messageOwner.action == null ||
-                                    msg.messageOwner.action instanceof TLRPC.TL_messageActionEmpty ||
-                                    msg.messageOwner.action instanceof TLRPC.TL_messageActionPhoneCall ||
-                                    msg.messageOwner.action instanceof TLRPC.TL_messageActionPinMessage ||
-                                    msg.messageOwner.action instanceof TLRPC.TL_messageActionGeoProximityReached)) {
+                                    msg.messageOwner.action instanceof TLGen_MessageAction_messageActionEmpty ||
+                                    msg.messageOwner.action instanceof TLGen_MessageAction_messageActionPhoneCall ||
+                                    msg.messageOwner.action instanceof TLGen_MessageAction_messageActionPinMessage ||
+                                    msg.messageOwner.action instanceof TLGen_MessageAction_messageActionGeoProximityReached)) {
                                 continue;
                             }
                             if ((msg.isOut() || canRevokeInbox) || chat != null && ChatObject.canBlockUsers(chat)) {
@@ -9137,16 +9166,16 @@ public class AlertsCreator {
         BottomSheet sheet = b.create();
 
         button.setOnClickListener(v -> {
-            final TL_phone.createConferenceCall req = new TL_phone.createConferenceCall();
+            final TLMethod_phone_createConferenceCall req = new TLMethod_phone_createConferenceCall();
             req.random_id = Utilities.random.nextInt();
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (res instanceof TLRPC.Updates) {
-                    final TLRPC.Updates updates = (TLRPC.Updates) res;
+                if (res instanceof TLGen_Updates) {
+                    final TLGen_Updates updates = (TLGen_Updates) res;
                     MessagesController.getInstance(currentAccount).putUsers(updates.users, false);
                     MessagesController.getInstance(currentAccount).putChats(updates.chats, false);
 
-                    TLRPC.GroupCall groupCall = null;
-                    for (TL_update.TL_updateGroupCall upd : findUpdates(updates, TL_update.TL_updateGroupCall.class)) {
+                    TLGen_GroupCall groupCall = null;
+                    for (TLGen_Update_updateGroupCall upd : findUpdates(updates, TLGen_Update_updateGroupCall.class)) {
                         groupCall = upd.call;
                     }
 
@@ -9166,8 +9195,8 @@ public class AlertsCreator {
                     if (lastFragment != null && !(lastFragment instanceof ChatActivity && ((ChatActivity) lastFragment).getDialogId() == dialogId && ((ChatActivity) lastFragment).getChatMode() == ChatActivity.MODE_DEFAULT)) {
                         lastFragment.presentFragment(ChatActivity.of(dialogId));
                     }
-                } else if (res instanceof TL_phone.groupCall) {
-                    final TL_phone.groupCall r = (TL_phone.groupCall) res;
+                } else if (res instanceof TLGen_phone_GroupCall) {
+                    final TLGen_phone_GroupCall r = (TLGen_phone_GroupCall) res;
                     MessagesController.getInstance(currentAccount).putUsers(r.users, false);
                     MessagesController.getInstance(currentAccount).putChats(r.chats, false);
                     if (LaunchActivity.instance == null) {
@@ -9175,7 +9204,7 @@ public class AlertsCreator {
                         button.setLoading(false);
                         return;
                     }
-                    final TLRPC.TL_inputGroupCall inputGroupCall = new TLRPC.TL_inputGroupCall();
+                    final TLGen_InputGroupCall_inputGroupCall inputGroupCall = new TLGen_InputGroupCall_inputGroupCall();
                     inputGroupCall.id = r.call.id;
                     inputGroupCall.access_hash = r.call.access_hash;
                     sheet.dismiss();

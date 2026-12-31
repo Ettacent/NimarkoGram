@@ -13,10 +13,10 @@ path = "src/lib.rs"
 [dependencies]
 tlottie = { path = "../tlottie", default-features = false, features = ["cpu", "std", "c-api"] }
 tinyasr = { path = "../tinyasr", default-features = false, features = ["std", "c-api"] }
-tinylid = { path = "../tinylid", default-features = false, features = ["std", "c-api"] }
 gram-wallet = { path = "../gram-wallet" }
 mtproto-ffi = { path = "../mtproto-engine/crates/mtproto-ffi" }
 twidget_client = { path = "../twidget/client" }
+libprisma = { path = "../third_party/libprisma/rust", default-features = false, features = ["std", "prohibit-unsafe", "c-api"] }
 
 [profile.release]
 opt-level = 3

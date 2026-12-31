@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.quotes;
 
+import org.telegram.tlgen.*;
 import android.webkit.MimeTypeMap;
 
 import org.telegram.messenger.FileLoader;
@@ -20,14 +21,14 @@ final class QuoteDateCopy {
         require(src.ttl_seconds == 0 && !src.spoiler && src.extended_media.isEmpty() && src.storyItem == null);
         if (src instanceof TLRPC.TL_messageMediaPhoto) return photoMedia(src, hideDates, hideLabels);
         if (src instanceof TLRPC.TL_messageMediaDocument) return documentMedia(src, hideDates, hideLabels);
-        if (src instanceof TLRPC.TL_messageMediaWebPage && src.webpage instanceof TLRPC.TL_webPage) {
+        if (src instanceof TLRPC.TL_messageMediaWebPage && src.webpage instanceof TLGen_WebPage_webPage) {
             return webPage(src, hideDates, hideLabels);
         }
         if (src instanceof TLRPC.TL_messageMediaGeoLive) {
-            require(src.geo instanceof TLRPC.TL_geoPoint);
+            require(src.geo instanceof TLGen_GeoPoint_geoPoint);
             if (!hideDates && !hideLabels) return leaf(src, TLRPC.MessageMedia::TLdeserialize);
             TLRPC.TL_messageMediaGeo pin = new TLRPC.TL_messageMediaGeo();
-            pin.geo = leaf(src.geo, TLRPC.GeoPoint::TLdeserialize);
+            pin.geo = leaf(src.geo, TLGen_GeoPoint::TLdeserialize);
             return pin;
         }
         if (src instanceof TLRPC.TL_messageMediaDice dice) {
@@ -35,7 +36,7 @@ final class QuoteDateCopy {
             copy.emoticon = dice.emoticon;
             copy.value = dice.value;
             if (dice.game_outcome != null) {
-                copy.game_outcome = new TLRPC.TL_messages_emojiGameOutcome();
+                copy.game_outcome = new TLGen_messages_EmojiGameOutcome();
                 copy.game_outcome.seed = new byte[0];
                 copy.game_outcome.stake_ton_amount = dice.game_outcome.stake_ton_amount;
                 copy.game_outcome.ton_amount = dice.game_outcome.ton_amount;
@@ -51,8 +52,8 @@ final class QuoteDateCopy {
     }
 
     private static TLRPC.MessageMedia webPage(TLRPC.MessageMedia src, boolean hideDates, boolean hideLabels) {
-        TLRPC.WebPage page = src.webpage;
-        TLRPC.TL_webPage copy = new TLRPC.TL_webPage();
+        TLGen_WebPage page = src.webpage;
+        TLGen_WebPage_webPage copy = new TLGen_WebPage_webPage();
         copy.id = page.id;
         copy.url = hideLabels || page.url == null ? "" : page.url;
         copy.display_url = hideLabels || page.display_url == null ? "" : page.display_url;
@@ -193,14 +194,14 @@ final class QuoteDateCopy {
                 copy = emoji;
                 copy.alt = a.alt;
                 require(a.stickerset != null);
-                copy.stickerset = leaf(a.stickerset, TLRPC.InputStickerSet::TLdeserialize);
+                copy.stickerset = leaf(a.stickerset, TLGen_InputStickerSet::TLdeserialize);
             } else if (a != null && a.getClass() == TLRPC.TL_documentAttributeSticker.class) {
                 require(a.stickerset != null && ((a.flags & TLObject.FLAG_0) == 0 || a.mask_coords != null));
                 copy = new TLRPC.TL_documentAttributeSticker();
                 copy.alt = a.alt;
                 copy.mask = a.mask;
-                copy.mask_coords = leaf(a.mask_coords, TLRPC.TL_maskCoords::TLdeserialize);
-                copy.stickerset = leaf(a.stickerset, TLRPC.InputStickerSet::TLdeserialize);
+                copy.mask_coords = leaf(a.mask_coords, TLGen_MaskCoords::TLdeserialize);
+                copy.stickerset = leaf(a.stickerset, TLGen_InputStickerSet::TLdeserialize);
             } else {
                 require(a instanceof TLRPC.TL_documentAttributeFilename || a instanceof TLRPC.TL_documentAttributeImageSize
                         || a instanceof TLRPC.TL_documentAttributeAnimated || a instanceof TLRPC.TL_documentAttributeHasStickers
@@ -265,8 +266,8 @@ final class QuoteDateCopy {
         return media;
     }
 
-    static TLRPC.TL_messageReactions reactions(TLRPC.MessageReactions src, boolean anonymous, boolean hideDates) {
-        TLRPC.TL_messageReactions copy = new TLRPC.TL_messageReactions();
+    static TLGen_MessageReactions_messageReactions reactions(TLGen_MessageReactions src, boolean anonymous, boolean hideDates) {
+        TLGen_MessageReactions_messageReactions copy = new TLGen_MessageReactions_messageReactions();
         copy.flags = src.flags;
         copy.min = src.min;
         copy.can_see_list = !anonymous && src.can_see_list;
@@ -285,9 +286,9 @@ final class QuoteDateCopy {
             copy.flags &= ~(TLObject.FLAG_1 | TLObject.FLAG_2 | TLObject.FLAG_3 | TLObject.FLAG_4);
             return copy;
         }
-        for (TLRPC.MessagePeerReaction recent : src.recent_reactions) {
+        for (TLGen_MessagePeerReaction recent : src.recent_reactions) {
             require(recent != null && recent.peer_id != null && recent.reaction != null);
-            TLRPC.TL_messagePeerReaction item = new TLRPC.TL_messagePeerReaction();
+            TLGen_MessagePeerReaction_messagePeerReaction item = new TLGen_MessagePeerReaction_messagePeerReaction();
             item.flags = recent.flags;
             item.big = recent.big;
             item.date = hideDates ? 0 : recent.date;
@@ -296,9 +297,9 @@ final class QuoteDateCopy {
             item.reaction = leaf(recent.reaction, TLRPC.Reaction::TLdeserialize);
             copy.recent_reactions.add(item);
         }
-        for (TLRPC.MessageReactor reactor : src.top_reactors) {
+        for (TLGen_MessageReactor reactor : src.top_reactors) {
             require(reactor != null);
-            TLRPC.TL_messageReactor item = new TLRPC.TL_messageReactor();
+            TLGen_MessageReactor_messageReactor item = new TLGen_MessageReactor_messageReactor();
             item.flags = reactor.flags;
             item.top = reactor.top;
             item.my = reactor.my;
@@ -310,19 +311,19 @@ final class QuoteDateCopy {
         return copy;
     }
 
-    static TLRPC.Peer peer(TLRPC.Peer src) {
-        if (src instanceof TLRPC.TL_peerUser) {
-            TLRPC.Peer copy = new TLRPC.TL_peerUser();
+    static TLGen_Peer peer(TLGen_Peer src) {
+        if (src instanceof TLGen_Peer_peerUser) {
+            TLGen_Peer copy = new TLGen_Peer_peerUser();
             copy.user_id = src.user_id;
             return copy;
         }
-        if (src instanceof TLRPC.TL_peerChat) {
-            TLRPC.Peer copy = new TLRPC.TL_peerChat();
+        if (src instanceof TLGen_Peer_peerChat) {
+            TLGen_Peer copy = new TLGen_Peer_peerChat();
             copy.chat_id = src.chat_id;
             return copy;
         }
-        if (src instanceof TLRPC.TL_peerChannel) {
-            TLRPC.Peer copy = new TLRPC.TL_peerChannel();
+        if (src instanceof TLGen_Peer_peerChannel) {
+            TLGen_Peer copy = new TLGen_Peer_peerChannel();
             copy.channel_id = src.channel_id;
             return copy;
         }

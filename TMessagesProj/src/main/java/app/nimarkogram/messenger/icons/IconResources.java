@@ -105,9 +105,8 @@ public class IconResources extends Resources {
     private final Object folderWarmLock = new Object();
     private volatile ReplacementState warmedFolderState;
     private ReplacementState queuedFolderState;
-    private static volatile WeakReference<IconResources> sInstalled = new WeakReference<>(null);
+    private static volatile List<WeakReference<IconResources>> sInstalled = java.util.Collections.emptyList();
 
-    private Bitmap backArrowBitmap;
     private boolean backArrowBitmapResolved;
     private final Object backArrowLock = new Object();
     private NavigationIcons navigationIcons;
@@ -119,6 +118,7 @@ public class IconResources extends Resources {
             org.telegram.messenger.R.drawable.msg_photo_switch2, org.telegram.messenger.R.drawable.msg_calls
     }};
     private boolean iconPreparationQueued;
+    private ReplacementState pendingIconsReady;
     private final ArrayList<Runnable> appliedCallbacks = new ArrayList<>();
 
     public static final class PreparedIcon {
@@ -180,12 +180,29 @@ public class IconResources extends Resources {
     }
 
     public static NavigationIcons activeNavigationIcons() {
-        IconResources self = sInstalled.get();
+        IconResources self = installed();
         if (self == null) return null;
         ReplacementState state = self.refreshConfiguration();
         synchronized (self.backArrowLock) {
-            return self.replacementState == state && self.matchesConfiguration(state) ? self.navigationIcons : null;
+            if (self.replacementState != state || !self.matchesConfiguration(state)) return null;
+            if (self.navigationIcons != null) return self.navigationIcons;
         }
+        if (state.selection == AppConfig.ICON_REPLACE_NONE) return null;
+        List<WeakReference<IconResources>> owners = sInstalled;
+        for (int i = 0; i < owners.size(); i++) {
+            IconResources other = owners.get(i).get();
+            if (other == null || other == self || other.wrapped.getAssets() != self.wrapped.getAssets()) continue;
+            synchronized (other.backArrowLock) {
+                ReplacementState ready = other.replacementState;
+                if (other.navigationIcons != null && ready.selection == state.selection
+                        && ready.densityDpi == state.densityDpi && ready.density == state.density
+                        && ready.configuration.equals(state.configuration) && other.matchesConfiguration(ready)
+                        && self.replacementState == state && self.matchesConfiguration(state)) {
+                    return other.navigationIcons;
+                }
+            }
+        }
+        return null;
     }
 
     public static PreparedIcon activeAnimatedIcon(int stockId) {
@@ -243,7 +260,26 @@ public class IconResources extends Resources {
     }
 
     public final void publishAsInstalled() {
-        sInstalled = new WeakReference<>(this);
+        synchronized (IconResources.class) {
+            ArrayList<WeakReference<IconResources>> next = new ArrayList<>();
+            next.add(new WeakReference<>(this));
+            for (WeakReference<IconResources> reference : sInstalled) {
+                IconResources previous = reference.get();
+                if (previous != null && previous != this) next.add(reference);
+            }
+            sInstalled = next;
+        }
+    }
+
+    private static IconResources installed() {
+        List<WeakReference<IconResources>> owners = sInstalled;
+        for (int i = 0; i < owners.size(); i++) {
+            IconResources owner = owners.get(i).get();
+            if (owner != null && (i == 0 || owner.replacementState.selection == AppConfig.iconReplacement)) {
+                return owner;
+            }
+        }
+        return null;
     }
 
     public final void prepareAsync() {
@@ -252,8 +288,8 @@ public class IconResources extends Resources {
     }
 
     public static Bitmap activeBackArrowBitmap() {
-        IconResources self = sInstalled.get();
-        return self == null ? null : self.preparedBackArrowBitmap();
+        NavigationIcons icons = activeNavigationIcons();
+        return icons == null ? null : icons.back;
     }
 
     public static Drawable getStockDrawable(Context context, int id) {
@@ -267,13 +303,6 @@ public class IconResources extends Resources {
 
     public Resources getOriginalResources() {
         return wrapped;
-    }
-
-    private Bitmap preparedBackArrowBitmap() {
-        ReplacementState state = refreshConfiguration();
-        synchronized (backArrowLock) {
-            return replacementState == state && matchesConfiguration(state) && backArrowBitmapResolved ? backArrowBitmap : null;
-        }
     }
 
     private boolean matchesConfiguration(ReplacementState state) {
@@ -329,7 +358,6 @@ public class IconResources extends Resources {
             synchronized (backArrowLock) {
                 if (loaded != null && replacementState == state && matchesConfiguration(state)) {
                     navigationIcons = loaded;
-                    backArrowBitmap = loaded.back;
                     backArrowBitmapResolved = true;
                     published = true;
                 }
@@ -352,9 +380,15 @@ public class IconResources extends Resources {
     }
 
     private void postIconsReady(ReplacementState state) {
+        synchronized (backArrowLock) {
+            if (replacementState != state || !backArrowBitmapResolved || pendingIconsReady == state) return;
+            pendingIconsReady = state;
+        }
         ICON_UI_HANDLER.post(() -> {
             final ArrayList<Runnable> callbacks;
             synchronized (backArrowLock) {
+                if (pendingIconsReady != state) return;
+                pendingIconsReady = null;
                 if (replacementState != state || !matchesConfiguration(state) || !backArrowBitmapResolved) {
                     return;
                 }
@@ -364,7 +398,7 @@ public class IconResources extends Resources {
             for (Runnable callback : callbacks) {
                 if (isReplacementGenerationCurrent(state.generation)) callback.run();
             }
-            if (sInstalled.get() == this && replacementState == state && matchesConfiguration(state)) {
+            if (installed() == this && replacementState == state && matchesConfiguration(state)) {
                 List<View> roots = AndroidUtilities.allGlobalViews();
                 if (roots != null) {
                     for (View root : roots) invalidateIconViews(root);
@@ -596,7 +630,6 @@ public class IconResources extends Resources {
     private void publishReplacementState(ReplacementState state) {
         synchronized (backArrowLock) {
             warmedFolderState = null;
-            backArrowBitmap = null;
             backArrowBitmapResolved = false;
             navigationIcons = null;
             callButtonIcons = null;

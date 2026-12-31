@@ -2,8 +2,8 @@
 
 package app.nimarkogram.messenger.utils;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.Emoji;
-import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
@@ -65,7 +65,7 @@ public final class LocalEmoji {
         HashSet<Long> groupSetIds = new HashSet<>();
         try {
             if (!force && dialogId < 0) {
-                TLRPC.ChatFull chatFull = MessagesController.getInstance(account).getChatFull(-dialogId);
+                TLGen_ChatFull chatFull = MessagesController.getInstance(account).getChatFull(-dialogId);
                 if (chatFull != null && chatFull.emojiset != null) {
                     TLRPC.TL_messages_stickerSet set =
                             MediaDataController.getInstance(account).getGroupStickerSetById(chatFull.emojiset);
@@ -78,6 +78,13 @@ public final class LocalEmoji {
             }
         } catch (Throwable ignored) {}
 
+        HashSet<String> links = null;
+        for (TLRPC.MessageEntity entity : entities) {
+            if (entity instanceof TLRPC.TL_messageEntityTextUrl && entity.url != null && entity.url.startsWith(PREFIX)) {
+                if (links == null) links = new HashSet<>();
+                links.add(linkKey(entity, entity.url));
+            }
+        }
         for (int i = 0; i < entities.size(); i++) {
             TLRPC.MessageEntity e = entities.get(i);
             if (e instanceof TLRPC.TL_messageEntityCustomEmoji) {
@@ -95,9 +102,34 @@ public final class LocalEmoji {
                 url.offset = ce.offset;
                 url.length = ce.length;
                 url.url = PREFIX + ce.document_id;
-                entities.set(i, url);
+                if (ce.local && links != null && links.contains(linkKey(ce, url.url))) {
+                    entities.remove(i--);
+                } else {
+                    entities.set(i, url);
+                }
             }
         }
+    }
+
+    public static void removeDisplayCopies(CharSequence text, ArrayList<TLRPC.MessageEntity> entities) {
+        if (entities == null || entities.size() < 2) return;
+        HashSet<String> links = null;
+        for (TLRPC.MessageEntity e : entities) {
+            if (!isLocalEmojiLink(text, e)) continue;
+            if (links == null) links = new HashSet<>();
+            links.add(linkKey(e, PREFIX + Long.parseLong(e.url.substring(PREFIX.length()))));
+        }
+        if (links == null) return;
+        for (int i = entities.size() - 1; i >= 0; i--) {
+            if (entities.get(i) instanceof TLRPC.TL_messageEntityCustomEmoji ce
+                    && links.contains(linkKey(ce, PREFIX + ce.document_id))) {
+                entities.remove(i);
+            }
+        }
+    }
+
+    private static String linkKey(TLRPC.MessageEntity e, String url) {
+        return e.offset + ":" + e.length + ":" + url;
     }
 
     public static boolean parseCustomEmojis(CharSequence text,
@@ -105,39 +137,43 @@ public final class LocalEmoji {
         if (text == null || entities == null || entities.isEmpty()) {
             return false;
         }
+        HashSet<String> local = null;
         boolean changed = false;
-        int inserted = 0;
-        ArrayList<TLRPC.MessageEntity> snapshot = new ArrayList<>(entities);
-        for (int i = 0; i < snapshot.size(); i++) {
-            TLRPC.MessageEntity e = snapshot.get(i);
-            if (!(e instanceof TLRPC.TL_messageEntityTextUrl)) continue;
-            TLRPC.TL_messageEntityTextUrl url = (TLRPC.TL_messageEntityTextUrl) e;
-            if (url.url == null || !url.url.startsWith(PREFIX)) continue;
-            try {
-                long docId = Long.parseLong(url.url.substring(PREFIX.length()));
-                int off = url.offset;
-                int len = url.length;
-                if (off < 0 || len <= 0 || off + len > text.length()) continue;
-                int[] emojiOnly = new int[1];
-                ArrayList<Emoji.EmojiSpanRange> emojis =
-                        Emoji.parseEmojis(text.subSequence(off, off + len).toString(), emojiOnly);
-                if (emojiOnly[0] > 0 && emojis.size() == 1) {
-                    TLRPC.TL_messageEntityCustomEmoji ce = new TLRPC.TL_messageEntityCustomEmoji();
-                    ce.document_id = docId;
-                    ce.offset = off;
-                    ce.length = len;
-                    ce.local = true;
-                    if (msgId > 0) {
-                        entities.set(i, ce);
-                    } else {
-                        entities.add(i + inserted, ce);
-                        inserted++;
-                    }
+        for (int i = 0; i < entities.size(); i++) {
+            if (entities.get(i) instanceof TLRPC.TL_messageEntityCustomEmoji ce && (ce.local || msgId <= 0)) {
+                if (local == null) local = new HashSet<>();
+                if (!local.add(linkKey(ce, PREFIX + ce.document_id)) && msgId <= 0) {
+                    entities.remove(i--);
                     changed = true;
                 }
-            } catch (NumberFormatException ex) {
-                FileLog.e("nimarko-local-emoji: bad id " + url.url, ex);
             }
+        }
+
+        for (int i = 0; i < entities.size(); i++) {
+            TLRPC.MessageEntity url = entities.get(i);
+            if (!isLocalEmojiLink(text, url)) continue;
+            long docId = Long.parseLong(url.url.substring(PREFIX.length()));
+            String key = linkKey(url, PREFIX + docId);
+            if (local != null && local.contains(key)) {
+                if (msgId > 0) {
+                    entities.remove(i--);
+                    changed = true;
+                }
+                continue;
+            }
+            TLRPC.TL_messageEntityCustomEmoji ce = new TLRPC.TL_messageEntityCustomEmoji();
+            ce.document_id = docId;
+            ce.offset = url.offset;
+            ce.length = url.length;
+            ce.local = true;
+            if (msgId > 0) {
+                entities.set(i, ce);
+            } else {
+                entities.add(i++, ce);
+            }
+            if (local == null) local = new HashSet<>();
+            local.add(key);
+            changed = true;
         }
         return changed;
     }

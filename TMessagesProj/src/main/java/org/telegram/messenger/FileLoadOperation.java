@@ -15,17 +15,21 @@ import android.os.SystemClock;
 import org.telegram.messenger.utils.ImmutableByteArrayOutputStream;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
 import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.Storage.CacheModel;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -68,6 +72,7 @@ public class FileLoadOperation {
     private boolean isVideoDocument;
 
     public volatile boolean caughtPremiumFloodWait;
+    public boolean premiumFloodWaitForced;
     public void setStream(FileLoadOperationStream stream, boolean streamPriority, long streamOffset) {
         setStream(stream, streamPriority, streamOffset, null);
     }
@@ -126,17 +131,18 @@ public class FileLoadOperation {
         public int chunkSize;
         public int connectionType;
         private long offset;
-        private TLRPC.TL_upload_file response;
-        private TLRPC.TL_upload_webFile responseWeb;
-        private TLRPC.TL_upload_cdnFile responseCdn;
+        private TLGen_upload_File_file response;
+        private TLGen_upload_WebFile responseWeb;
+        private TLGen_upload_CdnFile_cdnFile responseCdn;
         private boolean forceSmallChunk;
+        private boolean isCdn;
         public boolean cancelling, cancelled;
         public Runnable whenCancelled;
     }
 
     public static class Range {
-        private long start;
-        private long end;
+        private final long start;
+        private final long end;
 
         private Range(long s, long e) {
             start = s;
@@ -176,11 +182,10 @@ public class FileLoadOperation {
 
     private int downloadChunkSize = 1024 * 32;
     private int downloadChunkSizeBig = 1024 * 128;
-    private int cdnChunkCheckSize = 1024 * 128;
+    private static final int CDN_PART_SIZE = 1024 * 128;
     private int maxDownloadRequests = 4;
     private int maxDownloadRequestsBig = 4;
     private int bigFileSizeFrom = 10 * 1024 * 1024;
-    private int maxCdnParts = (int) (FileLoader.DEFAULT_MAX_FILE_SIZE_PREMIUM / cdnChunkCheckSize);
     private boolean wsBypassDownloadProfile;
     private int transportRecoveryAttempts;
     private int transportRecoverySuccessesRemaining;
@@ -223,7 +228,6 @@ public class FileLoadOperation {
     private ArrayList<Range> notLoadedBytesRanges;
     private volatile ArrayList<Range> notLoadedBytesRangesCopy;
     private ArrayList<Range> notRequestedBytesRanges;
-    private ArrayList<Range> notCheckedCdnRanges;
     private long requestedBytesCount;
 
     public int currentAccount;
@@ -231,8 +235,8 @@ public class FileLoadOperation {
     private int datacenterId;
     private int initialDatacenterId;
     private long documentId;
-    protected TLRPC.InputFileLocation location;
-    private TLRPC.InputWebFileLocation webLocation;
+    protected TLGen_InputFileLocation location;
+    private TLGen_InputWebFileLocation webLocation;
     private WebFile webFile;
     private volatile int state = stateIdle;
     private volatile boolean paused;
@@ -247,6 +251,9 @@ public class FileLoadOperation {
     private byte[] iv;
     private int currentDownloadChunkSize;
     private int currentMaxDownloadRequests;
+    private static final int LOW_BANDWIDTH_REQUESTS = 4;
+    private static final int LOW_BANDWIDTH_CHUNK = 128 * 1024;
+    private boolean lowBandwidth;
     private int requestsCount;
     private int renameRetryCount;
     private static int globalRequestPointer;
@@ -256,7 +263,7 @@ public class FileLoadOperation {
 
     public Object parentObject;
 
-    private HashMap<Long, TLRPC.TL_fileHash> cdnHashes;
+    private HashMap<Long, TLGen_FileHash> cdnHashes;
 
     private boolean isStream;
 
@@ -271,8 +278,6 @@ public class FileLoadOperation {
     private volatile boolean reuploadingCdn;
     protected boolean requestingReference;
     private boolean requestedReference;
-    private RandomAccessFile fileReadStream;
-    private byte[] cdnCheckBytes;
     private volatile boolean requestingCdnOffsets;
 
     private interface CdnAuxCallback {
@@ -285,14 +290,14 @@ public class FileLoadOperation {
         final int datacenterId;
         final long generation;
         final long epoch;
-        final TLObject payload;
+        final TLMethod<?> payload;
         final CdnAuxCallback callback;
         int token;
         boolean completed;
         boolean retired;
 
         CdnAuxRequest(boolean hashes, int account, int datacenterId, long generation, long epoch,
-                      TLObject payload, CdnAuxCallback callback) {
+                      TLMethod<?> payload, CdnAuxCallback callback) {
             this.hashes = hashes;
             this.account = account;
             this.datacenterId = datacenterId;
@@ -462,7 +467,7 @@ public class FileLoadOperation {
         }
     }
 
-    private void sendCdnAuxRequest(boolean hashes, TLObject payload, CdnAuxCallback callback) {
+    private void sendCdnAuxRequest(boolean hashes, TLMethod<?> payload, CdnAuxCallback callback) {
         final long generation = getLocalFileGeneration();
         if (!isRequestOwnerCurrent() || !isLocalFileUseCurrent(generation)
                 || (state != stateDownloading && state != stateCancelling)) return;
@@ -578,7 +583,7 @@ public class FileLoadOperation {
 
     private boolean localFileWorkDrained() {
         return localFilesTerminal && localFileTasks == 0 && localFileLeases.isEmpty()
-                && fileOutputStream == null && preloadStream == null && fileReadStream == null
+                && fileOutputStream == null && preloadStream == null
                 && fiv == null && filePartsStream == null;
     }
 
@@ -743,13 +748,14 @@ public class FileLoadOperation {
         maxDownloadRequests = profile.maxRequests;
         maxDownloadRequestsBig = profile.maxRequests;
 
-        if (isStory) {
+        lowBandwidth = app.nimarkogram.messenger.AppConfig.slowNetworkMode;
+        if (lowBandwidth) {
+            downloadChunkSizeBig = LOW_BANDWIDTH_CHUNK;
+            maxDownloadRequests = maxDownloadRequestsBig = LOW_BANDWIDTH_REQUESTS;
+        } else if (isStory) {
             downloadChunkSizeBig = 1024 * 128;
             maxDownloadRequestsBig = 8;
         }
-
-        maxCdnParts = (int) ((FileLoader.DEFAULT_MAX_FILE_SIZE_PREMIUM
-                + (long) cdnChunkCheckSize - 1L) / cdnChunkCheckSize);
     }
 
     public FileLoadOperation(ImageLocation imageLocation, Object parent, String extension, long size) {
@@ -759,7 +765,7 @@ public class FileLoadOperation {
         fileMetadata = FileLoader.getFileMetadataFromParent(currentAccount, parentObject);
         isStream = imageLocation.imageType == FileLoader.IMAGE_TYPE_ANIMATION;
         if (imageLocation.isEncrypted()) {
-            location = new TLRPC.TL_inputEncryptedFileLocation();
+            location = new TLGen_InputFileLocation_inputEncryptedFileLocation();
             location.id = imageLocation.location.volume_id;
             location.volume_id = imageLocation.location.volume_id;
             location.local_id = imageLocation.location.local_id;
@@ -768,7 +774,7 @@ public class FileLoadOperation {
             System.arraycopy(imageLocation.iv, 0, iv, 0, iv.length);
             key = imageLocation.key;
         } else if (imageLocation.photoPeer != null) {
-            TLRPC.TL_inputPeerPhotoFileLocation inputPeerPhotoFileLocation = new TLRPC.TL_inputPeerPhotoFileLocation();
+            TLGen_InputFileLocation_inputPeerPhotoFileLocation inputPeerPhotoFileLocation = new TLGen_InputFileLocation_inputPeerPhotoFileLocation();
             inputPeerPhotoFileLocation.id = imageLocation.location.volume_id;
             inputPeerPhotoFileLocation.volume_id = imageLocation.location.volume_id;
             inputPeerPhotoFileLocation.local_id = imageLocation.location.local_id;
@@ -777,7 +783,7 @@ public class FileLoadOperation {
             inputPeerPhotoFileLocation.peer = imageLocation.photoPeer;
             location = inputPeerPhotoFileLocation;
         } else if (imageLocation.stickerSet != null) {
-            TLRPC.TL_inputStickerSetThumb inputStickerSetThumb = new TLRPC.TL_inputStickerSetThumb();
+            TLGen_InputFileLocation_inputStickerSetThumb inputStickerSetThumb = new TLGen_InputFileLocation_inputStickerSetThumb();
             inputStickerSetThumb.id = imageLocation.location.volume_id;
             inputStickerSetThumb.volume_id = imageLocation.location.volume_id;
             inputStickerSetThumb.local_id = imageLocation.location.local_id;
@@ -786,7 +792,7 @@ public class FileLoadOperation {
             location = inputStickerSetThumb;
         } else if (imageLocation.thumbSize != null) {
             if (imageLocation.photoId != 0) {
-                location = new TLRPC.TL_inputPhotoFileLocation();
+                location = new TLGen_InputFileLocation_inputPhotoFileLocation();
                 location.id = imageLocation.photoId;
                 location.volume_id = imageLocation.location.volume_id;
                 location.local_id = imageLocation.location.local_id;
@@ -797,7 +803,7 @@ public class FileLoadOperation {
                     allowDisordererFileSave = true;
                 }
             } else {
-                location = new TLRPC.TL_inputDocumentFileLocation();
+                location = new TLGen_InputFileLocation_inputDocumentFileLocation();
                 documentId = location.id = imageLocation.documentId;
                 location.volume_id = imageLocation.location.volume_id;
                 location.local_id = imageLocation.location.local_id;
@@ -809,7 +815,7 @@ public class FileLoadOperation {
                 location.file_reference = new byte[0];
             }
         } else {
-            location = new TLRPC.TL_inputFileLocation();
+            location = new TLGen_InputFileLocation_inputFileLocation();
             location.volume_id = imageLocation.location.volume_id;
             location.local_id = imageLocation.location.local_id;
             location.secret = imageLocation.access_hash;
@@ -828,7 +834,7 @@ public class FileLoadOperation {
 
     public FileLoadOperation(SecureDocument secureDocument) {
         updateParams();
-        location = new TLRPC.TL_inputSecureFileLocation();
+        location = new TLGen_InputFileLocation_inputSecureFileLocation();
         location.id = secureDocument.secureFile.id;
         location.access_hash = secureDocument.secureFile.access_hash;
         datacenterId = secureDocument.secureFile.dc_id;
@@ -869,7 +875,7 @@ public class FileLoadOperation {
             isStory = parentObject instanceof TL_stories.TL_storyItem;
             fileMetadata = FileLoader.getFileMetadataFromParent(currentAccount, parentObject);
             if (documentLocation instanceof TLRPC.TL_documentEncrypted) {
-                location = new TLRPC.TL_inputEncryptedFileLocation();
+                location = new TLGen_InputFileLocation_inputEncryptedFileLocation();
                 location.id = documentLocation.id;
                 location.access_hash = documentLocation.access_hash;
                 initialDatacenterId = datacenterId = documentLocation.dc_id;
@@ -877,7 +883,7 @@ public class FileLoadOperation {
                 System.arraycopy(documentLocation.iv, 0, iv, 0, iv.length);
                 key = documentLocation.key;
             } else if (documentLocation instanceof TLRPC.TL_document) {
-                location = new TLRPC.TL_inputDocumentFileLocation();
+                location = new TLGen_InputFileLocation_inputDocumentFileLocation();
                 documentId = location.id = documentLocation.id;
                 location.access_hash = documentLocation.access_hash;
                 location.file_reference = documentLocation.file_reference;
@@ -979,81 +985,41 @@ public class FileLoadOperation {
     }
 
     private void removePart(ArrayList<Range> ranges, long start, long end) {
-        if (ranges == null || end < start) {
-            return;
+        if (ranges == null) return;
+        if (totalBytesCount > 0) end = Math.min(end, totalBytesCount);
+        if (end <= start) return;
+        int i = 0;
+        while (i < ranges.size() && ranges.get(i).end < start) i++;
+        while (i < ranges.size() && ranges.get(i).start <= end) {
+            Range previous = ranges.remove(i);
+            start = Math.min(start, previous.start);
+            end = Math.max(end, previous.end);
         }
-        int count = ranges.size();
-        Range range;
-        boolean modified = false;
-        for (int a = 0; a < count; a++) {
-            range = ranges.get(a);
-            if (start == range.end) {
-                range.end = end;
-                modified = true;
-                break;
-            } else if (end == range.start) {
-                range.start = start;
-                modified = true;
-                break;
-            }
-        }
-        Collections.sort(ranges, (o1, o2) -> {
-            if (o1.start > o2.start) {
-                return 1;
-            } else if (o1.start < o2.start) {
-                return -1;
-            }
-            return 0;
-        });
-        for (int a = 0; a < ranges.size() - 1; a++) {
-            Range r1 = ranges.get(a);
-            Range r2 = ranges.get(a + 1);
-            if (r1.end == r2.start) {
-                r1.end = r2.end;
-                ranges.remove(a + 1);
-                a--;
-            }
-        }
-        if (!modified) {
-            ranges.add(new Range(start, end));
-        }
-
+        ranges.add(i, new Range(start, end));
     }
 
     long totalTime;
 
     private void addPart(ArrayList<Range> ranges, long start, long end, boolean save) {
-        if (ranges == null || end < start) {
-            return;
-        }
+        if (ranges == null || end <= start) return;
         boolean modified = false;
-        int count = ranges.size();
-        Range range;
-        for (int a = 0; a < count; a++) {
-            range = ranges.get(a);
-            if (start <= range.start) {
-                if (end >= range.end) {
-                    ranges.remove(a);
-                    modified = true;
-                    break;
-                } else if (end > range.start) {
-                    range.start = end;
-                    modified = true;
-                    break;
-                }
-            } else {
-                if (end < range.end) {
-                    Range newRange = new Range(range.start, start);
-                    ranges.add(0, newRange);
-                    modified = true;
-                    range.start = end;
-                    break;
-                } else if (start < range.end) {
-                    range.end = start;
-                    modified = true;
-                    break;
-                }
+        for (int i = 0; i < ranges.size(); ) {
+            Range range = ranges.get(i);
+            if (range.start >= end) break;
+            if (range.end <= start) {
+                i++;
+                continue;
             }
+            modified = true;
+            if (range.start < start) {
+                ranges.set(i++, new Range(range.start, start));
+                if (range.end > end) ranges.add(i, new Range(end, range.end));
+            } else if (range.end > end) {
+                ranges.set(i, new Range(end, range.end));
+            } else {
+                ranges.remove(i);
+            }
+            if (range.end >= end) break;
         }
         if (save) {
             if (modified) {
@@ -1073,7 +1039,8 @@ public class FileLoadOperation {
                             return;
                         }
                         int countFinal = rangesFinal.size();
-                        int bufferSize = 4 + 8 * 2 * countFinal;
+                        int payloadSize = 4 + 16 * countFinal;
+                        int bufferSize = payloadSize + 8;
                         if (filesQueueByteBuffer == null) {
                             filesQueueByteBuffer = new ImmutableByteArrayOutputStream(bufferSize);
                         } else {
@@ -1085,12 +1052,15 @@ public class FileLoadOperation {
                             filesQueueByteBuffer.writeLong(rangeFinal.start);
                             filesQueueByteBuffer.writeLong(rangeFinal.end);
                         }
+                        filesQueueByteBuffer.writeInt(PARTS_TRAILER);
+                        filesQueueByteBuffer.writeInt(partsChecksum(filesQueueByteBuffer.buf, payloadSize, totalBytesCount));
                         synchronized (FileLoadOperation.this) {
                             if (!partsStream.getChannel().isOpen()) {
                                 return;
                             }
                             partsStream.seek(0);
                             partsStream.write(filesQueueByteBuffer.buf, 0, bufferSize);
+                            if (partsStream.length() > bufferSize) partsStream.setLength(bufferSize);
                         }
                     } catch (Exception e) {
                         FileLog.e(e, false);
@@ -1300,6 +1270,15 @@ public class FileLoadOperation {
         return startWithRegistration(reader, offset, priority, registration);
     }
 
+    private int requestLimit(int chunkSize, int preset) {
+        if (chunkSize <= 0) return preset;
+        if (lowBandwidth) {
+            return Math.max(1, Math.min(LOW_BANDWIDTH_REQUESTS,
+                    LOW_BANDWIDTH_CHUNK * LOW_BANDWIDTH_REQUESTS / chunkSize));
+        }
+        return useDownloadByteBudget && !wsBypassDownloadProfile ? downloadByteBudget / chunkSize : preset;
+    }
+
     private void updateDownloadByteBudget() {
         useDownloadByteBudget = !MessagesController.getInstance(currentAccount).config.downloadImprovementKillswitch.get() &&
                 totalBytesCount > 0 && key == null && !encryptFile && !isPreloadVideoOperation && preloadPrefixSize == 0;
@@ -1307,10 +1286,8 @@ public class FileLoadOperation {
             boolean premium = UserConfig.getInstance(currentAccount).isPremium();
             downloadConnectionsCount = premium ? ConnectionsManager.DownloadConnectionsCount : 2;
             downloadByteBudget = (premium ? 16 : 2) * 1024 * 1024;
-            if (!wsBypassDownloadProfile) {
-                currentMaxDownloadRequests = downloadByteBudget / currentDownloadChunkSize;
-            }
         }
+        currentMaxDownloadRequests = requestLimit(currentDownloadChunkSize, currentMaxDownloadRequests);
     }
 
     private boolean canUseDownloadByteBudget() {
@@ -1348,6 +1325,60 @@ public class FileLoadOperation {
         }
     }
 
+    private static final int PARTS_TRAILER = 0x4e475201;
+    private static final int MIN_PART_SIZE = 32 * 1024;
+
+    private static int partsChecksum(byte[] data, int length, long fileSize) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(data, 0, length);
+        for (int shift = 0; shift < 64; shift += 8) crc.update((int) (fileSize >>> shift));
+        return (int) crc.getValue();
+    }
+
+    private boolean restoreMissingRanges(long dataLength) throws java.io.IOException {
+        if (dataLength <= 0 || dataLength > totalBytesCount) return false;
+        long length = filePartsStream.length();
+        if (length < 20 || length > 12 + 16L * (FileLoader.DEFAULT_MAX_FILE_SIZE_PREMIUM / MIN_PART_SIZE)) return false;
+        int slots = (int) ((length - 4) / 16);
+        int payloadSize = 4 + slots * 16;
+        if (length != payloadSize && length != payloadSize + 8) return false;
+        byte[] raw = new byte[(int) length];
+        filePartsStream.readFully(raw);
+        java.nio.ByteBuffer data = java.nio.ByteBuffer.wrap(raw);
+        int count = data.getInt();
+        if (count < 1 || count > slots) return false;
+        if (length != payloadSize && (count != slots || data.getInt(payloadSize) != PARTS_TRAILER
+                || data.getInt(payloadSize + 4) != partsChecksum(raw, payloadSize, totalBytesCount))) return false;
+
+        ArrayList<Range> missing = new ArrayList<>(slots);
+        for (int i = 0; i < slots; i++) {
+            long start = data.getLong();
+            long end = data.getLong();
+            if (start < 0 || start >= end || end > totalBytesCount || start % MIN_PART_SIZE != 0
+                    || end != totalBytesCount && end % MIN_PART_SIZE != 0) return false;
+            missing.add(new Range(start, end));
+        }
+        Collections.sort(missing, (a, b) -> Long.compare(a.start, b.start));
+        int kept = 0;
+        for (int i = 0; i < slots; i++) {
+            Range range = missing.get(i);
+            if (kept > 0) {
+                Range previous = missing.get(kept - 1);
+                if (range.start < previous.end && count == slots) return false;
+                if (range.start <= previous.end) {
+                    missing.set(kept - 1, new Range(previous.start, Math.max(previous.end, range.end)));
+                    continue;
+                }
+            }
+            if (range.start > dataLength) return false;
+            missing.set(kept++, range);
+        }
+        if (dataLength < totalBytesCount && missing.get(kept - 1).end != totalBytesCount) return false;
+        notLoadedBytesRanges.addAll(missing.subList(0, kept));
+        notRequestedBytesRanges.addAll(notLoadedBytesRanges);
+        return true;
+    }
+
     private boolean startLocalFilesLocked(final FileLoadOperationStream stream, final long streamOffset, final boolean streamPriority, FileLoader.StreamRegistration registration) {
         startTime = System.currentTimeMillis();
         updateParams();
@@ -1381,13 +1412,13 @@ public class FileLoadOperation {
                     state = stateDownloading;
                 }
                 if (streamPriority) {
-                    long offset = (streamOffset / (long) currentDownloadChunkSize) * (long) currentDownloadChunkSize;
+                    long offset = alignStreamOffset(streamOffset / (long) currentDownloadChunkSize * (long) currentDownloadChunkSize);
                     if (priorityRequestInfo != null && priorityRequestInfo.offset != offset) {
                         final int requestToken = priorityRequestInfo.requestToken;
                         requestInfos.remove(priorityRequestInfo);
                         AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) requestToken));
-                        requestedBytesCount -= currentDownloadChunkSize;
-                        removePart(notRequestedBytesRanges, priorityRequestInfo.offset, priorityRequestInfo.offset + currentDownloadChunkSize);
+                        requestedBytesCount -= priorityRequestInfo.chunkSize;
+                        removePart(notRequestedBytesRanges, priorityRequestInfo.offset, priorityRequestInfo.offset + priorityRequestInfo.chunkSize);
                         if (priorityRequestInfo.requestToken != 0) {
                             ConnectionsManager.getInstance(currentAccount).cancelRequest(priorityRequestInfo.requestToken, true);
                             requestsCount--;
@@ -1450,6 +1481,7 @@ public class FileLoadOperation {
         }
 
         streamStartOffset = streamOffset / currentDownloadChunkSize * currentDownloadChunkSize;
+        isCdn = false;
 
         if (allowDisordererFileSave && totalBytesCount > 0 && totalBytesCount > currentDownloadChunkSize) {
             notLoadedBytesRanges = new ArrayList<>();
@@ -1684,18 +1716,8 @@ public class FileLoadOperation {
                 }
                 try {
                     filePartsStream = new RandomAccessFile(cacheFileParts, "rws");
-                    long len = filePartsStream.length();
-                    if (len % 8 == 4) {
-                        len -= 4;
-                        int count = filePartsStream.readInt();
-                        if (count <= len / 2) {
-                            for (int a = 0; a < count; a++) {
-                                long start = filePartsStream.readLong();
-                                long end = filePartsStream.readLong();
-                                notLoadedBytesRanges.add(new Range(start, end));
-                                notRequestedBytesRanges.add(new Range(start, end));
-                            }
-                        }
+                    if (!restoreMissingRanges(cacheFileTemp.length())) {
+                        filePartsStream.setLength(0);
                     }
                 } catch (Exception e) {
                     FileLog.e(e, !AndroidUtilities.isFilNotFoundException(e));
@@ -1713,7 +1735,9 @@ public class FileLoadOperation {
                     cacheFileTemp.delete();
                 } else {
                     long totalDownloadedLen = cacheFileTemp.length();
-                    if (fileNameIv != null && (totalDownloadedLen % currentDownloadChunkSize) != 0) {
+                    if (fileNameParts != null && notLoadedBytesRanges.isEmpty()) {
+                        requestedBytesCount = downloadedBytes = 0;
+                    } else if (fileNameIv != null && (totalDownloadedLen % currentDownloadChunkSize) != 0) {
                         requestedBytesCount = 0;
                     } else {
                         requestedBytesCount = downloadedBytes = floorDiv(cacheFileTemp.length(), currentDownloadChunkSize) * currentDownloadChunkSize;
@@ -1778,6 +1802,9 @@ public class FileLoadOperation {
             updateProgress();
             try {
                 fileOutputStream = new RandomAccessFile(cacheFileTemp, "rws");
+                if (fileNameParts != null && fileOutputStream.length() > totalBytesCount) {
+                    fileOutputStream.setLength(0);
+                }
                 if (downloadedBytes != 0) {
                     fileOutputStream.seek(downloadedBytes);
                 }
@@ -1791,6 +1818,9 @@ public class FileLoadOperation {
                     SharedConfig.checkSdCard(cacheFileFinal);
                     FileLog.e(e, false);
                     onFail(true, -1);
+                    return false;
+                } else if (fileNameParts != null) {
+                    onFail(true, 0);
                     return false;
                 }
             }
@@ -1971,7 +2001,6 @@ public class FileLoadOperation {
         FileLog.d("cancelRequests" + (fullyCancelled != null ? " with callback" : ""));
         int[] waitingForCancelledCount = new int[] {1};
         if (requestInfos != null) {
-            int[] waitingDownloadSize = new int[ConnectionsManager.DownloadConnectionsCount];
             for (int a = 0; a < requestInfos.size(); a++) {
                 RequestInfo requestInfo = requestInfos.get(a);
                 if (requestInfo.requestToken != 0 && !requestInfo.cancelled) {
@@ -1997,15 +2026,6 @@ public class FileLoadOperation {
                             }
                         });
                     }
-                    int index = requestInfo.connectionType >>> 16;
-                    waitingDownloadSize[index] += requestInfo.chunkSize;
-                }
-            }
-            for (int i = 0; i < waitingDownloadSize.length; i++) {
-                int connectionType = ConnectionsManager.ConnectionTypeDownload | (i << 16);
-                if (waitingDownloadSize[i] > getMaxCancelledBytesPerConnection())  {
-                    int datacenterId = isCdn ? cdnDatacenterId : this.datacenterId;
-                    ConnectionsManager.getInstance(currentAccount).discardConnection(datacenterId, connectionType);
                 }
             }
         }
@@ -2043,19 +2063,6 @@ public class FileLoadOperation {
                 }
                 preloadStream.close();
                 preloadStream = null;
-            }
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
-        try {
-            if (fileReadStream != null) {
-                try {
-                    fileReadStream.getChannel().close();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-                fileReadStream.close();
-                fileReadStream = null;
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -2104,6 +2111,11 @@ public class FileLoadOperation {
 
     private void onFinishLoadingFile(final boolean increment, int finishCode, boolean preload) {
         if (state != stateDownloading && state != stateCancelling) {
+            return;
+        }
+        if (!isPreloadVideoOperation && !preload && finishCode == FINISH_CODE_DEFAULT
+                && notLoadedBytesRanges != null && !notLoadedBytesRanges.isEmpty()) {
+            onFail(false, 0);
             return;
         }
         final long generation = getLocalFileGeneration();
@@ -2311,12 +2323,12 @@ public class FileLoadOperation {
     }
 
     private boolean canUseSharedCanonicalFile() {
-        if (!(location instanceof TLRPC.TL_inputDocumentFileLocation) || webLocation != null
+        if (!(location instanceof TLGen_InputFileLocation_inputDocumentFileLocation) || webLocation != null
                 || key != null || encryptFile || ungzip || localSourceWasCompressed || pathSaveData != null
                 || parentObject instanceof TLRPC.TL_theme || isPreloadVideoOperation || preloadFinished
                 || preloadPrefixSize != 0 || totalBytesCount <= 0 || downloadedBytes != totalBytesCount
                 || initialDatacenterId <= 0 || cacheFileFinal == null || storePath == null) return false;
-        TLRPC.TL_inputDocumentFileLocation document = (TLRPC.TL_inputDocumentFileLocation) location;
+        TLGen_InputFileLocation_inputDocumentFileLocation document = (TLGen_InputFileLocation_inputDocumentFileLocation) location;
         if (document.id == 0 || document.thumb_size != null && !document.thumb_size.isEmpty()) return false;
         String expectedName = initialDatacenterId + "_" + document.id + ext;
         if (!expectedName.equals(fileName) || !expectedName.equals(storeFileName)
@@ -2457,11 +2469,104 @@ public class FileLoadOperation {
         }
     }
 
+    private long alignStreamOffset(long offset) {
+        return isCdn ? offset / CDN_PART_SIZE * CDN_PART_SIZE : offset;
+    }
+
+    private void alignRangesToCdnParts() throws IOException {
+        if (notLoadedBytesRanges == null) {
+            requestedBytesCount = downloadedBytes = downloadedBytes / CDN_PART_SIZE * CDN_PART_SIZE;
+            fileOutputStream.seek(downloadedBytes);
+            return;
+        }
+        final ArrayList<Range> ranges = new ArrayList<>(notLoadedBytesRanges);
+        Collections.sort(ranges, (a, b) -> Long.compare(a.start, b.start));
+        notLoadedBytesRanges.clear();
+        notRequestedBytesRanges.clear();
+        downloadedBytes = totalBytesCount;
+        Range last = null;
+        for (int a = 0; a < ranges.size(); a++) {
+            final Range range = ranges.get(a);
+            final long start = range.start / CDN_PART_SIZE * CDN_PART_SIZE;
+            final long end = Math.min(totalBytesCount, (range.end + CDN_PART_SIZE - 1) / CDN_PART_SIZE * CDN_PART_SIZE);
+            if (end <= start) {
+                continue;
+            }
+            if (last != null && start <= last.end) {
+                if (end > last.end) {
+                    last = new Range(last.start, end);
+                    notLoadedBytesRanges.set(notLoadedBytesRanges.size() - 1, last);
+                }
+            } else {
+                notLoadedBytesRanges.add(last = new Range(start, end));
+            }
+        }
+        for (int a = 0; a < notLoadedBytesRanges.size(); a++) {
+            final Range range = notLoadedBytesRanges.get(a);
+            notRequestedBytesRanges.add(new Range(range.start, range.end));
+            downloadedBytes -= range.end - range.start;
+        }
+        requestedBytesCount = downloadedBytes;
+        copyNotLoadedRanges();
+    }
+
+    private int getCdnChunkSize(long offset) {
+        if (currentDownloadChunkSize > CDN_PART_SIZE && offset % currentDownloadChunkSize == 0) {
+            if (notRequestedBytesRanges == null) {
+                return currentDownloadChunkSize;
+            }
+            final long end = Math.min(totalBytesCount, offset + currentDownloadChunkSize);
+            for (int a = 0; a < notRequestedBytesRanges.size(); a++) {
+                final Range range = notRequestedBytesRanges.get(a);
+                if (range.start <= offset && range.end >= end) {
+                    return currentDownloadChunkSize;
+                }
+            }
+        }
+        return CDN_PART_SIZE;
+    }
+
+    private long findCdnPartWithoutHash(long offset, int size) {
+        for (long part = offset; part < offset + size; part += CDN_PART_SIZE) {
+            if (cdnHashes == null || !cdnHashes.containsKey(part)) {
+                return part;
+            }
+        }
+        return -1;
+    }
+
+    private boolean checkCdnHashes(ByteBuffer buffer, long offset, int size) {
+        final byte[] bytes = new byte[size];
+        final ByteBuffer source = buffer.duplicate();
+        source.position(0);
+        source.get(bytes);
+        for (int a = 0; a < size; a += CDN_PART_SIZE) {
+            final byte[] sha256 = Utilities.computeSHA256(bytes, a, Math.min(CDN_PART_SIZE, size - a));
+            final TLGen_FileHash hash = cdnHashes.remove(offset + a);
+            if (hash == null || !Arrays.equals(sha256, hash.hash)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean canFinishAt(RequestInfo requestInfo) {
+        return !requestInfo.isCdn || totalBytesCount <= 0 && (cdnHashes == null || !cdnHashes.containsKey(requestInfo.offset));
+    }
+
+    private void onInvalidCdnResponse(RequestInfo requestInfo) {
+        if (BuildVars.LOGS_ENABLED) {
+            FileLog.e("invalid cdn response " + fileName + " offset = " + requestInfo.offset);
+        }
+        onFail(false, 0);
+        cacheFileTemp.delete();
+    }
+
     private void requestFileOffsets(long offset) {
         if (requestingCdnOffsets) {
             return;
         }
-        TLRPC.TL_upload_getCdnFileHashes req = new TLRPC.TL_upload_getCdnFileHashes();
+        TLMethod_upload_getCdnFileHashes req = new TLMethod_upload_getCdnFileHashes();
         req.file_token = cdnToken;
         req.offset = offset;
         sendCdnAuxRequest(true, req, (auxRequest, response, error) -> {
@@ -2472,15 +2577,19 @@ public class FileLoadOperation {
                 onFail(false, 0);
             } else if (response instanceof Vector) {
                 if (!finishCdnAuxRequest(auxRequest) || !isCdnAuxScopeCurrent(auxRequest)) return;
-                final Vector<TLRPC.TL_fileHash> vector = (Vector) response;
+                final Vector<TLGen_FileHash> vector = (Vector) response;
                 if (!vector.objects.isEmpty()) {
                     if (cdnHashes == null) {
                         cdnHashes = new HashMap<>();
                     }
                     for (int a = 0; a < vector.objects.size(); a++) {
-                        final TLRPC.TL_fileHash hash = vector.objects.get(a);
+                        final TLGen_FileHash hash = vector.objects.get(a);
                         cdnHashes.put(hash.offset, hash);
                     }
+                }
+                if (cdnHashes == null || !cdnHashes.containsKey(offset)) {
+                    onFail(false, 0);
+                    return;
                 }
                 for (int a = 0; a < delayedRequestInfos.size(); a++) {
                     RequestInfo delayedRequestInfo = delayedRequestInfos.get(a);
@@ -2532,16 +2641,28 @@ public class FileLoadOperation {
                     bytes = null;
                 }
                 if (bytes == null || bytes.limit() == 0) {
+                    if (!canFinishAt(requestInfo)) {
+                        onInvalidCdnResponse(requestInfo);
+                        return false;
+                    }
                     onFinishLoadingFile(true, FINISH_CODE_DEFAULT, false);
                     return false;
                 }
                 int currentBytesSize = bytes.limit();
-                if (isCdn) {
-                    long missingHashOffset = findMissingCdnHashOffset(
-                            requestInfo.offset, currentBytesSize);
-                    if (missingHashOffset >= 0) {
+                if (!requestInfo.isCdn && notLoadedBytesRanges != null && !isPreloadVideoOperation
+                        && currentBytesSize != Math.min(requestInfo.chunkSize, totalBytesCount - requestInfo.offset)) {
+                    onFail(false, 0);
+                    return false;
+                }
+                if (requestInfo.isCdn) {
+                    if (currentBytesSize > requestInfo.chunkSize) {
+                        onInvalidCdnResponse(requestInfo);
+                        return false;
+                    }
+                    final long partWithoutHash = findCdnPartWithoutHash(requestInfo.offset, currentBytesSize);
+                    if (partWithoutHash >= 0) {
                         delayRequestInfo(requestInfo);
-                        requestFileOffsets(missingHashOffset);
+                        requestFileOffsets(partWithoutHash);
                         return true;
                     }
                 }
@@ -2553,6 +2674,10 @@ public class FileLoadOperation {
                     cdnIv[13] = (byte) ((offset >> 16) & 0xff);
                     cdnIv[12] = (byte) ((offset >> 24) & 0xff);
                     Utilities.aesCtrDecryption(bytes.buffer, cdnKey, cdnIv, 0, bytes.limit());
+                    if (!checkCdnHashes(bytes.buffer, requestInfo.offset, currentBytesSize)) {
+                        onInvalidCdnResponse(requestInfo);
+                        return false;
+                    }
                 }
 
                 boolean finishedDownloading;
@@ -2612,7 +2737,7 @@ public class FileLoadOperation {
                             finishPreload = true;
                         }
                     } else {
-                        finishedDownloading = currentBytesSize != currentDownloadChunkSize || (totalBytesCount == downloadedBytes || downloadedBytes % currentDownloadChunkSize != 0) && (totalBytesCount <= 0 || totalBytesCount <= downloadedBytes);
+                        finishedDownloading = currentBytesSize != requestInfo.chunkSize || (totalBytesCount == downloadedBytes || downloadedBytes % requestInfo.chunkSize != 0) && (totalBytesCount <= 0 || totalBytesCount <= downloadedBytes);
                     }
                     if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
                         FileLog.d(cacheFileFinal.getName() + " downloadedBytes=" + downloadedBytes + " total=" + totalBytesCount + " " + finishedDownloading + " " + finishPreload);
@@ -2643,23 +2768,15 @@ public class FileLoadOperation {
                         }
                     }
                     FileChannel channel = fileOutputStream.getChannel();
-                    channel.write(bytes.buffer);
+                    while (bytes.buffer.hasRemaining()) {
+                        if (channel.write(bytes.buffer) <= 0) throw new java.io.IOException("Incomplete file write");
+                    }
                     addPart(notLoadedBytesRanges, requestInfo.offset, requestInfo.offset + currentBytesSize, true);
                     if (state != stateDownloading && state != stateCancelling) return false;
                     recordSuccessfulTransportChunk(requestInfo);
                     if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
                         FileLog.d(fileName + " add part " + requestInfo.offset + " " + (requestInfo.offset + currentBytesSize));
                         FileLog.d(fileName + " notLoadedBytesRanges=" + notLoadedBytesRanges);
-                    }
-                    if (isCdn) {
-                        long firstCdnPart = requestInfo.offset / cdnChunkCheckSize;
-                        long lastCdnPart = (requestInfo.offset + currentBytesSize - 1L)
-                                / cdnChunkCheckSize;
-                        for (long cdnPart = firstCdnPart; cdnPart <= lastCdnPart; cdnPart++) {
-                            if (!verifyCdnPart(cdnPart, finishedDownloading)) {
-                                return false;
-                            }
-                        }
                     }
                     if (fiv != null) {
                         fiv.seek(0);
@@ -2738,12 +2855,12 @@ public class FileLoadOperation {
                 }
                 if (state == stateDownloading && !paused) {
                     if (sequential) {
-                        Utilities.stageQueue.postRunnable(() -> startDownloadRequest(-1));
+                        if (!postDownloadRestart()) onFail(false, 0);
                     } else {
                         startDownloadRequest(requestInfo.connectionType);
                     }
                 }
-            } else if (error.text.contains("FILE_MIGRATE_")) {
+            } else if (!requestInfo.isCdn && error.text.contains("FILE_MIGRATE_")) {
                 String errorMsg = error.text.replace("FILE_MIGRATE_", "");
                 Scanner scanner = new Scanner(errorMsg);
                 scanner.useDelimiter("");
@@ -2761,7 +2878,7 @@ public class FileLoadOperation {
                     startDownloadRequest(requestInfo.connectionType);
                 }
             } else if (error.text.contains("OFFSET_INVALID")) {
-                if (downloadedBytes % currentDownloadChunkSize == 0) {
+                if (downloadedBytes % currentDownloadChunkSize == 0 && canFinishAt(requestInfo)) {
                     try {
                         onFinishLoadingFile(true, FINISH_CODE_DEFAULT, false);
                     } catch (Exception e) {
@@ -2776,8 +2893,8 @@ public class FileLoadOperation {
             } else {
                 if (BuildVars.LOGS_ENABLED) {
                     if (location != null) {
-                        if (location instanceof TLRPC.TL_inputPeerPhotoFileLocation) {
-                            FileLog.e(error.text + " " + location + " peer_did = " + DialogObject.getPeerDialogId(((TLRPC.TL_inputPeerPhotoFileLocation) location).peer) + " peer_access_hash=" + ((TLRPC.TL_inputPeerPhotoFileLocation) location).peer.access_hash + " photo_id=" + ((TLRPC.TL_inputPeerPhotoFileLocation) location).photo_id + " big=" + ((TLRPC.TL_inputPeerPhotoFileLocation) location).big);
+                        if (location instanceof TLGen_InputFileLocation_inputPeerPhotoFileLocation) {
+                            FileLog.e(error.text + " " + location + " peer_did = " + DialogObject.getPeerDialogId(((TLGen_InputFileLocation_inputPeerPhotoFileLocation) location).peer) + " peer_access_hash=" + ((TLGen_InputFileLocation_inputPeerPhotoFileLocation) location).peer.access_hash + " photo_id=" + ((TLGen_InputFileLocation_inputPeerPhotoFileLocation) location).photo_id + " big=" + ((TLGen_InputFileLocation_inputPeerPhotoFileLocation) location).big);
                         } else {
                             FileLog.e(error.text + " " + location + " id = " + location.id + " local_id = " + location.local_id + " access_hash = " + location.access_hash + " volume_id = " + location.volume_id + " secret = " + location.secret);
                         }
@@ -2810,112 +2927,20 @@ public class FileLoadOperation {
         requestInfos.add(failedRequest);
         clearOperation(null, false, false);
 
-        currentDownloadChunkSize = cdnChunkCheckSize;
+        currentDownloadChunkSize = CDN_PART_SIZE;
         currentMaxDownloadRequests = 4;
         if (BuildVars.LOGS_ENABLED) {
             FileLog.e("download response parse failed; rebuilding window attempt="
                     + transportRecoveryAttempts + " dc=" + failedDatacenterId
                     + " connection=" + failedConnectionType);
         }
-        ConnectionsManager.getInstance(currentAccount).discardConnection(
-                failedDatacenterId, failedConnectionType, () -> startDownloadRequest(-1));
-        return true;
+        return postDownloadRestart();
     }
 
     private void recordSuccessfulTransportChunk(RequestInfo requestInfo) {
         if (requestInfo.requestToken != 0 && transportRecoverySuccessesRemaining > 0) {
             transportRecoverySuccessesRemaining--;
         }
-    }
-
-    private long findMissingCdnHashOffset(long responseOffset, int responseSize) {
-        long firstPart = responseOffset / cdnChunkCheckSize;
-        long lastPart = (responseOffset + responseSize - 1L) / cdnChunkCheckSize;
-        for (long part = firstPart; part <= lastPart; part++) {
-            if (!isCdnPartUnchecked(part)) {
-                continue;
-            }
-            long fileOffset = part * cdnChunkCheckSize;
-            if (cdnHashes == null || cdnHashes.get(fileOffset) == null) {
-                return fileOffset;
-            }
-        }
-        return -1L;
-    }
-
-    private boolean isCdnPartUnchecked(long cdnCheckPart) {
-        for (int a = 0; a < notCheckedCdnRanges.size(); a++) {
-            Range range = notCheckedCdnRanges.get(a);
-            if (range.start <= cdnCheckPart && cdnCheckPart < range.end) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean verifyCdnPart(long cdnCheckPart, boolean finishedDownloading) throws Exception {
-        if (!isCdnPartUnchecked(cdnCheckPart)) {
-            return true;
-        }
-
-        long fileOffset = cdnCheckPart * cdnChunkCheckSize;
-        long availableSize = getDownloadedLengthFromOffsetInternal(
-                notLoadedBytesRanges, fileOffset, cdnChunkCheckSize);
-        boolean completePart = availableSize == cdnChunkCheckSize
-                || totalBytesCount > 0 && availableSize == totalBytesCount - fileOffset
-                || totalBytesCount <= 0 && finishedDownloading;
-        if (availableSize == 0 || !completePart) {
-            return true;
-        }
-
-        TLRPC.TL_fileHash hash = cdnHashes.get(fileOffset);
-        if (hash == null) {
-            return true;
-        }
-        if (fileReadStream == null) {
-            cdnCheckBytes = new byte[cdnChunkCheckSize];
-            leaseLocalFile(cacheFileTemp);
-            fileReadStream = new RandomAccessFile(cacheFileTemp, "r");
-        }
-        fileReadStream.seek(fileOffset);
-        if (BuildVars.DEBUG_VERSION && availableSize > Integer.MAX_VALUE) {
-            throw new RuntimeException("CDN part is too large");
-        }
-        fileReadStream.readFully(cdnCheckBytes, 0, (int) availableSize);
-
-        if (encryptFile) {
-            long offset = fileOffset / 16;
-            encryptIv[15] = (byte) (offset & 0xff);
-            encryptIv[14] = (byte) ((offset >> 8) & 0xff);
-            encryptIv[13] = (byte) ((offset >> 16) & 0xff);
-            encryptIv[12] = (byte) ((offset >> 24) & 0xff);
-            Utilities.aesCtrDecryptionByteArray(
-                    cdnCheckBytes, encryptKey, encryptIv, 0, availableSize, 0);
-        }
-
-        byte[] sha256 = Utilities.computeSHA256(cdnCheckBytes, 0, availableSize);
-        if (!Arrays.equals(sha256, hash.hash)) {
-            if (BuildVars.LOGS_ENABLED) {
-                if (location != null) {
-                    FileLog.e("invalid cdn hash " + location + " id = " + location.id
-                            + " local_id = " + location.local_id
-                            + " access_hash = " + location.access_hash
-                            + " volume_id = " + location.volume_id
-                            + " secret = " + location.secret);
-                } else if (webLocation != null) {
-                    FileLog.e("invalid cdn hash  " + webLocation + " id = " + fileName);
-                }
-            }
-            final File failedTemp = cacheFileTemp;
-            new LocalFileTask(() -> {
-                onFail(false, 0);
-                failedTemp.delete();
-            }).run();
-            return false;
-        }
-        cdnHashes.remove(fileOffset);
-        addPart(notCheckedCdnRanges, cdnCheckPart, cdnCheckPart + 1, false);
-        return true;
     }
 
     private boolean canFinishPreload() {
@@ -2957,9 +2982,25 @@ public class FileLoadOperation {
         }
     }
 
+    private long downloadWindowGeneration;
+
+    private boolean postDownloadRestart() {
+        final long generation = getLocalFileGeneration();
+        final long window = downloadWindowGeneration;
+        final int account = currentAccount;
+        return postLocalFileTask(new LocalFileTask(() -> {
+            if (window != downloadWindowGeneration || currentAccount != account || state != stateDownloading
+                    || paused || !isRequestOwnerCurrent() || !isLocalFileUseCurrent(generation)) return;
+            synchronized (cdnAuxLock) {
+                if (cdnAuxTerminal || cdnAuxGeneration != generation) return;
+            }
+            startDownloadRequest(-1);
+        }), true, 0);
+    }
+
     private void clearOperation(RequestInfo currentInfo, boolean preloadChanged, boolean acceptChunksAfterCancel) {
+        downloadWindowGeneration++;
         long minOffset = Long.MAX_VALUE;
-        int[] waitingDownloadSize = new int[ConnectionsManager.DownloadConnectionsCount];
         for (int a = 0; a < requestInfos.size(); a++) {
             RequestInfo info = requestInfos.get(a);
             minOffset = Math.min(info.offset, minOffset);
@@ -2989,16 +3030,6 @@ public class FileLoadOperation {
                     ConnectionsManager.getInstance(currentAccount).cancelRequest(info.requestToken, true);
                     info.cancelled = true;
                 }
-                if (!DownloadSpeedEstimator.isFast()) {
-                    waitingDownloadSize[info.connectionType >>> 16] += info.chunkSize;
-                }
-            }
-        }
-        for (int i = 0; i < waitingDownloadSize.length; i++) {
-            int connectionType = ConnectionsManager.ConnectionTypeDownload | (i << 16);
-            if (waitingDownloadSize[i] > getMaxCancelledBytesPerConnection())  {
-                int datacenterId = isCdn ? cdnDatacenterId : this.datacenterId;
-                ConnectionsManager.getInstance(currentAccount).discardConnection(datacenterId, connectionType);
             }
         }
         requestInfos.clear();
@@ -3068,7 +3099,7 @@ public class FileLoadOperation {
         if (!isPreloadVideoOperation && notRequestedBytesRanges == null) {
             clearOperation(requestInfo, false, false);
             if (state == stateDownloading && !paused) {
-                Utilities.stageQueue.postRunnable(() -> startDownloadRequest(-1));
+                if (!postDownloadRestart()) onFail(false, 0);
             }
             return;
         }
@@ -3135,6 +3166,7 @@ public class FileLoadOperation {
 
         for (int a = 0; a < count; a++) {
             long downloadOffset;
+            int requestSize = currentDownloadChunkSize;
             if (isPreloadVideoOperation) {
                 if (moovFound != 0 && preloadNotRequestedBytesCount <= 0) {
                     if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
@@ -3179,33 +3211,23 @@ public class FileLoadOperation {
                 preloadNotRequestedBytesCount -= currentDownloadChunkSize;
             } else {
                 if (notRequestedBytesRanges != null) {
-                    long streamOffset = streamPriorityStartOffset != 0 ? streamPriorityStartOffset : streamStartOffset;
-                    int size = notRequestedBytesRanges.size();
-                    long minStart = Long.MAX_VALUE;
-                    long minStreamStart = Long.MAX_VALUE;
-                    for (int b = 0; b < size; b++) {
-                        Range range = notRequestedBytesRanges.get(b);
-                        if (streamOffset != 0) {
-                            if (range.start <= streamOffset && range.end > streamOffset) {
-                                minStreamStart = streamOffset;
-                                minStart = Long.MAX_VALUE;
-                                break;
-                            }
-                            if (streamOffset < range.start && range.start < minStreamStart) {
-                                minStreamStart = range.start;
-                            }
+                    long streamOffset = alignStreamOffset(streamPriorityStartOffset != 0 ? streamPriorityStartOffset : streamStartOffset);
+                    Range selected = null;
+                    for (Range range : notRequestedBytesRanges) {
+                        if (range.end > streamOffset) {
+                            selected = range;
+                            break;
                         }
-                        minStart = Math.min(minStart, range.start);
                     }
-                    if (minStreamStart != Long.MAX_VALUE) {
-                        downloadOffset = minStreamStart;
-                    } else if (minStart != Long.MAX_VALUE) {
-                        downloadOffset = minStart;
-                    } else {
-                        if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
-                            FileLog.d(fileName + " can't start request ranges finished" + notRequestedBytesRanges);
-                        }
-                        break;
+                    if (selected == null) {
+                        if (notRequestedBytesRanges.isEmpty()) break;
+                        selected = notRequestedBytesRanges.get(0);
+                        streamOffset = 0;
+                    }
+                    downloadOffset = Math.max(streamOffset, selected.start);
+                    while (requestSize > MIN_PART_SIZE && (downloadOffset % requestSize != 0
+                            || selected.end < totalBytesCount && requestSize > selected.end - downloadOffset)) {
+                        requestSize /= 2;
                     }
                 } else {
                     downloadOffset = requestedBytesCount;
@@ -3223,16 +3245,17 @@ public class FileLoadOperation {
                 }
                 break;
             }
+            final int chunkSize = isCdn ? getCdnChunkSize(downloadOffset) : requestSize;
             if (!isPreloadVideoOperation && notRequestedBytesRanges != null) {
-                addPart(notRequestedBytesRanges, downloadOffset, downloadOffset + currentDownloadChunkSize, false);
+                addPart(notRequestedBytesRanges, downloadOffset, downloadOffset + chunkSize, false);
                 if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
-                    FileLog.d(fileName + " add part " + downloadOffset + " " + (downloadOffset + currentDownloadChunkSize));
+                    FileLog.d(fileName + " add part " + downloadOffset + " " + (downloadOffset + chunkSize));
                     FileLog.d(fileName + " notRequestedBytesRanges=" + notRequestedBytesRanges);
                 }
             }
 
-            boolean isLast = totalBytesCount <= 0 || a == count - 1 || totalBytesCount > 0 && downloadOffset + currentDownloadChunkSize >= totalBytesCount;
-            final TLObject request;
+            boolean isLast = totalBytesCount <= 0 || a == count - 1 || totalBytesCount > 0 && downloadOffset + chunkSize >= totalBytesCount;
+            final TLMethod<?> request;
             int connectionType;
             if (useConnectionType == -1) {
                 connectionType = ConnectionsManager.ConnectionTypeDownload | ((requestsCount & (downloadConnectionsCount - 1)) << 16);
@@ -3248,47 +3271,50 @@ public class FileLoadOperation {
                 }
             }
             if (isCdn) {
-                TLRPC.TL_upload_getCdnFile req = new TLRPC.TL_upload_getCdnFile();
+                TLMethod_upload_getCdnFile req = new TLMethod_upload_getCdnFile();
                 req.file_token = cdnToken;
                 req.offset = downloadOffset;
-                req.limit = currentDownloadChunkSize;
+                req.limit = chunkSize;
                 request = req;
                 flags |= ConnectionsManager.RequestFlagEnableUnauthorized;
             } else {
                 if (webLocation != null) {
-                    TLRPC.TL_upload_getWebFile req = new TLRPC.TL_upload_getWebFile();
+                    TLMethod_upload_getWebFile req = new TLMethod_upload_getWebFile();
                     req.location = webLocation;
                     req.offset = (int) downloadOffset;
-                    req.limit = currentDownloadChunkSize;
+                    req.limit = chunkSize;
                     request = req;
                 } else {
-                    TLRPC.TL_upload_getFile req = new TLRPC.TL_upload_getFile();
+                    TLMethod_upload_getFile req = new TLMethod_upload_getFile();
                     req.location = location;
                     req.offset = downloadOffset;
-                    req.limit = currentDownloadChunkSize;
-                    req.cdn_supported = true;
+                    req.limit = chunkSize;
+                    req.cdn_supported = !isPreloadVideoOperation;
                     request = req;
                 }
             }
-            requestedBytesCount += currentDownloadChunkSize;
+            requestedBytesCount += chunkSize;
             final RequestInfo requestInfo = new RequestInfo();
             requestInfos.add(requestInfo);
             requestInfo.offset = downloadOffset;
-            requestInfo.chunkSize = currentDownloadChunkSize;
+            requestInfo.chunkSize = chunkSize;
+            requestInfo.isCdn = isCdn;
             requestInfo.forceSmallChunk = forceSmallChunk;
             requestInfo.connectionType = connectionType;
 
-            if (!isPreloadVideoOperation && supportsPreloading && preloadStream != null && preloadedBytesRanges != null) {
+            if (!isCdn && !isPreloadVideoOperation && supportsPreloading && preloadStream != null && preloadedBytesRanges != null) {
                 PreloadRange range = preloadedBytesRanges.get(requestInfo.offset);
-                if (range != null) {
-                    requestInfo.response = new TLRPC.TL_upload_file();
+                if (range != null && range.length == Math.min(chunkSize, totalBytesCount - downloadOffset)) {
+                    requestInfo.response = new TLGen_upload_File_file();
                     try {
                         if (BuildVars.DEBUG_VERSION && range.length > Integer.MAX_VALUE) {
                             throw new RuntimeException("cast long to integer");
                         }
                         NativeByteBuffer buffer = new NativeByteBuffer((int) range.length);
                         preloadStream.seek(range.fileOffset);
-                        preloadStream.getChannel().read(buffer.buffer);
+                        while (buffer.buffer.hasRemaining()) {
+                            if (preloadStream.getChannel().read(buffer.buffer) <= 0) throw new java.io.EOFException();
+                        }
                         buffer.buffer.position(0);
                         requestInfo.response.bytes = buffer;
                         Utilities.stageQueue.postRunnable(() -> {
@@ -3309,8 +3335,8 @@ public class FileLoadOperation {
                 streamPriorityStartOffset = 0;
                 priorityRequestInfo = requestInfo;
             }
-            if (location instanceof TLRPC.TL_inputPeerPhotoFileLocation) {
-                TLRPC.TL_inputPeerPhotoFileLocation inputPeerPhotoFileLocation = (TLRPC.TL_inputPeerPhotoFileLocation) location;
+            if (location instanceof TLGen_InputFileLocation_inputPeerPhotoFileLocation) {
+                TLGen_InputFileLocation_inputPeerPhotoFileLocation inputPeerPhotoFileLocation = (TLGen_InputFileLocation_inputPeerPhotoFileLocation) location;
                 if (inputPeerPhotoFileLocation.photo_id == 0) {
                     requestReference(requestInfo);
                     continue;
@@ -3328,9 +3354,9 @@ public class FileLoadOperation {
                         return;
                     }
                     if (state == stateCancelling && (error != null ||
-                            !(response instanceof TLRPC.TL_upload_file) &&
-                            !(response instanceof TLRPC.TL_upload_webFile) &&
-                            !(response instanceof TLRPC.TL_upload_cdnFile))) {
+                            !(response instanceof TLGen_upload_File_file) &&
+                            !(response instanceof TLGen_upload_WebFile) &&
+                            !(response instanceof TLGen_upload_CdnFile_cdnFile))) {
                         return;
                     }
                     if (requestInfo.cancelled) {
@@ -3382,10 +3408,10 @@ public class FileLoadOperation {
                         if (error.code == -2000) {
                             onNotRunningRequestCancelled(requestInfo, connectionType);
                             return;
-                        } else if (FileRefController.isFileRefError(error.text)) {
+                        } else if (!requestInfo.isCdn && FileRefController.isFileRefError(error.text)) {
                             requestReference(requestInfo);
                             return;
-                        } else if (request instanceof TLRPC.TL_upload_getCdnFile) {
+                        } else if (request instanceof TLMethod_upload_getCdnFile) {
                             if (error.text.equals("FILE_TOKEN_INVALID")) {
                                 isCdn = false;
                                 clearOperation(requestInfo, false, false);
@@ -3394,45 +3420,43 @@ public class FileLoadOperation {
                             }
                         }
                     }
-                    if (response instanceof TLRPC.TL_upload_fileCdnRedirect) {
-                        TLRPC.TL_upload_fileCdnRedirect res = (TLRPC.TL_upload_fileCdnRedirect) response;
+                    if (response instanceof TLGen_upload_File_fileCdnRedirect) {
+                        TLGen_upload_File_fileCdnRedirect res = (TLGen_upload_File_fileCdnRedirect) response;
                         if (!res.file_hashes.isEmpty()) {
                             if (cdnHashes == null) {
                                 cdnHashes = new HashMap<>();
                             }
                             for (int a1 = 0; a1 < res.file_hashes.size(); a1++) {
-                                TLRPC.TL_fileHash hash = res.file_hashes.get(a1);
+                                TLGen_FileHash hash = res.file_hashes.get(a1);
                                 cdnHashes.put(hash.offset, hash);
                             }
                         }
-                        if (res.encryption_iv == null || res.encryption_key == null || res.encryption_iv.length != 16 || res.encryption_key.length != 32) {
+                        if (isPreloadVideoOperation || res.encryption_iv == null || res.encryption_key == null || res.encryption_iv.length != 16 || res.encryption_key.length != 32) {
                             error = new TLRPC.TL_error();
                             error.text = "bad redirect response";
                             error.code = 400;
                             processRequestResult(requestInfo, error);
                         } else {
                             isCdn = true;
-                            if (notCheckedCdnRanges == null) {
-                                if (totalBytesCount > 0) {
-                                    maxCdnParts = (int) ((totalBytesCount
-                                            + (long) cdnChunkCheckSize - 1L) / cdnChunkCheckSize);
-                                }
-                                notCheckedCdnRanges = new ArrayList<>();
-                                notCheckedCdnRanges.add(new Range(0, maxCdnParts));
-                            }
                             cdnDatacenterId = res.dc_id;
                             cdnIv = res.encryption_iv;
                             cdnKey = res.encryption_key;
                             cdnToken = res.file_token;
-
                             clearOperation(requestInfo, false, false);
+                            try {
+                                alignRangesToCdnParts();
+                            } catch (IOException e) {
+                                FileLog.e(e);
+                                onFail(false, 0);
+                                return;
+                            }
                             startDownloadRequest(connectionType);
                         }
-                    } else if (response instanceof TLRPC.TL_upload_cdnFileReuploadNeeded) {
+                    } else if (response instanceof TLGen_upload_CdnFile_cdnFileReuploadNeeded) {
                         if (!reuploadingCdn) {
                             clearOperation(requestInfo, false, false);
-                            TLRPC.TL_upload_cdnFileReuploadNeeded res = (TLRPC.TL_upload_cdnFileReuploadNeeded) response;
-                            TLRPC.TL_upload_reuploadCdnFile req = new TLRPC.TL_upload_reuploadCdnFile();
+                            TLGen_upload_CdnFile_cdnFileReuploadNeeded res = (TLGen_upload_CdnFile_cdnFileReuploadNeeded) response;
+                            TLMethod_upload_reuploadCdnFile req = new TLMethod_upload_reuploadCdnFile();
                             req.file_token = cdnToken;
                             req.request_token = res.request_token;
                             sendCdnAuxRequest(false, req, (auxRequest, response1, error1) -> {
@@ -3441,13 +3465,13 @@ public class FileLoadOperation {
                                     return;
                                 }
                                 if (response1 instanceof Vector) {
-                                    final Vector<TLRPC.TL_fileHash> vector = (Vector) response1;
+                                    final Vector<TLGen_FileHash> vector = (Vector) response1;
                                     if (!vector.objects.isEmpty()) {
                                         if (cdnHashes == null) {
                                             cdnHashes = new HashMap<>();
                                         }
                                         for (int a1 = 0; a1 < vector.objects.size(); a1++) {
-                                            final TLRPC.TL_fileHash hash = vector.objects.get(a1);
+                                            final TLGen_FileHash hash = vector.objects.get(a1);
                                             cdnHashes.put(hash.offset, hash);
                                         }
                                     }
@@ -3464,15 +3488,15 @@ public class FileLoadOperation {
                             });
                         }
                     } else {
-                        if (response instanceof TLRPC.TL_upload_file) {
-                            requestInfo.response = (TLRPC.TL_upload_file) response;
-                        } else if (response instanceof TLRPC.TL_upload_webFile) {
-                            requestInfo.responseWeb = (TLRPC.TL_upload_webFile) response;
+                        if (response instanceof TLGen_upload_File_file) {
+                            requestInfo.response = (TLGen_upload_File_file) response;
+                        } else if (response instanceof TLGen_upload_WebFile) {
+                            requestInfo.responseWeb = (TLGen_upload_WebFile) response;
                             if (totalBytesCount == 0 && requestInfo.responseWeb.size != 0) {
                                 totalBytesCount = requestInfo.responseWeb.size;
                             }
                         } else {
-                            requestInfo.responseCdn = (TLRPC.TL_upload_cdnFile) response;
+                            requestInfo.responseCdn = (TLGen_upload_CdnFile_cdnFile) response;
                         }
                         if (response != null) {
                             if (currentType == ConnectionsManager.FileTypeAudio) {
@@ -3533,9 +3557,7 @@ public class FileLoadOperation {
         int targetMaxRequests = bigChunk || isStory
                 ? maxDownloadRequestsBig
                 : maxDownloadRequests;
-        if (useDownloadByteBudget && !wsBypassDownloadProfile) {
-            targetMaxRequests = downloadByteBudget / targetChunkSize;
-        }
+        targetMaxRequests = requestLimit(targetChunkSize, targetMaxRequests);
         if (currentDownloadChunkSize == targetChunkSize
                 && currentMaxDownloadRequests == targetMaxRequests) {
             return false;
@@ -3553,7 +3575,7 @@ public class FileLoadOperation {
                     + " bypass=" + wsBypassDownloadProfile);
         }
         if (deferRestart) {
-            Utilities.stageQueue.postRunnable(() -> startDownloadRequest(-1));
+            if (!postDownloadRestart()) onFail(false, 0);
             return true;
         }
         return false;
@@ -3606,9 +3628,5 @@ public class FileLoadOperation {
             return true;
         }
         return isVideoDocument && downloadedBytes >= (preloadPrefixSize > 0 ? preloadPrefixSize : 1024 * 1024);
-    }
-
-    private int getMaxCancelledBytesPerConnection() {
-        return isStory && !DownloadSpeedEstimator.isFast() ? 256 * 1024 : 1024 * 1024;
     }
 }

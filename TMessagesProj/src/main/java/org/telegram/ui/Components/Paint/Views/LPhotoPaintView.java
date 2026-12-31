@@ -73,6 +73,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
@@ -1298,6 +1299,21 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
             }
 
             @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                final int available = MeasureSpec.getSize(widthMeasureSpec) / getChildCount() - dp(8);
+                float maxWidth = 0;
+                for (int i = 0; i < getChildCount(); ++i) {
+                    final TextView tab = (TextView) getChildAt(i);
+                    maxWidth = Math.max(maxWidth, tab.getPaint().measureText(tab.getText().toString()) / tab.getPaint().getTextSize() * dp(14));
+                }
+                final float textSize = maxWidth > available && available > 0 ? 14f * available / maxWidth : 14f;
+                for (int i = 0; i < getChildCount(); ++i) {
+                    ((TextView) getChildAt(i)).setTextSize(TypedValue.COMPLEX_UNIT_DIP, textSize);
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
+
+            @Override
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
 
@@ -1333,7 +1349,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
                 switchTab(0);
             }
         });
-        tabsLayout.addView(drawTab, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
+        tabsLayout.addView(drawTab, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL));
 
         stickerTab = new TextView(context);
         stickerTab.setText(LocaleController.getString(R.string.PhotoEditorSticker).toUpperCase());
@@ -1346,7 +1362,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
         stickerTab.setTypeface(AndroidUtilities.bold());
         stickerTab.setAlpha(0.6f);
         stickerTab.setSingleLine();
-        tabsLayout.addView(stickerTab, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
+        tabsLayout.addView(stickerTab, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL));
 
         textTab = new TextView(context);
         textTab.setText(LocaleController.getString(R.string.PhotoEditorText).toUpperCase());
@@ -1364,7 +1380,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
                 createText(true);
             }
         });
-        tabsLayout.addView(textTab, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
+        tabsLayout.addView(textTab, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL));
     }
 
     private View getBarView(int index) {
@@ -1523,7 +1539,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
             }
 
             @Override
-            public TLRPC.User getCurrentUser() {
+            public TLGen_User getCurrentUser() {
                 return UserConfig.getInstance(currentAccount).getCurrentUser();
             }
 
@@ -2288,8 +2304,8 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
     }
 
     @Override
-    public List<TLRPC.InputDocument> getMasks() {
-        ArrayList<TLRPC.InputDocument> result = null;
+    public List<TLGen_InputDocument> getMasks() {
+        ArrayList<TLGen_InputDocument> result = null;
         int count = entitiesView.getChildCount();
         for (int a = 0; a < count; a++) {
             View child = entitiesView.getChildAt(a);
@@ -2298,7 +2314,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
                 if (result == null) {
                     result = new ArrayList<>();
                 }
-                TLRPC.TL_inputDocument inputDocument = new TLRPC.TL_inputDocument();
+                TLGen_InputDocument_inputDocument inputDocument = new TLGen_InputDocument_inputDocument();
                 inputDocument.id = document.id;
                 inputDocument.access_hash = document.access_hash;
                 inputDocument.file_reference = document.file_reference;
@@ -2326,7 +2342,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
                                     if (result == null) {
                                         result = new ArrayList<>();
                                     }
-                                    TLRPC.TL_inputDocument inputDocument = new TLRPC.TL_inputDocument();
+                                    TLGen_InputDocument_inputDocument inputDocument = new TLGen_InputDocument_inputDocument();
                                     inputDocument.id = document.id;
                                     inputDocument.access_hash = document.access_hash;
                                     inputDocument.file_reference = document.file_reference;
@@ -3072,7 +3088,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
     }
 
     private StickerPosition calculateStickerPosition(TLRPC.Document document) {
-        TLRPC.TL_maskCoords maskCoords = null;
+        TLGen_MaskCoords maskCoords = null;
 
         for (int a = 0; a < document.attributes.size(); a++) {
             TLRPC.DocumentAttribute attribute = document.attributes.get(a);
@@ -3125,7 +3141,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
         }
     }
 
-    private PhotoFace getRandomFaceWithVacantAnchor(int anchor, long documentId, TLRPC.TL_maskCoords maskCoords) {
+    private PhotoFace getRandomFaceWithVacantAnchor(int anchor, long documentId, TLGen_MaskCoords maskCoords) {
         if (anchor < 0 || anchor > 3 || faces.isEmpty()) {
             return null;
         }
@@ -3145,7 +3161,7 @@ public class LPhotoPaintView extends SizeNotifierFrameLayoutPhoto implements IPh
         return selectedFace;
     }
 
-    private boolean isFaceAnchorOccupied(PhotoFace face, int anchor, long documentId, TLRPC.TL_maskCoords maskCoords) {
+    private boolean isFaceAnchorOccupied(PhotoFace face, int anchor, long documentId, TLGen_MaskCoords maskCoords) {
         PointF anchorPoint = face.getPointForAnchor(anchor);
         if (anchorPoint == null) {
             return true;

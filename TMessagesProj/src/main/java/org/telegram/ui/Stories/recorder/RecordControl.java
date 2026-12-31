@@ -345,7 +345,7 @@ public class RecordControl extends View implements FlashViews.Invertable {
     }
 
     private final Runnable onRecordLongPressRunnable = () -> {
-        if (recording || hasCheck()) {
+        if (!touch || recording || recordingLoading || hasCheck()) {
             return;
         }
         if (!delegate.canRecordAudio()) {
@@ -786,10 +786,13 @@ public class RecordControl extends View implements FlashViews.Invertable {
             AndroidUtilities.cancelRunOnUIThread(onRecordLongPressRunnable);
             AndroidUtilities.cancelRunOnUIThread(onFlipLongPressRunnable);
 
-            if (!recording && lockButton.isPressed()) {
+            final boolean cancelled = action == MotionEvent.ACTION_CANCEL;
+            if (longpressRecording && !recording) {
+                delegate.onVideoRecordEnd(false);
+            } else if (!cancelled && !recording && lockButton.isPressed()) {
                 delegate.onGalleryClick();
             } else if (recording && longpressRecording) {
-                if (lockButton.isPressed()) {
+                if (!cancelled && lockButton.isPressed()) {
                     longpressRecording = false;
                     lockedT.set(1, true);
                     delegate.onVideoRecordLocked();
@@ -799,7 +802,7 @@ public class RecordControl extends View implements FlashViews.Invertable {
                     this.recordingLoading = true;
                     delegate.onVideoRecordEnd(false);
                 }
-            } else if (recordButton.isPressed()) {
+            } else if (!cancelled && recordButton.isPressed()) {
                 if (hasCheck()) {
                     delegate.onCheckClick();
                 } else if (!startModeIsVideo && !recording && !longpressRecording) {
@@ -826,7 +829,7 @@ public class RecordControl extends View implements FlashViews.Invertable {
 
             longpressRecording = false;
 
-            if (flipButton.isPressed()) {
+            if (!cancelled && flipButton.isPressed()) {
                 rotateFlip(180);
                 delegate.onFlipClick();
             }

@@ -97,7 +97,34 @@ public class CryptoCard extends BaseInfoCard {
     private boolean lifecycleAttached;
     private long lifecycleGeneration;
     private InfoCardRates.CallbackHandle ratesCallback;
-    private final Runnable warmupRunnable = () -> requestRates(true);
+    private long delayedAt;
+    private final Runnable delayedRequest = () -> {
+        if (delayedAt != 0 && getWindowVisibility() == VISIBLE) requestRates(errorState);
+    };
+
+    private void scheduleRequest(long delay) {
+        delayedAt = android.os.SystemClock.elapsedRealtime() + delay;
+        armRequest();
+    }
+
+    private void armRequest() {
+        removeCallbacks(delayedRequest);
+        if (delayedAt != 0 && lifecycleAttached && getWindowVisibility() == VISIBLE) {
+            postDelayed(delayedRequest, Math.max(0L, delayedAt - android.os.SystemClock.elapsedRealtime()));
+        }
+    }
+
+    private void cancelRequestTimer() {
+        delayedAt = 0;
+        removeCallbacks(delayedRequest);
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) armRequest();
+        else removeCallbacks(delayedRequest);
+    }
 
     @Override
     protected void onAttachedToWindow() {
@@ -121,8 +148,7 @@ public class CryptoCard extends BaseInfoCard {
         startLoading();
         if (!warmupDone && !force) {
             warmupDone = true;
-            removeCallbacks(warmupRunnable);
-            postDelayed(warmupRunnable, WARMUP_MS);
+            scheduleRequest(WARMUP_MS);
         } else {
             requestRates(force);
         }
@@ -130,6 +156,11 @@ public class CryptoCard extends BaseInfoCard {
 
     private void requestRates(boolean force) {
         if (!lifecycleAttached || !isAttachedToWindow()) return;
+        if (getWindowVisibility() != VISIBLE) {
+            if (delayedAt == 0 && ratesCallback == null) scheduleRequest(0);
+            return;
+        }
+        cancelRequestTimer();
         if (ratesCallback != null) ratesCallback.cancel();
         final long generation = lifecycleGeneration;
         ratesCallback = InfoCardRates.fetchWeak(force, () -> {
@@ -146,7 +177,7 @@ public class CryptoCard extends BaseInfoCard {
             return;
         }
         errorState = false;
-        removeCallbacks(retryRunnable);
+        cancelRequestTimer();
         retryAttempt = 0;
         setIcon(iconRes);
         String ccy = resolveCardCurrency(getCardId(), InfoCardsConfig.getTargetCurrency(getCardId()));
@@ -166,10 +197,6 @@ public class CryptoCard extends BaseInfoCard {
     private static final long RETRY_MAX_MS = 60_000;
     private static final int RETRY_SHOW_AFTER = 3;
     private int retryAttempt = 0;
-    private final Runnable retryRunnable = () -> {
-        if (lifecycleAttached && isAttachedToWindow() && errorState) onUpdateData(true);
-    };
-
     private void setErrorState() {
         errorState = true;
         if (retryAttempt < RETRY_SHOW_AFTER) {
@@ -179,9 +206,8 @@ public class CryptoCard extends BaseInfoCard {
             setText(LocaleController.getString(R.string.Retry), true);
             stopLoading();
         }
-        removeCallbacks(retryRunnable);
         long delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS << Math.min(retryAttempt, 16));
-        postDelayed(retryRunnable, delay);
+        scheduleRequest(delay);
         retryAttempt++;
     }
 
@@ -189,8 +215,7 @@ public class CryptoCard extends BaseInfoCard {
     protected void onDetachedFromWindow() {
         lifecycleAttached = false;
         lifecycleGeneration++;
-        removeCallbacks(retryRunnable);
-        removeCallbacks(warmupRunnable);
+        cancelRequestTimer();
         if (ratesCallback != null) {
             ratesCallback.cancel();
             ratesCallback = null;

@@ -50,7 +50,7 @@ public final class GesturePreview extends SettingsPreview {
     private final Result result;
 
     private static final class Result extends ChatActionCell {
-        private final Theme.ResourcesProvider colors;
+        private final org.telegram.ui.ActionBar.ServiceFill labelFill;
         private final AnimatedTextView.AnimatedTextDrawable label =
                 new AnimatedTextView.AnimatedTextDrawable(true, false, false);
         private final android.graphics.Path background = new android.graphics.Path();
@@ -64,7 +64,7 @@ public final class GesturePreview extends SettingsPreview {
 
         Result(Context context, BaseFragment owner) {
             super(context, false, owner.getResourceProvider(), false);
-            colors = owner.getResourceProvider();
+            labelFill = new org.telegram.ui.ActionBar.ServiceFill(owner.getResourceProvider());
             label.setCallback(this);
             label.setStableBaseline(true);
             label.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -135,15 +135,11 @@ public final class GesturePreview extends SettingsPreview {
             float half = label.getCurrentWidth() * .5f + dp(8);
             float cx = getWidth() * .5f;
             int parentHeight = getParent() instanceof View v ? v.getMeasuredHeight() : height;
-            if (colors != null) colors.applyServiceShaderMatrix(getWidth(), parentHeight, 0, dp(4));
-            else Theme.applyServiceShaderMatrix(getWidth(), parentHeight, 0, dp(4));
+            labelFill.setPosition(getWidth(), parentHeight, 0, dp(4));
             background.rewind();
             background.addRoundRect(cx - half, dp(4), cx + half, height - dp(4), radius, radius,
                     android.graphics.Path.Direction.CW);
-            canvas.drawPath(background, getThemedPaint(Theme.key_paint_chatActionBackground));
-            if (hasGradientService()) {
-                canvas.drawPath(background, getThemedPaint(Theme.key_paint_chatActionBackgroundDarken));
-            }
+            canvas.drawPath(background, labelFill.getPaint(org.telegram.ui.ActionBar.ServiceType.ACTION, 1f));
             label.setTextColor(getThemedPaint(Theme.key_paint_chatActionText).getColor());
             label.setBounds(0, 0, getWidth(), height);
             int save = canvas.save();

@@ -93,6 +93,11 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         this.resourcesProvider = resourcesProvider;
     }
 
+    private static boolean motionEnabled() {
+        return SharedConfig.animationsEnabled() && (Build.VERSION.SDK_INT >= 26
+                ? ValueAnimator.areAnimatorsEnabled() : AndroidUtilities.getAnimatorDurationScale() > 0f);
+    }
+
     public void setState(State state, boolean animate) {
         Resources resources = getContext().getResources();
         int iconId = getStaticIcon(state);
@@ -104,16 +109,17 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
                 ? ((IconResources) resources).getReplacementGeneration() : -1L;
         int densityDpi = resources.getDisplayMetrics().densityDpi;
         boolean sameResources = hasSameIconResources(resources);
-        boolean packAnimationsEnabled = SharedConfig.animationsEnabled();
-        packAnimationsEnabled &= isAttachedToWindow()
-                && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
+        boolean packAnimationsEnabled = isAttachedToWindow() && motionEnabled();
         if (animate && state == currentState && usePack == usesStaticGlyph
                 && selection == lastPackSelection && generation == lastPackGeneration && densityDpi == lastDensityDpi
-                && sameResources && (packAnimator == null || packAnimationsEnabled)) {
+                && sameResources && ((packAnimator == null && animatingState == null) || packAnimationsEnabled)) {
             return;
         }
         boolean samePack = selection == lastPackSelection && generation == lastPackGeneration
                 && sameResources;
+        if (!samePack) {
+            formatDrawable = null;
+        }
         lastPackSelection = selection;
         lastPackGeneration = generation;
         lastDensityDpi = densityDpi;
@@ -192,7 +198,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         packDrawable = null;
         packTransition = null;
         setScaleType(ScaleType.FIT_CENTER);
-        if (!animate || fromState == null || getState(fromState, currentState) == null) {
+        if (!animate || !packAnimationsEnabled || fromState == null || getState(fromState, currentState) == null) {
             RLottieDrawable drawable = stateMap.get(getAnyState(currentState));
             drawable.stop();
 
@@ -222,7 +228,8 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
             pendingLottieStart = () -> {
                 pendingLottieStart = null;
                 if (getAnimatedDrawable() == drawable && packDrawable == null) {
-                    drawable.start();
+                    if (motionEnabled()) drawable.start();
+                    else setState(currentState, false);
                 }
             };
             AndroidUtilities.runOnUIThread(pendingLottieStart);
@@ -309,9 +316,10 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         dictationPressed = false;
         dictationPress.set(0f, true);
         State desired = getCurrentState();
-        cancelPendingAnimation();
-        if (desired != null && packDrawable != null) {
+        if (desired != null && (packDrawable != null || animatingState != null)) {
             setState(desired, false);
+        } else {
+            cancelPendingAnimation();
         }
         super.onDetachedFromWindow();
     }
@@ -334,11 +342,13 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
     @Override
     protected void onDraw(Canvas canvas) {
         refreshIconResources();
-        if (packAnimator != null && (!SharedConfig.animationsEnabled()
-                || (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()))) {
+        final boolean pending = packAnimator != null || animatingState != null;
+        final boolean enabled = !(pending || currentState == State.DICTATION || formatProgress.isInProgress()
+                || formatProgress.getTargetValue() != (formatMode ? 1f : 0f)) || motionEnabled();
+        if (!enabled && pending) {
             setState(getCurrentState(), false);
         }
-        final float p = formatProgress.set(formatMode);
+        final float p = formatProgress.set(formatMode, !enabled);
         final float cx = getWidth() / 2f, cy = getHeight() / 2f;
         if (p < 1) {
             final boolean layer = p > 0;
@@ -350,8 +360,6 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
             final float s = 0.4f + 0.6f * (1f - p);
             float pressScale = 1f;
             if (currentState == State.DICTATION) {
-                boolean enabled = SharedConfig.animationsEnabled()
-                        && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
                 pressScale -= .14f * dictationPress.set(enabled && dictationPressed, !enabled);
             }
             canvas.scale(s * pressScale, s * pressScale, cx, cy);

@@ -24,11 +24,9 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.BackDrawable;
@@ -48,13 +46,11 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.FiltersSetupActivity;
 import org.telegram.ui.UsersSelectActivity;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Set;
 
 import app.nimarkogram.messenger.ui.MessageMenuTelegramPlus;
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.chats.filters.MessagesFilterHelper;
+import app.nimarkogram.messenger.chats.filters.MessagesFilterHelper.ChatSelection;
 
 public class MessageFiltersPreferencesActivity extends BaseFragment {
 
@@ -271,32 +267,14 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
             } else if (position == exclusionsRow) {
                 final int account = currentAccount;
                 final long ownerUid = UserConfig.getInstance(account).getClientUserId();
-                AndroidUtilities.runOnUIThread(() -> {
-                    UsersSelectActivity activity = getUsersSelectActivity(account);
-                    activity.setDelegate((ids, unused) -> {
-                        MessagesFilterHelper messagesFilterHelper = MessagesFilterHelper.INSTANCE;
-
-                        Set<Long> chatIds = new HashSet<>(ids);
-                        Set<String> excludedChats = new HashSet<>(messagesFilterHelper.getArrayList(
-                                account, messagesFilterHelper.getExcludedList()));
-
-                        excludedChats.clear();
-
-                        if (!chatIds.isEmpty()) {
-                            for (Long id : chatIds) {
-                                if (DialogObject.isUserDialog(id) || DialogObject.isChatDialog(id)) {
-                                    excludedChats.add(String.valueOf(id));
-                                }
-                            }
-                        }
-
-                        messagesFilterHelper.saveArrayList(account, ownerUid,
-                                new ArrayList<>(excludedChats), messagesFilterHelper.getExcludedList());
-
+                if (ownerUid <= 0) return;
+                UsersSelectActivity picker = getUsersSelectActivity(account);
+                picker.setDelegate((ids, flags) -> {
+                    if (AppConfig.setMsgFiltersExcludedChats(account, ownerUid, ChatSelection.encode(ids, flags))) {
                         notifyRowChanged(exclusionsRow);
-                    });
-                    presentFragment(activity);
-                }, 300);
+                    }
+                });
+                presentFragment(picker);
             } else if (position == detectEntitiesRow) {
                 AppConfig.putBoolean("msgFiltersDetectEntities", !AppConfig.isMsgFiltersDetectEntities());
                 if (view instanceof NotificationsCheckCell) {
@@ -553,12 +531,12 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                         cell.set(IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom,
                                 R.drawable.msg_contacts, getString(R.string.NM_MF_ChatWhitelist),
                                 getString(R.string.NM_PV_Only),
-                                String.valueOf(countCsvIds(AppConfig.getMsgFiltersChatWhitelist(currentAccount))), false);
+                                String.valueOf(new ChatSelection(AppConfig.getMsgFiltersChatWhitelist(currentAccount)).size()), false);
                     } else if (position == chatBlacklistRow) {
                         cell.set(IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom,
                                 R.drawable.msg_block, getString(R.string.NM_MF_ChatBlacklist),
                                 getString(R.string.NM_PV_Never),
-                                String.valueOf(countCsvIds(AppConfig.getMsgFiltersChatBlacklist(currentAccount))), false);
+                                String.valueOf(new ChatSelection(AppConfig.getMsgFiltersChatBlacklist(currentAccount)).size()), false);
                     }
                     break;
                 }
@@ -740,13 +718,11 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
                 || regexDraft != null && !TextUtils.equals(AppConfig.getMsgFiltersRegexPatterns(), regexDraft);
     }
 
-    private static int countCsvIds(String csv) {
-        if (csv == null || csv.isEmpty()) return 0;
-        int n = 0;
-        for (String tok : csv.split(",")) {
-            if (!tok.trim().isEmpty()) n++;
-        }
-        return n;
+    private UsersSelectActivity chatPicker(String csv) {
+        ChatSelection selection = new ChatSelection(csv);
+        UsersSelectActivity picker = new UsersSelectActivity(true, selection.chats(), selection.flags);
+        picker.setCurrentAccount(currentAccount);
+        return picker;
     }
 
     private void presentChatPicker(boolean whitelist) {
@@ -756,32 +732,13 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
         String currentCsv = whitelist
                 ? AppConfig.getMsgFiltersChatWhitelist(account)
                 : AppConfig.getMsgFiltersChatBlacklist(account);
-        ArrayList<Long> initial = new ArrayList<>();
-        if (currentCsv != null && !currentCsv.isEmpty()) {
-            for (String tok : currentCsv.split(",")) {
-                String t = tok.trim();
-                if (t.isEmpty()) continue;
-                try { initial.add(Long.parseLong(t)); } catch (NumberFormatException ignored) {}
-            }
-        }
-        UsersSelectActivity picker = new UsersSelectActivity(true, initial, 0);
-        picker.setDelegate((ids, unused) -> {
-            StringBuilder sb = new StringBuilder();
-            if (ids != null) {
-                for (int i = 0; i < ids.size(); i++) {
-                    if (i > 0) sb.append(',');
-                    sb.append(ids.get(i));
-                }
-            }
-            if (whitelist) {
-                if (AppConfig.setMsgFiltersChatWhitelist(account, ownerUid, sb.toString())) {
-                    notifyRowChanged(chatWhitelistRow);
-                }
-            } else {
-                if (AppConfig.setMsgFiltersChatBlacklist(account, ownerUid, sb.toString())) {
-                    notifyRowChanged(chatBlacklistRow);
-                }
-            }
+        UsersSelectActivity picker = chatPicker(currentCsv);
+        picker.setDelegate((ids, flags) -> {
+            String selected = ChatSelection.encode(ids, flags);
+            boolean saved = whitelist
+                    ? AppConfig.setMsgFiltersChatWhitelist(account, ownerUid, selected)
+                    : AppConfig.setMsgFiltersChatBlacklist(account, ownerUid, selected);
+            if (saved) notifyRowChanged(whitelist ? chatWhitelistRow : chatBlacklistRow);
         });
         presentFragment(picker);
     }
@@ -842,33 +799,7 @@ public class MessageFiltersPreferencesActivity extends BaseFragment {
     }
 
     private UsersSelectActivity getUsersSelectActivity(int account) {
-        MessagesFilterHelper messagesFilterHelper = MessagesFilterHelper.INSTANCE;
-
-        ArrayList<Long> chatsList = new ArrayList<>();
-        ArrayList<String> savedChats = messagesFilterHelper.getArrayList(
-                account, messagesFilterHelper.getExcludedList());
-
-        for (String chatIdStr : savedChats) {
-            long chatId;
-            try {
-                chatId = Long.parseLong(chatIdStr);
-            } catch (NumberFormatException e) {
-                continue;
-            }
-
-            TLRPC.User user = getMessagesController().getUser(chatId);
-            TLRPC.Chat chat = getMessagesController().getChat(-chatId);
-
-            if (user != null) {
-                chatsList.add(user.id);
-            } else if (chat != null) {
-                chatsList.add(-chat.id);
-            }
-        }
-
-        UsersSelectActivity activity = new UsersSelectActivity(true, chatsList, 0);
-
-        return activity;
+        return chatPicker(AppConfig.getMsgFiltersExcludedChats(account));
     }
 
 }

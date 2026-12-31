@@ -1,0 +1,67 @@
+Subject: Paint the whole macroblock area of mpegvideo dummy frames
+From: Michael Niedermayer <michael@niedermayer.cc>
+Date: Sat, 12 Dec 2026 01:51:59 +0100
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/af516a825765755bd908383cde3880fff38df02f
+
+diff --git a/libavcodec/mpegvideo_dec.c b/libavcodec/mpegvideo_dec.c
+index 1a7161c7ac82..08e71ef0d844 100644
+--- a/libavcodec/mpegvideo_dec.c
++++ b/libavcodec/mpegvideo_dec.c
+@@ -290,21 +290,23 @@
+     return 0;
+ }
+
+-static void color_frame(AVFrame *frame, int luma)
+-{
++static void color_frame(const MpegEncContext *s, AVFrame *frame, int luma)
++{
++    int width  = s->mb_width  * (16 >> s->avctx->lowres);
++    int height = s->mb_height * (16 >> s->avctx->lowres);
+     int h_chroma_shift, v_chroma_shift;
+
+-    for (int i = 0; i < frame->height; i++)
+-        memset(frame->data[0] + frame->linesize[0] * i, luma, frame->width);
++    for (int i = 0; i < height; i++)
++        memset(frame->data[0] + frame->linesize[0] * i, luma, width);
+
+     if (!frame->data[1])
+         return;
+     av_pix_fmt_get_chroma_sub_sample(frame->format, &h_chroma_shift, &v_chroma_shift);
+-    for (int i = 0; i < AV_CEIL_RSHIFT(frame->height, v_chroma_shift); i++) {
++    for (int i = 0; i < AV_CEIL_RSHIFT(height, v_chroma_shift); i++) {
+         memset(frame->data[1] + frame->linesize[1] * i,
+-               0x80, AV_CEIL_RSHIFT(frame->width, h_chroma_shift));
++               0x80, AV_CEIL_RSHIFT(width, h_chroma_shift));
+         memset(frame->data[2] + frame->linesize[2] * i,
+-               0x80, AV_CEIL_RSHIFT(frame->width, h_chroma_shift));
++               0x80, AV_CEIL_RSHIFT(width, h_chroma_shift));
+     }
+ }
+
+@@ -331,7 +333,7 @@
+             return ret;
+
+         if (!avctx->hwaccel)
+-            color_frame(s->last_pic.ptr->f, luma_val);
++            color_frame(s, s->last_pic.ptr->f, luma_val);
+     }
+     if (!s->next_pic.ptr && s->pict_type == AV_PICTURE_TYPE_B) {
+         /* Allocate a dummy frame */
+@@ -340,7 +342,7 @@
+             return ret;
+
+         if (!avctx->hwaccel)
+-            color_frame(s->next_pic.ptr->f, luma_val);
++            color_frame(s, s->next_pic.ptr->f, luma_val);
+     }
+
+     av_assert0(s->pict_type == AV_PICTURE_TYPE_I || (s->last_pic.ptr &&
+@@ -398,7 +400,7 @@
+         return ret;
+
+     if (s->avctx->debug & FF_DEBUG_NOMC)
+-        color_frame(s->cur_pic.ptr->f, 0x80);
++        color_frame(s, s->cur_pic.ptr->f, 0x80);
+
+     return 0;
+ }

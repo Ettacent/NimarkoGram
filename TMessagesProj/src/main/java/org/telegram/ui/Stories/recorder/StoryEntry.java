@@ -49,6 +49,7 @@ import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
 import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.AnimatedFileNative;
@@ -77,12 +78,12 @@ public class StoryEntry {
     public boolean isEditSaved;
     public double fileDuration = -1;
     public boolean editedMedia, editedCaption, editedPrivacy;
-    public ArrayList<TL_stories.MediaArea> editedMediaAreas;
+    public ArrayList<TLGen_MediaArea> editedMediaAreas;
 
     public boolean isRepost;
     public boolean isShare;
     public CharSequence repostPeerName;
-    public TLRPC.Peer repostPeer;
+    public TLGen_Peer repostPeer;
     public int repostStoryId;
     public String repostCaption;
     public TLRPC.MessageMedia repostMedia;
@@ -94,7 +95,7 @@ public class StoryEntry {
     public TLRPC.TL_error error;
 
     public String audioPath;
-    public TLRPC.InputDocument audioDocument;
+    public TLGen_InputDocument audioDocument;
     public String audioAuthor, audioTitle;
     public long audioDuration;
     public long audioOffset;
@@ -146,7 +147,7 @@ public class StoryEntry {
     public float roundLeft, roundRight = 1;
     public float roundVolume = 1;
 
-    public TLRPC.InputPeer peer;
+    public TLGen_InputPeer peer;
     public HashSet<Integer> albums;
 
     public Drawable backgroundDrawable;
@@ -158,7 +159,7 @@ public class StoryEntry {
     public CharSequence caption;
     public boolean captionEntitiesAllowed = true;
     public StoryPrivacyBottomSheet.StoryPrivacy privacy;
-    public final ArrayList<TLRPC.InputPrivacyRule> privacyRules = new ArrayList<>();
+    public final ArrayList<TLGen_InputPrivacyRule> privacyRules = new ArrayList<>();
 
     public void setPrivacy(StoryPrivacyBottomSheet.StoryPrivacy value) {
         privacy = value;
@@ -179,7 +180,7 @@ public class StoryEntry {
         return !requiresPrivacy() || matchesPrivacy(privacyRules);
     }
 
-    public boolean matchesPrivacy(ArrayList<TLRPC.InputPrivacyRule> rules) {
+    public boolean matchesPrivacy(ArrayList<TLGen_InputPrivacyRule> rules) {
         StoryPrivacyBottomSheet.StoryPrivacy selected = privacy != null
                 ? privacy : new StoryPrivacyBottomSheet.StoryPrivacy(privacyRules);
         return !selected.isShare() && selected.matchesRules(rules);
@@ -207,8 +208,8 @@ public class StoryEntry {
     public File paintEntitiesFile;
     public long averageDuration = 5000;
     public ArrayList<VideoEditedInfo.MediaEntity> mediaEntities;
-    public List<TLRPC.InputDocument> stickers;
-    public List<TLRPC.InputDocument> editStickers;
+    public List<TLGen_InputDocument> stickers;
+    public List<TLGen_InputDocument> editStickers;
     public File messageFile;
     public File messageVideoMaskFile;
     public File backgroundFile;
@@ -236,7 +237,7 @@ public class StoryEntry {
         }
         if (messageObjects != null && messageObjects.size() == 1) {
             final MessageObject messageObject = messageObjects.get(0);
-            if (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftUnique) {
+            if (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.action instanceof TLGen_MessageAction_messageActionStarGiftUnique) {
                 return true;
             }
         }
@@ -799,7 +800,7 @@ public class StoryEntry {
             return false;
         }
         long dialogId = messageObject.getDialogId();
-        TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-dialogId);
+        TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-dialogId);
         if (chat != null && chat.noforwards) {
             return false;
         }
@@ -819,9 +820,9 @@ public class StoryEntry {
 
     public static Boolean useForwardForRepost(MessageObject messageObject) {
         if (messageObject == null || messageObject.messageOwner == null) return null;
-        TLRPC.Peer peer = messageObject.messageOwner.peer_id;
+        TLGen_Peer peer = messageObject.messageOwner.peer_id;
         long dialogId = DialogObject.getPeerDialogId(peer);
-        TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-dialogId);
+        TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-dialogId);
         if (chat != null && chat.noforwards || !ChatObject.isChannelAndNotMegaGroup(chat)) {
             if (messageObject.messageOwner.fwd_from != null && messageObject.messageOwner.fwd_from.from_id != null && (messageObject.messageOwner.fwd_from.flags & 4) != 0) {
                 dialogId = DialogObject.getPeerDialogId(messageObject.messageOwner.fwd_from.from_id);
@@ -1231,6 +1232,8 @@ public class StoryEntry {
                 break;
             }
             final StoryEntry next = this.copy(true);
+            next.draftId = 0;
+            next.isDraft = false;
             next.left = this.left + (float) runDuration / duration;
             next.right = this.left + (float) (runDuration + thisDuration) / duration;
             next.caption = "";
@@ -1547,14 +1550,14 @@ public class StoryEntry {
         if (storyItem == null || storyItem.media == null) {
             return;
         }
-        final TLRPC.TL_messages_getAttachedStickers req = new TLRPC.TL_messages_getAttachedStickers();
+        final TLMethod_messages_getAttachedStickers req = new TLMethod_messages_getAttachedStickers();
         if (storyItem.media.photo != null) {
             TLRPC.Photo photo = (TLRPC.Photo) storyItem.media.photo;
             if (!photo.has_stickers) {
                 return;
             }
-            TLRPC.TL_inputStickeredMediaPhoto inputStickeredMediaPhoto = new TLRPC.TL_inputStickeredMediaPhoto();
-            inputStickeredMediaPhoto.id = new TLRPC.TL_inputPhoto();
+            TLGen_InputStickeredMedia_inputStickeredMediaPhoto inputStickeredMediaPhoto = new TLGen_InputStickeredMedia_inputStickeredMediaPhoto();
+            inputStickeredMediaPhoto.id = new TLGen_InputPhoto_inputPhoto();
             inputStickeredMediaPhoto.id.id = photo.id;
             inputStickeredMediaPhoto.id.access_hash = photo.access_hash;
             inputStickeredMediaPhoto.id.file_reference = photo.file_reference;
@@ -1567,8 +1570,8 @@ public class StoryEntry {
             if (!MessageObject.isDocumentHasAttachedStickers(document)) {
                 return;
             }
-            TLRPC.TL_inputStickeredMediaDocument inputStickeredMediaDocument = new TLRPC.TL_inputStickeredMediaDocument();
-            inputStickeredMediaDocument.id = new TLRPC.TL_inputDocument();
+            TLGen_InputStickeredMedia_inputStickeredMediaDocument inputStickeredMediaDocument = new TLGen_InputStickeredMedia_inputStickeredMediaDocument();
+            inputStickeredMediaDocument.id = new TLGen_InputDocument_inputDocument();
             inputStickeredMediaDocument.id.id = document.id;
             inputStickeredMediaDocument.id.access_hash = document.access_hash;
             inputStickeredMediaDocument.id.file_reference = document.file_reference;
@@ -1585,19 +1588,19 @@ public class StoryEntry {
                 editStickers = new ArrayList<>();
                 Vector vector = (Vector) response;
                 for (int i = 0; i < vector.objects.size(); ++i) {
-                    TLRPC.StickerSetCovered setCovered = (TLRPC.StickerSetCovered) vector.objects.get(i);
+                    TLGen_StickerSetCovered setCovered = (TLGen_StickerSetCovered) vector.objects.get(i);
                     TLRPC.Document document = setCovered.cover;
                     if (document == null && !setCovered.covers.isEmpty()) {
                         document = setCovered.covers.get(0);
                     }
-                    if (document == null && setCovered instanceof TLRPC.TL_stickerSetFullCovered) {
-                        TLRPC.TL_stickerSetFullCovered fullCovered = ((TLRPC.TL_stickerSetFullCovered) setCovered);
+                    if (document == null && setCovered instanceof TLGen_StickerSetCovered_stickerSetFullCovered) {
+                        TLGen_StickerSetCovered_stickerSetFullCovered fullCovered = ((TLGen_StickerSetCovered_stickerSetFullCovered) setCovered);
                         if (!fullCovered.documents.isEmpty()) {
                             document = fullCovered.documents.get(0);
                         }
                     }
                     if (document != null) {
-                        TLRPC.InputDocument inputDocument = new TLRPC.TL_inputDocument();
+                        TLGen_InputDocument inputDocument = new TLGen_InputDocument_inputDocument();
                         inputDocument.id = document.id;
                         inputDocument.access_hash = document.access_hash;
                         inputDocument.file_reference = document.file_reference;
@@ -1627,6 +1630,10 @@ public class StoryEntry {
     }
 
     public StoryEntry copy(boolean withFiles) {
+        return copy(withFiles, false);
+    }
+
+    private StoryEntry copy(boolean withFiles, boolean deferFiles) {
         StoryEntry newEntry = new StoryEntry();
         newEntry.draftId = draftId;
         newEntry.isDraft = isDraft;
@@ -1657,7 +1664,7 @@ public class StoryEntry {
         newEntry.isVideo = isVideo;
         newEntry.file = file;
         newEntry.fileDeletable = fileDeletable;
-        if (fileDeletable) {
+        if (!deferFiles && fileDeletable) {
             newEntry.file = StoryEntry.makeCacheFile(currentAccount, ext(file));
             AndroidUtilities.copyFileSafe(file, newEntry.file);
         }
@@ -1689,37 +1696,37 @@ public class StoryEntry {
         newEntry.blurredVideoThumb = blurredVideoThumb;
         newEntry.uploadThumbFile = uploadThumbFile;
         newEntry.albums = albums;
-        if (uploadThumbFile != null && uploadThumbFile.exists()) {
+        if (!deferFiles && uploadThumbFile != null && uploadThumbFile.exists()) {
             newEntry.uploadThumbFile = StoryEntry.makeCacheFile(currentAccount, ext(uploadThumbFile));
             AndroidUtilities.copyFileSafe(uploadThumbFile, newEntry.uploadThumbFile);
         }
         newEntry.draftThumbFile = draftThumbFile;
-        if (draftThumbFile != null && draftThumbFile.exists()) {
+        if (!deferFiles && draftThumbFile != null && draftThumbFile.exists()) {
             newEntry.draftThumbFile = StoryEntry.makeCacheFile(currentAccount, ext(draftThumbFile));
             AndroidUtilities.copyFileSafe(draftThumbFile, newEntry.draftThumbFile);
         }
         newEntry.paintFile = paintFile;
-        if (paintFile != null && paintFile.exists()) {
+        if (!deferFiles && paintFile != null && paintFile.exists()) {
             newEntry.paintFile = StoryEntry.makeCacheFile(currentAccount, ext(paintFile));
             AndroidUtilities.copyFileSafe(paintFile, newEntry.paintFile);
         }
         newEntry.messageFile = messageFile;
-        if (messageFile != null && messageFile.exists()) {
+        if (!deferFiles && messageFile != null && messageFile.exists()) {
             newEntry.messageFile = StoryEntry.makeCacheFile(currentAccount, ext(messageFile));
             AndroidUtilities.copyFileSafe(messageFile, newEntry.messageFile);
         }
         newEntry.backgroundFile = backgroundFile;
-        if (backgroundFile != null && backgroundFile.exists()) {
+        if (!deferFiles && backgroundFile != null && backgroundFile.exists()) {
             newEntry.backgroundFile = StoryEntry.makeCacheFile(currentAccount, ext(backgroundFile));
             AndroidUtilities.copyFileSafe(backgroundFile, newEntry.backgroundFile);
         }
         newEntry.paintBlurFile = paintBlurFile;
-        if (paintBlurFile != null && paintBlurFile.exists()) {
+        if (!deferFiles && paintBlurFile != null && paintBlurFile.exists()) {
             newEntry.paintBlurFile = StoryEntry.makeCacheFile(currentAccount, ext(paintBlurFile));
             AndroidUtilities.copyFileSafe(paintBlurFile, newEntry.paintBlurFile);
         }
         newEntry.paintEntitiesFile = paintEntitiesFile;
-        if (paintEntitiesFile != null && paintEntitiesFile.exists()) {
+        if (!deferFiles && paintEntitiesFile != null && paintEntitiesFile.exists()) {
             newEntry.paintEntitiesFile = StoryEntry.makeCacheFile(currentAccount, ext(paintEntitiesFile));
             AndroidUtilities.copyFileSafe(paintEntitiesFile, newEntry.paintEntitiesFile);
         }
@@ -1733,7 +1740,7 @@ public class StoryEntry {
         newEntry.stickers = stickers;
         newEntry.editStickers = editStickers;
         newEntry.filterFile = filterFile;
-        if (filterFile != null && filterFile.exists()) {
+        if (!deferFiles && filterFile != null && filterFile.exists()) {
             newEntry.filterFile = StoryEntry.makeCacheFile(currentAccount, ext(filterFile));
             AndroidUtilities.copyFileSafe(filterFile, newEntry.filterFile);
         }
@@ -1761,6 +1768,140 @@ public class StoryEntry {
         newEntry.videoOffset = videoOffset;
         newEntry.videoVolume = videoVolume;
         return newEntry;
+    }
+
+    private File promotedFrom, promotedTo;
+    private ArrayList<File> publishedEditFiles;
+
+    void adoptDraftCopy(File target) {
+        promotedFrom = file;
+        file = promotedTo = target;
+        fileDeletable = true;
+    }
+
+    public void releasePublishedEditCopies() {
+        final ArrayList<File> files = publishedEditFiles;
+        publishedEditFiles = null;
+        if (files == null || files.isEmpty()) return;
+        Runnable clean = () -> {
+            for (File f : files) f.delete();
+        };
+        if (!Utilities.cacheClearQueue.postRunnable(clean)) clean.run();
+    }
+
+    private static MediaController.CropState copyEditCrop(MediaController.CropState crop) {
+        if (crop == null) return null;
+        MediaController.CropState result = crop.clone();
+        if (crop.matrix != null) result.matrix = new Matrix(crop.matrix);
+        if (crop.useMatrix != null) result.useMatrix = new Matrix(crop.useMatrix);
+        return result;
+    }
+
+    public void copyForPublishedEdit(java.util.function.Predicate<StoryEntry> accept) {
+        copyForPublishedEdit(accept, null, null);
+    }
+
+    public void copyForPublishedEdit(java.util.function.Predicate<StoryEntry> accept, String publishedPath, Runnable missingSource) {
+        copyMedia(accept, publishedPath, missingSource, false);
+    }
+
+    void copyForSegment(java.util.function.Predicate<StoryEntry> accept) {
+        copyMedia(accept, null, null, !fileDeletable && !fromCamera && !isDraft);
+    }
+
+    private void copyMedia(java.util.function.Predicate<StoryEntry> accept, String publishedPath, Runnable missingSource, boolean reuseSource) {
+        if (file == null || isCollage()) {
+            accept.test(null);
+            return;
+        }
+        final StoryEntry snapshot = copy(false, true);
+        snapshot.messageVideoMaskFile = messageVideoMaskFile;
+        snapshot.orientation = orientation;
+        snapshot.crop = copyEditCrop(crop);
+        for (int i = 0; i < snapshot.mediaEntities.size(); ++i) {
+            VideoEditedInfo.MediaEntity entity = snapshot.mediaEntities.get(i);
+            if (entity.type != VideoEditedInfo.MediaEntity.TYPE_PHOTO) continue;
+            entity.crop = copyEditCrop(mediaEntities.get(i).crop);
+            entity.segmentedPath = mediaEntities.get(i).segmentedPath;
+        }
+        final File original = file;
+        final long id = draftId;
+        final ArrayList<File> created = new ArrayList<>();
+        if (!Utilities.cacheClearQueue.postRunnable(() -> {
+            boolean success = false;
+            boolean missing = false;
+            try {
+                missing = !original.isFile() && !TextUtils.isEmpty(publishedPath) && new File(publishedPath).isFile();
+                if (!reuseSource) {
+                    snapshot.file = copyEditFile(snapshot.file, created);
+                    snapshot.fileDeletable = true;
+                } else if (!original.isFile() || original.length() <= 0) {
+                    throw new java.io.IOException();
+                }
+                snapshot.uploadThumbFile = copyEditPreview(snapshot.uploadThumbFile, created);
+                snapshot.draftThumbFile = copyEditPreview(snapshot.draftThumbFile, created);
+                for (VideoEditedInfo.MediaEntity entity : snapshot.mediaEntities) {
+                    if (entity.type == VideoEditedInfo.MediaEntity.TYPE_PHOTO && !TextUtils.isEmpty(entity.segmentedPath)) {
+                        entity.segmentedPath = copyEditFile(new File(entity.segmentedPath), created).getPath();
+                    }
+                }
+                snapshot.paintFile = copyEditFile(snapshot.paintFile, created);
+                snapshot.messageFile = copyEditFile(snapshot.messageFile, created);
+                snapshot.backgroundFile = copyEditFile(snapshot.backgroundFile, created);
+                snapshot.paintBlurFile = copyEditFile(snapshot.paintBlurFile, created);
+                snapshot.paintEntitiesFile = copyEditFile(snapshot.paintEntitiesFile, created);
+                snapshot.messageVideoMaskFile = copyEditFile(snapshot.messageVideoMaskFile, created);
+                snapshot.filterFile = copyEditFile(snapshot.filterFile, created);
+                snapshot.round = copyEditFile(snapshot.round, created);
+                if (snapshot.roundThumb != null && !snapshot.roundThumb.isEmpty()) {
+                    File preview = copyEditPreview(new File(snapshot.roundThumb), created);
+                    snapshot.roundThumb = preview == null ? null : preview.getPath();
+                }
+                if (!reuseSource && snapshot.thumbPath != null && new File(snapshot.thumbPath).isAbsolute()) {
+                    File preview = copyEditPreview(new File(snapshot.thumbPath), created);
+                    snapshot.thumbPath = preview == null ? null : preview.getPath();
+                }
+                success = true;
+            } catch (java.io.IOException | RuntimeException e) {
+                for (File f : created) f.delete();
+            }
+            final boolean ready = success, absent = missing;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (ready) snapshot.publishedEditFiles = created;
+                boolean accepted = false;
+                try {
+                    if (draftId == id && file != original && promotedFrom == original && promotedTo == file) {
+                        copyForPublishedEdit(accept, publishedPath, missingSource);
+                    } else if (draftId != id || file != original) {
+                        accept.test(null);
+                    } else if (absent && missingSource != null) {
+                        missingSource.run();
+                    } else {
+                        accepted = accept.test(ready ? snapshot : null);
+                    }
+                } finally {
+                    if (!accepted) snapshot.releasePublishedEditCopies();
+                }
+            });
+        })) accept.test(null);
+    }
+
+    private static File copyEditPreview(File input, ArrayList<File> created) throws java.io.IOException {
+        return input == null || !input.isFile() ? null : copyEditFile(input, created);
+    }
+
+    private static File copyEditFile(File input, ArrayList<File> created) throws java.io.IOException {
+        if (input == null) return null;
+        final long size = input.length(), stamp = input.lastModified();
+        final File dir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE);
+        if (size <= 0 || dir == null) throw new java.io.IOException();
+        String name = input.getName();
+        int dot = name.lastIndexOf('.');
+        File target = File.createTempFile("edit_", dot < 0 ? ".tmp" : name.substring(dot), dir);
+        created.add(target);
+        if (!AndroidUtilities.copyFile(input, target) || target.length() != size
+                || input.length() != size || input.lastModified() != stamp) throw new java.io.IOException();
+        return target;
     }
 
     public static long getCoverTime(TL_stories.StoryItem storyItem) {

@@ -161,7 +161,8 @@ final class SettingsHome {
     }
 
     private boolean fitToViewport(RecyclerView list) {
-        if (list.isLayoutRequested() || list.isComputingLayout() || list.getHeight() == 0
+        if (!list.isShown() || list.isLayoutRequested() || list.isComputingLayout() || list.getHeight() == 0
+                || list.getPaddingTop() > 0 && owner.getExistingInAppNotificationPanel() != null
                 || !(header.getParent() instanceof View first) || first.getParent() != list
                 || list.getAdapter() == null || list.hasPendingAdapterUpdates()) return false;
         int available = list.getHeight() - list.getPaddingTop() - list.getPaddingBottom();

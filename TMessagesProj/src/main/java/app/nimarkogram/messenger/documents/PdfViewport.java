@@ -57,6 +57,16 @@ final class PdfViewport {
     }
 
     double fraction(int page, double y) {
-        return (y - top(page)) / Math.max(1, pageHeight(page));
+        double offset = y - top(page);
+        double height = pageHeight(page);
+        if (offset < 0) return offset / Math.max(1, margin);
+        if (offset > height) return 1 + (offset - height) / Math.max(1, gap);
+        return offset / height;
+    }
+
+    double position(int page, double fraction) {
+        if (fraction < 0) return top(page) + fraction * Math.max(1, margin);
+        if (fraction > 1) return top(page) + pageHeight(page) + (fraction - 1) * Math.max(1, gap);
+        return top(page) + fraction * pageHeight(page);
     }
 }

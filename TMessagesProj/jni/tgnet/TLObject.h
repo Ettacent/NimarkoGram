@@ -25,10 +25,6 @@ public:
     virtual TLObject *deserializeResponse(NativeByteBuffer *stream, uint32_t constructor, int32_t instanceNum, bool &error);
     uint32_t getObjectSize();
     bool getObjectSizeChecked(uint32_t &size);
-    virtual bool isNeedLayer();
-
-    fillParamsFunc initFunc;
-    PacketBuildStatus initStatus = PacketBuildStatus::Ready;
 };
 
 #endif

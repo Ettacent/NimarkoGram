@@ -738,7 +738,9 @@ public final class ChannelFeedActivity extends FeedFragment implements MainTabsA
     }
 
     @Override public org.telegram.ui.Components.AnimatedLinearLayout getInAppNotificationPanel() {
-        return initialized && isOwner() ? chat.chatActivity.getInAppNotificationPanel() : super.getInAppNotificationPanel();
+        if (isFinished || isInPreviewMode() || mainTabsHost != null && mainTabsHost.isNewsSourceTransitionRunningForNotifications()) return null;
+        ChatActivity child = getVisibleNativeChat();
+        return child == null ? null : child.getInAppNotificationPanel();
     }
 
     public ChatActivity getVisibleNativeChat() {

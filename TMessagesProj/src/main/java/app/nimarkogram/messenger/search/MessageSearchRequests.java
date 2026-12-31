@@ -1,6 +1,7 @@
 /* Modifications Copyright (C) 2026 Ettacent */
 package app.nimarkogram.messenger.search;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.tgnet.TLRPC;
@@ -13,9 +14,9 @@ public final class MessageSearchRequests {
 
     private MessageSearchRequests() {}
 
-    public static TLRPC.TL_messages_search search(TLRPC.InputPeer peer, String query,
-            TLRPC.MessagesFilter filter, MessageSearchDateRange dates, TLRPC.InputPeer from, int offset, int limit) {
-        TLRPC.TL_messages_search request = new TLRPC.TL_messages_search();
+    public static TLMethod_messages_search search(TLGen_InputPeer peer, String query,
+            TLGen_MessagesFilter filter, MessageSearchDateRange dates, TLGen_InputPeer from, int offset, int limit) {
+        TLMethod_messages_search request = new TLMethod_messages_search();
         request.peer = peer;
         request.q = query;
         request.filter = filter;
@@ -30,9 +31,9 @@ public final class MessageSearchRequests {
         return request;
     }
 
-    public static TLRPC.TL_messages_getHistory history(TLRPC.InputPeer peer, int offset, int date,
+    public static TLMethod_messages_getHistory history(TLGen_InputPeer peer, int offset, int date,
             int addOffset, int limit) {
-        TLRPC.TL_messages_getHistory request = new TLRPC.TL_messages_getHistory();
+        TLMethod_messages_getHistory request = new TLMethod_messages_getHistory();
         request.peer = peer;
         request.offset_id = offset;
         request.offset_date = date;
@@ -53,7 +54,7 @@ public final class MessageSearchRequests {
         return emptyHistoryPage && !stalled && !endReached;
     }
 
-    public static boolean cachePagePeers(int account, TLRPC.messages_Messages page, BooleanSupplier current) {
+    public static boolean cachePagePeers(int account, TLGen_messages_Messages page, BooleanSupplier current) {
         if (!current.getAsBoolean()) return false;
         if (page.users.isEmpty() && page.chats.isEmpty()) return true;
         MessagesStorage.getInstance(account).putUsersAndChats(page.users, page.chats, true, true);

@@ -12,15 +12,12 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.LocaleController;
-import org.telegram.messenger.MediaController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.HeaderCell;
-import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 import org.telegram.ui.Components.LayoutHelper;
@@ -28,20 +25,27 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.utils.recorder.audio.AudioRecordingSession;
 import org.telegram.utils.settings.SharedSettings;
 
+import java.util.ArrayList;
+
+import app.nimarkogram.messenger.preferences.helpers.PopupHelper;
+
 public class AudioRecorderSettingsActivity extends BaseFragment {
     private static final int TYPE_HEADER = 0;
-    private static final int TYPE_CHECK = 1;
-    private static final int TYPE_VALUE = 2;
-    private static final int TYPE_INFO = 3;
+    private static final int TYPE_VALUE = 1;
+    private static final int TYPE_INFO = 2;
 
     private static final int ROW_GENERAL_HEADER = 0;
-    private static final int ROW_ENABLED = 1;
-    private static final int ROW_NOISE_SUPPRESSION = 2;
-    private static final int ROW_GENERAL_INFO = 3;
-    private static final int ROW_COUNT = 4;
+    private static final int ROW_NOISE_SUPPRESSION = 1;
+    private static final int ROW_GENERAL_INFO = 2;
+    private static final int ROW_COUNT = 3;
 
     private RecyclerListView listView;
     private ListAdapter adapter;
+
+    @Override
+    protected boolean supportsListNotices() {
+        return true;
+    }
 
     @Override
     protected boolean useSimpleActionBar() {
@@ -80,41 +84,35 @@ public class AudioRecorderSettingsActivity extends BaseFragment {
     }
 
     private void onRowClicked(int position) {
-        if (position == ROW_ENABLED) {
-            SharedSettings.audioRecorderV2Enabled.set(!MediaController.shouldUseAudioRecorderV2(currentAccount));
-            adapter.notifyDataSetChanged();
-            return;
-        }
-        if (!MediaController.shouldUseAudioRecorderV2(currentAccount)) {
-            return;
-        }
         if (position == ROW_NOISE_SUPPRESSION) {
-            showNoiseSuppressionChoice();
+            showNoiseSuppressionChoice(this, () -> {
+                if (adapter != null) adapter.notifyItemChanged(ROW_NOISE_SUPPRESSION);
+            });
         }
     }
 
-    private void showNoiseSuppressionChoice() {
-        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-        builder.setTitle(LocaleController.getString(R.string.AudioRecorderNoiseSuppression));
-        builder.setItems(new CharSequence[]{
-                LocaleController.getString(R.string.AudioRecorderNoiseSuppressionOff),
-                LocaleController.getString(R.string.AudioRecorderNoiseSuppressionRNNoise)
-        }, (dialog, index) -> {
-            SharedSettings.audioRecorderNoiseSuppression.set(index == 0
-                    ? AudioRecordingSession.NoiseSuppression.DISABLED
-                    : AudioRecordingSession.NoiseSuppression.RNNOISE);
-            adapter.notifyItemChanged(ROW_NOISE_SUPPRESSION);
-        });
-        showDialog(builder.create());
-    }
-
-    private static String noiseSuppressionLabel(
-            AudioRecordingSession.NoiseSuppression noiseSuppression
-    ) {
-        return LocaleController.getString(noiseSuppression
+    public static String noiseSuppressionLabel() {
+        return LocaleController.getString(SharedSettings.audioRecorderNoiseSuppression.get()
                 == AudioRecordingSession.NoiseSuppression.RNNOISE
                 ? R.string.AudioRecorderNoiseSuppressionRNNoise
                 : R.string.AudioRecorderNoiseSuppressionOff);
+    }
+
+    public static void showNoiseSuppressionChoice(BaseFragment host, Runnable refresh) {
+        if (host.isFinished || host.getContext() == null) return;
+        ArrayList<String> labels = new ArrayList<>(2);
+        labels.add(LocaleController.getString(R.string.AudioRecorderNoiseSuppressionOff));
+        labels.add(LocaleController.getString(R.string.AudioRecorderNoiseSuppressionRNNoise));
+        int selected = SharedSettings.audioRecorderNoiseSuppression.get()
+                == AudioRecordingSession.NoiseSuppression.RNNOISE ? 1 : 0;
+        PopupHelper.show(labels, LocaleController.getString(R.string.AudioRecorderNoiseSuppression),
+                selected, host.getContext(), index -> {
+                    if (host.isFinished || index < 0 || index >= labels.size()) return;
+                    SharedSettings.audioRecorderNoiseSuppression.set(index == 1
+                            ? AudioRecordingSession.NoiseSuppression.RNNOISE
+                            : AudioRecordingSession.NoiseSuppression.DISABLED);
+                    refresh.run();
+                }, host.getResourceProvider());
     }
 
     private class ListAdapter extends RecyclerListView.SelectionAdapter {
@@ -131,12 +129,7 @@ public class AudioRecorderSettingsActivity extends BaseFragment {
 
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
-            int position = holder.getAdapterPosition();
-            if (position == ROW_ENABLED) {
-                return true;
-            }
-            return MediaController.shouldUseAudioRecorderV2(currentAccount)
-                    && position == ROW_NOISE_SUPPRESSION;
+            return holder.getAdapterPosition() == ROW_NOISE_SUPPRESSION;
         }
 
         @NonNull
@@ -145,12 +138,8 @@ public class AudioRecorderSettingsActivity extends BaseFragment {
             View view;
             if (viewType == TYPE_HEADER) {
                 view = new HeaderCell(context);
-            } else if (viewType == TYPE_CHECK) {
-                view = new TextCheckCell(context);
             } else if (viewType == TYPE_VALUE) {
-                TextSettingsCell cell = new TextSettingsCell(context);
-                cell.setCanDisable(true);
-                view = cell;
+                view = new TextSettingsCell(context);
             } else {
                 view = new TextInfoPrivacyCell(context);
             }
@@ -163,26 +152,13 @@ public class AudioRecorderSettingsActivity extends BaseFragment {
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-            boolean enabled = MediaController.shouldUseAudioRecorderV2(currentAccount);
             if (holder.getItemViewType() == TYPE_HEADER) {
-                ((HeaderCell) holder.itemView).setText(
-                        LocaleController.getString(R.string.AudioRecorderGeneral)
-                );
-            } else if (holder.getItemViewType() == TYPE_CHECK) {
-                TextCheckCell cell = (TextCheckCell) holder.itemView;
-                cell.setTextAndCheck(
-                        LocaleController.getString(R.string.AudioRecorderUseNewRecorder),
-                        enabled,
-                        false
-                );
+                ((HeaderCell) holder.itemView).setText(LocaleController.getString(R.string.AudioRecorderGeneral));
             } else if (holder.getItemViewType() == TYPE_VALUE) {
                 TextSettingsCell cell = (TextSettingsCell) holder.itemView;
-                cell.setEnabled(enabled);
                 cell.setTextAndValue(
                         LocaleController.getString(R.string.AudioRecorderNoiseSuppression),
-                        noiseSuppressionLabel(
-                                SharedSettings.audioRecorderNoiseSuppression.get()
-                        ),
+                        noiseSuppressionLabel(),
                         false
                 );
             } else {
@@ -196,9 +172,6 @@ public class AudioRecorderSettingsActivity extends BaseFragment {
         public int getItemViewType(int position) {
             if (position == ROW_GENERAL_HEADER) {
                 return TYPE_HEADER;
-            }
-            if (position == ROW_ENABLED) {
-                return TYPE_CHECK;
             }
             if (position == ROW_NOISE_SUPPRESSION) {
                 return TYPE_VALUE;

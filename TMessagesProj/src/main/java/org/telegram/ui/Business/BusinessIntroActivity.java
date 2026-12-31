@@ -11,7 +11,6 @@ import android.graphics.Matrix;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -32,7 +31,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarDoneButton;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -105,7 +104,7 @@ public class BusinessIntroActivity extends UniversalFragment implements Notifica
     private TLRPC.Document sticker = getMediaDataController().getGreetingsSticker();
 
     private String inputStickerPath;
-    private TLRPC.InputDocument inputSticker;
+    private TLGen_InputDocument inputSticker;
 
     private boolean keyboardVisible;
 
@@ -158,8 +157,7 @@ public class BusinessIntroActivity extends UniversalFragment implements Notifica
             }
         };
         previewContainer.setWillNotDraw(false);
-        greetingsViewBackground = Theme.createServiceDrawable(AndroidUtilities.dp(16), greetingsView, previewContainer, getThemedPaint(Theme.key_paint_chatActionBackground));
-        greetingsView.setBackground(new ColorDrawable(0));
+        greetingsViewBackground = Theme.createServiceDrawable(AndroidUtilities.dp(16), greetingsView, previewContainer, getResourceProvider());
         ImageView previewBackground = new ImageView(context) {
             // lack of ImageView.ScaleType.CROP_START
             @Override
@@ -329,7 +327,7 @@ public class BusinessIntroActivity extends UniversalFragment implements Notifica
         if (valueSet) return;
 
         final long selfId = getUserConfig().getClientUserId();
-        TLRPC.UserFull userFull = getMessagesController().getUserFull(selfId);
+        TLGen_UserFull userFull = getMessagesController().getUserFull(selfId);
         if (userFull == null) {
             getMessagesController().loadUserInfo(getUserConfig().getCurrentUser(), true, getClassGuid());
             return;
@@ -436,11 +434,10 @@ public class BusinessIntroActivity extends UniversalFragment implements Notifica
 //        }
 
         doneButton.setLoading(true, true);
-        TLRPC.UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
-        TL_account.updateBusinessIntro req = new TL_account.updateBusinessIntro();
+        TLGen_UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
+        TLMethod_account_updateBusinessIntro req = new TLMethod_account_updateBusinessIntro();
         if (!isEmpty()) {
-            req.flags |= 1;
-            req.intro = new TL_account.TL_inputBusinessIntro();
+            req.intro = new TLGen_InputBusinessIntro();
             req.intro.title = titleEdit.getText().toString();
             req.intro.description = messageEdit.getText().toString();
             if (!stickerRandom && (sticker != null || inputSticker != null)) {
@@ -454,7 +451,7 @@ public class BusinessIntroActivity extends UniversalFragment implements Notifica
 
             if (userFull != null) {
                 userFull.flags2 |= 16;
-                userFull.business_intro = new TL_account.TL_businessIntro();
+                userFull.business_intro = new TLGen_BusinessIntro();
                 userFull.business_intro.title = req.intro.title;
                 userFull.business_intro.description = req.intro.description;
                 if (!stickerRandom && sticker != null) {
@@ -473,7 +470,7 @@ public class BusinessIntroActivity extends UniversalFragment implements Notifica
             if (err != null) {
                 doneButton.setLoading(false, true);
                 BulletinFactory.showError(err);
-            } else if (res instanceof TLRPC.TL_boolFalse) {
+            } else if (TLGen_Bool.boolFalse.is(res)) {
                 doneButton.setLoading(false, true);
                 BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
             } else {
@@ -560,7 +557,7 @@ public class BusinessIntroActivity extends UniversalFragment implements Notifica
         }
     }
 
-    private void setCustomSticker(String localPath, TLRPC.InputDocument inputDocument) {
+    private void setCustomSticker(String localPath, TLGen_InputDocument inputDocument) {
         chatAttachAlert.dismiss();
 
         inputStickerPath = localPath;

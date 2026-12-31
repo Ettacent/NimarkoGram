@@ -260,7 +260,7 @@ public class TimelineChatBinding {
     }
 
     public boolean canMarkVisibleAsRead() {
-        return viewportActive && !host.getFragment().isPaused()
+        return !destroyed && viewportActive && !host.getFragment().isPaused()
                 && !TimelineController.getInstance(currentAccount).hasSearchWindow(host.getFragment().getClassGuid())
                 && initialScrollApplied && readyToMarkAsRead
                 && !pendingDividerScroll && pendingInitialScrollRestore == null
@@ -273,6 +273,12 @@ public class TimelineChatBinding {
         }
         if (!canMarkVisibleAsRead() || !scrolledPast && !atNewest) {
             return;
+        }
+        if (host.getFragment() instanceof org.telegram.ui.ChatActivity chat) {
+            android.view.View list = chat.getChatListView();
+            if (list == null || !list.isShown() || list.getWindowVisibility() != android.view.View.VISIBLE || list.getAlpha() <= 0f) {
+                return;
+            }
         }
         TimelineController.getInstance(currentAccount).onPostSeen(messageObject);
     }

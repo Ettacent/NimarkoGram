@@ -65,6 +65,7 @@ import org.telegram.messenger.UserConfig;
 
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -150,7 +151,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private boolean feedSessionRevoked;
 
     private boolean canMountFeed() {
-        return !feedSessionRevoked && currentAccount == UserConfig.selectedAccount
+        return !feedSessionRevoked && ownsTabsSession();
+    }
+
+    private boolean ownsTabsSession() {
+        return currentAccount == UserConfig.selectedAccount
                 && InAppNotifications.isCurrent(currentAccount, feedOwnerUserId, feedOwnerSession)
                 && getUserConfig().loginTime == feedOwnerLoginTime;
     }
@@ -836,7 +841,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     @Override
     public void onPause() {
-        pendingTabSearch = false;
+        pendingChatsSearch = pendingTabSearch = false;
         finishNewsModeMotion();
         dismissDockMenu();
         super.onPause();
@@ -1195,7 +1200,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     private boolean openNewsSettings(View anchor) {
         if (!canOpenNewsSettings(anchor)) return false;
-        anchor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         BaseFragment source = boundNewsSource();
         if (source instanceof NewsActivity news && source == getCurrentVisibleFragment()) news.openNewsSettings();
         else presentFragment(new NewsSettingsActivity(null));
@@ -1341,11 +1345,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     private boolean hasUnmutedUnreadDialogs(MessagesController.DialogFilter folder) {
         final MessagesController messagesController = getMessagesController();
-        final ArrayList<TLRPC.Dialog> dialogs = folder.isDefault()
+        final ArrayList<TLGen_Dialog> dialogs = folder.isDefault()
                 ? messagesController.getDialogs(0)
                 : messagesController.getAllDialogs();
         for (int i = 0; i < dialogs.size(); i++) {
-            final TLRPC.Dialog dialog = dialogs.get(i);
+            final TLGen_Dialog dialog = dialogs.get(i);
             if (!folder.isDefault()) {
                 long dialogId = dialog.id;
                 if (DialogObject.isEncryptedDialog(dialogId)) {
@@ -1524,7 +1528,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         btn.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         ThemeBind.selectorBackground(btn, ActionBarMenuSubItem.createNativeSelector(getThemedColor(Theme.key_listSelector), 0, 0), null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
 
-        final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+        final TLGen_User user = UserConfig.getInstance(account).getCurrentUser();
 
         final AvatarDrawable avatarDrawable = new AvatarDrawable();
         avatarDrawable.setInfo(user);
@@ -1635,6 +1639,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 if (isDockFolderAvailable(pendingFolderId)) dialogsActivity.scrollToFolder(pendingFolderId);
                 pendingFolderId = null;
             }
+            if ((pendingTabSearch || pendingChatsSearch) && !canOpenTabSearch()) {
+                pendingChatsSearch = pendingTabSearch = false;
+            }
             if (pendingTabSearch && !viewPager.isPageTransitionRunning()) {
                 pendingTabSearch = false;
                 onSearchButtonClick();
@@ -1732,7 +1739,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             return false;
         }
         if (invoked) {
-            pendingTabSearch = false;
+            pendingChatsSearch = pendingTabSearch = false;
             finishNewsModeMotion();
         }
         final boolean result = super.onBackPressed(invoked);
@@ -1899,6 +1906,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
         updateNewsModeSelector(fragmentsArr.get(posNews()));
 
+        if (searchChanged && showCallsTab) {
+            FragmentState state = fragmentsArr.get(posSettings());
+            if (state != null && state.fragment instanceof CallLogActivity calls) calls.updateMainTabsButton();
+        }
         if ((barChanged || searchChanged) && dialogsActivity != null) {
             dialogsActivity.updateMainTabsLayout(showTabsBar);
         }
@@ -2433,28 +2444,15 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             feedBottomPanelProgress = 0f;
         }
         final boolean chats = page != null && page == dialogsActivity;
-        animatorTabsVisible.setValue(!chats || dialogsTabsVisible, true);
         final boolean hide = chats && dialogsOverlayHidden;
-        if (hiddenByOverlay == hide) {
-            if (feed || resetFeedPanel) checkUi_tabsPosition();
-            return;
-        }
+        final boolean overlayChanged = hiddenByOverlay != hide;
         hiddenByOverlay = hide;
-        final View wrapper = tabsViewWrapper;
-        if (wrapper == null || !showTabsBar) return;
-        wrapper.animate().cancel();
-        if (feed || resetFeedPanel) {
-            wrapper.setVisibility(hide ? View.GONE : View.VISIBLE);
-            if (!hide) checkUi_tabsPosition();
-        } else if (hide) {
-            wrapper.animate().alpha(0f).translationY(dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS + 16))
-                    .setDuration(200).withEndAction(() -> {
-                        if (hiddenByOverlay && tabsViewWrapper == wrapper) wrapper.setVisibility(View.GONE);
-                    }).start();
-        } else {
-            wrapper.setVisibility(View.VISIBLE);
-            wrapper.animate().alpha(1f).translationY(0f).setDuration(200).withEndAction(this::checkUi_tabsPosition).start();
+        final boolean visible = !hide && (!chats || dialogsTabsVisible);
+        if (animatorTabsVisible.getValue() != visible || overlayChanged) {
+            animatorTabsVisible.setValue(visible, tabsViewWrapper != null && tabsViewWrapper.isAttachedToWindow()
+                    && showTabsBar && org.telegram.ui.ActionBar.ContentPageMotion.enabled());
         }
+        if (overlayChanged || feed || resetFeedPanel) checkUi_tabsPosition();
     }
 
     private void checkUi_tabsPosition() {
@@ -2466,7 +2464,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             tabsViewWrapper.setVisibility(View.GONE);
             return;
         }
-        if (hiddenByOverlay) return;
         final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
         final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
         final int normalY = -(updateLayoutHeight);
@@ -2475,7 +2472,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final float factor = animatorTabsVisible.getFloatValue();
 
         final float visible = factor * (1f - feedBottomPanelProgress);
-        final boolean interactive = factor >= 1f && feedBottomPanelProgress == 0f && feedOverlayOwner == null;
+        final boolean interactive = !hiddenByOverlay && factor >= 1f && feedBottomPanelProgress == 0f && feedOverlayOwner == null;
         tabsViewWrapper.setTranslationY(lerp(hiddenY, normalY, factor) + dp(8) * feedBottomPanelProgress);
         tabsViewWrapper.setAlpha(visible);
         tabsViewWrapper.setClickable(interactive);
@@ -2588,7 +2585,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private boolean pendingTabSearch;
 
     private void showAccountChangeHint() {
-        if (accountSwitchHintShown) return;
+        if (accountSwitchHintShown || UserConfig.getActivatedAccountsCount() < 2) return;
 
         if (accountSwitchHint == null && HintsController.Hint.AccountSwitchHint.show()) {
             accountChangeHintRunnable = () -> {
@@ -2757,11 +2754,15 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
     }
 
+    private boolean canOpenTabSearch() {
+        return !isPaused() && viewPager != null && !lifecycleDestroyed && !isFinished && ownsTabsSession();
+    }
 
     private void onSearchButtonClick() {
-        if (isPaused() || viewPager == null || lifecycleDestroyed || isFinished) return;
+        if (!canOpenTabSearch()) return;
         if (newsModeMotion != null) newsModeMotion.finishForNavigation();
         if (viewPager.isPageTransitionRunning()) {
+            pendingChatsSearch = false;
             pendingTabSearch = true;
             return;
         }

@@ -1,0 +1,35 @@
+Subject: Bound the MOV fragment index by the size of the input
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index 82960e0157ba..ec0a6348f43a 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -1885,6 +1885,7 @@
+ static int update_frag_index(MOVContext *c, int64_t offset)
+ {
+     int index, i;
++    int64_t size;
+     MOVFragmentIndexItem * item;
+     MOVFragmentStreamInfo * frag_stream_info;
+
+@@ -1893,6 +1894,11 @@
+     if (index < c->frag_index.nb_items &&
+         c->frag_index.item[index].moof_offset == offset)
+         return index;
++
++    size = avio_size(c->fc->pb);
++    if (size > 0 &&
++        (c->frag_index.nb_items + 1LL) * c->fc->nb_streams > size / 4)
++        return -1;
+
+     // offset is not yet in frag index.
+     // Insert new item at index (sorted by moof offset)
+@@ -1914,7 +1920,7 @@
+         MOVStreamContext *sc = c->fc->streams[i]->priv_data;
+         if (sc->id < 0) {
+             av_free(frag_stream_info);
+-            return AVERROR_INVALIDDATA;
++            return -1;
+         }
+
+         frag_stream_info[i].id = sc->id;

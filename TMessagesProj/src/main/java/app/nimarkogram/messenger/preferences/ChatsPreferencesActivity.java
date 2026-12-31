@@ -4,6 +4,7 @@
 
 package app.nimarkogram.messenger.preferences;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.NotificationCenter;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -19,6 +20,8 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.AudioRecorderSettingsActivity;
+import org.telegram.ui.SettingsActivity;
 import org.telegram.ui.Cells.UserCell;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.UItem;
@@ -68,6 +71,7 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
 
     static final int openChatListRow = 1_001;
     static final int localPremiumEmojisRow = 43;
+    static final int noiseSuppressionRow = 58;
     static final int openInputRow = 1_002;
     static final int openGesturesRow = 1_003;
     static final int openMediaRow = 1_004;
@@ -124,7 +128,7 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             case doubleTapRow, slideActionRow, leftBottomBtnRow, forwardWithoutAuthorRow,
                     disableSwipeToNextRow, deleteForAllRow, disableVibrationRow -> PAGE_GESTURES;
             case largePhotosRow, playVideoOnVolumeBtnRow, autoPauseVideoRow,
-                    gifSpoilersRow, videoSeekSliderRow, multiMicrophoneRow, disableVoiceAutoNextRow, documentViewerRow -> PAGE_MEDIA;
+                    gifSpoilersRow, videoSeekSliderRow, multiMicrophoneRow, disableVoiceAutoNextRow, documentViewerRow, noiseSuppressionRow -> PAGE_MEDIA;
             case reactionsOverlayRow, reactionAnimationRow, premStickAnimRow,
                     premStickAutoplayRow -> PAGE_REACTIONS;
             case notificationSoundRow, vibrateInChatsRow -> PAGE_NOTIFICATIONS;
@@ -169,6 +173,7 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
 
     @Override public void onResume() {
         super.onResume();
+        if (page == PAGE_MEDIA && listView != null && listView.adapter != null) listView.adapter.update(false);
         if (inputExamples != null) inputExamples.refresh(false);
         if (gifPreview != null) gifPreview.refresh(false);
         if (seekPreview != null) seekPreview.refresh(false);
@@ -368,9 +373,6 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                         getString(R.string.NimarkoDisableVMAutoplay),
                         getString(R.string.NM_DisableVoiceAutoNext_Desc))
                 .setChecked(AppConfig.disableVoiceMessagesAutoNext));
-        items.add(SettingsHelper.asSwitchCG(multiMicrophoneRow,
-                        getString(R.string.NM_CAM_MultiMicrophone), getString(R.string.NM_CAM_MultiMicrophoneDesc))
-                .setChecked(AppConfig.cameraXMultiMicrophone));
         items.add(SettingsHelper.asSwitchCG(largePhotosRow, getString(R.string.EP_PhotosSize))
                 .setChecked(AppConfig.largePhotos));
         items.add(SettingsHelper.asSwitchCG(playVideoOnVolumeBtnRow,
@@ -381,6 +383,15 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
                         getString(R.string.NM_AutoPauseVideo),
                         getString(R.string.NM_AutoPauseVideo_Desc))
                 .setChecked(AppConfig.autoPauseVideo));
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.AudioRecorderGeneral)));
+        items.add(SettingsHelper.asSwitchCG(multiMicrophoneRow,
+                        getString(R.string.NM_CAM_MultiMicrophone), getString(R.string.NM_CAM_MultiMicrophoneDesc))
+                .setChecked(AppConfig.cameraXMultiMicrophone));
+        items.add(SettingsActivity.SettingCell.Factory.of(noiseSuppressionRow, 0, 0, 0,
+                getString(R.string.AudioRecorderNoiseSuppression), getString(R.string.AudioRecorderGeneralInfo),
+                AudioRecorderSettingsActivity.noiseSuppressionLabel()));
         items.add(UItem.asShadow(null));
         if (gifPreview == null) gifPreview = new GifSpoilerPreview(getContext(), this, this::updateItemsAfterToggle);
         items.add(UItem.asCustom(gifPreview));
@@ -583,6 +594,8 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         } else if (id == disableVoiceAutoNextRow) {
             AppConfig.toggleDisableVoiceMessagesAutoNext();
             SettingsHelper.updateCheckState(item, view, AppConfig.disableVoiceMessagesAutoNext);
+        } else if (id == noiseSuppressionRow) {
+            AudioRecorderSettingsActivity.showNoiseSuppressionChoice(this, this::updateItemsAfterToggle);
         } else if (id == multiMicrophoneRow) {
             AppConfig.toggleCameraXMultiMicrophone();
             SettingsHelper.updateCheckState(item, view, AppConfig.cameraXMultiMicrophone);
@@ -659,6 +672,8 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         return SettingsLinks.share(this, item, view);
     }
 
+    private int savedTargetGeneration;
+
     private UserCell createUserCell() {
         UserCell userCell = new UserCell(getContext(), 14, 0, false, true, getResourceProvider());
 
@@ -666,7 +681,12 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         userCell.addButton.setOnClickListener(view1 -> {
             final int account = currentAccount;
             final long ownerUid = getUserConfig().getClientUserId();
-            if (ownerUid <= 0 || isFinished || UserConfig.selectedAccount != account) return;
+            if (ownerUid <= 0 || isFinished || isRemovingFromStack()
+                    || UserConfig.selectedAccount != account || !AppConfig.customChatForSavedMessages) return;
+            final int generation = ++savedTargetGeneration;
+            final int login = getUserConfig().loginTime;
+            final long session = app.nimarkogram.messenger.notifications.InAppNotifications.session(account);
+            final long previous = AppConfig.getCustomSavedMessagesDialogId(account);
             Bundle args = new Bundle();
             args.putBoolean("onlySelect", true);
             args.putBoolean("cgPrefs", true);
@@ -676,11 +696,20 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
             args.putBoolean("closeFragment", true);
             DialogsActivity fragment = new DialogsActivity(args);
             fragment.setDelegate((fragment1, dids, message, param, notify, scheduleDate, scheduleRepeatPeriod, topicsFragment) -> {
-                if (isFinished || currentAccount != account || UserConfig.selectedAccount != account
-                        || dids == null || dids.isEmpty() || dids.get(0) == null
-                        || !AppConfig.setCustomSavedMessagesDialogId(account, ownerUid, dids.get(0).dialogId)) {
+                if (isFinished || isRemovingFromStack() || generation != savedTargetGeneration
+                        || fragment1 != fragment || fragment.isFinished || fragment.isRemovingFromStack()
+                        || currentAccount != account || UserConfig.selectedAccount != account
+                        || fragment.getCurrentAccount() != account || getUserConfig().loginTime != login
+                        || !app.nimarkogram.messenger.notifications.InAppNotifications.isCurrent(account, ownerUid, session)
+                        || !AppConfig.customChatForSavedMessages || previous != AppConfig.getCustomSavedMessagesDialogId(account)
+                        || dids == null || dids.size() != 1 || dids.get(0) == null || dids.get(0).topicId != 0) {
                     return false;
                 }
+                long target = dids.get(0).dialogId;
+                if (!org.telegram.messenger.DialogObject.isUserDialog(target)
+                        && !org.telegram.messenger.DialogObject.isChatDialog(target)) return false;
+                if (!AppConfig.setCustomSavedMessagesDialogId(account, ownerUid, target)) return false;
+                savedTargetGeneration++;
                 fragment.finishFragment(true);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     View avatar = userCell.avatarImageView;
@@ -697,20 +726,22 @@ public class ChatsPreferencesActivity extends UniversalPreferencesActivity {
         });
 
         long chatId = AppConfig.getCustomSavedMessagesDialogId(currentAccount);
-        TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-chatId);
-        TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(chatId);
+        TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-chatId);
+        TLGen_User user = MessagesController.getInstance(currentAccount).getUser(chatId);
 
         StringBuilder status = new StringBuilder();
         status.append(getString(R.string.EP_CustomChat_Selected_Title));
         status.append(' ').append("\"").append(getString(R.string.SavedMessages)).append("\".");
 
-        if (chatId == getUserConfig().clientUserId) {
+        if (chatId == 0 || chatId == getUserConfig().getClientUserId()) {
             userCell.setSelfAsSavedMessages(true);
             userCell.setData(getUserConfig().getCurrentUser(), getString(R.string.SavedMessages), "", 0);
-        } else if (chat != null) {
+        } else if (chat != null && !org.telegram.messenger.ChatObject.isNotInChat(chat)) {
             userCell.setData(chat, chat.title, status, 0);
-        } else {
+        } else if (!UserObject.isDeleted(user)) {
             userCell.setData(user, UserObject.getUserName(user), status, 0);
+        } else {
+            userCell.setData(null, getString(R.string.DialogNotAvailable), status, 0);
         }
         return userCell;
     }

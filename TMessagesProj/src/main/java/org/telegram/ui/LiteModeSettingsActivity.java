@@ -93,6 +93,11 @@ public class LiteModeSettingsActivity extends BaseFragment {
     private int FLAGS_CHAT;
 
     @Override
+    protected boolean supportsListNotices() {
+        return true;
+    }
+
+    @Override
     protected boolean useSimpleActionBar() {
         return true;
     }

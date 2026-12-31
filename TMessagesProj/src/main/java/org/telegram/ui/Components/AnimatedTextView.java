@@ -49,6 +49,7 @@ import androidx.core.graphics.ColorUtils;
 import org.checkerframework.checker.units.qual.A;
 import org.checkerframework.checker.units.qual.C;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.util.ArrayList;
@@ -96,7 +97,41 @@ public class AnimatedTextView extends View {
             splitByWords = b;
         }
 
+        boolean boundHintLayers;
+
+        private float hintLayerSize;
+
+        private static boolean simpleHint(CharSequence value) {
+            if (!(value instanceof String) || value.length() > 128) return false;
+            for (int i = 0; i < value.length(); i++) {
+                char c = value.charAt(i);
+                if (c >= ' ' && c <= '~' || c >= 'А' && c <= 'я' || c == 'ё' || c == 'Ё') continue;
+                return false;
+            }
+            return true;
+        }
+
         private class Part {
+            private RectF hintLayer;
+
+            private RectF hintBounds() {
+                if (Build.VERSION.SDK_INT < 35 || hintLayerSize == 0 || hintLayerSize != textPaint.getTextSize()
+                        || stableBaseline || shadowed || emoji != null || textPaint.getShader() != null
+                        || textPaint.getTypeface() != null || textPaint.getLetterSpacing() != 0
+                        || textPaint.getStyle() != Paint.Style.FILL || textPaint.getTextAlign() != Paint.Align.LEFT
+                        || textPaint.getMaskFilter() != null || textPaint.getPathEffect() != null
+                        || textPaint.getShadowLayerRadius() != 0 || textPaint.isFakeBoldText()
+                        || textPaint.getTextSkewX() != 0 || textPaint.getTextScaleX() != 1
+                        || layout.getLineCount() != 1 || layout.getEllipsisCount(0) != 0
+                        || layout.getParagraphDirection(0) != 1 || layout.getText() instanceof android.text.Spanned) return null;
+                if (hintLayer == null) {
+                    hintLayer = layout.computeDrawingBoundingBox();
+                    hintLayer.union(left, 0, left + width, layout.getHeight());
+                    float margin = Math.max(6f, hintLayerSize * .5f);
+                    hintLayer.inset(-margin, -margin);
+                }
+                return hintLayer;
+            }
 
             AnimatedEmojiSpan.EmojiGroupedSpans emoji;
             View emojiHost;
@@ -194,8 +229,9 @@ public class AnimatedTextView extends View {
                 if (shadowed) {
                     textPaint.setShadowLayer(shadowRadius, shadowDx, shadowDy, shadowColor);
                 }
+                if (layout.getText().length() == 0 && !(layout.getText() instanceof android.text.Spanned)) return;
                 final int saveCount = drawAlpha < 255
-                        ? canvas.saveLayerAlpha(null, drawAlpha, Canvas.ALL_SAVE_FLAG) : -1;
+                        ? canvas.saveLayerAlpha(boundHintLayers ? hintBounds() : null, drawAlpha, Canvas.ALL_SAVE_FLAG) : -1;
                 if (stableBaseline) {
                     canvas.save();
                     canvas.translate(0, -textPaint.ascent() - layout.getLineBaseline(0));
@@ -885,6 +921,7 @@ public class AnimatedTextView extends View {
         }
 
         public void setRightPadding(float rightPadding) {
+            if (this.rightPadding == rightPadding) return;
             this.rightPadding = rightPadding;
             invalidateSelf();
         }
@@ -1046,7 +1083,16 @@ public class AnimatedTextView extends View {
                 widthUpdatedListener.run();
             }
         }
-        private void updateLayoutWidth() {
+        boolean isHintRtl() {
+            if (TextUtils.isEmpty(currentText)) return false;
+            char first = currentText.charAt(0);
+            boolean fallback = first == 0x2067 || first != 0x2066 && LocaleController.isRTL;
+            return (fallback
+                    ? android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL
+                    : android.text.TextDirectionHeuristics.FIRSTSTRONG_LTR).isRtl(currentText, 0, currentText.length());
+        }
+
+        void updateLayoutWidth() {
             final int width = overrideFullWidth > 0 ? overrideFullWidth : bounds.width();
             if (!fadeOverflow && currentText != null && layoutWidth != width) {
                 rebuildLayouts(width);
@@ -1059,6 +1105,10 @@ public class AnimatedTextView extends View {
                 return;
             }
             isRTL = AndroidUtilities.isRTL(currentText);
+            if (boundHintLayers && Build.VERSION.SDK_INT >= 35) {
+                hintLayerSize = !isRTL && simpleHint(currentText) && (oldText == null || simpleHint(oldText))
+                        ? textPaint.getTextSize() : 0;
+            }
             if (oldText == null) {
                 final Part part = new Part(makeLayout(currentText, width), 0, -1);
                 clearCurrentParts();

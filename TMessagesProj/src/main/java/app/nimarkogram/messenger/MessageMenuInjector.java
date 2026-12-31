@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.media.MediaDownloader;
 import app.nimarkogram.messenger.quotes.QuoteCreator;
 import app.nimarkogram.messenger.utils.chats.ChatActivityHelper;
@@ -148,7 +149,7 @@ public final class MessageMenuInjector {
     }
 
     public static void injectViewHistory(
-        TLRPC.Chat currentChat,
+        TLGen_Chat currentChat,
         int chatMode,
         MessageObject message,
         ArrayList<MessageObject> threadMessageObjects,
@@ -178,7 +179,7 @@ public final class MessageMenuInjector {
         MessageObject message,
         int chatMode,
         boolean noforwardsOrPaidMedia,
-        TLRPC.User currentUser,
+        TLGen_User currentUser,
         ArrayList<CharSequence> items,
         ArrayList<Integer> options,
         ArrayList<Integer> icons

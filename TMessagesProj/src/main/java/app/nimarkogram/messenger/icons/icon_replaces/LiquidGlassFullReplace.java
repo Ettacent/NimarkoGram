@@ -71,14 +71,9 @@ public final class LiquidGlassFullReplace extends BaseIconReplace {
         IconReplaceUtils.put(replaces, R.drawable.device_desktop_other, R.drawable.device_desktop_other_liquid);
         IconReplaceUtils.put(replaces, R.drawable.device_desktop_win, R.drawable.device_desktop_win_liquid);
         IconReplaceUtils.put(replaces, R.drawable.device_phone_android, R.drawable.device_phone_android_liquid);
-        IconReplaceUtils.put(replaces, R.drawable.device_phone_ios, R.drawable.device_desktop_osx_liquid);
         IconReplaceUtils.put(replaces, R.drawable.device_tablet_android, R.drawable.device_phone_android_liquid);
         IconReplaceUtils.put(replaces, R.drawable.device_tablet_ios, R.drawable.device_desktop_osx_liquid);
         IconReplaceUtils.put(replaces, R.drawable.device_web_chrome, R.drawable.device_web_chrome_liquid);
-        IconReplaceUtils.put(replaces, R.drawable.device_web_edge, R.drawable.device_web_edge_liquid);
-        IconReplaceUtils.put(replaces, R.drawable.device_web_firefox, R.drawable.device_web_edge_liquid);
-        IconReplaceUtils.put(replaces, R.drawable.device_web_opera, R.drawable.device_web_edge_liquid);
-        IconReplaceUtils.put(replaces, R.drawable.device_web_other, R.drawable.device_web_edge_liquid);
         IconReplaceUtils.put(replaces, R.drawable.device_web_safari, R.drawable.device_web_safari_liquid);
         IconReplaceUtils.put(replaces, R.drawable.emoji_love, R.drawable.emoji_love_liquid);
         IconReplaceUtils.put(replaces, R.drawable.emoji_tabs_faves, R.drawable.emoji_tabs_faves_liquid);

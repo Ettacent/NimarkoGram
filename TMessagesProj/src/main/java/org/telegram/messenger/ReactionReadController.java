@@ -2,6 +2,8 @@
 
 package org.telegram.messenger;
 
+import org.telegram.tgnet.TLMethod;
+import org.telegram.tlgen.*;
 import android.os.SystemClock;
 import android.util.SparseArray;
 import android.util.SparseBooleanArray;
@@ -10,7 +12,6 @@ import androidx.core.util.Consumer;
 
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_update;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,25 +37,51 @@ public final class ReactionReadController {
     }
 
     private record Version(long peer, int date, String emoji, long document, boolean paid) {}
+    private record ReactionEffect(long dialogId, int messageId, Version version) {}
+    private final LinkedHashMap<ReactionEffect, Boolean> recentEffects = new LinkedHashMap<>(16, .75f, true);
 
-    private static Set<Version> versions(TLRPC.TL_messageReactions reactions) {
+    private static Version version(TLGen_MessagePeerReaction r) {
+        String emoji = r.reaction instanceof TLRPC.TL_reactionEmoji e ? e.emoticon : null;
+        long document = r.reaction instanceof TLRPC.TL_reactionCustomEmoji e ? e.document_id : 0;
+        return new Version(MessageObject.getPeerId(r.peer_id), r.date, emoji, document, r.reaction instanceof TLRPC.TL_reactionPaid);
+    }
+
+    private static Set<Version> versions(TLGen_MessageReactions reactions) {
         Set<Version> result = new HashSet<>();
         if (reactions != null) {
-            for (TLRPC.MessagePeerReaction r : reactions.recent_reactions) {
+            for (TLGen_MessagePeerReaction r : reactions.recent_reactions) {
                 if (r == null || !r.unread) continue;
-                String emoji = r.reaction instanceof TLRPC.TL_reactionEmoji e ? e.emoticon : null;
-                long document = r.reaction instanceof TLRPC.TL_reactionCustomEmoji e ? e.document_id : 0;
-                result.add(new Version(MessageObject.getPeerId(r.peer_id), r.date, emoji, document, r.reaction instanceof TLRPC.TL_reactionPaid));
+                result.add(version(r));
             }
         }
         return result;
     }
 
+    public TLGen_MessagePeerReaction takeUnreadEffect(MessageObject owner) {
+        if (closed || owner == null || owner.currentAccount != messages.currentAccount || owner.messageOwner == null
+                || owner.messageOwner.reactions == null || owner.messageOwner.reactions.recent_reactions == null) return null;
+        final long dialogId = owner.getDialogId();
+        final int messageId = owner.getId();
+        TLGen_MessagePeerReaction next = null;
+        for (TLGen_MessagePeerReaction r : owner.messageOwner.reactions.recent_reactions) {
+            if (r == null || !r.unread || r.reaction == null) continue;
+            Version value = version(r);
+            if (!value.paid && value.document == 0 && (value.emoji == null || value.emoji.isEmpty())) continue;
+            ReactionEffect key = new ReactionEffect(dialogId, messageId, value);
+            boolean fresh = recentEffects.put(key, Boolean.TRUE) == null;
+            if (fresh && next == null) next = r;
+        }
+        while (recentEffects.size() > MAX_RECEIPTS) {
+            recentEffects.remove(recentEffects.keySet().iterator().next());
+        }
+        return next;
+    }
+
     private final class Scope {
         final MessagesStorage.TopicKey key;
         final LinkedHashMap<Integer, Set<Version>> seen = new LinkedHashMap<>();
-        final SparseArray<TLRPC.TL_messageReactions> confirmed = new SparseArray<>();
-        final SparseArray<TLRPC.TL_messageReactions> metadata = new SparseArray<>();
+        final SparseArray<TLGen_MessageReactions> confirmed = new SparseArray<>();
+        final SparseArray<TLGen_MessageReactions> metadata = new SparseArray<>();
         final ArrayList<Integer> pending = new ArrayList<>();
         final LinkedHashMap<Integer, Set<Version>> verifyBeforeRead = new LinkedHashMap<>();
         final HashMap<Integer, Set<Version>> failed = new HashMap<>();
@@ -92,7 +119,7 @@ public final class ReactionReadController {
 
     public int getUnreadCount(long dialogId, long topicId, int fallback) {
         if (topicId == 0) {
-            TLRPC.Dialog dialog = messages.getDialog(dialogId);
+            TLGen_Dialog dialog = messages.getDialog(dialogId);
             if (dialog != null) return Math.max(0, dialog.unread_reactions_count);
         } else {
             TLRPC.TL_forumTopic topic = messages.getTopicsController().findTopic(-dialogId, topicId);
@@ -107,18 +134,18 @@ public final class ReactionReadController {
         return state != null && state.confirmed.indexOfKey(mid) >= 0;
     }
 
-    public TLRPC.TL_messageReactions getConfirmedReactions(long dialogId, long topicId, int mid) {
+    public TLGen_MessageReactions getConfirmedReactions(long dialogId, long topicId, int mid) {
         Scope state = scopes.get(MessagesStorage.TopicKey.of(dialogId, topicId));
         if (state == null) return null;
-        TLRPC.TL_messageReactions payload = state.metadata.get(mid);
+        TLGen_MessageReactions payload = state.metadata.get(mid);
         return payload != null ? payload : state.confirmed.get(mid);
     }
 
-    public static boolean needsRebind(MessageObject owner, TLRPC.TL_messageReactions payload) {
+    public static boolean needsRebind(MessageObject owner, TLGen_MessageReactions payload) {
         return needsRebind(owner.messageOwner, payload);
     }
 
-    static boolean needsRebind(TLRPC.Message owner, TLRPC.TL_messageReactions payload) {
+    static boolean needsRebind(TLRPC.Message owner, TLGen_MessageReactions payload) {
         if (payload == null || owner.reactions == payload) return false;
         if (owner.reactions == null || owner.reactions.results.isEmpty()) return true;
         return MessageObject.hasUnreadReactions(payload) && !versions(payload).equals(versions(owner.reactions));
@@ -144,7 +171,7 @@ public final class ReactionReadController {
         count = Math.max(0, count);
         state.lastCount = count;
         if (topicId == 0) {
-            TLRPC.Dialog dialog = messages.getDialog(dialogId);
+            TLGen_Dialog dialog = messages.getDialog(dialogId);
             if (dialog != null) dialog.unread_reactions_count = count;
         } else {
             messages.getTopicsController().updateReactionsUnread(dialogId, topicId, count, false);
@@ -255,18 +282,18 @@ public final class ReactionReadController {
         state.pending.clear();
         HashMap<Integer, Set<Version>> sent = new HashMap<>();
         for (int id : ids) sent.put(id, state.seen.get(id));
-        TLRPC.Chat chat = dialogId < 0 ? messages.getChat(-dialogId) : null;
+        TLGen_Chat chat = dialogId < 0 ? messages.getChat(-dialogId) : null;
         if (dialogId < 0 && chat == null) {
             state.failed.putAll(sent);
             request(state);
             return;
         }
         boolean channel = ChatObject.isChannel(chat);
-        TLObject request;
+        TLMethod<?> request;
         if (channel) {
-            TLRPC.TL_channels_readMessageContents req = new TLRPC.TL_channels_readMessageContents();
+            TLMethod_channels_readMessageContents req = new TLMethod_channels_readMessageContents();
             if (chat.access_hash == 0 && chat.fromMessageDialogId != 0 && chat.fromMessageDialogId != dialogId && chat.fromMessageId != 0) {
-                TLRPC.TL_inputChannelFromMessage from = new TLRPC.TL_inputChannelFromMessage();
+                TLGen_InputChannel_inputChannelFromMessage from = new TLGen_InputChannel_inputChannelFromMessage();
                 from.channel_id = chat.id;
                 from.peer = messages.getInputPeer(chat.fromMessageDialogId);
                 from.msg_id = chat.fromMessageId;
@@ -274,7 +301,7 @@ public final class ReactionReadController {
             } else {
                 req.channel = messages.getInputChannel(-dialogId);
             }
-            if (req.channel == null || req.channel instanceof TLRPC.TL_inputChannelEmpty) {
+            if (req.channel == null || req.channel instanceof TLGen_InputChannel_inputChannelEmpty) {
                 state.failed.putAll(sent);
                 request(state);
                 return;
@@ -282,19 +309,19 @@ public final class ReactionReadController {
             req.id = ids;
             request = req;
         } else {
-            TLRPC.TL_messages_readMessageContents req = new TLRPC.TL_messages_readMessageContents();
+            TLMethod_messages_readMessageContents req = new TLMethod_messages_readMessageContents();
             req.id = ids;
             request = req;
         }
         state.inFlight++;
         messages.getConnectionsManager().sendRequest(request, (result, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (closed) return;
-            if (error == null && !channel && result instanceof TLRPC.TL_messages_affectedMessages response) {
+            if (error == null && !channel && result instanceof TLGen_messages_AffectedMessages response) {
                 messages.processNewDifferenceParams(-1, response.pts, -1, response.pts_count);
             }
             if (scopes.get(state.key) != state) return;
             state.inFlight--;
-            if (error != null || !(channel ? result instanceof TLRPC.TL_boolTrue : result instanceof TLRPC.TL_messages_affectedMessages)) {
+            if (error != null || !(channel ? TLGen_Bool.boolTrue.is(result) : result instanceof TLGen_messages_AffectedMessages)) {
                 state.failed.putAll(sent);
                 state.requested = true;
             }
@@ -307,7 +334,7 @@ public final class ReactionReadController {
         }));
     }
 
-    void onMetadata(long dialogId, long topicId, int mid, TLRPC.TL_messageReactions reactions) {
+    void onMetadata(long dialogId, long topicId, int mid, TLGen_MessageReactions reactions) {
         if (!MessageObject.hasUnreadReactions(reactions)) return;
         Scope state = scope(dialogId, topicId);
         Set<Version> current = versions(reactions);
@@ -322,9 +349,9 @@ public final class ReactionReadController {
         }
     }
 
-    private void noteVersion(Scope state, int mid, TLRPC.TL_messageReactions reactions, Set<Version> current) {
+    private void noteVersion(Scope state, int mid, TLGen_MessageReactions reactions, Set<Version> current) {
         if (!current.equals(state.failed.get(mid))) state.failed.remove(mid);
-        TLRPC.TL_messageReactions previous = state.metadata.get(mid);
+        TLGen_MessageReactions previous = state.metadata.get(mid);
         if (previous == null) previous = state.confirmed.get(mid);
         if (previous != null && current.equals(versions(previous))) return;
         state.verifyBeforeRead.remove(mid);
@@ -370,7 +397,7 @@ public final class ReactionReadController {
         }
     }
 
-    void updateDialogCount(TLRPC.Dialog dialog, int count) {
+    void updateDialogCount(TLGen_Dialog dialog, int count) {
         Scope state = scopes.get(MessagesStorage.TopicKey.of(dialog.id, 0));
         if (state != null) {
             state.revision++;
@@ -440,7 +467,7 @@ public final class ReactionReadController {
             state.jump = null;
             return;
         }
-        TLRPC.TL_messages_getUnreadReactions req = new TLRPC.TL_messages_getUnreadReactions();
+        TLMethod_messages_getUnreadReactions req = new TLMethod_messages_getUnreadReactions();
         req.peer = messages.getInputPeer(dialogId);
         req.limit = PAGE_SIZE;
         if (topicId != 0) {
@@ -460,14 +487,14 @@ public final class ReactionReadController {
         queries.put(state.key, state.valid);
         messages.getConnectionsManager().sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, error) -> {
             if (!current(state, revision)) return;
-            if (error != null || res == null || res instanceof TLRPC.TL_messages_messagesNotModified
+            if (error != null || res == null || res instanceof TLGen_messages_Messages_messagesNotModified
                     || res.inexact && res.messages.isEmpty()) {
                 finishQuery(state);
                 state.retry = true;
                 return;
             }
             int count = Math.max(res.count, res.messages.size());
-            SparseArray<TLRPC.TL_messageReactions> known = new SparseArray<>();
+            SparseArray<TLGen_MessageReactions> known = new SparseArray<>();
             for (TLRPC.Message message : res.messages) {
                 if (message == null || message.id <= 0 || message instanceof TLRPC.TL_messageEmpty) continue;
                 if (message.peer_id != null && MessageObject.getPeerId(message.peer_id) != dialogId) continue;
@@ -508,18 +535,18 @@ public final class ReactionReadController {
         return jump;
     }
 
-    private void verifyMissing(Scope state, int revision, int count, SparseArray<TLRPC.TL_messageReactions> known,
+    private void verifyMissing(Scope state, int revision, int count, SparseArray<TLGen_MessageReactions> known,
                                ArrayList<Integer> missing, int from) {
         long dialogId = state.key.dialogId, topicId = state.key.topicId;
-        TLRPC.TL_messages_getMessagesReactions req = new TLRPC.TL_messages_getMessagesReactions();
+        TLMethod_messages_getMessagesReactions req = new TLMethod_messages_getMessagesReactions();
         req.peer = messages.getInputPeer(dialogId);
         int end = Math.min(from + MAX_BATCH, missing.size());
         req.id.addAll(missing.subList(from, end));
         messages.getConnectionsManager().sendRequest(req, (result, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (!current(state, revision)) return;
-            if (error == null && result instanceof TLRPC.Updates updates) {
-                for (TLRPC.Update value : updates.updates) {
-                    if (!(value instanceof TL_update.TL_updateMessageReactions update)
+            if (error == null && result instanceof TLGen_Updates updates) {
+                for (TLGen_Update value : updates.updates) {
+                    if (!(value instanceof TLGen_Update_updateMessageReactions update)
                             || MessageObject.getPeerId(update.peer) != dialogId || !req.id.contains(update.msg_id)) continue;
                     if (topicId != 0 && (messages.isMonoForum(dialogId)
                             ? DialogObject.getPeerDialogId(update.saved_peer_id) != topicId
@@ -541,7 +568,7 @@ public final class ReactionReadController {
         }));
     }
 
-    private void applyList(Scope state, int revision, int count, SparseArray<TLRPC.TL_messageReactions> known, boolean complete) {
+    private void applyList(Scope state, int revision, int count, SparseArray<TLGen_MessageReactions> known, boolean complete) {
         long dialogId = state.key.dialogId, topicId = state.key.topicId;
         ArrayList<Integer> verified = new ArrayList<>();
         for (int mid : state.verifyBeforeRead.keySet()) {
@@ -618,6 +645,7 @@ public final class ReactionReadController {
 
     void cleanup() {
         closed = true;
+        recentEffects.clear();
         queries.clear();
         for (Scope state : scopes.values()) {
             if (state.valid != null) state.valid.set(false);

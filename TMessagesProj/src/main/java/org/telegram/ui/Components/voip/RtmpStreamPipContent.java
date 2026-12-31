@@ -27,7 +27,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.messenger.voip.VoIPService;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.GroupCallActivity;
@@ -57,7 +57,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
     private @Nullable PipSession session;
 
     private final FrameFanout fanout = new FrameFanout();
-    private @Nullable TLRPC.GroupCallParticipant boundParticipant;
+    private @Nullable TLGen_GroupCallParticipant boundParticipant;
     private boolean boundPresentation;
     private @Nullable VoIPService boundService;
     private final VoIPService ownerService;
@@ -225,7 +225,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
         final VoIPService service = VoIPService.getSharedInstance();
         final ChatObject.Call call = getStreamCall();
         final boolean needed = isCurrentOwner() && (fanout.floating != null || fanout.system != null);
-        TLRPC.GroupCallParticipant participant = null;
+        TLGen_GroupCallParticipant participant = null;
         boolean presentation = false;
         if (needed && call != null && !call.visibleVideoParticipants.isEmpty()) {
             final ChatObject.VideoParticipant video = call.visibleVideoParticipants.get(0);
@@ -526,7 +526,7 @@ public class RtmpStreamPipContent implements PipContent, NotificationCenter.Noti
 
         StallPlaceholder() {
             final VoIPService service = VoIPService.getSharedInstance();
-            final TLRPC.Chat chat = service != null ? service.getChat() : null;
+            final TLGen_Chat chat = service != null ? service.getChat() : null;
             final AvatarDrawable avatarDrawable = new AvatarDrawable();
             if (chat != null) {
                 avatarDrawable.setInfo(service.getAccount(), chat);

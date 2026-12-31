@@ -1,0 +1,79 @@
+Subject: Count the other MOV per-sample records in the shared bound
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index e05880c4f58b..a7e13b952b78 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -3808,6 +3808,11 @@
+         return AVERROR_INVALIDDATA;
+     }
+
++    if (field_size < 32) {
++        entries = FFMIN(entries, mov_unlisted_left(c, avio_size(c->fc->pb)));
++        c->unlisted += entries;
++        sc->sample_count = entries;
++    }
+     if (!entries)
+         return 0;
+     if (entries >= (INT_MAX - 4 - 8 * AV_INPUT_BUFFER_PADDING_SIZE) / field_size)
+@@ -4588,7 +4593,8 @@
+         return;
+     }
+
+-    int64_t max_entries = nb_old * 16LL + (1 << 16);
++    int64_t max_entries = nb_old + FFMIN(nb_old * 15LL + (1 << 16),
++                                         mov_unlisted_left(mov, avio_size(mov->fc->pb)));
+
+     // allocate the index ranges array
+     msc->index_ranges = av_malloc_array(msc->elst_count + 1,
+@@ -4833,6 +4839,7 @@
+         }
+     }
+ truncated:
++    mov->unlisted += FFMAX(sti->nb_index_entries - nb_old, 0);
+     // If there are empty edits, then msc->min_corrected_pts might be positive
+     // intentionally. So we subtract the sum duration of empty edits here.
+     msc->min_corrected_pts -= empty_edits_sum_duration;
+@@ -8063,6 +8070,9 @@
+     }
+
+     if (sc->cenc.per_sample_iv_size || use_subsamples) {
++        if (mov_unlisted_left(c, avio_size(c->fc->pb)) < 3)
++            return AVERROR_INVALIDDATA;
++        c->unlisted += 3;
+         *sample = av_encryption_info_clone(sc->cenc.default_encrypted_sample);
+         if (!*sample)
+             return AVERROR(ENOMEM);
+@@ -8133,6 +8143,11 @@
+     size = avio_size(c->fc->pb);
+     if (size > 0 && sample_count > size)
+         return AVERROR_INVALIDDATA;
++    if (!sc->cenc.per_sample_iv_size && !use_subsamples) {
++        if (sample_count > mov_unlisted_left(c, size))
++            return AVERROR_INVALIDDATA;
++        c->unlisted += sample_count;
++    }
+
+     for (i = 0; i < sample_count; i++) {
+         unsigned int min_samples = FFMIN(FFMAX(i + 1, 1024 * 1024), sample_count);
+@@ -8182,6 +8197,9 @@
+     }
+     if (sample_count >= INT_MAX / sizeof(*encrypted_samples))
+         return AVERROR(ENOMEM);
++    if (sample_count > mov_unlisted_left(c, avio_size(c->fc->pb)))
++        return AVERROR_INVALIDDATA;
++    c->unlisted += sample_count;
+
+     prev_pos = avio_tell(pb);
+     if (!(pb->seekable & AVIO_SEEKABLE_NORMAL) ||
+@@ -10793,6 +10811,10 @@
+                     goto finish;
+                 }
+
++                if (mov_unlisted_left(mov, avio_size(s->pb)) < 4)
++                    goto finish;
++                mov->unlisted += 4;
++
+                 // the first two bytes are the length of the title
+                 len = avio_rb16(sc->pb);
+                 if (len > sample->size-2)

@@ -216,11 +216,7 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
 
     @Override
     public View createView(Context context) {
-        if (listView != null) {
-            listView.removeCallbacks(previewFrame);
-            listView.removeCallbacks(rebindPositions);
-        }
-        pendingUpdate = false;
+        releaseList();
         actionBar.setBackButtonDrawable(new BackDrawable(false));
         actionBar.setTitle(getString(R.string.NM_PV_OrderTitle));
         actionBar.setAllowOverlayTitle(false);
@@ -230,9 +226,11 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         ActionBarMenuItem reset = menu.addItem(MENU_RESET, R.drawable.msg_reset);
         reset.setContentDescription(getString(R.string.NM_Menu_Reorder_Reset));
 
+        final ActionBar owner = actionBar;
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
+                if (isFinished || actionBar != owner) return;
                 if (id == -1) {
                     finishFragment();
                 } else if (id == MENU_RESET) {
@@ -340,9 +338,11 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         super.onPause();
     }
 
-    @Override
-    public void onFragmentDestroy() {
+    private void releaseList() {
         if (listView != null) {
+            cancelMove();
+            listView.setAdapter(null);
+            if (itemTouchHelper != null) itemTouchHelper.attachToRecyclerView(null);
             listView.removeCallbacks(previewFrame);
             listView.removeCallbacks(rebindPositions);
         }
@@ -350,7 +350,21 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
         previewLayout = null;
         moving = false;
         preview = null;
+        listView = null;
+        adapter = null;
+        itemTouchHelper = null;
         flush();
+    }
+
+    @Override
+    public void clearViews() {
+        releaseList();
+        super.clearViews();
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        releaseList();
         super.onFragmentDestroy();
     }
 
@@ -434,12 +448,13 @@ public class MessageMenuOrderPreferencesActivity extends BaseFragment {
 
         @Override
         public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh) {
+            if (rv == null || rv != listView) return;
             super.clearView(rv, vh);
             ((MenuOrderCell) vh.itemView).setDragging(false, true);
             if (draggedCell == vh.itemView) draggedCell = null;
             listView.cancelClickRunnables(true);
             flush();
-            if (rv == listView && rv.isAttachedToWindow()) {
+            if (rv.isAttachedToWindow()) {
                 rv.removeCallbacks(rebindPositions);
                 rv.postOnAnimation(rebindPositions);
                 if (vh.itemView.isAttachedToWindow()) {

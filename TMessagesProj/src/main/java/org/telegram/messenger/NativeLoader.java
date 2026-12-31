@@ -107,16 +107,18 @@ public class NativeLoader {
     }
 
     @SuppressLint({"UnsafeDynamicallyLoadedCode", "SetWorldReadable"})
-    private static boolean loadFromZip(Context context, String folder, Set<String> sources) {
+    private static boolean loadFromZip(Context context, String folder, Set<String> sources, Set<String> unavailable) {
         String libraryPath = "lib/" + folder + "/" + LIB_SO_NAME;
-        boolean found = false;
+        boolean missing = true;
         for (String source : sources) {
+            boolean inspected = false;
             try (ZipFile zipFile = new ZipFile(source)) {
                 ZipEntry entry = zipFile.getEntry(libraryPath);
+                inspected = true;
                 if (entry == null) {
                     continue;
                 }
-                found = true;
+                missing = false;
                 if (entry.getMethod() == ZipEntry.STORED) {
                     try {
                         System.load(source + "!/" + libraryPath);
@@ -178,11 +180,15 @@ public class NativeLoader {
                     FileLog.e(error);
                 }
             } catch (Exception error) {
+                missing = false;
+                if (!inspected && error instanceof IOException && !(error instanceof java.util.zip.ZipException)) {
+                    unavailable.add(source);
+                }
                 recordLoadFailure("APK extraction " + folder, error);
                 FileLog.e(error);
             }
         }
-        if (!found) {
+        if (missing) {
             recordLoadFailure("APK lookup " + folder, new IOException("Missing " + libraryPath));
         }
         return false;
@@ -249,9 +255,10 @@ public class NativeLoader {
         boolean hadFile = directory != null && new File(directory, LIB_SO_NAME).isFile();
         if (hadFile && loadFromNativeLibraryDir(directory)) return true;
         Set<String> sources = installedSources(info);
+        Set<String> unavailable = new LinkedHashSet<>();
         ArrayList<String> folders = getAbiFolders();
         for (String folder : folders) {
-            if (loadFromZip(context, folder, sources)) return true;
+            if (loadFromZip(context, folder, sources, unavailable)) return true;
         }
 
         String packageName = context.getPackageName();
@@ -264,10 +271,11 @@ public class NativeLoader {
         if (updatedDirectory != null && (!hadFile || !updatedDirectory.equals(directory))
                 && loadFromNativeLibraryDir(updatedDirectory)) return true;
         Set<String> additional = installedSources(installed);
+        sources.removeAll(unavailable);
         additional.removeAll(sources);
         if (!additional.isEmpty()) {
             for (String folder : folders) {
-                if (loadFromZip(context, folder, additional)) return true;
+                if (loadFromZip(context, folder, additional, unavailable)) return true;
             }
         }
         return false;

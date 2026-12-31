@@ -11,6 +11,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
 
 import me.vkryl.android.animator.FactorAnimator;
@@ -22,7 +23,9 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
     private final VariableFloat keyboardVisibility = new VariableFloat(0);
     private final VariableRect insetsMaxRect = new VariableRect();
     private final VariableRect insetsImeRect = new VariableRect();
-    private final AnimationNotificationsLocker locker = new AnimationNotificationsLocker();
+    private final AnimationNotificationsLocker locker = new AnimationNotificationsLocker(new int[]{
+        NotificationCenter.messagesDidLoad
+    });
 
     private final KeyboardState keyboardState = new KeyboardState(this::onKeyboardStateChanged);
     private final Runnable onUpdateListener;
@@ -43,13 +46,10 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
             public void onFactorChangeFinished(int id, float finalFactor, FactorAnimator callee) {
                 if (released) return;
                 boolean changed = false;
-                if (getAnimatedImeBottomInset() == 0 && inAppKeyboardState == IN_APP_IME_STATE_HIDE_AFTER_ANIMATION_END || inAppKeyboardState == IN_APP_IME_STATE_HIDE_AFTER_KEYBOARD_OPEN) {
-                    inAppKeyboardState = IN_APP_IME_STATE_HIDDEN;
-                    changed = true;
-                }
                 if (finalFactor == 1f) {
-                    if (inAppKeyboardViewHeight != inAppKeyboardHeight) {
-                        inAppKeyboardViewHeight = inAppKeyboardHeight;
+                    changed = finishKeyboardHandoff();
+                    if (inAppKeyboardViewHeight != targetViewHeight()) {
+                        inAppKeyboardViewHeight = targetViewHeight();
                         changed = true;
                     }
                 }
@@ -67,10 +67,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
         if (released) return;
         released = true;
         if (animatedInsetsProvider != null) animatedInsetsProvider.unsubscribeFromWindowInsetsAnimation(this);
-        if (pendingFinalInsets != null && animatedInsetsProviderTarget != null) {
-            animatedInsetsProviderTarget.removeCallbacks(pendingFinalInsets);
-        }
-        pendingFinalInsets = null;
+        cancelFinalInsets();
         animatedInsetsProvider = null;
         animatedInsetsProviderTarget = null;
         AndroidUtilities.cancelRunOnUIThread(closeInAppKeyboard);
@@ -98,11 +95,18 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
         }
     }
 
+    private boolean finishKeyboardHandoff() {
+        if (inAppKeyboardHeight != 0 || (inAppKeyboardState != IN_APP_IME_STATE_HIDE_AFTER_ANIMATION_END
+                && inAppKeyboardState != IN_APP_IME_STATE_HIDE_AFTER_KEYBOARD_OPEN)) return false;
+        AndroidUtilities.cancelRunOnUIThread(closeInAppKeyboard);
+        inAppKeyboardState = IN_APP_IME_STATE_HIDDEN;
+        inAppKeyboardViewHeight = 0;
+        return true;
+    }
+
     private void onKeyboardStateChanged(KeyboardState.State state) {
         if (released) return;
-        if (state == KeyboardState.State.STATE_FULLY_VISIBLE && (inAppKeyboardState == IN_APP_IME_STATE_HIDE_AFTER_ANIMATION_END || inAppKeyboardState == IN_APP_IME_STATE_HIDE_AFTER_KEYBOARD_OPEN)) {
-            inAppKeyboardState = IN_APP_IME_STATE_HIDDEN;
-        }
+        if (state == KeyboardState.State.STATE_FULLY_VISIBLE) finishKeyboardHandoff();
 
         onUpdateListener.run();
     }
@@ -181,9 +185,15 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
                 insetsAnimator.forceFactor(0);
                 insetsAnimator.animateTo(1);
             } else {
-                if (oldKeyboardState != newKeyboardState) {
-                    onUpdateListener.run();
+                boolean update = oldKeyboardState != newKeyboardState;
+                if (!insetsAnimator.isAnimating() && inAppKeyboardState != IN_APP_IME_STATE_HIDE_AFTER_KEYBOARD_OPEN) {
+                    if (finishKeyboardHandoff()) update = true;
+                    if (inAppKeyboardViewHeight != targetViewHeight()) {
+                        inAppKeyboardViewHeight = targetViewHeight();
+                        update = true;
+                    }
                 }
+                if (update) onUpdateListener.run();
             }
         } else {
             insetsAnimator.cancel();
@@ -191,6 +201,8 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
             keyboardVisibility.set(inputInsets.bottom > 0 ? 1 : 0);
             insetsMaxRect.set(maxInsets.left, maxInsets.top, maxInsets.right, maxInsets.bottom);
             insetsImeRect.set(inputInsets.left, inputInsets.top, inputInsets.right, inputInsets.bottom);
+            finishKeyboardHandoff();
+            inAppKeyboardViewHeight = targetViewHeight();
             onUpdateListener.run();
         }
 
@@ -263,10 +275,25 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
     private int inAppKeyboardState = IN_APP_IME_STATE_HIDDEN;
     private int inAppKeyboardHeight;
     private int inAppKeyboardViewHeight;
+    private int minimumViewHeight;
+
+    private int targetViewHeight() {
+        return Math.max(inAppKeyboardHeight, minimumViewHeight);
+    }
+
+    @Override
+    public void setInAppKeyboardHeightImmediately(int visibleHeight, int viewHeight) {
+        if (released || inAppKeyboardState != IN_APP_IME_STATE_VISIBLE || visibleHeight <= 0) return;
+        minimumViewHeight = viewHeight > visibleHeight ? viewHeight : 0;
+        if (inAppKeyboardHeight == visibleHeight && inAppKeyboardViewHeight == viewHeight && !insetsAnimator.isAnimating()) return;
+        inAppKeyboardHeight = visibleHeight;
+        setInsets(lastInsets, false);
+    }
 
     @Override
     public void requestInAppKeyboardHeight(int inAppKeyboardHeight) {
         if (released) return;
+        minimumViewHeight = 0;
         if (this.inAppKeyboardHeight != inAppKeyboardHeight || inAppKeyboardState != IN_APP_IME_STATE_VISIBLE) {
             AndroidUtilities.cancelRunOnUIThread(closeInAppKeyboard);
 
@@ -276,6 +303,9 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
             this.inAppKeyboardState = IN_APP_IME_STATE_VISIBLE;
 
             setInsets(lastInsets);
+        } else if (inAppKeyboardViewHeight != inAppKeyboardHeight && !insetsAnimator.isAnimating()) {
+            inAppKeyboardViewHeight = inAppKeyboardHeight;
+            onUpdateListener.run();
         }
     }
 
@@ -292,6 +322,7 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
     @Override
     public void resetInAppKeyboardHeight(boolean waitKeyboardOpen) {
         if (released) return;
+        minimumViewHeight = 0;
         if (inAppKeyboardHeight == 0) {
             return;
         }
@@ -315,18 +346,22 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
     private int animatedImeInset;
     private @Nullable Runnable pendingFinalInsets;
 
+    private void cancelFinalInsets() {
+        if (pendingFinalInsets != null && animatedInsetsProviderTarget != null) {
+            animatedInsetsProviderTarget.removeCallbacks(pendingFinalInsets);
+        }
+        pendingFinalInsets = null;
+    }
+
     public void setupAnimatedInsetsProvider(WindowAnimatedInsetsProvider provider, View target) {
         if (released) return;
         if (animatedInsetsProvider == provider && animatedInsetsProviderTarget == target) {
             return;
         }
-        if (animatedInsetsProvider != null && animatedInsetsProvider != provider) {
+        if (animatedInsetsProvider != null) {
             animatedInsetsProvider.unsubscribeFromWindowInsetsAnimation(this);
         }
-        if (animatedInsetsProviderTarget != null && pendingFinalInsets != null) {
-            animatedInsetsProviderTarget.removeCallbacks(pendingFinalInsets);
-        }
-        pendingFinalInsets = null;
+        cancelFinalInsets();
         animatedInsetsProvider = provider;
         animatedInsetsProviderTarget = target;
         animatedImeInset = 0;
@@ -351,10 +386,13 @@ public class WindowInsetsStateHolder implements WindowInsetsProvider, WindowInse
     }
 
     public void reset() {
+        if (released) return;
+        cancelFinalInsets();
         AndroidUtilities.cancelRunOnUIThread(closeInAppKeyboard);
         inAppKeyboardState = IN_APP_IME_STATE_HIDDEN;
         inAppKeyboardHeight = 0;
         inAppKeyboardViewHeight = 0;
+        minimumViewHeight = 0;
         animatedImeInset = 0;
         lastInsets = null;
         setInsets(null, false);

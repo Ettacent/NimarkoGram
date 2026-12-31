@@ -28,6 +28,7 @@ final class RoundVideoOverlayRenderer {
     private static final int SWITCH_GAUSSIAN_KERNEL_RADIUS = 9;
     private static final float SWITCH_GAUSSIAN_SIGMA = 4f;
     private static final int SWITCH_OLD_MIP_SIZE = 512;
+    private static final int SWITCH_OLD_MIP_SIZE_LARGE = 1024;
     private static final float SWITCH_OLD_BLUR_STEP_SCALE = 0.625f;
     private static final float SWITCH_OLD_MIP_LOD_OFFSET = 1.25f;
     private static final float SWITCH_OLD_SHARP_BLEND_RADIUS = 2f;
@@ -45,6 +46,8 @@ final class RoundVideoOverlayRenderer {
     private static final int TEXTURE_SWITCH_NEW_BLUR = 7;
     private static final int TEXTURE_BLUR_WORK = 8;
     private static final int TEXTURE_SWITCH_NEW_BLUR_TEMP = 9;
+    private static final int TEXTURE_SWITCH_OLD_BLUR = 10;
+    private static final int TEXTURE_SWITCH_OLD_BLUR_TEMP = 11;
 
     private static final int FRAME_BUFFER_SWITCH_OLD = 2;
     private static final int FRAME_BUFFER_SWITCH_OLD_MIP = 3;
@@ -52,6 +55,8 @@ final class RoundVideoOverlayRenderer {
     private static final int FRAME_BUFFER_SWITCH_NEW_BLUR = 5;
     private static final int FRAME_BUFFER_BLUR_WORK = 6;
     private static final int FRAME_BUFFER_SWITCH_NEW_BLUR_TEMP = 7;
+    private static final int FRAME_BUFFER_SWITCH_OLD_BLUR = 8;
+    private static final int FRAME_BUFFER_SWITCH_OLD_BLUR_TEMP = 9;
 
     private static final int VERTEX_NORMAL = 0;
     private static final int VERTEX_WATERMARK = 12;
@@ -122,6 +127,15 @@ final class RoundVideoOverlayRenderer {
             "uniform sampler2D sTexture;\n" +
             "void main() {\n" +
             "    gl_FragColor = texture2D(sTexture, vTextureCoord);\n" +
+            "}\n";
+
+    private static final String REVEAL_FRAGMENT_SHADER =
+            "precision mediump float;\n" +
+            "varying vec2 vTextureCoord;\n" +
+            "uniform sampler2D sTexture;\n" +
+            "uniform float uAlpha;\n" +
+            "void main() {\n" +
+            "    gl_FragColor = vec4(texture2D(sTexture, vTextureCoord).rgb * uAlpha, uAlpha);\n" +
             "}\n";
 
     private static final String TEMPORAL_FRAGMENT_SHADER =
@@ -242,7 +256,10 @@ final class RoundVideoOverlayRenderer {
             );
 
     private final int outputSize;
+    private final int switchFrameSize;
+    private final int switchOldMipSize;
     private final int switchNewBlurSize;
+    private final int switchOldBlurSize;
     private Size inputSize;
     private int sourceCropSize;
     private final boolean compositionEnabled;
@@ -260,8 +277,8 @@ final class RoundVideoOverlayRenderer {
     private FloatBuffer cameraTextureBuffer;
     private FloatBuffer rotatedCameraTextureBuffer;
     private int displayRotation;
-    private final int[] frameBuffers = new int[8];
-    private final int[] textures = new int[10];
+    private final int[] frameBuffers = new int[10];
+    private final int[] textures = new int[12];
 
     private int logoFrame;
     private int historyReadTexture = TEXTURE_BLUR;
@@ -275,12 +292,16 @@ final class RoundVideoOverlayRenderer {
 
     RoundVideoOverlayRenderer(
             int outputSize,
+            int previewSize,
             @NonNull Size inputSize,
             int sourceCropSize,
             boolean compositionEnabled
     ) {
         this.outputSize = outputSize;
+        switchFrameSize = Math.max(outputSize, previewSize);
+        switchOldMipSize = switchFrameSize > SWITCH_OLD_MIP_SIZE ? SWITCH_OLD_MIP_SIZE_LARGE : SWITCH_OLD_MIP_SIZE;
         switchNewBlurSize = Math.max(1, outputSize / 2);
+        switchOldBlurSize = Math.max(1, Math.round(outputSize * SWITCH_GAUSSIAN_KERNEL_RADIUS / getSwitchTargetBlurRadiusPx()));
         this.inputSize = inputSize;
         this.sourceCropSize = sourceCropSize;
         this.compositionEnabled = compositionEnabled;
@@ -321,17 +342,17 @@ final class RoundVideoOverlayRenderer {
         }
         createColorTexture(
                 TEXTURE_SWITCH_OLD,
-                outputSize,
-                outputSize,
+                switchFrameSize,
+                switchFrameSize,
                 GLES20.GL_LINEAR
         );
         createColorTexture(
                 TEXTURE_SWITCH_OLD_MIP,
-                SWITCH_OLD_MIP_SIZE,
-                SWITCH_OLD_MIP_SIZE,
+                switchOldMipSize,
+                switchOldMipSize,
                 GLES20.GL_LINEAR
         );
-        createColorTexture(TEXTURE_SWITCH_NEW, outputSize, outputSize, GLES20.GL_LINEAR);
+        createColorTexture(TEXTURE_SWITCH_NEW, switchFrameSize, switchFrameSize, GLES20.GL_LINEAR);
         createColorTexture(
                 TEXTURE_SWITCH_NEW_BLUR,
                 switchNewBlurSize,
@@ -344,6 +365,8 @@ final class RoundVideoOverlayRenderer {
                 switchNewBlurSize,
                 GLES20.GL_LINEAR
         );
+        createColorTexture(TEXTURE_SWITCH_OLD_BLUR, switchOldBlurSize, switchOldBlurSize, GLES20.GL_LINEAR);
+        createColorTexture(TEXTURE_SWITCH_OLD_BLUR_TEMP, switchOldBlurSize, switchOldBlurSize, GLES20.GL_LINEAR);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
 
         GLES20.glGenFramebuffers(frameBuffers.length, frameBuffers, 0);
@@ -360,11 +383,11 @@ final class RoundVideoOverlayRenderer {
                 FRAME_BUFFER_SWITCH_NEW_BLUR_TEMP,
                 TEXTURE_SWITCH_NEW_BLUR_TEMP
         );
+        attachFrameBuffer(FRAME_BUFFER_SWITCH_OLD_BLUR, TEXTURE_SWITCH_OLD_BLUR);
+        attachFrameBuffer(FRAME_BUFFER_SWITCH_OLD_BLUR_TEMP, TEXTURE_SWITCH_OLD_BLUR_TEMP);
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
         vertexBuffer = createBuffer(vertexData);
         textureBuffer = createBuffer(textureData);
-        GLES20.glEnableVertexAttribArray(0);
-        GLES20.glEnableVertexAttribArray(1);
     }
 
     void render(
@@ -405,6 +428,52 @@ final class RoundVideoOverlayRenderer {
         renderRawCameraToOutput(cameraTexture, textureMatrix, outputWidth, outputHeight);
     }
 
+    private Program revealProgram;
+    private int revealAlphaHandle;
+    private static final int PROBE_SIZE = 32;
+    private final ByteBuffer probePixels = ByteBuffer.allocateDirect(PROBE_SIZE * PROBE_SIZE * 4);
+
+    int probeCameraFrameMax(int cameraTexture, @NonNull float[] textureMatrix) {
+        GLES20.glDisable(GLES20.GL_BLEND);
+        renderRawCamera(cameraTexture, textureMatrix, FRAME_BUFFER_SWITCH_NEW_BLUR_TEMP, PROBE_SIZE, PROBE_SIZE);
+        probePixels.rewind();
+        GLES20.glReadPixels(0, 0, PROBE_SIZE, PROBE_SIZE, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, probePixels);
+        int max = 0;
+        for (int i = 0; i < PROBE_SIZE * PROBE_SIZE * 4; i += 4) {
+            max = Math.max(max, Math.max(probePixels.get(i) & 0xFF, Math.max(probePixels.get(i + 1) & 0xFF, probePixels.get(i + 2) & 0xFF)));
+        }
+        newSwitchBlurRadius = -1f;
+        return max;
+    }
+
+    void renderPreviewReveal(
+            int cameraTexture,
+            @NonNull float[] textureMatrix,
+            float radiusPx,
+            float alpha,
+            int outputWidth,
+            int outputHeight
+    ) {
+        GLES20.glDisable(GLES20.GL_BLEND);
+        renderRawCamera(cameraTexture, textureMatrix, FRAME_BUFFER_SWITCH_NEW, switchFrameSize, switchFrameSize);
+        newSwitchBlurRadius = -1f;
+        renderNewSwitchBlur(Math.max(0.5f, radiusPx));
+        newSwitchBlurRadius = -1f;
+        if (revealProgram == null) {
+            revealProgram = new Program(TEXTURE_VERTEX_SHADER, REVEAL_FRAGMENT_SHADER);
+            revealAlphaHandle = GLES20.glGetUniformLocation(revealProgram.program, "uAlpha");
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        GLES20.glViewport(0, 0, outputWidth, outputHeight);
+        bindProgram(revealProgram, TEXTURE_NORMAL);
+        bindTexture(0, TEXTURE_SWITCH_NEW_BLUR);
+        GLES20.glUniform1f(revealAlphaHandle, alpha);
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_DST_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glDisable(GLES20.GL_BLEND);
+    }
+
     void updateInputConfiguration(@NonNull Size inputSize, int sourceCropSize) {
         this.inputSize = inputSize;
         this.sourceCropSize = sourceCropSize;
@@ -426,8 +495,8 @@ final class RoundVideoOverlayRenderer {
                 cameraTexture,
                 textureMatrix,
                 newFrame ? FRAME_BUFFER_SWITCH_NEW : FRAME_BUFFER_SWITCH_OLD,
-                outputSize,
-                outputSize
+                switchFrameSize,
+                switchFrameSize
         );
         if (newFrame) {
             switchNewBackgroundTexture = historyWriteTexture;
@@ -441,10 +510,11 @@ final class RoundVideoOverlayRenderer {
             renderTextureCopy(
                     TEXTURE_SWITCH_OLD,
                     FRAME_BUFFER_SWITCH_OLD_MIP,
-                    SWITCH_OLD_MIP_SIZE,
-                    SWITCH_OLD_MIP_SIZE
+                    switchOldMipSize,
+                    switchOldMipSize
             );
             generateOldSwitchMipmaps();
+            blurOldSwitchFrame();
             switchOldBackgroundTexture = historyReadTexture;
             switchNewBackgroundTexture = historyWriteTexture;
             switchNewFrameCaptured = false;
@@ -505,6 +575,39 @@ final class RoundVideoOverlayRenderer {
         renderWatermarks();
     }
 
+    void captureFlipFace(int cameraTexture, @NonNull float[] textureMatrix, boolean newFace) {
+        GLES20.glDisable(GLES20.GL_BLEND);
+        if (newFace) {
+            renderRawCamera(cameraTexture, textureMatrix, FRAME_BUFFER_SWITCH_NEW, switchFrameSize, switchFrameSize);
+            return;
+        }
+        setTextureMinFilter(TEXTURE_SWITCH_OLD_MIP, GLES20.GL_LINEAR);
+        renderRawCamera(cameraTexture, textureMatrix, FRAME_BUFFER_SWITCH_OLD, switchFrameSize, switchFrameSize);
+        renderTextureCopy(TEXTURE_SWITCH_OLD, FRAME_BUFFER_SWITCH_OLD_MIP, switchOldMipSize, switchOldMipSize);
+        generateOldSwitchMipmaps();
+    }
+
+    private void blurOldSwitchFrame() {
+        final float offset = 1f / switchOldBlurSize;
+        renderSwitchGaussianBlurPass(TEXTURE_SWITCH_OLD_MIP, FRAME_BUFFER_SWITCH_OLD_BLUR_TEMP, switchOldBlurSize, switchOldBlurSize, offset, 0f);
+        renderSwitchGaussianBlurPass(TEXTURE_SWITCH_OLD_BLUR_TEMP, FRAME_BUFFER_SWITCH_OLD_BLUR, switchOldBlurSize, switchOldBlurSize, 0f, offset);
+    }
+
+    void renderTurn(@NonNull RoundVideoTurnRenderer turn, float g, float oldBlur, float newShown, int radiiTexture,
+                    int outputWidth, int outputHeight, boolean file) {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        GLES20.glViewport(0, 0, outputWidth, outputHeight);
+        if (file) GLES20.glClearColor(0.06f, 0.06f, 0.06f, 1f);
+        else GLES20.glClearColor(0f, 0f, 0f, 0f);
+        GLES20.glEnable(GLES20.GL_SCISSOR_TEST);
+        GLES20.glScissor(0, 0, outputWidth, outputHeight);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST);
+        final int old = textures[TEXTURE_SWITCH_OLD_MIP], blurred = textures[TEXTURE_SWITCH_OLD_BLUR];
+        turn.draw(g, old, blurred, oldBlur, blurred, textures[TEXTURE_SWITCH_NEW], newShown, radiiTexture, outputWidth, outputHeight);
+        if (file) renderWatermarks();
+    }
+
     void finishCameraSwitch(long frameTimeNs) {
         if (!switchNewFrameCaptured) {
             return;
@@ -526,6 +629,7 @@ final class RoundVideoOverlayRenderer {
         transitionProgram.release();
         gaussianBlurProgram.release();
         switchGaussianBlurProgram.release();
+        if (revealProgram != null) revealProgram.release();
         if (watermarkProgram != null) watermarkProgram.release();
         GLES20.glDeleteTextures(textures.length, textures, 0);
         GLES20.glDeleteFramebuffers(frameBuffers.length, frameBuffers, 0);
@@ -606,6 +710,20 @@ final class RoundVideoOverlayRenderer {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, frameBuffers[targetFrameBuffer]);
         GLES20.glViewport(0, 0, width, height);
         bindCameraProgram(cameraProgram, textureMatrix);
+        bindExternalTexture(0, cameraTexture);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    void renderCameraSlot(int cameraTexture, @NonNull float[] textureMatrix, @NonNull FloatBuffer coordinates, int x, int y, int side) {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        GLES20.glViewport(x, y, side, side);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        cameraProgram.bind();
+        vertexBuffer.position(VERTEX_NORMAL);
+        GLES20.glVertexAttribPointer(cameraProgram.positionHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer);
+        coordinates.position(0);
+        GLES20.glVertexAttribPointer(cameraProgram.textureCoordinateHandle, 2, GLES20.GL_FLOAT, false, 8, coordinates);
+        GLES20.glUniformMatrix4fv(cameraProgram.textureMatrixHandle, 1, false, textureMatrix, 0);
         bindExternalTexture(0, cameraTexture);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
     }
@@ -744,14 +862,14 @@ final class RoundVideoOverlayRenderer {
     private float getSwitchOldMipParameter(float radiusPixels) {
         float sampleStepTexels = Math.max(1f, radiusPixels)
                 * SWITCH_OLD_BLUR_STEP_SCALE
-                * SWITCH_OLD_MIP_SIZE / outputSize;
+                * switchOldMipSize / outputSize;
         float desiredLod = Math.min(
                 8f,
                 (float) (Math.log(sampleStepTexels) / Math.log(2.0))
         ) + SWITCH_OLD_MIP_LOD_OFFSET;
         if (explicitTextureLod) return Math.max(0f, desiredLod);
         float implicitLod = (float) (
-                Math.log(SWITCH_OLD_MIP_SIZE / (double) outputSize) / Math.log(2.0)
+                Math.log(switchOldMipSize / (double) outputSize) / Math.log(2.0)
         );
         return Math.max(0f, desiredLod - implicitLod);
     }
@@ -784,7 +902,7 @@ final class RoundVideoOverlayRenderer {
     }
 
     private void bindCameraProgram(CameraProgram program, float[] textureMatrix) {
-        GLES20.glUseProgram(program.program);
+        program.bind();
         vertexBuffer.position(VERTEX_NORMAL);
         GLES20.glVertexAttribPointer(
                 program.positionHandle,
@@ -810,7 +928,7 @@ final class RoundVideoOverlayRenderer {
     }
 
     private void bindProgram(Program program, int textureOffset, int vertexOffset) {
-        GLES20.glUseProgram(program.program);
+        program.bind();
         vertexBuffer.position(vertexOffset);
         GLES20.glVertexAttribPointer(
                 program.positionHandle,
@@ -1076,7 +1194,8 @@ final class RoundVideoOverlayRenderer {
                 displayRotation
         );
     }
-    private static FloatBuffer createCameraTextureBuffer(
+
+    static FloatBuffer createCameraTextureBuffer(
             Size inputSize,
             int sourceCropSize,
             boolean swapAxes,
@@ -1128,7 +1247,7 @@ final class RoundVideoOverlayRenderer {
         );
     }
 
-    private static boolean swapsTextureAxes(float[] matrix) {
+    static boolean swapsTextureAxes(float[] matrix) {
         return Math.abs(matrix[1]) > Math.abs(matrix[0]);
     }
 
@@ -1383,6 +1502,12 @@ final class RoundVideoOverlayRenderer {
         final int textureCoordinateHandle;
         final int textureHandle;
 
+        final void bind() {
+            GLES20.glUseProgram(program);
+            GLES20.glEnableVertexAttribArray(positionHandle);
+            GLES20.glEnableVertexAttribArray(textureCoordinateHandle);
+        }
+
         Program(@NonNull String vertexShaderSource, @NonNull String fragmentShaderSource) {
             vertexShader = createShader(GLES20.GL_VERTEX_SHADER, vertexShaderSource);
             fragmentShader = createShader(GLES20.GL_FRAGMENT_SHADER, fragmentShaderSource);
@@ -1401,7 +1526,7 @@ final class RoundVideoOverlayRenderer {
         }
     }
 
-    private static int createShader(int type, @NonNull String source) {
+    static int createShader(int type, @NonNull String source) {
         int shader = GLES20.glCreateShader(type);
         GLES20.glShaderSource(shader, source);
         GLES20.glCompileShader(shader);
@@ -1415,7 +1540,7 @@ final class RoundVideoOverlayRenderer {
         return shader;
     }
 
-    private static int createProgram(int vertexShader, int fragmentShader) {
+    static int createProgram(int vertexShader, int fragmentShader) {
         int program = GLES20.glCreateProgram();
         GLES20.glAttachShader(program, vertexShader);
         GLES20.glAttachShader(program, fragmentShader);

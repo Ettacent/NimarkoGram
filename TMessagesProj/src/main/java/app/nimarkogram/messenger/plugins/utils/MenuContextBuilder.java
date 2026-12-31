@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.plugins.utils;
 
+import org.telegram.tlgen.*;
 import android.content.Context;
 import java.util.HashMap;
 import java.util.Map;
@@ -46,7 +47,7 @@ public class MenuContextBuilder {
         return this;
     }
 
-    public MenuContextBuilder withChat(TLRPC.Chat chat) {
+    public MenuContextBuilder withChat(TLGen_Chat chat) {
         if (chat != null) {
             this.contextData.put("chat", chat);
             this.contextData.put("chatId", Long.valueOf(chat.id));
@@ -54,14 +55,14 @@ public class MenuContextBuilder {
         return this;
     }
 
-    public MenuContextBuilder withChatFull(TLRPC.ChatFull chatFull) {
+    public MenuContextBuilder withChatFull(TLGen_ChatFull chatFull) {
         if (chatFull != null) {
             this.contextData.put("chatFull", chatFull);
         }
         return this;
     }
 
-    public MenuContextBuilder withUser(TLRPC.User user) {
+    public MenuContextBuilder withUser(TLGen_User user) {
         if (user != null) {
             this.contextData.put("user", user);
             this.contextData.put("userId", Long.valueOf(user.id));
@@ -69,14 +70,14 @@ public class MenuContextBuilder {
         return this;
     }
 
-    public MenuContextBuilder withUserFull(TLRPC.UserFull userFull) {
+    public MenuContextBuilder withUserFull(TLGen_UserFull userFull) {
         if (userFull != null) {
             this.contextData.put("userFull", userFull);
         }
         return this;
     }
 
-    public MenuContextBuilder withBotInfo(TL_bots.BotInfo botInfo) {
+    public MenuContextBuilder withBotInfo(TLGen_BotInfo botInfo) {
         if (botInfo != null) {
             this.contextData.put("botInfo", botInfo);
         }

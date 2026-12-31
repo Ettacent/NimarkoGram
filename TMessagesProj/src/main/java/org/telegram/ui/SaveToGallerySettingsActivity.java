@@ -35,7 +35,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SaveToGallerySettingsHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
@@ -129,6 +129,11 @@ public class SaveToGallerySettingsActivity extends BaseFragment {
 
     ArrayList<Item> items = new ArrayList<>();
     LongSparseArray<SaveToGallerySettingsHelper.DialogException> exceptionsDialogs = new LongSparseArray<>();
+
+    @Override
+    protected boolean supportsListNotices() {
+        return dialogId == 0;
+    }
 
     @Override
     protected boolean useSimpleActionBar() {
@@ -573,15 +578,15 @@ public class SaveToGallerySettingsActivity extends BaseFragment {
                 SaveToGallerySettingsHelper.DialogException exception = items.get(position).exception;
                 TLObject object = getMessagesController().getUserOrChat(exception.dialogId);
                 String title = null;
-                if (object instanceof TLRPC.User) {
-                    TLRPC.User user = (TLRPC.User) object;
+                if (object instanceof TLGen_User) {
+                    TLGen_User user = (TLGen_User) object;
                     if (user.self) {
                         title = LocaleController.getString(R.string.SavedMessages);
                     } else {
                         title = ContactsController.formatName(user.first_name, user.last_name);
                     }
-                } else if (object instanceof TLRPC.Chat) {
-                    TLRPC.Chat chat = (TLRPC.Chat) object;
+                } else if (object instanceof TLGen_Chat) {
+                    TLGen_Chat chat = (TLGen_Chat) object;
                     title = chat.title;
                 }
                 cell.setSelfAsSavedMessages(true);

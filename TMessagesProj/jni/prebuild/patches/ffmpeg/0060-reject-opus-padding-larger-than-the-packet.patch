@@ -1,0 +1,20 @@
+Subject: Reject Opus padding larger than the rest of the packet
+From: Michael Niedermayer <michael@niedermayer.cc>
+Date: Sat, 28 Nov 2026 22:31:38 +0100
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/9897ff07bb827c96963320c9dfc398ad66161ba1
+
+diff --git a/libavcodec/opus/parse.c b/libavcodec/opus/parse.c
+index 78442031ff08..7095101386a7 100644
+--- a/libavcodec/opus/parse.c
++++ b/libavcodec/opus/parse.c
+@@ -184,9 +184,9 @@
+
+         /* read padding size */
+         if (padding) {
+             padding = xiph_lacing_full(&ptr, end);
+-            if (padding < 0)
++            if (padding < 0 || padding > end - ptr)
+                 goto fail;
+         }
+
+         /* read frame sizes */

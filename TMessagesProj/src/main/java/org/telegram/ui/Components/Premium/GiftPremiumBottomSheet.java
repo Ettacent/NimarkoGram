@@ -37,6 +37,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.Theme;
@@ -74,10 +75,10 @@ public class GiftPremiumBottomSheet extends BottomSheetWithRecyclerListView impl
     private int footerRow;
     private int buttonRow;
 
-    private TLRPC.User user;
+    private TLGen_User user;
 
     @SuppressLint("NotifyDataSetChanged")
-    public GiftPremiumBottomSheet(BaseFragment fragment, TLRPC.User user) {
+    public GiftPremiumBottomSheet(BaseFragment fragment, TLGen_User user) {
         super(fragment, false, true);
         fixNavigationBar();
         this.user = user;
@@ -160,7 +161,7 @@ public class GiftPremiumBottomSheet extends BottomSheetWithRecyclerListView impl
     private void initData() {
         giftTiers.clear();
         rowsCount = 0;
-        TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(user.id);
+        TLGen_UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(user.id);
         if (userFull != null) {
             List<QueryProductDetailsParams.Product> products = new ArrayList<>();
             long pricePerMonthMax = 0;
@@ -265,7 +266,7 @@ public class GiftPremiumBottomSheet extends BottomSheetWithRecyclerListView impl
     }
 
     private void onGiftSuccess(boolean fromGooglePlay) {
-        TLRPC.UserFull full = MessagesController.getInstance(currentAccount).getUserFull(user.id);
+        TLGen_UserFull full = MessagesController.getInstance(currentAccount).getUserFull(user.id);
         if (full != null) {
             user.premium = true;
             MessagesController.getInstance(currentAccount).putUser(user, true);
@@ -316,7 +317,7 @@ public class GiftPremiumBottomSheet extends BottomSheetWithRecyclerListView impl
             }
         } else {
             if (BillingController.getInstance().isReady() && tier.googlePlayProductDetails != null) {
-                TLRPC.TL_inputStorePaymentGiftPremium giftPremium = new TLRPC.TL_inputStorePaymentGiftPremium();
+                TLGen_InputStorePaymentPurpose_inputStorePaymentGiftPremium giftPremium = new TLGen_InputStorePaymentPurpose_inputStorePaymentGiftPremium();
                 giftPremium.user_id = MessagesController.getInstance(currentAccount).getInputUser(user);
                 ProductDetails.OneTimePurchaseOfferDetails offerDetails = tier.googlePlayProductDetails.getOneTimePurchaseOfferDetails();
                 giftPremium.currency = offerDetails.getPriceCurrencyCode();
@@ -328,10 +329,10 @@ public class GiftPremiumBottomSheet extends BottomSheetWithRecyclerListView impl
                     }
                 });
 
-                TLRPC.TL_payments_canPurchaseStore req = new TLRPC.TL_payments_canPurchaseStore();
+                TLMethod_payments_canPurchaseStore req = new TLMethod_payments_canPurchaseStore();
                 req.purpose = giftPremium;
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(()->{
-                    if (response instanceof TLRPC.TL_boolTrue) {
+                    if (TLGen_Bool.boolTrue.is(response)) {
                         BillingController.getInstance().launchBillingFlow(getBaseFragment().getParentActivity(), AccountInstance.getInstance(currentAccount), giftPremium, Collections.singletonList(BillingFlowParams.ProductDetailsParams.newBuilder()
                                 .setProductDetails(tier.googlePlayProductDetails)
                                 .build()));
@@ -511,9 +512,9 @@ public class GiftPremiumBottomSheet extends BottomSheetWithRecyclerListView impl
     public final static class GiftTier {
 
         public final TLRPC.TL_premiumGiftOption giftOption;
-        public final TLRPC.TL_premiumGiftCodeOption giftCodeOption;
+        public final TLGen_PremiumGiftCodeOption giftCodeOption;
         public final TLRPC.TL_premiumGiftOption starsOption;
-        public final TLRPC.TL_premiumGiftCodeOption starsCodeOption;
+        public final TLGen_PremiumGiftCodeOption starsCodeOption;
         private int discount;
         private long pricePerMonth;
 
@@ -526,13 +527,13 @@ public class GiftPremiumBottomSheet extends BottomSheetWithRecyclerListView impl
             this.giftOption = giftOption;
             this.giftCodeOption = null;
             this.starsOption = starsOption instanceof TLRPC.TL_premiumGiftOption ? (TLRPC.TL_premiumGiftOption) starsOption : null;
-            this.starsCodeOption = starsOption instanceof TLRPC.TL_premiumGiftCodeOption ? (TLRPC.TL_premiumGiftCodeOption) starsOption : null;
+            this.starsCodeOption = starsOption instanceof TLGen_PremiumGiftCodeOption ? (TLGen_PremiumGiftCodeOption) starsOption : null;
         }
-        public GiftTier(TLRPC.TL_premiumGiftCodeOption giftCodeOption, Object starsOption) {
+        public GiftTier(TLGen_PremiumGiftCodeOption giftCodeOption, Object starsOption) {
             this.giftOption = null;
             this.giftCodeOption = giftCodeOption;
             this.starsOption = starsOption instanceof TLRPC.TL_premiumGiftOption ? (TLRPC.TL_premiumGiftOption) starsOption : null;
-            this.starsCodeOption = starsOption instanceof TLRPC.TL_premiumGiftCodeOption ? (TLRPC.TL_premiumGiftCodeOption) starsOption : null;
+            this.starsCodeOption = starsOption instanceof TLGen_PremiumGiftCodeOption ? (TLGen_PremiumGiftCodeOption) starsOption : null;
         }
 
         public ProductDetails getGooglePlayProductDetails() {

@@ -17,6 +17,13 @@ import android.view.KeyEvent;
 
 public class MusicPlayerReceiver extends BroadcastReceiver {
 
+    private static void skipTrack(boolean forward) {
+        MediaController controller = MediaController.getInstance();
+        if (controller.getPlayingMessageObject() == null) return;
+        if (forward) controller.playNextMessage();
+        else controller.playPreviousMessage();
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent.getAction().equals(Intent.ACTION_MEDIA_BUTTON)) {
@@ -48,10 +55,10 @@ public class MusicPlayerReceiver extends BroadcastReceiver {
                 case KeyEvent.KEYCODE_MEDIA_STOP:
                     break;
                 case KeyEvent.KEYCODE_MEDIA_NEXT:
-                    MediaController.getInstance().playNextMessage();
+                    skipTrack(true);
                     break;
                 case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-                    MediaController.getInstance().playPreviousMessage();
+                    skipTrack(false);
                     break;
             }
         } else {
@@ -66,13 +73,13 @@ public class MusicPlayerReceiver extends BroadcastReceiver {
                     MediaController.getInstance().onAudioBecomingNoisy();
                     break;
                 case MusicPlayerService.NOTIFY_NEXT:
-                    MediaController.getInstance().playNextMessage();
+                    skipTrack(true);
                     break;
                 case MusicPlayerService.NOTIFY_CLOSE:
                     MediaController.getInstance().cleanupPlayer(true, true);
                     break;
                 case MusicPlayerService.NOTIFY_PREVIOUS:
-                    MediaController.getInstance().playPreviousMessage();
+                    skipTrack(false);
                     break;
                 case MusicPlayerService.NOTIFY_REPEAT:
                     SharedConfig.setRepeatMode((SharedConfig.repeatMode + 1) % 3);

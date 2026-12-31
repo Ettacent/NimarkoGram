@@ -7,6 +7,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.util.TypedValue;
@@ -45,14 +46,26 @@ public final class IconPackApplyButton extends TextView {
         setBackground(ripple);
     }
 
+    private boolean allowMotion() {
+        return SharedConfig.animationsEnabled() && !AndroidUtilities.isAccessibilityTouchExplorationEnabled()
+                && (Build.VERSION.SDK_INT >= 26
+                ? ValueAnimator.areAnimatorsEnabled() : AndroidUtilities.getAnimatorDurationScale() > 0f);
+    }
+
+    private int readableText(int text, int background) {
+        int footer = ColorUtils.setAlphaComponent(color(Theme.key_windowBackgroundGray), 255);
+        int fill = ColorUtils.compositeColors(background, footer);
+        if (ColorUtils.calculateContrast(text, fill) >= 3) return text;
+        return ColorUtils.calculateContrast(Color.WHITE, fill) > ColorUtils.calculateContrast(Color.BLACK, fill)
+                ? Color.WHITE : Color.BLACK;
+    }
+
     public void setAppliedState(boolean applied, boolean animated) {
         int accent = color(Theme.key_featuredStickers_addButton);
         int nextBackground = applied ? Theme.multAlpha(accent, .12f) : accent;
-        int nextText = color(applied ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_featuredStickers_buttonText);
-        boolean animate = animated && initialized && isAttachedToWindow() && isLaidOut()
-                && SharedConfig.animationsEnabled() && !AndroidUtilities.isAccessibilityTouchExplorationEnabled()
-                && (Build.VERSION.SDK_INT >= 26
-                ? ValueAnimator.areAnimatorsEnabled() : AndroidUtilities.getAnimatorDurationScale() > 0f);
+        int nextText = readableText(color(applied ? Theme.key_windowBackgroundWhiteBlueText
+                : Theme.key_featuredStickers_buttonText), nextBackground);
+        boolean animate = animated && initialized && isAttachedToWindow() && isLaidOut() && allowMotion();
         ripple.setColor(ColorStateList.valueOf(color(Theme.key_listSelector)));
         if (initialized && targetBackgroundColor == nextBackground && targetTextColor == nextText) {
             if (!animate) finishTransition();
@@ -73,6 +86,10 @@ public final class IconPackApplyButton extends TextView {
         animator.setInterpolator(CubicBezierInterpolator.DEFAULT);
         animator.addUpdateListener(value -> {
             if (stateAnimator != animator) return;
+            if (!allowMotion()) {
+                finishTransition();
+                return;
+            }
             float progress = (float) value.getAnimatedValue();
             applyColors(ColorUtils.blendARGB(fromBackground, nextBackground, progress),
                     ColorUtils.blendARGB(fromText, nextText, progress));

@@ -5,17 +5,24 @@ package org.telegram.ui;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.view.View;
 
 import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.camera.CameraXUtils;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.ForegroundColorSpanThemable;
 import org.telegram.ui.Components.InstantCameraViewBase;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.utils.recorder.round.RoundVideoSession;
+import org.telegram.utils.roundvideo.RoundVideoShapes;
 import org.telegram.utils.settings.SharedSettings;
 import org.telegram.utils.settings.SharedSettings.RoundVideoStartCamera;
 
@@ -37,6 +44,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
     private static final int FRAME_RATE = 104;
     private static final int BITRATE = 105;
     private static final int COMPOSITION = 106;
+    private static final int SHAPE = 107;
 
     private static final int cameraUseDualCameraRow = 3;
     private static final int rearCamRow = 4;
@@ -81,6 +89,8 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
         items.add(SettingsActivity.SettingCell.Factory.of(rearCamRow, 0, 0, 0,
                 getString(R.string.NM_CAM_StartingCamera), getString(R.string.NM_CAM_RoundCameraDesc),
                 telegram ? startCameraLabel(SharedSettings.roundVideoStartCamera.get()) : getRoundCameraText()));
+        items.add(SettingsActivity.SettingCell.Factory.of(SHAPE, 0, 0, 0,
+                getString(R.string.NM_RoundShapePicker), shapeLabel(InstantCameraViewBase.preferredShape())));
         if (!telegram) {
             fillClassicRecorderItems(items);
             return;
@@ -128,9 +138,13 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
             items.add(SettingsHelper.asSwitchCG(smoothCameraModuleTransitionsRow,
                     getString(R.string.NM_CAM_SmoothModules), getString(R.string.NM_CAM_SmoothModulesDesc))
                     .setChecked(AppConfig.smoothCameraModuleTransitions));
+        }
+        if (cameraX || AppConfig.cameraType == AppConfig.CAMERA_2) {
             items.add(SettingsHelper.asSwitchCG(roundVideoTapFocusRow,
                     getString(R.string.NM_CAM_RoundVideoTapFocus), getString(R.string.NM_CAM_RoundVideoTapFocusDesc))
                     .setChecked(AppConfig.roundVideoTapFocus));
+        }
+        if (cameraX) {
             items.add(SettingsHelper.asSwitchCG(startFromUltraWideRow, getString(R.string.NM_CameraUW), getString(R.string.NM_CameraUW_Desc))
                     .setChecked(AppConfig.startFromUltraWideCam)
             );
@@ -144,12 +158,49 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
         items.add(UItem.asShadow(-9, null));
     }
 
+    private static String shapeLabel(int shape) {
+        return getString(switch (shape) {
+            case RoundVideoShapes.HEART -> R.string.NM_RoundShapeHeart;
+            case RoundVideoShapes.HEXAGON -> R.string.NM_RoundShapeHexagon;
+            case RoundVideoShapes.SQUIRCLE -> R.string.NM_RoundShapeSquircle;
+            default -> R.string.NM_RoundShapeCircle;
+        });
+    }
+
+    private CharSequence recorderLabel(String name, String description) {
+        if (description == null) return name;
+        SpannableStringBuilder label = new SpannableStringBuilder(name).append('\n');
+        final int start = label.length();
+        label.append(description);
+        label.setSpan(new RelativeSizeSpan(.875f), start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new ForegroundColorSpanThemable(Theme.key_dialogTextGray2, getResourceProvider()),
+                start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return label;
+    }
+
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.id == RECORDER && InstantCameraViewBase.hasTelegramRecorderSettings()) {
-            showChoice(R.string.NM_CAM_Recorder, Arrays.asList(true, false),
-                    SharedSettings.roundVideoCamera2Enabled.get(), telegram -> telegram ? "Telegram" : "NimarkoGram",
-                    SharedSettings.roundVideoCamera2Enabled::set);
+        if (isFinished || isFinishing() || getContext() == null) return;
+        if (item.id == SHAPE) {
+            showChoice(R.string.NM_RoundShapePicker,
+                    Arrays.asList(RoundVideoShapes.CIRCLE, RoundVideoShapes.HEART,
+                            RoundVideoShapes.HEXAGON, RoundVideoShapes.SQUIRCLE),
+                    InstantCameraViewBase.preferredShape(), RoundVideoSettingsActivity::shapeLabel,
+                    InstantCameraViewBase::setPreferredShape);
+            return;
+        }
+        if (item.id == RECORDER) {
+            final boolean describe = MessagesController.getInstance(currentAccount).config.roundVideoEffectsEnabled.get()
+                    && !RoundVideoSession.isDualRuledOutByDevice(getContext());
+            final ArrayList<CharSequence> labels = new ArrayList<>(2);
+            labels.add(recorderLabel("Telegram", describe ? getString(R.string.NM_CAM_TelegramPipHint) : null));
+            labels.add(recorderLabel("NimarkoGram", describe ? getRoundVideoSizeText() + " · " + getRoundVideoBitrateText() : null));
+            final int selected = InstantCameraViewBase.isCamera2Enabled(currentAccount) ? 0 : 1;
+            PopupHelper.show(labels, getString(R.string.NM_CAM_Recorder), selected, getContext(), index -> {
+                if (isFinished || isFinishing() || getContext() == null || index < 0 || index >= labels.size()) return;
+                InstantCameraViewBase.setUseCamera2Implementation(index == 0);
+                updateItemsAfterToggle();
+            }, getResourceProvider());
             return;
         }
         if (item.id == rearCamRow && InstantCameraViewBase.isCamera2Enabled(currentAccount)) {
@@ -202,10 +253,12 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
             opts.add(getString(R.string.NM_CAM_FrontCamera));
             opts.add(getString(R.string.NM_CAM_RearCamera));
             opts.add(getString(R.string.NM_CAM_AskCamera));
-            PopupHelper.show(opts, getString(R.string.NM_CAM_StartingCamera), AppConfig.videoMessagesCamera, getContext(), i -> {
+            final int camera = AppConfig.videoMessagesCamera;
+            PopupHelper.show(opts, getString(R.string.NM_CAM_StartingCamera),
+                    camera >= 0 && camera < opts.size() ? camera : 0, getContext(), i -> {
                 AppConfig.setVideoMessagesCamera(i);
                 updateItemsAfterToggle();
-            });
+            }, getResourceProvider());
         } else if (item.id == roundZoomScaleRow) {
             AppConfig.toggleRoundZoomScale();
             SettingsHelper.updateCheckState(item, view, AppConfig.roundZoomScale);
@@ -235,7 +288,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
             PopupHelper.show(labels, getString(R.string.RoundVideoOutputResolution), cur, getContext(), i -> {
                 AppConfig.setVideoMessagesResolution(values.get(i));
                 updateItemsAfterToggle();
-            });
+            }, getResourceProvider());
         } else if (item.id == roundVideoBitrateRow) {
             ArrayList<CharSequence> labels = new ArrayList<>();
             ArrayList<Integer> values = new ArrayList<>();
@@ -249,7 +302,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
             PopupHelper.show(labels, getString(R.string.RoundVideoBitrate), cur, getContext(), i -> {
                 AppConfig.setVideoMessagesBitrateKbps(values.get(i));
                 updateItemsAfterToggle();
-            });
+            }, getResourceProvider());
         }
     }
 
@@ -259,6 +312,7 @@ public class RoundVideoSettingsActivity extends UniversalPreferencesActivity {
         ArrayList<String> labels = new ArrayList<>(values.size());
         for (T value : values) labels.add(label.apply(value));
         PopupHelper.show(labels, getString(title), values.indexOf(current), getContext(), index -> {
+            if (isFinished || isFinishing() || getContext() == null || index < 0 || index >= values.size()) return;
             select.accept(values.get(index));
             updateItemsAfterToggle();
         }, getResourceProvider());

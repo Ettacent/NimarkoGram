@@ -40,6 +40,16 @@ public final class VoiceLive {
         MessagesController.getGlobalMainSettings().edit().putBoolean(FIELD_KEY, on).apply();
     }
 
+    public static final String SAVE_TEXT_KEY = "voice_field_save_text";
+
+    public static boolean isSaveText() {
+        return MessagesController.getGlobalMainSettings().getBoolean(SAVE_TEXT_KEY, true);
+    }
+
+    public static void setSaveText(boolean on) {
+        MessagesController.getGlobalMainSettings().edit().putBoolean(SAVE_TEXT_KEY, on).apply();
+    }
+
     /** On, and the server has speech models: tinyasr (as dictation) needs nothing more. */
     public static boolean isAvailable(long dialogId) {
         return isEnabled() && DictationAsr.recordingAccess().isUsable();

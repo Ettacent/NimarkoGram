@@ -47,6 +47,7 @@ import org.telegram.messenger.LocationController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -615,7 +616,7 @@ public class ActionIntroActivity extends BaseFragment implements LocationControl
                 });
 
                 UserConfig userConfig = getUserConfig();
-                TLRPC.User user = getMessagesController().getUser(userConfig.clientUserId);
+                TLGen_User user = getMessagesController().getUser(userConfig.clientUserId);
                 if (user == null) {
                     user = userConfig.getCurrentUser();
                 }

@@ -2,6 +2,8 @@ package org.telegram.ui.Components;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 
+import app.nimarkogram.messenger.utils.MotionBlurEffect;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -178,7 +180,7 @@ public class PillBulletinLayout extends Bulletin.Layout {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 float radius = entering ? dp(6) * (1 - clamp(ms / 160)) : dp(3) * (1 + clamp(ms / 180));
-                setRenderEffect(radius > .01f ? RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL) : null);
+                MotionBlurEffect.setBaseEffect(this, radius > .01f ? RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL) : null);
             }
             if (update != null) update.accept(0f);
             invalidate();
@@ -194,7 +196,7 @@ public class PillBulletinLayout extends Bulletin.Layout {
             setAlpha(0f);
             setScaleX(.92f);
             setScaleY(.92f);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRenderEffect(null);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MotionBlurEffect.setBaseEffect(this, null);
         } else if (entering) {
             widthProgress = heightProgress = contentProgress = backgroundAlpha = 0;
         } else {

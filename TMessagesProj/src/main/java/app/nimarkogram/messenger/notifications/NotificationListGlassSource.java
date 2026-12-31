@@ -27,6 +27,7 @@ public final class NotificationListGlassSource {
     private final BlurredBackgroundDrawableViewFactory factory = new BlurredBackgroundDrawableViewFactory(source);
     private final ArrayList<RectF> positions = new ArrayList<>();
     private final RectF region = new RectF();
+    private long capturedPass;
 
     public NotificationListGlassSource(ViewGroup root, View[] contents) {
         this.root = root;
@@ -39,8 +40,14 @@ public final class NotificationListGlassSource {
     public BlurredBackgroundDrawableViewFactory update(AnimatedLinearLayout panel, Theme.ResourcesProvider resources) {
         if (root.getWidth() <= 0 || root.getHeight() <= 0 || panel == null || !panel.isAttachedToWindow()) return null;
         float padding = AndroidUtilities.dp(48);
-        region.set(0, Math.max(0, panel.getY() - padding), root.getWidth(),
-                Math.min(root.getHeight(), panel.getY() + panel.getAnimatedHeightWithPadding() + padding));
+        float top = Math.max(0, panel.getY() - padding);
+        float bottom = Math.min(root.getHeight(), panel.getY() + panel.getAnimatedHeightWithPadding() + padding);
+        long pass = panel instanceof NotificationInlinePanel inline ? inline.getGlassCapturePass() : 0;
+        if (pass != 0 && pass == capturedPass && top == region.top && bottom == region.bottom
+                && root.getWidth() == region.right && !source.needUpdateDisplayList(root.getWidth(), root.getHeight())
+                && suppressor.isDisplayListReady(DownscaleScrollableNoiseSuppressor.DRAW_GLASS)) return factory;
+        capturedPass = 0;
+        region.set(0, top, root.getWidth(), bottom);
         if (region.isEmpty()) return null;
         suppressor.setupRenderNodes(positions, 1);
         suppressor.invalidateResultRenderNodes((canvas, position) -> {
@@ -73,6 +80,7 @@ public final class NotificationListGlassSource {
         } finally {
             source.endRecording();
         }
+        capturedPass = pass;
         return factory;
     }
 

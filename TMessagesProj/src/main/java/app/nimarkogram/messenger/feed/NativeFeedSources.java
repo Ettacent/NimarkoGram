@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.notifications.InAppNotifications;
 import org.telegram.messenger.AndroidUtilities;
@@ -124,14 +125,14 @@ public final class NativeFeedSources {
     public static boolean allowsNews(int account, long dialog, boolean added) {
         if (dialog >= 0 || dialog == Long.MIN_VALUE || ChatsPasswordHelper.isChatLocked(account, dialog)) return false;
         MessagesController controller = MessagesController.getInstance(account);
-        TLRPC.Chat chat = controller.getChat(-dialog);
+        TLGen_Chat chat = controller.getChat(-dialog);
         if (chat == null || chat.id != -dialog || !chat.broadcast || !ChatObject.isChannelAndNotMegaGroup(chat)
                 || ChatObject.isKickedFromChat(chat) || chat.monoforum
                 || controller.getRestrictionReason(chat.restriction_reason) != null) return false;
         boolean publicRecommendation = !added && ChatObject.isPublic(chat);
         if ((chat.left || chat.min) && !publicRecommendation) return false;
         if (AppConfig.askBiometricsToOpenArchive) {
-            TLRPC.Dialog row = controller.getDialog(dialog);
+            TLGen_Dialog row = controller.getDialog(dialog);
             if (row == null ? !publicRecommendation || !chat.left : row.folder_id == 1) return false;
         }
         synchronized (NativeFeedSources.class) {
@@ -224,23 +225,23 @@ public final class NativeFeedSources {
             return true;
         }
 
-        public boolean joined(TLRPC.InputChannel channel) {
+        public boolean joined(TLGen_InputChannel channel) {
             if (channel == null || !accept(channel.channel_id, true)) return false;
             MessagesController.getInstance(account).refreshJoinedFeedChannel(channel, this);
             return true;
         }
 
-        public TLRPC.Updates joinedInvite(TLRPC.Updates updates) {
+        public TLGen_Updates joinedInvite(TLGen_Updates updates) {
             if (updates != null && !updates.chats.isEmpty()) {
-                TLRPC.Chat chat = updates.chats.get(0);
+                TLGen_Chat chat = updates.chats.get(0);
                 if (org.telegram.messenger.ChatObject.isChannel(chat) && !joined(MessagesController.getInputChannel(chat))) return null;
             }
             return updates;
         }
 
-        public boolean canOpenInvite(TLRPC.Updates updates) {
+        public boolean canOpenInvite(TLGen_Updates updates) {
             if (updates == null || updates.chats.isEmpty()) return false;
-            TLRPC.Chat chat = updates.chats.get(0);
+            TLGen_Chat chat = updates.chats.get(0);
             synchronized (NativeFeedSources.class) {
                 return access(account) == owner && (!org.telegram.messenger.ChatObject.isChannel(chat) || isLatest(chat.id));
             }
@@ -302,8 +303,8 @@ public final class NativeFeedSources {
             MessagesController controller = MessagesController.getInstance(account);
             LinkedHashSet<Long> allowed = new LinkedHashSet<>();
             for (long peer : state.group.peers) {
-                TLRPC.Chat chat = controller.getChat(peer);
-                TLRPC.Dialog dialog = controller.getDialog(-peer);
+                TLGen_Chat chat = controller.getChat(peer);
+                TLGen_Dialog dialog = controller.getDialog(-peer);
                 if (dialog == null && AppConfig.askBiometricsToOpenArchive) continue;
                 if (FeedData.eligible(controller, account, chat, dialog != null && dialog.folder_id == 1)) allowed.add(-peer);
             }
@@ -328,7 +329,7 @@ public final class NativeFeedSources {
 
     static boolean knownUnavailable(int account, long peer) {
         if (isServerDenied(account, -peer)) return true;
-        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(peer);
+        TLGen_Chat chat = MessagesController.getInstance(account).getChat(peer);
         return chat != null && (chat.left || org.telegram.messenger.ChatObject.isKickedFromChat(chat));
     }
 
@@ -338,7 +339,7 @@ public final class NativeFeedSources {
         if (!s.dialogs.isEmpty()) return false;
         if (s.catalogTried && s.catalogWaiters == null) return true;
         for (long peer : s.group.peers) {
-            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(peer);
+            TLGen_Chat chat = MessagesController.getInstance(account).getChat(peer);
             if ((chat == null || chat.min) && !knownUnavailable(account, peer)) return false;
         }
         return true;
@@ -361,7 +362,7 @@ public final class NativeFeedSources {
         MessagesController mc = MessagesController.getInstance(account);
         Set<Long> missing = new LinkedHashSet<>();
         for (long peer : s.group.peers) {
-            TLRPC.Chat chat = mc.getChat(peer);
+            TLGen_Chat chat = mc.getChat(peer);
             if (chat == null || chat.min) missing.add(peer);
         }
         if (missing.isEmpty()) return false;
@@ -386,7 +387,7 @@ public final class NativeFeedSources {
                 long previous = current.generation;
                 for (long peer : missing) {
                     FeedData.Subscription row = found.get(peer);
-                    TLRPC.Chat live = mc.getChat(peer);
+                    TLGen_Chat live = mc.getChat(peer);
                     if (row == null || row.chat.id != peer || live != null && !live.min
                             || !FeedData.eligible(mc, account, row.chat, row.archived)) continue;
                     mc.putChat(row.chat, true);

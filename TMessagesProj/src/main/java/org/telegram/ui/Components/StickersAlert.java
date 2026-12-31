@@ -82,6 +82,7 @@ import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
@@ -170,8 +171,8 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
     public TLRPC.TL_messages_stickerSet stickerSet;
     private TLRPC.Document selectedSticker;
     private SendMessagesHelper.ImportingSticker selectedStickerPath;
-    private TLRPC.InputStickerSet inputStickerSet;
-    private ArrayList<TLRPC.StickerSetCovered> stickerSetCovereds;
+    private TLGen_InputStickerSet inputStickerSet;
+    private ArrayList<TLGen_StickerSetCovered> stickerSetCovereds;
     private ArrayList<Parcelable> importingStickers;
     private ArrayList<SendMessagesHelper.ImportingSticker> importingStickersPaths;
     private HashMap<String, SendMessagesHelper.ImportingSticker> uploadImportStickers;
@@ -205,7 +206,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
             if (delegate == null) {
                 return;
             }
-            delegate.onStickerSelected(sticker, query, parent, null, clearsInputField, notify, scheduleDate, 0);
+            delegate.onStickerSelected(sticker, query, parent, null, clearsInputField, notify, scheduleDate, scheduleRepeatPeriod);
             dismiss();
         }
 
@@ -220,7 +221,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         }
 
         @Override
-        public void openSet(TLRPC.InputStickerSet set, boolean clearsInputField) {
+        public void openSet(TLGen_InputStickerSet set, boolean clearsInputField) {
 
         }
 
@@ -248,7 +249,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
             adapter.notifyDataSetChanged();
             AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER, resourcesProvider);
             progressDialog.showDelayed(350);
-            TLRPC.TL_stickers_removeStickerFromSet req = new TLRPC.TL_stickers_removeStickerFromSet();
+            TLMethod_stickers_removeStickerFromSet req = new TLMethod_stickers_removeStickerFromSet();
             req.sticker = MediaDataController.getInputStickerSetItem(document, "").document;
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 if (response instanceof TLRPC.TL_messages_stickerSet) {
@@ -415,11 +416,11 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         this.resourcesProvider = resourcesProvider;
         fixNavigationBar();
         parentActivity = (Activity) context;
-        final TLRPC.TL_messages_getAttachedStickers req = new TLRPC.TL_messages_getAttachedStickers();
+        final TLMethod_messages_getAttachedStickers req = new TLMethod_messages_getAttachedStickers();
         if (object instanceof TLRPC.Photo) {
             TLRPC.Photo photo = (TLRPC.Photo) object;
-            TLRPC.TL_inputStickeredMediaPhoto inputStickeredMediaPhoto = new TLRPC.TL_inputStickeredMediaPhoto();
-            inputStickeredMediaPhoto.id = new TLRPC.TL_inputPhoto();
+            TLGen_InputStickeredMedia_inputStickeredMediaPhoto inputStickeredMediaPhoto = new TLGen_InputStickeredMedia_inputStickeredMediaPhoto();
+            inputStickeredMediaPhoto.id = new TLGen_InputPhoto_inputPhoto();
             inputStickeredMediaPhoto.id.id = photo.id;
             inputStickeredMediaPhoto.id.access_hash = photo.access_hash;
             inputStickeredMediaPhoto.id.file_reference = photo.file_reference;
@@ -429,8 +430,8 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
             req.media = inputStickeredMediaPhoto;
         } else if (object instanceof TLRPC.Document) {
             TLRPC.Document document = (TLRPC.Document) object;
-            TLRPC.TL_inputStickeredMediaDocument inputStickeredMediaDocument = new TLRPC.TL_inputStickeredMediaDocument();
-            inputStickeredMediaDocument.id = new TLRPC.TL_inputDocument();
+            TLGen_InputStickeredMedia_inputStickeredMediaDocument inputStickeredMediaDocument = new TLGen_InputStickeredMedia_inputStickeredMediaDocument();
+            inputStickeredMediaDocument.id = new TLGen_InputDocument_inputDocument();
             inputStickeredMediaDocument.id.id = document.id;
             inputStickeredMediaDocument.id.access_hash = document.access_hash;
             inputStickeredMediaDocument.id.file_reference = document.file_reference;
@@ -443,12 +444,12 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
             if (isDismissed()) return;
             reqId = 0;
             if (error == null && response instanceof Vector) {
-                Vector<TLRPC.StickerSetCovered> vector = (Vector<TLRPC.StickerSetCovered>) response;
+                Vector<TLGen_StickerSetCovered> vector = (Vector<TLGen_StickerSetCovered>) response;
                 if (vector.objects.isEmpty()) {
                     dismiss();
                 } else if (vector.objects.size() == 1) {
-                    TLRPC.StickerSetCovered set = vector.objects.get(0);
-                    inputStickerSet = new TLRPC.TL_inputStickerSetID();
+                    TLGen_StickerSetCovered set = vector.objects.get(0);
+                    inputStickerSet = new TLGen_InputStickerSet_inputStickerSetID();
                     inputStickerSet.id = set.set.id;
                     inputStickerSet.access_hash = set.set.access_hash;
                     loadStickerSet(false);
@@ -475,7 +476,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         init(context);
     }
 
-    public StickersAlert(Context context, Vector<TLRPC.StickerSetCovered> vector, Theme.ResourcesProvider resourcesProvider) {
+    public StickersAlert(Context context, Vector<TLGen_StickerSetCovered> vector, Theme.ResourcesProvider resourcesProvider) {
         super(context, false, resourcesProvider);
         this.resourcesProvider = resourcesProvider;
         fixNavigationBar();
@@ -483,8 +484,8 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         if (vector.objects.isEmpty()) {
             return;
         } else if (vector.objects.size() == 1) {
-            final TLRPC.StickerSetCovered set = vector.objects.get(0);
-            inputStickerSet = new TLRPC.TL_inputStickerSetID();
+            final TLGen_StickerSetCovered set = vector.objects.get(0);
+            inputStickerSet = new TLGen_InputStickerSet_inputStickerSetID();
             inputStickerSet.id = set.set.id;
             inputStickerSet.access_hash = set.set.access_hash;
             loadStickerSet(false);
@@ -577,11 +578,11 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         init(context);
     }
 
-    public StickersAlert(Context context, BaseFragment baseFragment, TLRPC.InputStickerSet set, TLRPC.TL_messages_stickerSet loadedSet, StickersAlertDelegate stickersAlertDelegate, boolean forceRequest) {
+    public StickersAlert(Context context, BaseFragment baseFragment, TLGen_InputStickerSet set, TLRPC.TL_messages_stickerSet loadedSet, StickersAlertDelegate stickersAlertDelegate, boolean forceRequest) {
         this(context, baseFragment, set, loadedSet, stickersAlertDelegate, null, forceRequest);
     }
 
-    public StickersAlert(Context context, BaseFragment baseFragment, TLRPC.InputStickerSet set, TLRPC.TL_messages_stickerSet loadedSet, StickersAlertDelegate stickersAlertDelegate, Theme.ResourcesProvider resourcesProvider, boolean forceRequest) {
+    public StickersAlert(Context context, BaseFragment baseFragment, TLGen_InputStickerSet set, TLRPC.TL_messages_stickerSet loadedSet, StickersAlertDelegate stickersAlertDelegate, Theme.ResourcesProvider resourcesProvider, boolean forceRequest) {
         super(context, false, resourcesProvider);
         fixNavigationBar();
         delegate = stickersAlertDelegate;
@@ -623,7 +624,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
                 stickerSetReqId = 0;
             }
             if (stickerSet == null) {
-                TLRPC.TL_messages_getStickerSet req = new TLRPC.TL_messages_getStickerSet();
+                TLMethod_messages_getStickerSet req = new TLMethod_messages_getStickerSet();
                 req.stickerset = inputStickerSet;
                 stickerSetReqId = mediaDataController.sendStickerRequest(req, (response, error) -> {
                     if (isDismissed() || generation != stickerSetRequestGeneration) return;
@@ -737,7 +738,6 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
     private void init(Context context) {
         containerView = new FrameLayout(context) {
 
-            private int lastNotifyWidth;
             private RectF rect = new RectF();
             private boolean fullHeight;
 
@@ -761,19 +761,18 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
                 ignoreLayout = true;
                 setPadding(backgroundPaddingLeft, AndroidUtilities.statusBarHeight, backgroundPaddingLeft, 0);
                 ignoreLayout = false;
-                if (isEmoji()) {
-                    int width = gridView.getMeasuredWidth();
-                    if (width == 0) {
-                        width = AndroidUtilities.displaySize.x;
+                int width = MeasureSpec.getSize(widthMeasureSpec) - getPaddingLeft() - getPaddingRight();
+                if (stickerSetCovereds != null) {
+                    int columns = Math.max(1, width / dp(72));
+                    if (columns != adapter.stickersPerRow) {
+                        adapter.updateGrid(columns);
                     }
-                    adapter.stickersPerRow = Math.max(1, width / dp(AndroidUtilities.isTablet() ? 60 : 45));
-                    itemSize = (int) ((MeasureSpec.getSize(widthMeasureSpec) - dp(36)) / adapter.stickersPerRow);
-                    itemHeight = itemSize;
                 } else {
-                    adapter.stickersPerRow = 5;
-                    itemSize = (int) ((MeasureSpec.getSize(widthMeasureSpec) - dp(36)) / adapter.stickersPerRow);
-                    itemHeight = dp(82);
+                    adapter.stickersPerRow = isEmoji() ? Math.max(1, width / dp(AndroidUtilities.isTablet() ? 60 : 45)) : 5;
+                    layoutManager.setSpanCount(adapter.stickersPerRow);
                 }
+                itemSize = Math.max(1, (MeasureSpec.getSize(widthMeasureSpec) - dp(36)) / adapter.stickersPerRow);
+                itemHeight = isEmoji() ? itemSize : dp(82);
                 float spansCount = adapter.stickersPerRow;
                 int contentSize;
                 MarginLayoutParams params = (MarginLayoutParams) gridView.getLayoutParams();
@@ -816,12 +815,6 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
 
             @Override
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-                if (lastNotifyWidth != right - left) {
-                    lastNotifyWidth = right - left;
-                    if (adapter != null && stickerSetCovereds != null) {
-                        adapter.notifyDataSetChanged();
-                    }
-                }
                 super.onLayout(changed, left, top, right, bottom);
                 updateLayout();
             }
@@ -993,7 +986,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
             public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
                 super.onSelectedChanged(viewHolder, actionState);
                 if (actionState == ItemTouchHelper.ACTION_STATE_IDLE && draggedDocument != null && movedPos > 0) {
-                    TLRPC.TL_stickers_changeStickerPosition req = new TLRPC.TL_stickers_changeStickerPosition();
+                    TLMethod_stickers_changeStickerPosition req = new TLMethod_stickers_changeStickerPosition();
                     req.position = movedPos;
                     req.sticker = MediaDataController.getInputStickerSetItem(draggedDocument, "").document;
                     movedPos = -1;
@@ -1045,11 +1038,11 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
                 return;
             }
             if (stickerSetCovereds != null) {
-                TLRPC.StickerSetCovered pack = adapter.positionsToSets.get(position);
+                TLGen_StickerSetCovered pack = adapter.positionsToSets.get(position);
                 if (pack != null) {
                     ignoreMasterDismiss = true;
                     dismiss();
-                    TLRPC.TL_inputStickerSetID inputStickerSetID = new TLRPC.TL_inputStickerSetID();
+                    TLGen_InputStickerSet_inputStickerSetID inputStickerSetID = new TLGen_InputStickerSet_inputStickerSetID();
                     inputStickerSetID.access_hash = pack.set.access_hash;
                     inputStickerSetID.id = pack.set.id;
                     StickersAlert alert = new StickersAlert(parentActivity, parentFragment, inputStickerSetID, null, null, resourcesProvider, false);
@@ -1383,7 +1376,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
                 }
 
                 @Override
-                protected void onSend(LongSparseArray<TLRPC.Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
+                protected void onSend(LongSparseArray<TLGen_Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
                     if (!showToast) return;
                     AndroidUtilities.runOnUIThread(() -> {
                         UndoView undoView;
@@ -1428,7 +1421,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         } else if (id == 4) {
             StickersDialogs.showNameEditorDialog(stickerSet.set, resourcesProvider, getContext(), (text, whenDone) -> {
                 titleTextView.setText(text);
-                TLRPC.TL_stickers_renameStickerSet req = new TLRPC.TL_stickers_renameStickerSet();
+                TLMethod_stickers_renameStickerSet req = new TLMethod_stickers_renameStickerSet();
                 req.stickerset = MediaDataController.getInputStickerSet(stickerSet.set);
                 req.title = text.toString();
                 ConnectionsManager.getInstance(UserConfig.selectedAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -1586,7 +1579,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
                     if (inputStickerSet == null || MediaDataController.getInstance(currentAccount).cancelRemovingStickerSet(inputStickerSet.id)) {
                         return;
                     }
-                    TLRPC.TL_messages_installStickerSet req = new TLRPC.TL_messages_installStickerSet();
+                    TLMethod_messages_installStickerSet req = new TLMethod_messages_installStickerSet();
                     req.stickerset = inputStickerSet;
                     ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                         int type = MediaDataController.TYPE_IMAGE;
@@ -1600,8 +1593,8 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
                                 if (showTooltipWhenToggle) {
                                     Bulletin.make(parentFragment, new StickerSetBulletinLayout(pickerBottomFrameLayout.getContext(), stickerSet, StickerSetBulletinLayout.TYPE_ADDED, null, resourcesProvider), Bulletin.DURATION_SHORT).show();
                                 }
-                                if (response instanceof TLRPC.TL_messages_stickerSetInstallResultArchive) {
-                                    MediaDataController.getInstance(currentAccount).processStickerSetInstallResultArchive(parentFragment, true, type, (TLRPC.TL_messages_stickerSetInstallResultArchive) response);
+                                if (response instanceof TLGen_messages_StickerSetInstallResult_stickerSetInstallResultArchive) {
+                                    MediaDataController.getInstance(currentAccount).processStickerSetInstallResultArchive(parentFragment, true, type, (TLGen_messages_StickerSetInstallResult_stickerSetInstallResultArchive) response);
                                 }
                             } else {
                                 Toast.makeText(getContext(), LocaleController.getString(R.string.ErrorOccurred), Toast.LENGTH_SHORT).show();
@@ -1765,12 +1758,12 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
             }
             if (state[0] == 0) {
                 state[0] = 1;
-                TLRPC.TL_stickers_suggestShortName req = new TLRPC.TL_stickers_suggestShortName();
+                TLMethod_stickers_suggestShortName req = new TLMethod_stickers_suggestShortName();
                 req.title = setTitle = editText.getText().toString();
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     boolean set = false;
-                    if (response instanceof TLRPC.TL_stickers_suggestedShortName) {
-                        TLRPC.TL_stickers_suggestedShortName res = (TLRPC.TL_stickers_suggestedShortName) response;
+                    if (response instanceof TLGen_stickers_SuggestedShortName) {
+                        TLGen_stickers_SuggestedShortName res = (TLGen_stickers_SuggestedShortName) response;
                         if (res.short_name != null) {
                             editText.setText(res.short_name);
                             editText.setSelection(0, editText.length());
@@ -1861,12 +1854,12 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         ThemeBind.textColor(message, Theme.key_windowBackgroundWhiteGrayText8, resourcesProvider);
         lastCheckName = text;
         checkRunnable = () -> {
-            TLRPC.TL_stickers_checkShortName req = new TLRPC.TL_stickers_checkShortName();
+            TLMethod_stickers_checkShortName req = new TLMethod_stickers_checkShortName();
             req.short_name = text;
             checkReqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 checkReqId = 0;
                 if (lastCheckName != null && lastCheckName.equals(text)) {
-                    if (error == null && response instanceof TLRPC.TL_boolTrue) {
+                    if (error == null && TLGen_Bool.boolTrue.is(response)) {
                         message.setText(LocaleController.getString(R.string.ImportStickersLinkAvailable));
                         ThemeBind.textColor(message, Theme.key_windowBackgroundWhiteGreenText, resourcesProvider);
                         lastNameAvailable = true;
@@ -2067,7 +2060,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
             String location = (String) args[0];
             SendMessagesHelper.ImportingSticker sticker = uploadImportStickers.get(location);
             if (sticker != null) {
-                sticker.uploadMedia(currentAccount, (TLRPC.InputFile) args[1], () -> {
+                sticker.uploadMedia(currentAccount, (TLGen_InputFile) args[1], () -> {
                     if (isDismissed()) {
                         return;
                     }
@@ -2244,7 +2237,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         private Context context;
         private int stickersPerRow;
         private SparseArray<Object> cache = new SparseArray<>();
-        private SparseArray<TLRPC.StickerSetCovered> positionsToSets = new SparseArray<>();
+        private SparseArray<TLGen_StickerSetCovered> positionsToSets = new SparseArray<>();
         private int totalItems;
         private int stickersRowCount;
 
@@ -2320,7 +2313,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
                         ((EmptyCell) holder.itemView).setHeight(dp(82));
                         break;
                     case 2:
-                        TLRPC.StickerSetCovered stickerSetCovered = stickerSetCovereds.get((Integer) cache.get(position));
+                        TLGen_StickerSetCovered stickerSetCovered = stickerSetCovereds.get((Integer) cache.get(position));
                         FeaturedStickerSetInfoCell cell2 = (FeaturedStickerSetInfoCell) holder.itemView;
                         cell2.setStickerSet(stickerSetCovered, false);
                         break;
@@ -2333,31 +2326,35 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
                     if (stickerSet == null) return;
                     cell.setSticker(stickerSet.documents.get(position), null, stickerSet, null, showEmoji, isEditModeEnabled);
                     cell.editModeIcon.setOnClickListener(v -> {
+                        if (!isEditModeEnabled) return;
                         ContentPreviewViewer.getInstance().setDelegate(previewDelegate);
                         ContentPreviewViewer.getInstance().showMenuFor(cell);
                     });
+                    cell.editModeIcon.setClickable(isEditModeEnabled);
                 }
             }
         }
 
         @Override
         public void notifyDataSetChanged() {
+            int width = gridView.getMeasuredWidth();
+            updateGrid(Math.max(1, (width > 0 ? width : AndroidUtilities.displaySize.x) / dp(72)));
+        }
+
+        private void updateGrid(int columns) {
+            if (gridView.hasPendingItemClick()) gridView.cancelClickRunnables(true);
             if (stickerSetCovereds != null) {
-                int width = gridView.getMeasuredWidth();
-                if (width == 0) {
-                    width = AndroidUtilities.displaySize.x;
-                }
-                stickersPerRow = width / dp(72);
+                stickersPerRow = columns;
                 layoutManager.setSpanCount(stickersPerRow);
                 cache.clear();
                 positionsToSets.clear();
                 totalItems = 0;
                 stickersRowCount = 0;
                 for (int a = 0; a < stickerSetCovereds.size(); a++) {
-                    TLRPC.StickerSetCovered pack = stickerSetCovereds.get(a);
+                    TLGen_StickerSetCovered pack = stickerSetCovereds.get(a);
                     List<TLRPC.Document> documents;
-                    if (pack instanceof TLRPC.TL_stickerSetFullCovered) {
-                        documents = ((TLRPC.TL_stickerSetFullCovered) pack).documents;
+                    if (pack instanceof TLGen_StickerSetCovered_stickerSetFullCovered) {
+                        documents = ((TLGen_StickerSetCovered_stickerSetFullCovered) pack).documents;
                     } else {
                         documents = pack.covers;
                     }
@@ -2425,6 +2422,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         stickersShaker.startShake();
         AndroidUtilities.forEachViews(gridView, view -> {
             if (view instanceof StickerEmojiCell) {
+                ((StickerEmojiCell) view).editModeIcon.setClickable(true);
                 ((StickerEmojiCell) view).enableEditMode(true);
             }
         });
@@ -2443,6 +2441,7 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
         stickersShaker.stopShake(true);
         AndroidUtilities.forEachViews(gridView, view -> {
             if (view instanceof StickerEmojiCell) {
+                ((StickerEmojiCell) view).editModeIcon.setClickable(false);
                 ((StickerEmojiCell) view).disableEditMode(true);
             }
         });

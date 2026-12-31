@@ -262,6 +262,7 @@ class DocumentChromeLayout extends FrameLayout {
         if (!value) materialEligible = false;
         if (value && !active) contentGeneration++;
         active = value;
+        if (content instanceof TextDocumentView) ((TextDocumentView) content).setSearchPaused(!value);
         if (!value && capture != null) capture.setupRenderNodes(glassRegions, 0);
         invalidate();
     }

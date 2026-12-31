@@ -8,7 +8,6 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
-import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
@@ -19,6 +18,7 @@ import app.nimarkogram.messenger.AppConfig;
 import app.nimarkogram.messenger.plugins.PluginsController;
 import app.nimarkogram.messenger.plugins.utils.PluginCrashReports;
 import app.nimarkogram.messenger.preferences.BasePreferencesActivity;
+import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 
 public class PluginsInfoActivity extends BasePreferencesActivity {
 

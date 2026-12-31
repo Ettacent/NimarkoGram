@@ -104,6 +104,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         default Object enhanceStyle() { return null; }
         /** [VOICE-FIELD] the field's Enhance pill is offered (secret chats: not) */
         default boolean enhanceAllowed() { return true; }
+        default boolean canSaveTranscription() { return true; }
         /** [VOICE-LIVE-LANG] the language menu growing out of the overlay's language pill: {@code names}, a ✓ on
          *  {@code checked}; {@code onPick} gets the index */
         void showLanguageMenu(VoiceLiveOverlay overlay, java.util.List<CharSequence> names, int checked, java.util.List<LangVariants> variants, org.telegram.messenger.Utilities.Callback<Integer> onPick);
@@ -158,6 +159,160 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
 
     public boolean isReview() {
         return state == REVIEW;
+    }
+
+
+    public static final class Transcription {
+        public final String text;
+        public final int[] timestamps;
+        Transcription(String text, int[] timestamps) {
+            this.text = text;
+            this.timestamps = timestamps;
+        }
+    }
+
+    private static final int MAX_TRANSCRIPTION_LENGTH = 8192, MAX_TRANSCRIPTION_TIMESTAMPS = 2048;
+
+    public Transcription fieldTranscription(long leftMs, long rightMs) {
+        if (!field || state != PAUSED || !VoiceLive.isSaveText()) return null;
+        final String full = editView != null && editView.getText() != null ? editView.getText().toString() : text;
+        return makeTranscription(full, leftMs, rightMs);
+    }
+
+    private Transcription makeTranscription(String full, long leftMs, long rightMs) {
+        final String t = full == null ? "" : full.trim();
+        if (t.isEmpty() || t.length() > MAX_TRANSCRIPTION_LENGTH) return null;
+        int[] stamps = null;
+        try {
+            stamps = transcriptionTimestamps(t, Math.max(0, leftMs), rightMs);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        FileLog.d("VoiceLive: field: the voice goes with its text (" + t.length() + " chars, " + (stamps == null ? 0 : stamps.length / 2) + " timestamps)");
+        return new Transcription(t, stamps);
+    }
+
+    private static final long SEND_FINAL_WAIT_MS = 1200;
+    private DictationRecognizer sendFinishing;
+    private org.telegram.messenger.Utilities.Callback<Transcription> sendDone;
+    private final Runnable sendTimeout = () -> deliverSendTranscription(true);
+
+    public boolean liveTranscriptionForSend(org.telegram.messenger.Utilities.Callback<Transcription> done) {
+        if (!field || state != LIVE) return false;
+        if (sendDone != null) deliverSendTranscription(true);
+        if (!VoiceLive.isSaveText()) {
+            done.run(null);
+            return true;
+        }
+        final boolean edited = editView != null || frozen != null;
+        if (edited || recognizer == null) {
+            final String full = editView != null && editView.getText() != null ? editView.getText().toString() : text;
+            done.run(makeTranscription(full, 0, -1));
+            return true;
+        }
+        final DictationRecognizer r = recognizer;
+        recognizer = null;
+        VoiceLiveTap.clearSink(this);
+        if (audio != null) audio.stop(); // the feed runs dry: the recogniser finalises what it has
+        sendFinishing = r;
+        sendDone = done;
+        r.stop();
+        AndroidUtilities.runOnUIThread(sendTimeout, SEND_FINAL_WAIT_MS);
+        FileLog.d("VoiceLive: field: sent while listening, waiting for the last words");
+        return true;
+    }
+
+    private void deliverSendTranscription(boolean timedOut) {
+        AndroidUtilities.cancelRunOnUIThread(sendTimeout);
+        final org.telegram.messenger.Utilities.Callback<Transcription> done = sendDone;
+        final DictationRecognizer f = sendFinishing;
+        sendDone = null;
+        sendFinishing = null;
+        if (done == null) return;
+        if (timedOut && f != null) {
+            FileLog.d("VoiceLive: field: the last words didn't come in time, sent with what was heard");
+            f.cancel();
+        }
+        commitSession();
+        final StringBuilder b = new StringBuilder();
+        for (Word w : words) {
+            if (b.length() > 0) b.append(' ');
+            b.append(w.w);
+        }
+        done.run(makeTranscription(b.toString(), 0, -1));
+    }
+
+    private static String wordKey(String w) {
+        final StringBuilder b = new StringBuilder(w.length());
+        for (int i = 0; i < w.length(); ) {
+            final int c = w.codePointAt(i);
+            if (Character.isLetterOrDigit(c)) b.appendCodePoint(Character.toLowerCase(c));
+            i += Character.charCount(c);
+        }
+        return b.length() == 0 ? w : b.toString();
+    }
+
+    private int[] transcriptionTimestamps(String t, long leftMs, long rightMs) {
+        final java.util.ArrayList<Word> all = allWords();
+        final boolean[] cut = cutFlags(all);
+        final java.util.ArrayList<String> keys = new java.util.ArrayList<>();
+        final java.util.ArrayList<Long> times = new java.util.ArrayList<>();
+        long prevEnd = 0;
+        for (int i = 0; i < all.size(); i++) {
+            final Word w = all.get(i);
+            final long start = w.st >= 0 ? w.st : Math.max(prevEnd, w.ms - 900);
+            prevEnd = w.ms;
+            if (cut[i]) continue;
+            keys.add(wordKey(w.w));
+            times.add(start);
+        }
+        final java.util.ArrayList<String> tok = new java.util.ArrayList<>();
+        final java.util.ArrayList<Integer> offs = new java.util.ArrayList<>();
+        for (int i = 0; i < t.length(); ) {
+            while (i < t.length() && Character.isWhitespace(t.charAt(i))) i++;
+            int j = i;
+            while (j < t.length() && !Character.isWhitespace(t.charAt(j))) j++;
+            if (j > i) {
+                tok.add(wordKey(t.substring(i, j)));
+                offs.add(i);
+            }
+            i = j;
+        }
+        final int n = tok.size(), m = keys.size();
+        if (n == 0 || m == 0 || (long) n * m > 4_000_000L) return null;
+        final int[] match = new int[n];
+        java.util.Arrays.fill(match, -1);
+        final short[][] lcs = new short[n + 1][m + 1];
+        for (int i = n - 1; i >= 0; i--) {
+            for (int j = m - 1; j >= 0; j--) {
+                lcs[i][j] = tok.get(i).equals(keys.get(j)) ? (short) (lcs[i + 1][j + 1] + 1) : (short) Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+            }
+        }
+        for (int i = 0, j = 0; i < n && j < m; ) {
+            if (tok.get(i).equals(keys.get(j))) match[i++] = j++;
+            else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
+            else j++;
+        }
+        final java.util.ArrayList<Integer> out = new java.util.ArrayList<>();
+        long lastTime = -1;
+        for (int i = 0; i < n; i++) {
+            if (match[i] < 0) continue;
+            long time = times.get(match[i]) - leftMs;
+            if (rightMs > leftMs) time = Math.min(time, rightMs - leftMs);
+            time = Math.max(0, time);
+            if (time < lastTime) continue;
+            lastTime = time;
+            out.add(offs.get(i));
+            out.add((int) time);
+        }
+        if (out.isEmpty()) return null;
+        final int count = out.size() / 2, step = (count + MAX_TRANSCRIPTION_TIMESTAMPS - 1) / MAX_TRANSCRIPTION_TIMESTAMPS;
+        final int[] res = new int[((count + step - 1) / step) * 2];
+        for (int i = 0, k = 0; i < count; i += step) {
+            res[k++] = out.get(i * 2);
+            res[k++] = out.get(i * 2 + 1);
+        }
+        return res;
     }
 
     /** [VOICE-LIVE-REVIEW] user 11-13: a style picked while recording — the voice pauses (listen / send it / edit / send
@@ -343,6 +498,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         tapRate = 0;
         tapSource = 0;
         tapWarnedRate = false;
+        if (sendDone != null) deliverSendTranscription(true);
         resetTranscript(VoiceLive.isFieldMode());
         preparedAt = SystemClock.elapsedRealtime();
         state = BUFFERING;
@@ -437,6 +593,10 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
     private DictationRecognizer finishing; // paused: the recogniser delivering its final words
 
     private void onSessionText(DictationRecognizer from, String full, int stable) {
+        if (from != null && from == sendFinishing) {
+            updateSession(from, full);
+            return;
+        }
         if (from != recognizer && from != finishing) return;
         if (!field) {
             onText(full, stable);
@@ -448,6 +608,12 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
     }
 
     private void onSessionStopped(DictationRecognizer from, String full, String error) {
+        if (from != null && from == sendFinishing) {
+            if (full != null && !full.isEmpty()) updateSession(from, full);
+            FileLog.d("VoiceLive: field: sent voice's last words in" + (error != null ? " error=" + error : ""));
+            deliverSendTranscription(false);
+            return;
+        }
         if (!field) {
             if (from == recognizer) onStopped(full, error);
             return;
@@ -642,6 +808,9 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
                     lp.setColorFilter(new android.graphics.LightingColorFilter(android.graphics.Color.rgb(k, k, k), 0));
                     editView.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, lp);
                 }
+                @Override public void onTextAlpha(float a) {
+                    if (editView != null && Math.abs(editView.getAlpha() - a) > .002f) editView.setAlpha(a);
+                }
                 @Override public void onMicFade(float a) { host.setFieldMicFade(a); }
                 @Override public void onMicLine(float cy, float k) {
                     final boolean leaving = fieldOverlay != null && !fieldOverlay.isShown2(); // [VF-MIC-LEAVE] the exit keeps the line
@@ -667,6 +836,12 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
                 @Override public void onSendText() {
                     if (dictating) host.onDictationSend();
                     else fieldSend();
+                }
+                @Override public boolean isSaveText() { return VoiceLive.isSaveText(); }
+                @Override public boolean canSaveText() { return host.canSaveTranscription(); }
+                @Override public void onSaveTextToggle() {
+                    VoiceLive.setSaveText(!VoiceLive.isSaveText());
+                    if (fieldOverlay != null) fieldOverlay.invalidate();
                 }
                 @Override public void onSendLongPress() { fieldSendPreview(); }
                 @Override public android.graphics.drawable.Drawable getEffectEmoji() { return host.getEffectEmoji(); }
@@ -703,7 +878,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
         if (recognizer != null) {
             finishing = recognizer;
             recognizer = null;
-            if (audio != null) audio.stop(); // the feed runs dry: the recogniser finalises what it has
+            if (audio != null) audio.stop();
             finishing.stop();
             if (state != PAUSED) return;
         } else {
@@ -1366,7 +1541,7 @@ public class VoiceLiveController implements DictationRecognizer.Listener, VoiceL
     }
 
     private static String sourceName(int s) {
-        return s == VoiceLiveTap.SOURCE_LEGACY ? "MediaController" : s == VoiceLiveTap.SOURCE_V2 ? "AudioRecorderV2" : "none";
+        return s == VoiceLiveTap.SOURCE_V2 ? "AudioRecorderV2" : "none";
     }
 
     // ---------------------------------------------------------------- recogniser (UI thread)

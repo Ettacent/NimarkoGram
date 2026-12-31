@@ -27,9 +27,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_update;
-import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
@@ -49,7 +47,7 @@ import java.util.Objects;
 public final class GramWalletWidget {
 
     public interface Delegate {
-        void sendOutcome(TLRPC.WidgetQueryType queryType);
+        void sendOutcome(TLGen_WidgetQueryType queryType);
 
         void rejected();
 
@@ -65,7 +63,7 @@ public final class GramWalletWidget {
     private GramWalletWidget() {
     }
 
-    public static void open(Context context, int account, TLRPC.User bot, JSONObject call,
+    public static void open(Context context, int account, TLGen_User bot, JSONObject call,
             Theme.ResourcesProvider resourcesProvider, Delegate delegate) {
         Delegate once = once(delegate);
         GramWallet wallet = GramWallet.getInstance(account);
@@ -90,7 +88,7 @@ public final class GramWalletWidget {
         }, READY_WAIT_MS);
     }
 
-    private static void show(Context context, int account, TLRPC.User bot, JSONObject call,
+    private static void show(Context context, int account, TLGen_User bot, JSONObject call,
             Theme.ResourcesProvider resourcesProvider, Delegate delegate) {
         GramWallet wallet = GramWallet.getInstance(account);
         String address = wallet.getAddress();
@@ -118,7 +116,8 @@ public final class GramWalletWidget {
         }
     }
 
-    private static void showTransaction(Context context, int account, TLRPC.User bot, GramWalletTonConnect.Transaction transaction,
+
+    private static void showTransaction(Context context, int account, TLGen_User bot, GramWalletTonConnect.Transaction transaction,
             String address, byte[] publicKey, Theme.ResourcesProvider resourcesProvider, Delegate delegate) {
         GramWallet wallet = GramWallet.getInstance(account);
         NavBottomSheet sheet = new NavBottomSheet(context, resourcesProvider)
@@ -275,7 +274,7 @@ public final class GramWalletWidget {
         preview[0].run();
     }
 
-    private static void send(int account, GramWallet wallet, BottomSheet sheet, Window window, TL_wallet.sendTransfer transfer,
+    private static void send(int account, GramWallet wallet, BottomSheet sheet, Window window, TLMethod_wallet_sendTransfer transfer,
             String error, String address, byte[] publicKey, byte[] stateInit, Theme.ResourcesProvider resourcesProvider) {
         if (window.closed && !window.busy) return;
         if (transfer == null) {
@@ -284,17 +283,17 @@ public final class GramWalletWidget {
             return;
         }
         ConnectionsManager.getInstance(account).sendRequestTyped(transfer, AndroidUtilities::runOnUIThread, (updates, rpcError) -> {
-            TL_update.TL_updateSentWalletTransaction sent = null;
+            TLGen_Update_updateSentWalletTransaction sent = null;
             if (updates != null) {
-                if (updates.update instanceof TL_update.TL_updateSentWalletTransaction) sent = (TL_update.TL_updateSentWalletTransaction) updates.update;
-                for (TLRPC.Update update : updates.updates) {
-                    if (update instanceof TL_update.TL_updateSentWalletTransaction) sent = (TL_update.TL_updateSentWalletTransaction) update;
+                if (updates.update instanceof TLGen_Update_updateSentWalletTransaction) sent = (TLGen_Update_updateSentWalletTransaction) updates.update;
+                for (TLGen_Update update : updates.updates) {
+                    if (update instanceof TLGen_Update_updateSentWalletTransaction) sent = (TLGen_Update_updateSentWalletTransaction) update;
                 }
                 Utilities.stageQueue.postRunnable(() -> MessagesController.getInstance(account).processUpdates(updates, false));
             }
             if (rpcError != null && "WALLET_KEY_MISMATCH".equals(rpcError.text)) wallet.invalidateState();
             if (sent != null && !TextUtils.isEmpty(sent.msg_hash)) {
-                TLRPC.TL_widgetQueryTypeSentTransaction outcome = new TLRPC.TL_widgetQueryTypeSentTransaction();
+                TLGen_WidgetQueryType_widgetQueryTypeSentTransaction outcome = new TLGen_WidgetQueryType_widgetQueryTypeSentTransaction();
                 outcome.wallet = userWallet(wallet, address, publicKey, stateInit);
                 outcome.msg_hash = botMessageHash(transfer, sent.msg_hash);
                 window.finish(d -> d.sendOutcome(outcome));
@@ -306,12 +305,13 @@ public final class GramWalletWidget {
         });
     }
 
-    private static String botMessageHash(TL_wallet.sendTransfer transfer, String sent) {
+    private static String botMessageHash(TLMethod_wallet_sendTransfer transfer, String sent) {
         String normalized = WalletMessageHash.normalized(transfer.data_normal);
         return normalized != null ? Base64.encodeToString(Utilities.hexToBytes(normalized), Base64.NO_WRAP) : sent;
     }
 
-    private static void showSignData(Context context, int account, TLRPC.User bot, JSONObject payload, String address,
+
+    private static void showSignData(Context context, int account, TLGen_User bot, JSONObject payload, String address,
             byte[] publicKey, Theme.ResourcesProvider resourcesProvider, Delegate delegate) {
         GramWallet wallet = GramWallet.getInstance(account);
         boolean text = "text".equals(payload.optString("type"));
@@ -415,9 +415,9 @@ public final class GramWalletWidget {
                             window.finish(Delegate::badRequest);
                             return;
                         }
-                        TLRPC.TL_widgetQueryTypeSignData outcome = new TLRPC.TL_widgetQueryTypeSignData();
+                        TLGen_WidgetQueryType_widgetQueryTypeSignData outcome = new TLGen_WidgetQueryType_widgetQueryTypeSignData();
                         outcome.wallet = userWallet(wallet, address, publicKey, resultStateInit);
-                        outcome.sign_data = new TLRPC.TL_dataJSON();
+                        outcome.sign_data = new TLGen_DataJSON();
                         outcome.sign_data.data = result.toString();
                         window.finish(d -> d.sendOutcome(outcome));
                     });
@@ -428,8 +428,8 @@ public final class GramWalletWidget {
         updateButtons.run();
     }
 
-    private static TL_wallet.tonConnectSession signingSession() {
-        TL_wallet.tonConnectSession session = new TL_wallet.tonConnectSession();
+    private static TLGen_TonConnectSession signingSession() {
+        TLGen_TonConnectSession session = new TLGen_TonConnectSession();
         byte[] client = new byte[32];
         Utilities.random.nextBytes(client);
         session.dapp_client_id = Utilities.bytesToHex(client).toLowerCase(java.util.Locale.ROOT);
@@ -438,8 +438,9 @@ public final class GramWalletWidget {
         return session;
     }
 
-    private static TLRPC.TL_userWallet userWallet(GramWallet wallet, String address, byte[] publicKey, byte[] stateInit) {
-        TLRPC.TL_userWallet result = new TLRPC.TL_userWallet();
+
+    private static TLGen_UserWallet userWallet(GramWallet wallet, String address, byte[] publicKey, byte[] stateInit) {
+        TLGen_UserWallet result = new TLGen_UserWallet();
         result.address = address;
         result.balance = wallet.getBalance();
         if (publicKey != null && stateInit != null) {
@@ -463,7 +464,7 @@ public final class GramWalletWidget {
         return Objects.equals(address, wallet.getAddress()) && Arrays.equals(publicKey, wallet.getPublicKey());
     }
 
-    private static void addBotHeader(Context context, LinearLayout layout, TLRPC.User bot, CharSequence title, Theme.ResourcesProvider resourcesProvider) {
+    private static void addBotHeader(Context context, LinearLayout layout, TLGen_User bot, CharSequence title, Theme.ResourcesProvider resourcesProvider) {
         BackupImageView avatar = new BackupImageView(context);
         avatar.setRoundRadius(dp(38));
         AvatarDrawable placeholder = new AvatarDrawable();
@@ -549,7 +550,7 @@ public final class GramWalletWidget {
         boolean[] done = {false};
         return new Delegate() {
             @Override
-            public void sendOutcome(TLRPC.WidgetQueryType queryType) {
+            public void sendOutcome(TLGen_WidgetQueryType queryType) {
                 if (done[0]) return;
                 done[0] = true;
                 delegate.sendOutcome(queryType);

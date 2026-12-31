@@ -40,9 +40,8 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_forum;
 import org.telegram.tgnet.tl.TL_stars;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -91,7 +90,7 @@ public class TopicCreateFragment extends BaseFragment {
     private ChatActivity openInChatActivity;
     private CreateTopicOperation createTopicOperation;
     private CreateTopicOperation completedCreateTopicOperation;
-    private TL_forum.TL_messages_editForumTopic editTopicRequest;
+    private TLMethod_messages_editForumTopic editTopicRequest;
     private AlertDialog editTopicProgressDialog;
     public TopicCreateFragment setOpenInChatActivity(ChatActivity chatActivity) {
         CreateTopicOperation operation = openInChatActivity == chatActivity ? null : createTopicOperation;
@@ -205,7 +204,7 @@ public class TopicCreateFragment extends BaseFragment {
         operation.progressDialog.setOnCancelListener(dialog -> retireCreateTopicUi(operation));
         operation.progressDialog.showDelayed(500);
         try {
-            TL_forum.TL_messages_createForumTopic request = new TL_forum.TL_messages_createForumTopic();
+            TLMethod_messages_createForumTopic request = new TLMethod_messages_createForumTopic();
             request.peer = MessagesController.getInstance(operation.account).getInputPeer(operation.dialogId);
             request.title = operation.title;
             request.icon_color = operation.iconColor;
@@ -257,7 +256,7 @@ public class TopicCreateFragment extends BaseFragment {
         if (!accountCurrent.getAsBoolean()) return;
         final long editDialogId = dialogId;
         final View editorView = fragmentView;
-        final TL_forum.TL_messages_editForumTopic request = new TL_forum.TL_messages_editForumTopic();
+        final TLMethod_messages_editForumTopic request = new TLMethod_messages_editForumTopic();
         request.peer = MessagesController.getInstance(account).getInputPeer(editDialogId);
         request.topic_id = topic.id;
         if (!TextUtils.equals(topic.title, title)) {
@@ -286,9 +285,9 @@ public class TopicCreateFragment extends BaseFragment {
         final RequestDelegate callback = (response, error) -> {
             if (!responseHandled.compareAndSet(false, true)) return;
             boolean success = false;
-            if (response instanceof TLRPC.Updates && accountCurrent.getAsBoolean()) {
+            if (response instanceof TLGen_Updates && accountCurrent.getAsBoolean()) {
                 try {
-                    MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response, false);
+                    MessagesController.getInstance(account).processUpdates((TLGen_Updates) response, false);
                     success = error == null;
                 } catch (Exception failure) {
                     FileLog.e(failure);
@@ -337,20 +336,20 @@ public class TopicCreateFragment extends BaseFragment {
         int topicId = 0;
         TLRPC.Message createdMessage = null;
         boolean success = false;
-        if (response instanceof TLRPC.Updates && operation.isCurrentAccount()) {
-            TLRPC.Updates updates = (TLRPC.Updates) response;
-            for (TLRPC.Update update : updates.updates) {
-                if (update instanceof TL_update.TL_updateMessageID
-                        && ((TL_update.TL_updateMessageID) update).random_id == operation.randomId) {
-                    topicId = ((TL_update.TL_updateMessageID) update).id;
+        if (response instanceof TLGen_Updates && operation.isCurrentAccount()) {
+            TLGen_Updates updates = (TLGen_Updates) response;
+            for (TLGen_Update update : updates.updates) {
+                if (update instanceof TLGen_Update_updateMessageID
+                        && ((TLGen_Update_updateMessageID) update).random_id == operation.randomId) {
+                    topicId = ((TLGen_Update_updateMessageID) update).id;
                     break;
                 }
             }
-            for (TLRPC.Update update : updates.updates) {
-                TLRPC.Message message = update instanceof TL_update.TL_updateNewChannelMessage
-                        ? ((TL_update.TL_updateNewChannelMessage) update).message
-                        : update instanceof TL_update.TL_updateNewMessage ? ((TL_update.TL_updateNewMessage) update).message : null;
-                if (message != null && message.id == topicId && message.action instanceof TLRPC.TL_messageActionTopicCreate
+            for (TLGen_Update update : updates.updates) {
+                TLRPC.Message message = update instanceof TLGen_Update_updateNewChannelMessage
+                        ? ((TLGen_Update_updateNewChannelMessage) update).message
+                        : update instanceof TLGen_Update_updateNewMessage ? ((TLGen_Update_updateNewMessage) update).message : null;
+                if (message != null && message.id == topicId && message.action instanceof TLGen_MessageAction_messageActionTopicCreate
                         && MessageObject.getDialogId(message) == operation.dialogId) {
                     createdMessage = message;
                     break;
@@ -378,7 +377,7 @@ public class TopicCreateFragment extends BaseFragment {
         if (topic != null) {
             return topic;
         }
-        TLRPC.TL_messageActionTopicCreate action = new TLRPC.TL_messageActionTopicCreate();
+        TLGen_MessageAction_messageActionTopicCreate action = new TLGen_MessageAction_messageActionTopicCreate();
         action.title = operation.title;
         action.icon_color = operation.iconColor;
         action.icon_emoji_id = operation.emojiId;
@@ -386,9 +385,9 @@ public class TopicCreateFragment extends BaseFragment {
             action.flags |= 1;
         }
         TLRPC.Message message = serverMessage;
-        if (message != null && message.id == topicId && message.action instanceof TLRPC.TL_messageActionTopicCreate
+        if (message != null && message.id == topicId && message.action instanceof TLGen_MessageAction_messageActionTopicCreate
                 && MessageObject.getDialogId(message) == operation.dialogId) {
-            action = (TLRPC.TL_messageActionTopicCreate) message.action;
+            action = (TLGen_MessageAction_messageActionTopicCreate) message.action;
         } else {
             message = new TLRPC.TL_messageService();
             message.action = action;
@@ -411,7 +410,7 @@ public class TopicCreateFragment extends BaseFragment {
         topic.top_message = topicId;
         topic.topMessage = message;
         topic.from_id = message.from_id != null ? message.from_id : controller.getPeer(operation.userId);
-        topic.notify_settings = new TLRPC.TL_peerNotifySettings();
+        topic.notify_settings = new TLGen_PeerNotifySettings_peerNotifySettings();
         topic.icon_color = action.icon_color;
         if (!operation.isCurrentAccount()) {
             return null;
@@ -451,7 +450,7 @@ public class TopicCreateFragment extends BaseFragment {
             if (!isCurrentCreateTopicUi(operation)) {
                 return;
             }
-            TLRPC.Chat chat = MessagesController.getInstance(operation.account).getChat(-operation.dialogId);
+            TLGen_Chat chat = MessagesController.getInstance(operation.account).getChat(-operation.dialogId);
             ChatActivity target = operation.target;
             if (target == null) {
                 Bundle args = new Bundle();

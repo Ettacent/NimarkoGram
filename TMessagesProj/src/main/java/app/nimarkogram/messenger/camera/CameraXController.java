@@ -93,7 +93,13 @@ public class CameraXController implements CameraXProviderCoordinator.Owner {
     @Nullable private ImageCapture boundImageCapture;
     @Nullable private CameraSelector boundSelector;
     @Nullable private SessionConfig boundSessionConfig;
-    @Nullable private Range<Integer> appliedTargetFpsRange;
+    @Nullable private volatile Range<Integer> appliedTargetFpsRange;
+
+    public int getAppliedFpsUpperBound() {
+        Range<Integer> range = appliedTargetFpsRange;
+        return range == null ? 0 : range.getUpper();
+    }
+
     @Nullable private LiveData<CameraState> boundCameraState;
     @Nullable private Observer<CameraState> boundCameraStateObserver;
     @Nullable private Runnable concurrentCameraInUseFailureRunnable;

@@ -87,6 +87,10 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.SharedPrefsHelper;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
+import org.telegram.ui.Cells.TextCell;
+import org.telegram.ui.Wallet.GramWallet;
+import org.telegram.ui.Wallet.GramWalletStaking;
+import org.telegram.ui.Wallet.WalletActivity;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
@@ -94,6 +98,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -120,6 +125,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.Paint.PersistColorPalette;
 import org.telegram.ui.Gifts.GiftRecipientSheet;
+import org.telegram.ui.Gifts.ResaleGiftsFragment;
 import org.telegram.ui.Components.ProfileGooeyView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.Components.RecyclerListView;
@@ -272,6 +278,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             .add(NotificationCenter.starBalanceUpdated)
             .add(NotificationCenter.newSuggestionsAvailable)
             .add(NotificationCenter.walletUpdate)
+            .add(NotificationCenter.walletStakingUpdate)
             .add(NotificationCenter.appConfigUpdated)
             .add(NotificationCenter.attachMenuBotsDidLoad)
             .addGlobal(NotificationCenter.onRequestPermissionResultReceived);
@@ -419,6 +426,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
 
         topView = new FrameLayout(context);
+        topView.setClickable(true);
 
         avatarTouchView = new FrameLayout(context) {
             @Override
@@ -432,7 +440,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         final long avatarMenuGeneration = avatarViewGeneration;
         avatarTouchView.setOnClickListener(v -> {
             if (!isAvatarMenuCurrent(avatarMenuRoot, avatarMenuGeneration)) return;
-            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
+            TLGen_User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
             if (user == null) {
                 user = UserConfig.getInstance(currentAccount).getCurrentUser();
             }
@@ -619,7 +627,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
         if (account != currentAccount) return;
-        if (id == NotificationCenter.walletUpdate && showingSearch) return;
+        final boolean walletChanged = id == NotificationCenter.walletUpdate || id == NotificationCenter.walletStakingUpdate;
+        if (walletChanged && (showingSearch || !walletAccountCurrent())) return;
+        if (id == NotificationCenter.walletUpdate || id == NotificationCenter.appConfigUpdated) scheduleWalletLoad();
         if (id == NotificationCenter.starBalanceUpdated) {
             setInfo();
             if (listView != null) {
@@ -627,7 +637,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         } else if (id == NotificationCenter.updateInterfaces) {
             setInfo();
-        } else if (id == NotificationCenter.newSuggestionsAvailable || id == NotificationCenter.walletUpdate || id == NotificationCenter.appConfigUpdated || id == NotificationCenter.attachMenuBotsDidLoad) {
+        } else if (id == NotificationCenter.newSuggestionsAvailable || walletChanged || id == NotificationCenter.appConfigUpdated || id == NotificationCenter.attachMenuBotsDidLoad) {
             if (listView != null) {
                 listView.adapter.update(true);
             }
@@ -638,7 +648,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         setInfo(getUserConfig().getCurrentUser());
     }
 
-    public void setInfo(TLRPC.User user) {
+    public void setInfo(TLGen_User user) {
         if (avatarView == null) return;
 
         avatarDrawable.setInfo(user);
@@ -889,6 +899,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         super.onResume();
         final SettingsAvatarUpdater picker = imageUpdater;
         if (isAvatarSelectionCurrent(picker)) picker.onResume();
+        scheduleWalletLoad();
         if (listView != null && listView.adapter != null) {
             listView.adapter.update(false);
             if (!showingSearch && !changingSearch) listView.postOnAnimation(refreshMenuTitle);
@@ -1048,7 +1059,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void scheduleWalletLoad() {
-        if (pendingWalletLoad != null || !canLoadWallet() || GramWallet.peekInstance(currentAccount) != null) return;
+        if (pendingWalletLoad != null || !canLoadWallet()) return;
         final int account = currentAccount;
         final long generation = GramWallet.getLifecycleGeneration(account);
         final UniversalRecyclerView source = listView;
@@ -1071,6 +1082,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
                 if (top == SettingsActivity.this || pager != null && pager.getCurrentVisibleFragment() == SettingsActivity.this) {
                     GramWallet.getInstance(account);
+                    GramWalletStaking.getInstance(account).load(false);
                 }
             }
         };
@@ -1080,10 +1092,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private UItem walletRow() {
         GramWallet wallet = walletAccountCurrent() ? GramWallet.peekInstance(currentAccount) : null;
         if (wallet == null) scheduleWalletLoad();
-        final long balance = wallet == null ? 0 : wallet.getBalance();
+        final long balance = wallet == null ? 0 : GramWalletStaking.getInstance(currentAccount).getTotalBalance();
         return SettingCell.Factory.of(25, 0xFF1BA4ED, 0xFF1488E1, R.drawable.settings_gram_24,
                 TextCell.applyNewSpanTimed(getString(R.string.WalletAttachMoney), 1790679020), null,
-                balance > 0 ? GramWallet.formatGrams(balance) : null);
+                balance > 0 ? GramWallet.formatGramsBalance(balance, false) : null);
     }
 
     private ArrayList<Integer> accountNumbers = new ArrayList<>();
@@ -1207,9 +1219,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         if (!walletAvailable) {
 
-        TLRPC.TL_attachMenuBots menuBots = MediaDataController.getInstance(currentAccount).getAttachMenuBots();
+        TLGen_AttachMenuBots_attachMenuBots menuBots = MediaDataController.getInstance(currentAccount).getAttachMenuBots();
         if (menuBots != null && menuBots.bots != null && !menuBots.bots.isEmpty()) {
-            for (TLRPC.TL_attachMenuBot attachMenuBot : menuBots.bots) {
+            for (TLGen_AttachMenuBot attachMenuBot : menuBots.bots) {
                 final long WALLET_BOT_ID = 1985737506L;
                 if (attachMenuBot.show_in_side_menu && attachMenuBot.bot_id == WALLET_BOT_ID) {
                     UItem item = SettingCell.Factory.ofBot(attachMenuBot, 0xFF1BA4ED, 0xFF1488E1, R.drawable.settings_wallet);
@@ -1221,9 +1233,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         if (!getMessagesController().premiumFeaturesBlocked()) {
-            items.add(SettingCell.Factory.of(15, 0xFFF45255, 0xFFDF3955, R.drawable.settings_business, getString(R.string.TelegramBusiness)));
+            items.add(SettingCell.Factory.of(15, 0xFFF45255, 0xFFDF3955, R.drawable.settings_dollar_circle, getString(R.string.TelegramBusiness)));
         }
         if (!getMessagesController().premiumPurchaseBlocked()) {
+            if (getMessagesController().config.stargiftsMergedResaleEnabled.get()) {
+                items.add(SettingCell.Factory.of(29, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_business, TextCell.applyNewSpan(getString(R.string.WalletOnchainGiftTitle))));
+            }
             items.add(SettingCell.Factory.of(16, 0xFFF38B31, 0xFFE26314, R.drawable.settings_gift, getString(R.string.SendAGift)));
         }
         if (items.get(items.size() - 1).viewType != UniversalAdapter.VIEW_TYPE_SHADOW)
@@ -1267,8 +1282,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private void onClick(UItem item, View view, int position, float x, float y) {
         if (changingSearch || isPaused() || isFinished || view.getParent() != listView) return;
-        if (item.object instanceof TLRPC.TL_attachMenuBot) {
-            final TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
+        if (item.object instanceof TLGen_AttachMenuBot) {
+            final TLGen_AttachMenuBot attachMenuBot = (TLGen_AttachMenuBot) item.object;
             final int account = currentAccount;
             final long owner = UserConfig.getInstance(account).getClientUserId();
             final long session = InAppNotifications.session(account);
@@ -1295,20 +1310,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     if (!uiCurrent.getAsBoolean()) {
                         return;
                     }
-                    TLRPC.TL_messages_toggleBotInAttachMenu botRequest = new TLRPC.TL_messages_toggleBotInAttachMenu();
+                    TLMethod_messages_toggleBotInAttachMenu botRequest = new TLMethod_messages_toggleBotInAttachMenu();
                     botRequest.bot = MessagesController.getInstance(account).getInputUser(attachMenuBot.bot_id);
                     botRequest.enabled = true;
                     botRequest.write_allowed = allowSendMessage;
                     ConnectionsManager.getInstance(account).sendRequest(botRequest, (response2, error2) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (error2 != null || !(response2 instanceof TLRPC.TL_boolTrue)
+                        if (error2 != null || !(TLGen_Bool.boolTrue.is(response2))
                                 || !InAppNotifications.isCurrent(account, owner, session)) {
                             return;
                         }
                         attachMenuBot.inactive = attachMenuBot.side_menu_disclaimer_needed = false;
                         final MediaDataController mediaDataController = MediaDataController.getInstance(account);
-                        final TLRPC.TL_attachMenuBots menuBots = mediaDataController.getAttachMenuBots();
+                        final TLGen_AttachMenuBots_attachMenuBots menuBots = mediaDataController.getAttachMenuBots();
                         if (menuBots != null && menuBots.bots != null) {
-                            for (TLRPC.TL_attachMenuBot bot : menuBots.bots) {
+                            for (TLGen_AttachMenuBot bot : menuBots.bots) {
                                 if (bot.bot_id == attachMenuBot.bot_id) {
                                     bot.inactive = bot.side_menu_disclaimer_needed = false;
                                     break;
@@ -1394,6 +1409,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             case 15:
                 presentSettingFragment(new PremiumPreviewFragment(PremiumPreviewFragment.FEATURES_BUSINESS, "settings"));
                 break;
+            case 29:
+                presentSettingFragment(ResaleGiftsFragment.createMarket(currentAccount));
+                break;
             case 16:
                 GiftRecipientSheet.open(BirthdayController.getInstance(UserConfig.selectedAccount).getState());
                 break;
@@ -1430,8 +1448,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private boolean onLongClick(UItem item, View view, int position, float x, float y) {
         if (changingSearch || isPaused() || isFinished || view.getParent() != listView) return false;
-        if (item.object instanceof TLRPC.TL_attachMenuBot) {
-            TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
+        if (item.object instanceof TLGen_AttachMenuBot) {
+            TLGen_AttachMenuBot attachMenuBot = (TLGen_AttachMenuBot) item.object;
             BotWebViewSheet.deleteBot(currentAccount, attachMenuBot.bot_id, () -> listView.adapter.update(true));
             return true;
         }
@@ -1616,7 +1634,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         public void set(int account) {
-            final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+            final TLGen_User user = UserConfig.getInstance(account).getCurrentUser();
             final boolean animateStatus = isAttachedToWindow() && statusBoundAccount == account
                     && user != null && statusBoundUser == user.id;
             statusBoundAccount = account;
@@ -2409,7 +2427,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 return item;
             }
 
-            public static UItem ofBot(TLRPC.TL_attachMenuBot attachMenuBot, int iconColorTop, int iconColorBottom, int icon) {
+            public static UItem ofBot(TLGen_AttachMenuBot attachMenuBot, int iconColorTop, int iconColorBottom, int icon) {
                 final UItem item = UItem.ofFactory(Factory.class);
                 item.id = Long.hashCode(attachMenuBot.bot_id);
                 item.object = attachMenuBot;
@@ -2616,7 +2634,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         @Override
-        public void didUploadPhoto(TLRPC.InputFile photo, TLRPC.InputFile video, double videoStartTimestamp,
+        public void didUploadPhoto(TLGen_InputFile photo, TLGen_InputFile video, double videoStartTimestamp,
                                    String videoPath, TLRPC.PhotoSize bigSize, TLRPC.PhotoSize smallSize,
                                    boolean isVideo, TLRPC.VideoSize emojiMarkup) {
             AvatarUploadAttempt selected = attempt;
@@ -2847,19 +2865,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
     }
     @Override
-    public void didUploadPhoto(final TLRPC.InputFile photo, final TLRPC.InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, final TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
+    public void didUploadPhoto(final TLGen_InputFile photo, final TLGen_InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, final TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
         final SettingsAvatarUpdater updater = imageUpdater;
         if (updater != null) updater.didUploadPhoto(photo, video, videoStartTimestamp, videoPath, bigSize, smallSize, isVideo, emojiMarkup);
     }
 
-    private void onAvatarUploadPhoto(AvatarUploadAttempt attempt, AvatarUploadFiles files, TLRPC.InputFile photo,
-                                     TLRPC.InputFile video, double videoStartTimestamp, TLRPC.VideoSize emojiMarkup) {
+    private void onAvatarUploadPhoto(AvatarUploadAttempt attempt, AvatarUploadFiles files, TLGen_InputFile photo,
+                                     TLGen_InputFile video, double videoStartTimestamp, TLRPC.VideoSize emojiMarkup) {
         if (!isAvatarAttemptCurrent(attempt) || attempt.submitted) return;
         attempt.files = files;
         if (isAvatarUiCurrent(attempt)) bindAvatarUploadToView();
         if (!isAvatarAttemptCurrent(attempt)) return;
             if (photo != null || video != null || emojiMarkup != null) {
-                final TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
+                final TLMethod_photos_uploadProfilePhoto req = new TLMethod_photos_uploadProfilePhoto();
                 if (photo != null) {
                     req.file = photo;
                     req.flags |= 1;
@@ -2904,12 +2922,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         final int account = attempt.updater.account;
         try {
-            if (error == null && response instanceof TLRPC.TL_photos_photo
-                    && ((TLRPC.TL_photos_photo) response).photo != null
+            if (error == null && response instanceof TLGen_photos_Photo
+                    && ((TLGen_photos_Photo) response).photo != null
                     && attempt.requestOrder > appliedAvatarRequestOrder[account]) {
                 final MessagesController controller = MessagesController.getInstance(account);
                 final UserConfig config = UserConfig.getInstance(account);
-                TLRPC.User user = controller.getUser(attempt.updater.owner);
+                TLGen_User user = controller.getUser(attempt.updater.owner);
                         if (user == null) {
                     user = config.getCurrentUser();
                     if (user == null) return;
@@ -2920,7 +2938,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 if (user.id != attempt.updater.owner || !attempt.updater.accountCurrent()
                         || attempt.requestOrder <= appliedAvatarRequestOrder[account]) return;
                 appliedAvatarRequestOrder[account] = attempt.requestOrder;
-                final TLRPC.TL_photos_photo photosPhoto = (TLRPC.TL_photos_photo) response;
+                final TLGen_photos_Photo photosPhoto = (TLGen_photos_Photo) response;
                 final TLRPC.PhotoSize small = FileLoader.getClosestPhotoSizeWithSize(photosPhoto.photo.sizes, 150);
                 final TLRPC.PhotoSize big = FileLoader.getClosestPhotoSizeWithSize(photosPhoto.photo.sizes, 800);
                 final TLRPC.VideoSize videoSize = photosPhoto.photo.video_sizes == null || photosPhoto.photo.video_sizes.isEmpty()
@@ -2943,10 +2961,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
                 controller.getDialogPhotos(user.id).addPhotoAtStart(photosPhoto.photo);
                 if (!ownsAppliedAvatarResult(attempt)) return;
-                        final ArrayList<TLRPC.User> users = new ArrayList<>();
+                        final ArrayList<TLGen_User> users = new ArrayList<>();
                         users.add(user);
                 MessagesStorage.getInstance(account).putUsersAndChats(users, null, false, true);
-                final TLRPC.UserFull userFull = controller.getUserFull(attempt.updater.owner);
+                final TLGen_UserFull userFull = controller.getUserFull(attempt.updater.owner);
                         if (userFull != null) {
                     userFull.profile_photo = photosPhoto.photo;
                     MessagesStorage.getInstance(account).updateUserInfo(userFull, false);

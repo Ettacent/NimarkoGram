@@ -593,10 +593,15 @@ public class CameraController implements MediaRecorder.OnInfoListener {
                             session.availableFlashModes.add(rawFlashMode);
                         }
                     }
-                    if (!TextUtils.equals(session.getCurrentFlashMode(), params.getFlashMode()) || !session.availableFlashModes.contains(session.getCurrentFlashMode())) {
-                        session.checkFlashMode(session.availableFlashModes.get(0));
-                    } else {
-                        session.checkFlashMode(session.getCurrentFlashMode());
+                    if (!session.availableFlashModes.isEmpty()) {
+                        if (!TextUtils.equals(session.getCurrentFlashMode(), params.getFlashMode()) || !session.availableFlashModes.contains(session.getCurrentFlashMode())) {
+                            session.checkFlashMode(session.availableFlashModes.get(0));
+                        } else {
+                            session.checkFlashMode(session.getCurrentFlashMode());
+                        }
+                    }
+                    if (rawFlashModes.contains(Camera.Parameters.FLASH_MODE_TORCH)) {
+                        session.availableFlashModes.add(Camera.Parameters.FLASH_MODE_TORCH);
                     }
                 }
 

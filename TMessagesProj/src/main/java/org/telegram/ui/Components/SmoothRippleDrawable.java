@@ -17,8 +17,8 @@ import android.view.Choreographer;
 import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import org.telegram.ui.Cells.BaseCell;
-public class SmoothRippleDrawable extends BaseCell.RippleDrawableSafe {
+import org.telegram.ui.Cells.RippleDrawableSafe;
+public class SmoothRippleDrawable extends RippleDrawableSafe {
     public static final int ENTER_DURATION = 150;
     public static final int EXIT_DURATION = 170;
     private final Paint feedbackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);

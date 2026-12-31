@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.utils.text;
 
+import org.telegram.tlgen.*;
 import android.text.TextUtils;
 
 import java.util.ArrayList;
@@ -270,7 +271,7 @@ public abstract class TranslatorUtils {
             final int account = UserConfig.selectedAccount;
             final String resolved = getResolvedTargetLanguageCode(toLang);
 
-            TLRPC.TL_messages_translateText req = new TLRPC.TL_messages_translateText();
+            TLMethod_messages_translateText req = new TLMethod_messages_translateText();
             TLRPC.TL_textWithEntities textWithEntities = new TLRPC.TL_textWithEntities();
             textWithEntities.text = charSequence.toString();
             if (entities != null) {
@@ -292,8 +293,8 @@ public abstract class TranslatorUtils {
             int reqId = ConnectionsManager.getInstance(account).sendRequest(req, new RequestDelegate() {
                 @Override
                 public void run(TLObject response, TLRPC.TL_error error) {
-                    if (response instanceof TLRPC.TL_messages_translateResult) {
-                        TLRPC.TL_messages_translateResult result = (TLRPC.TL_messages_translateResult) response;
+                    if (response instanceof TLGen_messages_TranslatedText) {
+                        TLGen_messages_TranslatedText result = (TLGen_messages_TranslatedText) response;
                         if (!result.result.isEmpty()
                                 && result.result.get(0) != null
                                 && !TextUtils.isEmpty(result.result.get(0).text)) {

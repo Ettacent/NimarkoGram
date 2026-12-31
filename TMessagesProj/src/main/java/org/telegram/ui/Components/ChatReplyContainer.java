@@ -55,6 +55,7 @@ public class ChatReplyContainer extends FrameLayout {
         switchLayouts(true);
     }
     public void switchLayouts(boolean animated) {
+        layouts[0].cancelTextTransition();
         final Layout tmp = layouts[0];
         layouts[0] = layouts[1];
         layouts[1] = tmp;
@@ -174,19 +175,80 @@ public class ChatReplyContainer extends FrameLayout {
             updateColors();
         }
 
+        private int transitionGeneration;
+        private CharSequence transitionName, transitionObject;
+
+        public int beginTextTransition() {
+            transitionName = name.getText();
+            transitionObject = obj.getText();
+            invalidate();
+            return ++transitionGeneration;
+        }
+
+        public boolean ownsTextTransition(int generation) {
+            return generation == transitionGeneration && transitionName != null
+                    && transitionName == name.getText() && transitionObject == obj.getText();
+        }
+
+        public void cancelTextTransition() {
+            if (transitionName == null && transitionObject == null) return;
+            transitionGeneration++;
+            transitionName = transitionObject = null;
+            invalidate();
+        }
+
+        public void endTextTransition(int generation) {
+            if (generation == transitionGeneration) cancelTextTransition();
+        }
+
+        @Override
+        protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+            if ((child == name || child == obj) && ownsTextTransition(transitionGeneration)) return false;
+            return super.drawChild(canvas, child, drawingTime);
+        }
+
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
             if (!active) return false;
             return super.dispatchTouchEvent(ev);
         }
 
+        private boolean isCompactNight() {
+            return Theme.isCompactMode(resourcesProvider) && (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark());
+        }
+
+        private int getObjectTextColor() {
+            final boolean dark = isCompactNight();
+            if (!dark) {
+                return Theme.getColor(Theme.key_glass_defaultText, resourcesProvider);
+            }
+            final int text = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+            final int hint = Theme.getColor(Theme.key_chat_messagePanelHint, resourcesProvider);
+            final int bg = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_chat_messagePanelBackground, resourcesProvider), 255);
+            final double lb = ColorUtils.calculateLuminance(bg), lt = ColorUtils.calculateLuminance(text);
+            final double lh = ColorUtils.calculateLuminance(ColorUtils.compositeColors(hint, bg));
+            final float hintAlpha = lt - lb > 0.01 ? (float) Math.max(0, Math.min(1, (lh - lb) / (lt - lb))) : .4f;
+            return Theme.multAlpha(text, Math.min(1f, Math.max(hintAlpha, .3f) * OBJECT_OVER_HINT));
+        }
+
+        private static final float OBJECT_OVER_HINT = 1.4f;
+        private static final float NIGHT_ACCENT_TEXT_WHITE = .28f;
+
         @Override
         public void updateColors() {
-            icon.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_chat_replyPanelIcons, resourcesProvider), PorterDuff.Mode.MULTIPLY));
-            name.setTextColor(Theme.getColor(Theme.key_chat_replyPanelName, resourcesProvider));
-            obj.setTextColor(Theme.getColor(Theme.key_glass_defaultText, resourcesProvider));
+            final boolean dark = isCompactNight();
+            if (dark) {
+                final int send = Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider) | 0xFF000000;
+                icon.setColorFilter(new PorterDuffColorFilter(send, PorterDuff.Mode.SRC_IN));
+                name.setTextColor(ColorUtils.blendARGB(send, 0xFFFFFFFF, NIGHT_ACCENT_TEXT_WHITE));
+            } else {
+                icon.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_chat_replyPanelIcons, resourcesProvider), PorterDuff.Mode.MULTIPLY));
+                name.setTextColor(Theme.getColor(Theme.key_chat_replyPanelName, resourcesProvider));
+            }
+            final int objColor = getObjectTextColor();
+            obj.setTextColor(objColor);
             obj.setLinkTextColor(Theme.getColor(Theme.key_chat_messageLinkIn, resourcesProvider));
-            objHint.setTextColor(Theme.getColor(Theme.key_glass_defaultText, resourcesProvider));
+            objHint.setTextColor(objColor);
         }
         @Override
         public void addColorKeys(HashSet<Integer> colors) {

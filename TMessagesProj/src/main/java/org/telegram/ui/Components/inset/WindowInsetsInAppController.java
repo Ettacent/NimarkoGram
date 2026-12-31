@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components.inset;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -10,6 +12,10 @@ public interface WindowInsetsInAppController {
         } else {
             resetInAppKeyboardHeight(true);
         }
+    }
+
+    default void setInAppKeyboardHeightImmediately(int visibleHeight, int viewHeight) {
+        requestInAppKeyboardHeight(visibleHeight);
     }
 
     void requestInAppKeyboardHeight(int inAppKeyboardHeight);

@@ -13,152 +13,169 @@ package org.telegram.ui;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.text.InputType;
-import android.util.TypedValue;
-import android.view.Gravity;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+
+import androidx.annotation.NonNull;
+import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.BotWebViewVibrationEffect;
 import org.telegram.messenger.LocaleController;
-import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.ProfileUpdates;
-import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
-import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.SimpleActionBarDoneButton;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
-import org.telegram.ui.Components.EditTextBoldCursor;
+import org.telegram.ui.Cells.EditTextCell;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.SectionsScrollView;
 
 import java.util.ArrayList;
-
 import java.util.HashSet;
+
 public class ChangeNameActivity extends BaseFragment {
 
-    private EditTextBoldCursor firstNameField;
-    private EditTextBoldCursor lastNameField;
-    private View headerLabelView;
-    private View doneButton;
+    private EditTextCell firstNameField;
+    private EditTextCell lastNameField;
+    private SimpleActionBarDoneButton doneButton;
+    private boolean savingName;
+    private SectionsScrollView scrollView;
 
     private Theme.ResourcesProvider resourcesProvider;
 
     private final static int done_button = 1;
+
+    private int shiftDp = -4;
+
+    private static final int NAME_INPUT_TYPE = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
 
     public ChangeNameActivity(Theme.ResourcesProvider resourcesProvider) {
         this.resourcesProvider = resourcesProvider;
     }
 
     @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
+    @Override
+    public boolean isSupportEdgeToEdge() {
+        return true;
+    }
+
+    @Override
+    protected SectionsScrollView getScrollViewForSimpleGlass() {
+        return scrollView;
+    }
+
+    @Override
+    public WindowInsetsCompat onInsetsInternal(@NonNull View view, @NonNull WindowInsetsCompat windowInsets) {
+        final WindowInsetsCompat result = super.onInsetsInternal(view, windowInsets);
+        final int imeInset = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+        if (scrollView != null && imeInset > mSystemInsets.bottom) {
+            scrollView.setPadding(scrollView.getPaddingLeft(), scrollView.getPaddingTop(), scrollView.getPaddingRight(), scrollView.getPaddingBottom() + imeInset - mSystemInsets.bottom);
+        }
+        return result;
+    }
+
+    @Override
     public View createView(Context context) {
-        ThemeBind.actionBarItemsBackgroundColor(actionBar, Theme.key_avatar_actionBarSelectorBlue, resourcesProvider, false);
-        ThemeBind.actionBarItemsColor(actionBar, Theme.key_actionBarDefaultIcon, resourcesProvider, false);
-        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setAllowOverlayTitle(true);
-        actionBar.setTitle(LocaleController.getString(R.string.EditName));
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        setHasOwnBackground(true);
+        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        simpleActionBar.setTitle(LocaleController.getString(R.string.EditName));
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
                     finishFragment();
                 } else if (id == done_button) {
-                    if (firstNameField.getText().length() != 0) {
-                        saveName();
-                    }
+                    processDone();
                 }
             }
         });
+        doneButton = simpleActionBar.createDoneButton(done_button, LocaleController.getString(R.string.Done));
 
-        ActionBarMenu menu = actionBar.createMenu();
-        doneButton = menu.addItemWithWidth(done_button, R.drawable.ic_ab_done, AndroidUtilities.dp(56), LocaleController.getString(R.string.Done));
-
-        TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
+        TLGen_User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
         if (user == null) {
             user = UserConfig.getInstance(currentAccount).getCurrentUser();
         }
 
-        LinearLayout linearLayout = new LinearLayout(context);
-        fragmentView = linearLayout;
-        fragmentView.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        ((LinearLayout) fragmentView).setOrientation(LinearLayout.VERTICAL);
-        fragmentView.setOnTouchListener((v, event) -> true);
+        final FrameLayout frameLayout = new FrameLayout(context);
+        fragmentView = frameLayout;
 
-        firstNameField = new EditTextBoldCursor(context) {
+        final SectionsScrollView.SectionsLinearLayout contentLayout = new SectionsScrollView.SectionsLinearLayout(context);
+        contentLayout.setOrientation(LinearLayout.VERTICAL);
+        scrollView = new SectionsScrollView(context, contentLayout, resourcesProvider, false);
+        scrollView.setFillViewport(true);
+        scrollView.setVerticalScrollBarEnabled(false);
+        ThemeBind.backgroundColor(scrollView, Theme.key_windowBackgroundGray, resourcesProvider);
+        scrollView.addView(contentLayout, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        frameLayout.addView(scrollView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+
+        firstNameField = new EditTextCell(context, LocaleController.getString(R.string.FirstName), false, false, -1, resourcesProvider) {
             @Override
-            protected Theme.ResourcesProvider getResourcesProvider() {
-                return resourcesProvider;
+            protected void onTextChanged(CharSequence newText) {
+                super.onTextChanged(newText);
+                checkDone(true);
             }
         };
-        firstNameField.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
-        ThemeBind.hintTextColor(firstNameField, Theme.key_windowBackgroundWhiteHintText, resourcesProvider);
-        ThemeBind.textColor(firstNameField, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        firstNameField.setBackgroundDrawable(null);
-        ThemeBind.lineColors(firstNameField, Theme.key_windowBackgroundWhiteInputField, Theme.key_windowBackgroundWhiteInputFieldActivated, Theme.key_text_RedRegular, getResourceProvider());
-        firstNameField.setMaxLines(1);
-        firstNameField.setLines(1);
-        firstNameField.setSingleLine(true);
-        firstNameField.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
-        firstNameField.setInputType(InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
-        firstNameField.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-        firstNameField.setHint(LocaleController.getString(R.string.FirstName));
-        ThemeBind.cursorColor(firstNameField, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        firstNameField.setCursorSize(AndroidUtilities.dp(20));
-        firstNameField.setCursorWidth(1.5f);
-        linearLayout.addView(firstNameField, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 36, 24, 24, 24, 0));
-        firstNameField.setOnEditorActionListener((textView, i, keyEvent) -> {
+        ThemeBind.backgroundColor(firstNameField, Theme.key_windowBackgroundWhite, resourcesProvider);
+        firstNameField.setDivider(true);
+        firstNameField.editText.setInputType(NAME_INPUT_TYPE);
+        firstNameField.editText.setImeOptions(EditorInfo.IME_ACTION_NEXT);
+        firstNameField.editText.setOnEditorActionListener((textView, i, keyEvent) -> {
             if (i == EditorInfo.IME_ACTION_NEXT) {
-                lastNameField.requestFocus();
-                lastNameField.setSelection(lastNameField.length());
+                lastNameField.editText.requestFocus();
+                lastNameField.editText.setSelection(lastNameField.editText.length());
                 return true;
             }
             return false;
         });
+        contentLayout.addView(firstNameField, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
-        lastNameField = new EditTextBoldCursor(context) {
-            @Override
-            protected Theme.ResourcesProvider getResourcesProvider() {
-                return resourcesProvider;
-            }
-        };
-        lastNameField.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
-        ThemeBind.hintTextColor(lastNameField, Theme.key_windowBackgroundWhiteHintText, resourcesProvider);
-        ThemeBind.textColor(lastNameField, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        lastNameField.setBackgroundDrawable(null);
-        ThemeBind.lineColors(lastNameField, Theme.key_windowBackgroundWhiteInputField, Theme.key_windowBackgroundWhiteInputFieldActivated, Theme.key_text_RedRegular, getResourceProvider());
-        lastNameField.setMaxLines(1);
-        lastNameField.setLines(1);
-        lastNameField.setSingleLine(true);
-        lastNameField.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
-        lastNameField.setInputType(InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
-        lastNameField.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        lastNameField.setHint(LocaleController.getString(R.string.LastName));
-        ThemeBind.cursorColor(lastNameField, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
-        lastNameField.setCursorSize(AndroidUtilities.dp(20));
-        lastNameField.setCursorWidth(1.5f);
-        linearLayout.addView(lastNameField, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 36, 24, 16, 24, 0));
-        lastNameField.setOnEditorActionListener((textView, i, keyEvent) -> {
-            if (i == EditorInfo.IME_ACTION_DONE) {
-                doneButton.performClick();
-                return true;
-            }
-            return false;
-        });
+        lastNameField = new EditTextCell(context, LocaleController.getString(R.string.LastName), false, false, -1, resourcesProvider);
+        ThemeBind.backgroundColor(lastNameField, Theme.key_windowBackgroundWhite, resourcesProvider);
+        lastNameField.editText.setInputType(NAME_INPUT_TYPE);
+        lastNameField.whenHitEnter(this::processDone);
+        contentLayout.addView(lastNameField, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         if (user != null) {
             firstNameField.setText(user.first_name);
-            firstNameField.setSelection(firstNameField.length());
+            firstNameField.editText.setSelection(firstNameField.editText.length());
             lastNameField.setText(user.last_name);
         }
+        checkDone(false);
+        doneButton.setLoading(savingName, false);
 
         return fragmentView;
+    }
+
+    private void checkDone(boolean animated) {
+        if (doneButton == null || firstNameField == null) return;
+        doneButton.setActive(!TextUtils.isEmpty(firstNameField.getText()), animated);
+    }
+
+    private void processDone() {
+        if (savingName || isFinished || currentAccount != UserConfig.selectedAccount) return;
+        if (TextUtils.isEmpty(firstNameField.getText())) {
+            if (!app.nimarkogram.messenger.AppConfig.disableVibration) BotWebViewVibrationEffect.APP_ERROR.vibrate();
+            AndroidUtilities.shakeViewSpring(firstNameField, shiftDp = -shiftDp);
+            return;
+        }
+        saveName();
     }
 
     @Override
@@ -167,37 +184,41 @@ public class ChangeNameActivity extends BaseFragment {
         SharedPreferences preferences = MessagesController.getGlobalMainSettings();
         boolean animations = preferences.getBoolean("view_animations", true);
         if (!animations) {
-            firstNameField.requestFocus();
-            AndroidUtilities.showKeyboard(firstNameField);
+            firstNameField.editText.requestFocus();
+            AndroidUtilities.showKeyboard(firstNameField.editText);
         }
     }
 
     private void saveName() {
-        TLRPC.User currentUser = UserConfig.getInstance(currentAccount).getCurrentUser();
-        if (currentUser == null || lastNameField.getText() == null || firstNameField.getText() == null) {
-            return;
-        }
-        String newFirst = firstNameField.getText().toString();
-        String newLast = lastNameField.getText().toString();
-        if (currentUser.first_name != null && currentUser.first_name.equals(newFirst) && newLast.equals(currentUser.last_name == null ? "" : currentUser.last_name)) {
+        final TLGen_User currentUser = getUserConfig().getCurrentUser();
+        if (currentUser == null || lastNameField.getText() == null || firstNameField.getText() == null) return;
+        final String newFirst = firstNameField.getText().toString();
+        final String newLast = lastNameField.getText().toString();
+        if (newFirst.equals(currentUser.first_name) && newLast.equals(currentUser.last_name == null ? "" : currentUser.last_name)) {
             finishFragment();
             return;
         }
-        if (!doneButton.isEnabled()) return;
-        doneButton.setEnabled(false);
-        TL_account.updateProfile req = new TL_account.updateProfile();
-        req.flags = 3;
+        savingName = true;
+        doneButton.setLoading(true, true);
+        final TLMethod_account_updateProfile req = new TLMethod_account_updateProfile();
         req.first_name = newFirst;
         req.last_name = newLast;
         final ProfileUpdates.Change edit = getMessagesController().profileUpdates().begin();
         getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (!edit.isCurrent()) return;
             final boolean saved = error == null && edit.apply(req, response);
-            if (isFinished || currentAccount != UserConfig.selectedAccount) return;
-            doneButton.setEnabled(true);
-            if (saved) finishFragment();
-            else if (error != null) org.telegram.ui.Components.BulletinFactory.showError(error);
-            else org.telegram.ui.Components.BulletinFactory.showError(LocaleController.getString(R.string.UnknownError));
+            savingName = false;
+            if (isFinished || currentAccount != UserConfig.selectedAccount || doneButton == null) return;
+            doneButton.setLoading(false, true);
+            if (saved) {
+                if (TextUtils.equals(newFirst, firstNameField.getText()) && TextUtils.equals(newLast, lastNameField.getText())) {
+                    finishFragment();
+                }
+            } else if (error != null) {
+                BulletinFactory.showError(error);
+            } else {
+                BulletinFactory.showError(LocaleController.getString(R.string.UnknownError));
+            }
         }));
     }
 
@@ -211,8 +232,8 @@ public class ChangeNameActivity extends BaseFragment {
         if (isOpen) {
             AndroidUtilities.runOnUIThread(() -> {
                 if (firstNameField != null) {
-                    firstNameField.requestFocus();
-                    AndroidUtilities.showKeyboard(firstNameField);
+                    firstNameField.editText.requestFocus();
+                    AndroidUtilities.showKeyboard(firstNameField.editText);
                 }
             }, 100);
         }
@@ -220,21 +241,15 @@ public class ChangeNameActivity extends BaseFragment {
 
     @Override
     public ArrayList<ThemeDescription> getThemeDescriptions() {
-        ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
-
-        themeDescriptions.add(new ThemeDescription(firstNameField, ThemeDescription.FLAG_BACKGROUNDFILTER, null, null, null, null, Theme.key_windowBackgroundWhiteInputField));
-        themeDescriptions.add(new ThemeDescription(firstNameField, ThemeDescription.FLAG_BACKGROUNDFILTER | ThemeDescription.FLAG_DRAWABLESELECTEDSTATE, null, null, null, null, Theme.key_windowBackgroundWhiteInputFieldActivated));
-        themeDescriptions.add(new ThemeDescription(lastNameField, ThemeDescription.FLAG_BACKGROUNDFILTER, null, null, null, null, Theme.key_windowBackgroundWhiteInputField));
-        themeDescriptions.add(new ThemeDescription(lastNameField, ThemeDescription.FLAG_BACKGROUNDFILTER | ThemeDescription.FLAG_DRAWABLESELECTEDSTATE, null, null, null, null, Theme.key_windowBackgroundWhiteInputFieldActivated));
-
-        return themeDescriptions;
+        return new ArrayList<>();
     }
+
     @Override
     public void addThemeColorKeys(HashSet<Integer> keys) {
         super.addThemeColorKeys(keys);
-        keys.add(Theme.key_actionBarDefaultSelector);
-        keys.add(Theme.key_actionBarDefaultTitle);
-        keys.add(Theme.key_actionBarDefault);
+        keys.add(Theme.key_windowBackgroundGray);
         keys.add(Theme.key_windowBackgroundWhite);
+        keys.add(Theme.key_windowBackgroundWhiteBlackText);
+        keys.add(Theme.key_windowBackgroundWhiteHintText);
     }
 }

@@ -10,6 +10,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.EffectsTextView;
 import org.telegram.ui.Components.LayoutHelper;
@@ -42,12 +43,12 @@ public class EmptyPluginsView extends FrameLayout {
         
         this.textView = new EffectsTextView(context);
         this.textView.setTextSize(1, 14.0f);
-        this.textView.setTextColor(Theme.getColor(Theme.key_emptyListPlaceholder, resourcesProvider));
+        ThemeBind.textColor(textView, Theme.key_emptyListPlaceholder, resourcesProvider);
         this.textView.setGravity(17);
         this.textView.setText(LocaleController.getString(R.string.NoResult));
         this.textView.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR));
         this.textView.setMovementMethod(new AndroidUtilities.LinkMovementMethodMy());
-        this.textView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
+        ThemeBind.linkTextColor(textView, Theme.key_windowBackgroundWhiteLinkText, resourcesProvider);
         
         linearLayout.addView(this.textView, LayoutHelper.createLinear(-2, -2, 17));
         

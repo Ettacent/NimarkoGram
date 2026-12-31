@@ -653,6 +653,26 @@ public class Camera2Session {
         }
         Rect active = getFocusCrop(captureRequestBuilder);
         if (active == null) return false;
+        return focusInCrop(active, sensorX, sensorY);
+    }
+
+    public boolean focusAtStreamPoint(float x, float y) {
+        if (!isInitiated() || sensorSize == null || captureSession == null || captureRequestBuilder == null
+                || previewSize == null || previewSize.getWidth() <= 0 || previewSize.getHeight() <= 0
+                || !(x >= 0f && x <= 1f && y >= 0f && y <= 1f)) return false;
+        Rect active = getFocusCrop(captureRequestBuilder);
+        if (active == null || active.isEmpty()) return false;
+        float streamAspect = previewSize.getWidth() / (float) previewSize.getHeight();
+        float cropAspect = active.width() / (float) active.height();
+        if (cropAspect > streamAspect) {
+            x = 0.5f + (x - 0.5f) * streamAspect / cropAspect;
+        } else if (cropAspect < streamAspect) {
+            y = 0.5f + (y - 0.5f) * cropAspect / streamAspect;
+        }
+        return focusInCrop(active, x, y);
+    }
+
+    private boolean focusInCrop(Rect active, float sensorX, float sensorY) {
         int px = active.left + Math.round(sensorX * active.width());
         int py = active.top + Math.round(sensorY * active.height());
         int size = Math.max(32, Math.round(Math.min(active.width(), active.height()) * 0.12f));
@@ -839,6 +859,12 @@ public class Camera2Session {
             applyTorchStrength();
         }
     }
+
+    public boolean hasFlash() {
+        return cameraCharacteristics != null
+                && Boolean.TRUE.equals(cameraCharacteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE));
+    }
+
     public boolean getFlash() {
         return flashing;
     }
@@ -1222,18 +1248,8 @@ public class Camera2Session {
 
             if (recordingVideo) {
 
-                Range<Integer> aeFps;
-                switch (app.nimarkogram.messenger.AppConfig.cameraXFpsRange) {
-                    case app.nimarkogram.messenger.AppConfig.CameraXFpsRange25to30: aeFps = new Range<>(25, 30); break;
-                    case app.nimarkogram.messenger.AppConfig.CameraXFpsRange30to30: aeFps = new Range<>(30, 30); break;
-                    case app.nimarkogram.messenger.AppConfig.CameraXFpsRange30to60: aeFps = new Range<>(30, 60); break;
-
-                    case app.nimarkogram.messenger.AppConfig.CameraXFpsRange60to60: aeFps = new Range<>(30, 60); break;
-                    case app.nimarkogram.messenger.AppConfig.CameraXFpsRangeDefault:
-                    default:                                                            aeFps = null; break;
-                }
-
-                Range<Integer> supportedFps = nmValidateFpsRange(aeFps);
+                Range<Integer> supportedFps = nmValidateFpsRange(
+                        app.nimarkogram.messenger.camera.CameraXUtils.getTargetFpsRange());
                 if (supportedFps != null) {
                     captureRequestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, supportedFps);
                 }

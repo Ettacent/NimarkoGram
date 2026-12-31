@@ -8,6 +8,7 @@ import org.telegram.SQLite.SQLiteException;
 import org.telegram.SQLite.SQLitePreparedStatement;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.io.IOException;
@@ -176,10 +177,10 @@ public class DatabaseMigrationHelper {
                 long chatId = cursor.intValue(0);
                 NativeByteBuffer data = cursor.byteBufferValue(1);
                 if (data != null) {
-                    TLRPC.ChatParticipants participants = TLRPC.ChatParticipants.TLdeserialize(data, data.readInt32(false), false);
+                    TLGen_ChatParticipants participants = TLGen_ChatParticipants.TLdeserialize(data, data.readInt32(false), false);
                     data.reuse();
                     if (participants != null) {
-                        TLRPC.TL_chatFull chatFull = new TLRPC.TL_chatFull();
+                        TLGen_ChatFull_chatFull chatFull = new TLGen_ChatFull_chatFull();
                         chatFull.id = chatId;
                         chatFull.chat_photo = new TLRPC.TL_photoEmpty();
                         chatFull.notify_settings = new TLRPC.TL_peerNotifySettingsEmpty_layer77();
@@ -1810,6 +1811,16 @@ public class DatabaseMigrationHelper {
             executeTimed(database, "CREATE INDEX IF NOT EXISTS dialog_filter_cache_idx ON dialog_filter_cache(filter_id, date DESC);");
             executeTimed(database, "CREATE INDEX IF NOT EXISTS folder_users_date_idx_dialogs ON dialogs(folder_id, date DESC) WHERE did > 0;");
             return 186;
+        }
+        if (version == 186) {
+            MessagesStorage.createVideoCaptions(database);
+            database.executeFast("PRAGMA user_version = 187").stepThis().dispose();
+            version = 187;
+        }
+        if (version == 187) {
+            database.executeFast("CREATE TABLE IF NOT EXISTS star_gift_attributes(id INTEGER PRIMARY KEY, data BLOB, hash INTEGER);").stepThis().dispose();
+            database.executeFast("PRAGMA user_version = 188").stepThis().dispose();
+            version = 188;
         }
 
         return version;

@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger.video;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -28,6 +30,7 @@ public class VideoPlayerRewinder {
     private float playSpeed = 1f;
     private boolean wasMuted;
     private boolean wasPaused;
+    private Runnable resumeCallVideo;
 
     private float value;
 
@@ -167,6 +170,7 @@ public class VideoPlayerRewinder {
                 rewindBackSeekPlayerPosition = getCurrentPosition();
                 rewindLastTime = System.currentTimeMillis();
                 AndroidUtilities.runOnUIThread(backSeek);
+                resumeCallVideo = videoPlayer == null ? null : videoPlayer.captureCallVideoResume();
                 setMuted(true);
                 setPaused(true);
                 setPlaybackSpeed(playSpeed);
@@ -204,14 +208,23 @@ public class VideoPlayerRewinder {
         updateRewindSpeed();
     }
 
+    public void cancelForPause(VideoPlayer owner, PhotoViewerWebView embed) {
+        if (!rewinding || (videoPlayer != null ? videoPlayer != owner : webView == null || webView != embed)) return;
+        finishRewind(true);
+    }
+
     public void cancelRewind() {
+        finishRewind(false);
+    }
+
+    private void finishRewind(boolean pause) {
         if (!rewinding) return;
 
         rewinding = false;
         fastSeeking = false;
         boolean awaitSeek = false;
         if (videoPlayer != null || webView != null) {
-            if (rewindByBackSeek) {
+            if (!pause && rewindByBackSeek && rewindBackSeekPlayerPosition >= 0) {
                 if (videoPlayer != null && framesRewinder != null) {
                     awaitSeek = true;
                     videoPlayer.seekTo(rewindBackSeekPlayerPosition, false, () -> {
@@ -222,13 +235,14 @@ public class VideoPlayerRewinder {
                 } else {
                     seekTo(rewindBackSeekPlayerPosition, false);
                 }
-            } else {
+            } else if (!pause && !rewindByBackSeek) {
                 seekTo(getCurrentPosition(), false);
             }
             setPlaybackSpeed(playSpeed);
         }
         setMuted(wasMuted);
-        setPaused(wasPaused);
+        setPaused(pause || wasPaused);
+        resumeCallVideo = null;
         AndroidUtilities.cancelRunOnUIThread(backSeek);
         if (framesRewinder != null && !awaitSeek) {
             framesRewinder.release();
@@ -283,6 +297,8 @@ public class VideoPlayerRewinder {
         } else if (videoPlayer != null) {
             if (paused) {
                 videoPlayer.pause();
+            } else if (resumeCallVideo != null) {
+                resumeCallVideo.run();
             } else {
                 videoPlayer.play();
             }

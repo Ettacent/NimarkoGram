@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
 
@@ -591,12 +592,12 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             return false;
         }
         MessagesController controller = MessagesController.getInstance(currentAccount);
-        TLRPC.Dialog dialog = controller.dialogs_dict.get(dialogId);
+        TLGen_Dialog dialog = controller.dialogs_dict.get(dialogId);
         return (dialog != null || !app.nimarkogram.messenger.AppConfig.askBiometricsToOpenArchive)
                 && PostAdmission.channel(currentAccount, controller.getChat(-dialogId), dialog != null && dialog.folder_id == 1);
     }
 
-    static boolean isEligibleChannel(TLRPC.Chat chat) {
+    static boolean isEligibleChannel(TLGen_Chat chat) {
         return chat != null && !chat.min && chat.id > 0 && !chat.restricted && chat.access_hash != 0 && chat.broadcast && !chat.monoforum
                 && !chat.noforwards && ChatObject.isChannelAndNotMegaGroup(chat) && !ChatObject.isCommunity(chat)
                 && !chat.left && !ChatObject.isKickedFromChat(chat);
@@ -698,6 +699,10 @@ public class TimelineController implements NotificationCenter.NotificationCenter
     private boolean matchesCategoryAnchor(NativeFeedSources.Snapshot target) {
         validateCategoryScrollOwner();
         SavedScrollPosition requested = categoryScroll.get(target.id());
+        if (requested == null) {
+            requested = FeedViewportCheckpoint.read(UserConfig.getInstance(currentAccount), target.id(), target.dialogs());
+            if (requested != null && !isCurrentPostId(requested.dialogId, requested.messageId)) return true;
+        }
         if (requested == null || !target.dialogs().contains(requested.dialogId)) return true;
         SavedScrollPosition mounted = activeTimeline.scrollPosition;
         return mounted != null && mounted.dialogId == requested.dialogId
@@ -817,8 +822,8 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             return;
         }
         MessagesController messages = MessagesController.getInstance(currentAccount);
-        TLRPC.InputPeer peer = messages.getInputPeer(dialog);
-        if (!(peer instanceof TLRPC.TL_inputPeerChannel) || peer.channel_id != -dialog || peer.access_hash == 0) {
+        TLGen_InputPeer peer = messages.getInputPeer(dialog);
+        if (!(peer instanceof TLGen_InputPeer_inputPeerChannel) || peer.channel_id != -dialog || peer.access_hash == 0) {
             ready.accept(null);
             return;
         }
@@ -861,7 +866,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             center.addObserver(this, NotificationCenter.messagesDidLoad);
             center.addObserver(this, NotificationCenter.loadingMessagesFailed);
             AndroidUtilities.runOnUIThread(timeout, 12_000);
-            TLRPC.Dialog sourceDialog = messages.getDialog(dialog);
+            TLGen_Dialog sourceDialog = messages.getDialog(dialog);
             messages.loadMessages(dialog, 0, false, 32, realId, 0, true, 0,
                     historyGuid, MessagesController.LOAD_AROUND_MESSAGE, sourceDialog == null ? 0 : sourceDialog.top_message,
                     ChatActivity.MODE_DEFAULT, 0, 0, 1, false);
@@ -1001,13 +1006,13 @@ public class TimelineController implements NotificationCenter.NotificationCenter
     }
 
     private void applyReadStateFromDialogs() {
-        LongSparseArray<TLRPC.Dialog> dialogs = MessagesController.getInstance(currentAccount).dialogs_dict;
+        LongSparseArray<TLGen_Dialog> dialogs = MessagesController.getInstance(currentAccount).dialogs_dict;
         for (Long dialogId : store.getLoadedDialogIds()) {
             applyLiveDialogReadState(dialogId, dialogs.get(dialogId));
         }
     }
 
-    private void applyLiveDialogReadState(long dialogId, TLRPC.Dialog dialog) {
+    private void applyLiveDialogReadState(long dialogId, TLGen_Dialog dialog) {
         if (dialog == null) return;
         int readInboxMax = ChannelHistoryLoader.getEffectiveReadInboxMax(
                 dialog.read_inbox_max_id, dialog.unread_count, dialog.top_message);
@@ -1700,8 +1705,8 @@ public class TimelineController implements NotificationCenter.NotificationCenter
                         && isEnumerationCurrent(enumeration, config, expectedConfigGeneration, expectedCacheEpoch);
                 final Runnable retry = () -> retryNewerPagePreparation(guid, loadIndex, preparationRetries);
                 ArrayList<TLRPC.Message> messages = page.messages;
-                ArrayList<TLRPC.User> users = page.users;
-                ArrayList<TLRPC.Chat> chats = page.chats;
+                ArrayList<TLGen_User> users = page.users;
+                ArrayList<TLGen_Chat> chats = page.chats;
                 if (includeCoverage && !coverage.messages.isEmpty()) {
                     messages = new ArrayList<>(page.messages);
                     HashSet<PostKey> pending = new HashSet<>();
@@ -1791,9 +1796,9 @@ public class TimelineController implements NotificationCenter.NotificationCenter
                             BooleanSupplier validPage, Runnable discard, Consumer<ArrayList<MessageObject>> publish) {
         MessagesController controller = MessagesController.getInstance(currentAccount);
         Set<Long> scope = new HashSet<>();
-        for (TLRPC.Chat chat : channels.channels) {
-            TLRPC.Chat known = controller.getChat(chat.id);
-            TLRPC.Dialog dialog = controller.getDialog(-chat.id);
+        for (TLGen_Chat chat : channels.channels) {
+            TLGen_Chat known = controller.getChat(chat.id);
+            TLGen_Dialog dialog = controller.getDialog(-chat.id);
             if (dialog == null && app.nimarkogram.messenger.AppConfig.askBiometricsToOpenArchive) {
                 discard.run();
                 return;
@@ -1810,13 +1815,13 @@ public class TimelineController implements NotificationCenter.NotificationCenter
     }
 
     private void preparePageRows(PageRevision revision, ArrayList<TLRPC.Message> messages,
-                                 ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats,
+                                 ArrayList<TLGen_User> users, ArrayList<TLGen_Chat> chats,
                                  BooleanSupplier validPage, Runnable retry, Consumer<ArrayList<MessageObject>> publish) {
         preparePageRows(revision, null, new HashMap<>(), messages, users, chats, validPage, retry, publish);
     }
 
     private void preparePagingRows(TimelineStore timeline, PageRevision revision, ArrayList<TLRPC.Message> messages,
-                                   ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats,
+                                   ArrayList<TLGen_User> users, ArrayList<TLGen_Chat> chats,
                                    BooleanSupplier validPage, Runnable retry, Consumer<ArrayList<MessageObject>> publish) {
         if (timeline == null || timeline.isEmpty() || messages.isEmpty()) {
             preparePageRows(revision, messages, users, chats, validPage, retry, publish);
@@ -1841,7 +1846,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
 
     private void preparePageRows(PageRevision revision, Set<Long> startupScope, Map<Long, NativeFeedSources.AccessStamp> access,
                                  ArrayList<TLRPC.Message> messages,
-                                 ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats,
+                                 ArrayList<TLGen_User> users, ArrayList<TLGen_Chat> chats,
                                  BooleanSupplier validPage, Runnable retry, Consumer<ArrayList<MessageObject>> publish) {
         if (!canPreparePage(revision)) return;
         if ((revision != null && !revision.equals(pageRevision())) || !validPage.getAsBoolean()) {
@@ -1864,10 +1869,10 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             publish.accept(new ArrayList<>());
             return;
         }
-        HashMap<Long, TLRPC.User> userMap = new HashMap<>();
-        for (TLRPC.User user : users) userMap.put(user.id, user);
-        HashMap<Long, TLRPC.Chat> chatMap = new HashMap<>();
-        for (TLRPC.Chat chat : chats) chatMap.put(chat.id, chat);
+        HashMap<Long, TLGen_User> userMap = new HashMap<>();
+        for (TLGen_User user : users) userMap.put(user.id, user);
+        HashMap<Long, TLGen_Chat> chatMap = new HashMap<>();
+        for (TLGen_Chat chat : chats) chatMap.put(chat.id, chat);
         ArrayList<MessageObject> rows = new ArrayList<>(admitted.size());
         Runnable retryOnUi = () -> AndroidUtilities.runOnUIThread(() -> {
             if (canPreparePage(revision)) retry.run();
@@ -1955,19 +1960,19 @@ public class TimelineController implements NotificationCenter.NotificationCenter
         return true;
     }
 
-    private MessageObject makeFeedRow(TLRPC.Message message, HashMap<Long, TLRPC.User> users,
-                                      HashMap<Long, TLRPC.Chat> chats, boolean checkMedia) {
+    private MessageObject makeFeedRow(TLRPC.Message message, HashMap<Long, TLGen_User> users,
+                                      HashMap<Long, TLGen_Chat> chats, boolean checkMedia) {
         return new MessageObject(currentAccount, message, null, users, chats, null, null,
                 true, checkMedia, 0, false, false, false, ChatActivity.SEARCH_FEED);
     }
 
-    private ArrayList<MessageObject> createMessageObjects(ArrayList<TLRPC.Message> loadedMessages, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats) {
-        HashMap<Long, TLRPC.User> usersDict = new HashMap<>();
-        HashMap<Long, TLRPC.Chat> chatsDict = new HashMap<>();
-        for (TLRPC.User user : users) {
+    private ArrayList<MessageObject> createMessageObjects(ArrayList<TLRPC.Message> loadedMessages, ArrayList<TLGen_User> users, ArrayList<TLGen_Chat> chats) {
+        HashMap<Long, TLGen_User> usersDict = new HashMap<>();
+        HashMap<Long, TLGen_Chat> chatsDict = new HashMap<>();
+        for (TLGen_User user : users) {
             usersDict.put(user.id, user);
         }
-        for (TLRPC.Chat chat : chats) {
+        for (TLGen_Chat chat : chats) {
             chatsDict.put(chat.id, chat);
         }
         ArrayList<MessageObject> messageObjects = new ArrayList<>(loadedMessages.size());
@@ -2011,7 +2016,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
     }
 
     public interface ChannelsCallback {
-        void onChannels(ArrayList<TLRPC.Chat> channels, int includedCount, boolean failed, TimelineSourceConfig.Snapshot config);
+        void onChannels(ArrayList<TLGen_Chat> channels, int includedCount, boolean failed, TimelineSourceConfig.Snapshot config);
     }
 
     void removeIneligible(long did, int realId) {
@@ -2122,7 +2127,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
         if (!DialogObject.isChatDialog(dialog) || !TimelineSourceConfig.getInstance(currentAccount).currentSession()
                 || !isCurrentPostId(dialog, id)) return false;
         MessagesController controller = MessagesController.getInstance(currentAccount);
-        TLRPC.Dialog row = controller.dialogs_dict.get(dialog);
+        TLGen_Dialog row = controller.dialogs_dict.get(dialog);
         return (row != null || !app.nimarkogram.messenger.AppConfig.askBiometricsToOpenArchive)
                 && PostAdmission.channel(currentAccount, controller.getChat(-dialog), row != null && row.folder_id == 1);
     }
@@ -2175,7 +2180,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
         long dialog = MessageObject.getDialogId(raw);
         int id = raw.realId == 0 ? raw.id : raw.realId;
         if (!(raw instanceof TLRPC.TL_message) || !DialogObject.isChatDialog(dialog)
-                || !(raw.peer_id instanceof TLRPC.TL_peerChannel) || raw.peer_id.channel_id != -dialog
+                || !(raw.peer_id instanceof TLGen_Peer_peerChannel) || raw.peer_id.channel_id != -dialog
                 || !isCurrentPostId(dialog, id)) return;
         PostKey key = new PostKey(dialog, id);
         if (raw.edit_date < mediaEditDates.getOrDefault(key, 0)) return;
@@ -2282,7 +2287,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
     }
 
     private void applyNativeViews(LongSparseArray<SparseIntArray> channelViews, LongSparseArray<SparseIntArray> channelForwards,
-            LongSparseArray<SparseArray<TLRPC.MessageReplies>> channelReplies, boolean addingReplies) {
+            LongSparseArray<SparseArray<TLGen_MessageReplies>> channelReplies, boolean addingReplies) {
         HashSet<PostKey> updated = new HashSet<>();
         for (TimelineStore target : allStores()) {
             updateCounters(target, channelViews, true, updated);
@@ -2290,14 +2295,14 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             if (channelReplies == null) continue;
             for (int i = 0; i < channelReplies.size(); i++) {
                 long dialog = channelReplies.keyAt(i);
-                SparseArray<TLRPC.MessageReplies> values = channelReplies.valueAt(i);
+                SparseArray<TLGen_MessageReplies> values = channelReplies.valueAt(i);
                 if (values == null) continue;
                 for (int j = 0; j < values.size(); j++) {
                     int mid = values.keyAt(j);
                     MessageObject row = target.getMessage(dialog, mid);
                     if (row == null || !canUsePost(dialog, mid)) continue;
-                    TLRPC.MessageReplies current = row.messageOwner.replies;
-                    TLRPC.MessageReplies merged = org.telegram.messenger.ChatMessagesMetadataController.mergeReplyCounters(current, values.valueAt(j), addingReplies);
+                    TLGen_MessageReplies current = row.messageOwner.replies;
+                    TLGen_MessageReplies merged = org.telegram.messenger.ChatMessagesMetadataController.mergeReplyCounters(current, values.valueAt(j), addingReplies);
                     if (current == merged) continue;
                     row.messageOwner.replies = merged;
                     row.animateComments = true;
@@ -2328,7 +2333,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
         }
     }
 
-    private void applyNativeReactions(long dialog, int id, TLRPC.TL_messageReactions reactions) {
+    private void applyNativeReactions(long dialog, int id, TLGen_MessageReactions_messageReactions reactions) {
         if (resolveRealDialogId(id) == dialog) id = resolveRealMessageId(dialog, id);
         if (!canUsePost(dialog, id)) return;
         bumpPostVersion(dialog, id, true);
@@ -2365,9 +2370,9 @@ public class TimelineController implements NotificationCenter.NotificationCenter
             denyChannelAccess(channelId, false, NativeFeedSources.selectedContains(currentAccount, channelId), false);
         } else if (id == NotificationCenter.didUpdateMessagesViews && args.length >= 4 && args[3] instanceof Boolean adding) {
             applyNativeViews((LongSparseArray<SparseIntArray>) args[0], (LongSparseArray<SparseIntArray>) args[1],
-                    (LongSparseArray<SparseArray<TLRPC.MessageReplies>>) args[2], adding);
+                    (LongSparseArray<SparseArray<TLGen_MessageReplies>>) args[2], adding);
         } else if (id == NotificationCenter.didUpdateReactions && args.length >= 3 && args[0] instanceof Long dialog
-                && args[1] instanceof Integer mid && args[2] instanceof TLRPC.TL_messageReactions reactions) {
+                && args[1] instanceof Integer mid && args[2] instanceof TLGen_MessageReactions_messageReactions reactions) {
             applyNativeReactions(dialog, mid, reactions);
         } else if (id == NotificationCenter.updateMessageMedia && args.length > 0 && args[0] instanceof TLRPC.Message raw) {
             applyNativeMedia(raw);
@@ -2447,18 +2452,18 @@ public class TimelineController implements NotificationCenter.NotificationCenter
     }
 
     private static boolean hasCatalogCandidate(int account, long channelId) {
-        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(channelId);
+        TLGen_Chat chat = MessagesController.getInstance(account).getChat(channelId);
         return (chat == null && FeedEditorActivity.hasDraftChannel(account, channelId))
                 || (chat != null && chat.broadcast && ChatObject.isChannelAndNotMegaGroup(chat));
     }
 
-    public static void onChannelInfoReceived(int account, long channelId, List<TLRPC.Chat> chats,
+    public static void onChannelInfoReceived(int account, long channelId, List<TLGen_Chat> chats,
                                               NativeFeedSources.AccessStamp stamp) {
         long dialog = -channelId;
         if (stamp == null) return;
-        for (TLRPC.Chat chat : chats) {
+        for (TLGen_Chat chat : chats) {
             if (chat.id != channelId) continue;
-            if (chat instanceof TLRPC.TL_channel && !chat.min && (chat.left || chat.kicked)) {
+            if (chat instanceof TLGen_Chat_channel && !chat.min && (chat.left || chat.kicked)) {
                 updateChannelAccess(account, channelId, stamp, true, !ChatObject.isKickedFromChat(chat));
                 return;
             }
@@ -2466,7 +2471,7 @@ public class TimelineController implements NotificationCenter.NotificationCenter
                 updateChannelAccess(account, channelId, stamp, false, !ChatObject.isKickedFromChat(chat));
                 return;
             }
-            if (!(chat instanceof TLRPC.TL_channel) || chat.min || !chat.broadcast || chat.megagroup
+            if (!(chat instanceof TLGen_Chat_channel) || chat.min || !chat.broadcast || chat.megagroup
                     || chat.monoforum || chat.restricted || chat.access_hash == 0 || ChatObject.isCommunity(chat)
                     || !NativeFeedSources.isServerDenied(account, dialog)) return;
             TimelineController feed = peekInstance(account);

@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Components;
 
+import org.telegram.tgnet.TLRPC;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.ui.PremiumPreviewFragment.applyNewSpan;
 
@@ -48,7 +49,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -102,6 +103,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     private boolean dispatchingSearchDiff;
     private boolean searchRefreshPosted;
     private boolean searchRefreshPending;
+    private boolean pendingHiddenChannels;
     private int pendingSearchPage = -1;
     private int pendingSearchFilter;
     private OneShotPreDrawListener pendingPageLayout;
@@ -410,7 +412,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             }
 
             @Override
-            protected void openBotApp(TLRPC.User bot) {
+            protected void openBotApp(TLGen_User bot) {
                 if (bot == null) return;
                 if (parent instanceof DialogsActivity) {
                     ((DialogsActivity) parent).closeSearching();
@@ -420,7 +422,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             }
 
             @Override
-            protected void openSponsoredOptions(ProfileSearchCell cell, TLRPC.TL_sponsoredPeer sponsoredPeer) {
+            protected void openSponsoredOptions(ProfileSearchCell cell, TLGen_SponsoredPeer sponsoredPeer) {
                 AndroidUtilities.hideKeyboard(fragment.getParentActivity().getCurrentFocus());
                 final ItemOptions o = ItemOptions.makeOptions(fragment, cell, true);
                 if (!TextUtils.isEmpty(sponsoredPeer.sponsor_info) || !TextUtils.isEmpty(sponsoredPeer.additional_info)) {
@@ -504,7 +506,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             }
         });
         if (initialDialogsType == DialogsActivity.DIALOGS_TYPE_BOT_REQUEST_PEER) {
-            ArrayList<TLRPC.Dialog> dialogs = fragment.getDialogsArray(currentAccount, initialDialogsType, folderId, true);
+            ArrayList<TLGen_Dialog> dialogs = fragment.getDialogsArray(currentAccount, initialDialogsType, folderId, true);
             ArrayList<Long> dialogIds = new ArrayList<>();
             for (int i = 0; i < dialogs.size(); ++i) {
                 dialogIds.add(dialogs.get(i).id);
@@ -626,7 +628,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             @Override
             public void update(boolean animated) {
                 super.update(animated);
-                channelsEmptyView.showProgress(loadingMessages || loadingChannels || messages == null || !messages.isEmpty() || searchMyChannels == null || !searchMyChannels.isEmpty() || searchChannels == null || !searchChannels.isEmpty() || searchRecommendedChannels == null || !searchRecommendedChannels.isEmpty(), animated);
+                channelsEmptyView.showProgress(loadingMessages || loadingChannels || getItemCount() > 0, animated);
                 if (TextUtils.isEmpty(query)) {
                     channelsEmptyView.title.setText(getString(R.string.NoChannelsTitle));
                     channelsEmptyView.subtitle.setVisibility(View.VISIBLE);
@@ -635,6 +637,13 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                     channelsEmptyView.title.setText(getString(R.string.NoResult));
                     channelsEmptyView.subtitle.setVisibility(View.GONE);
                 }
+            }
+
+            @Override
+            protected boolean canStartSearch() {
+                if (channelsSearchContainer.isShown() && getWindowVisibility() == VISIBLE) return true;
+                pendingHiddenChannels = true;
+                return false;
             }
 
             @Override
@@ -811,7 +820,8 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     }
 
     public boolean isDownloadsTab(int position) {
-        return viewPagerAdapter != null && viewPagerAdapter.getItemViewType(position) == 2;
+        return viewPagerAdapter != null && position >= 0 && position < viewPagerAdapter.getItemCount()
+                && viewPagerAdapter.getItemViewType(position) == 2;
     }
 
     public ActionBarMenu getActionMode() {
@@ -826,6 +836,10 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         boolean reset = !attached || TextUtils.isEmpty(lastSearchString);
         dialogsSearchDirty = true;
         lastSearchString = text;
+        if (getCurrentView() != channelsSearchContainer && !TextUtils.equals(text, channelsSearchAdapter.query)) {
+            if (channelsVisible()) channelsSearchAdapter.search(text);
+            else channelsSearchAdapter.invalidateQuery();
+        }
         if (expandedPublicPosts && hashtagSearchAdapter.getHashtag(text) == null) {
             collapsePublicPosts();
             return;
@@ -841,8 +855,30 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         updateTabs(false);
     }
 
+    private int selectedSearchPosition() {
+        return tabsView != null && tabsView.isAnimatingIndicator()
+                ? tabsView.getCurrentPosition() : getSelectionForRebind();
+    }
+
+    private int selectedSearchType(int position) {
+        return position >= 0 && position < viewPagerAdapter.getItemCount()
+                ? viewPagerAdapter.getItemViewType(position) : 1;
+    }
+
     public void updateTabs(boolean animated) {
+        final int oldPosition = selectedSearchPosition();
+        final int type = selectedSearchType(oldPosition);
+        final int count = viewPagerAdapter.getItemCount();
+        final int downloads = viewPagerAdapter.getPositionForViewType(2);
         viewPagerAdapter.updateItems();
+        final int position = viewPagerAdapter.getPositionForViewType(type);
+        final boolean changed = count != viewPagerAdapter.getItemCount()
+                || downloads != viewPagerAdapter.getPositionForViewType(2);
+        if (position != oldPosition || changed && (getViewPages()[1] != null
+                || tabsView != null && tabsView.isAnimatingIndicator())) {
+            rebindCurrentPage(position);
+            return;
+        }
         fillTabs(animated);
         if (tabsView != null) {
             tabsView.finishAddingTabs();
@@ -874,12 +910,12 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         for (int i = 0; i < currentSearchFilters.size(); i++) {
             FiltersView.MediaFilterData data = currentSearchFilters.get(i);
             if (data.filterType == FiltersView.FILTER_TYPE_CHAT) {
-                if (data.chat instanceof TLRPC.User) {
-                    dialogId = ((TLRPC.User) data.chat).id;
-                } else if (data.chat instanceof TLRPC.Chat) {
-                    if (ChatObject.isCommunity((TLRPC.Chat) data.chat)) {
+                if (data.chat instanceof TLGen_User) {
+                    dialogId = ((TLGen_User) data.chat).id;
+                } else if (data.chat instanceof TLGen_Chat) {
+                    if (ChatObject.isCommunity((TLGen_Chat) data.chat)) {
                     } else {
-                        dialogId = -((TLRPC.Chat) data.chat).id;
+                        dialogId = -((TLGen_Chat) data.chat).id;
                     }
                 }
             } else if (data.filterType == FiltersView.FILTER_TYPE_DATE) {
@@ -891,8 +927,14 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         }
 
         if (view == channelsSearchContainer) {
-            MessagesController.getInstance(currentAccount).getChannelRecommendations(0);
-            channelsSearchAdapter.search(query);
+            boolean refreshResults = !TextUtils.isEmpty(query) && TextUtils.equals(query, channelsSearchAdapter.query)
+                    && (pendingHiddenChannels || channelsSearchAdapter.recommendationsChanged());
+            pendingHiddenChannels = false;
+            if (refreshResults) {
+                channelsSearchAdapter.update(false);
+            } else {
+                channelsSearchAdapter.search(query);
+            }
             channelsEmptyView.setKeyboardHeight(keyboardSize, false);
         } else if (view == botsSearchContainer) {
             botsSearchAdapter.search(query);
@@ -1015,9 +1057,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
     public void collapsePublicPosts() {
         if (!expandedPublicPosts) return;
-        int oldPosition = tabsView != null && tabsView.isAnimatingIndicator()
-                ? tabsView.getCurrentPosition() : getSelectionForRebind();
-        int selectedType = viewPagerAdapter.getItemViewType(oldPosition);
+        int selectedType = selectedSearchType(selectedSearchPosition());
         expandedPublicPosts = false;
         hashtagSearchAdapter.cancel();
         viewPagerAdapter.updateItems();
@@ -1227,7 +1267,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         } else if (DialogObject.isUserDialog(dialogId)) {
             args.putLong("user_id", dialogId);
         } else {
-            TLRPC.Chat chat = AccountInstance.getInstance(currentAccount).getMessagesController().getChat(-dialogId);
+            TLGen_Chat chat = AccountInstance.getInstance(currentAccount).getMessagesController().getChat(-dialogId);
             if (chat != null && chat.migrated_to != null) {
                 args.putLong("migrated_to", dialogId);
                 dialogId = -chat.migrated_to.channel_id;
@@ -1442,7 +1482,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     }
 
     public void setPosition(int position) {
-        if (position < 0) {
+        if (position < 0 || viewPagerAdapter != null && position >= viewPagerAdapter.getItemCount()) {
             return;
         }
         super.setPosition(position);
@@ -1488,8 +1528,11 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         if (view instanceof RecyclerView) {
             RecyclerView list = (RecyclerView) view;
             if (!visited.add(list)) return;
-            if (!(list.getLayoutManager() instanceof LinearLayoutManager) || list.isComputingLayout()
-                    || list.hasPendingAdapterUpdates()) return;
+            if (!(list.getLayoutManager() instanceof LinearLayoutManager) || list.isComputingLayout()) return;
+            final boolean updating = list.hasPendingAdapterUpdates();
+            if (updating && (list != searchListView || list.getAdapter() != dialogsSearchAdapter
+                    || list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE
+                    || dialogsSearchAdapter.getItemCount() == 0)) return;
             LinearLayoutManager layout = (LinearLayoutManager) list.getLayoutManager();
             if (layout.getOrientation() != RecyclerView.VERTICAL || layout.getReverseLayout()
                     || layout.getStackFromEnd() || layout.isSmoothScrolling()) return;
@@ -1507,6 +1550,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                 return;
             }
             int oldTop = owned ? pending.top : layout.getDecoratedTop(first);
+            if (updating && (position != 0 || oldTop < oldPadding - 1)) return;
             int target = position == 0
                     ? delta > 0 && oldTop >= oldPadding - 1 ? oldTop + delta
                     : delta < 0 ? Math.min(oldTop, oldPadding + delta) : oldTop
@@ -1679,10 +1723,10 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             String identity;
             if (type == DialogsSearchAdapter.VIEW_TYPE_GRAY_SECTION) {
                 identity = "section:" + i;
-            } else if (item instanceof TLRPC.User) {
-                identity = "user:" + ((TLRPC.User) item).id;
-            } else if (item instanceof TLRPC.Chat) {
-                identity = "chat:" + ((TLRPC.Chat) item).id;
+            } else if (item instanceof TLGen_User) {
+                identity = "user:" + ((TLGen_User) item).id;
+            } else if (item instanceof TLGen_Chat) {
+                identity = "chat:" + ((TLGen_Chat) item).id;
             } else if (item instanceof TLRPC.EncryptedChat) {
                 identity = "secret:" + ((TLRPC.EncryptedChat) item).id;
             } else if (item instanceof TLRPC.TL_forumTopic) {
@@ -1690,8 +1734,8 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             } else if (item instanceof MessageObject) {
                 MessageObject message = (MessageObject) item;
                 identity = "message:" + message.getDialogId() + ":" + message.getId();
-            } else if (item instanceof TLRPC.TL_sponsoredPeer) {
-                TLRPC.TL_sponsoredPeer peer = (TLRPC.TL_sponsoredPeer) item;
+            } else if (item instanceof TLGen_SponsoredPeer) {
+                TLGen_SponsoredPeer peer = (TLGen_SponsoredPeer) item;
                 identity = "sponsored:" + MessageObject.getPeerId(peer.peer);
             } else if (item instanceof ContactsController.Contact) {
                 identity = "contact:" + ((ContactsController.Contact) item).contact_id;
@@ -1869,6 +1913,43 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
     private NotificationCenter.ObserversGroup observersGroup;
 
+    private boolean channelsVisible() {
+        return getVisibility() == VISIBLE && channelsSearchContainer.getParent() == this
+                && (!isAttachedToWindow() || isShown() && getWindowVisibility() == VISIBLE);
+    }
+
+    private void refreshChannels(boolean animated) {
+        pendingHiddenChannels = !channelsVisible();
+        if (pendingHiddenChannels) return;
+        if (!TextUtils.equals(lastSearchString, channelsSearchAdapter.query)) {
+            channelsSearchAdapter.search(lastSearchString);
+        } else {
+            channelsSearchAdapter.refreshChannels(animated);
+        }
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE && pendingHiddenChannels && attached) refreshChannels(false);
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (changedView != this && visibility == VISIBLE && pendingHiddenChannels && attached) {
+            refreshChannels(false);
+        }
+    }
+
+    @Override
+    public void setVisibility(int visibility) {
+        super.setVisibility(visibility);
+        if (visibility == VISIBLE && pendingHiddenChannels) {
+            refreshChannels(false);
+        }
+    }
+
     private void cancelPostedSearchRefresh() {
         if (searchRefreshPosted && searchListView != null) {
             searchListView.removeCallbacks(searchRefreshRunnable);
@@ -1899,7 +1980,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         }
 
         if (channelsSearchAdapter != null) {
-            channelsSearchAdapter.update(false);
+            refreshChannels(false);
         }
         if (botsSearchAdapter != null) {
             botsSearchAdapter.update(false);
@@ -1910,6 +1991,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attached = false;
+        if (channelsSearchAdapter != null) pendingHiddenChannels = true;
         cancelSearchPage();
         cancelPostedSearchRefresh();
         cancelSearchResultsEntrance();
@@ -1968,13 +2050,10 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.channelRecommendationsLoaded) {
-            channelsEmptyView.showProgress(MessagesController.getInstance(currentAccount).getChannelRecommendations(0) != null, true);
-            channelsSearchAdapter.updateMyChannels();
-            channelsSearchAdapter.update(true);
-        } else if (id == NotificationCenter.dialogDeleted || id == NotificationCenter.dialogsNeedReload) {
-            channelsSearchAdapter.updateMyChannels();
-            channelsSearchAdapter.update(true);
+        if (id == NotificationCenter.channelRecommendationsLoaded && args.length > 0
+                && args[0] instanceof Number key && key.longValue() != 0) return;
+        if (id == NotificationCenter.channelRecommendationsLoaded || id == NotificationCenter.dialogDeleted || id == NotificationCenter.dialogsNeedReload) {
+            refreshChannels(true);
         } else if (id == NotificationCenter.reloadWebappsHints) {
             botsSearchAdapter.update(true);
         } else if (id == NotificationCenter.storiesListUpdated) {
@@ -1999,7 +2078,8 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     }
 
     public void showDownloads() {
-        setPosition((expandedPublicPosts ? 1 : 0) + 5);
+        int position = viewPagerAdapter.getPositionForViewType(2);
+        if (isDownloadsTab(position)) setPosition(position);
     }
 
     public int getPositionForType(int initialSearchType) {
@@ -2213,6 +2293,10 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
         @Override
         public void bindView(View view, int position, int viewType) {
+            if (view == channelsSearchContainer) {
+                MessagesController.getInstance(currentAccount).getChannelRecommendations(0);
+                if (channelsSearchAdapter.failedBothSearches()) channelsSearchAdapter.invalidateQuery();
+            }
             search(view, position, lastSearchString, true);
         }
 
@@ -2253,6 +2337,14 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             searchRows = null;
             dialogsSearchAdapter.notifyDataSetChanged();
         }
-        if (dialogsSearchAdapter.getItemCount() == 0) searchListView.checkIfEmpty();
+        if (dialogsSearchAdapter.getItemCount() == 0) {
+            searchListView.checkIfEmpty();
+        } else {
+            View first = searchLayoutManager.findViewByPosition(0);
+            if (searchLayoutManager.hasPendingScrollPosition()
+                    || first != null && searchLayoutManager.getDecoratedTop(first) > searchListView.getPaddingTop() + 1) {
+                searchListView.requestLayout();
+            }
+        }
     }
 }

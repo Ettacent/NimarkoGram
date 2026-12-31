@@ -14,11 +14,13 @@ import android.view.View;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.EditTextCell;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalRecyclerView;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Objects;
@@ -41,15 +43,15 @@ public class PluginEditTextCell extends EditTextCell
     private PluginsController.PluginSettingsUiEdit pendingEdit;
     private PluginsController.PluginSettingsUiEdit latestEdit;
     private Runnable pendingSaveRunnable;
+    private WeakReference<Runnable> onEditRejected;
     private String pluginId;
     private final TextWatcher saveTextWatcher;
-    private String valueToSave;
 
     private long boundResetRevision = -1;
     private long editedRevision = -1;
     public PluginEditTextCell(Context context, Theme.ResourcesProvider resourcesProvider) {
-        super(context, null, false, false, -1, resourcesProvider);
-        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
+        super(context, null, true, false, -1, resourcesProvider);
+        ThemeBind.backgroundColor(this, Theme.key_windowBackgroundWhite, resourcesProvider);
         TextWatcher textWatcher = new TextWatcher() {
             @Override
             public void afterTextChanged(Editable editable) {
@@ -61,7 +63,6 @@ public class PluginEditTextCell extends EditTextCell
 
             @Override
             public void onTextChanged(CharSequence charSequence, int i, int i2, int i3) {
-                PluginEditTextCell.this.valueToSave = charSequence.toString();
                 PluginEditTextCell.this.scheduleSave();
             }
         };
@@ -74,7 +75,6 @@ public class PluginEditTextCell extends EditTextCell
         if (runnable != null) {
             AndroidUtilities.cancelRunOnUIThread(runnable);
         }
-        final String value = this.valueToSave;
         final PluginsController.PluginSettingsUiEdit edit = PluginsController.getInstance()
                 .capturePluginSettingsUiEdit(settingsUiSource, currentSetting);
         pendingEdit = edit;
@@ -84,30 +84,40 @@ public class PluginEditTextCell extends EditTextCell
             return;
         }
         editedRevision = edit.getRevision();
-        Runnable runnable2 = () -> onSaveDebounce(edit, value);
+        Runnable runnable2 = () -> onSaveDebounce(edit);
         this.pendingSaveRunnable = runnable2;
         AndroidUtilities.runOnUIThread(runnable2, SAVE_DEBOUNCE_MS);
     }
 
-    private void onSaveDebounce(PluginsController.PluginSettingsUiEdit edit, String value) {
+    private void onSaveDebounce(PluginsController.PluginSettingsUiEdit edit) {
         if (pendingEdit != edit) return;
         this.pendingSaveRunnable = null;
         pendingEdit = null;
-        performSave(edit, value);
+        performSave(edit, editText.getText().toString());
+    }
+
+    public void setOnEditRejected(Runnable callback) {
+        onEditRejected = new WeakReference<>(callback);
     }
 
     private void performSave(PluginsController.PluginSettingsUiEdit edit, String value) {
         PluginsController controller = PluginsController.getInstance();
+        WeakReference<Runnable> owner = onEditRejected;
         controller.applyPluginSettingsUiEdit(edit, value, result -> {
-            if (result != PluginsController.PluginSettingsUiResult.APPLIED || latestEdit != edit
-                    || !isAttachedToWindow() || !controller.isPluginSettingsUiEditCurrent(edit)
+            if (result != PluginsController.PluginSettingsUiResult.APPLIED) {
+                Runnable rejected = owner == null ? null : owner.get();
+                if (rejected != null) rejected.run();
+                return;
+            }
+            if (latestEdit != edit) return;
+            latestEdit = null;
+            if (!isAttachedToWindow() || !controller.isPluginSettingsUiEditCurrent(edit)
                     || currentSetting == null || pluginId == null) return;
             String saved = controller.getPluginSettingString(pluginId, currentSetting.key, currentSetting.defaultValue);
             if (!TextUtils.equals(saved, editText.getText().toString())) {
                 setWatchersEnabled(false);
         try {
                     setText(saved);
-                    valueToSave = saved;
         } finally {
                     setWatchersEnabled(true);
                 }
@@ -159,9 +169,9 @@ public class PluginEditTextCell extends EditTextCell
         dropPendingSave();
         currentSetting = null;
         pluginId = null;
-        valueToSave = null;
         ownedRuntimeToken = null;
         settingsUiSource = null;
+        onEditRejected = null;
         boundResetRevision = editedRevision = -1;
     }
 
@@ -205,16 +215,21 @@ public class PluginEditTextCell extends EditTextCell
             editedRevision = -1;
             latestEdit = null;
         }
+        boolean nestedEdit = onEditRejected != null;
+        onEditRejected = null;
         this.pluginId = pId;
         this.currentSetting = editTextSetting;
         this.settingsUiSource = nextSource;
         long revision = controller.getPluginSettingsUiRevision(pId);
         long completedReset = controller.getCompletedPluginSettingsUiResetRevision(pId);
         if (pendingEdit != null && !controller.isPluginSettingsUiEditCurrent(pendingEdit)) dropPendingSave();
-        boolean preserveInput = sameSetting && (boundResetRevision == completedReset || editedRevision == revision);
+        boolean preserveInput = sameSetting && latestEdit != null
+                && (boundResetRevision == completedReset || editedRevision == revision);
         boundResetRevision = completedReset;
         setWatchersEnabled(false);
-        setMultiline(editTextSetting.multiline);
+        if (!sameSetting || oldSetting.multiline != editTextSetting.multiline) {
+            setMultiline(editTextSetting.multiline);
+        }
         int inputType = (editTextSetting.multiline ? 131072 : 0) | 573441;
         if (this.editText.getInputType() != inputType) {
             this.editText.setInputType(inputType);
@@ -230,6 +245,11 @@ public class PluginEditTextCell extends EditTextCell
         if (inputFilterCreateInputFilter != null) {
             arrayList.add(inputFilterCreateInputFilter);
         }
+        if (!editTextSetting.multiline) {
+            arrayList.add((text, start, end, dest, dstart, dend) ->
+                    TextUtils.indexOf(text, '\n', start, end) < 0 && TextUtils.indexOf(text, '\r', start, end) < 0
+                            ? null : text.subSequence(start, end).toString().replace("\r", "").replace("\n", ""));
+        }
         if (editTextSetting.maxLength > 0) {
             arrayList.add(new InputFilter.LengthFilter(editTextSetting.maxLength));
         }
@@ -239,18 +259,24 @@ public class PluginEditTextCell extends EditTextCell
             this.editText.setFilters(new InputFilter[0]);
         }
 
+        this.editText.setHint(editTextSetting.hint);
+        if (sameSetting && pendingEdit != null) {
+            if (oldSetting.maxLength != editTextSetting.maxLength
+                    || oldSetting.multiline != editTextSetting.multiline
+                    || !TextUtils.equals(oldSetting.mask, editTextSetting.mask)) {
+                setText(editText.getText().toString());
+            }
+            setWatchersEnabled(true);
+            return;
+        }
         String pluginSettingString = PluginsController.getInstance().getPluginSettingString(pId, editTextSetting.key, editTextSetting.defaultValue);
         if (!TextUtils.equals(pluginSettingString, this.editText.getText().toString())) {
-            if (this.editText.hasFocus() && preserveInput) {
+            if (preserveInput && (editText.hasFocus()
+                    || nestedEdit && controller.isPluginSettingsUiEditCurrent(latestEdit))) {
                 setWatchersEnabled(true);
                 return;
             }
             setText(pluginSettingString);
-        }
-        this.valueToSave = pluginSettingString;
-        String hint = editTextSetting.hint;
-        if (hint != null) {
-            this.editText.setHint(hint);
         }
         setWatchersEnabled(true);
     }
@@ -265,13 +291,8 @@ public class PluginEditTextCell extends EditTextCell
     }
 
     public void setMultiline(boolean z) {
-        if (z) {
-            this.editText.setMaxLines(5);
-            this.editText.setSingleLine(false);
-        } else {
-            this.editText.setMaxLines(1);
-            this.editText.setSingleLine(true);
-        }
+        editText.setSingleLine(!z);
+        editText.setMaxLines(z ? 5 : 1);
     }
 
     public static class Factory extends UItem.UItemFactory {
@@ -338,13 +359,14 @@ public class PluginEditTextCell extends EditTextCell
         StringBuilder sb = new StringBuilder(i2 - i);
         boolean mismatch = true;
         while (i < i2) {
-            char cCharAt = charSequence.charAt(i);
-            if (pattern.matcher(String.valueOf(cCharAt)).matches()) {
-                sb.append(cCharAt);
+            int end = i + 1;
+            if (end < i2 && Character.isSurrogatePair(charSequence.charAt(i), charSequence.charAt(end))) end++;
+            if (pattern.matcher(charSequence.subSequence(i, end)).matches()) {
+                sb.append(charSequence, i, end);
             } else {
                 mismatch = false;
             }
-            i++;
+            i = end;
         }
         if (mismatch) {
             return null;

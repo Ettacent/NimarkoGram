@@ -39,7 +39,7 @@ import org.telegram.messenger.SaveToGallerySettingsHelper;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.StatsController;
 import org.telegram.messenger.voip.Instance;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BackDrawable;
@@ -259,6 +259,11 @@ public class DataSettingsActivity extends BaseFragment {
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
         CacheControlActivity.canceled = true;
+    }
+
+    @Override
+    protected boolean supportsListNotices() {
+        return true;
     }
 
     @Override
@@ -586,7 +591,7 @@ public class DataSettingsActivity extends BaseFragment {
                 builder.setTitle(LocaleController.getString(R.string.AreYouSureClearDraftsTitle));
                 builder.setMessage(LocaleController.getString(R.string.AreYouSureClearDrafts));
                 builder.setPositiveButton(LocaleController.getString(R.string.Delete), (dialogInterface, i) -> {
-                    TLRPC.TL_messages_clearAllDrafts req = new TLRPC.TL_messages_clearAllDrafts();
+                    TLMethod_messages_clearAllDrafts req = new TLMethod_messages_clearAllDrafts();
                     getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> getMediaDataController().clearAllDrafts(true)));
                 });
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);

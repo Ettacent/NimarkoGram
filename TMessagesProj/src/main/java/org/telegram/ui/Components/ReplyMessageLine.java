@@ -35,6 +35,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.utils.RadiiUtils;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.ChatMessageCell;
@@ -285,7 +286,7 @@ public class ReplyMessageLine {
             FileLog.e(e);
         }
     }
-    public int check(MessageObject messageObject, TLRPC.User currentUser, TLRPC.Chat currentChat, Theme.ResourcesProvider resourcesProvider, final int type) {
+    public int check(MessageObject messageObject, TLGen_User currentUser, TLGen_Chat currentChat, Theme.ResourcesProvider resourcesProvider, final int type) {
         themedDefault = false;
         final boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
         if (messageObject != null && !(messageObject.isOutOwner() || type == TYPE_CODE) && messageObject.overrideLinkPeerColor != null) {
@@ -312,7 +313,7 @@ public class ReplyMessageLine {
                 && MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaContact
         ) {
             int colorId = 0;
-            TLRPC.User user = null;
+            TLGen_User user = null;
             long uid = MessageObject.getMedia(messageObject.messageOwner).user_id;
             if (uid != 0) {
                 user = MessagesController.getInstance(messageObject.currentAccount).getUser(uid);
@@ -347,7 +348,7 @@ public class ReplyMessageLine {
             } else if (messageObject.messageOwner != null && messageObject.messageOwner.fwd_from != null && messageObject.messageOwner.fwd_from.from_id != null) {
                 long dialogId = DialogObject.getPeerDialogId(messageObject.messageOwner.fwd_from.from_id);
                 if (dialogId < 0) {
-                    TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-dialogId);
+                    TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-dialogId);
                     if (!(messageObject.isOutOwner() || type == TYPE_CODE) && chat != null && chat.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
                         return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) chat.color, resourcesProvider, type);
                     }
@@ -358,7 +359,7 @@ public class ReplyMessageLine {
                         emojiDocumentId = AppConfig.replyBackgroundEmoji ? ChatObject.getEmojiId(chat) : 0;
                     }
                 } else {
-                    TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(dialogId);
+                    TLGen_User user = MessagesController.getInstance(messageObject.currentAccount).getUser(dialogId);
                     if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
                         return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider, type);
                     }
@@ -370,7 +371,7 @@ public class ReplyMessageLine {
                     }
                 }
             } else if (DialogObject.isEncryptedDialog(messageObject.getDialogId()) && currentUser != null) {
-                TLRPC.User user = messageObject.isOutOwner() ? UserConfig.getInstance(messageObject.currentAccount).getCurrentUser() : currentUser;
+                TLGen_User user = messageObject.isOutOwner() ? UserConfig.getInstance(messageObject.currentAccount).getCurrentUser() : currentUser;
                 if (user == null) user = currentUser;
                 if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible) {
                     return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider, type);
@@ -394,13 +395,13 @@ public class ReplyMessageLine {
                 if (currentChat.signature_profiles) {
                     long did = messageObject.getFromChatId();
                     if (did >= 0) {
-                        TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(did);
+                        TLGen_User user = MessagesController.getInstance(messageObject.currentAccount).getUser(did);
                         colorId = UserObject.getColorId(user);
                         if (type == TYPE_LINK) {
                             emojiDocumentId = UserObject.getEmojiId(user);
                         }
                     } else {
-                        TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-did);
+                        TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(-did);
                         colorId = ChatObject.getColorId(chat);
                         if (type == TYPE_LINK) {
                             emojiDocumentId = ChatObject.getEmojiId(chat);
@@ -430,10 +431,11 @@ public class ReplyMessageLine {
                 messageObject.replyMessageObject.isFromChannel()
         ))) {
             int colorId;
+            TLRPC.TL_peerColorCollectible outCollectible = null;
             if (messageObject.overrideLinkColor >= 0) {
                 colorId = messageObject.overrideLinkColor;
             } else if (DialogObject.isEncryptedDialog(messageObject.replyMessageObject.getDialogId())) {
-                TLRPC.User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
+                TLGen_User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
                 if (user != null) {
                     colorId = AppConfig.replyCustomColors ? UserObject.getColorId(user) : 0;
                     emojiDocumentId = AppConfig.replyBackgroundEmoji ? UserObject.getEmojiId(user) : 0;
@@ -441,9 +443,12 @@ public class ReplyMessageLine {
                     colorId = 0;
                 }
             } else if (messageObject.replyMessageObject.isFromUser()) {
-                TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
+                TLGen_User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
                 if (!(messageObject.isOutOwner() || type == TYPE_CODE) && user != null && user.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
                     return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) user.color, resourcesProvider, type);
+                }
+                if (user != null && user.color instanceof TLRPC.TL_peerColorCollectible) {
+                    outCollectible = (TLRPC.TL_peerColorCollectible) user.color;
                 }
                 if (user != null) {
                     colorId = AppConfig.replyCustomColors ? UserObject.getColorId(user) : 0;
@@ -452,9 +457,12 @@ public class ReplyMessageLine {
                     colorId = 0;
                 }
             } else if (messageObject.replyMessageObject.isFromChannel()) {
-                TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
+                TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
                 if (!(messageObject.isOutOwner() || type == TYPE_CODE) && chat != null && chat.color instanceof TLRPC.TL_peerColorCollectible && (AppConfig.replyCustomColors || AppConfig.replyBackgroundEmoji)) {
                     return resolveCollectionColor(messageObject, (TLRPC.TL_peerColorCollectible) chat.color, resourcesProvider, type);
+                }
+                if (chat != null && chat.color instanceof TLRPC.TL_peerColorCollectible) {
+                    outCollectible = (TLRPC.TL_peerColorCollectible) chat.color;
                 }
                 if (chat != null) {
                     colorId = AppConfig.replyCustomColors ? ChatObject.getColorId(chat) : 0;
@@ -466,6 +474,13 @@ public class ReplyMessageLine {
                 colorId = 0;
             }
             resolveColor(messageObject.replyMessageObject, colorId, resourcesProvider);
+            if (outCollectible != null) {
+                final ArrayList<Integer> colors = dark && (outCollectible.flags & 2) != 0 ? outCollectible.dark_colors : outCollectible.colors;
+                hasColor2 = colors != null && colors.size() >= 2;
+                hasColor3 = colors != null && colors.size() >= 3;
+                emojiDocumentId = outCollectible.background_emoji_id;
+                stickerDocumentId = outCollectible.gift_emoji_id;
+            }
             backgroundColor = AppConfig.replyBackground ? Theme.multAlpha(color1, 0.10f) : Color.TRANSPARENT;
             nameColor = color1;
         } else {
@@ -516,6 +531,12 @@ public class ReplyMessageLine {
         if (!localEmoji && emoji != null) {
             if (emoji.set(emojiDocumentId, true)) {
                 emojiLoaded = false;
+            }
+        }
+        if (stickerDocumentId != 0 && sticker == null && parentView != null) {
+            sticker = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(parentView, false, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC);
+            if (parentView instanceof ChatMessageCell ? ((ChatMessageCell) parentView).isCellAttachedToWindow() : parentView.isAttachedToWindow()) {
+                sticker.attach();
             }
         }
         if (sticker != null) {

@@ -39,6 +39,7 @@ import androidx.annotation.Keep;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.RippleDrawableSafe;
 
 import me.vkryl.android.animator.BoolAnimator;
 
@@ -301,6 +302,14 @@ public class Switch extends View implements Theme.Colorable {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attachedToWindow = false;
+        if (checkAnimator != null) {
+            cancelCheckAnimator();
+            setProgress(isChecked ? 1f : 0f);
+        }
+        if (iconAnimator != null) {
+            cancelIconAnimator();
+            setIconProgress(drawIconType == 0 ? 1f : 0f);
+        }
         if (rippleDrawable != null) {
             rippleDrawable.setState(StateSet.NOTHING);
             rippleDrawable.jumpToCurrentState();
@@ -311,6 +320,11 @@ public class Switch extends View implements Theme.Colorable {
         onCheckedChangeListener = listener;
     }
 
+    private boolean canAnimate(boolean requested) {
+        return requested && attachedToWindow && org.telegram.messenger.SharedConfig.animationsEnabled()
+                && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
+    }
+
     public void setChecked(boolean checked, boolean animated) {
         setChecked(checked, drawIconType, animated);
     }
@@ -318,10 +332,10 @@ public class Switch extends View implements Theme.Colorable {
     public void setChecked(boolean checked, int iconType, boolean animated) {
         if (checked != isChecked) {
             isChecked = checked;
-            if (attachedToWindow && animated) {
-                if (!app.nimarkogram.messenger.AppConfig.disableVibration) {
-                    vibrateChecked();
-                }
+            if (attachedToWindow && animated && !app.nimarkogram.messenger.AppConfig.disableVibration) {
+                vibrateChecked();
+            }
+            if (canAnimate(animated)) {
                 animateToCheckedState(checked);
             } else {
                 cancelCheckAnimator();
@@ -330,7 +344,7 @@ public class Switch extends View implements Theme.Colorable {
             if (onCheckedChangeListener != null) {
                 onCheckedChangeListener.onCheckedChanged(this, checked);
             }
-        } else if (!animated) {
+        } else if (!canAnimate(animated)) {
             cancelCheckAnimator();
             setProgress(checked ? 1.0f : 0.0f);
         }
@@ -350,19 +364,19 @@ public class Switch extends View implements Theme.Colorable {
     }
 
     public void setIconVisible(boolean visible, boolean animated) {
-        animatorIconVisibility.setValue(visible, animated);
+        animatorIconVisibility.setValue(visible, canAnimate(animated));
     }
 
     public void setDrawIconType(int iconType, boolean animated) {
         if (drawIconType != iconType) {
             drawIconType = iconType;
-            if (attachedToWindow && animated) {
+            if (canAnimate(animated)) {
                 animateIcon(iconType == 0);
             } else {
                 cancelIconAnimator();
                 setIconProgress(iconType == 0 ? 1.0f : 0.0f);
             }
-        } else if (!animated) {
+        } else if (!canAnimate(animated)) {
             cancelIconAnimator();
             setIconProgress(iconType == 0 ? 1.0f : 0.0f);
         }

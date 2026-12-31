@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.ui;
 
+import org.telegram.tlgen.*;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -72,7 +73,7 @@ public final class DialogAppearance {
         HashSet<Long> existing = new HashSet<>();
         for (int i = 0, count = adapter.getItemCount(); i < count; i++) {
             Object item = adapter.getItem(i);
-            if (item instanceof TLRPC.Dialog) existing.add(((TLRPC.Dialog) item).id);
+            if (item instanceof TLGen_Dialog) existing.add(((TLGen_Dialog) item).id);
         }
         pending = () -> {
             clearPending();

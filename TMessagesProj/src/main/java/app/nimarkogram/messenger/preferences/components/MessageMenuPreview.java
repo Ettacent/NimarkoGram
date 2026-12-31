@@ -284,7 +284,7 @@ public final class MessageMenuPreview extends SettingsPreview {
                 && !motion.getBitmap().isRecycled()) {
             menuWallpaper = new GlassSourceBitmap();
             menuWallpaper.setBitmap(motion.getBitmap());
-            if (getWidth() > 0 && getHeight() > 0) menuWallpaper.setParentSize(getWidth(), getHeight(), 0);
+            if (getWidth() > 0 && getHeight() > 0) menuWallpaper.setParentSize(getWidth(), getHeight());
             backdrop.setSource(menuWallpaper);
         } else {
             GlassSourceColor color = new GlassSourceColor();
@@ -505,7 +505,7 @@ public final class MessageMenuPreview extends SettingsPreview {
             int offset = (getWidth() - menu.getWidth()) / 2 - menu.getLeft();
             if (offset != 0) menu.offsetLeftAndRight(offset);
         }
-        if (menuWallpaper != null) menuWallpaper.setParentSize(getWidth(), getHeight(), 0);
+        if (menuWallpaper != null) menuWallpaper.setParentSize(getWidth(), getHeight());
         if (popupContent != null && popupContent.getBackgroundDrawable() instanceof BlurredBackgroundDrawable material) {
             material.setSourceOffset(menu.getLeft() + popupContent.getLeft(), menu.getTop() + popupContent.getTop());
         }

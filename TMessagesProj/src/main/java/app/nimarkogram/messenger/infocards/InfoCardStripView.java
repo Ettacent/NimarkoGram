@@ -52,6 +52,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private boolean touchActive;
     private int gesturePointerId = MotionEvent.INVALID_POINTER_ID;
     private float downX, downY;
+    private final int[] touchLocation = new int[2];
     private float dragProgress;
     private boolean dragUp;
     private int incomingIndex = -1;
@@ -60,6 +61,13 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private float releaseVelocity;
     private boolean dragCrossedCard;
     private int pendingActiveCardId = -1;
+    private final Runnable resumeCardData = () -> {
+        BaseInfoCard card = current();
+        if (card != null && isPresenting(card) && (card.hasPendingDataMotion() || card.isWarmResumePending())
+                && getWindowVisibility() == VISIBLE && isShown()) {
+            invalidate();
+        }
+    };
     private final ViewTreeObserver.OnPreDrawListener presentCardData = () -> {
         BaseInfoCard card = current();
         if (card != null) card.prepareDataFrame();
@@ -76,7 +84,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         public void run() {
             if (!touchActive || !potentialTap || dragging || !isHostVisible(1f)) return;
             BaseInfoCard cur = current();
-            if (cur == null) return;
+            if (cur == null || !containsDownPoint()) return;
             longPressFired = true;
             potentialTap = false;
             setCardsPressed(false);
@@ -116,6 +124,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         super(context);
         this.resourcesProvider = resourcesProvider;
         this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        setChildrenDrawingOrderEnabled(true);
         cardsOnLeft = InfoCardsConfig.isOnLeft();
         setClipChildren(false);
         setClipToPadding(false);
@@ -151,6 +160,9 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             disarmRateTicker();
             return;
         }
+        armGlobalTicker();
+        if (InfoCardRegistry.prepareForDisplay() && hasActiveCryptoCard()) armRateTicker();
+        else disarmRateTicker();
         if (pills.isEmpty()) { rebuild(); return; }
         if (!InfoCardRegistry.prepareForDisplay()) return;
         List<Integer> active = InfoCardsConfig.getActiveCards();
@@ -217,9 +229,6 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         releaseTracker();
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
         setPendingActiveCard(-1);
-        int prevId = -1;
-        BaseInfoCard prev = current();
-        if (prev != null) prevId = prev.getCardId();
         Map<Integer, BaseInfoCard> reusable = new HashMap<>();
         for (BaseInfoCard pill : pills) {
             reusable.put(pill.getCardId(), pill);
@@ -258,6 +267,11 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
 
                     @Override
                     public boolean performAccessibilityAction(View host, int action, Bundle args) {
+                        if ((action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                                || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                                || action == AccessibilityNodeInfo.ACTION_CLICK
+                                || action == AccessibilityNodeInfo.ACTION_LONG_CLICK)
+                                && (host != current() || touchActive || !isHostVisible(.01f))) return false;
                         if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) {
                             return moveFromAccessibility(true);
                         }
@@ -283,7 +297,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         for (BaseInfoCard pill : pills) {
             bringChildToFront(pill);
         }
-        int target = prevId >= 0 ? prevId : InfoCardsConfig.getLastActiveCardId();
+        int target = sharedCardId();
         if (target >= 0) {
             for (int i = 0; i < pills.size(); i++) {
                 if (pills.get(i).getCardId() == target) { currentIndex = i; break; }
@@ -367,6 +381,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             BaseInfoCard p = pills.get(i);
             p.setFixedChipWidth(usable);
             boolean cur = i == currentIndex;
+            p.setImportantForAccessibility(cur ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             p.setVisibility(cur ? VISIBLE : GONE);
             p.setAlpha(cur ? 1f : 0f);
             p.setScaleX(cur ? 1f : 0.8f);
@@ -386,7 +401,6 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         cancelAnim();
         setTouchActive(false);
         dragging = false;
-        dragCrossedCard = false;
         dragProgress = 0f;
         incomingIndex = -1;
         setPendingActiveCard(-1);
@@ -398,13 +412,27 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         for (BaseInfoCard pill : pills) {
             if (!pill.isWarmResumePending()) pill.finishResizeAnimation();
         }
-        applyResting(false);
+        if (dragCrossedCard) {
+            dragCrossedCard = false;
+            syncToActiveCard(false);
+        } else {
+            applyResting(false);
+        }
         requestLayout();
         invalidate();
     }
 
     private BaseInfoCard current() {
         return (currentIndex >= 0 && currentIndex < pills.size()) ? pills.get(currentIndex) : null;
+    }
+
+    @Override
+    protected int getChildDrawingOrder(int childCount, int drawingPosition) {
+        if (incomingIndex >= 0 && incomingIndex < currentIndex && currentIndex < childCount) {
+            if (drawingPosition == currentIndex) return incomingIndex;
+            if (drawingPosition == incomingIndex) return currentIndex;
+        }
+        return drawingPosition;
     }
 
     @Override
@@ -431,7 +459,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         dragging = false;
         dragProgress = 0;
         incomingIndex = -1;
-        int target = InfoCardsConfig.getLastActiveCardId();
+        int target = sharedCardId();
         if (target >= 0) {
             for (int i = 0; i < pills.size(); i++) {
                 if (pills.get(i).getCardId() == target) { currentIndex = i; break; }
@@ -476,6 +504,24 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         return AndroidUtilities.dp(DRAG_DISTANCE_DP);
     }
 
+    private boolean containsDownPoint() {
+        getLocationOnScreen(touchLocation);
+        float x = downX - touchLocation[0], y = downY - touchLocation[1];
+        return x >= 0 && x < getWidth() && y >= 0 && y < getHeight();
+    }
+
+    private static float screenY(MotionEvent ev, int index) {
+        if (index == 0) return ev.getRawY();
+        return android.os.Build.VERSION.SDK_INT >= 29 ? ev.getRawY(index)
+                : ev.getRawY() + (ev.getY(index) - ev.getY());
+    }
+
+    private static float screenX(MotionEvent ev, int index) {
+        if (index == 0) return ev.getRawX();
+        return android.os.Build.VERSION.SDK_INT >= 29 ? ev.getRawX(index)
+                : ev.getRawX() + (ev.getX(index) - ev.getX());
+    }
+
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         if (pills.isEmpty()) return false;
@@ -486,7 +532,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             case MotionEvent.ACTION_MOVE:
                 int pointerIndex = ev.findPointerIndex(gesturePointerId);
                 if (pointerIndex < 0) return dragging;
-                float dy = ev.getY(pointerIndex) - downY, dx = ev.getX(pointerIndex) - downX;
+                float dy = screenY(ev, pointerIndex) - downY, dx = screenX(ev, pointerIndex) - downX;
                 if (!dragging && pills.size() >= 2 && Math.abs(dy) > touchSlop && Math.abs(dy) >= Math.abs(dx)) {
                     beginDrag();
                     return true;
@@ -507,7 +553,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             return true;
         }
         if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
-        velocityTracker.addMovement(ev);
+        org.telegram.ui.Components.ViewPagerFixed.addAdjacentGestureMovement(velocityTracker, ev);
         final int pointerIndex = ev.findPointerIndex(gesturePointerId);
         if (pointerIndex < 0) {
             action = MotionEvent.ACTION_CANCEL;
@@ -522,14 +568,14 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 setTouchActive(true);
-                downY = ev.getY(pointerIndex);
-                downX = ev.getX(pointerIndex);
+                downY = screenY(ev, pointerIndex);
+                downX = screenX(ev, pointerIndex);
                 releaseVelocity = 0f;
                 dragging = incomingIndex >= 0 || dragProgress > 0f;
                 cancelAnimResume();
-                setPendingActiveCard(-1);
                 if (!dragging) dragCrossedCard = false;
                 if (dragging) {
+                    setPendingActiveCard(-1);
                     if (incomingIndex < 0) {
                         float raw = dragProgress / (0.18f * Math.max(0.0001f, 1f - dragProgress));
                         downY += (dragUp ? 1f : -1f) * raw * h;
@@ -554,7 +600,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             case MotionEvent.ACTION_MOVE: {
                 if (longPressFired) break;
                 if (!dragging) {
-                    float dy = ev.getY(pointerIndex) - downY, dx = ev.getX(pointerIndex) - downX;
+                    float dy = screenY(ev, pointerIndex) - downY, dx = screenX(ev, pointerIndex) - downX;
                     if (Math.abs(dy) > touchSlop || Math.abs(dx) > touchSlop) {
                         if (potentialTap) {
                             potentialTap = false;
@@ -568,7 +614,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                         break;
                     }
                 }
-                float dy = ev.getY(pointerIndex) - downY;
+                float dy = screenY(ev, pointerIndex) - downY;
                 boolean up = dy < 0;
                 int nb = up == dragUp && incomingIndex >= 0 ? incomingIndex : neighbor(up);
                 dragUp = up;
@@ -586,7 +632,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                     ensureIncomingPrepared(next);
                     currentIndex = next;
                     downY += (dragUp ? -1f : 1f) * pages * h;
-                    dy = ev.getY(pointerIndex) - downY;
+                    dy = screenY(ev, pointerIndex) - downY;
                     dragProgress = 0f;
                     applyResting(false);
                     dragCrossedCard = true;
@@ -607,9 +653,9 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
                 final boolean released = action == MotionEvent.ACTION_UP;
-                final float endY = released ? ev.getY(pointerIndex) - downY : 0f;
+                final float endY = released ? screenY(ev, pointerIndex) - downY : 0f;
                 final boolean tapInsideSlop = released && Math.abs(endY) <= touchSlop
-                        && Math.abs(ev.getX(pointerIndex) - downX) <= touchSlop;
+                        && Math.abs(screenX(ev, pointerIndex) - downX) <= touchSlop;
                 final float vy;
                 if (released && dragging) {
                     velocityTracker.computeCurrentVelocity(1000);
@@ -620,7 +666,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                 releaseTracker();
                 setTouchActive(false);
                 removeCallbacks(longPressRunnable);
-                if (tapInsideSlop && potentialTap && !dragging && !longPressFired) {
+                if (tapInsideSlop && potentialTap && !dragging && !longPressFired && containsDownPoint()) {
                     BaseInfoCard cur = current();
                     setCardsPressed(false);
                     if (cur != null) cur.onCardClicked();
@@ -642,8 +688,8 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                 boolean commit = released && nb >= 0 && releasedTravel > 0f
                         && !flingReturns && (releasedTravel > COMMIT_FRACTION || flingMatches);
                 dragging = false;
-                if (commit) animateCommit(nb);
-                else animateSnapBack(nb);
+                if (commit) animateCommit(nb, true);
+                else animateSnapBack(nb, released);
                 break;
             }
         }
@@ -656,6 +702,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     }
 
     private void beginDrag() {
+        setPendingActiveCard(-1);
         dragging = true;
         potentialTap = false;
         removeCallbacks(longPressRunnable);
@@ -679,6 +726,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                 try { in.updateDataInstantly(); } catch (Throwable ignore) {}
                 preparedCards.add(in);
             }
+            in.prepareCarouselValue();
             in.setVisibility(VISIBLE);
             int sw = getWidth(), sh = getHeight();
             if (sw > 0 && sh > 0) {
@@ -749,7 +797,6 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         setCarouselTransform(in, inScale, center - dir * Math.min(inRoom, travel) * (1f - p));
         cur.setAlpha(1f - p);
         in.setAlpha(p);
-        in.previewData(p);
     }
     private void setCarouselTransform(BaseInfoCard card, float scale, float centerY) {
         card.setPivotX(InfoCardsConfig.isOnLeft() ? 0f : card.getWidth());
@@ -776,7 +823,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         return result;
     }
 
-    private void animateCommit(final int incomingIdx) {
+    private void animateCommit(final int incomingIdx, boolean publish) {
         final BaseInfoCard cur = current();
         final BaseInfoCard in = pills.get(incomingIdx);
         final boolean up = dragUp;
@@ -802,15 +849,17 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                     return;
                 }
                 applyResting();
-                InfoCardsConfig.setLastActiveCardId(in.getCardId());
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.infoCardsActiveCardChanged);
+                if (publish) {
+                    InfoCardsConfig.setLastActiveCardId(in.getCardId());
+                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.infoCardsActiveCardChanged);
+                }
             }
         });
         animator.start();
         UiAnimationClock.track(animator);
     }
 
-    private void animateSnapBack(final int incomingIdx) {
+    private void animateSnapBack(final int incomingIdx, boolean released) {
         final boolean up = dragUp;
         final float h = dragHeight();
         cancelAnim();
@@ -829,7 +878,9 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
                 boolean crossed = dragCrossedCard;
                 dragCrossedCard = false;
                 applyResting(false);
-                if (!reconcilePendingActiveCard()) {
+                if (!released) {
+                    followSharedActiveCard();
+                } else if (!reconcilePendingActiveCard()) {
                     applyResting();
                     if (current() != null && (crossed
                             || InfoCardsConfig.getLastActiveCardId() != current().getCardId())) {
@@ -843,9 +894,14 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         UiAnimationClock.track(animator);
     }
 
+    private int sharedCardId() {
+        int id = InfoCardsConfig.getLastActiveCardId();
+        return id < 0 && !pills.isEmpty() ? pills.get(0).getCardId() : id;
+    }
+
     private boolean reconcilePendingActiveCard() {
         if (pendingActiveCardId < 0) return false;
-        int target = InfoCardsConfig.getLastActiveCardId();
+        int target = sharedCardId();
         BaseInfoCard cur = current();
         followSharedActiveCard();
         return cur == null || cur.getCardId() != target;
@@ -884,7 +940,6 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         touchActive = active;
         if (active) {
             activeTouchCount++;
-            setPendingActiveCard(-1);
             disarmGlobalTicker();
         } else {
             gesturePointerId = MotionEvent.INVALID_POINTER_ID;
@@ -911,13 +966,14 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         }
         if (hidden && (dragging || animator != null)) {
             cancelAnimResume();
-            if (dragging) {
+            if (dragging && dragCrossedCard) {
+                dragCrossedCard = false;
+                syncToActiveCard(false);
+            } else if (dragging) {
                 dragging = false;
                 dragProgress = 0;
                 applyResting(false);
-                if (!reconcilePendingActiveCard()) {
-                    applyResting();
-                }
+                setPendingActiveCard(sharedCardId());
             }
         }
         if (previousFactor > 0f && hidden) {
@@ -945,20 +1001,39 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         }
     }
 
+    private static int tickerWindows;
+    private boolean tickerWindow;
+
+    private void setTickerWindow(boolean visible) {
+        if (tickerWindow == visible) return;
+        tickerWindow = visible;
+        tickerWindows += visible ? 1 : -1;
+        if (tickerWindows == 0) {
+            globalTickerArmed = rateTickerArmed = false;
+            AndroidUtilities.cancelRunOnUIThread(GLOBAL_AUTOSCROLL);
+            AndroidUtilities.cancelRunOnUIThread(GLOBAL_RATE_REFRESH);
+        } else if (visible && !pills.isEmpty() && InfoCardsConfig.isEnabled()) {
+            armGlobalTicker();
+            if (InfoCardRegistry.prepareForDisplay() && hasActiveCryptoCard()) armRateTicker();
+        }
+    }
+
+    private static long autoDue, rateDue;
     private static boolean globalTickerArmed = false;
     private static int activeTouchCount;
     private static final Runnable GLOBAL_AUTOSCROLL = () -> {
         globalTickerArmed = false;
-        if (!InfoCardsConfig.isEnabled() || !InfoCardsConfig.isAutoScroll() || activeTouchCount > 0) return;
-        if (!InfoCardRegistry.prepareForDisplay()) {
+        autoDue = 0;
+        if (tickerWindows == 0 || !InfoCardsConfig.isEnabled() || !InfoCardsConfig.isAutoScroll() || activeTouchCount > 0) return;
+        if (!InfoCardRegistry.prepareForDisplay() || !app.nimarkogram.messenger.infocards.custom.UserCards.isLoaded()) {
             armGlobalTicker();
             return;
         }
         List<Integer> active = InfoCardsConfig.getActiveCards();
         if (active.size() >= 2) {
             int curId = InfoCardsConfig.getLastActiveCardId();
-            int idx = active.indexOf(curId);
-            int next = active.get(idx < 0 ? 0 : (idx + 1) % active.size());
+            int idx = Math.max(0, active.indexOf(curId));
+            int next = active.get((idx + 1) % active.size());
             InfoCardsConfig.setLastActiveCardId(next);
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.infoCardsActiveCardChanged);
         }
@@ -966,19 +1041,25 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     };
 
     static void armGlobalTicker() {
-        if (globalTickerArmed || activeTouchCount > 0 || !InfoCardsConfig.isEnabled() || !InfoCardsConfig.isAutoScroll()) return;
+        if (!InfoCardsConfig.isEnabled() || !InfoCardsConfig.isAutoScroll()) {
+            disarmGlobalTicker();
+            return;
+        }
+        if (tickerWindows == 0 || globalTickerArmed || activeTouchCount > 0) return;
         globalTickerArmed = true;
-        AndroidUtilities.runOnUIThread(GLOBAL_AUTOSCROLL, AUTO_SCROLL_MS);
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (autoDue == 0 || autoDue - now > AUTO_SCROLL_MS) autoDue = now + AUTO_SCROLL_MS;
+        AndroidUtilities.runOnUIThread(GLOBAL_AUTOSCROLL, Math.max(16L, autoDue - now));
     }
 
     static void restartGlobalTicker() {
-        globalTickerArmed = false;
-        AndroidUtilities.cancelRunOnUIThread(GLOBAL_AUTOSCROLL);
+        disarmGlobalTicker();
         armGlobalTicker();
     }
 
     static void disarmGlobalTicker() {
         globalTickerArmed = false;
+        autoDue = 0;
         AndroidUtilities.cancelRunOnUIThread(GLOBAL_AUTOSCROLL);
     }
 
@@ -986,7 +1067,8 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private static boolean rateTickerArmed = false;
     private static final Runnable GLOBAL_RATE_REFRESH = () -> {
         rateTickerArmed = false;
-        if (!InfoCardsConfig.isEnabled()) return;
+        rateDue = 0;
+        if (tickerWindows == 0 || !InfoCardsConfig.isEnabled()) return;
         if (InfoCardRegistry.prepareForDisplay() && hasActiveCryptoCard()) {
             InfoCardRates.fetch(false, null);
         }
@@ -1000,13 +1082,16 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     }
 
     static void armRateTicker() {
-        if (rateTickerArmed || !InfoCardsConfig.isEnabled()) return;
+        if (tickerWindows == 0 || rateTickerArmed || !InfoCardsConfig.isEnabled() || !hasActiveCryptoCard()) return;
         rateTickerArmed = true;
-        AndroidUtilities.runOnUIThread(GLOBAL_RATE_REFRESH, RATE_REFRESH_MS);
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (rateDue == 0 || rateDue - now > RATE_REFRESH_MS) rateDue = now + RATE_REFRESH_MS;
+        AndroidUtilities.runOnUIThread(GLOBAL_RATE_REFRESH, Math.max(16L, rateDue - now));
     }
 
     static void disarmRateTicker() {
         rateTickerArmed = false;
+        rateDue = 0;
         AndroidUtilities.cancelRunOnUIThread(GLOBAL_RATE_REFRESH);
     }
 
@@ -1030,7 +1115,9 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        setTickerWindow(getWindowVisibility() == VISIBLE);
         getViewTreeObserver().addOnPreDrawListener(presentCardData);
+        UiAnimationClock.setResumeCallback(resumeCardData, true);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.infoCardsLayoutChanged);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.infoCardsSettingsChanged);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.infoCardsColorModeChanged);
@@ -1043,13 +1130,15 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
         } else {
             syncToActiveCard();
         }
-        armGlobalTicker();
-        armRateTicker();
     }
 
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE && isAttachedToWindow() && !tickerWindow && tickerWindows == 0) {
+            autoDue = 0;
+        }
+        setTickerWindow(isAttachedToWindow() && visibility == VISIBLE);
         removeCallbacks(resumeActiveCard);
         if (visibility == View.VISIBLE) {
             postOnAnimation(resumeActiveCard);
@@ -1060,8 +1149,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             }
             resetForWindowLifecycle();
             if (cur != null && cur.isWarmResumePending()) {
-                int targetId = InfoCardsConfig.getLastActiveCardId();
-                setPendingActiveCard(targetId >= 0 ? targetId : cur.getCardId());
+                setPendingActiveCard(sharedCardId());
             }
         }
     }
@@ -1074,8 +1162,10 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     }
     @Override
     protected void onDetachedFromWindow() {
+        UiAnimationClock.setResumeCallback(resumeCardData, false);
         for (BaseInfoCard pill : pills) pill.finishResizeAnimation();
         getViewTreeObserver().removeOnPreDrawListener(presentCardData);
+        setTickerWindow(false);
         super.onDetachedFromWindow();
         removeCallbacks(resumeActiveCard);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.infoCardsLayoutChanged);
@@ -1149,7 +1239,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
     private void followSharedActiveCard() {
         BaseInfoCard cur = current();
         if (cur != null) cur.validateWarmResumeIdentity();
-        int targetId = InfoCardsConfig.getLastActiveCardId();
+        int targetId = sharedCardId();
         int next = -1;
         for (int i = 0; i < pills.size(); i++) {
             if (pills.get(i).getCardId() == targetId) { next = i; break; }
@@ -1175,7 +1265,7 @@ public class InfoCardStripView extends FrameLayout implements NotificationCenter
             dragUp = true;
             ensureIncomingPrepared(next);
             dragProgress = 0f;
-            animateCommit(next);
+            animateCommit(next, false);
         }
     }
 }

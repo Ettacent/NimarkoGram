@@ -96,8 +96,9 @@ public final class TextDocumentView extends FrameLayout {
     private float requestedScale = 1f;
     private float horizontalOffset, verticalOffset;
     private ValueAnimator zoomAnimator;
-    private boolean touchActive, stopping, pendingSearch;
+    private boolean touchActive, stopping, pendingSearch, searchPaused;
     private Runnable searchTask;
+    private int searchBlock = RecyclerView.NO_POSITION, searchOffset;
     private ReadingPosition geometryAnchor;
     private ReadingPosition pendingReadingPosition;
     private int topInset, bottomInset;
@@ -254,7 +255,7 @@ public final class TextDocumentView extends FrameLayout {
         list.setPadding(0, nativeTop() + AndroidUtilities.dp(12), 0,
                 nativeBottom() + AndroidUtilities.dp(12));
         viewport.requestLayout();
-        pendingSearch |= currentHit >= 0 && searchNavigationGeneration >= 0;
+        pendingSearch |= followsCurrentHit();
     }
 
     private int nativeTop() {
@@ -307,7 +308,7 @@ public final class TextDocumentView extends FrameLayout {
         stopSearchScroll();
         query = next;
         final boolean sameSearch = restored != null && next.equals(restored.query);
-        searchNavigationGeneration = sameSearch ? -1 : navigationGeneration;
+        searchNavigationGeneration = sameSearch && !restored.pendingSearch ? -1 : navigationGeneration;
         ++searchGeneration;
         if (delivery != null) delivery.setSearch(searchGeneration);
         if (searching != null) searching.cancel(true);
@@ -352,16 +353,14 @@ public final class TextDocumentView extends FrameLayout {
         float target = TextZoomGeometry.scale(scale);
         cancelZoom();
         requestedScale = target;
-        pendingSearch |= searchAnimator != null;
-        stopSearchScroll();
+        interruptSearchScroll();
         if (target == zoomScale) {
             resumePendingSearch();
             return;
         }
-        final float focusX = viewport.getWidth() / 2f;
-        final float focusY = topInset + safeHeight() / 2f;
+        pendingSearch |= followsCurrentHit();
         if (document == null || !animationsEnabled()) {
-            applyZoom(target, focusX, focusY, focusX, focusY);
+            applyCenteredZoom(target);
             requestedScale = zoomScale;
             resumePendingSearch();
             return;
@@ -375,12 +374,12 @@ public final class TextDocumentView extends FrameLayout {
             if (!SharedConfig.animationsEnabled()
                     || android.os.Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) {
                 cancelZoom();
-                applyZoom(target, focusX, focusY, focusX, focusY);
+                applyCenteredZoom(target);
                 requestedScale = zoomScale;
                 resumePendingSearch();
                 return;
             }
-            applyZoom((float) animation.getAnimatedValue(), focusX, focusY, focusX, focusY);
+            applyCenteredZoom((float) animation.getAnimatedValue());
         });
         animator.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -405,6 +404,12 @@ public final class TextDocumentView extends FrameLayout {
         ValueAnimator previous = zoomAnimator;
         zoomAnimator = null;
         previous.cancel();
+    }
+
+    private void applyCenteredZoom(float scale) {
+        float focusX = viewport.getWidth() / 2f;
+        float focusY = topInset + safeHeight() / 2f;
+        applyZoom(scale, focusX, focusY, focusX, focusY);
     }
 
     private void applyZoom(float scale, float oldX, float oldY, float newX, float newY) {
@@ -463,7 +468,7 @@ public final class TextDocumentView extends FrameLayout {
         private final Matrix downTransform = new Matrix();
         private final Matrix inverseDownTransform = new Matrix();
         private final Matrix toScrollSpace = new Matrix();
-        private boolean hasScrollSpace;
+        private boolean hasScrollSpace, wheelScroll;
 
         DocumentList(Context context) { super(context); }
 
@@ -500,6 +505,21 @@ public final class TextDocumentView extends FrameLayout {
 
         @Override public boolean onInterceptTouchEvent(MotionEvent event) { return scrollTouchEvent(event, true); }
         @Override public boolean onTouchEvent(MotionEvent event) { return scrollTouchEvent(event, false); }
+        @Override public boolean onGenericMotionEvent(MotionEvent event) {
+            wheelScroll = event.getActionMasked() == MotionEvent.ACTION_SCROLL;
+            try {
+                return super.onGenericMotionEvent(event);
+            } finally {
+                wheelScroll = false;
+            }
+        }
+        @Override public void onScrolled(int dx, int dy) {
+            super.onScrolled(dx, dy);
+            if (dy != 0 && (wheelScroll || getScrollState() == SCROLL_STATE_DRAGGING)
+                    && !query.isEmpty() && searchNavigationGeneration == navigationGeneration) {
+                stopSearchScroll();
+            }
+        }
         @Override public void onScrollStateChanged(int state) {
             super.onScrollStateChanged(state);
             if (selection != null) selection.setViewportScrolling(state != SCROLL_STATE_IDLE || viewport.pan);
@@ -546,6 +566,9 @@ public final class TextDocumentView extends FrameLayout {
         }
 
         @Override public void onLayoutChildren(RecyclerView.Recycler recycler, RecyclerView.State state) {
+            if (pendingReadingPosition == null && (viewport.getWidth() == 0 || safeHeight() == 0)) {
+                pendingReadingPosition = geometryAnchor;
+            }
             boolean restore = pendingReadingPosition != null && document != null && state.getItemCount() > 0
                     && viewport.getWidth() > 0 && safeHeight() > 0;
             ReadingPosition anchor = restore ? pendingReadingPosition : geometryAnchor;
@@ -555,6 +578,7 @@ public final class TextDocumentView extends FrameLayout {
             }
             super.onLayoutChildren(recycler, state);
             if (!state.isPreLayout()) {
+                searchBlock = RecyclerView.NO_POSITION;
                 geometryAnchor = null;
                 if (block >= 0) {
                     View row = findViewByPosition(block);
@@ -565,10 +589,10 @@ public final class TextDocumentView extends FrameLayout {
                         int line = lines.getLineForOffset(offset);
                         float y = row.getTop() + text.getPaddingTop() + lines.getLineTop(line);
                         float targetY = anchor.physicalY - (restore ? anchor.topInset : topInset);
-                        if (restore) {
+                        if (restore || zoomScale > 1f) {
                             float x = row.getLeft() + text.getPaddingLeft() - text.getScrollX() + lines.getPrimaryHorizontal(offset);
                             horizontalOffset = anchor.physicalX - x * zoomScale;
-                            pendingReadingPosition = null;
+                            if (restore) pendingReadingPosition = null;
                         }
                         float wanted = y - nativeTop() - targetY / zoomScale;
                         verticalOffset = 0;
@@ -646,8 +670,7 @@ public final class TextDocumentView extends FrameLayout {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 cancelZoom();
-                stopSearchScroll();
-                pendingSearch = false;
+                interruptSearchScroll();
                 pinch = pan = false;
                 touchActive = true;
                 downX = lastX = event.getX();
@@ -655,6 +678,11 @@ public final class TextDocumentView extends FrameLayout {
                 if (zoomScale > 1f) getParent().requestDisallowInterceptTouchEvent(true);
             }
             pointerChange = action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_POINTER_UP;
+            if (action == MotionEvent.ACTION_MOVE && !query.isEmpty() && searchNavigationGeneration == navigationGeneration
+                    && (Math.abs(event.getX() - downX) > touchSlop || Math.abs(event.getY() - downY) > touchSlop)) {
+                stopSearchScroll();
+                pendingSearch = false;
+            }
             detector.onTouchEvent(event);
             if (pointerChange) {
                 focusX = detector.getFocusX();
@@ -742,9 +770,16 @@ public final class TextDocumentView extends FrameLayout {
         final int block, character, rowOffset, topInset, hit;
         final float physicalX, physicalY, scale;
         final String query;
+        private final boolean pendingSearch;
 
         ReadingPosition(int block, int character, int rowOffset, int topInset,
                         float physicalX, float physicalY, float scale, String query, int hit) {
+            this(block, character, rowOffset, topInset, physicalX, physicalY, scale, query, hit, false);
+        }
+
+        private ReadingPosition(int block, int character, int rowOffset, int topInset,
+                                float physicalX, float physicalY, float scale, String query, int hit, boolean pendingSearch) {
+            this.pendingSearch = pendingSearch;
             this.block = block;
             this.character = character;
             this.rowOffset = rowOffset;
@@ -761,12 +796,21 @@ public final class TextDocumentView extends FrameLayout {
         if (document == null) return null;
         ReadingPosition position = pendingReadingPosition;
         if (position == null) {
+            cancelZoom();
             saveGeometryAnchor();
             position = geometryAnchor;
         }
-        if (position == null || (position.hit == currentHit && position.query.equals(query))) return position;
+        String settledQuery = searching != null && currentHit < 0 && searchNavigationGeneration == navigationGeneration
+                ? "" : query;
+        if (position == null) return null;
+        boolean pending = followsCurrentHit();
+        if (position.hit == currentHit && position.query.equals(settledQuery) && position.pendingSearch == pending) return position;
         return new ReadingPosition(position.block, position.character, position.rowOffset, position.topInset,
-                position.physicalX, position.physicalY, position.scale, query, currentHit);
+                position.physicalX, position.physicalY, position.scale, settledQuery, currentHit, pending);
+    }
+
+    private boolean followsCurrentHit() {
+        return currentHit >= 0 && searchNavigationGeneration == navigationGeneration;
     }
 
     void restoreReadingPosition(ReadingPosition position) {
@@ -777,7 +821,6 @@ public final class TextDocumentView extends FrameLayout {
     }
 
     private void saveGeometryAnchor() {
-        cancelZoom();
         list.stopScroll();
         if (geometryAnchor != null) return;
         for (int i = 0; i < list.getChildCount(); i++) {
@@ -808,9 +851,8 @@ public final class TextDocumentView extends FrameLayout {
     private void cancelPresentation() {
         cancelTextSelection();
         cancelZoom();
-        stopSearchScroll();
+        interruptSearchScroll();
         finishHighlightAnimation();
-        pendingSearch = false;
         removeSearchTask();
         list.stopScroll();
     }
@@ -829,16 +871,22 @@ public final class TextDocumentView extends FrameLayout {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if (visibility != VISIBLE && list != null) { stopScrolling(); cancelPresentation(); }
+        else if (visibility == VISIBLE) resumePendingSearch();
     }
 
     @Override protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
         if (visibility != VISIBLE && list != null) { stopScrolling(); cancelPresentation(); }
+        else if (visibility == VISIBLE) resumePendingSearch();
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (list != null && oldw > 0 && oldh > 0 && (w != oldw || h != oldh)) saveGeometryAnchor();
+        if (list != null && oldw > 0 && oldh > 0 && (w != oldw || h != oldh)) {
+            saveGeometryAnchor();
+            interruptSearchScroll();
+            pendingSearch |= followsCurrentHit();
+        }
     }
 
     private void updateTextStyle() {
@@ -1084,7 +1132,7 @@ public final class TextDocumentView extends FrameLayout {
             view.searching = null;
             view.hits = result;
             view.truncated = wasTruncated;
-            view.currentHit = result.isEmpty() ? -1 : navigation < 0
+            view.currentHit = result.isEmpty() ? -1 : (navigation < 0 || view.currentHit >= 0)
                     ? Math.min(view.currentHit, result.size() - 1) : 0;
             view.refreshHighlights();
             if (view.navigationGeneration == navigation) view.scrollToCurrent();
@@ -1098,7 +1146,8 @@ public final class TextDocumentView extends FrameLayout {
 
     private void scrollToCurrent() {
         if (document == null || currentHit < 0 || currentHit >= hits.size() || stopping) return;
-        if (safeHeight() <= 0 || viewport.getWidth() <= 0 || touchActive || zoomAnimator != null
+        if (list.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING) list.stopScroll();
+        if (searchPaused || safeHeight() <= 0 || viewport.getWidth() <= 0 || touchActive || zoomAnimator != null
                 || list.isComputingLayout() || list.isLayoutRequested()) {
             pendingSearch = true;
             return;
@@ -1153,14 +1202,16 @@ public final class TextDocumentView extends FrameLayout {
         probe.setLayoutDirection(list.getLayoutDirection());
         probe.setTextDirection(list.getTextDirection());
         applyTextStyle(probe);
-        probe.setText(new SpannableString(document.blocks.get(low).text), TextView.BufferType.SPANNABLE);
+        probe.setText(displayText(document.blocks.get(low)), TextView.BufferType.SPANNABLE);
         probe.measure(MeasureSpec.makeMeasureSpec(list.getWidth(), MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         android.text.Layout target = probe.getLayout();
         if (target == null) { pendingSearch = true; return; }
         int line = target.getLineForOffset(Math.min(inBlock, probe.length()));
         verticalOffset = 0;
-        layout.scrollToPositionWithOffset(low, -AndroidUtilities.dp(12) - probe.getPaddingTop() - target.getLineTop(line));
+        searchBlock = low;
+        searchOffset = -AndroidUtilities.dp(12) - probe.getPaddingTop() - target.getLineTop(line);
+        layout.scrollToPositionWithOffset(searchBlock, searchOffset);
         pendingSearch = true;
     }
 
@@ -1169,13 +1220,19 @@ public final class TextDocumentView extends FrameLayout {
         searchTask = null;
     }
 
+    void setSearchPaused(boolean paused) {
+        searchPaused = paused;
+        if (paused) interruptSearchScroll();
+        else resumePendingSearch();
+    }
+
     private void resumePendingSearch() {
-        if (closed || stopping || !pendingSearch || searchTask != null || !isAttachedToWindow()
+        if (closed || stopping || searchPaused || !pendingSearch || searchTask != null || !isAttachedToWindow()
                 || !isShown() || getWindowVisibility() != VISIBLE) return;
         long owner = ownerGeneration, search = searchGeneration, navigation = navigationGeneration;
         searchTask = () -> {
             searchTask = null;
-            if (!closed && !stopping && owner == ownerGeneration && search == searchGeneration
+            if (!closed && !stopping && !searchPaused && owner == ownerGeneration && search == searchGeneration
                     && navigation == navigationGeneration && pendingSearch && isAttachedToWindow()
                     && isShown() && getWindowVisibility() == VISIBLE && !touchActive && zoomAnimator == null
                     && !list.isComputingLayout() && !list.isLayoutRequested() && safeHeight() > 0) {
@@ -1190,10 +1247,9 @@ public final class TextDocumentView extends FrameLayout {
         requireUiThread();
         cancelTextSelection();
         stopping = true;
-        pendingSearch = false;
         removeSearchTask();
         cancelZoom();
-        stopSearchScroll();
+        interruptSearchScroll();
         finishHighlightAnimation();
         long now = SystemClock.uptimeMillis();
         MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
@@ -1206,8 +1262,18 @@ public final class TextDocumentView extends FrameLayout {
 
     private void stopSearchScroll() {
         ++navigationGeneration;
+        if (searchBlock != RecyclerView.NO_POSITION && layout.hasPendingScrollPosition(searchBlock, searchOffset)) {
+            layout.scrollToPosition(RecyclerView.NO_POSITION);
+        }
+        searchBlock = RecyclerView.NO_POSITION;
+        interruptSearchScroll();
+        pendingSearch = false;
+    }
+
+    private void interruptSearchScroll() {
         removeSearchTask();
         if (searchAnimator != null) {
+            pendingSearch = true;
             ValueAnimator previous = searchAnimator;
             searchAnimator = null;
             previous.cancel();
@@ -1243,7 +1309,7 @@ public final class TextDocumentView extends FrameLayout {
             highlightAnimator = null;
             previous.cancel();
         }
-        final boolean animate = animationsEnabled();
+        final boolean animate = !searchPaused && animationsEnabled();
         for (int i = 0; i < list.getChildCount(); i++) {
             View child = list.getChildAt(i);
             if (child instanceof TextView) applyHighlights((TextView) child, list.getChildAdapterPosition(child), animate);
@@ -1348,6 +1414,29 @@ public final class TextDocumentView extends FrameLayout {
         }
     }
 
+    private static boolean isLineBreak(char c) {
+        return c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029';
+    }
+
+    private SpannableString displayText(BoundedTextLoader.Block block) {
+        String text = block.text;
+        StringBuilder lines = null;
+        int skip = 0;
+        if (block.start > 0 && isLineBreak(text.charAt(0)) && !isLineBreak(document.text.charAt(block.start - 1))) {
+            skip = text.startsWith("\r\n") ? 2 : 1;
+            lines = new StringBuilder(text);
+            for (int i = 0; i < skip; i++) lines.setCharAt(i, '\u200b');
+        }
+        for (int i = skip; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\u2028' || c == '\u2029' || c == '\r' && (i + 1 == text.length() || text.charAt(i + 1) != '\n')) {
+                if (lines == null) lines = new StringBuilder(text);
+                lines.setCharAt(i, '\n');
+            }
+        }
+        return new SpannableString(lines == null ? text : lines);
+    }
+
     private void bind(TextView view, int position) {
         TextDocumentSelection.BlockTextView row = (TextDocumentSelection.BlockTextView) view;
         selection.beforeRebind(row);
@@ -1358,7 +1447,7 @@ public final class TextDocumentView extends FrameLayout {
         setSelectionEnabled(view, allowCopy && view.isAttachedToWindow());
         applyTextColors(view);
         applyTextStyle(view);
-        view.setText(new SpannableString(document.blocks.get(position).text), TextView.BufferType.SPANNABLE);
+        view.setText(displayText(document.blocks.get(position)), TextView.BufferType.SPANNABLE);
         row.documentOwner = ownerGeneration;
         applyHighlights(view, position);
     }
@@ -1393,6 +1482,33 @@ public final class TextDocumentView extends FrameLayout {
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
             TextView view = new TextDocumentSelection.BlockTextView(parent.getContext(), selection) {
+                private boolean trimLastLine;
+
+                @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                    super.onMeasure(widthSpec, heightSpec);
+                    android.text.Layout lines = getLayout();
+                    trimLastLine = documentOwner == ownerGeneration && document != null
+                            && blockStart + length() < document.text.length()
+                            && lines != null && lines.getLineCount() > 1
+                            && lines.getLineStart(lines.getLineCount() - 1) == length();
+                    if (trimLastLine) {
+                        setMeasuredDimension(getMeasuredWidth(), getPaddingTop()
+                                + lines.getLineTop(lines.getLineCount() - 1) + getPaddingBottom());
+                    }
+                }
+
+                @Override public void scrollTo(int x, int y) {
+                    super.scrollTo(x, trimLastLine ? 0 : y);
+                }
+
+                @Override public boolean onGenericMotionEvent(MotionEvent event) {
+                    if (trimLastLine && event.getActionMasked() == MotionEvent.ACTION_SCROLL
+                            && event.getAxisValue(MotionEvent.AXIS_VSCROLL) != 0f) {
+                        return false;
+                    }
+                    return super.onGenericMotionEvent(event);
+                }
+
                 @Override protected void onAttachedToWindow() {
                     super.onAttachedToWindow();
                     setSelectionEnabled(this, allowCopy);

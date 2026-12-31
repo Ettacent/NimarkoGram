@@ -94,6 +94,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     private int currentPage;
     private int requestedPage;
     private int pageJump = -1;
+    private int unmeasuredZoomPage = -1;
     private ReadingPosition pendingReadingPosition;
     private int topInset, bottomInset;
     private int rejectedRequests;
@@ -138,6 +139,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         scales = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScaleBegin(ScaleGestureDetector detector) {
                 pendingReadingPosition = null;
+                unmeasuredZoomPage = -1;
                 stopAnimation();
                 pageJump = -1;
                 gestureScaled = true;
@@ -170,7 +172,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
             @Override public boolean onScroll(MotionEvent first, MotionEvent last, float dx, float dy) {
                 if (!scales.isInProgress() && !gestureScaled) {
                     pendingReadingPosition = null;
-                    if (dy != 0) pageJump = -1;
+                    if (dy != 0) pageJump = unmeasuredZoomPage = -1;
                     scrollX += dx;
                     scrollY += dy;
                     viewportChanged();
@@ -181,7 +183,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
             @Override public boolean onFling(MotionEvent first, MotionEvent last, float vx, float vy) {
                 if (viewport != null && !gestureScaled) {
                     pendingReadingPosition = null;
-                    pageJump = -1;
+                    pageJump = unmeasuredZoomPage = -1;
                     flingX = scrollX;
                     flingY = scrollY;
                     scroller.fling(0, 0, (int) -vx, (int) -vy,
@@ -255,6 +257,16 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     }
 
     public void close() {
+        if (viewport != null) {
+            long now = SystemClock.uptimeMillis();
+            MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            try {
+                gestures.onTouchEvent(cancel);
+                scales.onTouchEvent(cancel);
+            } finally {
+                cancel.recycle();
+            }
+        }
         releaseRenderer();
         viewport = null;
         scrollX = 0;
@@ -262,13 +274,14 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         zoom = 1;
         pendingReadingPosition = null;
         currentPage = requestedPage = rejectedRequests = 0;
-        pageJump = -1;
+        pageJump = unmeasuredZoomPage = -1;
         firstRendered = false;
         invalidate();
     }
 
     public void goToPage(int zeroBased) {
         pendingReadingPosition = null;
+        unmeasuredZoomPage = -1;
         requestedPage = Math.max(0, zeroBased);
         if (viewport == null) return;
         int page = Math.min(requestedPage, viewport.count() - 1);
@@ -286,7 +299,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         double destination = pageScroll(page);
         long now = SystemClock.uptimeMillis();
         boolean retargetingScroll = navigationState == NAV_SCROLL;
-        int fromPage = retargetingScroll ? navigationTarget : viewport.pageAt((scrollY + contentTop() + inset) / zoom);
+        int fromPage = retargetingScroll ? navigationTarget : pageAtHeader();
         boolean coveredNavigation = navigationState >= NAV_COVER_IN;
         removeCallbacks(navigationFrame);
         navigationTarget = page;
@@ -345,15 +358,30 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
                 (scrollX + getWidth() * .5) / (getWidth() * (double) zoom), zoom, aligned);
     }
 
+    private double readingY(ReadingPosition position) {
+        return viewport.position(requestedPage, position.fraction) * zoom - contentTop();
+    }
+
+    private int missingReadingSize(ReadingPosition position) {
+        if (!viewport.known(requestedPage)) return requestedPage;
+        if (!position.aligned) {
+            double bottom = (readingY(position) + contentTop() + effectiveHeight()) / zoom;
+            for (int page = requestedPage + 1; page < viewport.count() && viewport.top(page) < bottom; page++) {
+                if (!viewport.known(page)) return page;
+            }
+        }
+        return -1;
+    }
+
     void restoreReadingPosition(ReadingPosition position) {
         if (viewport == null) return;
         requestedPage = Math.max(0, Math.min(viewport.count() - 1, position.page));
+        unmeasuredZoomPage = -1;
         zoom = position.zoom;
-        pendingReadingPosition = viewport.known(requestedPage) && getWidth() > 0 && getHeight() > 0 ? null : position;
-        pageJump = position.aligned || pendingReadingPosition != null ? requestedPage : -1;
+        pendingReadingPosition = getWidth() > 0 && getHeight() > 0 && missingReadingSize(position) < 0 ? null : position;
+        pageJump = position.aligned || !viewport.known(requestedPage) ? requestedPage : -1;
         scrollX = position.horizontal * getWidth() * zoom - getWidth() * .5;
-        scrollY = pageJump >= 0 ? pageScroll(pageJump)
-                : (viewport.top(requestedPage) + viewport.pageHeight(requestedPage) * position.fraction) * zoom - contentTop();
+        scrollY = pageJump >= 0 ? pageScroll(pageJump) : readingY(position);
         viewportChanged();
     }
 
@@ -367,7 +395,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
             scrollY -= contentTop() - previousTop;
             scrollPresented = false;
         }
-        if (navigationState == NAV_IDLE) pageJump = -1;
+        if (navigationState == NAV_IDLE && viewport != null && pageJump >= 0) scrollY = pageScroll(pageJump);
         viewportChanged();
     }
 
@@ -408,14 +436,17 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         int anchor = viewport.pageAt((scrollY + contentTop()) / zoom);
         double fraction = viewport.fraction(anchor, (scrollY + contentTop()) / zoom);
         double previousScrollY = scrollY;
+        boolean keepZoomOffset = page == unmeasuredZoomPage && page == anchor;
+        if (page == unmeasuredZoomPage) unmeasuredZoomPage = -1;
         viewport.size(page, width, height);
-        if (pendingReadingPosition != null && page == requestedPage) {
+        if (pendingReadingPosition != null && viewport.known(requestedPage)) {
             scrollPresented = false;
             restoreReadingPosition(pendingReadingPosition);
             return;
         }
         scrollY = pageJump >= 0 ? pageScroll(pageJump)
-                : (viewport.top(anchor) + fraction * viewport.pageHeight(anchor)) * zoom - contentTop();
+                : keepZoomOffset ? previousScrollY
+                : viewport.position(anchor, fraction) * zoom - contentTop();
         flingY += scrollY - previousScrollY;
         if (scrollY != previousScrollY) scrollPresented = false;
         if (navigationState == NAV_SCROLL) {
@@ -527,7 +558,12 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
             return;
         }
         scrollY = pageJump >= 0 ? pageScroll(pageJump)
-                : (viewport.top(page) + fraction * viewport.pageHeight(page)) * zoom - contentTop();
+                : viewport.position(page, fraction) * zoom - contentTop();
+        if (pageJump < 0 && oldw > 0 && oldh > 0) {
+            requestedPage = page;
+            ReadingPosition position = new ReadingPosition(page, fraction, horizontal, zoom, false);
+            if (missingReadingSize(position) >= 0) pendingReadingPosition = position;
+        }
         scrollX = horizontal * w * zoom - w / 2.0;
         viewportChanged();
     }
@@ -702,7 +738,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
                 || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
             pendingReadingPosition = null;
             stopAnimation();
-            pageJump = -1;
+            pageJump = unmeasuredZoomPage = -1;
             scrollY += (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1 : -1) * effectiveHeight() * .85;
             viewportChanged();
             return true;
@@ -727,13 +763,25 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         invalidate();
     }
 
+    private boolean waitingForJumpSize() {
+        if (pageJump < 0 || scrollY + contentTop() + inset >= viewport.top(pageJump) * zoom) return false;
+        for (int page = pageJump; page < viewport.count(); page++) {
+            if (!viewport.known(page)) return true;
+        }
+        return false;
+    }
+
     private void animateZoom(float target, float x, float y) {
         if (viewport == null || Float.isNaN(target) || Float.isInfinite(target)) return;
         float clamped = Math.max(1, Math.min(4, target));
         if (zoomAnimator != null && clamped == zoomTarget) return;
         if (clamped == zoom && zoomAnimator == null) return;
+        if (navigationTarget >= 0) cancelNavigation(true);
         stopAnimation();
-        pageJump = -1;
+        if (!waitingForJumpSize()) {
+            if (pageJump >= 0 && !viewport.known(pageJump)) unmeasuredZoomPage = pageJump;
+            pageJump = -1;
+        }
         pendingReadingPosition = null;
         zoomTarget = clamped;
         zoomFocusX = x;
@@ -778,6 +826,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         scrollX = (scrollX + x) * next / zoom - x;
         scrollY = (scrollY + y) * next / zoom - y;
         zoom = next;
+        if (pageJump >= 0) scrollY = pageScroll(pageJump);
     }
 
     private void settleZoom() {
@@ -825,6 +874,10 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
         return canPump() && hasWindowFocus()
                 && SharedConfig.animationsEnabled()
                 && (android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
+    }
+
+    private int pageAtHeader() {
+        return viewport.pageAt((scrollY + contentTop() + inset + 1e-5) / zoom);
     }
 
     private double pageScroll(int page) {
@@ -957,7 +1010,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
             int page = navigationTarget >= 0 ? navigationTarget
                     : pageJump >= 0 ? pageJump
                     : maxY() - minY() > .5 && maxY() - scrollY <= .5 ? viewport.count() - 1
-                    : viewport.pageAt((scrollY + contentTop() + inset) / zoom);
+                    : pageAtHeader();
             if (currentPage != page) {
                 currentPage = page;
                 listener.onPageChanged(page, viewport.count());
@@ -979,8 +1032,10 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     private void pump() {
         if (!canPump() || client == null || failed || viewport == null || pendingSize >= 0 || pendingTile != null
                 || getWidth() <= 0 || getHeight() <= 0 || zoomSettling || admissionDeferred) return;
-        if (pendingReadingPosition != null && !viewport.known(requestedPage)) {
-            requestSize(requestedPage);
+        if (pendingReadingPosition != null) {
+            int missing = missingReadingSize(pendingReadingPosition);
+            if (missing >= 0) requestSize(missing);
+            else restoreReadingPosition(pendingReadingPosition);
             return;
         }
         rebuildWanted();
@@ -1224,7 +1279,7 @@ public final class PdfDocumentView extends View implements PdfRenderClient.Callb
     private boolean initialPageReady() {
         if (viewport == null || failed) return false;
         if (wantedDirty) rebuildWanted();
-        int page = pageJump >= 0 ? pageJump : viewport.pageAt((scrollY + contentTop() + inset) / zoom);
+        int page = pageJump >= 0 ? pageJump : pageAtHeader();
         if (!viewport.known(page)) return false;
         boolean visible = pageTilesReady(page);
         return visible;

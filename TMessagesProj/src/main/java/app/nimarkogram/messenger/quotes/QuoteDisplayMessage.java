@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.quotes;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.LocaleController;
@@ -34,9 +35,9 @@ final class QuoteDisplayMessage {
         boolean outgoing = reader.isOutOwner();
         copy.id = anonymous ? Integer.signum(original.id) * (index < 0 ? Integer.MAX_VALUE : index + 1) : original.id;
         copy.dialog_id = anonymous ? DialogObject.makeFolderDialogId(0) : QuoteCreator.dialogId(original);
-        copy.from_id = anonymous ? new TLRPC.TL_peerUser() : QuoteDateCopy.peer(original.from_id);
+        copy.from_id = anonymous ? new TLGen_Peer_peerUser() : QuoteDateCopy.peer(original.from_id);
         copy.peer_id = anonymous ? null : QuoteDateCopy.peer(original.peer_id);
-        if (copy.peer_id == null) copy.peer_id = new TLRPC.TL_peerUser();
+        if (copy.peer_id == null) copy.peer_id = new TLGen_Peer_peerUser();
         copy.out = anonymous ? outgoing : original.out;
         copy.unread = original.unread;
         copy.media_unread = original.media_unread;
@@ -105,7 +106,7 @@ final class QuoteDisplayMessage {
             dst.flags2 |= src.flags2 & TLObject.FLAG_6;
         }
         if (src.replies != null) {
-            TLRPC.TL_messageReplies replies = new TLRPC.TL_messageReplies();
+            TLGen_MessageReplies_messageReplies replies = new TLGen_MessageReplies_messageReplies();
             replies.replies = src.replies.replies;
             replies.comments = src.replies.comments;
             if (replies.comments) replies.flags |= TLObject.FLAG_0;
@@ -154,8 +155,8 @@ final class QuoteDisplayMessage {
         if (dst.from_rank != null) dst.flags2 |= TLObject.FLAG_12;
         if (dst.guestchat_via_from != null) dst.flags2 |= TLObject.FLAG_19;
         if (src.fwd_from == null) return;
-        TLRPC.MessageFwdHeader f = src.fwd_from;
-        TLRPC.TL_messageFwdHeader copy = new TLRPC.TL_messageFwdHeader();
+        TLGen_MessageFwdHeader f = src.fwd_from;
+        TLGen_MessageFwdHeader_messageFwdHeader copy = new TLGen_MessageFwdHeader_messageFwdHeader();
         copy.from_id = QuoteDateCopy.peer(f.from_id);
         copy.from_name = f.from_name;
         copy.post_author = f.post_author;
@@ -178,25 +179,25 @@ final class QuoteDisplayMessage {
         dst.flags |= TLRPC.MESSAGE_FLAG_FWD;
     }
 
-    private static TLRPC.MessageAction serviceLabel(String text) {
-        TLRPC.TL_messageActionCustomAction action = new TLRPC.TL_messageActionCustomAction();
+    private static TLGen_MessageAction serviceLabel(String text) {
+        TLGen_MessageAction_messageActionCustomAction action = new TLGen_MessageAction_messageActionCustomAction();
         action.message = text;
         return action;
     }
 
-    private static TLRPC.MessageAction serviceAction(TLRPC.MessageAction action, boolean hideDates) {
-        if (action instanceof TLRPC.TL_messageActionChatEditPhoto && action.photo instanceof TLRPC.TL_photo) {
-            TLRPC.TL_messageActionChatEditPhoto copy = new TLRPC.TL_messageActionChatEditPhoto();
+    private static TLGen_MessageAction serviceAction(TLGen_MessageAction action, boolean hideDates) {
+        if (action instanceof TLGen_MessageAction_messageActionChatEditPhoto && action.photo instanceof TLRPC.TL_photo) {
+            TLGen_MessageAction_messageActionChatEditPhoto copy = new TLGen_MessageAction_messageActionChatEditPhoto();
             copy.photo = QuoteDateCopy.copyPhoto(action.photo, hideDates);
             return copy;
         }
-        if (action instanceof TLRPC.TL_messageActionChatAddUser || action instanceof TLRPC.TL_messageActionChatDeleteUser
-                || action instanceof TLRPC.TL_messageActionChatCreate || action instanceof TLRPC.TL_messageActionChannelCreate
-                || action instanceof TLRPC.TL_messageActionChatEditTitle || action instanceof TLRPC.TL_messageActionChatDeletePhoto
-                || action instanceof TLRPC.TL_messageActionChatJoinedByLink || action instanceof TLRPC.TL_messageActionChatJoinedByRequest
-                || action instanceof TLRPC.TL_messageActionContactSignUp || action instanceof TLRPC.TL_messageActionScreenshotTaken
-                || action instanceof TLRPC.TL_messageActionPinMessage || action instanceof TLRPC.TL_messageActionHistoryClear) {
-            return QuoteDateCopy.leaf(action, TLRPC.MessageAction::TLdeserialize);
+        if (action instanceof TLGen_MessageAction_messageActionChatAddUser || action instanceof TLGen_MessageAction_messageActionChatDeleteUser
+                || action instanceof TLGen_MessageAction_messageActionChatCreate || action instanceof TLGen_MessageAction_messageActionChannelCreate
+                || action instanceof TLGen_MessageAction_messageActionChatEditTitle || action instanceof TLGen_MessageAction_messageActionChatDeletePhoto
+                || action instanceof TLGen_MessageAction_messageActionChatJoinedByLink || action instanceof TLGen_MessageAction_messageActionChatJoinedByRequest
+                || action instanceof TLGen_MessageAction_messageActionContactSignUp || action instanceof TLGen_MessageAction_messageActionScreenshotTaken
+                || action instanceof TLGen_MessageAction_messageActionPinMessage || action instanceof TLGen_MessageAction_messageActionHistoryClear) {
+            return QuoteDateCopy.leaf(action, TLGen_MessageAction::TLdeserialize);
         }
         return null;
     }
@@ -367,10 +368,10 @@ final class QuoteDisplayMessage {
     }
 
     private static TLRPC.MessageMedia poll(TLRPC.TL_messageMediaPoll src, Fields fields) {
-        TLRPC.Poll poll = src.poll;
+        TLGen_Poll poll = src.poll;
         require(poll != null && poll.question != null && poll.question.text != null && !poll.question.text.isEmpty()
                 && poll.answers != null && !poll.answers.isEmpty() && src.results != null);
-        TLRPC.TL_poll copy = new TLRPC.TL_poll();
+        TLGen_Poll_poll copy = new TLGen_Poll_poll();
         copy.id = poll.id;
         copy.hash = poll.hash;
         copy.closed = poll.closed;
@@ -408,15 +409,15 @@ final class QuoteDisplayMessage {
             copy.answers.add(item);
         }
 
-        TLRPC.TL_pollResults results = new TLRPC.TL_pollResults();
+        TLGen_PollResults_pollResults results = new TLGen_PollResults_pollResults();
         results.flags = src.results.flags & (TLObject.FLAG_0 | TLObject.FLAG_1 | TLObject.FLAG_2);
         results.min = src.results.min;
         results.total_voters = src.results.total_voters;
-        for (TLRPC.PollAnswerVoters votes : src.results.results) {
+        for (TLGen_PollAnswerVoters votes : src.results.results) {
             require(votes != null && votes.option != null);
             byte[] option = options.get(ByteBuffer.wrap(votes.option));
             require(option != null);
-            TLRPC.TL_pollAnswerVoters item = new TLRPC.TL_pollAnswerVoters();
+            TLGen_PollAnswerVoters_pollAnswerVoters item = new TLGen_PollAnswerVoters_pollAnswerVoters();
             item.option = option.clone();
             item.chosen = votes.chosen;
             item.correct = votes.correct;
@@ -447,8 +448,8 @@ final class QuoteDisplayMessage {
     static byte[] replyPollOption(MessageObject target, MessageObject visible, byte[] originalOption) {
         if (originalOption == null || !(target.messageOwner.media instanceof TLRPC.TL_messageMediaPoll)
                 || !(visible.messageOwner.media instanceof TLRPC.TL_messageMediaPoll)) return null;
-        TLRPC.Poll original = ((TLRPC.TL_messageMediaPoll) target.messageOwner.media).poll;
-        TLRPC.Poll display = ((TLRPC.TL_messageMediaPoll) visible.messageOwner.media).poll;
+        TLGen_Poll original = ((TLRPC.TL_messageMediaPoll) target.messageOwner.media).poll;
+        TLGen_Poll display = ((TLRPC.TL_messageMediaPoll) visible.messageOwner.media).poll;
         if (original == null || display == null || original.answers.size() != display.answers.size()) return null;
         for (int i = 0; i < original.answers.size(); i++) {
             TLRPC.PollAnswer answer = original.answers.get(i);

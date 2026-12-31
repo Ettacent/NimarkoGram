@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.quotes;
 
+import org.telegram.tlgen.*;
 import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.Activity;
@@ -189,7 +190,7 @@ public final class QuoteCreator {
         } else if (selectedObject != null) {
             messages.add(selectedObject);
         }
-        return !messages.isEmpty() && messages.size() <= MAX_MESSAGES && areMessagesEligible(messages);
+        return !messages.isEmpty() && messages.size() <= MAX_MESSAGES && areMessagesEligible(chatActivity, messages);
     }
 
     public static void open(
@@ -207,12 +208,47 @@ public final class QuoteCreator {
     }
 
     public static void openSelection(ChatActivity chatActivity) {
+        if (!isChatEligible(chatActivity)) return;
+        QuoteOwner owner = new QuoteOwner(chatActivity);
         ArrayList<MessageObject> messages = collectSelection(chatActivity);
         AndroidUtilities.runOnUIThread(() -> {
+            if (!owner.isCurrent(chatActivity)) return;
+            ArrayList<MessageObject> current = collectSelection(chatActivity);
+            if (messages.size() != current.size()) return;
+            for (int i = 0; i < messages.size(); i++) {
+                if (messages.get(i) != current.get(i)) return;
+            }
             if (canOpenMessages(chatActivity, messages)) {
-                chatActivity.clearSelectionMode(true, () -> open(chatActivity, messages));
+                chatActivity.clearSelectionMode(true, () -> {
+                    if (owner.isCurrent(chatActivity) && collectSelection(chatActivity).isEmpty()) open(chatActivity, messages);
+                });
             }
         });
+    }
+
+    private static final class QuoteOwner {
+        final int account;
+        final long uid;
+        final long session;
+        final long dialog;
+        final long topic;
+        final Activity activity;
+
+        QuoteOwner(ChatActivity chat) {
+            account = chat.getCurrentAccount();
+            uid = UserConfig.getInstance(account).getClientUserId();
+            session = InAppNotifications.session(account);
+            dialog = chat.getDialogId();
+            topic = chat.getThreadId();
+            activity = chat.getParentActivity();
+        }
+
+        boolean isCurrent(ChatActivity chat) {
+            return account == chat.getCurrentAccount() && InAppNotifications.isCurrent(account, uid, session)
+                    && dialog == chat.getDialogId() && topic == chat.getThreadId()
+                    && activity != null && activity == chat.getParentActivity()
+                    && !activity.isFinishing() && !activity.isDestroyed() && isChatEligible(chat);
+        }
     }
 
     public static void updateActionModeVisibility(ActionBarMenu actionMode, ChatActivity chatActivity) {
@@ -220,7 +256,7 @@ public final class QuoteCreator {
         ArrayList<MessageObject> messages = collectSelection(chatActivity);
         boolean visible = isChatEligible(chatActivity)
                 && !messages.isEmpty()
-                && areMessagesEligible(messages);
+                && areMessagesEligible(chatActivity, messages);
         actionMode.setItemVisibility(
                 MessageMenuInjector.OPTION_CREATE_QUOTE,
                 visible ? View.VISIBLE : View.GONE
@@ -236,7 +272,7 @@ public final class QuoteCreator {
             showError(chatActivity, LocaleController.formatString(R.string.NM_QC_SelectLimit, MAX_MESSAGES));
             return false;
         }
-        if (!areMessagesEligible(messages)) {
+        if (!areMessagesEligible(chatActivity, messages)) {
             showError(chatActivity, R.string.NM_QC_Protected);
             return false;
         }
@@ -257,15 +293,18 @@ public final class QuoteCreator {
     }
 
     private static boolean isChatEligible(ChatActivity chatActivity) {
-        return chatActivity != null
+        return chatActivity != null && !chatActivity.isFinished && !chatActivity.isRemovingFromStack()
+                && chatActivity.getCurrentAccount() == UserConfig.selectedAccount
+                && UserConfig.isValidAccount(chatActivity.getCurrentAccount())
+                && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter
                 && !chatActivity.isSecretChat()
                 && !chatActivity.isPeerNoForwards()
                 && !chatActivity.isReport();
     }
 
-    private static boolean areMessagesEligible(ArrayList<MessageObject> messages) {
+    private static boolean areMessagesEligible(ChatActivity chatActivity, ArrayList<MessageObject> messages) {
         for (MessageObject message : messages) {
-            if (!isMessageEligible(message)) return false;
+            if (message == null || message.currentAccount != chatActivity.getCurrentAccount() || !isMessageEligible(message)) return false;
         }
         return true;
     }
@@ -361,7 +400,7 @@ public final class QuoteCreator {
         for (int i = 0; i < source.size(); i++) {
             MessageObject message = source.get(i);
             if (message == null || message.messageOwner == null) continue;
-            String key = dialogId(message.messageOwner) + ":" + message.getId();
+            String key = message.currentAccount + ":" + dialogId(message.messageOwner) + ":" + message.getId();
             if (seen.add(key)) result.add(message);
         }
         Collections.sort(result, (left, right) -> {
@@ -591,14 +630,14 @@ public final class QuoteCreator {
             quoteRanges = copyRanges(header == null ? null : header.quote_entities);
             richText = QuoteRichMessage.snapshot(source);
             quoteOption = header == null || header.poll_option == null ? null : header.poll_option.clone();
-            TLRPC.Poll current = pollOf(source);
+            TLGen_Poll current = pollOf(source);
             poll = current == null ? null : new PollSnapshot(current);
         }
 
         boolean matches(TLRPC.Message source) {
             if (source == null || !TextUtils.equals(body, source.message) || !matchesRanges(source.entities, ranges)) return false;
             TLRPC.MessageReplyHeader header = source.reply_to;
-            TLRPC.Poll current = pollOf(source);
+            TLGen_Poll current = pollOf(source);
             return (poll == null ? current == null : poll.matches(current))
                     && TextUtils.equals(quote, header == null ? null : header.quote_text)
                     && (TextUtils.isEmpty(quote) || header.quote_offset == quoteOffset
@@ -608,7 +647,7 @@ public final class QuoteCreator {
                     && matchesRanges(header == null ? null : header.quote_entities, quoteRanges);
         }
 
-        private static TLRPC.Poll pollOf(TLRPC.Message source) {
+        private static TLGen_Poll pollOf(TLRPC.Message source) {
             return source.media instanceof TLRPC.TL_messageMediaPoll media ? media.poll : null;
         }
 
@@ -617,7 +656,7 @@ public final class QuoteCreator {
             final PollLine question;
             final PollLine[] answers;
 
-            PollSnapshot(TLRPC.Poll poll) {
+            PollSnapshot(TLGen_Poll poll) {
                 id = poll.id;
                 question = new PollLine(poll.question, null);
                 answers = new PollLine[poll.answers == null ? 0 : poll.answers.size()];
@@ -627,7 +666,7 @@ public final class QuoteCreator {
                 }
             }
 
-            boolean matches(TLRPC.Poll current) {
+            boolean matches(TLGen_Poll current) {
                 if (current == null || id != current.id || !question.matches(current.question, null)
                         || answers.length != (current.answers == null ? 0 : current.answers.size())) return false;
                 for (int i = 0; i < answers.length; i++) {
@@ -788,7 +827,10 @@ public final class QuoteCreator {
         private int exportedWidth;
         private int exportedHeight;
 
+        private final QuoteOwner quoteOwner;
+
         QuoteSheet(ChatActivity chatActivity, ArrayList<MessageObject> messages) {
+            quoteOwner = new QuoteOwner(chatActivity);
             this.chatActivity = chatActivity;
             this.activity = chatActivity.getParentActivity();
             this.resourcesProvider = chatActivity.getResourceProvider();
@@ -1461,7 +1503,7 @@ public final class QuoteCreator {
         public void didReceivedNotification(int id, int account, Object... args) {
             if (dismissed || account != chatActivity.getCurrentAccount()) return;
             if (id == NotificationCenter.didUpdatePollResults) {
-                onPollUpdate(account, (Long) args[0], (TLRPC.Poll) args[1]);
+                onPollUpdate(account, (Long) args[0], (TLGen_Poll) args[1]);
                 return;
             }
             final boolean deletion = id == NotificationCenter.messagesDeleted;
@@ -1483,7 +1525,7 @@ public final class QuoteCreator {
                 }
                 TLRPC.MessageReplyHeader header = owner.reply_to;
                 if (header != null && header.reply_to_msg_id != 0 && (!deletion || scheduled == header.reply_to_scheduled)) {
-                    TLRPC.Peer peer = header.reply_to_peer_id;
+                    TLGen_Peer peer = header.reply_to_peer_id;
                     if (sourceChanged(header.reply_to_msg_id, peer == null ? owner.peer_id : peer,
                             peer == null ? dialogId(owner) : DialogObject.getPeerDialogId(peer), deletion, eventPeer, changed)) {
                         staleReply[i] = true;
@@ -1493,7 +1535,7 @@ public final class QuoteCreator {
             if (!hasCurrentText(privacy)) checkSourceProtection();
         }
 
-        private void onPollUpdate(int account, long id, TLRPC.Poll replacement) {
+        private void onPollUpdate(int account, long id, TLGen_Poll replacement) {
             boolean affected = false;
             for (int i = 0; i < sourceText.length; i++) {
                 MessageObject message = messages.get(i);
@@ -1513,7 +1555,7 @@ public final class QuoteCreator {
             if (affected && !hasCurrentText(privacy)) checkSourceProtection();
         }
 
-        private boolean sourceChanged(int id, TLRPC.Peer peer, long dialog, boolean deletion, long eventPeer, List<?> changed) {
+        private boolean sourceChanged(int id, TLGen_Peer peer, long dialog, boolean deletion, long eventPeer, List<?> changed) {
             if (deletion) {
                 return (peer == null ? 0 : peer.channel_id) == eventPeer && changed.contains(id);
             }
@@ -1552,7 +1594,7 @@ public final class QuoteCreator {
         }
 
         private boolean isSourceEligible() {
-            return isChatEligible(chatActivity) && areMessagesEligible(messages) && hasCurrentText(privacy)
+            return quoteOwner.isCurrent(chatActivity) && areMessagesEligible(chatActivity, messages) && hasCurrentText(privacy)
                     && (quoteCard == null || quoteCard.hasEligibleReplies(messages))
                     && (heldEditedPreview == null || heldEditedPreview.hasEligibleReplies(messages));
         }
@@ -1561,7 +1603,7 @@ public final class QuoteCreator {
             if (dismissed) return false;
             if (isSourceEligible()) return true;
             rootView.stage.setVisibility(View.INVISIBLE);
-            showError(chatActivity, hasCurrentText(privacy) ? R.string.NM_QC_Protected : R.string.QuoteOutdated);
+            if (quoteOwner.isCurrent(chatActivity)) showError(chatActivity, hasCurrentText(privacy) ? R.string.NM_QC_Protected : R.string.QuoteOutdated);
             onDismiss();
             sheet.dismiss();
             return false;
@@ -2363,7 +2405,7 @@ public final class QuoteCreator {
             if (width <= 0 || height <= width * MAX_INLINE_PHOTO_ASPECT_RATIO) {
                 return false;
             }
-            TLRPC.Chat chat = chatActivity.getCurrentChat();
+            TLGen_Chat chat = chatActivity.getCurrentChat();
             return chat == null || ChatObject.canSendDocument(chat);
         }
 
@@ -2928,7 +2970,7 @@ public final class QuoteCreator {
         }
 
         private static void setNeutralReplySender(TLRPC.MessageReplyHeader header) {
-            header.reply_from = new TLRPC.TL_messageFwdHeader();
+            header.reply_from = new TLGen_MessageFwdHeader_messageFwdHeader();
             header.reply_from.from_name = "";
             header.reply_from.flags = TLObject.FLAG_5;
             header.flags |= TLObject.FLAG_5;

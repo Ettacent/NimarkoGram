@@ -743,12 +743,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             }
             keyboardVisible = keyboardHeight > dp(20);
             if (lastInsets != null) {
-                bottomInset = lastInsets.getSystemWindowInsetBottom();
+                bottomInset = getLayoutBottomInset();
                 leftInset = lastInsets.getSystemWindowInsetLeft();
                 rightInset = lastInsets.getSystemWindowInsetRight();
-                if (Build.VERSION.SDK_INT >= 29) {
-                    bottomInset += getAdditionalMandatoryOffsets();
-                }
                 if (keyboardVisible && rect.bottom != 0 && rect.top != 0) {
                     bottomInset -= keyboardHeight;
                 }
@@ -760,10 +757,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             setMeasuredDimension(width, height);
             navigationBarHeight = 0;
             if (lastInsets != null && !occupyNavigationBar) {
-                int inset = (int) (lastInsets.getSystemWindowInsetBottom() * (1f - hideSystemVerticalInsetsProgress));
-                if (Build.VERSION.SDK_INT >= 29) {
-                    inset += getAdditionalMandatoryOffsets();
-                }
+                int inset = (int) (getLayoutBottomInset() * (1f - hideSystemVerticalInsetsProgress));
                 if (!occupyNavigationBarWithoutKeyboard || inset > AndroidUtilities.navigationBarHeight + dp(10)) {
                     height -= inset;
                 }
@@ -826,10 +820,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     if (useSmoothKeyboard) {
                         t = 0;
                     } else if (!occupyNavigationBar) {
-                        t -= lastInsets.getSystemWindowInsetBottom() * (1f - hideSystemVerticalInsetsProgress) - (drawNavigationBar ? 0 : getBottomInset());
-                        if (Build.VERSION.SDK_INT >= 29) {
-                            t -= getAdditionalMandatoryOffsets();
-                        }
+                        t -= (int) (getLayoutBottomInset() * (1f - hideSystemVerticalInsetsProgress)) - (drawNavigationBar ? 0 : getBottomInset());
                     }
                 }
                 int l = ((right - left) - containerView.getMeasuredWidth()) / 2;
@@ -980,7 +971,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             }
             if (backgroundPaint.getAlpha() < 255 && drawNavigationBar) {
                 float translation = 0;
-                if (scrollNavBar || Build.VERSION.SDK_INT >= 29 && getAdditionalMandatoryOffsets() > 0) {
+                if (scrollNavBar || Build.VERSION.SDK_INT >= 29 && getBottomGestureInset() > 0) {
                     float dist = containerView.getMeasuredHeight() - containerView.getTranslationY();
                     translation = Math.max(0, getBottomInset() - dist);
                 }
@@ -1032,7 +1023,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             boolean restore = false;
             if (backgroundPaint.getAlpha() < 255 && drawNavigationBar) {
                 float translation = 0;
-                if (scrollNavBar || Build.VERSION.SDK_INT >= 29 && getAdditionalMandatoryOffsets() > 0) {
+                if (scrollNavBar || Build.VERSION.SDK_INT >= 29 && getBottomGestureInset() > 0) {
                     float dist = containerView.getMeasuredHeight() - containerView.getTranslationY();
                     translation = Math.max(0, getBottomInset() - dist);
                 }
@@ -1068,7 +1059,8 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             if ((drawNavigationBar && bottomInset != 0) || currentPanTranslationY != 0) {
                 float translation = 0;
                 int navBarHeight = drawNavigationBar ? getBottomInset() : 0;
-                if (scrollNavBar || Build.VERSION.SDK_INT >= 29 && getAdditionalMandatoryOffsets() > 0) {
+                final boolean hasGestureInset = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && getBottomGestureInset() > 0;
+                if (scrollNavBar || hasGestureInset) {
                     if (drawDoubleNavigationBar) {
                         translation = Math.max(0, Math.min(navBarHeight - currentPanTranslationY, containerView.getTranslationY()));
                     } else {
@@ -1087,7 +1079,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 canvas.drawRect(left + backgroundPaddingLeft, getMeasuredHeight() - navBarHeight + translation - currentPanTranslationY, containerView.getRight() - backgroundPaddingLeft, getMeasuredHeight() + translation, backgroundPaint);
                 backgroundPaint.setAlpha(wasAlpha);
 
-                if (overlayDrawNavBarColor != 0) {
+                if (overlayDrawNavBarColor != 0 && (!hasGestureInset || alpha >= 1f)) {
                     backgroundPaint.setColor(overlayDrawNavBarColor);
                     wasAlpha = backgroundPaint.getAlpha();
                     float addAlpha = AndroidUtilities.getNavigationBarThirdButtonsFactor(navBarHeight);
@@ -1123,13 +1115,21 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         animator.start();
     }
 
+    private int getLayoutBottomInset() {
+        final int system = getSystemBottomInset();
+        if (system > 0 || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return system;
+        }
+        return getBottomGestureInset();
+    }
+
     @RequiresApi(api = Build.VERSION_CODES.Q)
-    private int getAdditionalMandatoryOffsets() {
-        if (!calcMandatoryInsets || lastInsets == null) {
+    private int getBottomGestureInset() {
+        if (!calcMandatoryInsets || lastInsets == null || keyboardVisible || !drawNavigationBar) {
             return 0;
         }
-        Insets insets = lastInsets.getSystemGestureInsets();
-        return !keyboardVisible && drawNavigationBar && insets != null && (insets.left != 0 || insets.right != 0) ? insets.bottom : 0;
+        final Insets gestures = lastInsets.getSystemGestureInsets();
+        return gestures != null && (gestures.left != 0 || gestures.right != 0) ? gestures.bottom : 0;
     }
 
     protected void onContainerLayout(int l, int t, int r, int b) {
@@ -1397,7 +1397,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
     }
     public BottomSheet(Context context, boolean needFocus, EdgeToEdge edgeToEdge, Theme.ResourcesProvider resourcesProvider) {
         super(context, R.style.TransparentDialog);
-        this.resourcesProvider = resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
+        this.resourcesProvider = resourcesProvider;
         if (BuildConfig.DEBUG_PRIVATE_VERSION) {
             LeakDetector.getInstance().add(this);
         }
@@ -1457,6 +1457,11 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                     public int getTopOffset(int tag) {
                         return AndroidUtilities.statusBarHeight;
                     }
+
+                    @Override
+                    public int getBottomOffset(int tag) {
+                        return getBulletinBottomOffset();
+                    }
                 });
             }
 
@@ -1509,6 +1514,11 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
     protected void onInsetsChanged() {
 
+    }
+
+    @Nullable
+    protected WindowInsets getLastInsets() {
+        return lastInsets;
     }
 
     protected void mainContainerDispatchDraw(Canvas canvas) {
@@ -2690,6 +2700,10 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 //        }
         AndroidUtilities.setNavigationBarColor(this, overlayDrawNavBarColor);
         AndroidUtilities.setLightNavigationBar(this, AndroidUtilities.computePerceivedBrightness(overlayDrawNavBarColor) > .721);
+    }
+
+    protected int getBulletinBottomOffset() {
+        return 0;
     }
 
     public ViewGroup getContainerView() {

@@ -84,6 +84,8 @@ public final class MediaGlowController {
     private long lastVideoFrameRequestAt;
     private long lastPhotoCaptureAttemptAt;
     private long mediaChangedAt;
+    private long outgoingSince;
+    private float previousOpacity = 1f;
     private boolean active;
     private ImageReceiver pendingPhotoRecapture;
 
@@ -151,7 +153,7 @@ public final class MediaGlowController {
             release(owner);
             return;
         }
-        if (!isOwner(owner)) {
+        if (!isOwner(owner) || closeFadeStartedAt != 0) {
             View oldHost = containerRef != null ? containerRef.get() : null;
             nmReleaseNow();
             requestFrame(oldHost);
@@ -164,12 +166,9 @@ public final class MediaGlowController {
         if (pending != null) { recycle(pending); pending = null; }
         pendingIsVideo = false;
         pendingFirstOfItem = false;
-        if (closeFadeStartedAt != 0) {
-
-            recycle(previous);
-            previous = null;
-            previousIsVideo = false;
-            closeTransitionProgress = 1f;
+        if (current != null) {
+            if (capturedThisOpen) outgoingSince = SystemClock.elapsedRealtime();
+            requestFrame(containerRef != null ? containerRef.get() : null);
         }
         closeFadeStartedAt = 0;
         closeGeomValid = false;
@@ -206,6 +205,7 @@ public final class MediaGlowController {
         capturingGeneration = -1;
         pendingPhotoRecapture = null;
         captureTimedOut = true;
+        outgoingSince = 0;
         Bitmap oldCurrent = current;
         Bitmap oldPrevious = previous;
         Bitmap oldPending = pending;
@@ -238,7 +238,7 @@ public final class MediaGlowController {
             closeTransitionProgress = fadeStartedAt != 0
                     ? transitionProgress(SystemClock.elapsedRealtime()) : 1f;
             fadeStartedAt = 0;
-            closeDismiss = liveDismiss;
+            closeDismiss = liveDismiss * outgoingOpacity(SystemClock.elapsedRealtime());
             closeGeomValid = false;
             closePrevGeomValid = false;
             if (lastDrawWidth > 0 && lastDrawHeight > 0) {
@@ -327,6 +327,8 @@ public final class MediaGlowController {
         lastVideoFrameRequestAt = 0;
         lastPhotoCaptureAttemptAt = 0;
         mediaChangedAt = 0;
+        outgoingSince = 0;
+        previousOpacity = 1f;
         lastDrawWidth = lastDrawHeight = 0;
         containerRef = null;
         videoTextureRef = null;
@@ -339,9 +341,7 @@ public final class MediaGlowController {
     public void draw(Object owner, Canvas canvas, View container, ImageReceiver centerImage, TextureView videoTexture, float dismiss) {
         if (!isOwner(owner)) return;
         if (!AppConfig.mediaGlow) {
-            if (current != null || previous != null || pending != null || capturingGeneration >= 0) {
-                release(owner);
-            }
+            release(owner);
             return;
         }
         if (container != null && (containerRef == null || containerRef.get() != container)) {
@@ -364,7 +364,7 @@ public final class MediaGlowController {
             boolean hasPrevious = previous != null && !previous.isRecycled() && closeTransitionProgress < 1f;
             if (hasPrevious) {
                 drawCloseCover(canvas, previous, cw, ch,
-                        previousLayerAlpha(a * mediaAlpha(previousIsVideo) * (1f - closeTransitionProgress), currentAlpha), true);
+                        previousLayerAlpha(a * mediaAlpha(previousIsVideo) * previousOpacity * (1f - closeTransitionProgress), currentAlpha), true);
             }
             drawCloseCover(canvas, current, cw, ch, currentAlpha, false);
             return;
@@ -385,18 +385,15 @@ public final class MediaGlowController {
         lastDrawWidth = w;
         lastDrawHeight = h;
 
-        float baseAlpha = strengthAlpha() * (darkTheme ? 0.85f : 1f) * liveDismiss;
+        float opacity = outgoingOpacity(now);
+        if (opacity <= 0f) return;
+        if (!capturedThisOpen) requestFrame(container);
+        float baseAlpha = strengthAlpha() * (darkTheme ? 0.85f : 1f) * liveDismiss * opacity;
         float progress = 1f;
         if (fadeStartedAt != 0) {
             progress = transitionProgress(now);
         }
-        boolean hasPrevious = previous != null && !previous.isRecycled() && progress < 1f;
-        float currentAlpha = baseAlpha * mediaAlpha(currentIsVideo) * (fadeStartedAt != 0 ? progress : 1f);
-        if (hasPrevious) {
-            drawCover(canvas, previous, w, h,
-                    previousLayerAlpha(baseAlpha * mediaAlpha(previousIsVideo) * (1f - progress), currentAlpha));
-        }
-        drawCover(canvas, current, w, h, currentAlpha);
+        drawTransition(canvas, w, h, baseAlpha, progress);
 
         if (progress < 1f) {
             requestFrame(container);
@@ -560,6 +557,17 @@ public final class MediaGlowController {
             recycle(glow);
             return;
         }
+        if (firstOfItem && !capturedThisOpen) {
+            long now = SystemClock.elapsedRealtime();
+            float opacity = outgoingOpacity(now);
+            if (fadeStartedAt != 0) {
+                opacity *= mergeTransition(transitionProgress(now));
+                finishTransition();
+                fadeStartedAt = 0;
+            }
+            previousOpacity = opacity;
+            outgoingSince = 0;
+        }
         lastSignature = signature;
         capturedThisOpen = true;
         captureTimedOut = false;
@@ -579,11 +587,65 @@ public final class MediaGlowController {
                 finishTransition();
                 fadeStartedAt = 0;
             }
+            recycle(pending);
+            pending = null;
+            pendingIsVideo = false;
+            pendingFirstOfItem = false;
             startTransition(glow, isVideo, firstOfItem);
         }
 
         View c = containerRef != null ? containerRef.get() : null;
         requestFrame(c);
+    }
+
+    private void drawTransition(Canvas canvas, int w, int h, float baseAlpha, float progress) {
+        boolean hasPrevious = previous != null && !previous.isRecycled() && progress < 1f;
+        float currentAlpha = baseAlpha * mediaAlpha(currentIsVideo) * progress;
+        if (hasPrevious) {
+            drawCover(canvas, previous, w, h,
+                    previousLayerAlpha(baseAlpha * mediaAlpha(previousIsVideo) * previousOpacity * (1f - progress), currentAlpha));
+        }
+        drawCover(canvas, current, w, h, currentAlpha);
+    }
+
+    private float mergeTransition(float progress) {
+        if (previous == null || progress >= 1f || previousOpacity <= 0f) return progress;
+        float oldWeight = mediaAlpha(previousIsVideo) * previousOpacity * (1f - progress);
+        float newWeight = mediaAlpha(currentIsVideo) * progress;
+        if (newWeight > 0f) {
+            int w = lastDrawWidth > 0 ? lastDrawWidth : current.getWidth();
+            int h = lastDrawHeight > 0 ? lastDrawHeight : current.getHeight();
+            float scale = Math.min(1f, (float) MAX_SIDE / Math.max(w, h));
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+            float strength = strengthAlpha() * (darkTheme ? 0.85f : 1f);
+            Bitmap mixed = null;
+            try {
+                mixed = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                drawTransition(new Canvas(mixed), w, h, strength, progress);
+            } catch (RuntimeException | OutOfMemoryError error) {
+                recycle(mixed);
+                mixed = null;
+            }
+            if (mixed != null) {
+                recycle(current);
+                current = mixed;
+                currentIsVideo = false;
+                return 1f / strength;
+            }
+        }
+        if (oldWeight > newWeight) {
+            recycle(current);
+            current = previous;
+            currentIsVideo = previousIsVideo;
+            previous = null;
+            return previousOpacity * (1f - progress);
+        }
+        return progress;
+    }
+
+    private float outgoingOpacity(long now) {
+        return outgoingSince == 0 ? 1f : 1f - easeOut((now - outgoingSince) / fadeDurationMs());
     }
 
     private float transitionProgress(long now) {
@@ -602,6 +664,7 @@ public final class MediaGlowController {
     private void startTransition(Bitmap glow, boolean isVideo, boolean firstOfItem) {
         if (glow == null || glow.isRecycled()) return;
         Bitmap target = glow;
+        if (!firstOfItem) previousOpacity = 1f;
         if (isVideo && !firstOfItem && current != null && !current.isRecycled()) {
 
             target = blendOnto(current, glow, VIDEO_BLEND_ALPHA);
@@ -706,7 +769,7 @@ public final class MediaGlowController {
             surface = new Surface(surfaceTexture);
             final Bitmap requestedBitmap = target;
             final Surface requestedSurface = surface;
-            PixelCopy.request(requestedSurface, new Rect(0, 0, w, h), requestedBitmap, result -> {
+            PixelCopy.request(requestedSurface, requestedBitmap, result -> {
                 try { requestedSurface.release(); } catch (Throwable ignored) {}
                 if (result == PixelCopy.SUCCESS) callback.run(requestedBitmap);
                 else { recycle(requestedBitmap); callback.run(null); }
@@ -784,7 +847,7 @@ public final class MediaGlowController {
                     int py = Math.min(h - 1, Math.max(0, (int) ((gy + 0.5f) / 3f * h)));
                     int cc = bmp.getPixel(px, py);
                     int luma = (((cc >> 16) & 0xFF) * 77 + ((cc >> 8) & 0xFF) * 151 + (cc & 0xFF) * 28) >> 8;
-                    sb.append(':').append(luma >> 3);
+                    sb.append(':').append(luma >> 3).append('/').append(cc & 0xf0f0f0f0);
                 }
             }
             return sb.toString();

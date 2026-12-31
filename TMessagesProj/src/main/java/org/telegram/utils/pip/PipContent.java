@@ -12,6 +12,7 @@ import androidx.annotation.Nullable;
 import androidx.media3.common.Player;
 
 import org.telegram.ui.Components.SeekSpeedDrawable;
+import org.telegram.utils.roundvideo.RoundVideoRenderer;
 
 public interface PipContent {
 
@@ -33,6 +34,18 @@ public interface PipContent {
 
     default int getFloatingShape() {
         return SHAPE_RECT;
+    }
+
+    default boolean isMaskedByContent() {
+        return false;
+    }
+
+    default @Nullable RoundVideoRenderer getRoundShape() {
+        return null;
+    }
+
+    default boolean isRoundShapeChanging() {
+        return false;
     }
 
     default boolean isSecure() {

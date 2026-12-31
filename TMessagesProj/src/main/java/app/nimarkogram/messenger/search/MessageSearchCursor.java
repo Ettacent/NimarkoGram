@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.search;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.MessageObject;
 import org.telegram.tgnet.TLRPC;
 
@@ -50,9 +51,9 @@ public abstract class MessageSearchCursor {
         }
     }
 
-    public static int serverTotal(TLRPC.messages_Messages page, long minimum) {
+    public static int serverTotal(TLGen_messages_Messages page, long minimum) {
         if (page.inexact || page.count < minimum) return -1;
-        return page instanceof TLRPC.TL_messages_messagesSlice || page instanceof TLRPC.TL_messages_channelMessages
+        return page instanceof TLGen_messages_Messages_messagesSlice || page instanceof TLGen_messages_Messages_channelMessages
                 ? page.count : -1;
     }
 

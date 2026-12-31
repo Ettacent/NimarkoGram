@@ -44,6 +44,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.ChatActivity;
@@ -68,7 +69,7 @@ public class GiveawayResultsMessageCell {
     private RLottieDrawable giftDrawable;
 
     private CharSequence[] userTitles;
-    private TLRPC.User[] users;
+    private TLGen_User[] users;
     private float[] userTitleWidths;
     private boolean[] needNewRow;
     private Rect[] clickRect;
@@ -144,7 +145,7 @@ public class GiveawayResultsMessageCell {
         pressedState = new int[]{android.R.attr.state_enabled, android.R.attr.state_pressed};
 
         userTitles = new CharSequence[10];
-        users = new TLRPC.User[10];
+        users = new TLGen_User[10];
         userTitleWidths = new float[10];
         needNewRow = new boolean[10];
         clickRect = new Rect[10];
@@ -393,7 +394,7 @@ public class GiveawayResultsMessageCell {
         MessagesController controller = MessagesController.getInstance(messageObject.currentAccount);
         List<Long> visibleChannels = new ArrayList<>(giveaway.winners.size());
         for (Long uid : giveaway.winners) {
-            TLRPC.User user = controller.getUser(uid);
+            TLGen_User user = controller.getUser(uid);
             if (user != null) {
                 visibleChannels.add(uid);
             }
@@ -401,7 +402,7 @@ public class GiveawayResultsMessageCell {
 
         for (int i = 0; i < visibleChannels.size(); i++) {
             long uid = visibleChannels.get(i);
-            TLRPC.User user = controller.getUser(uid);
+            TLGen_User user = controller.getUser(uid);
 
             if (user != null) {
                 avatarVisible[i] = true;
@@ -434,7 +435,7 @@ public class GiveawayResultsMessageCell {
         }
     }
 
-    private int getUserColor(TLRPC.User user, Theme.ResourcesProvider resourcesProvider) {
+    private int getUserColor(TLGen_User user, Theme.ResourcesProvider resourcesProvider) {
         if (messageObject.isOutOwner()) {
             return Theme.getColor(Theme.key_chat_outPreviewInstantText, resourcesProvider);
         }

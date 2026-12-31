@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.preferences;
 
+import org.telegram.tlgen.*;
 import android.text.TextUtils;
 import org.telegram.messenger.MessagesStorage;
 import android.os.Bundle;
@@ -113,7 +114,7 @@ public class LockedChatsPreferencesActivity extends BasePreferencesActivity impl
             dialogId = encrypted.user_id;
         }
         if (dialogId >= 0) {
-            TLRPC.User u = messagesController.getUser(dialogId);
+            TLGen_User u = messagesController.getUser(dialogId);
             if (u != null) {
                 String name = UserObject.getUserName(u);
                 if (!TextUtils.isEmpty(name)) return name;
@@ -121,7 +122,7 @@ public class LockedChatsPreferencesActivity extends BasePreferencesActivity impl
                 return TextUtils.isEmpty(username) ? String.valueOf(dialogId) : "@" + username;
             }
         } else {
-            TLRPC.Chat c = messagesController.getChat(-dialogId);
+            TLGen_Chat c = messagesController.getChat(-dialogId);
             if (c != null && c.title != null) return c.title;
         }
         return String.valueOf(dialogId);

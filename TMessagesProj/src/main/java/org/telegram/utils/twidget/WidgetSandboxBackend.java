@@ -14,6 +14,7 @@ import android.util.Base64;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.telegram.utils.json.SafeJson;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -283,23 +284,7 @@ final class WidgetSandboxBackend implements WidgetSandboxPainter.Resources, Widg
     }
 
     static void checkJsonDepth(String json) {
-        int depth = 0;
-        boolean string = false;
-        for (int i = 0, n = json.length(); i < n; i++) {
-            char c = json.charAt(i);
-            if (string) {
-                if (c == '\\') i++;
-                else if (c == '"') string = false;
-            } else if (c == '"') {
-                string = true;
-            } else if (c == '[' || c == '{') {
-                if (++depth > MAX_JSON_DEPTH) throw new IllegalArgumentException("JSON nests too deep");
-            } else if (c == ']' || c == '}') {
-                if (depth > 0) depth--;
-            } else if (c == '\'' || c == '/' || c == '#') {
-                throw new IllegalArgumentException("Not JSON");
-            }
-        }
+        if (SafeJson.nestsDeeper(json, MAX_JSON_DEPTH)) throw new IllegalArgumentException("JSON nests too deep");
     }
 
     void selectableText(byte[] encodedRuns) {

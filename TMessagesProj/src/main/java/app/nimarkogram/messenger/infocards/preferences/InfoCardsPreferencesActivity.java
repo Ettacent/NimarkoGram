@@ -58,6 +58,7 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
 
     private int activeReorderSectionId = -1;
     private boolean waitingForCatalog, createWhenReady;
+    private final Runnable retryCatalog = this::retryCatalog;
     private int createdCardId;
     private final Runnable revealCreatedCard = this::revealCreatedCard;
 
@@ -189,10 +190,36 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
         return id == InfoCardType.TON.id || id == InfoCardType.USD.id;
     }
 
+    private void retryCatalog() {
+        if (!waitingForCatalog || isPaused() || isFinished || listView == null) return;
+        long delay = InfoCardRegistry.customStoreRetryDelay();
+        if (delay > 0) {
+            AndroidUtilities.runOnUIThread(retryCatalog, delay);
+        } else {
+            listView.adapter.update(true);
+        }
+    }
+
+    @Override
+    protected boolean awaitingSearchItem(int itemId) {
+        return itemId > ID_CARD_BASE && waitingForCatalog && !isFinished
+                && InfoCardsConfig.isEnabled() && !InfoCardRegistry.isCustomStoreUnavailable();
+    }
+
+    private boolean layoutReady() {
+        return !waitingForCatalog && UserCards.isLoaded() && InfoCardsConfig.isEnabled();
+    }
+
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         final boolean enabled = InfoCardsConfig.isEnabled();
-        waitingForCatalog = !InfoCardRegistry.prepareForDisplay();
+        AndroidUtilities.cancelRunOnUIThread(retryCatalog);
+        boolean prepared = InfoCardRegistry.prepareForDisplay();
+        waitingForCatalog = !prepared || !UserCards.isLoaded();
+        activeReorderSectionId = -1;
+        if (prepared && waitingForCatalog && !isPaused() && !isFinished) {
+            AndroidUtilities.runOnUIThread(retryCatalog, Math.max(1L, InfoCardRegistry.customStoreRetryDelay()));
+        }
         for (int i = rows.size() - 1; !waitingForCatalog && i >= 0; i--) {
             if (!InfoCardRegistry.isRegistered(rows.keyAt(i))) rows.removeAt(i);
         }
@@ -235,7 +262,13 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
         }
         lastCardAction.hideDivider = true;
 
-        if (enabled && !waitingForCatalog) {
+        if (waitingForCatalog) {
+            items.add(UItem.asShadow(-6, LocaleController.getString(prepared
+                    ? R.string.NM_CARDS_EditorStorageError : R.string.Loading)));
+            return;
+        }
+
+        if (enabled) {
             final List<Integer> active = InfoCardsConfig.getActiveCards();
             final List<Integer> hidden = InfoCardsConfig.getHiddenCards();
 
@@ -261,7 +294,7 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
             }
         }
 
-        items.add(UItem.asShadow(-6, enabled && !waitingForCatalog && InfoCardsConfig.getActiveCards().size() > 1
+        items.add(UItem.asShadow(-6, enabled && InfoCardsConfig.getActiveCards().size() > 1
                 ? LocaleController.getString(R.string.NM_PV_CardHelp) : null));
     }
 
@@ -272,7 +305,8 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
 
         if (id == ID_CREATE_CUSTOM) {
             createCard();
-        } else if (id >= ID_CARD_BASE + UserCards.FIRST_ID && InfoCardRegistry.isUserCard(id - ID_CARD_BASE)) {
+        } else if (id >= ID_CARD_BASE + UserCards.FIRST_ID && !waitingForCatalog
+                && UserCards.isLoaded() && InfoCardRegistry.isUserCard(id - ID_CARD_BASE)) {
             openSavedCard(id - ID_CARD_BASE);
         } else if (id == ID_ENABLED) {
             InfoCardsConfig.setEnabled(!InfoCardsConfig.isEnabled());
@@ -304,6 +338,7 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
 
     @Override
     public void onToggle(int pillId, boolean active) {
+        if (!layoutReady()) return;
         if (!(active ? moveToActive(pillId) : moveToHidden(pillId))) return;
         InfoCardRowView row = rows.get(pillId);
         if (row != null) row.animateAcceptedToggle(active);
@@ -312,6 +347,7 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
 
     @Override
     public void onBodyTap(int pillId) {
+        if (!layoutReady()) return;
         if (InfoCardRegistry.isUserCard(pillId)) {
             openSavedCard(pillId);
             return;
@@ -328,6 +364,10 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
             return;
         }
         createWhenReady = false;
+        if (!UserCards.isLoaded()) {
+            showCreateCardRejection(R.string.NM_CARDS_EditorStorageError);
+            return;
+        }
         CustomCardEditorActivity editor = CustomCardEditorActivity.fromQuickInfo(this, this::showCreateCardRejection);
         if (editor != null) presentFragment(editor);
     }
@@ -368,6 +408,7 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
     }
 
     private void cancelPendingCardActions() {
+        AndroidUtilities.cancelRunOnUIThread(retryCatalog);
         createWhenReady = false;
         createdCardId = 0;
         if (listView != null) listView.removeCallbacks(revealCreatedCard);
@@ -511,7 +552,7 @@ public class InfoCardsPreferencesActivity extends BasePreferencesActivity
     }
 
     private void onReordered(int sectionId, ArrayList<UItem> reordered) {
-        if (sectionId != activeReorderSectionId || !InfoCardsConfig.isEnabled()) return;
+        if (sectionId < 0 || sectionId != activeReorderSectionId || !layoutReady()) return;
         List<Integer> currentActive = InfoCardsConfig.getActiveCards();
         HashSet<Integer> remaining = new HashSet<>(currentActive);
         ArrayList<Integer> newActive = new ArrayList<>();

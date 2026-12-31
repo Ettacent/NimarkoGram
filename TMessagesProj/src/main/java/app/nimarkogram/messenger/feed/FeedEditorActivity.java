@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -782,16 +783,16 @@ final class FeedEditorActivity extends FeedFragment {
         rebuildChoices();
     }
 
-    private TLRPC.Chat eligibleChat(long peer) {
+    private TLGen_Chat eligibleChat(long peer) {
         FeedData.Subscription subscription = cached.get(peer);
         if (subscription == null) {
             return null;
         }
-        TLRPC.Chat chat = getMessagesController().getChat(peer);
+        TLGen_Chat chat = getMessagesController().getChat(peer);
         if (chat == null || chat.min) {
             chat = subscription.chat;
         }
-        TLRPC.Dialog dialog = getMessagesController().getDialog(-peer);
+        TLGen_Dialog dialog = getMessagesController().getDialog(-peer);
         boolean archived = dialog != null ? dialog.folder_id == 1 : subscription.archived;
         return FeedData.eligible(getMessagesController(), currentAccount, chat, archived) ? chat : null;
     }
@@ -817,7 +818,7 @@ final class FeedEditorActivity extends FeedFragment {
         FeedData.mergeLiveDialogs(cached, getMessagesController(), null);
         List<Choice> next = new ArrayList<>();
         for (long peer : cached.keySet()) {
-            TLRPC.Chat chat = eligibleChat(peer);
+            TLGen_Chat chat = eligibleChat(peer);
             if (chat != null && chat.title != null) {
                 next.add(new Choice(peer, chat.title, chat));
             }
@@ -838,6 +839,18 @@ final class FeedEditorActivity extends FeedFragment {
         showChoices(false);
     }
 
+    private static boolean matchesUsername(TLGen_Chat chat, String prefix) {
+        if (prefix.isEmpty()) return false;
+        if (chat.username != null && chat.username.regionMatches(true, 0, prefix, 0, prefix.length())) return true;
+        if (chat.usernames != null) {
+            for (TLGen_Username item : chat.usernames) {
+                if (item != null && item.active && item.username != null
+                        && item.username.regionMatches(true, 0, prefix, 0, prefix.length())) return true;
+            }
+        }
+        return false;
+    }
+
     private void showChoices(boolean queryChanged) {
         if (adapter == null || !isOwner()) {
             return;
@@ -845,18 +858,22 @@ final class FeedEditorActivity extends FeedFragment {
         String query = android.icu.lang.UCharacter.foldCase(draftSearch.trim(), true);
         List<Choice> next = catalogChoices;
         if (!query.isEmpty()) {
+            boolean byHandle = query.startsWith("@");
+            String prefix = byHandle ? query.substring(1) : query;
             LocalPeerSearch search = new LocalPeerSearch(draftSearch);
             next = new ArrayList<>();
             for (Choice choice : catalogChoices) {
-                if (choice.chat != null && (choice.searchTitle.contains(query)
-                        || search.match(choice.title, null, choice.chat.username) != null)) {
+                if (choice.chat == null) continue;
+                if (choice.searchTitle.contains(query)
+                        || search.match(choice.title, null, choice.chat.username) != null
+                        || matchesUsername(choice.chat, prefix)) {
                     next.add(choice);
                 }
             }
         }
         if (queryChanged) {
             for (Choice choice : next) {
-                TLRPC.Chat live = eligibleChat(choice.peer);
+                TLGen_Chat live = eligibleChat(choice.peer);
                 if (live != choice.chat || live != null && !TextUtils.equals(live.title, choice.title)) {
                     rebuildChoices();
                     return;
@@ -1182,10 +1199,10 @@ final class FeedEditorActivity extends FeedFragment {
         final long peer;
         final String title;
         final String searchTitle;
-        final TLRPC.Chat chat;
+        final TLGen_Chat chat;
         final long photoId;
 
-        Choice(long peer, String title, TLRPC.Chat chat) {
+        Choice(long peer, String title, TLGen_Chat chat) {
             this.peer = peer;
             this.title = title;
             searchTitle = android.icu.lang.UCharacter.foldCase(title, true);

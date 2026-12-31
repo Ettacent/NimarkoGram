@@ -10,6 +10,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.media.MediaRecorder;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Process;
 import android.os.SystemClock;
 import android.view.Surface;
@@ -40,7 +41,8 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     private static final long WORKER_ABANDON_TIMEOUT_MS = 1000;
     private final RoundVideoMp4Writer writer;
     private final long timelineOffsetUs;
-    private final int outputSize;
+    private final int outputWidth;
+    private final int outputHeight;
     private final int videoBitrate;
     private final int videoFrameRate;
     private final RoundVideoDiagnostics diagnostics;
@@ -51,7 +53,7 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     private final AudioTimestamp audioTimestamp = new AudioTimestamp();
     private final long[] submittedPtsUs = new long[TIMING_CAPACITY];
     private final long[] submittedTimeNs = new long[TIMING_CAPACITY];
-    private MediaCodec videoCodec;
+    private volatile MediaCodec videoCodec;
     private MediaCodec audioCodec;
     private AudioRecord audioRecord;
     private Surface videoInputSurface;
@@ -98,7 +100,8 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     RoundVideoCodecRecorder(
             @NonNull RoundVideoMp4Writer writer,
             long timelineOffsetUs,
-            int outputSize,
+            int outputWidth,
+            int outputHeight,
             int videoBitrate,
             int videoFrameRate,
             @NonNull RoundVideoDiagnostics diagnostics,
@@ -107,7 +110,8 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     ) {
         this.writer = writer;
         this.timelineOffsetUs = timelineOffsetUs;
-        this.outputSize = outputSize;
+        this.outputWidth = outputWidth;
+        this.outputHeight = outputHeight;
         this.videoBitrate = videoBitrate;
         this.videoFrameRate = videoFrameRate;
         this.diagnostics = diagnostics;
@@ -274,17 +278,56 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     }
 
     @NonNull
-    static MediaFormat createVideoEncoderFormat(int outputSize, int videoBitrate, int videoFrameRate) {
+    static MediaFormat createVideoEncoderFormat(int outputWidth, int outputHeight, int videoBitrate, int videoFrameRate) {
         MediaFormat format = MediaFormat.createVideoFormat(
                 MediaFormat.MIMETYPE_VIDEO_AVC,
-                outputSize,
-                outputSize
+                outputWidth,
+                outputHeight
         );
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, videoBitrate);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, videoFrameRate);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         return format;
+    }
+
+    private static long supportedSizeKey = -1;
+    private static boolean supportedSize;
+
+    static synchronized boolean supportsSize(int width, int height, int frameRate) {
+        final long key = (long) width << 48 | (long) height << 32 | frameRate;
+        if (key == supportedSizeKey) {
+            return supportedSize;
+        }
+        MediaCodec codec = null;
+        try {
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            final MediaCodecInfo.VideoCapabilities capabilities = codec.getCodecInfo()
+                    .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    .getVideoCapabilities();
+            supportedSize = capabilities.isSizeSupported(width, height) && capabilities.areSizeAndRateSupported(width, height, frameRate);
+            supportedSizeKey = key;
+            return supportedSize;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        } finally {
+            if (codec != null) {
+                codec.release();
+            }
+        }
+    }
+
+    void requestSyncFrame() {
+        final MediaCodec codec = videoCodec;
+        if (codec == null) {
+            return;
+        }
+        try {
+            final Bundle parameters = new Bundle();
+            parameters.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+            codec.setParameters(parameters);
+        } catch (IllegalStateException ignore) {
+        }
     }
 
     static int getPrependedHeaderSize(@NonNull MediaFormat format) {
@@ -298,19 +341,19 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     }
 
     private void createVideoEncoder() throws IOException {
-        MediaFormat format = createVideoEncoderFormat(outputSize, videoBitrate, videoFrameRate);
+        MediaFormat format = createVideoEncoderFormat(outputWidth, outputHeight, videoBitrate, videoFrameRate);
         videoCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
         MediaCodecInfo.VideoCapabilities capabilities = videoCodec.getCodecInfo()
                 .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
                 .getVideoCapabilities();
-        if (!capabilities.isSizeSupported(outputSize, outputSize)
+        if (!capabilities.isSizeSupported(outputWidth, outputHeight)
                 || !capabilities.areSizeAndRateSupported(
-                outputSize,
-                outputSize,
+                outputWidth,
+                outputHeight,
                 videoFrameRate
         )) {
             throw new IOException("Video encoder does not support "
-                    + outputSize + "x" + outputSize + " at " + videoFrameRate + " fps");
+                    + outputWidth + "x" + outputHeight + " at " + videoFrameRate + " fps");
         }
         diagnostics.log("video encoder configure: codec=" + videoCodec.getName()
                 + ", format=" + format);

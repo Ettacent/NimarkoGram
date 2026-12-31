@@ -122,7 +122,7 @@ public final class CrashHandler {
                     pw.println("Client process terminated: yes");
                 }
                 pw.println("Time: " + new Date());
-                pw.println("Thread: " + (thread != null ? thread.getName() : "(null)"));
+                pw.println("Thread ID: " + threadId);
                 pw.println("Build: " + Build.MODEL + " / Android " + Build.VERSION.SDK_INT);
 
                 try {
@@ -156,7 +156,7 @@ public final class CrashHandler {
                 pw.println();
                 pw.println("=== Stack trace ===");
                 if (t != null) {
-                    t.printStackTrace(pw);
+                    writeFrames(pw, t, oom);
                 } else {
                     pw.println("(throwable was null)");
                 }
@@ -169,8 +169,7 @@ public final class CrashHandler {
             }
             writtenReport = f;
             if (pluginId != null) ClientPlugins.rememberFatalReport(pluginId, f);
-
-            Log.e("nimarko-crash", "report written to " + f.getAbsolutePath());
+            Log.e("nimarko-crash", "report written: " + reportId);
 
             if (!oom) {
                 String preview = readReportPreview(f, 64 * 1024);
@@ -181,7 +180,7 @@ public final class CrashHandler {
             }
         } catch (Throwable ignored) {
             try {
-                Log.e("nimarko-crash", "failed to dump", ignored);
+                Log.e("nimarko-crash", "failed to dump: " + ignored.getClass().getName());
             } catch (Throwable ignored2) {}
         } finally {
             try {
@@ -192,6 +191,38 @@ public final class CrashHandler {
                     }
                 }
             } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void writeFrames(PrintWriter output, Throwable root, boolean oom) {
+        Throwable error = root;
+        int remaining = oom ? 16 : 256;
+        for (int depth = 0; depth < 16 && error != null; depth++) {
+            if (depth > 0) output.print("Caused by: ");
+            output.println(error.getClass().getName());
+            for (StackTraceElement frame : error.getStackTrace()) {
+                if (remaining-- == 0) {
+                    output.println("\t...");
+                    return;
+                }
+                output.print("\tat ");
+                output.print(frame.getClassName());
+                output.print('.');
+                output.print(frame.getMethodName());
+                output.print("(Unknown Source:");
+                output.print(frame.getLineNumber());
+                output.println(')');
+            }
+            if (!oom) {
+                for (Throwable suppressed : error.getSuppressed()) {
+                    if (remaining-- == 0) return;
+                    output.print("\tSuppressed: ");
+                    output.println(suppressed.getClass().getName());
+                }
+            }
+            Throwable next = error.getCause();
+            if (next == root || next == error) break;
+            error = next;
         }
     }
 

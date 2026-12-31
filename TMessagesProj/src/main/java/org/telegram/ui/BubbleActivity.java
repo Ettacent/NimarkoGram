@@ -161,6 +161,10 @@ public class BubbleActivity extends BasePermissionsActivity implements INavigati
     }
 
     private boolean handleIntent(final Intent intent, final boolean isNew, final boolean restore, final boolean fromPassword, final int intentAccount, int state) {
+        if (!org.telegram.messenger.NotificationsController.NotificationTarget.isCurrentNotification(intent)) {
+            finish();
+            return false;
+        }
         if (!fromPassword && (AndroidUtilities.needShowPasscode(true) || SharedConfig.isWaitingForPasscodeEnter)) {
             showPasscodeActivity();
             passcodeSaveIntent = intent;

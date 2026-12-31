@@ -59,6 +59,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
     private final Drawable.Callback callback = new Callback() {
         @Override
         public void invalidateDrawable(@NonNull Drawable who) {
+            if (who.getAlpha() == 0) discardBitmaps();
             BlurredBackgroundWithFadeDrawable.this.invalidateSelf();
         }
 
@@ -104,6 +105,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
     protected void onBoundsChange(@NonNull Rect bounds) {
         super.onBoundsChange(bounds);
         drawable.setBounds(bounds);
+        if (bounds.isEmpty()) discardBitmaps();
     }
 
     private final Paint colorStaticPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -117,12 +119,13 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
     @Override
     public void draw(@NonNull Canvas canvas) {
         final Rect bounds = getBounds();
-        if (bounds.isEmpty() || alpha == 0) {
+        if (bounds.isEmpty() || alpha == 0 || drawable.getAlpha() == 0) {
+            discardBitmaps();
             return;
         }
-
-        GlassSource source = drawable.getUnwrappedSource();
-        if (!ignoreFastWay && source instanceof GlassSourceColor) {
+        GlassSource source = ignoreFastWay ? null : drawable.getFadeSource();
+        if (lastBitmap != null && !(source instanceof GlassSourceBitmap)) clearBitmap();
+        if (source instanceof GlassSourceColor) {
             // fast way - just draw gradient
 
             final int color = ((GlassSourceColor) source).getColor();
@@ -142,17 +145,18 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
             matrixTmp.postTranslate(bounds.left, bounds.top + offset);
             colorGradient.setLocalMatrix(matrixTmp);
 
-            colorStaticPaint.setAlpha(alpha);
+            colorStaticPaint.setAlpha(fadeAlpha());
             canvas.drawRect(bounds, colorStaticPaint);
             return;
         }
 
-        if (!ignoreFastWay && source instanceof GlassSourceBitmap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (source instanceof GlassSourceBitmap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // fast way - just draw gradient
 
             final GlassSourceBitmap s = (GlassSourceBitmap) source;
             final Bitmap bitmap = s.getBitmap();
-            if (bitmap == null) {
+            if (bitmap == null || bitmap.isRecycled()) {
+                clearBitmap();
                 return;
             }
 
@@ -189,7 +193,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
             bitmapMatrix.postTranslate(-drawable.getSourceOffsetX(), -drawable.getSourceOffsetY());
             bitmapShader.setLocalMatrix(bitmapMatrix);
 
-            bitmapPaint.setAlpha(alpha);
+            bitmapPaint.setAlpha(fadeAlpha());
             canvas.drawRect(bounds, bitmapPaint);
             return;
         }
@@ -206,11 +210,29 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
         canvas.restoreToCount(save);
     }
 
+    private int fadeAlpha() {
+        return (alpha * drawable.getAlpha() + 127) / 255;
+    }
+
+    private void discardBitmaps() {
+        clearBitmap();
+        drawable.discardFadeBitmap();
+    }
+
+    private void clearBitmap() {
+        if (lastBitmap == null) return;
+        bitmapPaint.setShader(null);
+        bitmapShader = null;
+        composeShader = null;
+        lastBitmap = null;
+    }
+
     private int alpha = 255;
 
     @Override
     public void setAlpha(int alpha) {
         this.alpha = alpha;
+        if (alpha == 0) discardBitmaps();
     }
 
     @Override
@@ -282,7 +304,7 @@ public class BlurredBackgroundWithFadeDrawable extends Drawable implements Theme
     public void updateColors() {
         try {
             drawable.updateColors();
-            invalidateSelf();
+            if (drawable.getCallback() != callback || drawable.getColorProvider() == null) invalidateSelf();
 
         } catch (Exception e) {
             FileLog.e(e);

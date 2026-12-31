@@ -15,6 +15,7 @@ import org.telegram.utils.glass.source.GlassSource;
 import org.telegram.ui.Components.chat.ViewPositionWatcher;
 import org.telegram.utils.glass.GlassEngine;
 import java.lang.ref.WeakReference;
+import java.util.IdentityHashMap;
 import java.util.WeakHashMap;
 
 import me.vkryl.core.reference.ReferenceList;
@@ -22,7 +23,22 @@ import me.vkryl.core.reference.ReferenceList;
 public class BlurredBackgroundDrawableViewFactory {
     private static final ReferenceList<BlurredBackgroundDrawableViewFactory> factories = new ReferenceList<>();
     private final ReferenceList<BlurredBackgroundDrawable> createdDrawables = new ReferenceList<>();
-    private final WeakHashMap<BlurredBackgroundDrawable, WeakReference<View>> drawableViews = new WeakHashMap<>();
+    private static final WeakHashMap<ReferenceList<View>, WeakHashMap<Binding, Boolean>> linkedOwners = new WeakHashMap<>();
+
+    private static final class Binding extends WeakReference<View> {
+        final ReferenceList<View> views;
+        final ReferenceList<BlurredBackgroundDrawable> drawables;
+        WeakReference<ViewPositionWatcher.OnChangedListener> listener;
+        WeakReference<?> tracker;
+
+        Binding(View view, ReferenceList<View> views, ReferenceList<BlurredBackgroundDrawable> drawables) {
+            super(view);
+            this.views = views;
+            this.drawables = drawables;
+        }
+    }
+
+    private final WeakHashMap<BlurredBackgroundDrawable, Binding> drawableViews = new WeakHashMap<>();
     private final GlassSource glassSource;
     private final GlassSource frostedSource;
     private final GlassSource staticSource;
@@ -32,22 +48,28 @@ public class BlurredBackgroundDrawableViewFactory {
         this(source, source, source);
     }
     public static void invalidateGlassSettings() {
+        IdentityHashMap<View, Boolean> views = new IdentityHashMap<>();
+        IdentityHashMap<ReferenceList<View>, Boolean> linked = new IdentityHashMap<>();
         for (BlurredBackgroundDrawableViewFactory factory : factories) {
             for (BlurredBackgroundDrawable drawable : factory.createdDrawables) {
-                drawable.updateColors();
                 drawable.invalidateDisplayList();
-                drawable.invalidateSelf();
+                drawable.updateColors();
+                if (drawable.getColorProvider() == null) drawable.invalidateSelf();
                 final WeakReference<View> viewRef = factory.drawableViews.get(drawable);
                 final View view = viewRef != null ? viewRef.get() : null;
-                if (view != null) view.invalidate();
+                if (view != null) views.put(view, Boolean.TRUE);
             }
-            factory.invalidateAllLinkedViews();
+            if (factory.linkedViews != null && linked.put(factory.linkedViews, Boolean.TRUE) == null) {
+                for (View view : factory.linkedViews) views.put(view, Boolean.TRUE);
+            }
             factory.dispatchSourcePositionChange();
             if (factory.engine != null) {
                 factory.engine.invalidate();
             }
         }
+        for (View view : views.keySet()) view.invalidate();
     }
+
     public static boolean isLiquidGlassEnabled() {
         return GlassEngine.getCurrentGlassSettings().isLiquidGlassEnabled;
     }
@@ -115,17 +137,38 @@ public class BlurredBackgroundDrawableViewFactory {
             }
         }
     }
+    private static void unlink(Binding binding, View owner) {
+        if (binding.views == null) return;
+        WeakHashMap<Binding, Boolean> owners = linkedOwners.get(binding.views);
+        if (owners == null) return;
+        owners.remove(binding);
+        if (owner == null) return;
+        for (Binding other : owners.keySet()) {
+            if (other.get() == owner) return;
+        }
+        binding.views.remove(owner);
+    }
+
     public void release(View view, BlurredBackgroundDrawable drawable) {
-        if (engine != null && view != null) engine.unregisterDrawable(view, drawable);
+        Binding binding = drawableViews.remove(drawable);
+        if (binding == null) return;
         createdDrawables.remove(drawable);
-        drawableViews.remove(drawable);
-        if (viewPositionWatcher != null) viewPositionWatcher.unsubscribe(view);
-        if (linkedViews != null) linkedViews.remove(view);
-        if (linkedDrawables != null) linkedDrawables.remove(drawable);
+        View owner = binding.get();
+        binding.clear();
+        Object tracker = binding.tracker == null ? null : binding.tracker.get();
+        if (tracker instanceof ViewPositionWatcher watcher) {
+            ViewPositionWatcher.OnChangedListener listener = binding.listener.get();
+            if (owner != null && listener != null) watcher.unsubscribe(owner, listener);
+        } else if (tracker instanceof GlassEngine registered) {
+            if (owner != null) registered.unregisterDrawable(owner, drawable);
+            else registered.unregisterDrawable(drawable);
+            registered.invalidate();
+        }
+        unlink(binding, owner);
+        if (binding.drawables != null) binding.drawables.remove(drawable);
         drawable.setAlpha(0);
         drawable.setCallback(null);
         dispatchSourcePositionChange();
-        if (engine != null) engine.invalidate();
     }
 
     private void dispatchSourcePositionChange() {
@@ -211,9 +254,8 @@ public class BlurredBackgroundDrawableViewFactory {
     private BlurredBackgroundDrawable create(View view, BlurredBackgroundColorProvider provider, boolean multiwindow, boolean trackPosition) {
         final BlurredBackgroundDrawable drawable = decorateDrawable(view, createDrawable());
         createdDrawables.add(drawable);
-        if (view != null) {
-            drawableViews.put(drawable, new WeakReference<>(view));
-        }
+        Binding binding = new Binding(view, linkedViews, linkedDrawables);
+        drawableViews.put(drawable, binding);
         if (isLiquidGlassEffectAllowed) {
             drawable.setLiquidGlassEffectAllowed();
         }
@@ -222,10 +264,12 @@ public class BlurredBackgroundDrawableViewFactory {
         drawable.setOutset(outsetX, outsetY);
 
         if (linkedViews != null && view != null) {
+            linkedOwners.computeIfAbsent(linkedViews, key -> new WeakHashMap<>()).put(binding, Boolean.TRUE);
             linkedViews.add(view);
         }
 
         if (!multiwindow && engine != null && view != null) {
+            binding.tracker = new WeakReference<>(engine);
             if (trackPosition) {
             engine.registerDrawable(view, drawable);
             } else {
@@ -233,10 +277,16 @@ public class BlurredBackgroundDrawableViewFactory {
             }
         }
         if (trackPosition && (engine == null || multiwindow) && viewPositionWatcher != null && parent != null && view != null) {
-            viewPositionWatcher.subscribe(view, parent, (v, pos) -> {
-                drawable.setSourceOffset(pos.left + ViewPositionWatcher.glassSourceCorrectionX(v), pos.top);
-                v.invalidate();
-            }, multiwindow);
+            binding.tracker = new WeakReference<>(viewPositionWatcher);
+            ViewPositionWatcher.OnChangedListener listener = (v, pos) -> {
+                if (binding.get() != v) return;
+                float x = pos.left + ViewPositionWatcher.glassSourceCorrectionX(v);
+                if (binding.get() != v) return;
+                drawable.setSourceOffset(x, pos.top);
+                if (binding.get() == v && drawable.getAlpha() != 0) v.invalidate();
+            };
+            binding.listener = new WeakReference<>(listener);
+            viewPositionWatcher.subscribe(view, parent, listener, multiwindow);
         }
 
         if (linkedDrawables != null) {

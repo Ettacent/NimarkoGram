@@ -352,7 +352,7 @@
   }
   function setQuery(message) {
     if (!Number.isInteger(message.revision) || message.revision < revision || message.revision > 2147483647) return;
-    cancelPageNavigation(!message.query);
+    cancelPageNavigation(true);
     restoreMatch = message.restoreMatch;
     revision = message.revision;findSteps = 0;const text = typeof message.query === 'string' ? message.query : '';let end = Math.min(text.length, 4096);
     if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]) && /[\uDC00-\uDFFF]/.test(text[end])) end--;

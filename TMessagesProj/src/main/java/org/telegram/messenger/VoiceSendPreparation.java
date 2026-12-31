@@ -50,8 +50,8 @@ public final class VoiceSendPreparation {
         private boolean presented;
         public final boolean needsConfirmation, notify;
         public final int scheduleDate, scheduleRepeatPeriod;
-        private final int account, frames;
-        private final long userId, session, dialogId, topicId, audioId, draftId, samples, duration;
+        private final int account;
+        private final long userId, session, dialogId, topicId, audioId, draftId, duration;
         private final String path;
         private final boolean hasDraft;
         private final WeakReference<TLRPC.Document> audio;
@@ -65,8 +65,6 @@ public final class VoiceSendPreparation {
             topicId = work.topicId;
             audioId = work.audioId;
             draftId = work.draftId;
-            samples = work.samples;
-            frames = work.frames;
             duration = work.duration;
             path = work.path;
             hasDraft = work.draft != null;
@@ -85,7 +83,7 @@ public final class VoiceSendPreparation {
             MediaDataController.DraftVoice draft = MediaDataController.getInstance(account).getDraftVoice(dialogId, topicId);
             return hasDraft ? draft != null && draft == this.draft.get() && !draft.isDiscarded()
                     && this.path.equals(draft.path) && draft.id == draftId
-                    && draft.samplesCount == samples && draft.writedFrame == frames && draft.recordTimeCount == duration
+                    && draft.recordTimeCount == duration
                     : draft == null && this.audio.get() == audio && MediaController.getInstance().recordingAudio == audio;
         }
     }
@@ -125,8 +123,7 @@ public final class VoiceSendPreparation {
         public final TLRPC.Document audio;
         public final String path;
         public final SendMessagesHelper.SendMessageParams params;
-        private final long startMs, endMs, samples, duration, audioId, draftId;
-        private final int frames;
+        private final long startMs, endMs, duration, audioId, draftId;
         private final MediaDataController.DraftVoice draft;
         private final boolean previewEligible;
         private final long previewSendTime;
@@ -179,8 +176,6 @@ public final class VoiceSendPreparation {
             if (listener != null) listeners.put(listener, new Preview(audio, generation));
             this.key = key(account, path);
             this.draft = MediaDataController.getInstance(account).getDraftVoice(dialogId, topicId);
-            this.samples = draft == null ? 0 : draft.samplesCount;
-            this.frames = draft == null ? 0 : draft.writedFrame;
             this.duration = draft == null ? 0 : draft.recordTimeCount;
             this.audioId = audio.id;
             this.draftId = draft == null ? 0 : draft.id;
@@ -307,8 +302,8 @@ public final class VoiceSendPreparation {
                 work.account, work.userId, work.session)) return false;
         MediaDataController.DraftVoice current = MediaDataController.getInstance(work.account).getDraftVoice(work.dialogId, work.topicId);
         if (work.audio.id != work.audioId || current != work.draft || current != null && current.isDiscarded()) return false;
-        if (current != null && (!work.path.equals(current.path) || current.id != work.draftId || current.samplesCount != work.samples
-                || current.writedFrame != work.frames || current.recordTimeCount != work.duration)) return false;
+        if (current != null && (!work.path.equals(current.path) || current.id != work.draftId
+                || current.recordTimeCount != work.duration)) return false;
         MediaController media = MediaController.getInstance();
         if (current == null && media.recordingAudio != work.audio) return false;
         return !work.submission.previews.containsKey(media.recordingAudio)

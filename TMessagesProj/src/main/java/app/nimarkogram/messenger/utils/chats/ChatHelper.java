@@ -5,6 +5,7 @@
 
 package app.nimarkogram.messenger.utils.chats;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.utils.AppRestartHelper;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -254,20 +255,20 @@ public class ChatHelper extends BaseController {
         });
     }
 
-    public long getEmojiIdFromReply(MessageObject messageObject, TLRPC.User currentUser) {
+    public long getEmojiIdFromReply(MessageObject messageObject, TLGen_User currentUser) {
         if (messageObject != null && messageObject.messageOwner != null && messageObject.replyMessageObject != null && messageObject.replyMessageObject.messageOwner != null && messageObject.replyMessageObject.messageOwner.from_id != null) {
             if (DialogObject.isEncryptedDialog(messageObject.replyMessageObject.getDialogId())) {
-                TLRPC.User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
+                TLGen_User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
                 if (user != null) {
                     return UserObject.getEmojiId(user);
                 }
             } else if (messageObject.replyMessageObject.isFromUser()) {
-                TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
+                TLGen_User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
                 if (user != null) {
                     return UserObject.getEmojiId(user);
                 }
             } else if (messageObject.replyMessageObject.isFromChannel()) {
-                TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
+                TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
                 if (chat != null) {
                     return ChatObject.getEmojiId(chat);
                 }
@@ -276,20 +277,20 @@ public class ChatHelper extends BaseController {
         return 0;
     }
 
-    private int getEmojiBackgroundFromReply(MessageObject messageObject, TLRPC.User currentUser) {
+    private int getEmojiBackgroundFromReply(MessageObject messageObject, TLGen_User currentUser) {
         if (messageObject != null && messageObject.messageOwner != null && messageObject.replyMessageObject != null && messageObject.replyMessageObject.messageOwner != null && messageObject.replyMessageObject.messageOwner.from_id != null) {
             if (DialogObject.isEncryptedDialog(messageObject.replyMessageObject.getDialogId())) {
-                TLRPC.User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
+                TLGen_User user = messageObject.replyMessageObject.isOutOwner() ? UserConfig.getInstance(messageObject.replyMessageObject.currentAccount).getCurrentUser() : currentUser;
                 if (user != null) {
                     return UserObject.getColorId(user);
                 }
             } else if (messageObject.replyMessageObject.isFromUser()) {
-                TLRPC.User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
+                TLGen_User user = MessagesController.getInstance(messageObject.currentAccount).getUser(messageObject.replyMessageObject.messageOwner.from_id.user_id);
                 if (user != null) {
                     return UserObject.getColorId(user);
                 }
             } else if (messageObject.replyMessageObject.isFromChannel()) {
-                TLRPC.Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
+                TLGen_Chat chat = MessagesController.getInstance(messageObject.currentAccount).getChat(messageObject.replyMessageObject.messageOwner.from_id.channel_id);
                 if (chat != null) {
                     return ChatObject.getColorId(chat);
                 }
@@ -301,9 +302,9 @@ public class ChatHelper extends BaseController {
     public void applyReplyBackground(MessageObject selectedObject, BaseFragment fragment) {
         long emojiDocumentId = getEmojiIdFromReply(selectedObject, MessagesController.getInstance(currentAccount).getUser(selectedObject.replyMessageObject.messageOwner.from_id.user_id));
         int colorId = getEmojiBackgroundFromReply(selectedObject, MessagesController.getInstance(currentAccount).getUser(selectedObject.replyMessageObject.messageOwner.from_id.user_id));
-        TLRPC.User me = UserConfig.getInstance(currentAccount).getCurrentUser();
+        TLGen_User me = UserConfig.getInstance(currentAccount).getCurrentUser();
 
-        final TL_account.updateColor req = new TL_account.updateColor();
+        final TLMethod_account_updateColor req = new TLMethod_account_updateColor();
         if (me.color == null) {
             me.color = new TLRPC.PeerColor();
             me.flags2 |= 256;
@@ -341,7 +342,7 @@ public class ChatHelper extends BaseController {
         long emojiDocumentId = getEmojiIdFromReply(selectedObject, MessagesController.getInstance(currentAccount).getUser(selectedObject.replyMessageObject.messageOwner.from_id.user_id));
 
         AnimatedEmojiDrawable.getDocumentFetcher(currentAccount).fetchDocument(emojiDocumentId, document -> AndroidUtilities.runOnUIThread(() -> {
-            ArrayList<TLRPC.InputStickerSet> inputSets = new ArrayList<>(1);
+            ArrayList<TLGen_InputStickerSet> inputSets = new ArrayList<>(1);
             inputSets.add(MessageObject.getInputStickerSet(document));
             EmojiPacksAlert alert = new EmojiPacksAlert(fragment, fragment.getParentActivity(), themeDelegate, inputSets);
             alert.setDimBehindAlpha(100);
@@ -355,7 +356,7 @@ public class ChatHelper extends BaseController {
             messageTextToTranslate = getMessageCaption(selectedObject, selectedObjectGroup);
             if (messageTextToTranslate == null && selectedObject.isPoll()) {
                 try {
-                    TLRPC.Poll poll = ((TLRPC.TL_messageMediaPoll) selectedObject.messageOwner.media).poll;
+                    TLGen_Poll poll = ((TLRPC.TL_messageMediaPoll) selectedObject.messageOwner.media).poll;
                     StringBuilder pollText = new StringBuilder(poll.question.text).append("\n");
                     for (TLRPC.PollAnswer answer : poll.answers)
                         pollText.append("\n🔘 ").append(answer.text == null ? "" : answer.text.text);

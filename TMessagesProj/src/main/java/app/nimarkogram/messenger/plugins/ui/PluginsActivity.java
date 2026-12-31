@@ -5,10 +5,10 @@ package app.nimarkogram.messenger.plugins.ui;
 import android.app.Activity;
 import android.system.StructStat;
 import app.nimarkogram.messenger.utils.AppRestartHelper;
+
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
 import android.net.Uri;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -37,6 +37,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ItemOptions;
@@ -59,6 +60,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
 import app.nimarkogram.messenger.AppConfig;
@@ -98,6 +100,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
     private long nextUiOperationEpoch;
     private volatile boolean uiLifecycleActive;
     private String query;
+    private SavedSearch pendingSearch;
     private ActionBarMenuItem searchItem;
     private ActionBarMenuItem engineSettingsItem;
     private boolean searching;
@@ -105,15 +108,115 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
     private FrameLayout addPluginButton;
     private int bottomInset;
 
+    private long listGeneration;
+    private record PluginMenu(ItemOptions options, BooleanSupplier current) {}
+    private PluginMenu pluginMenu;
+
+    private void showPluginMenu(View anchor, PluginMenu menu) {
+        dismissPluginMenu();
+        pluginMenu = menu;
+        View.OnAttachStateChangeListener listener = new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View view) {}
+
+            @Override
+            public void onViewDetachedFromWindow(View view) {
+                if (pluginMenu == menu) dismissPluginMenu();
+            }
+        };
+        anchor.addOnAttachStateChangeListener(listener);
+        menu.options().setOnDismiss(() -> {
+            anchor.removeOnAttachStateChangeListener(listener);
+            if (pluginMenu == menu) pluginMenu = null;
+        }).show();
+    }
+
+    @Override
+    public boolean canBeginSlide() {
+        return !searching && super.canBeginSlide();
+    }
+
+    private void dismissPluginMenu() {
+        PluginMenu menu = pluginMenu;
+        pluginMenu = null;
+        if (menu != null) menu.options().dismiss();
+    }
+
+    private Runnable menuAction(PluginMenu menu, Runnable action) {
+        return () -> {
+            if (pluginMenu == menu && menu.current().getAsBoolean()) action.run();
+        };
+    }
+
+    @Override
+    public void onPause() {
+        dismissPluginMenu();
+        super.onPause();
+    }
+
+    private void releaseListControls() {
+        dismissPluginMenu();
+        listGeneration++;
+        if (searchItem != null) searchItem.setActionBarMenuItemSearchListener(null);
+        searching = false;
+        query = null;
+        searchItem = engineSettingsItem = null;
+        emptyView = null;
+        addPluginButton = null;
+    }
+
+    @Override
+    public void clearViews() {
+        if (searchItem != null) {
+            pendingSearch = searching && isSearchSessionCurrent() && AppConfig.pluginsEngine
+                    ? new SavedSearch(searchItem.getSearchField(), listView, 0,
+                            item -> item.plugin == null ? null : item.plugin.getId())
+                    : null;
+        }
+        releaseListControls();
+        super.clearViews();
+        listView = null;
+        layoutManager = null;
+    }
+
+    @Override
+    public void onResume() {
+        if (searching && !isSearchSessionCurrent() && actionBar != null) actionBar.closeSearchField(false);
+        super.onResume();
+        updateSearchButton(false);
+        updateAddButtonVisibility(false);
+    }
+
+    private void updateSearchButton(boolean animated) {
+        if (searchItem == null) return;
+        if (searching) {
+            if (!AppConfig.pluginsEngine) actionBar.closeSearchField();
+            return;
+        }
+        AndroidUtilities.updateViewVisibilityAnimated(searchItem,
+                AppConfig.pluginsEngine && !PluginsController.getInstance().plugins.isEmpty(), 0.5f, animated);
+    }
+
     @Override
     public View createView(Context context) {
+        if (pendingSearch != null) {
+            if (isSearchSessionCurrent() && AppConfig.pluginsEngine && !PluginsController.getInstance().plugins.isEmpty()) {
+                searching = true;
+                query = pendingSearch.text;
+            } else {
+                pendingSearch = null;
+            }
+        }
         View viewCreateView = super.createView(context);
         ActionBarMenuItem actionBarMenuItemSearchListener = this.actionBar.menu.addItem(0, R.drawable.outline_header_search).setIsSearchField(true).setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
             @Override
             public void onSearchExpand() {
+                bindSearchSession();
                 PluginsActivity.this.searching = true;
-                PluginsActivity.this.listView.adapter.update(true);
-                PluginsActivity.this.listView.scrollToPosition(0);
+                if (pendingSearch == null) {
+                    PluginsActivity.this.listView.adapter.update(true);
+                    PluginsActivity.this.listView.scrollToPosition(0);
+                }
                 if (PluginsActivity.this.engineSettingsItem != null) {
                     PluginsActivity.this.engineSettingsItem.setVisibility(View.GONE);
                 }
@@ -124,6 +227,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
             public void onSearchCollapse() {
                 PluginsActivity.this.searching = false;
                 PluginsActivity.this.query = null;
+                updateSearchButton(false);
                 PluginsActivity.this.listView.adapter.update(true);
                 PluginsActivity.this.listView.scrollToPosition(0);
                 if (PluginsActivity.this.engineSettingsItem != null) {
@@ -134,6 +238,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
 
             @Override
             public void onTextChanged(EditText editText) {
+                if (pendingSearch != null || searchItem == null || editText != searchItem.getSearchField()) return;
                 PluginsActivity.this.query = editText.getText().toString();
                 PluginsActivity.this.listView.adapter.update(true);
                 PluginsActivity.this.listView.scrollToPosition(0);
@@ -142,7 +247,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
         this.searchItem = actionBarMenuItemSearchListener;
         actionBarMenuItemSearchListener.setSearchFieldHint(LocaleController.getString(R.string.Search));
         actionBarMenuItemSearchListener.setContentDescription(LocaleController.getString(R.string.Search));
-        AndroidUtilities.updateViewVisibilityAnimated(this.searchItem, AppConfig.pluginsEngine && !PluginsController.getInstance().plugins.isEmpty(), 0.5f, false);
+        updateSearchButton(false);
 
         this.engineSettingsItem = this.actionBar.menu.addItem(
                 PLUGIN_SETTINGS, R.drawable.msg_settings);
@@ -166,15 +271,16 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
             ViewGroup parent = (ViewGroup) viewCreateView;
             FrameLayout fab = new FrameLayout(context);
             this.addPluginButton = fab;
-            fab.setBackground(Theme.createSimpleSelectorCircleDrawable(
-                    AndroidUtilities.dp(56),
-                    Theme.getColor(Theme.key_chats_actionBackground),
-                    Theme.getColor(Theme.key_chats_actionPressedBackground)));
+            int fill = Theme.key_chats_actionBackground;
+            int pressed = Theme.key_chats_actionPressedBackground;
+            ThemeBind.selectorBackground(fab, Theme.createSimpleSelectorCircleDrawable(
+                    AndroidUtilities.dp(56), Theme.getColor(fill, getResourceProvider()),
+                    Theme.getColor(pressed, getResourceProvider())),
+                    ThemeBind.of(fill), ThemeBind.of(pressed), getResourceProvider());
             AppCompatImageView fabIcon = new AppCompatImageView(context);
             fabIcon.setScaleType(ImageView.ScaleType.CENTER);
             fabIcon.setImageDrawable(ContextCompat.getDrawable(context, R.drawable.msg_filled_plus).mutate());
-            fabIcon.setColorFilter(new PorterDuffColorFilter(
-                    Theme.getColor(Theme.key_chats_actionIcon), PorterDuff.Mode.MULTIPLY));
+            ThemeBind.colorFilter(fabIcon, Theme.key_chats_actionIcon, getResourceProvider(), PorterDuff.Mode.MULTIPLY);
             fab.addView(fabIcon, LayoutHelper.createFrame(24, 24, Gravity.CENTER));
             fab.setOnClickListener(v -> onFabClicked());
             fab.setContentDescription(LocaleController.getString(R.string.NM_AddPlugin));
@@ -192,6 +298,10 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
         }
 
         this.fragmentView = viewCreateView;
+        if (pendingSearch != null) {
+            pendingSearch.restore(searchItem, listView, query);
+            pendingSearch = null;
+        }
         return viewCreateView;
     }
 
@@ -288,7 +398,8 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
         bottomInset = bottom;
         if (listView != null) {
 
-            listView.setPadding(0, 0, 0, bottom + AndroidUtilities.dp(80));
+            listView.setPadding(listView.getPaddingLeft(), listView.getPaddingTop(),
+                    listView.getPaddingRight(), bottom + AndroidUtilities.dp(80));
             listView.setClipToPadding(false);
         }
         if (addPluginButton != null && addPluginButton.getLayoutParams() instanceof FrameLayout.LayoutParams) {
@@ -770,8 +881,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
     public void fillItems(ArrayList<UItem> arrayList, UniversalAdapter universalAdapter) {
         Plugin plugin;
         if (!this.searching) {
-            arrayList.add(SettingsHelper.asSwitchCG(2, LocaleController.getString(R.string.PluginsEngine),
-                            LocaleController.getString(R.string.NM_CP_PluginsEngine))
+            arrayList.add(SettingsHelper.asSwitchCG(2, LocaleController.getString(R.string.PluginsEngine))
                     .setLinkAlias("nimarko_plugins.2", this)
                     .setChecked(AppConfig.pluginsEngine));
             arrayList.add(UItem.asShadow(null));
@@ -784,7 +894,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
 
             if (this.searching && !TextUtils.isEmpty(this.query)) {
 
-                map.values().removeIf(p -> !p.getName().toLowerCase().contains(this.query.toLowerCase()));
+                map.values().removeIf(p -> !matchesName(p.getName(), query));
             }
             if (map.isEmpty()) {
 
@@ -831,8 +941,27 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
         }
     }
 
+    private static boolean matchesName(String name, String query) {
+        for (int i = 0; i <= name.length() - query.length(); i++) {
+            if (name.regionMatches(true, i, query, 0, query.length())) return true;
+        }
+        return false;
+    }
+
     private UItem createPluginItem(Plugin plugin) {
+        final long boundListGeneration = listGeneration;
         return PluginCell.Factory.as(plugin, new PluginCellDelegate() {
+            private boolean isCurrentPlugin() {
+                return boundListGeneration == listGeneration && uiLifecycleActive && AppConfig.pluginsEngine
+                        && PluginUiRegistry.isFragmentUiActive(PluginsActivity.this)
+                        && PluginsController.getInstance().plugins.get(plugin.getId()) == plugin;
+            }
+
+            private boolean hasAvailableSettings() {
+                return plugin.isEnabled() && !plugin.isNotResponding() && !isPluginToggleLoading(plugin.getId())
+                        && PluginsController.getInstance().hasPluginSettings(plugin.getId());
+            }
+
             @Override
             public void sharePlugin() {
                 PluginsController.PluginsEngine pluginEngine = PluginsController.getInstance().getPluginEngine(plugin.getId());
@@ -852,7 +981,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
             @Override
             public void deletePlugin() {
                 final long dialogLifecycleEpoch = lifecycleEpoch;
-                if (!isUiLifecycleCurrent(dialogLifecycleEpoch)) {
+                if (!isCurrentPlugin()) {
                     return;
                 }
                 if (plugin.isNotResponding()) {
@@ -863,7 +992,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
                 AlertDialog.Builder message = new AlertDialog.Builder(PluginsActivity.this.getParentActivity(), PluginsActivity.this.getResourceProvider()).setTitle(LocaleController.getString(R.string.PluginDelete)).setMessage(AndroidUtilities.replaceTags(LocaleController.formatString(R.string.PluginDeleteInfo, plugin.getName())));
                 String string = LocaleController.getString(R.string.Delete);
                 AlertDialog alertDialogCreate = message.setPositiveButton(string, (alertDialog, i) -> {
-                    if (!isUiLifecycleCurrent(dialogLifecycleEpoch)) {
+                    if (dialogLifecycleEpoch != lifecycleEpoch || !isCurrentPlugin()) {
                         return;
                     }
                     final long callbackLifecycleEpoch = dialogLifecycleEpoch;
@@ -883,7 +1012,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
             @Override
             public void togglePlugin(View view) {
                 final long callbackLifecycleEpoch = lifecycleEpoch;
-                if (!isUiLifecycleCurrent(callbackLifecycleEpoch)) {
+                if (!isCurrentPlugin()) {
                     return;
                 }
                 if (plugin.isNotResponding()) {
@@ -915,7 +1044,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
 
             @Override
             public void pinPlugin(View view) {
-
+                if (!isCurrentPlugin() || listView == null || listView.adapter == null) return;
                 boolean zIsPluginPinned = PluginsController.isPluginPinned(plugin.getId());
                 PluginsController.setPluginPinned(plugin.getId(), !zIsPluginPinned);
                 PluginCell cell = null;
@@ -946,33 +1075,39 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
 
             @Override
             public void showKebabMenu(View anchor) {
-
+                if (!isCurrentPlugin() || !anchor.isAttachedToWindow()) return;
                 final boolean pinned = PluginsController.isPluginPinned(plugin.getId());
-                final boolean hasSettings = plugin.isEnabled()
-                        && PluginsController.getInstance().hasPluginSettings(plugin.getId());
+                final boolean hasSettings = hasAvailableSettings();
                 ItemOptions opts = ItemOptions.makeOptions(PluginsActivity.this, anchor);
+                PluginMenu menu = new PluginMenu(opts, () -> isCurrentPlugin() && anchor.isAttachedToWindow()
+                        && hasSettings == hasAvailableSettings() && pinned == PluginsController.isPluginPinned(plugin.getId()));
                 if (hasSettings) {
                     opts.add(R.drawable.msg_settings,
                             LocaleController.getString(R.string.Settings),
-                            this::openPluginSettings);
+                            menuAction(menu, this::openPluginSettings));
                 }
                 opts.add(pinned ? R.drawable.msg_unpin : R.drawable.msg_pin,
                         LocaleController.getString(pinned ? R.string.DialogUnpin : R.string.DialogPin),
-                        () -> pinPlugin(anchor));
+                        menuAction(menu, () -> pinPlugin(anchor)));
                 opts.add(R.drawable.msg_share,
                         LocaleController.getString(R.string.ShareFile),
-                        this::sharePlugin);
+                        menuAction(menu, this::sharePlugin));
                 opts.addIf(canOpenInExternalApp(),
                         R.drawable.msg_openin,
                         LocaleController.getString(R.string.OpenInExternalApp),
-                        this::openInExternalApp);
+                        menuAction(menu, this::openInExternalApp));
                 opts.add(R.drawable.msg_delete,
                         LocaleController.getString(R.string.Delete),
                         true,
-                        this::deletePlugin);
-                opts.show();
+                        menuAction(menu, this::deletePlugin));
+                showPluginMenu(anchor, menu);
             }
         }, getCurrentPluginUiOperationEpoch(plugin.getId()));
+    }
+
+    @Override
+    protected boolean isSamePreferenceTarget(UItem before, UItem now) {
+        return before.plugin == now.plugin && super.isSamePreferenceTarget(before, now);
     }
 
     @Override
@@ -988,6 +1123,7 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
                 return;
             }
             Plugin plugin = uItem.plugin;
+            if (PluginsController.getInstance().plugins.get(plugin.getId()) != plugin) return;
             if (plugin.isNotResponding()) {
                 PluginsWatchdog.showNotRespondingAlert(plugin);
                 return;
@@ -1076,18 +1212,14 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
 
     @Override
     public void onFragmentDestroy() {
+        pendingSearch = null;
         uiLifecycleActive = false;
         lifecycleEpoch++;
         pickerIoOperationEpoch++;
         sweepIoOperationEpoch++;
         pluginUiOperationEpochs.clear();
         isSwitchingEngineState = false;
-        query = null;
-        searching = false;
-        searchItem = null;
-        engineSettingsItem = null;
-        emptyView = null;
-        addPluginButton = null;
+        releaseListControls();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginsUpdated);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.reloadInterface);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.pluginIsNotResponding);
@@ -1099,12 +1231,9 @@ public class PluginsActivity extends BasePreferencesActivity implements Notifica
         if (!uiLifecycleActive || !PluginUiRegistry.isFragmentUiActive(this)) {
             return;
         }
+        if (pluginMenu != null && !pluginMenu.current().getAsBoolean()) dismissPluginMenu();
         if (i == NotificationCenter.pluginsUpdated) {
-            if (this.searchItem != null) {
-                AndroidUtilities.updateViewVisibilityAnimated(this.searchItem,
-                        AppConfig.pluginsEngine && !PluginsController.getInstance().plugins.isEmpty(),
-                        0.5f, true);
-            }
+            updateSearchButton(true);
             updateAddButtonVisibility(true);
 
             if (this.listView != null && this.listView.adapter != null) {

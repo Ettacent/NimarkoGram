@@ -89,7 +89,7 @@ public final class UserMetricCard extends BaseInfoCard {
             }
             failed = error || result == null || TextUtils.getTrimmedLength(result) == 0;
             if (!failed) value = result;
-            markDataUpdated();
+            markTimedResult(android.os.SystemClock.elapsedRealtime());
             setText(value == null ? NO_VALUE : formattedValue(), true);
             updateColors();
         });

@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.feed.NativeFeedSources;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
@@ -117,8 +118,8 @@ final class ChannelBackfillCoordinator {
             return;
         }
         long dialogId = 0;
-        if (args[1] instanceof TLRPC.TL_messages_getHistory) {
-            TLRPC.InputPeer peer = ((TLRPC.TL_messages_getHistory) args[1]).peer;
+        if (args[1] instanceof TLMethod_messages_getHistory) {
+            TLGen_InputPeer peer = ((TLMethod_messages_getHistory) args[1]).peer;
             if (peer != null) {
                 dialogId = peer.channel_id != 0 ? -peer.channel_id : -peer.chat_id;
             }

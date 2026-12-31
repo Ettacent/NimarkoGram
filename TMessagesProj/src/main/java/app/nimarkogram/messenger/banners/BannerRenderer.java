@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.banners;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.utils.MotionBlurEffect;
 
 import android.animation.Animator;
@@ -67,6 +68,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -97,7 +99,6 @@ public final class BannerRenderer {
     private static final double VID_ATTACH_INT = 0.15;
     private static final float AUDIO_VOL_UPDATE_THRESHOLD = 0.0001f;
     private static final float AUDIO_MUTE_EPSILON = 0.02f;
-    private static final long MIN_VID = 10_000L;
     private static final double FAIL_CD_S = 30.0;
 
     public static volatile boolean suppressActionsColor = false;
@@ -156,7 +157,7 @@ public final class BannerRenderer {
     }
     private float incomingBannerAudioProgress() {
         if (curIv || videoPlayer != null && isVideoAttachedTo(currentTopView)) {
-            if (!videoFrameReady || vidFirstFrameTime == 0 || videoTexture == null) return 0f;
+            if (!hasVisibleVideoFrame(currentTopView)) return 0f;
             return clamp01(videoCrossfadeBitmap != null && vidFreeze != null
                     ? 1f - vidFreeze.getAlpha() : videoTexture.getAlpha());
         }
@@ -231,6 +232,7 @@ public final class BannerRenderer {
     private long avViewsKey;
     private float avLastAlpha = -1f, avLastGifts = -1f;
     private int avSvVis = -1;
+    private float entryAlpha = 1f;
     private float lastFadeA = -1f, lastFadeGifts = -1f;
 
     private final Map<Long, Float> avAlpha = new HashMap<>();
@@ -245,14 +247,32 @@ public final class BannerRenderer {
         final float avatarAlpha;
         final float giftsAlpha;
 
-        AvatarFadeState(long dialogId, float avatarAlpha, float giftsAlpha) {
+        final WeakReference<View> avatar, stories, gifts;
+
+        AvatarFadeState(long dialogId, float avatarAlpha, float giftsAlpha, View avatar, View stories, View gifts) {
             this.dialogId = dialogId;
             this.avatarAlpha = avatarAlpha;
             this.giftsAlpha = giftsAlpha;
+            this.avatar = new WeakReference<>(avatar);
+            this.stories = new WeakReference<>(stories);
+            this.gifts = new WeakReference<>(gifts);
+        }
+
+        private static void restore(WeakReference<View> reference, float saved) {
+            View view = reference.get();
+            if (view != null && saved < 0.999f && Math.abs(view.getAlpha() - saved) < 0.002f) {
+                setViewAlphaIfNeeded(view, 1f);
+            }
+        }
+
+        void restore() {
+            restore(avatar, avatarAlpha);
+            restore(stories, avatarAlpha);
+            restore(gifts, giftsAlpha);
         }
     }
 
-    private final Map<ViewGroup, AvatarFadeState> pausedAvatarStates = new IdentityHashMap<>();
+    private final Map<ViewGroup, AvatarFadeState> pausedAvatarStates = new WeakHashMap<>();
     private ViewGroup avatarResumeHoldView;
     private long avatarResumeHoldDialogId;
     private double avatarResumeHoldUntil;
@@ -313,6 +333,7 @@ public final class BannerRenderer {
     private NotificationCenter.NotificationCenterDelegate avatarObserver;
     private volatile int rendererAccount = UserConfig.selectedAccount;
     private volatile long rendererUserId = UserConfig.getInstance(rendererAccount).getClientUserId();
+    private volatile int rendererLogin = UserConfig.getInstance(rendererAccount).loginTime;
     private volatile int accountGeneration;
     private int viewedAccount = -1;
     private static final int AV_BMP_MAX = 6;
@@ -361,6 +382,7 @@ public final class BannerRenderer {
     private VideoPlayer motionExitPausedPlayer;
     private long motionExitPausedSession;
     private long profileExitEid;
+    private long profileExitVideoSession;
     private float profileExitTextureAlpha;
     private float profileExitFreezeAlpha;
     private float profileExitBlurAlpha;
@@ -418,6 +440,7 @@ public final class BannerRenderer {
     private int resumeCaptureGeneration;
     private Runnable resumeCaptureTimeout;
     private Bitmap videoCrossfadeBitmap;
+    private long videoCoverSession = -1;
     private boolean resumeFadeWaitingForFrame;
     private boolean profileCoveredByNavigation;
 
@@ -436,12 +459,16 @@ public final class BannerRenderer {
             return;
         }
         if (account != UserConfig.selectedAccount) return;
-        long userId = UserConfig.getInstance(account).getClientUserId();
-        if (rendererAccount == account && rendererUserId == userId) return;
+        UserConfig config = UserConfig.getInstance(account);
+        long userId = config.getClientUserId();
+        int login = config.loginTime;
+        if (rendererAccount == account && rendererUserId == userId && rendererLogin == login) return;
+        entryAlpha = 1f;
         removeAvatarObserver();
         if (lastFadeA >= 0f) setAvAlpha(1f, 1f);
         rendererAccount = account;
         rendererUserId = userId;
+        rendererLogin = login;
         accountGeneration++;
         resetState();
         recycle(reopenFreeze);
@@ -457,7 +484,7 @@ public final class BannerRenderer {
         for (AvatarBitmap entry : avBmpByEid.values()) recycle(entry.bitmap);
         avBmpByEid.clear();
         clearBmps();
-        pausedAvatarStates.clear();
+        restorePausedAvatars();
         bannerHosts.clear();
         clearProfileViews();
     }
@@ -478,7 +505,8 @@ public final class BannerRenderer {
     }
     private boolean isActiveAccount(int account) {
         return account == rendererAccount && account == UserConfig.selectedAccount
-                && rendererUserId == UserConfig.getInstance(account).getClientUserId();
+                && rendererUserId == UserConfig.getInstance(account).getClientUserId()
+                && rendererLogin == UserConfig.getInstance(account).loginTime;
     }
     private boolean isCurrentAccountGeneration(int generation) {
         return generation == accountGeneration && isActiveAccount(rendererAccount);
@@ -521,7 +549,9 @@ public final class BannerRenderer {
             lastFxExpand = -1;
             if (videoPlayer != null) {
                 long eid = ctrl.eidForPath(curVidPath);
-                curVidSound = eid != 0 && ctrl.hasSound(eid);
+                if (eid != 0 || !isActiveAccount(viewedAccount) || !ctrl.hasMeta(viewedProfileId)) {
+                    curVidSound = eid != 0 && ctrl.hasSound(eid);
+                }
                 applyAudioVolume(lastAudioExtra);
             }
             postInv();
@@ -530,6 +560,7 @@ public final class BannerRenderer {
     public void onSettingsChanged() {
         if (!BannerConfig.enabled || !BannerConfig.useAvatar) removeAvatarObserver();
         if (!BannerConfig.enabled) {
+            entryAlpha = 1f;
             if (lastFadeA >= 0f) setAvAlpha(1f, 1f);
             resetState();
             postInv();
@@ -538,7 +569,7 @@ public final class BannerRenderer {
             frameIvByEid.clear();
             photoFadeKey.clear();
             photoFadeStart.clear();
-            pausedAvatarStates.clear();
+            restorePausedAvatars();
             bannerHosts.clear();
         } else if (BannerConfig.liteMode) {
             stopBlur();
@@ -568,6 +599,9 @@ public final class BannerRenderer {
     public void setAvatarViews(int account, View avatarImage, View avatarContainer, View avatarsViewPager,
                                View storyView, View giftsView, View avatarGooey) {
         if (!ensureAccount(account)) return;
+        if (isProfileOpen && (this.avatarContainer != avatarContainer || this.avatarImage != avatarImage)) {
+            saveAvatarState(currentTopView);
+        }
         this.avatarImage = avatarImage;
         this.avatarContainer = avatarContainer;
         this.avatarsViewPager = avatarsViewPager;
@@ -577,6 +611,11 @@ public final class BannerRenderer {
         avLastAlpha = -1f; avLastGifts = -1f; avSvVis = -1;
     }
 
+    private void restorePausedAvatars() {
+        for (AvatarFadeState state : pausedAvatarStates.values()) state.restore();
+        pausedAvatarStates.clear();
+    }
+
     private void saveAvatarState(ViewGroup topView) {
         if (topView == null || topView != currentTopView || viewedProfileId == 0) return;
         long dialogId = viewedProfileId;
@@ -584,7 +623,7 @@ public final class BannerRenderer {
             pausedAvatarStates.remove(topView);
             return;
         }
-        float alpha = getOr(avAlpha, dialogId, lastFadeA);
+        float alpha = lastFadeA >= 0f ? lastFadeA : getOr(avAlpha, dialogId, -1f);
         if (alpha < 0f) {
             View view = avatarContainer != null ? avatarContainer : avatarImage;
             alpha = view != null ? view.getAlpha() : 1f;
@@ -592,25 +631,73 @@ public final class BannerRenderer {
         float giftsAlpha = lastFadeGifts;
         if (giftsAlpha < 0f) giftsAlpha = giftsView != null ? giftsView.getAlpha() : alpha;
         pausedAvatarStates.put(topView, new AvatarFadeState(
-                dialogId, clamp01(alpha), clamp01(giftsAlpha)));
+                dialogId, clamp01(alpha), clamp01(giftsAlpha),
+                avatarContainer != null ? avatarContainer : avatarImage, storyView, giftsView));
     }
 
     private void restoreAvatarState(ViewGroup topView, long dialogId) {
         AvatarFadeState state = topView == null ? null : pausedAvatarStates.get(topView);
-        if (state == null || state.dialogId != dialogId || !ctrl.shouldHideAvatar(dialogId)
-                || state.avatarAlpha >= 0.999f) {
+        if (state == null || state.dialogId != dialogId) {
+            clearAvatarResumeHold();
+            return;
+        }
+        if (!ctrl.shouldHideAvatar(dialogId) || !canCoverAvatar(topView, dialogId)
+                || (!Boolean.TRUE.equals(frameIvByEid.get(dialogId))
+                    && state.avatarAlpha + getForegroundProgress(topView, viewedAccount, dialogId) < 0.999f)) {
+            restoreVisibleAvatar(dialogId);
+            return;
+        }
+        if (state.avatarAlpha >= 0.999f && state.giftsAlpha >= 0.999f) {
             clearAvatarResumeHold();
             return;
         }
         avAlpha.put(dialogId, state.avatarAlpha);
         avTimes.remove(dialogId);
-        avBase.remove(dialogId);
+        if (state.giftsAlpha < state.avatarAlpha) avBase.put(dialogId, state.giftsAlpha);
+        else avBase.remove(dialogId);
         avAnim.remove(dialogId);
         avShow.remove(dialogId);
         setAvAlpha(state.avatarAlpha, state.giftsAlpha);
         avatarResumeHoldView = topView;
         avatarResumeHoldDialogId = dialogId;
         avatarResumeHoldUntil = t() + AVATAR_RESUME_HOLD;
+    }
+
+    private void restoreVisibleAvatar(long eid) {
+        clearAvatarResumeHold();
+        pausedAvatarStates.remove(currentTopView);
+        avAlpha.remove(eid);
+        avTimes.remove(eid);
+        avBase.remove(eid);
+        avAnim.remove(eid);
+        avShow.remove(eid);
+        suppressGifts = false;
+        setAvAlpha(1f, 1f);
+    }
+
+    private boolean hasVisibleVideoFrame(ViewGroup host) {
+        return vidReady && videoFrameReady && vidFirstFrameTime > 0 && isVideoAttachedTo(host)
+                && host.getVisibility() == View.VISIBLE && host.getAlpha() > 0f
+                && videoTexture.isAvailable() && videoTexture.getWidth() > 0 && videoTexture.getHeight() > 0
+                && videoTexture.getVisibility() == View.VISIBLE && videoTexture.getAlpha() > 0f;
+    }
+
+    private boolean hasVisibleVideoCover(ViewGroup host) {
+        return host != null && vidFreeze != null && vidFreeze.getParent() == host
+                && vidFreeze.getVisibility() == View.VISIBLE && vidFreeze.getWidth() > 0 && vidFreeze.getHeight() > 0
+                && vidFreeze.getAlpha() > 0f && vidFreeze.getDrawable() != null;
+    }
+
+    private boolean canCoverAvatar(ViewGroup host, long eid) {
+        String path = frameBfByEid.get(eid);
+        if (path == null) return false;
+        if (isVideoAttachedTo(host) && !showingPh && !removalVideoHidden) {
+            if (hasVisibleVideoCover(host) || hasVisibleVideoFrame(host)) return true;
+        }
+        if (Boolean.TRUE.equals(frameIvByEid.get(eid))) return false;
+        if (okBmp(bannerBitmap(path)) || okBmp(xfadeBmp) && xfadeStart > 0) return true;
+        String old = photoFadeKey.get(eid);
+        return old != null && old.startsWith("f") && okBmp(bitmaps.get(old.substring(1)));
     }
 
     private void clearAvatarResumeHold() {
@@ -670,6 +757,12 @@ public final class BannerRenderer {
         if (prevTopView != topView) clearProfileInfoViewport();
         currentTopView = topView;
         if (topViewChanged) {
+            cancelResumeCapture();
+            releaseOutgoingAudio();
+            if (!isVideoAttachedTo(topView)) {
+                pauseBannerVideo();
+                stopBlur();
+            }
             clearBannerRemoval();
             profileCoveredByNavigation = false;
             videoHierarchyGeneration++;
@@ -841,6 +934,7 @@ public final class BannerRenderer {
         if (!isCurrentProfile(topView, account, dialogId) || !BannerConfig.enabled) return;
         if (visibility < 0.01f) {
             if (!videoPausedByTab) {
+                releaseOutgoingAudio();
                 cancelResumeCapture();
                 videoPausedByTab = true;
                 pauseBannerVideo();
@@ -1017,6 +1111,7 @@ public final class BannerRenderer {
         viewedAccount = -1; viewedProfileId = 0; maxVh = 0;
         curBf = null; curIv = false; curLoading = false;
         avViewsKey = 0; avLastAlpha = -1f; avLastGifts = -1f; avSvVis = -1;
+        entryAlpha = 1f;
         lastFadeA = -1f; lastFadeGifts = -1f; vidFirstFrameTime = 0;
         profileExitActive = false; profileExitEid = 0;
         profileExitAvatarAlpha = 1f; profileExitAvatarProgress = 1f;
@@ -1449,18 +1544,15 @@ public final class BannerRenderer {
             lastAudioExtra = extra;
 
             boolean wantHide = ctrl.shouldHideAvatar(eid);
-            boolean hide;
-            float avA0 = getOr(avAlpha, eid, 1f);
-            boolean hasFreeze = okBmp(freezeBmp);
-            boolean coldReveal = !hasFreeze && avA0 > 0.05f;
-            if (wantHide && iv && coldReveal) {
-                hide = vidReady && vidFirstFrameTime > 0;
-            } else if (wantHide && !iv && bf != null && coldReveal && !okBmp(xfadeBmp)) {
-                hide = okBmp(bannerBitmap(bf));
-            } else {
-                hide = wantHide;
+            boolean hide = wantHide && canCoverAvatar(topView, eid);
+            boolean entering = openAnim && playProfileAnimation == 1 && !profileClosing;
+            if (entering) entryAlpha = clamp01(expand);
+            else if (!hide || !avAnim.contains(eid)) entryAlpha = 1f;
+            if (removingPath == null && !hide && avAlpha.containsKey(eid)
+                    && !profileExitActive && (wantHide || !canCoverAvatar(topView, eid))) {
+                restoreVisibleAvatar(eid);
             }
-            updateAvFade(eid, removingPath == null && hide, now, openAnim, playProfileAnimation, expand);
+            updateAvFade(eid, removingPath == null && hide, now, openAnim, playProfileAnimation, entering ? 0f : expand);
             suppressGifts = hide && (getOr(avAlpha, eid, 1f) <= 0.05f);
             if (!avAnim.isEmpty()) postInv();
 
@@ -1554,6 +1646,10 @@ public final class BannerRenderer {
             frameBfByEid.put(eid, bf);
             frameIvByEid.put(eid, iv);
             }
+            AvatarFadeState state = pausedAvatarStates.get(topView);
+            if (state != null && state.dialogId == eid && getForegroundProgress(topView, viewedAccount, eid) <= 0f) {
+                state.restore();
+            }
             double now = t();
             if (bf != null && iv) {
                 sb = isVideoAttachedTo(topView) && pathEq(bf, curVidPath)
@@ -1593,7 +1689,7 @@ public final class BannerRenderer {
                     return;
                 } else {
                     clearAvatarResumeHold();
-                    float restoredAlpha = getOr(avAlpha, eid, 0f);
+                    float restoredAlpha = getOr(avBase, eid, getOr(avAlpha, eid, 0f));
                     if (restoredAlpha > 0.001f && restoredAlpha < 0.999f) {
                         avAnim.add(eid);
                         anchorFadeStart(eid, restoredAlpha, now);
@@ -1627,13 +1723,6 @@ public final class BannerRenderer {
             boolean hasBl = avBase.containsKey(eid);
             boolean isA = avAnim.contains(eid);
             if (ca < 0) {
-                if (exp > 0.05f) {
-                    float na = clamp01(exp);
-                    avBase.put(eid, 0f);
-                    avAlpha.put(eid, na);
-                    setAvAlpha(na, 0f);
-                    return;
-                }
                 if (!isA) {
                     avAnim.add(eid); avAlpha.put(eid, 1f); avTimes.put(eid, now);
                     setAvAlpha(1f, 1f); postInv();
@@ -1641,33 +1730,31 @@ public final class BannerRenderer {
                 return;
             }
             if (wasShowing) { avAnim.add(eid); anchorFadeStart(eid, ca, now); }
-            boolean inExp = exp > 0.02f || (hasBl && exp > 0.001f);
-            if (inExp) {
-                if (!hasBl) avBase.put(eid, ca);
-                avAnim.remove(eid);
-                float bl = getOr(avBase, eid, 0f);
-                float na = clamp01(bl + exp * (1f - bl));
-                if (Math.abs(na - ca) >= 0.002f) { setAvAlpha(na, bl); avAlpha.put(eid, na); }
-                return;
-            }
-            if (hasBl) {
-                avBase.remove(eid);
-                if (ca > 0.001f) {
-                    avAnim.add(eid); anchorFadeStart(eid, ca, now); postInv();
-                    return;
+            if (exp > 0f) {
+                float bl = getOr(avBase, eid, ca);
+                if (isA || wasShowing) {
+                    bl = (float) smoothFade((now - getOr(avTimes, eid, now)) / AV_HIDE_DUR);
+                    if (bl <= 0f) avAnim.remove(eid);
+                    else postInv();
                 }
-                avAlpha.put(eid, 0f); setAvAlpha(0f, 0f);
+                avBase.put(eid, bl);
+                float na = clamp01(bl + exp * (1f - bl));
+                if (Math.abs(na - ca) >= 0.002f || Math.abs(bl - lastFadeGifts) >= 0.002f
+                        || bl == 0f && lastFadeGifts != 0f) {
+                    setAvAlpha(na, bl);
+                    avAlpha.put(eid, na);
+                }
                 return;
             }
+            if (hasBl) avBase.remove(eid);
             if (!isA && !wasShowing) {
-                float na = clamp01(exp);
-                if (Math.abs(na - ca) >= 0.003f) { setAvAlpha(na, 0f); avAlpha.put(eid, na); }
+                if (ca != 0f || hasBl) { setAvAlpha(0f, 0f); avAlpha.put(eid, 0f); }
                 return;
             }
             double el = now - getOr(avTimes, eid, now);
             if (el < AV_HIDE_DUR) {
                 float fa = (float) smoothFade(el / AV_HIDE_DUR);
-                if (Math.abs(fa - ca) >= 0.003f) { setAvAlpha(fa, fa); avAlpha.put(eid, fa); }
+                if (hasBl || Math.abs(fa - ca) >= 0.003f) { setAvAlpha(fa, fa); avAlpha.put(eid, fa); }
                 postInv();
                 return;
             }
@@ -1708,10 +1795,10 @@ public final class BannerRenderer {
         }
         if (storyView != null) {
             try {
-                setViewAlphaIfNeeded(storyView, af);
+                setViewAlphaIfNeeded(storyView, viewedProfileId > 0 ? af * entryAlpha : af);
             } catch (Throwable ignored) {}
         }
-        setViewAlphaIfNeeded(giftsView, gf);
+        setViewAlphaIfNeeded(giftsView, gf * entryAlpha);
     }
 
     private static void setViewAlphaIfNeeded(View view, float alpha) {
@@ -1732,8 +1819,15 @@ public final class BannerRenderer {
                 return;
             }
             if (!ctrl.shouldHideAvatar(eid)) return;
-            if (!avAlpha.containsKey(eid)) return;
-            setAvAlpha(lastFadeA, lastFadeGifts);
+            Float target = avAlpha.get(eid);
+            if (target == null) return;
+            float alpha = target;
+            if (removingPath == null) {
+                boolean video = Boolean.TRUE.equals(frameIvByEid.get(eid));
+                float photo = video ? 0f : okBmp(xfadeBmp) ? 1f : lastPhotoAlpha;
+                if (photo < 1f) alpha = Math.max(alpha, 1f - Math.max(photo, videoVisualProgress()));
+            }
+            setAvAlpha(alpha, lastFadeGifts);
         } catch (Throwable ignored) {}
     }
 
@@ -1782,18 +1876,17 @@ public final class BannerRenderer {
     }
     private boolean isVideoAvatarStateSettled(long eid, float expand) {
         if (!ctrl.shouldHideAvatar(eid)) return !avAlpha.containsKey(eid);
-        return vidReady && vidFirstFrameTime > 0 && avAlpha.containsKey(eid)
+        return vidReady && vidFirstFrameTime > 0 && avAlpha.containsKey(eid) && canCoverAvatar(currentTopView, eid)
                 && Math.abs(getOr(avAlpha, eid, 1f) - clamp01(expand)) < .001f;
     }
 
     private float videoVisualProgress() {
         float progress = 0f;
         try {
-            if (videoTexture != null && videoTexture.getVisibility() == View.VISIBLE) {
+            if (hasVisibleVideoFrame(currentTopView)) {
                 progress = Math.max(progress, videoTexture.getAlpha());
             }
-            if (vidFreeze != null && vidFreeze.getVisibility() == View.VISIBLE
-                    && vidFreeze.getDrawable() != null) {
+            if (hasVisibleVideoCover(currentTopView)) {
                 progress = Math.max(progress, vidFreeze.getAlpha());
             }
         } catch (Throwable ignored) {}
@@ -1863,6 +1956,7 @@ public final class BannerRenderer {
                 }
                 fa = (int) (pr * 255);
                 if (fa < 1) {
+                    if (ownsXfade && removingPath == null && !okBmp(xfadeBmp)) lastPhotoAlpha = 0f;
                     if (ownsXfade) drawXfadeOnly(canvas, w, y1, extra);
                     postInv();
                     return;
@@ -1875,8 +1969,8 @@ public final class BannerRenderer {
             if (bw <= 0 || bh <= 0) return;
             if (y1 <= 0) return;
 
-            if (extra > maxEh) maxEh = extra;
-            float me = Math.max(maxEh, 400f);
+            if (ownsXfade && extra > maxEh) maxEh = extra;
+            float me = Math.max(Math.max(maxEh, extra), 400f);
             float coll = collapseEnvelope(clamp01(1.0 - extra / me));
             if (firstCommitTime > 0 && (now - firstCommitTime) < COLL_SETTLE) needInv = true;
 
@@ -1904,18 +1998,7 @@ public final class BannerRenderer {
                     final int generation = accountGeneration;
                     final int memory = memoryGeneration;
                     executor.submit(() -> {
-                        Bitmap bl = null;
-                        try {
-                            synchronized (ref) {
-                                if (okBmp(ref)) {
-                                    bl = ref.copy(Bitmap.Config.ARGB_8888, true);
-                                }
-                            }
-                            if (okBmp(bl)) {
-                                Utilities.stackBlurBitmap(bl, 25);
-                            }
-                        } catch (Throwable ignored) {}
-                        final Bitmap result = bl;
+                        final Bitmap result = preparePhotoBlur(ref);
                         AndroidUtilities.runOnUIThread(() -> {
                             try {
                                 if (isCurrentAccountGeneration(generation) && (memory == memoryGeneration || visibleBlurKeys().contains(bk))) {
@@ -1978,7 +2061,7 @@ public final class BannerRenderer {
                 }
                 float visFactor = xa > 0 ? 1f : ff;
                 if (!alphaComposite && !lite && okBmp(bb) && coll > 0.05f) {
-                    pBlur.setAlpha((int) (coll * 255 * ff * photoBlurProgress)); canvas.drawBitmap(bb, matrix, pBlur);
+                    pBlur.setAlpha((int) (coll * 255 * ff * photoBlurProgress)); drawPhotoBlur(canvas, bmp, bb, matrix);
                 }
                 int da = Math.min(100 + (int) (coll * 100), 220);
                 pDark.setARGB((int) (da * visFactor), 0, 0, 0); canvas.drawRect(0, 0, w, y1, pDark);
@@ -2023,7 +2106,7 @@ public final class BannerRenderer {
                 canvas.drawBitmap(incoming, matrix, pBmp);
                 if (!BannerConfig.liteMode && okBmp(incomingBlur) && coll > 0.05f) {
                     pBlur.setAlpha((int) (coll * 255 * blurProgress));
-                    canvas.drawBitmap(incomingBlur, matrix, pBlur);
+                    drawPhotoBlur(canvas, incoming, incomingBlur, matrix);
                 }
             } finally {
                 canvas.restoreToCount(next);
@@ -2080,7 +2163,7 @@ public final class BannerRenderer {
         PhotoBlur blur = blurBmps.get(key);
         if (blur == null || !okBmp(blur.bitmap)) return;
         pBlur.setAlpha((int) (coll * 255 * blur.progress(now)));
-        canvas.drawBitmap(blur.bitmap, transform, pBlur);
+        drawPhotoBlur(canvas, bitmap, blur.bitmap, transform);
     }
 
     private void initPaints() {
@@ -2092,6 +2175,64 @@ public final class BannerRenderer {
         }
     }
 
+    private static final int MAX_BLUR_PIXELS = 768 * 768;
+    private static final int PHOTO_BLUR_RADIUS = 25;
+    private final Matrix photoBlurMatrix = new Matrix();
+
+    private void drawPhotoBlur(Canvas canvas, Bitmap photo, Bitmap blurred, Matrix transform) {
+        if (photo.getWidth() == blurred.getWidth() && photo.getHeight() == blurred.getHeight()) {
+            canvas.drawBitmap(blurred, transform, pBlur);
+        } else {
+            photoBlurMatrix.set(transform);
+            photoBlurMatrix.preScale((float) photo.getWidth() / blurred.getWidth(), (float) photo.getHeight() / blurred.getHeight());
+            canvas.drawBitmap(blurred, photoBlurMatrix, pBlur);
+        }
+    }
+
+    private static Bitmap preparePhotoBlur(Bitmap source) {
+        if (source == null) return null;
+        Bitmap result = null;
+        int sample = 1;
+        try {
+            synchronized (source) {
+                if (!okBmp(source)) return null;
+                int width = source.getWidth(), height = source.getHeight();
+                while ((long) ((width + sample / 2) / sample) * ((height + sample / 2) / sample) > MAX_BLUR_PIXELS) {
+                    sample *= 2;
+                }
+                if (sample == 1) {
+                    result = source.copy(Bitmap.Config.ARGB_8888, true);
+                } else {
+                    Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG);
+                    Matrix half = new Matrix();
+                    half.setScale(0.5f, 0.5f);
+                    Bitmap input = source;
+                    for (int step = 2; step <= sample; step *= 2) {
+                        int w = Math.max(1, (width + step / 2) / step);
+                        int h = Math.max(1, (height + step / 2) / step);
+                        if (Build.VERSION.SDK_INT >= 26 && source.getColorSpace() != null) {
+                            result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888, source.hasAlpha(), source.getColorSpace());
+                        } else {
+                            result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                        }
+                        Shader shader = new android.graphics.BitmapShader(input, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                        shader.setLocalMatrix(half);
+                        filter.setShader(shader);
+                        new Canvas(result).drawPaint(filter);
+                        filter.setShader(null);
+                        if (input != source) recycle(input);
+                        input = result;
+                    }
+                }
+            }
+            if (okBmp(result)) Utilities.stackBlurBitmap(result, Math.max(1, Math.round((PHOTO_BLUR_RADIUS + 1f) / sample) - 1));
+            return result;
+        } catch (Throwable ignored) {
+            recycle(result);
+            return null;
+        }
+    }
+
     private Bitmap decodeCapped(String path) {
         try {
             if (path == null || !new File(path).exists()) return null;
@@ -2100,10 +2241,24 @@ public final class BannerRenderer {
             int w = o.outWidth, h = o.outHeight;
             if (w <= 0 || h <= 0) return null;
             int s = 1;
-            while (w / s > BMP_MAX || h / s > BMP_MAX) s *= 2;
+            while (Math.max(w, h) > (long) BMP_MAX * s) s *= 2;
             BitmapFactory.Options o2 = new BitmapFactory.Options();
             o2.inSampleSize = s; o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            return BitmapFactory.decodeFile(path, o2);
+            Bitmap source = BitmapFactory.decodeFile(path, o2);
+            if (source == null) return null;
+            android.util.Pair<Integer, Integer> orientation = AndroidUtilities.getImageOrientation(path);
+            if (orientation.first == 0 && orientation.second == 0) return source;
+            Matrix transform = new Matrix();
+            transform.setRotate(orientation.first);
+            if (orientation.second == 1) transform.postScale(-1, 1);
+            if (orientation.second == 2) transform.postScale(1, -1);
+            Bitmap oriented = null;
+            try {
+                oriented = Bitmap.createBitmap(source, 0, 0, source.getWidth(), source.getHeight(), transform, false);
+                return oriented;
+            } finally {
+                if (oriented != source) recycle(source);
+            }
         } catch (Throwable t) {
             return null;
         }
@@ -2146,10 +2301,10 @@ public final class BannerRenderer {
             MessagesController mc = MessagesController.getInstance(account);
             TLRPC.FileLocation fl = null;
             if (eid > 0) {
-                TLRPC.User u = mc.getUser(eid);
+                TLGen_User u = mc.getUser(eid);
                 if (u != null && u.photo != null) fl = u.photo.photo_big;
             } else {
-                TLRPC.Chat c = mc.getChat(-eid);
+                TLGen_Chat c = mc.getChat(-eid);
                 if (c != null && c.photo != null) fl = c.photo.photo_big;
             }
             if (fl == null) return null;
@@ -2276,6 +2431,7 @@ public final class BannerRenderer {
         cancelResumeCapture();
         profileExitActive = true;
         profileExitEid = eid;
+        profileExitVideoSession = videoSessionId;
         profileExitAvatarProgress = 1f;
         float liveAvatarAlpha = lastFadeA >= 0f
                 ? clamp01(lastFadeA)
@@ -2295,7 +2451,7 @@ public final class BannerRenderer {
                 && videoTexture.isHardwareAccelerated()
                 && videoPlayer.isPlaying()) {
             try {
-                videoPlayer.pause();
+                pauseBannerVideo();
                 motionExitPausedPlayer = videoPlayer;
                 motionExitPausedSession = videoSessionId;
                 stopBlur();
@@ -2327,11 +2483,13 @@ public final class BannerRenderer {
     public void endProfileExit(ViewGroup topView, int account, long eid) {
         if (!isCurrentProfile(topView, account, eid)) return;
         if (!profileExitActive || profileExitEid != eid) return;
-        try { if (videoTexture != null) videoTexture.setAlpha(profileExitTextureAlpha); } catch (Throwable ignored) {}
-        try { if (vidFreeze != null) vidFreeze.setAlpha(profileExitFreezeAlpha); } catch (Throwable ignored) {}
-        try { if (vidBlur != null) vidBlur.setAlpha(profileExitBlurAlpha); } catch (Throwable ignored) {}
-        try { if (vidContrast != null) vidContrast.setAlpha(profileExitContrastAlpha); } catch (Throwable ignored) {}
-        try { if (vidDark != null) vidDark.setAlpha(profileExitDarkAlpha); } catch (Throwable ignored) {}
+        if (profileExitVideoSession == videoSessionId) {
+            try { if (videoTexture != null) videoTexture.setAlpha(profileExitTextureAlpha); } catch (Throwable ignored) {}
+            try { if (vidFreeze != null) vidFreeze.setAlpha(profileExitFreezeAlpha); } catch (Throwable ignored) {}
+            try { if (vidBlur != null) vidBlur.setAlpha(profileExitBlurAlpha); } catch (Throwable ignored) {}
+            try { if (vidContrast != null) vidContrast.setAlpha(profileExitContrastAlpha); } catch (Throwable ignored) {}
+            try { if (vidDark != null) vidDark.setAlpha(profileExitDarkAlpha); } catch (Throwable ignored) {}
+        }
         if (avatarContainer != null) {
             setViewAlphaIfNeeded(avatarContainer, profileExitAvatarAlpha);
         } else {
@@ -2340,6 +2498,10 @@ public final class BannerRenderer {
         profileExitActive = false;
         profileExitEid = 0;
         profileExitAvatarProgress = 1f;
+        if (videoFrameReady && vidFirstFrameTime > 0 && !waitFrame && removingPath == null
+                && isVideoAttachedTo(topView) && videoReplacementInFlight()) {
+            resumeFadeWaitingForFrame = true;
+        }
         if (profileInfoViewport != null && profileInfoViewport.frozen) {
             clearProfileInfoViewport();
         }
@@ -2355,6 +2517,7 @@ public final class BannerRenderer {
             startBlur();
         } else if (pausedPlayer != null && pausedPlayer == videoPlayer && pausedSession == videoSessionId
                 && topView != null && !topView.isShown()) {
+            profileCoveredByNavigation = true;
             motionExitPausedPlayer = pausedPlayer;
             motionExitPausedSession = pausedSession;
         }
@@ -2658,7 +2821,7 @@ public final class BannerRenderer {
         try {
             if (t() - getOrD(failVids, path) < FAIL_CD_S) { clearProfileInfoViewport(); return false; }
             File f = new File(path);
-            if (!f.exists() || f.length() < MIN_VID) {
+            if (!BannerController.validFileSize(f)) {
                 clearProfileInfoViewport();
                 failVids.put(path, t()); return false;
             }
@@ -2822,6 +2985,7 @@ public final class BannerRenderer {
             if (profileInfoViewport != null) syncVideoViewport(vh);
             VideoPlayer p = videoPlayer;
             if (p != null) {
+                try { p.setPlaybackEnvelope(0f); } catch (Throwable ignored) {}
                 try { p.setTextureView(videoTexture); } catch (Throwable ignored) {}
                 try { updateVidTransform(0, 0); } catch (Throwable ignored) {}
                 boolean playGate = vidReady && !appPaused && isProfileOpen && !videoPausedByTab && !overlayOpen && !profileCoveredByNavigation;
@@ -3147,6 +3311,7 @@ public final class BannerRenderer {
         vidFreeze.setVisibility(View.VISIBLE);
         Bitmap previous = videoCrossfadeBitmap;
         videoCrossfadeBitmap = frame;
+        videoCoverSession = videoSessionId;
         if (previous != frame) recycle(previous);
         resumeFadeWaitingForFrame = true;
     }
@@ -3155,7 +3320,12 @@ public final class BannerRenderer {
                 || overlayOpen || !isProfileOpen || profileExitActive || removingPath != null
                 || !isVideoAttachedTo(currentTopView)) return;
         resumeFadeWaitingForFrame = false;
-        doFreezeSwap(videoTexture, vidFreeze, videoCrossfadeBitmap, RESUME_FADE);
+        if (okBmp(videoCrossfadeBitmap)) {
+            doFreezeSwap(videoTexture, vidFreeze, videoCrossfadeBitmap, RESUME_FADE);
+        } else if (videoFrameReady && vidFirstFrameTime > 0 && !waitFrame && videoTexture.isAvailable()) {
+            videoTexture.animate().alpha(1f).setDuration(VID_FADE)
+                    .setInterpolator(new AccelerateDecelerateInterpolator()).start();
+        }
     }
 
     private void fadeInFreeze(ImageView fv, Bitmap bmp) {
@@ -3234,6 +3404,57 @@ public final class BannerRenderer {
         }
     }
 
+    private void resetVideoSurface() {
+        final boolean resumePending = resumeCaptureTimeout != null;
+        cancelResumeCapture();
+        resumeFadeWaitingForFrame = false;
+        final float alpha = clamp01(videoTexture.getAlpha());
+        final boolean keepFrame = videoFrameReady && vidFirstFrameTime > 0 && alpha > 0f
+                && isVideoAttachedTo(currentTopView) && !showingPh && !removalVideoHidden
+                && removingPath == null && vidFreeze != null && vidFreeze.getParent() == currentTopView
+                && pathEq(curVidPath, frameBfByEid.get(viewedProfileId));
+        videoDecoderFrameReady = false;
+        videoFrameReady = false;
+        vidFirstFrameTime = 0;
+        waitFrame = true;
+        videoTexture.animate().cancel();
+        videoTexture.setAlpha(0f);
+        profileExitTextureAlpha = 0f;
+
+        Bitmap previous = videoCrossfadeBitmap;
+        videoCrossfadeBitmap = null;
+        final boolean sameVideo = videoCoverSession == videoSessionId && okBmp(previous);
+        videoCoverSession = -1;
+        float opacity = alpha;
+        if (previous != null && vidFreeze != null) {
+            vidFreeze.animate().withEndAction(null).cancel();
+            if (sameVideo && vidFreeze.getVisibility() == View.VISIBLE) {
+                opacity += (1f - alpha) * clamp01(vidFreeze.getAlpha());
+            }
+            vidFreeze.setImageDrawable(null);
+            vidFreeze.setAlpha(0f);
+        }
+        if (keepFrame) {
+            if (!captureFreezeFrame() && sameVideo && !okBmp(freezeBmp)) {
+                freezeBmp = previous;
+                frozenPath = curVidPath;
+            }
+            if (okBmp(freezeBmp) && pathEq(frozenPath, curVidPath)) {
+                vidFreeze.setImageBitmap(freezeBmp);
+                vidFreeze.setVisibility(View.VISIBLE);
+                vidFreeze.setAlpha(opacity);
+                if (opacity < 1f) {
+                    freshCoverReveal = true;
+                    freshCoverRevealElapsed = Math.acos(1.0 - 2.0 * opacity) / Math.PI * VID_FADE / 1000.0;
+                    freshCoverRevealTick = 0;
+                }
+            }
+        }
+        if (previous != freezeBmp) recycle(previous);
+        if (profileExitActive) profileExitFreezeAlpha = vidFreeze == null ? 0f : vidFreeze.getAlpha();
+        if (resumePending) resumePlayerIfReady();
+    }
+
     private void dismissFreeze() {
         try {
             if (!videoFrameReady || !isVideoAttachedTo(currentTopView) || !videoTexture.isAvailable()) return;
@@ -3248,6 +3469,7 @@ public final class BannerRenderer {
             waitFrame = false;
             vidFirstFrameTime = t();
             TextureView tex = videoTexture; ImageView fv = vidFreeze;
+            videoCoverSession = pathEq(frozenPath, curVidPath) ? videoSessionId : -1;
             frozenPath = null;
             boolean coverVisible = fv != null && fv.getVisibility() == View.VISIBLE
                     && fv.getAlpha() > 0.5f && fv.getDrawable() != null;
@@ -3616,6 +3838,12 @@ public final class BannerRenderer {
             try {
                 if (!isCurrentVideoSession(sessionId, player, cp)) return;
                 if (playbackState == 3 && !vidReady) {
+                    if (!player.isPlaying() && lifecyclePausedPlayer != player
+                            && player.canAutoStartTransientPlayback()) {
+                        lifecyclePausedPlayer = player;
+                        lifecyclePausedSession = sessionId;
+                        lifecycleResumeWanted = true;
+                    }
                     vidReady = true;
                     failVids.remove(cp);
                     lastFxExtra = -1; lastFxExpand = -1;
@@ -3683,7 +3911,16 @@ public final class BannerRenderer {
             } catch (Throwable ignored) {}
         }
 
-        @Override public boolean onSurfaceDestroyed(SurfaceTexture surfaceTexture) { return false; }
+        @Override public boolean onSurfaceDestroyed(SurfaceTexture surfaceTexture) {
+            if (surfaceTexture != null && isCurrentVideoSession(sessionId, player, cp)
+                    && videoTexture != null && videoTexture.getSurfaceTexture() == surfaceTexture) {
+                resetVideoSurface();
+                releaseOutgoingAudio();
+                applyAudioVolume(lastAudioExtra);
+                invalidateTopView();
+            }
+            return false;
+        }
     }
     private static final class PhotoBlur {
         final Bitmap bitmap;

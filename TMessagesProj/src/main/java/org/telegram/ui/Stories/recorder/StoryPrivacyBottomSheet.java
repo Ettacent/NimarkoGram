@@ -75,7 +75,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_phone;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BackDrawable;
@@ -138,7 +138,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     public static final int TYPE_EVERYONE = 4;
     public static final int TYPE_AS_MESSAGE = 5;
 
-    public TLRPC.InputPeer selectedPeer;
+    public TLGen_InputPeer selectedPeer;
 
     private final ArrayList<Long> excludedEveryone = new ArrayList<>();
     private final HashMap<Long, ArrayList<Long>> excludedEveryoneByGroup = new HashMap<>();
@@ -407,8 +407,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                             selectedUsersByGroup.remove(id);
                             updateSpans(true);
                         } else {
-                            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(id);
-                            TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(id);
+                            TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(id);
+                            TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(id);
                             if (chatFull != null && chatFull.participants != null && chatFull.participants.participants != null && !chatFull.participants.participants.isEmpty() && chatFull.participants.participants.size() >= (chatFull.participants_count - 1)) {
                                 selectChat(id, chatFull.participants);
                             } else {
@@ -422,7 +422,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                                 MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
                                 storage.getStorageQueue().postRunnable(() -> {
                                     boolean isChannel = ChatObject.isChannel(chat);
-                                    TLRPC.ChatFull info = storage.loadChatInfoInQueue(id, isChannel, true, true, 0);
+                                    TLGen_ChatFull info = storage.loadChatInfoInQueue(id, isChannel, true, true, 0);
                                     if (info == null || info.participants == null || info.participants.participants != null && info.participants.participants.size() < (info.participants_count - 1)) {
                                         AndroidUtilities.runOnUIThread(() -> {
                                             if (isChannel) {
@@ -434,7 +434,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                                                     if (participants == null || participants.participants.isEmpty()) {
                                                         return;
                                                     }
-                                                    TLRPC.ChatParticipants participantsObj = new TLRPC.TL_chatParticipants();
+                                                    TLGen_ChatParticipants participantsObj = new TLGen_ChatParticipants_chatParticipants();
                                                     for (int i = 0; i < participants.participants.size(); ++i) {
                                                         TLRPC.ChannelParticipant participant = participants.participants.get(i);
                                                         TLRPC.TL_chatParticipant chatParticipant = new TLRPC.TL_chatParticipant();
@@ -513,7 +513,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         }
                     } else if (item.resId == 1) {
                         keepOnMyPage = cell.isChecked();
-                        final boolean isChannel = selectedPeer instanceof TLRPC.TL_inputPeerChannel;
+                        final boolean isChannel = selectedPeer instanceof TLGen_InputPeer_inputPeerChannel;
                         if (keepOnMyPage) {
                             BulletinFactory.of(container, resourcesProvider)
                                     .createSimpleBulletin(R.raw.msg_story_keep, getString(isChannel ? R.string.StoryChannelEnableKeep : R.string.StoryEnableKeep), 4)
@@ -564,14 +564,14 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER, resourcesProvider);
                         progressDialog.showDelayed(500);
 
-                        final TL_phone.getGroupCallStreamRtmpUrl req = new TL_phone.getGroupCallStreamRtmpUrl();
+                        final TLMethod_phone_getGroupCallStreamRtmpUrl req = new TLMethod_phone_getGroupCallStreamRtmpUrl();
                         req.live_story = true;
-                        req.peer = selectedPeer == null ? new TLRPC.TL_inputPeerSelf() : selectedPeer;
+                        req.peer = selectedPeer == null ? new TLGen_InputPeer_inputPeerSelf() : selectedPeer;
                         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                             progressDialog.dismiss();
-                            if (res instanceof TL_phone.groupCallStreamRtmpUrl) {
+                            if (res instanceof TLGen_phone_GroupCallStreamRtmpUrl) {
                                 final CreateRtmpStreamBottomSheet[] sheet = new CreateRtmpStreamBottomSheet[1];
-                                sheet[0] = new CreateRtmpStreamBottomSheet(getContext(), currentAccount, req, ((TL_phone.groupCallStreamRtmpUrl) res), liveSettings ? null : progress -> {
+                                sheet[0] = new CreateRtmpStreamBottomSheet(getContext(), currentAccount, req, ((TLGen_phone_GroupCallStreamRtmpUrl) res), liveSettings ? null : progress -> {
                                     isRtmpStream = true;
                                     sheet[0].dismiss();
                                     updateItems(true);
@@ -739,7 +739,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         @Override
         public void didReceivedNotification(int id, int account, Object... args) {
             if (id == NotificationCenter.chatInfoDidLoad && account == currentAccount && ownsAccount()) {
-                TLRPC.ChatFull chatFull = (TLRPC.ChatFull) args[0];
+                TLGen_ChatFull chatFull = (TLGen_ChatFull) args[0];
                 if (chatFull == null || progressDialog == null || waitingForChatId != chatFull.id) {
                     return;
                 }
@@ -750,11 +750,11 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             }
         }
 
-        private void selectChat(long id, TLRPC.ChatParticipants participants) {
+        private void selectChat(long id, TLGen_ChatParticipants participants) {
             selectChat(id, participants, false);
         }
 
-        private void selectChat(long id, TLRPC.ChatParticipants participants, boolean retried) {
+        private void selectChat(long id, TLGen_ChatParticipants participants, boolean retried) {
             if (!ownsAccount() || busy() || viewPager.getCurrentView() != this) return;
             if (progressDialog != null && waitingForChatId == id) {
                 progressDialog.dismissUnless(350);
@@ -790,7 +790,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             if (participants != null && participants.participants != null) {
                 for (int i = 0; i < participants.participants.size(); ++i) {
                     long userId = participants.participants.get(i).user_id;
-                    TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(userId);
+                    TLGen_User user = MessagesController.getInstance(currentAccount).getUser(userId);
                     if (user != null && !UserObject.isUserSelf(user) && !user.bot && user.id != 777000 && userId != 0) {
                         if (mustBeContacts && !user.contact) {
                             nonContactsUsers.add(userId);
@@ -899,7 +899,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 }
                 applyCloseFriends();
                 final HashSet<Long> requested = mergeUsers(selectedUsers, selectedUsersByGroup);
-                TLRPC.TL_editCloseFriends req = new TLRPC.TL_editCloseFriends();
+                TLMethod_contacts_editCloseFriends req = new TLMethod_contacts_editCloseFriends();
                 req.id.addAll(requested);
                 int revision = ++selectionVersion;
                 button.setLoading(true);
@@ -918,16 +918,16 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 int requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                     AndroidUtilities.cancelRunOnUIThread(timeout);
                     if (!InAppNotifications.isCurrent(currentAccount, ownerId, ownerSession)) return;
-                    boolean saved = err == null && res instanceof TLRPC.TL_boolTrue;
+                    boolean saved = err == null && TLGen_Bool.boolTrue.is(res);
                     if (revision != selectionVersion) {
                         if (saved) reconcileCloseFriends();
                         return;
                     }
                     savingAudience = false;
                     if (saved) {
-                        ArrayList<TLRPC.User> changed = new ArrayList<>();
+                        ArrayList<TLGen_User> changed = new ArrayList<>();
                         for (TLObject contact : getContacts()) {
-                            TLRPC.User user = (TLRPC.User) contact;
+                            TLGen_User user = (TLGen_User) contact;
                             boolean selected = requested.contains(user.id);
                             if (selected == user.close_friend) continue;
                             user.close_friend = selected;
@@ -1121,7 +1121,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         private void applyCloseFriends() {
             HashSet<Long> users = new HashSet<>();
             for (TLObject contact : getCloseFriends()) {
-                if (contact instanceof TLRPC.User) users.add(((TLRPC.User) contact).id);
+                if (contact instanceof TLGen_User) users.add(((TLGen_User) contact).id);
             }
             applyChanges(users);
         }
@@ -1178,7 +1178,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 ItemInner item;
                 containsHeader = false;
                 sectionCell.setVisibility(View.GONE);
-                List<TLRPC.InputPeer> sendAs = MessagesController.getInstance(currentAccount).getStoriesController().sendAs;
+                List<TLGen_InputPeer> sendAs = MessagesController.getInstance(currentAccount).getStoriesController().sendAs;
                 boolean containsPrivacy = true, isChannel = false;
                 ItemInner pad = ItemInner.asPad(24);
                 items.add(pad);
@@ -1200,22 +1200,22 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 } else {
                     items.add(ItemInner.asHeaderCell(getString(isLive ? R.string.StoryLivePrivacyPublishAs : R.string.StoryPrivacyPublishAs)));
                     pad.subtractHeight += dp(50);
-                    if (selectedPeer == null || selectedPeer instanceof TLRPC.TL_inputPeerSelf) {
-                        TLRPC.User me = UserConfig.getInstance(currentAccount).getCurrentUser();
+                    if (selectedPeer == null || selectedPeer instanceof TLGen_InputPeer_inputPeerSelf) {
+                        TLGen_User me = UserConfig.getInstance(currentAccount).getCurrentUser();
                         items.add(ItemInner.asUser(me, false, false).asSendAs());
                         pad.subtractHeight += dp(62);
-                    } else if (selectedPeer instanceof TLRPC.TL_inputPeerUser) {
-                        TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(selectedPeer.user_id);
+                    } else if (selectedPeer instanceof TLGen_InputPeer_inputPeerUser) {
+                        TLGen_User user = MessagesController.getInstance(currentAccount).getUser(selectedPeer.user_id);
                         items.add(ItemInner.asUser(user, false, false).asSendAs());
                         pad.subtractHeight += dp(62);
-                    } else if (selectedPeer instanceof TLRPC.TL_inputPeerChannel) {
-                        TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(selectedPeer.channel_id);
+                    } else if (selectedPeer instanceof TLGen_InputPeer_inputPeerChannel) {
+                        TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(selectedPeer.channel_id);
                         items.add(ItemInner.asChat(chat, false).asSendAs());
                         containsPrivacy = false;
                         isChannel = ChatObject.isChannelAndNotMegaGroup(chat);
                         pad.subtractHeight += dp(62 + 42);
-                    } else if (selectedPeer instanceof TLRPC.TL_inputPeerChat) {
-                        TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(selectedPeer.chat_id);
+                    } else if (selectedPeer instanceof TLGen_InputPeer_inputPeerChat) {
+                        TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(selectedPeer.chat_id);
                         items.add(ItemInner.asChat(chat, false).asSendAs());
                         containsPrivacy = false;
                         pad.subtractHeight += dp(62 + 42);
@@ -1252,8 +1252,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     ArrayList<TLObject> closeFriends = getCloseFriends();
                     items.add(item = ItemInner.asType(TYPE_CLOSE_FRIENDS, selectedType == TYPE_CLOSE_FRIENDS, closeFriends.size()));
                     pad.subtractHeight += dp(56);
-                    if (closeFriends.size() == 1 && closeFriends.get(0) instanceof TLRPC.User) {
-                        item.user = (TLRPC.User) closeFriends.get(0);
+                    if (closeFriends.size() == 1 && closeFriends.get(0) instanceof TLGen_User) {
+                        item.user = (TLGen_User) closeFriends.get(0);
                     }
                     items.add(item = ItemInner.asType(TYPE_SELECTED_CONTACTS, selectedType == TYPE_SELECTED_CONTACTS, selectedContactsCount));
                     pad.subtractHeight += dp(56);
@@ -1501,11 +1501,11 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         for (int i = 0; i < allOtherUsers.size(); ++i) {
                             TLObject object = allOtherUsers.get(i);
                             boolean selected = false;
-                            if (object instanceof TLRPC.User) {
-                                TLRPC.User user = (TLRPC.User) object;
+                            if (object instanceof TLGen_User) {
+                                TLGen_User user = (TLGen_User) object;
                                 selected = selectedUsers.contains(user.id);
-                            } else if (object instanceof TLRPC.Chat) {
-                                TLRPC.Chat chat = (TLRPC.Chat) object;
+                            } else if (object instanceof TLGen_Chat) {
+                                TLGen_Chat chat = (TLGen_Chat) object;
                                 selected = selectedUsersByGroup.containsKey(chat.id);
                             }
                             if (selected) {
@@ -1515,15 +1515,15 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     }
                     for (int i = 0; i < atTop.size(); ++i) {
                         TLObject object = atTop.get(i);
-                        if (object instanceof TLRPC.User) {
-                            TLRPC.User user = (TLRPC.User) object;
+                        if (object instanceof TLGen_User) {
+                            TLGen_User user = (TLGen_User) object;
                             final boolean checked = selectedUsers.contains(user.id);
                             final boolean halfChecked = !checked && allSelectedUsers.contains(user.id);
                             items.add(ItemInner.asUser(user, checked, halfChecked).red(pageType == PAGE_TYPE_EXCLUDE_CONTACTS || pageType == PAGE_TYPE_EXCLUDE_EVERYONE));
                             h += dp(56);
                             count++;
-                        } else if (object instanceof TLRPC.Chat) {
-                            TLRPC.Chat chat = (TLRPC.Chat) object;
+                        } else if (object instanceof TLGen_Chat) {
+                            TLGen_Chat chat = (TLGen_Chat) object;
                             items.add(ItemInner.asChat(chat, selectedUsersByGroup.containsKey(chat.id)).red(pageType == PAGE_TYPE_EXCLUDE_CONTACTS || pageType == PAGE_TYPE_EXCLUDE_EVERYONE));
                             h += dp(56);
                             count++;
@@ -1535,15 +1535,15 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     if (!searching && atTop.contains(object) || !match(object, q)) {
                         continue;
                     }
-                    if (object instanceof TLRPC.User) {
-                        TLRPC.User user = (TLRPC.User) object;
+                    if (object instanceof TLGen_User) {
+                        TLGen_User user = (TLGen_User) object;
                         final boolean checked = selectedUsers.contains(user.id);
                         final boolean halfChecked = !checked && allSelectedUsers.contains(user.id);
                         items.add(ItemInner.asUser(user, checked, halfChecked).red(pageType == PAGE_TYPE_EXCLUDE_CONTACTS || pageType == PAGE_TYPE_EXCLUDE_EVERYONE));
                         h += dp(56);
                         count++;
-                    } else if (object instanceof TLRPC.Chat) {
-                        TLRPC.Chat chat = (TLRPC.Chat) object;
+                    } else if (object instanceof TLGen_Chat) {
+                        TLGen_Chat chat = (TLGen_Chat) object;
                         items.add(ItemInner.asChat(chat, selectedUsersByGroup.containsKey(chat.id)).red(pageType == PAGE_TYPE_EXCLUDE_CONTACTS || pageType == PAGE_TYPE_EXCLUDE_EVERYONE));
                         h += dp(56);
                         count++;
@@ -1585,8 +1585,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             if (TextUtils.isEmpty(q)) {
                 return true;
             }
-            if (obj instanceof TLRPC.User) {
-                TLRPC.User user = (TLRPC.User) obj;
+            if (obj instanceof TLGen_User) {
+                TLGen_User user = (TLGen_User) obj;
                 String name = translitSafe(UserObject.getUserName(user)).toLowerCase();
                 if (name.startsWith(q) || name.contains(" " + q)) {
                     return true;
@@ -1596,9 +1596,9 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     return true;
                 }
                 if (user.usernames != null) {
-                    ArrayList<TLRPC.TL_username> usernames = user.usernames;
+                    ArrayList<TLGen_Username> usernames = user.usernames;
                     for (int j = 0; j < usernames.size(); ++j) {
-                        TLRPC.TL_username username2 = usernames.get(j);
+                        TLGen_Username username2 = usernames.get(j);
                         if (!username2.active) {
                             continue;
                         }
@@ -1608,8 +1608,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         }
                     }
                 }
-            } else if (obj instanceof TLRPC.Chat) {
-                TLRPC.Chat chat = (TLRPC.Chat) obj;
+            } else if (obj instanceof TLGen_Chat) {
+                TLGen_Chat chat = (TLGen_Chat) obj;
                 String name = translitSafe(chat.title).toLowerCase();
                 if (name.startsWith(q) || name.contains(" " + q)) {
                     return true;
@@ -1619,9 +1619,9 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     return true;
                 }
                 if (chat.usernames != null) {
-                    ArrayList<TLRPC.TL_username> usernames = chat.usernames;
+                    ArrayList<TLGen_Username> usernames = chat.usernames;
                     for (int j = 0; j < usernames.size(); ++j) {
-                        TLRPC.TL_username username2 = usernames.get(j);
+                        TLGen_Username username2 = usernames.get(j);
                         if (!username2.active) {
                             continue;
                         }
@@ -2247,7 +2247,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     private Object pendingSubmission;
     private boolean startingLive;
 
-    boolean beginLive(TLRPC.InputPeer peer, StoryPrivacy privacy) {
+    boolean beginLive(TLGen_InputPeer peer, StoryPrivacy privacy) {
         if (startingLive || !isLive || liveSettings || !canSubmit(peer, privacy)) return false;
         startingLive = true;
         return true;
@@ -2258,7 +2258,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         return savingAudience || pendingSubmission != null;
     }
 
-    boolean canSubmit(TLRPC.InputPeer peer, StoryPrivacy privacy) {
+    boolean canSubmit(TLGen_InputPeer peer, StoryPrivacy privacy) {
         return pendingSubmission != null && ownsAccount() && selectedPeer == peer
                 && (!personalAudience() || privacy != null && privacy.hasCompleteRules());
     }
@@ -2487,7 +2487,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     private void resolveUsers(ArrayList<Long> missing, Runnable resume) {
         final MessagesController controller = MessagesController.getInstance(currentAccount);
         final int revision = ++selectionVersion;
-        final TLRPC.InputPeer peer = selectedPeer;
+        final TLGen_InputPeer peer = selectedPeer;
         final View active = viewPager.getCurrentView();
         final Page page = active instanceof Page ? (Page) active : null;
         savingAudience = true;
@@ -2503,7 +2503,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         AndroidUtilities.runOnUIThread(timeout, 15000);
         MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
         if (!storage.getStorageQueue().postRunnable(() -> {
-            ArrayList<TLRPC.User> users = storage.getUsers(missing);
+            ArrayList<TLGen_User> users = storage.getUsers(missing);
             AndroidUtilities.runOnUIThread(() -> {
                 AndroidUtilities.cancelRunOnUIThread(timeout);
                 if (revision != selectionVersion) return;
@@ -2532,11 +2532,11 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             for (int i = 0; i < warnUsers.size(); ++i) {
                 String username = warnUsers.get(i);
                 TLObject obj = messagesController.getUserOrChat(username);
-                if (!(obj instanceof TLRPC.User)) {
+                if (!(obj instanceof TLGen_User)) {
                     continue;
                 }
-                TLRPC.User user = (TLRPC.User) obj;
-                TLRPC.User user2 = messagesController.getUser(user.id);
+                TLGen_User user = (TLGen_User) obj;
+                TLGen_User user2 = messagesController.getUser(user.id);
                 if (user2 != null) {
                     user = user2;
                 }
@@ -2729,7 +2729,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             boolean allowScreenshots,
             boolean keepInProfile,
             boolean isRtmpStream,
-            TLRPC.InputPeer peer,
+            TLGen_InputPeer peer,
             int pricePerComment,
             Runnable loaded,
             Runnable cancelled
@@ -2740,7 +2740,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     private DoneCallback onDone;
     private Utilities.Callback<StoryPrivacy> onDismiss;
     private Utilities.Callback<ArrayList<Long>> onDone2;
-    private Utilities.Callback<TLRPC.InputPeer> onSelectedPeer;
+    private Utilities.Callback<TLGen_InputPeer> onSelectedPeer;
     private Utilities.Callback<HashSet<Integer>> onSelectedAlbums;
     private boolean applyWhenDismiss = false;
     private boolean allowSmallChats = true;
@@ -2758,7 +2758,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         this.onDone2 = onDone2;
         return this;
     }
-    public StoryPrivacyBottomSheet whenSelectedPeer(Utilities.Callback<TLRPC.InputPeer> onSelectedPeer) {
+    public StoryPrivacyBottomSheet whenSelectedPeer(Utilities.Callback<TLGen_InputPeer> onSelectedPeer) {
         this.onSelectedPeer = onSelectedPeer;
         return this;
     }
@@ -2828,7 +2828,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         return this;
     }
 
-    public StoryPrivacyBottomSheet setPeer(TLRPC.InputPeer inputPeer) {
+    public StoryPrivacyBottomSheet setPeer(TLGen_InputPeer inputPeer) {
         selectedPeer = inputPeer;
         selectedAlbums.clear();
         View[] viewPages = viewPager.getViewPages();
@@ -2883,13 +2883,13 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         return this;
     }
 
-    private final HashMap<Long, TLRPC.InputUser> rememberedUsers = new HashMap<>();
+    private final HashMap<Long, TLGen_InputUser> rememberedUsers = new HashMap<>();
 
     public StoryPrivacyBottomSheet setValue(StoryPrivacy privacy) {
         if (privacy == null) return this;
         selectionVersion++;
         rememberedUsers.clear();
-        for (TLRPC.InputUser user : privacy.selectedInputUsers) {
+        for (TLGen_InputUser user : privacy.selectedInputUsers) {
             if (StoryPrivacy.isUsable(user)) rememberedUsers.put(user.user_id, user);
         }
         selectedType = privacy.type;
@@ -2950,8 +2950,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         public int resId;
         public Drawable drawable;
         public CharSequence text, text2;
-        public TLRPC.User user;
-        public TLRPC.Chat chat;
+        public TLGen_User user;
+        public TLGen_Chat chat;
         public int type;
         public int typeCount;
         public boolean checked;
@@ -3000,14 +3000,14 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             ItemInner item = new ItemInner(VIEW_TYPE_SECTION, false);
             return item;
         }
-        public static ItemInner asUser(TLRPC.User user, boolean checked, boolean halfChecked) {
+        public static ItemInner asUser(TLGen_User user, boolean checked, boolean halfChecked) {
             ItemInner item = new ItemInner(VIEW_TYPE_USER, true);
             item.user = user;
             item.checked = checked;
             item.halfChecked = halfChecked;
             return item;
         }
-        public static ItemInner asChat(TLRPC.Chat chat, boolean checked) {
+        public static ItemInner asChat(TLGen_Chat chat, boolean checked) {
             ItemInner item = new ItemInner(VIEW_TYPE_USER, true);
             item.chat = chat;
             item.checked = checked;
@@ -3122,7 +3122,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         ContactsController controller = ContactsController.getInstance(currentAccount);
         if (!controller.contactsLoaded || controller.contacts == null || controller.isLoadingContacts()) return false;
         MessagesController users = MessagesController.getInstance(currentAccount);
-        for (TLRPC.TL_contact contact : controller.contacts) {
+        for (TLGen_Contact contact : controller.contacts) {
             if (contact != null && contact.user_id != ownerId && users.getUser(contact.user_id) == null) return false;
         }
         return true;
@@ -3165,13 +3165,13 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
     private ArrayList<TLObject> getContacts() {
         final ArrayList<TLObject> chats = new ArrayList<>();
-        final ArrayList<TLRPC.TL_contact> contacts = ContactsController.getInstance(currentAccount).contacts;
+        final ArrayList<TLGen_Contact> contacts = ContactsController.getInstance(currentAccount).contacts;
         final MessagesController messagesController = MessagesController.getInstance(currentAccount);
         if (contacts != null) {
             for (int i = 0; i < contacts.size(); ++i) {
-                final TLRPC.TL_contact contact = contacts.get(i);
+                final TLGen_Contact contact = contacts.get(i);
                 if (contact != null) {
-                    final TLRPC.User user = messagesController.getUser(contact.user_id);
+                    final TLGen_User user = messagesController.getUser(contact.user_id);
                     if (user != null && !UserObject.isUserSelf(user) && !user.bot && user.id != 777000) {
                         chats.add(user);
                     }
@@ -3185,10 +3185,10 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         final ArrayList<TLObject> contacts = getContacts();
         for (int i = 0; i < contacts.size(); ++i) {
             final TLObject chat = contacts.get(i);
-            if (!(chat instanceof TLRPC.User)) {
+            if (!(chat instanceof TLGen_User)) {
                 continue;
             }
-            final TLRPC.User user = (TLRPC.User) chat;
+            final TLGen_User user = (TLGen_User) chat;
             if (user == null || !user.close_friend) {
                 contacts.remove(i);
                 i--;
@@ -3201,12 +3201,12 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         final MessagesController messagesController = MessagesController.getInstance(currentAccount);
         final HashMap<Long, Boolean> contains = new HashMap<>();
         final ArrayList<TLObject> users = new ArrayList<>();
-        final ArrayList<TLRPC.Dialog> dialogs = messagesController.getAllDialogs();
-        final ConcurrentHashMap<Long, TLRPC.TL_contact> contacts = ContactsController.getInstance(currentAccount).contactsDict;
+        final ArrayList<TLGen_Dialog> dialogs = messagesController.getAllDialogs();
+        final ConcurrentHashMap<Long, TLGen_Contact> contacts = ContactsController.getInstance(currentAccount).contactsDict;
         for (int i = 0; i < dialogs.size(); ++i) {
-            TLRPC.Dialog dialog = dialogs.get(i);
+            TLGen_Dialog dialog = dialogs.get(i);
             if (DialogObject.isUserDialog(dialog.id)) {
-                TLRPC.User user = messagesController.getUser(dialog.id);
+                TLGen_User user = messagesController.getUser(dialog.id);
                 if (user != null && !user.bot && user.id != 777000 && !UserObject.isUserSelf(user) && !user.deleted) {
                     if (onlyContacts && (contacts == null || contacts.get(user.id) == null)) {
                         continue;
@@ -3215,7 +3215,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     users.add(user);
                 }
             } else if (includeSmallChats && DialogObject.isChatDialog(dialog.id)) {
-                TLRPC.Chat chat = messagesController.getChat(-dialog.id);
+                TLGen_Chat chat = messagesController.getChat(-dialog.id);
                 if (chat == null || ChatObject.isChannelAndNotMegaGroup(chat)) {
                     continue;
                 }
@@ -3227,10 +3227,10 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             }
         }
         if (contacts != null) {
-            for (Map.Entry<Long, TLRPC.TL_contact> e : contacts.entrySet()) {
+            for (Map.Entry<Long, TLGen_Contact> e : contacts.entrySet()) {
                 long id = e.getKey();
                 if (!contains.containsKey(id)) {
-                    TLRPC.User user = messagesController.getUser(id);
+                    TLGen_User user = messagesController.getUser(id);
                     if (user != null && !user.bot && user.id != 777000 && !UserObject.isUserSelf(user)) {
                         users.add(user);
                         contains.put(user.id, true);
@@ -3241,8 +3241,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
         return users;
     }
 
-    private int getParticipantsCount(TLRPC.Chat chat) {
-        TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chat.id);
+    private int getParticipantsCount(TLGen_Chat chat) {
+        TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(chat.id);
         if (chatFull != null && chatFull.participants_count > 0) {
             return chatFull.participants_count;
         } else if (smallChatsParticipantsCount != null) {
@@ -3257,19 +3257,19 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     private ArrayList<TLObject> getChats() {
         final ArrayList<TLObject> chats = new ArrayList<>();
         final MessagesController messagesController = MessagesController.getInstance(currentAccount);
-        final ArrayList<TLRPC.Dialog> dialogs = messagesController.getAllDialogs();
+        final ArrayList<TLGen_Dialog> dialogs = messagesController.getAllDialogs();
         for (int i = 0; i < dialogs.size(); ++i) {
-            TLRPC.Dialog dialog = dialogs.get(i);
+            TLGen_Dialog dialog = dialogs.get(i);
             if (!messagesController.canAddToForward(dialog)) {
                 continue;
             }
             if (DialogObject.isUserDialog(dialog.id)) {
-                TLRPC.User user = messagesController.getUser(dialog.id);
+                TLGen_User user = messagesController.getUser(dialog.id);
                 if (user != null && !user.bot && user.id != 777000 && !UserObject.isUserSelf(user)) {
                     chats.add(user);
                 }
             } else if (DialogObject.isChatDialog(dialog.id)) {
-                TLRPC.Chat chat = messagesController.getChat(-dialog.id);
+                TLGen_Chat chat = messagesController.getChat(-dialog.id);
                 if (chat != null && !ChatObject.isForum(chat)) {
                     chats.add(chat);
                 }
@@ -3412,14 +3412,14 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
 
         public void set(Object object) {
-            if (object instanceof TLRPC.User) {
+            if (object instanceof TLGen_User) {
                 titleTextView.setTypeface(AndroidUtilities.bold());
                 titleTextView.setTranslationX(0);
-                setUser((TLRPC.User) object);
-            } else if (object instanceof TLRPC.Chat) {
+                setUser((TLGen_User) object);
+            } else if (object instanceof TLGen_Chat) {
                 titleTextView.setTypeface(AndroidUtilities.bold());
                 titleTextView.setTranslationX(0);
-                setChat((TLRPC.Chat) object, 0);
+                setChat((TLGen_Chat) object, 0);
             } else if (object instanceof String) {
                 titleTextView.setTypeface(null);
                 titleTextView.setTranslationX(-dp(52) * (LocaleController.isRTL ? -1 : 1));
@@ -3429,7 +3429,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
         public long dialogId;
 
-        public void setUser(TLRPC.User user) {
+        public void setUser(TLGen_User user) {
             dialogId = user == null ? 0 : user.id;
 
             avatarDrawable.setInfo(user);
@@ -3453,7 +3453,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             radioButton.setVisibility(View.GONE);
         }
 
-        public void setChat(TLRPC.Chat chat, int participants_count) {
+        public void setChat(TLGen_Chat chat, int participants_count) {
             dialogId = chat == null ? 0 : -chat.id;
 
             avatarDrawable.setInfo(chat);
@@ -3518,7 +3518,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             return finalText;
         }
 
-        public void setType(int type, int count, TLRPC.User singleUser) {
+        public void setType(int type, int count, TLGen_User singleUser) {
             if (type == TYPE_EVERYONE) {
                 titleTextView.setText(getString(R.string.StoryPrivacyOptionEveryone));
                 if (count == 1 && singleUser != null) {
@@ -4294,17 +4294,17 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
     public static class StoryPrivacy {
         public final int type;
 
-        public final ArrayList<TLRPC.InputPrivacyRule> rules = new ArrayList<>();
+        public final ArrayList<TLGen_InputPrivacyRule> rules = new ArrayList<>();
         public final ArrayList<Long> selectedUserIds = new ArrayList<>();
         public final HashMap<Long, ArrayList<Long>> selectedUserIdsByGroup = new HashMap();
-        public final ArrayList<TLRPC.InputUser> selectedInputUsers = new ArrayList<>();
+        public final ArrayList<TLGen_InputUser> selectedInputUsers = new ArrayList<>();
         public final ArrayList<Long> sendToUsers = new ArrayList<>();
 
-        public StoryPrivacy(int currentAccount, ArrayList<TLRPC.PrivacyRule> rules) {
+        public StoryPrivacy(int currentAccount, ArrayList<TLGen_PrivacyRule> rules) {
             this(decode(rules, currentAccount));
         }
 
-        public StoryPrivacy(ArrayList<TLRPC.InputPrivacyRule> rules) {
+        public StoryPrivacy(ArrayList<TLGen_InputPrivacyRule> rules) {
             this(decode(rules, -1));
         }
 
@@ -4314,15 +4314,15 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             boolean exclusions;
             boolean denyAll;
             final java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
-            final HashMap<Long, TLRPC.InputUser> peers = new HashMap<>();
+            final HashMap<Long, TLGen_InputUser> peers = new HashMap<>();
 
             void choose(int value) {
                 if (type != 0 && type != value) unsupported = true;
                 type = value;
             }
 
-            void addInputs(ArrayList<TLRPC.InputUser> source) {
-                for (TLRPC.InputUser user : source) {
+            void addInputs(ArrayList<TLGen_InputUser> source) {
+                for (TLGen_InputUser user : source) {
                     if (!isUsable(user)) {
                         unsupported = true;
                         continue;
@@ -4337,26 +4337,26 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             Decoded data = new Decoded();
             if (source != null) {
                 for (TLObject rule : source) {
-                    if (rule instanceof TLRPC.TL_privacyValueAllowAll || rule instanceof TLRPC.TL_inputPrivacyValueAllowAll) {
+                    if (rule instanceof TLGen_PrivacyRule_privacyValueAllowAll || rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowAll) {
                         data.choose(TYPE_EVERYONE);
-                    } else if (rule instanceof TLRPC.TL_privacyValueAllowContacts || rule instanceof TLRPC.TL_inputPrivacyValueAllowContacts) {
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueAllowContacts || rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowContacts) {
                         data.choose(TYPE_CONTACTS);
-                    } else if (rule instanceof TLRPC.TL_privacyValueAllowCloseFriends || rule instanceof TLRPC.TL_inputPrivacyValueAllowCloseFriends) {
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueAllowCloseFriends || rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowCloseFriends) {
                         data.choose(TYPE_CLOSE_FRIENDS);
-                    } else if (rule instanceof TLRPC.TL_privacyValueDisallowAll || rule instanceof TLRPC.TL_inputPrivacyValueDisallowAll) {
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueDisallowAll || rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueDisallowAll) {
                         data.denyAll = true;
-                    } else if (rule instanceof TLRPC.TL_privacyValueAllowUsers) {
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueAllowUsers) {
                         data.choose(TYPE_SELECTED_CONTACTS);
-                        data.ids.addAll(((TLRPC.TL_privacyValueAllowUsers) rule).users);
-                    } else if (rule instanceof TLRPC.TL_privacyValueDisallowUsers) {
+                        data.ids.addAll(((TLGen_PrivacyRule_privacyValueAllowUsers) rule).users);
+                    } else if (rule instanceof TLGen_PrivacyRule_privacyValueDisallowUsers) {
                         data.exclusions = true;
-                        data.ids.addAll(((TLRPC.TL_privacyValueDisallowUsers) rule).users);
-                    } else if (rule instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
+                        data.ids.addAll(((TLGen_PrivacyRule_privacyValueDisallowUsers) rule).users);
+                    } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) {
                         data.choose(TYPE_SELECTED_CONTACTS);
-                        data.addInputs(((TLRPC.TL_inputPrivacyValueAllowUsers) rule).users);
-                    } else if (rule instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
+                        data.addInputs(((TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) rule).users);
+                    } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) {
                         data.exclusions = true;
-                        data.addInputs(((TLRPC.TL_inputPrivacyValueDisallowUsers) rule).users);
+                        data.addInputs(((TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) rule).users);
                     } else {
                         data.unsupported = true;
                     }
@@ -4368,7 +4368,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             for (long id : data.ids) {
                 if (id <= 0) return new Decoded();
                 if (account >= 0) {
-                    TLRPC.InputUser user = MessagesController.getInstance(account).getInputUser(id);
+                    TLGen_InputUser user = MessagesController.getInstance(account).getInputUser(id);
                     if (isUsable(user) && user.user_id == id) data.peers.put(id, user);
                 }
             }
@@ -4395,20 +4395,20 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
         public StoryPrivacy() {
             this.type = TYPE_EVERYONE;
-            this.rules.add(new TLRPC.TL_inputPrivacyValueAllowAll());
+            this.rules.add(new TLGen_InputPrivacyRule_inputPrivacyValueAllowAll());
         }
 
         public StoryPrivacy(int type, int currentAccount, ArrayList<Long> userIds) {
             this.type = type;
             if (type == TYPE_EVERYONE) {
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowAll());
+                this.rules.add(new TLGen_InputPrivacyRule_inputPrivacyValueAllowAll());
                 if (currentAccount >= 0 && userIds != null && !userIds.isEmpty()) {
-                    final TLRPC.TL_inputPrivacyValueDisallowUsers rule = new TLRPC.TL_inputPrivacyValueDisallowUsers();
+                    final TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers rule = new TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers();
                     for (int i = 0; i < userIds.size(); ++i) {
                         long userId = userIds.get(i);
                         selectedUserIds.add(userId);
-                        TLRPC.InputUser user = MessagesController.getInstance(currentAccount).getInputUser(userId);
-                        if (user != null && !(user instanceof TLRPC.TL_inputUserEmpty)) {
+                        TLGen_InputUser user = MessagesController.getInstance(currentAccount).getInputUser(userId);
+                        if (user != null && !(user instanceof TLGen_InputUser_inputUserEmpty)) {
                             rule.users.add(user);
                             selectedInputUsers.add(user);
                         }
@@ -4416,16 +4416,16 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     this.rules.add(rule);
                 }
             } else if (type == TYPE_CLOSE_FRIENDS) {
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowCloseFriends());
+                this.rules.add(new TLGen_InputPrivacyRule_inputPrivacyValueAllowCloseFriends());
             } else if (type == TYPE_CONTACTS) {
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowContacts());
+                this.rules.add(new TLGen_InputPrivacyRule_inputPrivacyValueAllowContacts());
                 if (currentAccount >= 0 && userIds != null && !userIds.isEmpty()) {
-                    final TLRPC.TL_inputPrivacyValueDisallowUsers rule = new TLRPC.TL_inputPrivacyValueDisallowUsers();
+                    final TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers rule = new TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers();
                     for (int i = 0; i < userIds.size(); ++i) {
                         long userId = userIds.get(i);
                         selectedUserIds.add(userId);
-                        TLRPC.InputUser user = MessagesController.getInstance(currentAccount).getInputUser(userId);
-                        if (user != null && !(user instanceof TLRPC.TL_inputUserEmpty)) {
+                        TLGen_InputUser user = MessagesController.getInstance(currentAccount).getInputUser(userId);
+                        if (user != null && !(user instanceof TLGen_InputUser_inputUserEmpty)) {
                             rule.users.add(user);
                             selectedInputUsers.add(user);
                         }
@@ -4433,13 +4433,13 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     this.rules.add(rule);
                 }
             } else if (type == TYPE_SELECTED_CONTACTS) {
-                final TLRPC.TL_inputPrivacyValueAllowUsers rule = new TLRPC.TL_inputPrivacyValueAllowUsers();
+                final TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers rule = new TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers();
                 if (currentAccount >= 0 && userIds != null && !userIds.isEmpty()) {
                     for (int i = 0; i < userIds.size(); ++i) {
                         long userId = userIds.get(i);
                         selectedUserIds.add(userId);
-                        TLRPC.InputUser user = MessagesController.getInstance(currentAccount).getInputUser(userId);
-                        if (user != null && !(user instanceof TLRPC.TL_inputUserEmpty)) {
+                        TLGen_InputUser user = MessagesController.getInstance(currentAccount).getInputUser(userId);
+                        if (user != null && !(user instanceof TLGen_InputUser_inputUserEmpty)) {
                             rule.users.add(user);
                             selectedInputUsers.add(user);
                         }
@@ -4453,14 +4453,14 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             }
         }
 
-        public StoryPrivacy(int type, ArrayList<TLRPC.InputUser> inputUserIds, int a) {
+        public StoryPrivacy(int type, ArrayList<TLGen_InputUser> inputUserIds, int a) {
             this.type = type;
             if (type == TYPE_EVERYONE) {
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowAll());
+                this.rules.add(new TLGen_InputPrivacyRule_inputPrivacyValueAllowAll());
                 if (inputUserIds != null && !inputUserIds.isEmpty()) {
-                    final TLRPC.TL_inputPrivacyValueDisallowUsers rule = new TLRPC.TL_inputPrivacyValueDisallowUsers();
+                    final TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers rule = new TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers();
                     for (int i = 0; i < inputUserIds.size(); ++i) {
-                        TLRPC.InputUser user = inputUserIds.get(i);
+                        TLGen_InputUser user = inputUserIds.get(i);
                         if (user != null) {
                             rule.users.add(user);
                             selectedUserIds.add(user.user_id);
@@ -4470,13 +4470,13 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     this.rules.add(rule);
                 }
             } else if (type == TYPE_CLOSE_FRIENDS) {
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowCloseFriends());
+                this.rules.add(new TLGen_InputPrivacyRule_inputPrivacyValueAllowCloseFriends());
             } else if (type == TYPE_CONTACTS) {
-                this.rules.add(new TLRPC.TL_inputPrivacyValueAllowContacts());
+                this.rules.add(new TLGen_InputPrivacyRule_inputPrivacyValueAllowContacts());
                 if (inputUserIds != null && !inputUserIds.isEmpty()) {
-                    final TLRPC.TL_inputPrivacyValueDisallowUsers rule = new TLRPC.TL_inputPrivacyValueDisallowUsers();
+                    final TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers rule = new TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers();
                     for (int i = 0; i < inputUserIds.size(); ++i) {
-                        TLRPC.InputUser user = inputUserIds.get(i);
+                        TLGen_InputUser user = inputUserIds.get(i);
                         if (user != null) {
                             rule.users.add(user);
                             selectedUserIds.add(user.user_id);
@@ -4486,10 +4486,10 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                     this.rules.add(rule);
                 }
             } else if (type == TYPE_SELECTED_CONTACTS) {
-                final TLRPC.TL_inputPrivacyValueAllowUsers rule = new TLRPC.TL_inputPrivacyValueAllowUsers();
+                final TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers rule = new TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers();
                 if (inputUserIds != null && !inputUserIds.isEmpty()) {
                     for (int i = 0; i < inputUserIds.size(); ++i) {
-                        TLRPC.InputUser user = inputUserIds.get(i);
+                        TLGen_InputUser user = inputUserIds.get(i);
                         if (user != null) {
                             rule.users.add(user);
                             selectedUserIds.add(user.user_id);
@@ -4501,7 +4501,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             } else if (type == TYPE_AS_MESSAGE) {
                 if (inputUserIds != null) {
                     for (int i = 0; i < inputUserIds.size(); ++i) {
-                        TLRPC.InputUser user = inputUserIds.get(i);
+                        TLGen_InputUser user = inputUserIds.get(i);
                         if (user != null) {
                             this.sendToUsers.add(user.user_id);
                         }
@@ -4510,9 +4510,9 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             }
         }
 
-        static boolean isUsable(TLRPC.InputUser user) {
-            return user != null && user.user_id > 0 && !(user instanceof TLRPC.TL_inputUserEmpty)
-                    && !(user instanceof TLRPC.TL_inputUserSelf);
+        static boolean isUsable(TLGen_InputUser user) {
+            return user != null && user.user_id > 0 && !(user instanceof TLGen_InputUser_inputUserEmpty)
+                    && !(user instanceof TLGen_InputUser_inputUserSelf);
         }
 
         HashSet<Long> intendedUsers() {
@@ -4523,33 +4523,33 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             return matchesRules(rules);
         }
 
-        public boolean matchesRules(ArrayList<TLRPC.InputPrivacyRule> candidate) {
+        public boolean matchesRules(ArrayList<TLGen_InputPrivacyRule> candidate) {
             if (candidate == null) return false;
             if (isShare()) return !sendToUsers.isEmpty() && candidate.isEmpty();
             HashSet<Long> expected = intendedUsers();
             HashSet<Long> actual = new HashSet<>();
             boolean base = false;
             boolean users = false;
-            for (TLRPC.InputPrivacyRule item : candidate) {
-                if (type == TYPE_EVERYONE && item instanceof TLRPC.TL_inputPrivacyValueAllowAll
-                        || type == TYPE_CONTACTS && item instanceof TLRPC.TL_inputPrivacyValueAllowContacts
-                        || type == TYPE_CLOSE_FRIENDS && item instanceof TLRPC.TL_inputPrivacyValueAllowCloseFriends) {
+            for (TLGen_InputPrivacyRule item : candidate) {
+                if (type == TYPE_EVERYONE && item instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowAll
+                        || type == TYPE_CONTACTS && item instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowContacts
+                        || type == TYPE_CLOSE_FRIENDS && item instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowCloseFriends) {
                     if (base) return false;
                     base = true;
                     continue;
                 }
                 if (users) return false;
-                ArrayList<TLRPC.InputUser> peers;
-                if (type == TYPE_SELECTED_CONTACTS && item instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
-                    peers = ((TLRPC.TL_inputPrivacyValueAllowUsers) item).users;
+                ArrayList<TLGen_InputUser> peers;
+                if (type == TYPE_SELECTED_CONTACTS && item instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) {
+                    peers = ((TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) item).users;
                 } else if ((type == TYPE_CONTACTS || type == TYPE_EVERYONE)
-                        && item instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
-                    peers = ((TLRPC.TL_inputPrivacyValueDisallowUsers) item).users;
+                        && item instanceof TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) {
+                    peers = ((TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) item).users;
                 } else {
                     return false;
                 }
                 if (peers == null || peers.isEmpty()) return false;
-                for (TLRPC.InputUser peer : peers) {
+                for (TLGen_InputUser peer : peers) {
                     if (!isUsable(peer) || !actual.add(peer.user_id)) return false;
                 }
                 users = true;
@@ -4559,14 +4559,14 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             return base && (type != TYPE_CLOSE_FRIENDS || expected.isEmpty());
         }
 
-        boolean resolve(int account, Map<Long, TLRPC.InputUser> remembered) {
+        boolean resolve(int account, Map<Long, TLGen_InputUser> remembered) {
             if (hasCompleteRules()) return true;
             if (type != TYPE_EVERYONE && type != TYPE_CONTACTS && type != TYPE_SELECTED_CONTACTS) return false;
             HashSet<Long> intended = intendedUsers();
             if (intended.isEmpty()) return false;
-            ArrayList<TLRPC.InputUser> peers = new ArrayList<>();
+            ArrayList<TLGen_InputUser> peers = new ArrayList<>();
             for (long id : intended) {
-                TLRPC.InputUser user = MessagesController.getInstance(account).getInputUser(id);
+                TLGen_InputUser user = MessagesController.getInstance(account).getInputUser(id);
                 if (!isUsable(user)) user = remembered.get(id);
                 if (!isUsable(user) || user.user_id != id) return false;
                 peers.add(user);
@@ -4613,26 +4613,26 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             return getString(R.string.StoryPrivacyNone);
         }
 
-        public ArrayList<TLRPC.PrivacyRule> toValue() {
-            ArrayList<TLRPC.PrivacyRule> result = new ArrayList<>();
+        public ArrayList<TLGen_PrivacyRule> toValue() {
+            ArrayList<TLGen_PrivacyRule> result = new ArrayList<>();
             for (int i = 0; i < rules.size(); ++i) {
-                TLRPC.InputPrivacyRule inputPrivacyRule = rules.get(i);
-                if (inputPrivacyRule instanceof TLRPC.TL_inputPrivacyValueAllowAll) {
-                    result.add(new TLRPC.TL_privacyValueAllowAll());
-                } else if (inputPrivacyRule instanceof TLRPC.TL_inputPrivacyValueAllowCloseFriends) {
-                    result.add(new TLRPC.TL_privacyValueAllowCloseFriends());
-                } else if (inputPrivacyRule instanceof TLRPC.TL_inputPrivacyValueAllowContacts) {
-                    result.add(new TLRPC.TL_privacyValueAllowContacts());
-                } else if (inputPrivacyRule instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
-                    TLRPC.TL_inputPrivacyValueDisallowUsers inputRule = (TLRPC.TL_inputPrivacyValueDisallowUsers) inputPrivacyRule;
-                    TLRPC.TL_privacyValueDisallowUsers rule = new TLRPC.TL_privacyValueDisallowUsers();
+                TLGen_InputPrivacyRule inputPrivacyRule = rules.get(i);
+                if (inputPrivacyRule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowAll) {
+                    result.add(new TLGen_PrivacyRule_privacyValueAllowAll());
+                } else if (inputPrivacyRule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowCloseFriends) {
+                    result.add(new TLGen_PrivacyRule_privacyValueAllowCloseFriends());
+                } else if (inputPrivacyRule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowContacts) {
+                    result.add(new TLGen_PrivacyRule_privacyValueAllowContacts());
+                } else if (inputPrivacyRule instanceof TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) {
+                    TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers inputRule = (TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) inputPrivacyRule;
+                    TLGen_PrivacyRule_privacyValueDisallowUsers rule = new TLGen_PrivacyRule_privacyValueDisallowUsers();
                     for (int j = 0; j < inputRule.users.size(); ++j) {
                         rule.users.add(inputRule.users.get(j).user_id);
                     }
                     result.add(rule);
-                } else if (inputPrivacyRule instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
-                    TLRPC.TL_inputPrivacyValueAllowUsers inputRule = (TLRPC.TL_inputPrivacyValueAllowUsers) inputPrivacyRule;
-                    TLRPC.TL_privacyValueAllowUsers rule = new TLRPC.TL_privacyValueAllowUsers();
+                } else if (inputPrivacyRule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) {
+                    TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers inputRule = (TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) inputPrivacyRule;
+                    TLGen_PrivacyRule_privacyValueAllowUsers rule = new TLGen_PrivacyRule_privacyValueAllowUsers();
                     for (int j = 0; j < inputRule.users.size(); ++j) {
                         rule.users.add(inputRule.users.get(j).user_id);
                     }
@@ -4642,34 +4642,34 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             return result;
         }
 
-        public static ArrayList<TLRPC.InputPrivacyRule> toInput(int currentAccount, ArrayList<TLRPC.PrivacyRule> rules) {
+        public static ArrayList<TLGen_InputPrivacyRule> toInput(int currentAccount, ArrayList<TLGen_PrivacyRule> rules) {
             StoryPrivacy privacy = new StoryPrivacy(currentAccount, rules);
             return privacy.hasCompleteRules() ? privacy.rules : StoryPrivacySelector.requireSelection().rules;
         }
 
-        public static ArrayList<TLRPC.PrivacyRule> toOutput(ArrayList<TLRPC.InputPrivacyRule> rules) {
-            final ArrayList<TLRPC.PrivacyRule> arr = new ArrayList<>();
+        public static ArrayList<TLGen_PrivacyRule> toOutput(ArrayList<TLGen_InputPrivacyRule> rules) {
+            final ArrayList<TLGen_PrivacyRule> arr = new ArrayList<>();
             for (int i = 0; i < rules.size(); ++i) {
-                TLRPC.InputPrivacyRule rule = rules.get(i);
+                TLGen_InputPrivacyRule rule = rules.get(i);
                 if (rule == null) {
                     continue;
                 }
-                if (rule instanceof TLRPC.TL_inputPrivacyValueAllowAll) {
-                    arr.add(new TLRPC.TL_privacyValueAllowAll());
-                } else if (rule instanceof TLRPC.TL_inputPrivacyValueAllowCloseFriends) {
-                    arr.add(new TLRPC.TL_privacyValueAllowCloseFriends());
-                } else if (rule instanceof TLRPC.TL_inputPrivacyValueAllowContacts) {
-                    arr.add(new TLRPC.TL_privacyValueAllowContacts());
-                } else if (rule instanceof TLRPC.TL_inputPrivacyValueDisallowUsers) {
-                    TLRPC.TL_inputPrivacyValueDisallowUsers rule2 = (TLRPC.TL_inputPrivacyValueDisallowUsers) rule;
-                    TLRPC.TL_privacyValueDisallowUsers outputRule = new TLRPC.TL_privacyValueDisallowUsers();
+                if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowAll) {
+                    arr.add(new TLGen_PrivacyRule_privacyValueAllowAll());
+                } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowCloseFriends) {
+                    arr.add(new TLGen_PrivacyRule_privacyValueAllowCloseFriends());
+                } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowContacts) {
+                    arr.add(new TLGen_PrivacyRule_privacyValueAllowContacts());
+                } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) {
+                    TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers rule2 = (TLGen_InputPrivacyRule_inputPrivacyValueDisallowUsers) rule;
+                    TLGen_PrivacyRule_privacyValueDisallowUsers outputRule = new TLGen_PrivacyRule_privacyValueDisallowUsers();
                     for (int j = 0; j < rule2.users.size(); ++j) {
                         outputRule.users.add(rule2.users.get(j).user_id);
                     }
                     arr.add(outputRule);
-                } else if (rule instanceof TLRPC.TL_inputPrivacyValueAllowUsers) {
-                    TLRPC.TL_inputPrivacyValueAllowUsers rule2 = (TLRPC.TL_inputPrivacyValueAllowUsers) rule;
-                    TLRPC.TL_privacyValueAllowUsers outputRule = new TLRPC.TL_privacyValueAllowUsers();
+                } else if (rule instanceof TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) {
+                    TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers rule2 = (TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers) rule;
+                    TLGen_PrivacyRule_privacyValueAllowUsers outputRule = new TLGen_PrivacyRule_privacyValueAllowUsers();
                     for (int j = 0; j < rule2.users.size(); ++j) {
                         outputRule.users.add(rule2.users.get(j).user_id);
                     }
@@ -4679,7 +4679,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             return arr;
         }
 
-        public boolean containsUser(TLRPC.User user) {
+        public boolean containsUser(TLGen_User user) {
             if (user == null) {
                 return false;
             }
@@ -4843,7 +4843,6 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
             .putString("story_prv_excluded", TextUtils.join(",", excludedContacts))
             .putBoolean("story_noforwards", !allowScreenshots)
             .putBoolean("story_keep", keepOnMyPage)
-//            .putLong("story_sendas", selectedPeer instanceof TLRPC.TL_inputPeerChannel ? selectedPeer.channel_id : 0)
             .apply();
     }
 
@@ -4890,15 +4889,15 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
 
         private final boolean isLive;
         private final int currentAccount;
-        private List<TLRPC.InputPeer> peers;
-        private final TLRPC.InputPeer selectedPeer;
-        private final Utilities.Callback<TLRPC.InputPeer> onPeerSelected;
+        private List<TLGen_InputPeer> peers;
+        private final TLGen_InputPeer selectedPeer;
+        private final Utilities.Callback<TLGen_InputPeer> onPeerSelected;
 
         private final RecyclerListView listView;
         private final Adapter adapter;
         private final TextView headerView;
 
-        public ChoosePeerSheet(Context context, int currentAccount, boolean isLive, TLRPC.InputPeer selected, Utilities.Callback<TLRPC.InputPeer> onPeerSelected, Theme.ResourcesProvider resourcesProvider) {
+        public ChoosePeerSheet(Context context, int currentAccount, boolean isLive, TLGen_InputPeer selected, Utilities.Callback<TLGen_InputPeer> onPeerSelected, Theme.ResourcesProvider resourcesProvider) {
             super(context, false, resourcesProvider);
             fixNavigationBar();
 
@@ -4949,7 +4948,7 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 if (pos <= 1) {
                     return;
                 }
-                TLRPC.InputPeer peer = peers.get(pos - 2);
+                TLGen_InputPeer peer = peers.get(pos - 2);
                 if (peer.channel_id == 0 && peer.chat_id == 0) {
                     onPeerSelected.run(peer);
                     dismiss();
@@ -5062,14 +5061,14 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 if (holder.getItemViewType() == 2) {
                     UserCell cell = (UserCell) holder.itemView;
                     cell.setIsSendAs(true, true);
-                    TLRPC.InputPeer peer = peers.get(position - 2);
-                    if (peer instanceof TLRPC.TL_inputPeerSelf) {
+                    TLGen_InputPeer peer = peers.get(position - 2);
+                    if (peer instanceof TLGen_InputPeer_inputPeerSelf) {
                         cell.setUser(UserConfig.getInstance(currentAccount).getCurrentUser());
-                    } else if (peer instanceof TLRPC.TL_inputPeerUser) {
+                    } else if (peer instanceof TLGen_InputPeer_inputPeerUser) {
                         cell.setUser(MessagesController.getInstance(currentAccount).getUser(peer.user_id));
-                    } else if (peer instanceof TLRPC.TL_inputPeerChat) {
+                    } else if (peer instanceof TLGen_InputPeer_inputPeerChat) {
                         cell.setChat(MessagesController.getInstance(currentAccount).getChat(peer.chat_id), 0);
-                    } else if (peer instanceof TLRPC.TL_inputPeerChannel) {
+                    } else if (peer instanceof TLGen_InputPeer_inputPeerChannel) {
                         cell.setChat(MessagesController.getInstance(currentAccount).getChat(peer.channel_id), 0);
                     }
                     cell.checkBox.setVisibility(View.GONE);
@@ -5079,8 +5078,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                 }
             }
 
-            private long did(TLRPC.InputPeer peer) {
-                if (peer instanceof TLRPC.TL_inputPeerSelf) {
+            private long did(TLGen_InputPeer peer) {
+                if (peer instanceof TLGen_InputPeer_inputPeerSelf) {
                     return UserConfig.getInstance(currentAccount).getClientUserId();
                 }
                 return DialogObject.getPeerDialogId(peer);

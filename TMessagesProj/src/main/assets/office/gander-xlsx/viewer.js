@@ -280,6 +280,10 @@ async function bytes(signal) {
   catch (error) {await input.cancel().catch(() => {});throw error;} finally {input.releaseLock();}
   if (!length) throw { officeCode: 1 };const all = new Uint8Array(length);let offset = 0;for (const chunk of chunks) {all.set(chunk, offset);offset += chunk.length;}return all.buffer;
 }
+function relativeSheet() {
+  sampleViewportIntent();
+  return wantedSheet !== null && wantedMotion === motion ? wantedSheet : index;
+}
 async function navigate(target) {
   if (!ready || !live() || !Number.isFinite(target)) return;
   zoom?.stop();
@@ -435,8 +439,8 @@ function command(message) {
         findIntent = { navigation, motion };findSteps = clamp(findSteps + (message.forward === false ? -1 : 1), -1000, 1000);void drainSearch();
       }break;
     case 'goto':void navigate(message.index);break;
-    case 'previous':void navigate((wantedSheet ?? index) - 1);break;
-    case 'next':void navigate((wantedSheet ?? index) + 1);break;
+    case 'previous':void navigate(relativeSheet() - 1);break;
+    case 'next':void navigate(relativeSheet() + 1);break;
     case 'zoomIn':case 'zoomOut':case 'reset':if (ready && live()) {if (type === 'reset') zoom?.setAt(1);else zoom?.step(type === 'zoomIn' ? 1.25 : .8);}break;
     case 'nativeScale':break;
     case 'frameAck':if (message.generation === generation && message.frameId === awaiting) {awaiting = 0;if (dirty) scheduleFrame();}break;

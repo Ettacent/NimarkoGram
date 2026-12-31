@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.notifications.InAppNotifications;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -98,7 +99,7 @@ final class FeedStartupCache implements NotificationCenter.NotificationCenterDel
         if (!selected.id.equals(current.id()) || current.dialogs().isEmpty()) return null;
         for (long peer : selected.peers) {
             if (current.dialogs().contains(-peer)) continue;
-            TLRPC.Chat chat = MessagesController.getInstance(account).getChat(peer);
+            TLGen_Chat chat = MessagesController.getInstance(account).getChat(peer);
             if ((chat == null || chat.min) && !NativeFeedSources.knownUnavailable(account, peer)) return null;
         }
         return current;

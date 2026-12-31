@@ -43,7 +43,7 @@ public class VideoPlayerHolderBase {
     private FileLoader.PlayerStreamScope playerStreamScope;
     private int streamPriority = FileLoader.PRIORITY_HIGH;
     long playerDuration;
-    boolean audioDisabled;
+    volatile boolean audioDisabled;
     public boolean stubAvailable;
 
     private TextureView textureView;
@@ -53,6 +53,8 @@ public class VideoPlayerHolderBase {
     public Paint playerStubPaint;
     private volatile long mediaGeneration;
     private volatile long playerGeneration;
+    private long playerMediaGeneration;
+    private volatile long pauseGeneration;
     private Uri boundMediaUri;
     private long stubCaptureGeneration = 1;
     private long stubCaptureInFlightGeneration = -1;
@@ -140,31 +142,35 @@ public class VideoPlayerHolderBase {
     long startTime;
 
     public void preparePlayer(Uri uri, boolean audioDisabled, float speed) {
+        if (released) return;
         setStreamPriority(FileLoader.PRIORITY_LOW);
         bindMedia(uri);
         this.audioDisabled = audioDisabled;
         this.contentUri = uri;
+        final long media = mediaGeneration;
         paused = true;
         dispatchQueue.cancelRunnable(progressRunnable);
         if (initRunnable != null) {
             dispatchQueue.cancelRunnable(initRunnable);
         }
         dispatchQueue.postRunnable(initRunnable = () -> {
-            if (released) {
-                return;
-            }
-            ensurePlayerCreated(audioDisabled);
-            videoPlayer.setPlaybackSpeed(speed);
+            if (!ensurePlayerCreated(audioDisabled, media, uri)) return;
             FileLog.d("videoplayerholderbase.preparePlayer(): preparePlayer new player as preload uri=" + uri);
             videoPlayer.preparePlayer(uri, "other", FileLoader.PRIORITY_LOW, 0);
+            videoPlayer.setPlaybackSpeed(speed);
             videoPlayer.setPlayWhenReady(false);
             videoPlayer.setWorkerQueue(dispatchQueue);
         });
     }
 
     public void start(boolean attach, boolean paused, Uri uri, long position, boolean audioDisabled, float speed) {
+        if (released) return;
         setStreamPriority(FileLoader.PRIORITY_HIGH);
         bindMedia(uri);
+        contentUri = uri;
+        final boolean wasDisabled = this.audioDisabled;
+        final long media = mediaGeneration;
+        final long pause = pauseGeneration;
         startTime = System.currentTimeMillis();
         this.audioDisabled = audioDisabled;
         this.paused = paused;
@@ -173,57 +179,18 @@ public class VideoPlayerHolderBase {
             currentPosition = position;
         }
         dispatchQueue.postRunnable(initRunnable = () -> {
-            if (released) {
-                FileLog.d("videoplayerholderbase returned from start: released");
-                return;
-            }
-            if (videoPlayer == null) {
-                ensurePlayerCreated(audioDisabled);
-                videoPlayer.setPlaybackSpeed(speed);
-                FileLog.d("videoplayerholderbase.start(): preparePlayer new player uri=" + uri);
+            if (released || media != mediaGeneration) return;
+            final boolean silent = this.audioDisabled;
+            if (videoPlayer == null || playerMediaGeneration != media
+                    || !silent && !videoPlayer.createdWithAudioTrack()) {
+                if (!ensurePlayerCreated(silent, media, uri)) return;
                 videoPlayer.preparePlayer(uri, "other");
                 videoPlayer.setWorkerQueue(dispatchQueue);
-                if (!this.paused) {
-                    if (surface != null) {
-                        videoPlayer.setSurface(surface);
-                    } else if (surfaceView != null) {
-                        videoPlayer.setSurfaceView(surfaceView);
-                    } else {
-                        videoPlayer.setTextureView(textureView);
-                    }
-                    videoPlayer.setPlayWhenReady(true);
-                } else if (attach) {
-                    if (surface != null) {
-                        videoPlayer.setSurface(surface);
-                    } else if (surfaceView != null) {
-                        videoPlayer.setSurfaceView(surfaceView);
-                    } else {
-                        videoPlayer.setTextureView(textureView);
-                    }
-                    videoPlayer.setPlayWhenReady(false);
-                }
-            } else {
-                FileLog.d("videoplayerholderbase.start(): player already exist");
-                if (!this.paused) {
-                    if (surface != null) {
-                        videoPlayer.setSurface(surface);
-                    } else if (surfaceView != null) {
-                        videoPlayer.setSurfaceView(surfaceView);
-                    } else {
-                        videoPlayer.setTextureView(textureView);
-                    }
-                    videoPlayer.play();
-                } else if (attach) {
-                    if (surface != null) {
-                        videoPlayer.setSurface(surface);
-                    } else if (surfaceView != null) {
-                        videoPlayer.setSurfaceView(surfaceView);
-                    } else {
-                        videoPlayer.setTextureView(textureView);
-                    }
-                    videoPlayer.setPlayWhenReady(false);
-                }
             }
+            if (wasDisabled && !this.audioDisabled && videoPlayer.createdWithAudioTrack()) videoPlayer.setVolume(1f);
+            videoPlayer.setPlaybackSpeed(speed);
+            if (!this.paused || attach) attachSurface();
+            applyPlayback(media, pause, true);
             if (position > 0) {
                 videoPlayer.seekTo(position);
             }
@@ -241,21 +208,23 @@ public class VideoPlayerHolderBase {
 
     private volatile int triesCount = 3;
 
-    private void ensurePlayerCreated(boolean audioDisabled) {
+    private boolean ensurePlayerCreated(boolean audioDisabled, long media, Uri source) {
+        if (released || media != mediaGeneration) return false;
         if (videoPlayer != null) {
             videoPlayer.releasePlayer(true);
+            videoPlayer = null;
         }
         final FileLoader.PlayerStreamScope scope;
-        final boolean closeScope;
         synchronized (engineStreamLock) {
+            if (released || media != mediaGeneration) return false;
             scope = streamOwner == null ? null : streamOwner.fork(streamPriority);
             playerStreamScope = scope;
-            closeScope = released;
         }
-        if (closeScope && scope != null) scope.close();
         final VideoPlayer player = new VideoPlayer(false, audioDisabled, scope);
         final long delegatePlayerGeneration = ++playerGeneration;
-        final long delegateMediaGeneration = mediaGeneration;
+        final long delegateMediaGeneration = media;
+        if (playerMediaGeneration != 0 && playerMediaGeneration != media) pendingSeekTo = 0;
+        playerMediaGeneration = media;
         videoPlayer = player;
         player.allowMultipleInstances = allowMultipleInstances;
         player.setDelegate(new VideoPlayer.VideoPlayerDelegate() {
@@ -305,10 +274,10 @@ public class VideoPlayerHolderBase {
                                 || videoPlayer != player
                                 || playerGeneration != delegatePlayerGeneration
                                 || mediaGeneration != delegateMediaGeneration
-                                || uri == null) {
+                                || source == null) {
                             return;
                         }
-                        player.preparePlayer(uri, "other");
+                        player.preparePlayer(source, "other");
                         player.seekTo(positionMs);
                     });
                 } else {
@@ -347,7 +316,6 @@ public class VideoPlayerHolderBase {
                             || playerGeneration != delegatePlayerGeneration
                             || mediaGeneration != delegateMediaGeneration
                             || !VideoPlayerHolderBase.this.isRenderedFrameTokenValid(frameToken)) {
-                        clearReadyListener(delegatePlayerGeneration, delegateMediaGeneration, frameToken);
                         return;
                     }
                     VideoPlayerHolderBase.this.onRenderedFirstFrame(frameToken);
@@ -356,6 +324,7 @@ public class VideoPlayerHolderBase {
             }
         });
         player.setIsStory();
+        return !released && media == mediaGeneration;
     }
 
     protected void onVideoSizeChanged(int width, int height, int unappliedRotationDegrees, float pixelWidthHeightRatio) {
@@ -363,18 +332,15 @@ public class VideoPlayerHolderBase {
     }
 
     private Runnable onReadyListener;
-    private long onReadyPlayerGeneration = -1;
     private long onReadyMediaGeneration = -1;
     private long onReadyFrameToken;
 
     public void setOnReadyListener(Runnable listener) {
         onReadyListener = listener;
         if (listener == null) {
-            onReadyPlayerGeneration = -1;
             onReadyMediaGeneration = -1;
             return;
         }
-        onReadyPlayerGeneration = playerGeneration;
         onReadyMediaGeneration = mediaGeneration;
         onReadyFrameToken = getRenderedFrameToken();
     }
@@ -391,12 +357,14 @@ public class VideoPlayerHolderBase {
         final FileLoader.PlayerStreamScope scope;
         synchronized (engineStreamLock) {
         released = true;
+            paused = true;
             scope = playerStreamScope;
         }
         if (streamOwner != null) streamOwner.close();
         if (scope != null) scope.close();
         invalidateStubCapture();
         setOnReadyListener(null);
+        onErrorListener = null;
         dispatchQueue.cancelRunnable(initRunnable);
         dispatchQueue.cancelRunnable(progressRunnable);
         initRunnable = null;
@@ -432,6 +400,7 @@ public class VideoPlayerHolderBase {
             return;
         }
         paused = true;
+        pauseGeneration++;
         dispatchQueue.cancelRunnable(progressRunnable);
         invalidateStubCapture();
         prepareStub();
@@ -502,72 +471,54 @@ public class VideoPlayerHolderBase {
         });
     }
 
+    private void applyPlayback(long media, long pause, boolean play) {
+        if (released || media != mediaGeneration || playerMediaGeneration != media) return;
+        if (audioDisabled && videoPlayer.createdWithAudioTrack()) videoPlayer.setVolume(0f);
+        videoPlayer.setPlayWhenReady(play && pause == pauseGeneration && !paused && !released && media == mediaGeneration);
+    }
+
+    private void attachSurface() {
+        if (surface != null) videoPlayer.setSurface(surface);
+        else if (surfaceView != null) videoPlayer.setSurfaceView(surfaceView);
+        else videoPlayer.setTextureView(textureView);
+    }
+
     public void play() {
-        if (released) {
-            return;
-        }
-        if (!paused) {
-            return;
-        }
-        paused = false;
-        invalidateStubCapture();
-        dispatchQueue.postRunnable(() -> {
-            if (videoPlayer != null) {
-                if (surface != null) {
-                    videoPlayer.setSurface(surface);
-                } else if (surfaceView != null) {
-                    videoPlayer.setSurfaceView(surfaceView);
-                } else {
-                    videoPlayer.setTextureView(textureView);
-                }
-                if (pendingSeekTo > 0) {
-                    videoPlayer.seekTo(pendingSeekTo);
-                    pendingSeekTo = 0;
-                }
-                videoPlayer.setPlayWhenReady(true);
-                progressRunnable.run();
-            }
-        });
+        play(0f);
     }
 
     public void play(float speed) {
-        if (released) {
-            return;
-        }
-        if (!paused) {
-            return;
-        }
+        if (released || !paused) return;
         paused = false;
+        final long pause = pauseGeneration;
         invalidateStubCapture();
+        final long media = mediaGeneration;
         dispatchQueue.postRunnable(() -> {
-            if (videoPlayer != null) {
-                if (surface != null) {
-                    videoPlayer.setSurface(surface);
-                } else if (surfaceView != null) {
-                    videoPlayer.setSurfaceView(surfaceView);
-                } else {
-                    videoPlayer.setTextureView(textureView);
-                }
-                if (pendingSeekTo > 0) {
-                    videoPlayer.seekTo(pendingSeekTo);
-                    pendingSeekTo = 0;
-                }
-                videoPlayer.setPlaybackSpeed(speed);
-                videoPlayer.setPlayWhenReady(true);
-                progressRunnable.run();
+            if (released || media != mediaGeneration || videoPlayer == null || playerMediaGeneration != media) return;
+            if (speed > 0f) videoPlayer.setPlaybackSpeed(speed);
+            if (paused || released || pause != pauseGeneration || media != mediaGeneration) return;
+            attachSurface();
+            if (pendingSeekTo > 0) {
+                videoPlayer.seekTo(pendingSeekTo);
+                pendingSeekTo = 0;
             }
+            applyPlayback(media, pause, true);
+            progressRunnable.run();
         });
     }
 
     public void setAudioEnabled(boolean enabled, boolean prepared) {
         boolean disabled = !enabled;
-        if (audioDisabled == disabled) {
+        if (released || audioDisabled == disabled) {
             return;
         }
         audioDisabled = disabled;
         this.triesCount = 3;
+        final long media = mediaGeneration;
+        final long pause = pauseGeneration;
+        final Uri uri = contentUri;
         dispatchQueue.postRunnable(() -> {
-            if (videoPlayer == null) {
+            if (released || media != mediaGeneration || playerMediaGeneration != media || audioDisabled != disabled || videoPlayer == null) {
                 return;
             }
             boolean playing = videoPlayer.isPlaying();
@@ -575,31 +526,15 @@ public class VideoPlayerHolderBase {
                 //release and create new with audio track
                 videoPlayer.pause();
                 long position = videoPlayer.getCurrentPosition();
-                videoPlayer.releasePlayer(false);
-                videoPlayer = null;
-                ensurePlayerCreated(audioDisabled);
-                final Uri uri = this.uri == null ? contentUri : this.uri;
+                float speed = videoPlayer.getPlaybackSpeed();
+                if (!ensurePlayerCreated(false, media, uri)) return;
                 FileLog.d("videoplayerholderbase.setAudioEnabled(): repreparePlayer as audio track is enabled back uri=" + uri);
                 videoPlayer.preparePlayer(uri, "other");
+                videoPlayer.setPlaybackSpeed(speed);
                 videoPlayer.setWorkerQueue(dispatchQueue);
-                if (!prepared) {
-                    if (surface != null) {
-                        videoPlayer.setSurface(surface);
-                    } else if (surfaceView != null) {
-                        videoPlayer.setSurfaceView(surfaceView);
-                    } else  {
-                        videoPlayer.setTextureView(textureView);
-                    }
-                }
-                //    videoPlayer.setTextureView(textureView);
+                if (!prepared) attachSurface();
                 videoPlayer.seekTo(position + 50);
-                if (playing && !prepared) {
-                    videoPlayer.setPlayWhenReady(true);
-                    videoPlayer.play();
-                } else {
-                    videoPlayer.setPlayWhenReady(false);
-                    videoPlayer.pause();
-                }
+                applyPlayback(media, pause, playing && !prepared);
             } else {
                 videoPlayer.setVolume(enabled ? 1f : 0);
             }
@@ -711,7 +646,7 @@ public class VideoPlayerHolderBase {
         if (onReadyListener == null) {
             return;
         }
-        if (onReadyPlayerGeneration != callbackPlayerGeneration
+        if (playerGeneration != callbackPlayerGeneration
                 || onReadyMediaGeneration != callbackMediaGeneration
                 || onReadyFrameToken != frameToken) {
             if (onReadyMediaGeneration != mediaGeneration
@@ -723,15 +658,6 @@ public class VideoPlayerHolderBase {
         Runnable listener = onReadyListener;
         setOnReadyListener(null);
         listener.run();
-    }
-
-    private void clearReadyListener(long callbackPlayerGeneration, long callbackMediaGeneration, long frameToken) {
-        if (onReadyListener != null
-                && onReadyPlayerGeneration == callbackPlayerGeneration
-                && onReadyMediaGeneration == callbackMediaGeneration
-                && onReadyFrameToken == frameToken) {
-            setOnReadyListener(null);
-        }
     }
 
     public void onStateChanged(boolean playWhenReady, int playbackState) {

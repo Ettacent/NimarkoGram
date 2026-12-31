@@ -39,6 +39,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AvatarDrawable;
@@ -210,7 +211,7 @@ public class TableCell extends FrameLayout {
 
         dateTextView.setText(LocaleController.formatString("formatDateAtTime", R.string.formatDateAtTime, monthTxt, timeTxt));
         ThemeBind.textColor(reasonTextView, giftCode.via_giveaway ? Theme.key_dialogTextBlue : Theme.key_dialogTextBlack, resourcesProvider);
-        TLRPC.Chat fromChat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-DialogObject.getPeerDialogId(giftCode.from_id));
+        TLGen_Chat fromChat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-DialogObject.getPeerDialogId(giftCode.from_id));
         boolean isChannel = ChatObject.isChannelAndNotMegaGroup(fromChat);
         if (giftCode.via_giveaway) {
             SpannableStringBuilder builder = new SpannableStringBuilder();
@@ -238,7 +239,7 @@ public class TableCell extends FrameLayout {
             fromImageView.setForUserOrChat(fromChat, new AvatarDrawable(fromChat));
             fromFrameLayout.setOnClickListener(v -> onObjectClicked.run(fromChat));
         } else {
-            TLRPC.User fromUser = MessagesController.getInstance(UserConfig.selectedAccount).getUser(giftCode.from_id.user_id);
+            TLGen_User fromUser = MessagesController.getInstance(UserConfig.selectedAccount).getUser(giftCode.from_id.user_id);
             fromTextView.setText(Emoji.replaceEmoji(UserObject.getFirstName(fromUser), fromTextView.getPaint().getFontMetricsInt(), false));
             fromImageView.setForUserOrChat(fromUser, new AvatarDrawable(fromUser));
             fromFrameLayout.setOnClickListener(v -> onObjectClicked.run(fromUser));
@@ -257,7 +258,7 @@ public class TableCell extends FrameLayout {
             ((MarginLayoutParams) toTextView.getLayoutParams()).rightMargin = 0;
             toImageView.setVisibility(GONE);
         } else {
-            TLRPC.User toUser = MessagesController.getInstance(UserConfig.selectedAccount).getUser(giftCode.to_id);
+            TLGen_User toUser = MessagesController.getInstance(UserConfig.selectedAccount).getUser(giftCode.to_id);
             if (toUser != null) {
                 SpannableStringBuilder builder = new SpannableStringBuilder();
                 builder.append("**");

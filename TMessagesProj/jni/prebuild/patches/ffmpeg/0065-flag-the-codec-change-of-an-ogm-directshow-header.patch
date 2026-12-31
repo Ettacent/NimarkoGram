@@ -1,0 +1,14 @@
+Subject: Flag the codec change of an OGM DirectShow header
+
+diff --git a/libavformat/oggparseogm.c b/libavformat/oggparseogm.c
+index 1e794745abfd..1e1ed9b393f9 100644
+--- a/libavformat/oggparseogm.c
++++ b/libavformat/oggparseogm.c
+@@ -164,6 +164,7 @@
+         st->codecpar->sample_rate = AV_RL32(p + 128);
+         st->codecpar->bit_rate = AV_RL32(p + 132) * 8;
+     }
++    ffstream(st)->need_context_update = 1;
+
+     return 1;
+ }

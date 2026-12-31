@@ -3,4 +3,5 @@
 <resources>
     <string name="PreviewForwardFile_other">Forward %1$d files</string>
     <string name="NM_WidgetUnavailable">Widget unavailable</string>
+    <string name="NM_CAM_ShapeDetails">Lock the recording to change the shape. In this mode, the shape is saved in the video itself against a dark background.</string>
 </resources>

@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.utils;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.app.Activity;
@@ -95,7 +96,7 @@ public class ProfileActivityHelper extends BaseController {
 
     public void injectProfileMenu(
             ActionBarMenuItem otherItem,
-            TLRPC.User user,
+            TLGen_User user,
             TLRPC.EncryptedChat currentEncryptedChat,
             boolean isBot
     ) {
@@ -165,6 +166,10 @@ public class ProfileActivityHelper extends BaseController {
             ItemOptions itemOptions,
             String phone
     ) {
+        injectPhoneNumber(fragment, itemOptions, phone, null);
+    }
+
+    public void injectPhoneNumber(BaseFragment fragment, ItemOptions itemOptions, String phone, java.util.function.BooleanSupplier visible) {
         if (fragment == null || itemOptions == null || phone == null) return;
         itemOptions.addGap();
 
@@ -196,6 +201,10 @@ public class ProfileActivityHelper extends BaseController {
 
         phoneInfoView.setText(spanned);
         phoneInfoView.setOnClickListener(v -> {
+            if (visible != null && !visible.getAsBoolean()) {
+                itemOptions.dismiss();
+                return;
+            }
             try {
                 Intent intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:+" + phone));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -231,7 +240,7 @@ public class ProfileActivityHelper extends BaseController {
             return;
         }
 
-        TLRPC.User sourceUser = getMessagesController().getUser(dialogID);
+        TLGen_User sourceUser = getMessagesController().getUser(dialogID);
         long emojiDocumentId = UserObject.getProfileEmojiId(sourceUser);
         if (emojiDocumentId == 0) return;
 
@@ -244,10 +253,10 @@ public class ProfileActivityHelper extends BaseController {
                                     fragment, ownerView, ownerActivity, ownerUserId)) {
                         return;
                     }
-                    TLRPC.InputStickerSet inputStickerSet =
+                    TLGen_InputStickerSet inputStickerSet =
                             MessageObject.getInputStickerSet(document);
                     if (inputStickerSet == null) return;
-                    ArrayList<TLRPC.InputStickerSet> inputSets = new ArrayList<>(1);
+                    ArrayList<TLGen_InputStickerSet> inputSets = new ArrayList<>(1);
                     inputSets.add(inputStickerSet);
                     EmojiPacksAlert alert = new EmojiPacksAlert(
                             fragment,
@@ -271,16 +280,16 @@ public class ProfileActivityHelper extends BaseController {
             return;
         }
 
-        TLRPC.User sourceUser = getMessagesController().getUser(dialogID);
+        TLGen_User sourceUser = getMessagesController().getUser(dialogID);
         long emojiDocumentId = UserObject.getProfileEmojiId(sourceUser);
         int colorId = UserObject.getProfileColorId(sourceUser);
-        TLRPC.User me = getUserConfig().getCurrentUser();
+        TLGen_User me = getUserConfig().getCurrentUser();
         if (me == null) return;
 
         if (me.profile_color == null) {
             me.profile_color = new TLRPC.PeerColor();
         }
-        TL_account.updateColor req = new TL_account.updateColor();
+        TLMethod_account_updateColor req = new TLMethod_account_updateColor();
         req.for_profile = true;
         me.flags2 |= 512;
 
@@ -341,7 +350,7 @@ public class ProfileActivityHelper extends BaseController {
             return;
         }
 
-        TLRPC.User user = getMessagesController().getUser(userID);
+        TLGen_User user = getMessagesController().getUser(userID);
 
         StringBuilder sb = new StringBuilder();
         sb.append(LocaleController.formatString(R.string.NM_ProfileInfo_Id, Long.toString(userID)));
@@ -385,7 +394,7 @@ public class ProfileActivityHelper extends BaseController {
         return getString(value ? R.string.NM_ProfileInfo_Yes : R.string.NM_ProfileInfo_No);
     }
 
-    public void showRestrictionReason(BaseFragment baseFragment, TLRPC.Chat chat) {
+    public void showRestrictionReason(BaseFragment baseFragment, TLGen_Chat chat) {
         if (baseFragment == null || baseFragment.getParentActivity() == null || chat == null) return;
 
         AlertDialog.Builder builder = new AlertDialog.Builder(
@@ -405,14 +414,14 @@ public class ProfileActivityHelper extends BaseController {
         baseFragment.showDialog(builder.create());
     }
 
-    public static String getRestrictionReasons(ArrayList<TLRPC.RestrictionReason> reasons) {
+    public static String getRestrictionReasons(ArrayList<TLGen_RestrictionReason> reasons) {
         if (reasons == null || reasons.isEmpty()) {
             return null;
         }
 
         StringBuilder sb = new StringBuilder();
 
-        for (TLRPC.RestrictionReason reason : reasons) {
+        for (TLGen_RestrictionReason reason : reasons) {
             sb.append(LocaleController.formatString(R.string.NM_Restriction_Platform, reason.platform))
                     .append('\n').append(LocaleController.formatString(R.string.NM_Restriction_Reason, reason.reason))
                     .append('\n').append(LocaleController.formatString(R.string.NM_Restriction_Text, reason.text))

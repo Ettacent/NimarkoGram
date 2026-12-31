@@ -94,7 +94,7 @@ public final class BannerConfig {
         for (String key : new String[]{"local_banner_path", "auth_token"}) {
             String scoped = scopeKey(key, account, uid);
             String legacy = legacyAccountKey(key, account);
-            if (!p.contains(scoped) && p.contains(legacy)) {
+            if (previousUid == uid && !p.contains(scoped) && p.contains(legacy)) {
                 e.putString(scoped, p.getString(legacy, ""));
             }
             e.remove(legacy);

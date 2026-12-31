@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
@@ -130,7 +131,7 @@ public class ChannelSubscriptionRegistry implements NotificationCenter.Notificat
         HashSet<Long> current = new HashSet<>();
         for (long did : TimelineSourceConfig.getInstance(currentAccount).snapshot().getCategoryChannels()) {
             MessagesController controller = MessagesController.getInstance(currentAccount);
-            TLRPC.Dialog dialog = controller.dialogs_dict.get(did);
+            TLGen_Dialog dialog = controller.dialogs_dict.get(did);
             if (PostAdmission.channel(currentAccount, controller.getChat(-did), dialog != null && dialog.folder_id == 1)) {
                 current.add(did);
             }

@@ -3,6 +3,7 @@
  
 package app.nimarkogram.messenger.utils;
 
+import org.telegram.tlgen.*;
 import java.util.Iterator;
 import android.content.SharedPreferences;
 
@@ -42,15 +43,15 @@ public final class LastSeenTracker {
         return ApplicationLoader.applicationContext.getSharedPreferences(PREF_FILE, 0);
     }
 
-    public static void recordStatus(int account, long userId, TLRPC.UserStatus status) {
+    public static void recordStatus(int account, long userId, TLGen_UserStatus status) {
         if (userId == 0 || status == null) return;
         long ownerUid = ownerUid(account);
         if (ownerUid <= 0) return;
 
         long stampSec;
-        if (status instanceof TLRPC.TL_userStatusOnline) {
+        if (status instanceof TLGen_UserStatus_userStatusOnline) {
             stampSec = System.currentTimeMillis() / 1000L;
-        } else if (status instanceof TLRPC.TL_userStatusOffline) {
+        } else if (status instanceof TLGen_UserStatus_userStatusOffline) {
             
             int expires = status.expires;
             if (expires <= 0) return;
@@ -204,7 +205,7 @@ public final class LastSeenTracker {
         editor.commit();
     }
 
-    @Deprecated public static void recordStatus(long userId, TLRPC.UserStatus status) { recordStatus(UserConfig.selectedAccount, userId, status); }
+    @Deprecated public static void recordStatus(long userId, TLGen_UserStatus status) { recordStatus(UserConfig.selectedAccount, userId, status); }
     @Deprecated public static String getPatternHint(long userId) { return getPatternHint(UserConfig.selectedAccount, userId); }
     @Deprecated public static void forget(long userId) { forget(UserConfig.selectedAccount, userId); }
 

@@ -35,7 +35,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.voip.VoIPPreNotificationService;
 import org.telegram.messenger.voip.VoIPService;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.voip.VoIPButtonsLayout;
 import org.telegram.ui.Components.voip.VoIPToggleButton;
@@ -301,7 +301,7 @@ public class GroupCallPipAlertView extends LinearLayout implements VoIPService.S
             openCallAction = VoIPPreNotificationService.bindOwner(
                     new Intent(getContext(), LaunchActivity.class).setAction("voip_chat"), service);
             AvatarDrawable avatarDrawable = new AvatarDrawable();
-            final TLRPC.Chat chat = service.getChat();
+            final TLGen_Chat chat = service.getChat();
             avatarDrawable.setColor(
                 Theme.getColor(Theme.keys_avatar_background[AvatarDrawable.getColorIndex(chat != null ? chat.id : 0)]),
                 Theme.getColor(Theme.keys_avatar_background2[AvatarDrawable.getColorIndex(chat != null ? chat.id : 0)])

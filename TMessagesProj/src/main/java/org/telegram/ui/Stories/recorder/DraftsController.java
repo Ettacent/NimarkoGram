@@ -20,17 +20,23 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.VideoEditedInfo;
 import org.telegram.tgnet.AbstractSerializedData;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 
 public class DraftsController {
@@ -48,7 +54,16 @@ public class DraftsController {
 
     private void loadInternal(final boolean failed, Utilities.Callback<ArrayList<StoryDraft>> callback) {
         final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
+        final Owner owner = new Owner();
+        final HashSet<Long> changed = new HashSet<>();
+        if (failed) {
+            changedFailed = changed;
+        } else {
+            changedDrafts = changed;
+            for (StoryEntry entry : drafts) changed.add(entry.draftId);
+        }
         storage.getStorageQueue().postRunnable(() -> {
+            if (!owner.current()) return;
             SQLiteCursor cursor = null;
             final ArrayList<StoryDraft> loadedDrafts = new ArrayList<>();
             try {
@@ -76,7 +91,7 @@ public class DraftsController {
                 if (cursor != null) {
                     cursor.dispose();
                 }
-                if (todelete.size() > 0) {
+                if (!todelete.isEmpty() && owner.current()) {
                     for (int i = 0; i < todelete.size(); ++i) {
                         database.executeFast("DELETE FROM story_drafts WHERE id = " + todelete.get(i)).stepThis().dispose();
                     }
@@ -89,7 +104,15 @@ public class DraftsController {
                 }
             }
 
-            AndroidUtilities.runOnUIThread(() -> callback.run(loadedDrafts));
+            AndroidUtilities.runOnUIThread(() -> {
+                if (!owner.current() || (failed ? changedFailed : changedDrafts) != changed) return;
+                if (failed) changedFailed = null;
+                else changedDrafts = null;
+                for (int i = loadedDrafts.size() - 1; i >= 0; --i) {
+                    if (changed.contains(loadedDrafts.get(i).id)) loadedDrafts.remove(i);
+                }
+                callback.run(loadedDrafts);
+            });
         });
     }
 
@@ -178,52 +201,13 @@ public class DraftsController {
             return;
         }
         prepare(entry);
-        drafts.remove(entry);
+        for (int i = drafts.size() - 1; i >= 0; --i) {
+            if (drafts.get(i).draftId == entry.draftId) drafts.remove(i);
+        }
         if (!entry.isError) {
             drafts.add(0, entry);
         }
-        final StoryDraft draft = new StoryDraft(entry);
-        final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
-        storage.getStorageQueue().postRunnable(() -> {
-            SQLitePreparedStatement state = null;
-            NativeByteBuffer data = null;
-            try {
-                SQLiteDatabase database = storage.getDatabase();
-                if (database == null) {
-                    return;
-                }
-
-                state = database.executeFast("REPLACE INTO story_drafts VALUES (?, ?, ?, ?)");
-                state.requery();
-                data = new NativeByteBuffer(draft.getObjectSize());
-                draft.toStream(data);
-                state.bindLong(1, draft.id);
-                state.bindLong(2, draft.date);
-                state.bindByteBuffer(3, data);
-                int type = 0;
-                if (draft.isEdit) {
-                    type = 1;
-                } else if (draft.isError) {
-                    type = 2;
-                }
-                state.bindInteger(4, type);
-                state.step();
-
-            } catch (Exception e) {
-                FileLog.e(e);
-            } finally {
-                try {
-                if (state != null) {
-                    state.dispose();
-                    }
-                } finally {
-                    if (data != null) {
-                        data.reuse();
-                    }
-                }
-            }
-        });
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesDraftsUpdated);
+        persist(entry, true);
     }
 
     private void prepare(StoryEntry entry) {
@@ -238,15 +222,6 @@ public class DraftsController {
 
         if (entry.fileDeletable) {
             entry.file = prepareFile(entry.file);
-        } else if (entry.file != null) {
-            File newFile = StoryEntry.makeCacheFile(currentAccount, entry.isVideo);
-            try {
-                AndroidUtilities.copyFile(entry.file, newFile);
-                entry.file = prepareFile(newFile);
-                entry.fileDeletable = true;
-            } catch (IOException e) {
-                FileLog.e(e);
-            }
         }
         entry.filterFile = prepareFile(entry.filterFile);
         entry.paintFile = prepareFile(entry.paintFile);
@@ -264,9 +239,9 @@ public class DraftsController {
                 draftsFolder.mkdir();
             }
         }
-        if (!file.getAbsolutePath().startsWith(draftsFolder.getAbsolutePath())) {
+        if (!draftsFolder.equals(file.getParentFile())) {
             File newFile = new File(draftsFolder, file.getName());
-            if (file.renameTo(newFile)) {
+            if (!newFile.exists() && file.renameTo(newFile)) {
                 return newFile;
             }
         }
@@ -277,18 +252,175 @@ public class DraftsController {
         if (entry == null || entry.isRepostMessage) {
             return;
         }
+        final boolean replace = drafts.contains(entry);
+        if (!replace) entry.draftId = 0;
         prepare(entry);
-        entry.draftId = Utilities.random.nextLong();
-        final StoryDraft draft = new StoryDraft(entry);
         drafts.remove(entry);
         drafts.add(0, entry);
-        append(draft);
+        persist(entry, replace);
     }
 
-    private void append(StoryDraft draft) {
+private volatile int generation;
+    private HashSet<Long> changedDrafts;
+    private HashSet<Long> changedFailed;
+    private final HashMap<Long, CopyJob> pendingCopies = new HashMap<>();
+
+    private final class Owner {
+        private final int lifetime = generation;
+        private final UserConfig account = UserConfig.getInstance(currentAccount);
+        private final long user = account.getClientUserId();
+        private final int login = account.loginTime;
+
+        boolean current() {
+            return lifetime == generation && user == account.getClientUserId() && login == account.loginTime;
+        }
+    }
+
+    private void changed(long id) {
+        if (changedDrafts != null) changedDrafts.add(id);
+        if (changedFailed != null) changedFailed.add(id);
+    }
+
+    private static final class CopyJob {
+        final File source;
+        final FileInputStream input;
+        final boolean video;
+        final long id;
+        volatile boolean cancelled;
+        private boolean started, delivered;
+        private long length;
+        final StoryEntry entry;
+        final Owner owner;
+        StoryDraft snapshot;
+
+        CopyJob(StoryEntry entry, Owner owner, StoryDraft snapshot) throws IOException {
+            this.entry = entry;
+            this.owner = owner;
+            this.snapshot = snapshot;
+            source = entry.file;
+            video = entry.isVideo;
+            id = entry.draftId;
+            input = new FileInputStream(source);
+        }
+
+        void cancel() {
+            synchronized (this) {
+                if (cancelled) return;
+                cancelled = true;
+                if (started) return;
+            }
+            try {
+                input.close();
+            } catch (IOException e) {
+                FileLog.e(e);
+            }
+        }
+
+        boolean intact(File file) {
+            try {
+                android.system.StructStat stat = android.system.Os.stat(file.getAbsolutePath());
+                return android.system.OsConstants.S_ISREG(stat.st_mode) && stat.st_size == length;
+            } catch (android.system.ErrnoException | SecurityException ignored) {
+                return false;
+            }
+        }
+
+        File copy() {
+            File target = null;
+            boolean ready = false;
+            try (FileInputStream stream = input) {
+                if (cancelled) return null;
+                length = stream.getChannel().size();
+                if (length <= 0 || cancelled) return null;
+                File cache = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE);
+                if (cache == null || cancelled) return null;
+                File dir = new File(cache, "drafts");
+                if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return null;
+                target = File.createTempFile("story_", video ? ".mp4" : ".jpg", dir);
+                try (FileOutputStream output = new FileOutputStream(target)) {
+                    byte[] buffer = new byte[65536];
+                    long remaining = length;
+                    while (remaining > 0 && !cancelled) {
+                        int n = stream.read(buffer, 0, (int) Math.min(remaining, buffer.length));
+                        if (n <= 0 || cancelled) break;
+                        output.write(buffer, 0, n);
+                        remaining -= n;
+                    }
+                }
+                ready = !cancelled && stream.getChannel().size() == length && target.length() == length;
+            } catch (IOException | RuntimeException e) {
+                if (!cancelled) FileLog.e(e);
+                ready = false;
+            }
+            if (ready) return target;
+            if (target != null) target.delete();
+            return null;
+        }
+    }
+
+    private void cancelCopy(long id) {
+        CopyJob job = pendingCopies.remove(id);
+        if (job != null) job.cancel();
+    }
+
+    private void persist(StoryEntry entry, boolean replace) {
+        changed(entry.draftId);
+        final Owner owner = new Owner();
+        final StoryDraft snapshot = new StoryDraft(entry);
+        final CopyJob pending = pendingCopies.get(entry.draftId);
+        final boolean reuse = pending != null && !pending.cancelled && pending.owner.current()
+                && pending.entry == entry && pending.source == entry.file && pending.video == entry.isVideo && !entry.fileDeletable;
+        if (reuse) pending.snapshot = snapshot;
+        else cancelCopy(entry.draftId);
+        writeDraft(snapshot, replace, null, owner);
+        if (!reuse && !entry.fileDeletable && entry.file != null && owner.user != 0) {
+            try {
+                final CopyJob job = new CopyJob(entry, owner, snapshot);
+                pendingCopies.put(job.id, job);
+                if (!Utilities.cacheClearQueue.postRunnable(() -> {
+                    if (!owner.current()) job.cancel();
+                    synchronized (job) {
+                        if (job.started) return;
+                        job.started = true;
+                    }
+                    final File file = job.copy();
+                    AndroidUtilities.runOnUIThread(() -> finishCopy(entry, job, file, job.snapshot, owner));
+                })) {
+                    cancelCopy(job.id);
+                }
+            } catch (IOException | RuntimeException e) {
+                cancelCopy(entry.draftId);
+                FileLog.e(e);
+            }
+        }
+        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesDraftsUpdated);
+    }
+
+    private void finishCopy(StoryEntry entry, CopyJob job, File file, StoryDraft snapshot, Owner owner) {
+        if (job.delivered) return;
+        job.delivered = true;
+        boolean current = pendingCopies.get(job.id) == job;
+        if (current) pendingCopies.remove(job.id);
+        if (file == null) return;
+        if (!current || job.cancelled || job.id != entry.draftId || entry.fileDeletable || job.source != entry.file
+                || !owner.current() || job.video != entry.isVideo || (!entry.isError && !drafts.contains(entry))
+                || !job.intact(file)) {
+            if (!Utilities.cacheClearQueue.postRunnable(file::delete)) file.delete();
+            return;
+        }
+        entry.adoptDraftCopy(file);
+        changed(job.id);
+        writeDraft(snapshot, true, file, owner);
+    }
+
+    private void writeDraft(StoryDraft draft, boolean replace, File copy, Owner owner) {
         final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
-        FileLog.d("StoryDraft append " + draft.id + " (edit=" + draft.isEdit + (draft.isEdit ? ", storyId=" + draft.editStoryId + ", " + (draft.editDocumentId != 0 ? "documentId=" + draft.editDocumentId : "photoId=" + draft.editPhotoId) + ", expireDate=" + draft.editExpireDate : "") + ", now="+System.currentTimeMillis()+")");
         storage.getStorageQueue().postRunnable(() -> {
+            if (!owner.current()) return;
+            if (copy != null) {
+                draft.file = copy.toString();
+                draft.fileDeletable = true;
+            }
             SQLitePreparedStatement state = null;
             NativeByteBuffer data = null;
             try {
@@ -297,7 +429,8 @@ public class DraftsController {
                     return;
                 }
 
-                state = database.executeFast("INSERT INTO story_drafts VALUES (?, ?, ?, ?)");
+                state = database.executeFast(replace ? "REPLACE INTO story_drafts VALUES (?, ?, ?, ?)"
+                        : "INSERT INTO story_drafts VALUES (?, ?, ?, ?)");
                 state.requery();
                 data = new NativeByteBuffer(draft.getObjectSize());
                 draft.toStream(data);
@@ -305,10 +438,10 @@ public class DraftsController {
                 state.bindLong(2, draft.date);
                 state.bindByteBuffer(3, data);
                 int type = 0;
-                if (draft.isEdit) {
-                    type = 1;
-                } else if (draft.isError) {
+                if (draft.isError) {
                     type = 2;
+                } else if (draft.isEdit) {
+                    type = 1;
                 }
                 state.bindInteger(4, type);
                 state.step();
@@ -327,7 +460,6 @@ public class DraftsController {
                 }
             }
         });
-        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesDraftsUpdated);
     }
 
     public void deleteForEdit(TL_stories.StoryItem storyItem) {
@@ -362,32 +494,28 @@ public class DraftsController {
 
         ArrayList<StoryEntry> toDelete = new ArrayList<>();
         for (StoryEntry draft : drafts) {
-            if (draft.isEdit && draft.editStoryId == storyItem.id) {
+            if (draft != entry && draft.isEdit && draft.editStoryId == storyItem.id && draft.editStoryPeerId == dialogId) {
                 toDelete.add(draft);
             }
         }
         delete(toDelete);
 
+        final boolean replace = drafts.contains(entry);
+        if (!replace) entry.draftId = 0;
         prepare(entry);
-        final long id = Utilities.random.nextLong();
-        entry.draftId = id;
-        final StoryDraft draft = new StoryDraft(entry);
-        draft.isEdit = entry.isEdit = true;
-        draft.editStoryPeerId = entry.editStoryPeerId = dialogId;
-        draft.editStoryId = entry.editStoryId = storyItem.id;
-        draft.editExpireDate = entry.editExpireDate = storyItem.expire_date * 1000L;
-        if (storyItem.media.document != null) {
-            draft.editDocumentId = entry.editDocumentId = storyItem.media.document.id;
-        } else if (storyItem.media.photo != null) {
-            draft.editPhotoId = entry.editPhotoId =storyItem.media.photo.id;
-        }
+        entry.isEdit = true;
+        entry.editStoryPeerId = dialogId;
+        entry.editStoryId = storyItem.id;
+        entry.editExpireDate = storyItem.expire_date * 1000L;
+        entry.editDocumentId = storyItem.media.document == null ? 0 : storyItem.media.document.id;
+        entry.editPhotoId = storyItem.media.photo == null ? 0 : storyItem.media.photo.id;
         drafts.remove(entry);
         drafts.add(0, entry);
-        append(draft);
+        persist(entry, replace);
     }
 
     public StoryEntry getForEdit(long dialogId, TL_stories.StoryItem storyItem) {
-        if (storyItem == null) {
+        if (storyItem == null || storyItem.media == null) {
             return null;
         }
         for (StoryEntry draft : drafts) {
@@ -437,6 +565,8 @@ public class DraftsController {
             StoryEntry entry = entries.get(i);
             if (entry != null) {
                 FileLog.d("StoryDraft delete " + entry.draftId + " (edit=" + entry.isEdit + (entry.isEdit ? ", storyId=" + entry.editStoryId + ", " + (entry.editDocumentId != 0 ? "documentId=" + entry.editDocumentId : "photoId=" + entry.editPhotoId) + ", expireDate=" + entry.editExpireDate : "") + ", now="+System.currentTimeMillis()+")");
+                changed(entry.draftId);
+                cancelCopy(entry.draftId);
                 ids.add(entry.draftId);
                 entry.destroy(true);
             }
@@ -444,9 +574,13 @@ public class DraftsController {
         if (ids.isEmpty()) {
             return;
         }
-        drafts.removeAll(entries);
+        for (int i = drafts.size() - 1; i >= 0; --i) {
+            if (ids.contains(drafts.get(i).draftId)) drafts.remove(i);
+        }
+        final Owner owner = new Owner();
         final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
         storage.getStorageQueue().postRunnable(() -> {
+            if (!owner.current()) return;
             try {
                 SQLiteDatabase database = storage.getDatabase();
                 if (database == null) {
@@ -462,8 +596,12 @@ public class DraftsController {
     }
 
     public void cleanup() {
+        ++generation;
+        for (CopyJob job : pendingCopies.values()) job.cancel();
+        pendingCopies.clear();
+        changedDrafts = changedFailed = null;
+        loading = loaded = loadingFailed = loadedFailed = false;
         delete(drafts);
-        loaded = false;
     }
 
     public static class StoryDraft {
@@ -491,7 +629,7 @@ public class DraftsController {
 
         public String caption;
         public ArrayList<TLRPC.MessageEntity> captionEntities;
-        public final ArrayList<TLRPC.InputPrivacyRule> privacyRules = new ArrayList<>();
+        public final ArrayList<TLGen_InputPrivacyRule> privacyRules = new ArrayList<>();
         private static final int AUDIENCE_VERSION_1 = 0x4e475031;
         private StoryPrivacyBottomSheet.StoryPrivacy savedAudience;
 
@@ -499,7 +637,7 @@ public class DraftsController {
         public String paintEntitiesFilePath;
         public long averageDuration;
         public ArrayList<VideoEditedInfo.MediaEntity> mediaEntities;
-        public List<TLRPC.InputDocument> stickers;
+        public List<TLGen_InputDocument> stickers;
 
         private String filterFilePath;
         private MediaController.SavedFilterState filterState;
@@ -517,7 +655,7 @@ public class DraftsController {
         public TLRPC.TL_error error;
 
         public String audioPath;
-        public TLRPC.InputDocument audioDocument;
+        public TLGen_InputDocument audioDocument;
         public String audioAuthor, audioTitle;
         public long audioDuration;
         public long audioOffset;
@@ -534,7 +672,7 @@ public class DraftsController {
 
         public float videoVolume = 1f;
 
-        public TLRPC.InputPeer peer;
+        public TLGen_InputPeer peer;
 
         public long botId;
         public String botLang;
@@ -551,6 +689,12 @@ public class DraftsController {
             this.isVideo = entry.isVideo;
             this.file = entry.file == null ? "" : entry.file.toString();
             this.fileDeletable = entry.fileDeletable;
+            this.isEdit = entry.isEdit;
+            this.editStoryPeerId = entry.editStoryPeerId;
+            this.editStoryId = entry.editStoryId;
+            this.editExpireDate = entry.editExpireDate;
+            this.editDocumentId = entry.editDocumentId;
+            this.editPhotoId = entry.editPhotoId;
             this.muted = entry.muted;
             this.left = (long) (entry.left * entry.duration);
             this.right = (long) (entry.right * entry.duration);
@@ -558,7 +702,11 @@ public class DraftsController {
             this.invert = entry.invert;
             this.width = entry.width;
             this.height = entry.height;
-            this.crop = entry.crop;
+            if (entry.crop != null) {
+                crop = entry.crop.clone();
+                if (crop.matrix != null) crop.matrix = new android.graphics.Matrix(crop.matrix);
+                if (crop.useMatrix != null) crop.useMatrix = new android.graphics.Matrix(crop.useMatrix);
+            }
             this.resultWidth = entry.resultWidth;
             this.resultHeight = entry.resultHeight;
             this.duration = entry.duration;
@@ -573,15 +721,15 @@ public class DraftsController {
                 savedAudience = entry.privacy.snapshot();
             }
             if (entry.privacy != null && !entry.privacy.matchesRules(entry.privacyRules)) {
-                this.privacyRules.add(new TLRPC.TL_inputPrivacyValueAllowUsers());
+                this.privacyRules.add(new TLGen_InputPrivacyRule_inputPrivacyValueAllowUsers());
             } else {
                 this.privacyRules.addAll(entry.privacyRules);
             }
             this.paintFilePath = entry.paintFile == null ? "" : entry.paintFile.toString();
             this.paintEntitiesFilePath = entry.paintEntitiesFile == null ? "" : entry.paintEntitiesFile.toString();
             this.averageDuration = entry.averageDuration;
-            this.mediaEntities = entry.mediaEntities;
-            this.stickers = entry.stickers;
+            this.mediaEntities = entry.mediaEntities == null ? null : new ArrayList<>(entry.mediaEntities);
+            this.stickers = entry.stickers == null ? null : new ArrayList<>(entry.stickers);
             this.filterFilePath = entry.filterFile == null ? "" : entry.filterFile.toString();
             this.filterState = entry.filterState;
             this.period = entry.period;
@@ -800,27 +948,27 @@ public class DraftsController {
             stream.writeString(paintEntitiesFilePath);
             stream.writeBool(isError);
             if (error == null) {
-                stream.writeInt32(TLRPC.TL_null.constructor);
+                stream.writeInt32(TLGen_Null.constructor);
             } else {
                 error.serializeToStream(stream);
             }
             stream.writeString(fullThumb);
 
             if (audioPath == null) {
-                stream.writeInt32(TLRPC.TL_null.constructor);
+                stream.writeInt32(TLGen_Null.constructor);
             } else {
                 stream.writeInt32(TLRPC.TL_documentAttributeAudio.constructor);
                 stream.writeString(audioPath);
                 if (audioAuthor == null) {
-                    stream.writeInt32(TLRPC.TL_null.constructor);
+                    stream.writeInt32(TLGen_Null.constructor);
                 } else {
-                    stream.writeInt32(TLRPC.TL_jsonString.constructor);
+                    stream.writeInt32(TLGen_JSONValue_jsonString.constructor);
                     stream.writeString(audioAuthor);
                 }
                 if (audioTitle == null) {
-                    stream.writeInt32(TLRPC.TL_null.constructor);
+                    stream.writeInt32(TLGen_Null.constructor);
                 } else {
-                    stream.writeInt32(TLRPC.TL_jsonString.constructor);
+                    stream.writeInt32(TLGen_JSONValue_jsonString.constructor);
                     stream.writeString(audioTitle);
                 }
                 stream.writeInt64(audioDuration);
@@ -833,11 +981,11 @@ public class DraftsController {
             if (peer != null) {
                 peer.serializeToStream(stream);
             } else {
-                new TLRPC.TL_inputPeerSelf().serializeToStream(stream);
+                new TLGen_InputPeer_inputPeerSelf().serializeToStream(stream);
             }
 
             if (TextUtils.isEmpty(roundPath)) {
-                stream.writeInt32(TLRPC.TL_null.constructor);
+                stream.writeInt32(TLGen_Null.constructor);
             } else {
                 stream.writeInt32(TLRPC.TL_documentAttributeVideo.constructor);
                 stream.writeString(roundPath);
@@ -853,13 +1001,13 @@ public class DraftsController {
             stream.writeInt64(botId);
             stream.writeString(botLang == null ? "" : botLang);
             if (botEdit == null) {
-                stream.writeInt32(TLRPC.TL_null.constructor);
+                stream.writeInt32(TLGen_Null.constructor);
             } else {
                 botEdit.serializeToStream(stream);
             }
 
             if (collage == null || collage.parts.size() <= 1 || collageParts == null || collageParts.size() <= 1) {
-                stream.writeInt32(TLRPC.TL_null.constructor);
+                stream.writeInt32(TLGen_Null.constructor);
             } else {
                 stream.writeInt32(0xdeadbeef);
                 stream.writeString(collage.toString());
@@ -869,13 +1017,13 @@ public class DraftsController {
             }
 
             if (crop == null) {
-                stream.writeInt32(TLRPC.TL_null.constructor);
+                stream.writeInt32(TLGen_Null.constructor);
             } else {
                 crop.serializeToStream(stream);
             }
 
             if (audioDocument == null) {
-                stream.writeInt32(TLRPC.TL_null.constructor);
+                stream.writeInt32(TLGen_Null.constructor);
             } else {
                 audioDocument.serializeToStream(stream);
             }
@@ -951,7 +1099,7 @@ public class DraftsController {
             count = stream.readInt32(exception);
             privacyRules.clear();
             for (int i = 0; i < count; ++i) {
-                privacyRules.add(TLRPC.InputPrivacyRule.TLdeserialize(stream, stream.readInt32(exception), exception));
+                privacyRules.add(TLGen_InputPrivacyRule.TLdeserialize(stream, stream.readInt32(exception), exception));
             }
             stream.readBool(exception);
             paintFilePath = stream.readString(exception);
@@ -983,7 +1131,7 @@ public class DraftsController {
                 if (stickers == null) {
                     stickers = new ArrayList<>();
                 }
-                stickers.add(TLRPC.InputDocument.TLdeserialize(stream, stream.readInt32(exception), exception));
+                stickers.add(TLGen_InputDocument.TLdeserialize(stream, stream.readInt32(exception), exception));
             }
             filterFilePath = stream.readString(exception);
             if (filterFilePath != null && filterFilePath.length() == 0) {
@@ -1025,7 +1173,7 @@ public class DraftsController {
             if (stream.remaining() > 0) {
                 isError = stream.readBool(exception);
                 magic = stream.readInt32(exception);
-                if (magic == TLRPC.TL_null.constructor) {
+                if (magic == TLGen_Null.constructor) {
                     error = null;
                 } else {
                     error = TLRPC.TL_error.TLdeserialize(stream, magic, exception);
@@ -1037,11 +1185,11 @@ public class DraftsController {
                 if (magic == TLRPC.TL_documentAttributeAudio.constructor) {
                     audioPath = stream.readString(exception);
                     magic = stream.readInt32(exception);
-                    if (magic == TLRPC.TL_jsonString.constructor) {
+                    if (magic == TLGen_JSONValue_jsonString.constructor) {
                         audioAuthor = stream.readString(exception);
                     }
                     magic = stream.readInt32(exception);
-                    if (magic == TLRPC.TL_jsonString.constructor) {
+                    if (magic == TLGen_JSONValue_jsonString.constructor) {
                         audioTitle = stream.readString(exception);
                     }
                     audioDuration = stream.readInt64(exception);
@@ -1052,7 +1200,7 @@ public class DraftsController {
                 }
             }
             if (stream.remaining() > 0) {
-                peer = TLRPC.InputPeer.TLdeserialize(stream, stream.readInt32(exception), exception);
+                peer = TLGen_InputPeer.TLdeserialize(stream, stream.readInt32(exception), exception);
             }
             if (stream.remaining() > 0) {
                 magic = stream.readInt32(exception);
@@ -1072,7 +1220,7 @@ public class DraftsController {
                 botId = stream.readInt64(exception);
                 botLang = stream.readString(exception);
                 magic = stream.readInt32(exception);
-                if (magic != TLRPC.TL_null.constructor) {
+                if (magic != TLGen_Null.constructor) {
                     botEdit = TLRPC.InputMedia.TLdeserialize(stream, magic, exception);
                 }
             }
@@ -1098,8 +1246,8 @@ public class DraftsController {
             }
             if (stream.remaining() > 0) {
                 magic = stream.readInt32(exception);
-                if (magic == TLRPC.TL_inputDocument.constructor) {
-                    audioDocument = TLRPC.InputDocument.TLdeserialize(stream, magic, exception);
+                if (magic == TLGen_InputDocument_inputDocument.constructor) {
+                    audioDocument = TLGen_InputDocument.TLdeserialize(stream, magic, exception);
                 }
             }
             if (stream.remaining() >= 4 && stream.readInt32(false) == AUDIENCE_VERSION_1) {

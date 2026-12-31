@@ -15,7 +15,6 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.ColorDrawable;
@@ -42,6 +41,7 @@ import androidx.core.math.MathUtils;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesStorage;
@@ -51,7 +51,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -109,19 +109,26 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
 
     private final HashMap<Long, AnimatedEmojiSpan> selectedEmojisMap = new LinkedHashMap<>();
     private final List<Long> selectedEmojisIds = new ArrayList<>();
-    private final HashMap<Long, AnimatedEmojiSpan> initialSelectedEmojis = new LinkedHashMap<>();
-    private final List<TLRPC.TL_availableReaction> allAvailableReactions = new ArrayList<>();
+    private final List<Long> initialSelectedEmojis = new ArrayList<>();
+    private final android.util.SparseArray<TLRPC.TL_reactionEmoji> missingReactions = new android.util.SparseArray<>();
+    private final int editorAccount = currentAccount;
+    private final long editorUser = getUserConfig().getClientUserId();
+    private final int editorLogin = getUserConfig().loginTime;
+    private int saveGeneration;
+    private boolean initialized, saving;
+    private boolean allBeforeDisable;
+    private final List<TLGen_AvailableReaction> allAvailableReactions = new ArrayList<>();
     private boolean initialPaid;
 
     private int initialSelectedType;
     private final int maxReactionsCount = getMessagesController().config.boostsChannelLevelMax.get();
     private boolean emojiKeyboardVisible = false;
     private boolean allowShowEmojiKeyboard;
-    private final TLRPC.ChatFull info;
+    private final TLGen_ChatFull info;
     private final long chatId;
     private int currentReactionsCount, reactionsCount;
-    private TLRPC.Chat currentChat;
-    private TL_stories.TL_premium_boostsStatus boostsStatus;
+    private TLGen_Chat currentChat;
+    private TLGen_premium_BoostsStatus boostsStatus;
     private int selectedCustomReactions;
     private int selectedType = -1;
     private boolean isPaused;
@@ -132,7 +139,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         }
     };
 
-    public ChatCustomReactionsEditActivity(long chatId, TLRPC.ChatFull info) {
+    public ChatCustomReactionsEditActivity(long chatId, TLGen_ChatFull info) {
         super();
         this.chatId = chatId;
         this.info = info;
@@ -157,8 +164,14 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                     UItem.asCustom(100 + i, view));
         }
     }
+    private boolean isEditorOwnerCurrent() {
+        return currentAccount == editorAccount && editorUser != 0
+                && getUserConfig().getClientUserId() == editorUser && getUserConfig().loginTime == editorLogin;
+    }
+
     @Override
     public boolean onFragmentCreate() {
+        if (!isEditorOwnerCurrent()) return false;
         currentChat = getMessagesController().getChat(chatId);
         if (currentChat == null) {
             currentChat = MessagesStorage.getInstance(currentAccount).getChatSync(chatId);
@@ -174,11 +187,9 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         }
 
         getMessagesController().getBoostsController().getBoostsStats(-chatId, boostsStatus -> {
+            if (isFinished) return;
             this.boostsStatus = boostsStatus;
-            boolean hasChanges = !selectedEmojisMap.keySet().equals(initialSelectedEmojis.keySet());
-            if (hasChanges) {
-                checkMaxCustomReactions(false);
-            }
+            if (actionButton != null && !selectedEmojisIds.equals(initialSelectedEmojis)) updateReactionLimit(false);
         });
         getNotificationCenter().addWeakObserver(this, NotificationCenter.reactionsDidLoad);
         allAvailableReactions.addAll(getMediaDataController().getEnabledReactionsList());
@@ -195,6 +206,28 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
     @Override
     public View createView(Context context) {
         AndroidUtilities.cancelRunOnUIThread(restoreEmojiKeyboardFocus);
+        AndroidUtilities.cancelRunOnUIThread(checkAfterFastDeleteRunnable);
+        final int previousType = selectedType;
+        TLGen_ChatReactions available = info.available_reactions;
+        if (initialized) {
+            TLGen_ChatReactions_chatReactionsSome draft = new TLGen_ChatReactions_chatReactionsSome();
+            draft.reactions.addAll(grabReactions(false));
+            available = draft;
+            finishEmojiKeyboardAnimation();
+            if (starAnimator != null) starAnimator.end();
+            if (actionButtonContainer != null) actionButtonContainer.animate().setListener(null).cancel();
+            selectedType = -1;
+            selectedEmojisMap.clear();
+            selectedEmojisIds.clear();
+            reactionSettingsViews.clear();
+            reactionSettingsShadows.clear();
+            selectAnimatedEmojiDialog = null;
+            backSpaceButtonView = null;
+            paidCheckCell = null;
+            starSpan = null;
+            emojiKeyboardVisible = false;
+            emojiKeyboardProgress = 0f;
+        }
         setHasOwnBackground(true);
         simpleActionBar.setTitle(LocaleController.getString(R.string.Reactions));
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
@@ -277,11 +310,16 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         enableReactionsCell.setTypeface(AndroidUtilities.bold());
         enableReactionsCell.setColors(Theme.key_windowBackgroundCheckText, Theme.key_switchTrackBlue, Theme.key_switchTrackBlueChecked, Theme.key_switchTrackBlueThumb, Theme.key_switchTrackBlueThumbChecked);
         enableReactionsCell.setOnClickListener(v -> {
+            if (v != enableReactionsCell) return;
             boolean disable = enableReactionsCell.isChecked();
-            if (disable && paid) {
-                toggleStarsEnabled();
+            if (disable) {
+                allBeforeDisable = selectedType == SELECT_TYPE_ALL;
+                if (paid) toggleStarsEnabled();
             }
-            setCheckedEnableReactionCell(disable ? SELECT_TYPE_NONE : SELECT_TYPE_SOME, paid, true);
+            int enabledType = allBeforeDisable || allAvailableReactions.isEmpty() && selectedEmojisMap.isEmpty() && missingReactions.size() == 0
+                    ? SELECT_TYPE_ALL : SELECT_TYPE_SOME;
+            setCheckedEnableReactionCell(disable ? SELECT_TYPE_NONE : enabledType, paid, true);
+            updateReactionLimit(false);
         });
         reactionsInfoCell = new TextInfoPrivacyCell(context, 12, resourceProvider);
         ThemeBind.textColor(reactionsInfoCell.getTextView(), Theme.key_windowBackgroundWhiteGrayText4);
@@ -299,6 +337,14 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
 
         editText = new CustomReactionEditText(context, getResourceProvider(), maxReactionsCount) {
             @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                if (starSpan != null && getText().getSpanStart(starSpan) >= 0) {
+                    starSpan.drawStar(canvas, getCompoundPaddingLeft(), getCompoundPaddingTop() + getTextDrawingOffsetY());
+                }
+            }
+
+            @Override
             protected void onLineCountChanged(int oldLineCount, int newLineCount) {
                 if (emojiKeyboardVisible && hasFocus() && oldLineCount > 0 && newLineCount > oldLineCount) {
                     scrollView.smoothScrollBy(0, dp(30));
@@ -306,7 +352,25 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             }
 
             @Override
+            public boolean onKeyDown(int keyCode, KeyEvent event) {
+                final boolean delete = keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL;
+                if (paid && starSpan != null && (delete || !event.isCtrlPressed() && event.isPrintingKey())) {
+                    final int star = getText().getSpanStart(starSpan);
+                    int start = Math.min(getSelectionStart(), getSelectionEnd());
+                    int end = Math.max(getSelectionStart(), getSelectionEnd());
+                    if (delete && start == end) {
+                        if (event.isCtrlPressed() || event.isAltPressed()) return true;
+                        if (keyCode == KeyEvent.KEYCODE_DEL) start--;
+                        else end++;
+                    }
+                    if (star >= 0 && start <= star && star < end) return true;
+                }
+                return super.onKeyDown(keyCode, event);
+            }
+
+            @Override
             public boolean onTextContextMenuItem(int id) {
+                if (this != editText || isFinished) return false;
                 if (id == R.id.menu_delete || id == android.R.id.cut) {
                     return deleteSelectedEmojis();
                 } else if (id == android.R.id.paste || id == android.R.id.copy) {
@@ -334,10 +398,9 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         addReactionSettingsView(headerCell1, false);
 
         slideView = new SlideIntChooseView(context, resourceProvider);
-        if (info instanceof TLRPC.TL_chatFull ? (info.flags & 1048576) != 0 : (info.flags2 & 8192) != 0) {
-            currentReactionsCount = reactionsCount = info.reactions_limit;
-        } else {
-            currentReactionsCount = reactionsCount = getMessagesController().config.reactionsUniqMax.get();
+        if (!initialized) {
+            boolean hasLimit = info instanceof TLGen_ChatFull_chatFull ? (info.flags & 1048576) != 0 : (info.flags2 & 8192) != 0;
+            currentReactionsCount = reactionsCount = hasLimit ? info.reactions_limit : getMessagesController().config.reactionsUniqMax.get();
         }
         slideView.set(reactionsCount, SlideIntChooseView.Options.make(0, "MaximumReactionsValue", 1, getMessagesController().config.reactionsUniqMax.get()), value -> {
             reactionsCount = value;
@@ -354,19 +417,17 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             paidCheckCell.setTextAndCheck(LocaleController.getString(R.string.ChannelEnablePaidReactions), false, false);
             addReactionSettingsView(paidCheckCell, false);
             paidCheckCell.setOnClickListener(v -> {
-                toggleStarsEnabled();
+                if (v == paidCheckCell) toggleStarsEnabled();
             });
 
             TextInfoPrivacyCell infoCell = new TextInfoPrivacyCell(context, 12, resourceProvider);
             ThemeBind.textColor(infoCell.getTextView(), Theme.key_windowBackgroundWhiteGrayText4);
             infoCell.setTopPadding(12);
-            infoCell.setBottomPadding(70);
+            infoCell.setBottomPadding(16);
             infoCell.setText(AndroidUtilities.withLearnMore(LocaleController.getString(R.string.ChannelEnablePaidReactionsInfo), () -> {
                 Browser.openUrl(getContext(), LocaleController.getString(R.string.ChannelEnablePaidReactionsInfoLink));
             }));
             addReactionSettingsView(infoCell, true);
-        } else {
-            infoCell3.setBottomPadding(70);
         }
 
         actionButtonContainer = new FrameLayout(context);
@@ -380,45 +441,57 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         actionButton = new UpdateReactionsButton(context, getResourceProvider());
         actionButton.setRound();
         actionButton.setDefaultState();
+        actionButton.setLoading(saving);
         actionButton.setOnClickListener(v -> {
-            if (actionButton.isLoading()) {
+            if (v != actionButton || saving || isFinished || isFinishing()) return;
+            final TLGen_Chat latest = getMessagesController().getChat(chatId);
+            if (!isEditorOwnerCurrent() || latest == null || !ChatObject.canChangeChatInfo(latest)) {
+                BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
                 return;
             }
-
+            updateReactionLimit(false);
             if (boostsStatus != null && boostsStatus.level < selectedCustomReactions) {
                 ReactionsUtils.showLimitReachedDialogForReactions(-chatId, selectedCustomReactions, boostsStatus);
                 return;
             }
 
-            Boolean allowPaid = null;
-            if (paidCheckCell != null && info.paid_media_allowed) {
-                allowPaid = paidCheckCell.isChecked();
-            }
-
+            final int request = ++saveGeneration;
+            final int type = selectedType;
+            final int count = reactionsCount;
+            final boolean stars = paid;
+            final Boolean allowPaid = paidCheckCell != null && info.paid_media_allowed ? stars : null;
+            final ArrayList<Long> selection = new ArrayList<>(selectedEmojisIds);
+            saving = true;
             actionButton.setLoading(true);
-            initialSelectedType = selectedType;
-            getMessagesController().setCustomChatReactions(chatId, selectedType, grabReactions(false), currentReactionsCount = reactionsCount, allowPaid, error -> {
-                if (isFinishing()) {
-                    return;
-                }
+            getMessagesController().setCustomChatReactions(chatId, type, reactionsForSave(), count, allowPaid, error -> {
+                if (request != saveGeneration || !saving || isFinished || isFinishing() || !isEditorOwnerCurrent()) return;
+                saving = false;
                 actionButton.setLoading(false);
-                if (error.text.equals("CHAT_NOT_MODIFIED")) {
+                final String message = error == null || error.text == null || error.text.isEmpty() ? getString(R.string.ErrorOccurred) : error.text;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (request != saveGeneration || isFinished || isFinishing() || fragmentView == null || !isEditorOwnerCurrent()) return;
+                    if (boostsStatus != null && "BOOSTS_REQUIRED".equals(message)) {
+                        ReactionsUtils.showLimitReachedDialogForReactions(-chatId, selectedCustomReactions, boostsStatus);
+                    } else {
+                        String text = "REACTIONS_TOO_MANY".equals(message) ? formatPluralString("ReactionMaxCountError", maxReactionsCount) : message;
+                        BulletinFactory.of(this).createErrorBulletin(text).show();
+                    }
+                }, boostsStatus == null ? 200 : 0);
+            }, () -> {
+                if (request != saveGeneration || !saving || isFinished || isFinishing() || !isEditorOwnerCurrent()) return;
+                saving = false;
+                initialSelectedType = type;
+                currentReactionsCount = count;
+                initialPaid = stars;
+                initialSelectedEmojis.clear();
+                initialSelectedEmojis.addAll(selection);
+                actionButton.setLoading(false);
+                if (!hasChanges()) {
                     finishFragment();
                 } else {
-                    Runnable runnable = () -> {
-                        if (boostsStatus != null && error.text.equals("BOOSTS_REQUIRED")) {
-                            ReactionsUtils.showLimitReachedDialogForReactions(-chatId, selectedCustomReactions, boostsStatus);
-                        } else {
-                            String errText = error.text;
-                            if (error.text.equals("REACTIONS_TOO_MANY")) {
-                                errText = formatPluralString("ReactionMaxCountError", maxReactionsCount);
-                            }
-                            BulletinFactory.of(ChatCustomReactionsEditActivity.this).createErrorBulletin(errText).show();
-                        }
-                    };
-                    AndroidUtilities.runOnUIThread(runnable, boostsStatus == null ? 200 : 0);
+                    showSaveButton();
                 }
-            }, this::finishFragment);
+            });
         });
         rootLayout.addView(scrollView);
         rootLayout.addView(actionButtonContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 13 + 48 + 13, Gravity.BOTTOM, 0, 0, 0, 0));
@@ -454,11 +527,11 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
 
         updateBottomInsets();
         updateListViewParams();
-        paid = info.paid_media_allowed && info.paid_reactions_available;
+        paid = info.paid_media_allowed && (initialized ? paid : info.paid_reactions_available);
         int i = 0;
-        if (info.available_reactions instanceof TLRPC.TL_chatReactionsAll) {
+        if (available instanceof TLGen_ChatReactions_chatReactionsAll) {
             SpannableStringBuilder editable = new SpannableStringBuilder();
-            for (TLRPC.TL_availableReaction availableReaction : allAvailableReactions) {
+            for (TLGen_AvailableReaction availableReaction : allAvailableReactions) {
                 addReactionToEditText(availableReaction, selectedEmojisMap, selectedEmojisIds, editable, selectAnimatedEmojiDialog, editText.getFontMetricsInt());
                 i++;
                 if (i >= maxReactionsCount) {
@@ -467,16 +540,24 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             }
             appendSelectedReactions(editable);
             setCheckedEnableReactionCell(SELECT_TYPE_ALL, paid, false);
-        } else if (info.available_reactions instanceof TLRPC.TL_chatReactionsSome) {
-            TLRPC.TL_chatReactionsSome reactionsSome = (TLRPC.TL_chatReactionsSome) info.available_reactions;
+        } else if (available instanceof TLGen_ChatReactions_chatReactionsSome reactionsSome) {
             SpannableStringBuilder editable = new SpannableStringBuilder();
             for (TLRPC.Reaction reaction : reactionsSome.reactions) {
                 if (reaction instanceof TLRPC.TL_reactionEmoji) {
                     TLRPC.TL_reactionEmoji reactionEmoji = ((TLRPC.TL_reactionEmoji) reaction);
-                    TLRPC.TL_availableReaction availableReaction = getMediaDataController().getReactionsMap().get(reactionEmoji.emoticon);
-                    if (availableReaction == null) {
+                    TLGen_AvailableReaction availableReaction = getMediaDataController().getReactionsMap().get(reactionEmoji.emoticon);
+                    if (availableReaction == null || availableReaction.inactive) {
+                        missingReactions.put(i + missingReactions.size(), reactionEmoji);
                         continue;
                     }
+                    boolean known = false;
+                    for (TLGen_AvailableReaction item : allAvailableReactions) {
+                        if (item.activate_animation.id == availableReaction.activate_animation.id) {
+                            known = true;
+                            break;
+                        }
+                    }
+                    if (!known) allAvailableReactions.add(availableReaction);
                     addReactionToEditText(availableReaction, selectedEmojisMap, selectedEmojisIds, editable, selectAnimatedEmojiDialog, editText.getFontMetricsInt());
                     i++;
                 } else if (reaction instanceof TLRPC.TL_reactionCustomEmoji) {
@@ -488,12 +569,12 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                 }
             }
             appendSelectedReactions(editable);
-            setCheckedEnableReactionCell(SELECT_TYPE_SOME, paid, false);
-        } else if (info.available_reactions instanceof TLRPC.TL_chatReactionsNone && (info != null && info.paid_media_allowed && info.paid_reactions_available)) {
-            setCheckedEnableReactionCell(SELECT_TYPE_NONE, paid, false);
-        } else if (info.available_reactions instanceof TLRPC.TL_chatReactionsNone) {
+            setCheckedEnableReactionCell(initialized ? previousType : SELECT_TYPE_SOME, paid, false);
+        } else if (paid) {
+            setCheckedEnableReactionCell(SELECT_TYPE_NONE, true, false);
+        } else {
             SpannableStringBuilder editable = new SpannableStringBuilder();
-            for (TLRPC.TL_availableReaction availableReaction : allAvailableReactions) {
+            for (TLGen_AvailableReaction availableReaction : allAvailableReactions) {
                 addReactionToEditText(availableReaction, selectedEmojisMap, selectedEmojisIds, editable, selectAnimatedEmojiDialog, editText.getFontMetricsInt());
                 i++;
                 if (i >= maxReactionsCount) {
@@ -509,10 +590,14 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             bindStar(false);
         }
         editText.addReactionsSpan();
-        initialSelectedEmojis.putAll(selectedEmojisMap);
-        initialPaid = paid;
-
-        initialSelectedType = selectedType;
+        if (!initialized) {
+            initialized = true;
+            initialSelectedEmojis.addAll(selectedEmojisIds);
+            initialPaid = paid;
+            initialSelectedType = selectedType;
+        } else {
+            updateReactionLimit(false);
+        }
         fragmentView = rootLayout;
         return rootLayout;
     }
@@ -560,13 +645,14 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             @Override
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 super.onLayout(changed, left, top, right, bottom);
-                if (firstLayout) {
+                if (firstLayout && selectAnimatedEmojiDialog == this) {
                     firstLayout = false;
-                    selectAnimatedEmojiDialog.onShow(null);
+                    onShow(null);
                 }
             }
 
             protected void onEmojiSelected(View view, Long documentId, TLRPC.Document document, TL_stars.TL_starGiftUnique gift, Integer until) {
+                if (selectAnimatedEmojiDialog != this || isFinished) return;
                 if (documentId != null && documentId == -1L) {
                     if (paidCheckCell != null) toggleStarsEnabled();
                     return;
@@ -594,7 +680,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                     selectAnimatedEmojiDialog.setMultiSelected(documentId, true);
                     checkMaxCustomReactions(false);
                 } else {
-                    if (selectedEmojisMap.size() - (selectedEmojisMap.containsKey(-1L) ? 1 : 0) >= maxReactionsCount) {
+                    if (selectedEmojisMap.size() + missingReactions.size() - (selectedEmojisMap.containsKey(-1L) ? 1 : 0) >= maxReactionsCount) {
                         BulletinFactory.of(ChatCustomReactionsEditActivity.this).createErrorBulletin(formatPluralString("ReactionMaxCountError", maxReactionsCount)).show();
                         return;
                     }
@@ -628,7 +714,9 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         bottomDialogLayout.addView(selectAnimatedEmojiDialog, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
 
         backSpaceButtonView = new BackSpaceButtonView(getContext(), getResourceProvider());
-        backSpaceButtonView.setOnBackspace(isFast -> {
+        final BackSpaceButtonView source = backSpaceButtonView;
+        source.setOnBackspace(isFast -> {
+            if (source != backSpaceButtonView || isFinished) return;
             if (deleteSelectedEmojis()) {
                 return;
             }
@@ -770,13 +858,13 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                 actionButtonContainer.animate().setListener(null).cancel();
                 actionButtonContainer.animate().alpha(1f).setDuration(350).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
                 scrollView.post(() -> editText.setFocusableInTouchMode(true));
-                if (enabling && selectedEmojisMap.isEmpty()) {
+                if (enabling && selectedEmojisMap.isEmpty() && missingReactions.size() == 0) {
                     finishStarRemoval();
                     if (selectAnimatedEmojiDialog != null) selectAnimatedEmojiDialog.clearSelectedDocuments();
                     editText.setText("");
                     int i = 0;
                     SpannableStringBuilder editable = new SpannableStringBuilder();
-                    for (TLRPC.TL_availableReaction availableReaction : allAvailableReactions) {
+                    for (TLGen_AvailableReaction availableReaction : allAvailableReactions) {
                         addReactionToEditText(availableReaction, selectedEmojisMap, selectedEmojisIds, editable, selectAnimatedEmojiDialog, editText.getFontMetricsInt());
                         i++;
                         if (i >= maxReactionsCount) {
@@ -786,25 +874,21 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
                     appendSelectedReactions(editable);
                     editText.addReactionsSpan();
                     if (selectAnimatedEmojiDialog != null) selectAnimatedEmojiDialog.notifyDataSetChanged();
-                    checkMaxCustomReactions(false);
                 }
             }
         } else {
-            if (animated) {
-                closeKeyboard();
-                actionButtonContainer.animate().setListener(null).cancel();
-                actionButtonContainer.animate().alpha(0f).setDuration(350).setInterpolator(CubicBezierInterpolator.DEFAULT).setListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        actionButtonContainer.setVisibility(View.INVISIBLE);
-                    }
-                }).start();
-                        editText.setFocusableInTouchMode(false);
-                scrollView.adapter.update(true);
+            if (animated) closeKeyboard();
+            editText.setFocusableInTouchMode(false);
+            scrollView.adapter.update(animated);
+            boolean showSave = initialized && hasChanges();
+            actionButtonContainer.animate().setListener(null).cancel();
+            if (animated && !showSave) {
+                final FrameLayout footer = actionButtonContainer;
+                footer.animate().alpha(0f).setDuration(350).setInterpolator(CubicBezierInterpolator.DEFAULT)
+                        .withEndAction(() -> footer.setVisibility(View.INVISIBLE)).start();
             } else {
-                actionButtonContainer.setVisibility(View.INVISIBLE);
-                editText.setFocusableInTouchMode(false);
-                scrollView.adapter.update(false);
+                if (showSave) showSaveButton();
+                else actionButtonContainer.setVisibility(View.INVISIBLE);
             }
         }
     }
@@ -816,9 +900,6 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         if (starAnimator != null) starAnimator.end();
         super.onFragmentDestroy();
         AndroidUtilities.cancelRunOnUIThread(checkAfterFastDeleteRunnable);
-        if (selectedType == SELECT_TYPE_NONE && (reactionsCount != currentReactionsCount || initialSelectedType != SELECT_TYPE_NONE && !initialPaid && !paid)) {
-            getMessagesController().setCustomChatReactions(chatId, selectedType, grabReactions(false), reactionsCount, null, null, null);
-        }
         getNotificationCenter().removeObserver(this, NotificationCenter.reactionsDidLoad);
         getNotificationCenter().removeObserver(this, NotificationCenter.dialogDeleted);
     }
@@ -826,6 +907,11 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
     @Override
     public void onResume() {
         super.onResume();
+        if (saving && !isEditorOwnerCurrent()) {
+            ++saveGeneration;
+            saving = false;
+            if (actionButton != null) actionButton.setLoading(false);
+        }
         AndroidUtilities.cancelRunOnUIThread(restoreEmojiKeyboardFocus);
         if (isPaused) {
             isPaused = false;
@@ -858,15 +944,22 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         return super.onBackPressed(invoked);
     }
 
+    private void showSaveButton() {
+        actionButtonContainer.animate().setListener(null).cancel();
+        actionButtonContainer.setAlpha(1f);
+        actionButtonContainer.setVisibility(View.VISIBLE);
+    }
+
+    private boolean hasChanges() {
+        return initialPaid != paid || currentReactionsCount != reactionsCount || initialSelectedType != selectedType
+                || selectedType != SELECT_TYPE_NONE && !selectedEmojisIds.equals(initialSelectedEmojis);
+    }
+
     private boolean checkChangesBeforeExit(boolean invoked) {
-        boolean hasChanges = !selectedEmojisMap.keySet().equals(initialSelectedEmojis.keySet());
-        if (boostsStatus != null && boostsStatus.level < selectedCustomReactions) {
-            hasChanges = false;
-        }
-        if (initialPaid != paid) {
-            hasChanges = true;
-        }
-        if (invoked && hasChanges) {
+        if (!isEditorOwnerCurrent()) return false;
+        if (saving) return true;
+        if (!hasChanges()) return false;
+        if (invoked) {
             AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), getResourceProvider());
             builder.setTitle(getString("UnsavedChanges", R.string.UnsavedChanges));
             String text = getString("ReactionApplyChangesDialog", R.string.ReactionApplyChangesDialog);
@@ -877,17 +970,21 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             builder.setNegativeButton(getString(R.string.Discard), (dialogInterface, i) -> finishFragment());
             builder.show();
         }
-        return hasChanges;
+        return true;
     }
 
     private void checkMaxCustomReactions(boolean withToast) {
-        if (paid && selectedEmojisMap.size() == 1 && selectedEmojisMap.containsKey(-1L)) {
+        if (paid && missingReactions.size() == 0 && selectedEmojisMap.size() == 1 && selectedEmojisMap.containsKey(-1L)) {
             selectedType = SELECT_TYPE_NONE;
         } else if (selectedType == SELECT_TYPE_ALL || selectedType == SELECT_TYPE_NONE && paid) {
             selectedType = SELECT_TYPE_SOME;
         }
+        updateReactionLimit(withToast);
+    }
+
+    private void updateReactionLimit(boolean withToast) {
         if (boostsStatus == null) return;
-        selectedCustomReactions = grabReactions(true).size();
+        selectedCustomReactions = selectedType == SELECT_TYPE_SOME ? grabReactions(true).size() : 0;
         if (boostsStatus.level < selectedCustomReactions) {
             if (withToast) {
                 CharSequence text = replaceTags(formatPluralString("ReactionReachLvlForReactionShort", selectedCustomReactions, selectedCustomReactions));
@@ -901,6 +998,16 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         }
     }
 
+    private List<TLRPC.Reaction> reactionsForSave() {
+        List<TLRPC.Reaction> reactions = grabReactions(false);
+        if (selectedType == SELECT_TYPE_SOME) {
+            for (int i = 0; i < missingReactions.size(); i++) {
+                reactions.add(Math.min(missingReactions.keyAt(i), reactions.size()), missingReactions.valueAt(i));
+            }
+        }
+        return reactions;
+    }
+
     private List<TLRPC.Reaction> grabReactions(boolean onlyCustom) {
         List<TLRPC.Reaction> reactions = new ArrayList<>();
         List<TLRPC.Reaction> customReactions = new ArrayList<>();
@@ -908,7 +1015,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
             if (documentId == -1) continue;
 
             boolean isReactionEmoji = false;
-            for (TLRPC.TL_availableReaction availableReaction : allAvailableReactions) {
+            for (TLGen_AvailableReaction availableReaction : allAvailableReactions) {
                 if (documentId == availableReaction.activate_animation.id) {
                     TLRPC.TL_reactionEmoji emojiReaction = new TLRPC.TL_reactionEmoji();
                     emojiReaction.emoticon = availableReaction.reaction;
@@ -1034,21 +1141,18 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         updateListViewParams();
     }
 
+    @Override
+    protected void onViewCreated(View view) {
+        super.onViewCreated(view);
+        updateListViewParams();
+    }
+
     private void updateListViewParams() {
-        if (scrollView == null) return;
-
-        final float keyboardProgress = emojiKeyboardProgress;
-        final int buttonHeight = dp(12 + 48 + 12);
-        final int keyboardHeight = Math.max(0, bottomDialogLayout.getMeasuredHeight() - mSystemInsets.bottom) + dp(12);
-        final int paddingBottom = lerp(buttonHeight, keyboardHeight, keyboardProgress);
-
-        BaseFragmentSimpleGlass.setListViewParams(
-                scrollView,
-                mSystemInsets.top,
-                mSystemInsets.bottom,
-                ActionBar.getCurrentActionBarHeight(),
-                paddingBottom
-        );
+        if (scrollView == null || bottomDialogLayout == null) return;
+        int overscan = BaseFragmentSimpleGlass.getOverscan(mSystemInsets.top);
+        int bottom = dp(13 + 48 + 13) + lerp(bottomInset, bottomDialogLayout.getMeasuredHeight(), emojiKeyboardProgress);
+        AndroidUtilities.setViewLayoutMargins(scrollView, 0, -overscan, 0, bottom);
+        scrollView.setPadding(0, mSystemInsets.top + ActionBar.getCurrentActionBarHeight() + overscan, 0, 0);
     }
 
     private void updateActionButtonInsets() {
@@ -1098,7 +1202,40 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
         }
     }
 
-    private AnimatedEmojiSpan starSpan;
+    private static final class PaidStarSpan extends AnimatedEmojiSpan {
+        private final Drawable star;
+        private final int radius = dp(12);
+        private float left;
+        private float centerY = -1f;
+
+        PaidStarSpan(Context context) {
+            super(-1, null);
+            star = context.getDrawable(R.drawable.star_small_inner).mutate();
+            star.setBounds(0, 0, dp(24), dp(24));
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            return super.getSize(paint, text, start, end, fm) + dp(5);
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+            left = x;
+            centerY = (top + bottom) / 2f;
+        }
+
+        void drawStar(Canvas canvas, int paddingLeft, float paddingTop) {
+            if (extraScale <= 0f || centerY < 0f) return;
+            int save = canvas.save();
+            canvas.translate(paddingLeft + left, paddingTop + centerY - radius);
+            canvas.scale(extraScale, extraScale, radius, radius);
+            star.draw(canvas);
+            canvas.restoreToCount(save);
+        }
+    }
+
+    private PaidStarSpan starSpan;
     private ValueAnimator starAnimator;
 
     public void toggleStarsEnabled() {
@@ -1114,27 +1251,7 @@ public class ChatCustomReactionsEditActivity extends BaseFragment implements Not
     private void bindStar(boolean animated) {
         editText.setMaxLength(Math.max(maxReactionsCount + 1, editText.length() + 1));
         if (starSpan == null || editText.getText().getSpanStart(starSpan) < 0) {
-            starSpan = new AnimatedEmojiSpan(-1, null) {
-                private final Bitmap bitmap = Bitmap.createBitmap(dp(24), dp(24), Bitmap.Config.ARGB_8888);
-                {
-                    final Drawable drawable = getContext().getResources().getDrawable(R.drawable.star_small_inner).mutate();
-                    drawable.setBounds(0, 0, dp(24), dp(24));
-                    drawable.draw(new Canvas(bitmap));
-                }
-                @Override
-                public void draw(@NonNull Canvas canvas, CharSequence charSequence, int start, int end, float x, int top, int y, int bottom, @NonNull Paint paint) {
-                    super.draw(canvas, charSequence, start, end, x, top, y, bottom, paint);
-                    canvas.save();
-                    canvas.translate(x, (top + bottom) / 2f - dp(12));
-                    canvas.scale(extraScale, extraScale, dp(12), dp(12));
-                    canvas.drawBitmap(bitmap, 0, 0, null);
-                    canvas.restore();
-                }
-                @Override
-                public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
-                    return super.getSize(paint, text, start, end, fm) + dp(5);
-                }
-            };
+            starSpan = new PaidStarSpan(editText.getContext());
             starSpan.cacheType = AnimatedEmojiDrawable.getCacheTypeForEnterView();
             starSpan.extraScale = animated ? 0f : 1f;
             SpannableString text = new SpannableString("b");

@@ -148,10 +148,68 @@ def _member(clazz, name, types):
     return None
 
 
+_TYPED_REQUESTS = {
+    'app.nimarkogram.messenger.utils.text.BaseTranslator$TranslationTask': {
+        'sendRequest': (2,),
+    },
+    'org.telegram.messenger.BotForumHelper': {
+        'beforeSendingFinalRequest': (3,),
+    },
+    'org.telegram.messenger.ChatMessagesMetadataController': {
+        'sendRequest': (5,),
+    },
+    'org.telegram.messenger.MediaDataController': {
+        'sendStickerRequest': (2,),
+    },
+    'org.telegram.messenger.MessagesController': {
+        'sendHistoryRequest': (5,),
+    },
+    'org.telegram.messenger.SendMessagesHelper': {
+        'performSendMessageRequest': (7, 9),
+        'performSendMessageRequestMulti': (6,),
+    },
+    'org.telegram.messenger.SendMessagesHelper$DelayedMessage': {
+        'addDelayedRequest': (6,),
+    },
+    'org.telegram.messenger.utils.EphemeralMessagesHelper': {
+        'beforeSendingFinalRequest': (3,),
+    },
+    'org.telegram.tgnet.ConnectionsManager': {
+        'sendRequest': (2, 3, 4, 5, 8, 9),
+        'sendRequestInternal': (10,),
+        'sendRequestSync': (8,),
+    },
+    'org.telegram.ui.Components.FolderBottomSheet': {
+        'sendMembershipRequest': (3,),
+    },
+    'org.telegram.ui.NewsActivity$FeedRead': {
+        'send': (1,),
+    },
+    'org.telegram.ui.ProfileActivity': {
+        'saveProfileDetail': (2,),
+    },
+    'org.telegram.ui.Stories.StoryBlocklist': {
+        'request': (2,),
+    },
+}
+
+
 def get_method(clazz, method_name, *param_types):
-    if isinstance(method_name, str) and method_name:
-        return _member(clazz, method_name, param_types)
-    return None
+    if not isinstance(method_name, str) or not method_name:
+        return None
+    method = _member(clazz, method_name, param_types)
+    if method is not None or not param_types:
+        return method
+    owner = java_class(clazz)
+    if owner is None:
+        return None
+    methods = _TYPED_REQUESTS.get(str(owner.getName()))
+    if not methods or len(param_types) not in methods.get(method_name, ()):
+        return None
+    first = java_class(param_types[0])
+    if first is None or str(first.getName()) != 'org.telegram.tgnet.TLObject':
+        return None
+    return _member(clazz, method_name, ('org.telegram.tgnet.TLMethod',) + param_types[1:])
 
 
 def get_constructor(clazz, *param_types):

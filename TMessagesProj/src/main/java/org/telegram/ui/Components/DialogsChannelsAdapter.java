@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Components;
 
 import static org.telegram.messenger.LocaleController.getString;
@@ -23,6 +25,7 @@ import org.telegram.messenger.R;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Adapters.DialogsSearchAdapter;
 import org.telegram.ui.Cells.GraySectionCell;
@@ -42,13 +45,13 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
     private final Theme.ResourcesProvider resourcesProvider;
 
     public final ArrayList<MessageObject> messages = new ArrayList<>();
-    public final ArrayList<TLRPC.Chat> searchMyChannels = new ArrayList<>();
-    public final ArrayList<TLRPC.Chat> searchRecommendedChannels = new ArrayList<>();
-    public final ArrayList<TLRPC.Chat> searchChannels = new ArrayList<>();
+    public final ArrayList<TLGen_Chat> searchMyChannels = new ArrayList<>();
+    public final ArrayList<TLGen_Chat> searchRecommendedChannels = new ArrayList<>();
+    public final ArrayList<TLGen_Chat> searchChannels = new ArrayList<>();
     public boolean expandedSearchChannels;
 
     public boolean expandedMyChannels;
-    public final ArrayList<TLRPC.Chat> myChannels = new ArrayList<>();
+    public final ArrayList<TLGen_Chat> myChannels = new ArrayList<>();
 
     public DialogsChannelsAdapter(RecyclerListView listView, Context context, int currentAccount, int folderId, Theme.ResourcesProvider resourcesProvider) {
         super(listView, context, currentAccount, 0, null, resourcesProvider);
@@ -60,12 +63,21 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
         update(false);
     }
 
+    private boolean myChannelsDirty;
+
+    void refreshChannels(boolean animated) {
+        myChannelsDirty = TextUtils.isEmpty(query);
+        update(animated);
+    }
+
     public void updateMyChannels() {
-        ArrayList<TLRPC.Chat> channels = new ArrayList<>();
-        ArrayList<TLRPC.Dialog> dialogs = MessagesController.getInstance(currentAccount).getAllDialogs();
-        for (TLRPC.Dialog d : dialogs) {
-            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-d.id);
+        HashSet<Long> seen = new HashSet<>();
+        ArrayList<TLGen_Chat> channels = new ArrayList<>();
+        ArrayList<TLGen_Dialog> dialogs = MessagesController.getInstance(currentAccount).getAllDialogs();
+        for (TLGen_Dialog d : dialogs) {
+            TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-d.id);
             if (chat == null || !ChatObject.isChannelAndNotMegaGroup(chat) || !ChatObject.isPublic(chat) || ChatObject.isNotInChat(chat)) continue;
+            if (!seen.add(chat.id)) continue;
             channels.add(chat);
             if (channels.size() >= 100)
                 break;
@@ -76,6 +88,10 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
 
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         if (TextUtils.isEmpty(query)) {
+            if (myChannelsDirty) {
+                myChannelsDirty = false;
+                updateMyChannels();
+            }
             if (myChannels != null && !myChannels.isEmpty()) {
                 if (myChannels.size() > 5) {
                     items.add(UItem.asGraySection(getString(R.string.SearchMyChannels), getString(expandedMyChannels ? R.string.ShowLess : R.string.ShowMore), this::toggleExpandedMyChannels));
@@ -91,19 +107,20 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
             }
             MessagesController.ChannelRecommendations recommendations = MessagesController.getInstance(currentAccount).getCachedChannelRecommendations(0);
             if (recommendations != null) {
-                ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+                ArrayList<TLGen_Chat> chats = new ArrayList<>();
+                HashSet<Long> seen = new HashSet<>();
                 for (TLObject obj : recommendations.chats) {
-                    if (obj instanceof TLRPC.Chat) {
-                        final TLRPC.Chat chat = (TLRPC.Chat) obj;
-                        TLRPC.Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
-                        if (ChatObject.isNotInChat(chat) && (localChat == null || ChatObject.isNotInChat(localChat)))
+                    if (obj instanceof TLGen_Chat) {
+                        final TLGen_Chat chat = (TLGen_Chat) obj;
+                        TLGen_Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
+                        if (ChatObject.isNotInChat(chat) && (localChat == null || ChatObject.isNotInChat(localChat)) && seen.add(chat.id))
                             chats.add(chat);
                     }
                 }
                 if (!chats.isEmpty()) {
                     items.add(UItem.asGraySection(getString(R.string.SearchRecommendedChannels)));
                 }
-                for (TLRPC.Chat chat : chats) {
+                for (TLGen_Chat chat : chats) {
                     items.add(UItem.asProfileCell(chat));
                 }
             } else {
@@ -114,19 +131,30 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
                 items.add(UItem.asFlicker(FlickerLoadingView.PROFILE_SEARCH_CELL));
             }
         } else {
-            ArrayList<TLRPC.Chat> foundChannels = new ArrayList<>();
-            for (TLRPC.Chat chat : searchMyChannels) {
-                TLRPC.Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
-                if (ChatObject.isNotInChat(chat) && (localChat == null || ChatObject.isNotInChat(localChat)))
-                    foundChannels.add(chat);
+            if (!debouncing) updateSearchRecommendations();
+            ArrayList<TLGen_Chat> foundChannels = new ArrayList<>();
+            HashSet<Long> shown = new HashSet<>();
+            int limit = !expandedSearchChannels && !messages.isEmpty() ? 6 : Integer.MAX_VALUE;
+            for (TLGen_Chat chat : searchMyChannels) {
+                if (foundChannels.size() >= limit) break;
+                TLGen_Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
+                TLGen_Chat current = localChat != null ? localChat : chat;
+                if (shown.add(current.id) && ChatObject.isChannelAndNotMegaGroup(current)
+                        && ChatObject.isPublic(current) && !ChatObject.isKickedFromChat(current)) {
+                    foundChannels.add(current);
+                }
             }
-            for (TLRPC.Chat chat : searchRecommendedChannels) {
-                TLRPC.Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
-                if (ChatObject.isNotInChat(chat) && (localChat == null || ChatObject.isNotInChat(localChat)))
-                    foundChannels.add(chat);
+            for (TLGen_Chat chat : searchRecommendedChannels) {
+                if (foundChannels.size() >= limit) break;
+                TLGen_Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
+                if (ChatObject.isNotInChat(chat) && (localChat == null || ChatObject.isNotInChat(localChat))) {
+                    if (shown.add(chat.id)) foundChannels.add(chat);
+                }
             }
-            for (TLRPC.Chat chat : searchChannels) {
-                TLRPC.Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
+            for (TLGen_Chat chat : searchChannels) {
+                if (foundChannels.size() >= limit) break;
+                if (shown.contains(chat.id)) continue;
+                TLGen_Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
                 if (ChatObject.isNotInChat(chat) && (localChat == null || ChatObject.isNotInChat(localChat)))
                     foundChannels.add(chat);
             }
@@ -155,6 +183,31 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
         }
     }
 
+    private MessagesController.ChannelRecommendations matchedRecommendations;
+
+    boolean recommendationsChanged() {
+        return matchedRecommendations != MessagesController.getInstance(currentAccount).getCachedChannelRecommendations(0);
+    }
+
+    private void updateSearchRecommendations() {
+        MessagesController.ChannelRecommendations recommendations = MessagesController.getInstance(currentAccount).getCachedChannelRecommendations(0);
+        if (recommendations == matchedRecommendations) return;
+        matchedRecommendations = recommendations;
+        searchRecommendedChannels.clear();
+        if (recommendations == null || recommendations.chats.isEmpty()) return;
+        HashSet<Long> seen = new HashSet<>();
+        String q = query.toLowerCase(), qT = AndroidUtilities.translitSafe(q);
+        for (TLObject obj : recommendations.chats) {
+            if (!(obj instanceof TLGen_Chat)) continue;
+            TLGen_Chat chat = (TLGen_Chat) obj;
+            if (!ChatObject.isChannelAndNotMegaGroup(chat) || !ChatObject.isNotInChat(chat) || TextUtils.isEmpty(chat.title)) continue;
+            String t = chat.title.toLowerCase(), tT = AndroidUtilities.translitSafe(t);
+            if ((t.startsWith(q) || t.contains(" " + q) || tT.startsWith(qT) || tT.contains(" " + qT)) && seen.add(chat.id)) {
+                searchRecommendedChannels.add(chat);
+            }
+        }
+    }
+
     public void toggleExpandedSearchChannels(View view) {
         expandedSearchChannels = !expandedSearchChannels;
         update(true);
@@ -175,9 +228,9 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
 
     }
 
-    public TLRPC.Chat getChat(int position) {
+    public TLGen_Chat getChat(int position) {
         UItem item = getItem(position);
-        return item != null && item.object instanceof TLRPC.Chat ? (TLRPC.Chat) item.object : null;
+        return item != null && item.object instanceof TLGen_Chat ? (TLGen_Chat) item.object : null;
     }
 
     public Object getObject(int position) {
@@ -192,11 +245,18 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
     private int allCount;
     private int nextRate;
     private int searchChannelsId;
+    private int failedSearches;
+    private boolean debouncing;
+
+    boolean failedBothSearches() {
+        return failedSearches == 2;
+    }
+
     public String query;
     private void searchMessages(boolean next) {
         loadingMessages = true;
-        final int searchId = ++searchChannelsId;
-        TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
+        final int searchId = searchChannelsId;
+        TLMethod_messages_searchGlobal req = new TLMethod_messages_searchGlobal();
         req.broadcasts_only = true;
         if (folderId != 0) {
             req.flags |= 1;
@@ -204,31 +264,36 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
         }
         req.q = this.query;
         req.limit = 25;
-        req.filter = new TLRPC.TL_inputMessagesFilterEmpty();
+        req.filter = new TLGen_MessagesFilter_inputMessagesFilterEmpty();
         if (next && !messages.isEmpty()) {
             MessageObject lastMessage = messages.get(messages.size() - 1);
             req.offset_rate = nextRate;
             req.offset_id = lastMessage.getId();
             if (lastMessage.messageOwner.peer_id == null) {
-                req.offset_peer = new TLRPC.TL_inputPeerEmpty();
+                req.offset_peer = new TLGen_InputPeer_inputPeerEmpty();
             } else {
                 req.offset_peer = MessagesController.getInstance(currentAccount).getInputPeer(lastMessage.messageOwner.peer_id);
             }
         } else {
             req.offset_rate = 0;
             req.offset_id = 0;
-            req.offset_peer = new TLRPC.TL_inputPeerEmpty();
+            req.offset_peer = new TLGen_InputPeer_inputPeerEmpty();
         }
         AndroidUtilities.runOnUIThread(() -> {
             if (searchId != searchChannelsId || !TextUtils.equals(req.q, this.query)) return;
+            if (next && !canStartSearch()) {
+                loadingMessages = false;
+                return;
+            }
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (searchId != searchChannelsId || !TextUtils.equals(req.q, this.query)) return;
                 loadingMessages = false;
                 if (!next) {
                     messages.clear();
+                    if (err != null) failedSearches++;
                 }
-                if (res instanceof TLRPC.messages_Messages) {
-                    TLRPC.messages_Messages response = (TLRPC.messages_Messages) res;
+                if (res instanceof TLGen_messages_Messages) {
+                    TLGen_messages_Messages response = (TLGen_messages_Messages) res;
                     MessagesStorage.getInstance(currentAccount).putUsersAndChats(response.users, response.chats, true, true);
                     MessagesController.getInstance(currentAccount).putUsers(response.users, false);
                     MessagesController.getInstance(currentAccount).putChats(response.chats, false);
@@ -239,27 +304,28 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
                         messages.add(messageObject);
                     }
 
-                    hasMore = response instanceof TLRPC.TL_messages_messagesSlice;
+                    hasMore = response instanceof TLGen_messages_Messages_messagesSlice;
                     allCount = Math.max(messages.size(), response.count);
                     nextRate = response.next_rate;
                 }
-                update(true);
+                if (listView == null || canStartSearch()) update(true);
             }));
         }, next ? 800 : 0);
 
         if (!next) {
             loadingChannels = true;
-            TLRPC.TL_contacts_search req2 = new TLRPC.TL_contacts_search();
+            TLMethod_contacts_search req2 = new TLMethod_contacts_search();
             req2.limit = 20;
             req2.broadcasts = true;
             req2.q = this.query;
             ConnectionsManager.getInstance(currentAccount).sendRequestTyped(req2, AndroidUtilities::runOnUIThread, (res, err) -> {
-                if (!TextUtils.equals(req2.q, this.query) || TextUtils.isEmpty(this.query)) return;
+                if (searchId != searchChannelsId || !TextUtils.equals(req2.q, this.query) || TextUtils.isEmpty(this.query)) return;
 
                 loadingChannels = false;
-                TLRPC.TL_contacts_found response = null;
-                if (res instanceof TLRPC.TL_contacts_found) {
-                    response = (TLRPC.TL_contacts_found) res;
+                if (err != null) failedSearches++;
+                TLGen_contacts_Found response = null;
+                if (res instanceof TLGen_contacts_Found) {
+                    response = (TLGen_contacts_Found) res;
                     MessagesStorage.getInstance(currentAccount).putUsersAndChats(response.users, response.chats, true, true);
                     MessagesController.getInstance(currentAccount).putUsers(response.users, false);
                     MessagesController.getInstance(currentAccount).putChats(response.chats, false);
@@ -269,69 +335,66 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
 
                 searchMyChannels.clear();
                 if (response != null) {
-                    for (TLRPC.Peer peer : response.my_results) {
-                        if (!(peer instanceof TLRPC.TL_peerChannel)) continue;
-                        TLRPC.Chat channel = MessagesController.getInstance(currentAccount).getChat(peer.channel_id);
+                    for (TLGen_Peer peer : response.my_results) {
+                        if (!(peer instanceof TLGen_Peer_peerChannel) || !chatIds.add(peer.channel_id)) continue;
+                        TLGen_Chat channel = MessagesController.getInstance(currentAccount).getChat(peer.channel_id);
                         if (channel == null) continue;
                         if (!ChatObject.isChannelAndNotMegaGroup(channel))
                             continue;
-                        if (chatIds.contains(channel.id))
-                            continue;
-                        chatIds.add(channel.id);
                         searchMyChannels.add(channel);
-                    }
-                }
-
-                searchRecommendedChannels.clear();
-                String q = this.query.toLowerCase(), qT = AndroidUtilities.translitSafe(q);
-                MessagesController.ChannelRecommendations recommendations = MessagesController.getInstance(currentAccount).getCachedChannelRecommendations(0);
-                if (recommendations != null && !recommendations.chats.isEmpty()) {
-                    for (TLObject obj : recommendations.chats) {
-                        if (obj instanceof TLRPC.Chat) {
-                            final TLRPC.Chat chat = (TLRPC.Chat) obj;
-                            if (!ChatObject.isChannelAndNotMegaGroup(chat))
-                                continue;
-                            TLRPC.Chat localChat = MessagesController.getInstance(currentAccount).getChat(chat.id);
-                            if (!(ChatObject.isNotInChat(chat) && (localChat == null || ChatObject.isNotInChat(localChat))))
-                                continue;
-                            String t = chat.title.toLowerCase(), tT = AndroidUtilities.translitSafe(t);
-                            if (
-                                t.startsWith(q) || t.contains(" " + q) ||
-                                tT.startsWith(qT) || tT.contains(" " + qT)
-                            ) {
-                                if (chatIds.contains(chat.id))
-                                    continue;
-                                chatIds.add(chat.id);
-                                searchRecommendedChannels.add(chat);
-                            }
-                        }
                     }
                 }
 
                 searchChannels.clear();
                 if (response != null) {
-                    for (TLRPC.Peer peer : response.results) {
-                        if (!(peer instanceof TLRPC.TL_peerChannel)) continue;
-                        TLRPC.Chat channel = MessagesController.getInstance(currentAccount).getChat(peer.channel_id);
+                    for (TLGen_Peer peer : response.results) {
+                        if (!(peer instanceof TLGen_Peer_peerChannel) || !chatIds.add(peer.channel_id)) continue;
+                        TLGen_Chat channel = MessagesController.getInstance(currentAccount).getChat(peer.channel_id);
                         if (channel == null) continue;
                         if (!ChatObject.isChannelAndNotMegaGroup(channel))
                             continue;
-                        if (chatIds.contains(channel.id))
-                            continue;
-                        chatIds.add(channel.id);
                         searchChannels.add(channel);
                     }
                 }
 
-                update(true);
+                if (listView == null || canStartSearch()) update(true);
             });
         }
     }
 
-    private final Runnable searchMessagesRunnable = () -> searchMessages(false);
+    protected boolean canStartSearch() {
+        return true;
+    }
+
+    void invalidateQuery() {
+        if (TextUtils.isEmpty(query)) return;
+        searchChannelsId++;
+        AndroidUtilities.cancelRunOnUIThread(searchMessagesRunnable);
+        loadingMessages = loadingChannels = hasMore = debouncing = false;
+        query = null;
+    }
+
+    private final Runnable searchMessagesRunnable = () -> {
+        debouncing = false;
+        if (listView != null && !canStartSearch()) {
+            invalidateQuery();
+            return;
+        }
+        searchMessages(false);
+        if (recommendationsChanged()) update(true);
+    };
     public void search(String query) {
-        updateMyChannels();
-        if (TextUtils.equals(query, this.query)) return;
+        if (TextUtils.equals(query, this.query)) {
+            if (TextUtils.isEmpty(query)) refreshChannels(true);
+            return;
+        }
+        matchedRecommendations = null;
+        debouncing = !TextUtils.isEmpty(query);
+        failedSearches = 0;
+        searchChannelsId++;
+        hasMore = false;
+        nextRate = 0;
+        allCount = 0;
         this.query = query;
         AndroidUtilities.cancelRunOnUIThread(searchMessagesRunnable);
         if (TextUtils.isEmpty(this.query)) {
@@ -339,12 +402,9 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
             searchChannels.clear();
             searchRecommendedChannels.clear();
             searchMyChannels.clear();
-            update(true);
-            searchChannelsId++;
             loadingMessages = false;
             loadingChannels = false;
-            hasMore = false;
-            nextRate = 0;
+            refreshChannels(true);
             if (listView != null) {
                 listView.scrollToPosition(0);
             }
@@ -374,10 +434,10 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
         searchMessages(true);
     }
 
-    public ArrayList<TLRPC.Chat> getNextChannels(int position) {
-        ArrayList<TLRPC.Chat> channels = new ArrayList<>();
+    public ArrayList<TLGen_Chat> getNextChannels(int position) {
+        ArrayList<TLGen_Chat> channels = new ArrayList<>();
         for (int pos = position + 1; pos < getItemCount(); ++pos) {
-            TLRPC.Chat chat = getChat(pos);
+            TLGen_Chat chat = getChat(pos);
             if (chat == null) continue;
             channels.add(chat);
         }

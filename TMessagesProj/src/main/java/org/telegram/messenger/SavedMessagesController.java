@@ -14,7 +14,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_update;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
@@ -203,10 +203,10 @@ public class SavedMessagesController {
                 name = LocaleController.getString(R.string.MyNotes);
                 name2 = LocaleController.getString(R.string.SavedMessages);
             } else if (d.dialogId >= 0) {
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(d.dialogId);
+                TLGen_User user = MessagesController.getInstance(currentAccount).getUser(d.dialogId);
                 name = UserObject.getUserName(user);
             } else {
-                TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-d.dialogId);
+                TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-d.dialogId);
                 name = chat != null ? chat.title : "";
             }
             if (name == null) continue;
@@ -264,7 +264,7 @@ public class SavedMessagesController {
         } else if (onlyCache) return;
         dialogsLoading = true;
 
-        TLRPC.TL_messages_getSavedDialogs req = new TLRPC.TL_messages_getSavedDialogs();
+        TLMethod_messages_getSavedDialogs req = new TLMethod_messages_getSavedDialogs();
         SavedDialog lastDialog = loadedDialogs.isEmpty() ? null : loadedDialogs.get(loadedDialogs.size() - 1);
 
         if (lastDialog != null) {
@@ -274,7 +274,7 @@ public class SavedMessagesController {
         } else {
             req.offset_id = Integer.MAX_VALUE;
             req.offset_date = 0;
-            req.offset_peer = new TLRPC.TL_inputPeerEmpty();
+            req.offset_peer = new TLGen_InputPeer_inputPeerEmpty();
         }
         req.limit = 20;
         final ArrayList<SavedDialog> expectedDialogs = new ArrayList<>();
@@ -308,9 +308,9 @@ public class SavedMessagesController {
     private void applyDialogs(DialogOwner owner, ArrayList<SavedDialog> expectedDialogs, TLObject res, TLRPC.TL_error err) {
         if (!owner.current()) return;
         final boolean wasUnsupported = unsupported;
-        if (res instanceof TLRPC.TL_messages_savedDialogs) {
+        if (res instanceof TLGen_messages_SavedDialogs_savedDialogs) {
             dialogsLoaded = true;
-            TLRPC.TL_messages_savedDialogs r = (TLRPC.TL_messages_savedDialogs) res;
+            TLGen_messages_SavedDialogs_savedDialogs r = (TLGen_messages_SavedDialogs_savedDialogs) res;
             MessagesController.getInstance(currentAccount).putUsers(r.users, false);
             MessagesController.getInstance(currentAccount).putChats(r.chats, false);
             MessagesStorage.getInstance(currentAccount).putUsersAndChats(r.users, r.chats, true, true);
@@ -342,9 +342,9 @@ public class SavedMessagesController {
             updateAllDialogs(true);
             saveCacheSchedule();
             unsupported = false;
-        } else if (res instanceof TLRPC.TL_messages_savedDialogsSlice) {
+        } else if (res instanceof TLGen_messages_SavedDialogs_savedDialogsSlice) {
             dialogsLoaded = true;
-            TLRPC.TL_messages_savedDialogsSlice r = (TLRPC.TL_messages_savedDialogsSlice) res;
+            TLGen_messages_SavedDialogs_savedDialogsSlice r = (TLGen_messages_SavedDialogs_savedDialogsSlice) res;
             MessagesController.getInstance(currentAccount).putUsers(r.users, false);
             MessagesController.getInstance(currentAccount).putChats(r.chats, false);
             MessagesStorage.getInstance(currentAccount).putUsersAndChats(r.users, r.chats, true, true);
@@ -376,10 +376,10 @@ public class SavedMessagesController {
             updateAllDialogs(true);
             saveCacheSchedule();
             unsupported = false;
-        } else if (res instanceof TLRPC.TL_messages_savedDialogsNotModified) {
+        } else if (res instanceof TLGen_messages_SavedDialogs_savedDialogsNotModified) {
             dialogsLoaded = true;
             loadedDialogs.addAll(expectedDialogs);
-            dialogsCount = ((TLRPC.TL_messages_savedDialogsNotModified) res).count;
+            dialogsCount = ((TLGen_messages_SavedDialogs_savedDialogsNotModified) res).count;
             dialogsCountHidden = 0;
             for (int i = 0; i < expectedDialogs.size(); ++i) {
                 if (expectedDialogs.get(i).isHidden()) {
@@ -542,14 +542,14 @@ public class SavedMessagesController {
         return false;
     }
 
-    public void update(long dialogId, TLRPC.messages_Messages messagesRes) {
+    public void update(long dialogId, TLGen_messages_Messages messagesRes) {
         boolean changed = false;
         changed = updateSavedDialogs(messagesRes.messages) || changed;
-        if (messagesRes instanceof TLRPC.TL_messages_messagesSlice) {
+        if (messagesRes instanceof TLGen_messages_Messages_messagesSlice) {
             changed = updatedDialogCount(dialogId, messagesRes.count) || changed;
-        } else if (messagesRes instanceof TLRPC.TL_messages_messages) {
+        } else if (messagesRes instanceof TLGen_messages_Messages_messages) {
             changed = updatedDialogCount(dialogId, messagesRes.messages.size()) || changed;
-        } else if (messagesRes instanceof TLRPC.TL_messages_channelMessages) {
+        } else if (messagesRes instanceof TLGen_messages_Messages_channelMessages) {
             changed = updatedDialogCount(dialogId, messagesRes.count) || changed;
         }
         if (changed) {
@@ -734,11 +734,11 @@ public class SavedMessagesController {
         final boolean updateLoaded = updatePinnedOrder(loadedDialogs, newOrder);
         final boolean updateCached = updatePinnedOrder(cachedDialogs, newOrder);
         if (updateLoaded || updateCached) {
-            TLRPC.TL_messages_reorderPinnedSavedDialogs req = new TLRPC.TL_messages_reorderPinnedSavedDialogs();
+            TLMethod_messages_reorderPinnedSavedDialogs req = new TLMethod_messages_reorderPinnedSavedDialogs();
             req.force = true;
             for (int i = 0; i < newOrder.size(); ++i) {
                 final long did = newOrder.get(i);
-                TLRPC.TL_inputDialogPeer dialogPeer = new TLRPC.TL_inputDialogPeer();
+                TLGen_InputDialogPeer_inputDialogPeer dialogPeer = new TLGen_InputDialogPeer_inputDialogPeer();
                 dialogPeer.peer = MessagesController.getInstance(currentAccount).getInputPeer(did);
                 if (dialogPeer.peer != null) {
                     req.order.add(dialogPeer);
@@ -749,29 +749,29 @@ public class SavedMessagesController {
         }
     }
 
-    public void processUpdate(TLRPC.Update update) {
+    public void processUpdate(TLGen_Update update) {
         if (processUpdateInternal(update)) {
             update();
         }
     }
 
-    private boolean processUpdateInternal(TLRPC.Update update) {
-        if (update instanceof TL_update.TL_updateSavedDialogPinned) {
-            TL_update.TL_updateSavedDialogPinned upd = (TL_update.TL_updateSavedDialogPinned) update;
-            if (!(upd.peer instanceof TLRPC.TL_dialogPeer)) return false;
-            long dialogId = DialogObject.getPeerDialogId(((TLRPC.TL_dialogPeer) upd.peer).peer);
+    private boolean processUpdateInternal(TLGen_Update update) {
+        if (update instanceof TLGen_Update_updateSavedDialogPinned) {
+            TLGen_Update_updateSavedDialogPinned upd = (TLGen_Update_updateSavedDialogPinned) update;
+            if (!(upd.peer instanceof TLGen_DialogPeer_dialogPeer)) return false;
+            long dialogId = DialogObject.getPeerDialogId(((TLGen_DialogPeer_dialogPeer) upd.peer).peer);
             ArrayList<Long> ids = new ArrayList<>();
             ids.add(dialogId);
             return updatePinned(ids, upd.pinned, false);
-        } else if (update instanceof TL_update.TL_updatePinnedSavedDialogs) {
-            TL_update.TL_updatePinnedSavedDialogs upd = (TL_update.TL_updatePinnedSavedDialogs) update;
+        } else if (update instanceof TLGen_Update_updatePinnedSavedDialogs) {
+            TLGen_Update_updatePinnedSavedDialogs upd = (TLGen_Update_updatePinnedSavedDialogs) update;
             ArrayList<Long> newOrder = new ArrayList<>(upd.order.size());
             for (int i = 0; i < upd.order.size(); ++i) {
-                TLRPC.DialogPeer dialogPeer = upd.order.get(i);
-                if (!(dialogPeer instanceof TLRPC.TL_dialogPeer)) {
+                TLGen_DialogPeer dialogPeer = upd.order.get(i);
+                if (!(dialogPeer instanceof TLGen_DialogPeer_dialogPeer)) {
                     continue;
                 }
-                newOrder.add(DialogObject.getPeerDialogId(((TLRPC.TL_dialogPeer) dialogPeer).peer));
+                newOrder.add(DialogObject.getPeerDialogId(((TLGen_DialogPeer_dialogPeer) dialogPeer).peer));
             }
             final boolean updateLoaded = updatePinnedOrder(loadedDialogs, newOrder);
             final boolean updateCached = updatePinnedOrder(cachedDialogs, newOrder);
@@ -866,8 +866,8 @@ public class SavedMessagesController {
             final ArrayList<Long> chatsToLoad = new ArrayList<>();
             final ArrayList<Long> emojiToLoad = new ArrayList<>();
 
-            final ArrayList<TLRPC.User> users = new ArrayList<>();
-            final ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+            final ArrayList<TLGen_User> users = new ArrayList<>();
+            final ArrayList<TLGen_Chat> chats = new ArrayList<>();
             final ArrayList<TLRPC.Document> emojis = new ArrayList<>();
 
             try {
@@ -966,8 +966,8 @@ public class SavedMessagesController {
             final ArrayList<Long> chatsToLoad = new ArrayList<>();
             final ArrayList<Long> emojiToLoad = new ArrayList<>();
 
-            final ArrayList<TLRPC.User> users = new ArrayList<>();
-            final ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+            final ArrayList<TLGen_User> users = new ArrayList<>();
+            final ArrayList<TLGen_Chat> chats = new ArrayList<>();
             final ArrayList<TLRPC.Document> emojis = new ArrayList<>();
 
             try {
@@ -1170,7 +1170,7 @@ public class SavedMessagesController {
         }
 
         public boolean isHidden() {
-            return message != null && message.messageOwner != null && message.messageOwner.action instanceof TLRPC.TL_messageActionHistoryClear;
+            return message != null && message.messageOwner != null && message.messageOwner.action instanceof TLGen_MessageAction_messageActionHistoryClear;
         }
 
         public static SavedDialog fromMessage(int currentAccount, TLRPC.Message message, boolean isSavedMessage) {
@@ -1182,7 +1182,7 @@ public class SavedMessagesController {
             return d;
         }
 
-        public static SavedDialog fromTL(int currentAccount, TLRPC.savedDialog tl, ArrayList<TLRPC.Message> messages, boolean isSavedMessage) {
+        public static SavedDialog fromTL(int currentAccount, TLGen_SavedDialog tl, ArrayList<TLRPC.Message> messages, boolean isSavedMessage) {
             SavedDialog d = new SavedDialog();
             d.dialogId = DialogObject.getPeerDialogId(tl.peer);
             d.pinned = tl.pinned;
@@ -1277,10 +1277,10 @@ public class SavedMessagesController {
             if (checkMessagesCallbacks.get(did) != this) return;
             checkMessagesCallbacks.remove(did);
             try {
-                if (!currentOwner() || !(response instanceof TLRPC.messages_Messages r)) return;
+                if (!currentOwner() || !(response instanceof TLGen_messages_Messages r)) return;
                 int count = r.messages.size();
-                if (r instanceof TLRPC.TL_messages_messagesSlice) {
-                    count = ((TLRPC.TL_messages_messagesSlice) r).count;
+                if (r instanceof TLGen_messages_Messages_messagesSlice) {
+                    count = ((TLGen_messages_Messages_messagesSlice) r).count;
                 }
 
                 MessagesController.getInstance(currentAccount).putUsers(r.users, false);
@@ -1337,7 +1337,7 @@ public class SavedMessagesController {
         check.subscribe(whenDone);
         checkMessagesCallbacks.put(did, check);
 
-        TLRPC.TL_messages_getSavedHistory req = new TLRPC.TL_messages_getSavedHistory();
+        TLMethod_messages_getSavedHistory req = new TLMethod_messages_getSavedHistory();
         req.peer = MessagesController.getInstance(currentAccount).getInputPeer(did);
         req.limit = 1;
         req.hash = 0;

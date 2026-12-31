@@ -29,6 +29,11 @@ public class HeaderSettingsActivity extends UniversalFragment {
     private boolean previewHasChanges = true;
 
     @Override
+    protected boolean supportsListNotices() {
+        return true;
+    }
+
+    @Override
     protected boolean useSimpleActionBar() {
         return true;
     }

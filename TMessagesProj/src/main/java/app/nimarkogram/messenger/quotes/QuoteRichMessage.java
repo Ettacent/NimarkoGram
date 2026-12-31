@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.quotes;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.RichQuote;
@@ -16,8 +17,8 @@ final class QuoteRichMessage {
     private final int hidden;
     private final String overlay;
     private final StringBuilder body = new StringBuilder();
-    private final TL_iv.RichMessage result = new TL_iv.RichMessage();
-    private TL_iv.RichMessage mediaSource;
+    private final TLGen_RichMessage result = new TLGen_RichMessage();
+    private TLGen_RichMessage mediaSource;
 
     private QuoteRichMessage(int hidden, String overlay) {
         this.hidden = hidden;
@@ -40,7 +41,7 @@ final class QuoteRichMessage {
         }
     }
 
-    static TL_iv.RichMessage copy(MessageObject source, int hidden, String safe) {
+    static TLGen_RichMessage copy(MessageObject source, int hidden, String safe) {
         TLRPC.Message owner = source.messageOwner;
         if (safe.isEmpty() && (owner.message != null && !owner.message.isEmpty()
                 || !QuotePrivacyText.validTextEntities(owner.message, owner.entities, true))) return null;
@@ -169,15 +170,15 @@ final class QuoteRichMessage {
         }
     }
 
-    private TL_iv.PageCaption caption(TL_iv.PageCaption source) {
-        TL_iv.PageCaption copy = new TL_iv.PageCaption();
+    private TLGen_PageCaption caption(TLGen_PageCaption source) {
+        TLGen_PageCaption copy = new TLGen_PageCaption();
         copy.text = field(source == null ? null : source.text, false);
         copy.credit = field(source == null ? null : source.credit, hides(QuotePrivacy.AVATARS));
         return copy;
     }
 
     private void addMedia(TL_iv.PageBlock block, ArrayList<TL_iv.PageBlock> out) {
-        TL_iv.PageCaption caption = caption(block.caption);
+        TLGen_PageCaption caption = caption(block.caption);
         TL_iv.PageBlock copy = null;
         if (block instanceof TL_iv.pageBlockPhoto photo && !photo.spoiler && photo(photo.photo_id)) {
             TL_iv.pageBlockPhoto p = new TL_iv.pageBlockPhoto();
@@ -197,9 +198,9 @@ final class QuoteRichMessage {
             d.document_id = file.document_id;
             copy = d;
         } else if (block instanceof TL_iv.pageBlockMap map && mediaSource != null
-                && map.geo != null && !(map.geo instanceof TLRPC.TL_geoPointEmpty)) {
+                && map.geo != null && !(map.geo instanceof TLGen_GeoPoint_geoPointEmpty)) {
             TL_iv.pageBlockMap m = new TL_iv.pageBlockMap();
-            TLRPC.TL_geoPoint point = new TLRPC.TL_geoPoint();
+            TLGen_GeoPoint_geoPoint point = new TLGen_GeoPoint_geoPoint();
             point.lat = map.geo.lat;
             point._long = map.geo._long;
             m.geo = point;
@@ -217,14 +218,14 @@ final class QuoteRichMessage {
 
     private TL_iv.pageBlockList unorderedList(TL_iv.pageBlockList list, int depth) {
         TL_iv.pageBlockList copy = new TL_iv.pageBlockList();
-        for (TL_iv.PageListItem item : list.items) {
-            TL_iv.PageListItem entry;
-            if (item instanceof TL_iv.TL_pageListItemText text) {
-                TL_iv.TL_pageListItemText itemCopy = new TL_iv.TL_pageListItemText();
+        for (TLGen_PageListItem item : list.items) {
+            TLGen_PageListItem entry;
+            if (item instanceof TLGen_PageListItem_pageListItemText text) {
+                TLGen_PageListItem_pageListItemText itemCopy = new TLGen_PageListItem_pageListItemText();
                 itemCopy.text = field(text.text, false);
                 entry = itemCopy;
-            } else if (item instanceof TL_iv.TL_pageListItemBlocks children) {
-                TL_iv.TL_pageListItemBlocks itemCopy = new TL_iv.TL_pageListItemBlocks();
+            } else if (item instanceof TLGen_PageListItem_pageListItemBlocks children) {
+                TLGen_PageListItem_pageListItemBlocks itemCopy = new TLGen_PageListItem_pageListItemBlocks();
                 blocks(children.blocks, itemCopy.blocks, depth + 1);
                 entry = itemCopy;
             } else continue;
@@ -240,14 +241,14 @@ final class QuoteRichMessage {
         copy.reversed = list.reversed;
         copy.start = list.start;
         copy.flags = list.flags & TLObject.FLAG_0;
-        for (TL_iv.PageListOrderedItem item : list.items) {
-            TL_iv.PageListOrderedItem entry;
-            if (item instanceof TL_iv.TL_pageListOrderedItemText text) {
-                TL_iv.TL_pageListOrderedItemText itemCopy = new TL_iv.TL_pageListOrderedItemText();
+        for (TLGen_PageListOrderedItem item : list.items) {
+            TLGen_PageListOrderedItem entry;
+            if (item instanceof TLGen_PageListOrderedItem_pageListOrderedItemText text) {
+                TLGen_PageListOrderedItem_pageListOrderedItemText itemCopy = new TLGen_PageListOrderedItem_pageListOrderedItemText();
                 itemCopy.text = field(text.text, false);
                 entry = itemCopy;
-            } else if (item instanceof TL_iv.TL_pageListOrderedItemBlocks children) {
-                TL_iv.TL_pageListOrderedItemBlocks itemCopy = new TL_iv.TL_pageListOrderedItemBlocks();
+            } else if (item instanceof TLGen_PageListOrderedItem_pageListOrderedItemBlocks children) {
+                TLGen_PageListOrderedItem_pageListOrderedItemBlocks itemCopy = new TLGen_PageListOrderedItem_pageListOrderedItemBlocks();
                 blocks(children.blocks, itemCopy.blocks, depth + 1);
                 entry = itemCopy;
             } else continue;
@@ -264,10 +265,10 @@ final class QuoteRichMessage {
         copy.bordered = table.bordered;
         copy.striped = table.striped;
         copy.compact = table.compact;
-        for (TL_iv.pageTableRow row : table.rows) {
-            TL_iv.pageTableRow rowCopy = new TL_iv.pageTableRow();
-            for (TL_iv.pageTableCell cell : row.cells) {
-                TL_iv.pageTableCell cellCopy = new TL_iv.pageTableCell();
+        for (TLGen_PageTableRow row : table.rows) {
+            TLGen_PageTableRow rowCopy = new TLGen_PageTableRow();
+            for (TLGen_PageTableCell cell : row.cells) {
+                TLGen_PageTableCell cellCopy = new TLGen_PageTableCell();
                 cellCopy.text = field(cell.text, false);
                 cellCopy.flags = TLObject.FLAG_7 | cell.flags & (TLObject.FLAG_1 | TLObject.FLAG_2);
                 cellCopy.colspan = cell.colspan;
@@ -311,7 +312,7 @@ final class QuoteRichMessage {
         }
     }
 
-    private static void addCaption(ArrayList<TL_iv.PageBlock> out, TL_iv.PageCaption caption) {
+    private static void addCaption(ArrayList<TL_iv.PageBlock> out, TLGen_PageCaption caption) {
         addParagraph(out, caption.text);
         addParagraph(out, caption.credit);
     }

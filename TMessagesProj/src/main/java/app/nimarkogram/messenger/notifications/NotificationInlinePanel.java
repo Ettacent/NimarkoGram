@@ -15,6 +15,7 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.AnimatedLinearLayout;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.ViewPagerFixed;
 import java.util.function.IntSupplier;
 import java.util.function.IntConsumer;
 
@@ -33,6 +34,7 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
     private final NotificationScrollInset[] scrollInsets;
     private final int[] location = new int[2];
     private ViewTreeObserver observer;
+    private long preDrawPass;
     private int reserved;
     private int anchorTop;
     private float clipHeight = -1;
@@ -78,6 +80,12 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         if (previous != null && previous != listener) previous.accept(0);
         return this;
     }
+
+    private boolean interruptedRemoval;
+    void onInterruptedRemoval() {
+        interruptedRemoval = true;
+    }
+
     void onContentRemoved() {
         updateReservedHeight();
     }
@@ -237,6 +245,17 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         contentParams[i] = null;
     }
 
+    public void onListPaddingReset(View list) {
+        if (released || !attached) return;
+        for (int i = 0; i < contents.length; i++) {
+            if (contents[i] == list && listInsets[i] != null) {
+                listInsets[i].rebasePadding();
+                updateReservedHeight();
+                return;
+            }
+        }
+    }
+
     private void updateReservedHeight() {
         if (released || !attached) return;
         updateCompactReservation();
@@ -257,8 +276,17 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
                 continue;
             }
             if (listInsets[i] != null) {
-                changed |= listInsets[i].apply(next, anchorTop, getLayoutVisibility(),
+                float visibility = getLayoutVisibility();
+                changed |= listInsets[i].apply(next, anchorTop, visibility,
                         leadingContentReservation == null ? 0 : leadingContentReservation.getAsInt());
+                if (fragment.getSimpleActionBar() != null && leadingContentReservation == null && getEntriesCount() == 1) {
+                    View notice = getEntry(0).item.view;
+                    int edge = ((FrameLayout.LayoutParams) child.getLayoutParams()).topMargin + child.getPaddingTop() - anchorTop;
+                    float shift = visibility > 0f && visibility < 1f
+                            ? Math.min(0f, edge - getPaddingTop() - getMetadata().getTotalHeight() - getPaddingBottom() * visibility * visibility)
+                            : 0f;
+                    if (notice.getTranslationY() != shift) notice.setTranslationY(shift);
+                }
                 continue;
             }
             if (scrollInsets[i] != null) {
@@ -289,8 +317,18 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         }
     }
 
+    long getGlassCapturePass() {
+        return observer == null || !attached || released || isOverlay() ? 0 : preDrawPass;
+    }
+
     @Override public boolean onPreDraw() {
         if (released || !attached) return true;
+        preDrawPass++;
+        if (isAnimating() && !InAppNotifications.motionEnabled()) {
+            finishPanelAnimation();
+            return false;
+        }
+        if (getEntriesCount() == 0 && !isLayoutRequested()) removeObserver();
         if (isOverlay()) {
             if (floatingNotice) updateStacking();
             if (exactOverlayAnchor) {
@@ -328,6 +366,24 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         float translation = top - getTop();
         if (getTranslationY() != translation) setTranslationY(translation);
         updateReservedHeight();
+        if (interruptedRemoval && !isLayoutRequested()) {
+            interruptedRemoval = false;
+            if (getEntriesCount() == 1 && isAnimating()) finishPanelAnimation();
+            for (int i = 0; i < contents.length; i++) {
+                if (listInsets[i] != null) listInsets[i].alignAfterRemoval();
+                if (contents[i] instanceof ViewPagerFixed pager && pager.getParent() == root
+                        && contentParams[i] != null && pager.getLayoutParams() == contentParams[i]
+                        && pager.isLaidOut() && !pager.isInLayout()) {
+                    int y = root.getPaddingTop() + contentParams[i].topMargin;
+                    int bottom = root.getHeight() - root.getPaddingBottom() - contentParams[i].bottomMargin;
+                    if (pager.getTop() != y && y < bottom) {
+                        pager.measure(MeasureSpec.makeMeasureSpec(pager.getWidth(), MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(bottom - y, MeasureSpec.EXACTLY));
+                        pager.layout(pager.getLeft(), y, pager.getRight(), bottom);
+                    }
+                }
+            }
+        }
         return true;
     }
 
@@ -346,7 +402,11 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
         super.onAttachedToWindow();
         if (released) return;
         attached = true;
-        removeObserver();
+        onContentAdded();
+    }
+
+    void onContentAdded() {
+        if (released || !attached || observer != null) return;
         observer = getViewTreeObserver();
         observer.addOnPreDrawListener(this);
     }
@@ -358,6 +418,7 @@ public final class NotificationInlinePanel extends AnimatedLinearLayout implemen
     @Override protected void onDetachedFromWindow() {
         attached = false;
         removeObserver();
+        if (isAnimating()) finishPanelAnimation();
         restoreContentInsets();
         if (reservationListener != null) reservationListener.accept(0);
         if (overlayPositionListener != null) overlayPositionListener.accept(-1);

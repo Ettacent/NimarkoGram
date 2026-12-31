@@ -662,8 +662,9 @@ public final class AppConfig {
         getEditor().putBoolean("disablePremiumStatuses", disablePremiumStatuses).apply();
     }
 
+    public static final boolean DEFAULT_PHOTO_AND_REPLY_EFFECTS = SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE;
     public static boolean replyBackground = getPreferences().getBoolean("replyBackground",
-            SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE);
+            DEFAULT_PHOTO_AND_REPLY_EFFECTS);
     public static void toggleReplyBackground() {
         replyBackground = !replyBackground;
         messageAppearanceVersion++;
@@ -671,7 +672,7 @@ public final class AppConfig {
     }
 
     public static boolean replyCustomColors = getPreferences().getBoolean("replyCustomColors",
-            SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE);
+            DEFAULT_PHOTO_AND_REPLY_EFFECTS);
     public static void toggleReplyCustomColors() {
         replyCustomColors = !replyCustomColors;
         messageAppearanceVersion++;
@@ -679,7 +680,7 @@ public final class AppConfig {
     }
 
     public static boolean replyBackgroundEmoji = getPreferences().getBoolean("replyBackgroundEmoji",
-            SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE);
+            DEFAULT_PHOTO_AND_REPLY_EFFECTS);
     public static void toggleReplyBackgroundEmoji() {
         replyBackgroundEmoji = !replyBackgroundEmoji;
         messageAppearanceVersion++;
@@ -744,7 +745,7 @@ public final class AppConfig {
     public static void toggleHideSendAsChannel() { hideSendAsChannel = !hideSendAsChannel; getEditor().putBoolean("hideSendAsChannel", hideSendAsChannel).apply(); }
 
     public static boolean largePhotos = getPreferences().getBoolean("largePhotos",
-            SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE);
+            DEFAULT_PHOTO_AND_REPLY_EFFECTS);
     public static void toggleLargePhotos() { largePhotos = !largePhotos; getEditor().putBoolean("largePhotos", largePhotos).apply(); }
     public static void setLargePhotos(boolean value) { largePhotos = value; getEditor().putBoolean("largePhotos", value).apply(); }
 
@@ -835,7 +836,7 @@ public final class AppConfig {
     public static final int NOTIF_SOUND_DEFAULT = 1;
     public static final int NOTIF_SOUND_IOS = 2;
 
-    public static int notificationSound = getPreferences().getInt("notificationSound", NOTIF_SOUND_DEFAULT);
+    public static volatile int notificationSound = getPreferences().getInt("notificationSound", NOTIF_SOUND_DEFAULT);
     public static void setNotificationSound(int v) { notificationSound = v; getEditor().putInt("notificationSound", v).apply(); }
 
     public static boolean shortcutBrowser = getPreferences().getBoolean("shortcutBrowser", false);
@@ -975,7 +976,15 @@ public final class AppConfig {
         return normalized;
     }
 
+    public static boolean cameraXUseHighRange = getPreferences().getBoolean("cameraXUseHighRange", true);
     public static int cameraXFpsRange = initCameraXFpsRange();
+
+    public static int effectiveCameraFpsRange() {
+        int configured = normalizeCameraXFpsRange(cameraXFpsRange);
+        return !cameraXUseHighRange && configured == CameraXFpsRange30to60
+                ? CameraXFpsRange30to30 : configured;
+    }
+
     public static void setCameraXFpsRange(int value) {
         cameraXFpsRange = normalizeCameraXFpsRange(value);
         getEditor().putInt("cameraXFpsRange", cameraXFpsRange).apply();
@@ -1008,7 +1017,6 @@ public final class AppConfig {
     public static boolean cameraFaceDetection = getPreferences().getBoolean("cameraFaceDetection", false);
     public static void toggleCameraFaceDetection() { cameraFaceDetection = !cameraFaceDetection; getEditor().putBoolean("cameraFaceDetection", cameraFaceDetection).apply(); }
 
-    public static boolean cameraXUseHighRange = getPreferences().getBoolean("cameraXUseHighRange", true);
     public static void toggleCameraXUseHighRange() { cameraXUseHighRange = !cameraXUseHighRange; getEditor().putBoolean("cameraXUseHighRange", cameraXUseHighRange).apply(); }
 
     public static boolean rearCam = getPreferences().getBoolean("rearCam", false);
@@ -1058,10 +1066,16 @@ public final class AppConfig {
     public static int springAnimation = migrateMaterialNavigationDefault();
     private static int migrateMaterialNavigationDefault() {
         if (!getPreferences().getBoolean("materialNavigationDefaultApplied", false)) {
-
-            getEditor().putInt("springAnimation", SPRING_MATERIAL)
+            int choice;
+            try {
+                choice = getPreferences().getInt("springAnimation", SPRING_MATERIAL);
+            } catch (ClassCastException legacy) {
+                choice = SPRING_MATERIAL;
+            }
+            if (choice != SPRING_SPRING && choice != SPRING_CLASSIC) choice = SPRING_MATERIAL;
+            getEditor().putInt("springAnimation", choice)
                     .putBoolean("materialNavigationDefaultApplied", true).apply();
-            return SPRING_MATERIAL;
+            return choice;
         }
         return getIntSafe("springAnimation", SPRING_MATERIAL);
     }
@@ -1086,7 +1100,7 @@ public final class AppConfig {
     public static boolean residentNotification = getPreferences().getBoolean("residentNotification", false);
     public static void toggleResidentNotification() { residentNotification = !residentNotification; getEditor().putBoolean("residentNotification", residentNotification).apply(); }
 
-    public static boolean slowNetworkMode = getPreferences().getBoolean("slowNetworkMode", false);
+    public static volatile boolean slowNetworkMode = getPreferences().getBoolean("slowNetworkMode", false);
     public static void toggleSlowNetworkMode() { slowNetworkMode = !slowNetworkMode; getEditor().putBoolean("slowNetworkMode", slowNetworkMode).apply(); }
 
     public static final int DL_BOOST_NONE = DownloadSpeedPolicy.BOOST_NONE;
@@ -1939,6 +1953,12 @@ public final class AppConfig {
         if (!preferences.getBoolean(migrationKey, false)
                 && account == UserConfig.selectedAccount
                 && preferences.contains(baseKey)) {
+            for (int other = 0; other < UserConfig.MAX_ACCOUNT_COUNT; other++) {
+                if (other != account && UserConfig.isValidAccount(other)) {
+                    getEditor().putBoolean(migrationKey, true).commit();
+                    return "";
+                }
+            }
             String legacy = preferences.getString(baseKey, "");
             getEditor()
                     .putString(scopedKey, legacy == null ? "" : legacy)
@@ -2072,6 +2092,7 @@ public final class AppConfig {
     public static boolean forumAvatarsLikeChats = getPreferences().getBoolean("forumAvatarsLikeChats", false);
     public static void toggleForumAvatarsLikeChats() {
         forumAvatarsLikeChats = !forumAvatarsLikeChats;
+        messageAppearanceVersion++;
         getEditor().putBoolean("forumAvatarsLikeChats", forumAvatarsLikeChats).apply();
     }
 
@@ -2085,6 +2106,11 @@ public final class AppConfig {
 
     public static int getAvatarCorners(float size, boolean toPx, float corners) {
         return (int) (corners * (size / 56.0f) * (toPx ? 1 : AndroidUtilities.density));
+    }
+
+    public static int avatarRadiusPx(int sizePx, boolean forum) {
+        float side = forum && !forumAvatarsLikeChats ? sizePx * 0.65f : sizePx;
+        return Math.max(0, Math.min(sizePx / 2, getAvatarCorners(side, true)));
     }
 
     public static int getAvatarCornersForChat(float size, boolean forum) {

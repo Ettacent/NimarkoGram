@@ -59,7 +59,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.voip.Instance;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.messenger.voip.VoIPService;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AvatarDrawable;
@@ -466,11 +466,7 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
         textureView.renderer.init(VideoCapturerDevice.getEglBase().getEglBaseContext(), new RendererCommon.RendererEvents() {
             @Override
             public void onFirstFrameRendered() {
-                for (int i = 0; i < onFirstFrameRunnables.size(); i++) {
-                    AndroidUtilities.cancelRunOnUIThread(onFirstFrameRunnables.get(i));
-                    onFirstFrameRunnables.get(i).run();
-                }
-                onFirstFrameRunnables.clear();
+                runDelayedAnimations();
             }
 
             @Override
@@ -1075,13 +1071,13 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
                 ImageLocation thumbLocation;
                 Object parentObject;
                 if (DialogObject.isUserDialog(peerId)) {
-                    TLRPC.User currentUser = AccountInstance.getInstance(currentAccount).getMessagesController().getUser(peerId);
+                    TLGen_User currentUser = AccountInstance.getInstance(currentAccount).getMessagesController().getUser(peerId);
                     noVideoStubLayout.avatarDrawable.setInfo(currentAccount, currentUser);
                     imageLocation = ImageLocation.getForUser(currentAccount, currentUser, ImageLocation.TYPE_BIG);
                     thumbLocation = ImageLocation.getForUser(currentAccount, currentUser, ImageLocation.TYPE_SMALL);
                     parentObject = currentUser;
                 } else {
-                    TLRPC.Chat currentChat = AccountInstance.getInstance(UserConfig.selectedAccount).getMessagesController().getChat(-peerId);
+                    TLGen_Chat currentChat = AccountInstance.getInstance(UserConfig.selectedAccount).getMessagesController().getChat(-peerId);
                     noVideoStubLayout.avatarDrawable.setInfo(currentAccount, currentChat);
                     imageLocation = ImageLocation.getForChat(currentAccount, currentChat, ImageLocation.TYPE_BIG);
                     thumbLocation = ImageLocation.getForChat(currentAccount, currentChat, ImageLocation.TYPE_SMALL);
@@ -1216,13 +1212,13 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
                 imageReceiver.setImageBitmap(new MotionBackgroundDrawable(0xff212E3A, 0xff2B5B4D, 0xff245863, 0xff274558, true));
             } else {
                 if (peerId > 0) {
-                    TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(peerId);
+                    TLGen_User user = MessagesController.getInstance(currentAccount).getUser(peerId);
                     ImageLocation imageLocation = ImageLocation.getForUser(currentAccount, user, ImageLocation.TYPE_SMALL);
                     int color = user != null ? AvatarDrawable.getColorForId(user.id) : ColorUtils.blendARGB(Color.BLACK, Color.WHITE, 0.2f);
                     GradientDrawable gradientDrawable = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{ColorUtils.blendARGB(color, Color.BLACK, 0.2f), ColorUtils.blendARGB(color, Color.BLACK, 0.4f)});
                     imageReceiver.setImage(imageLocation, "50_50_b", gradientDrawable, null, user, 0);
                 } else {
-                    TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-peerId);
+                    TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-peerId);
                     ImageLocation imageLocation = ImageLocation.getForChat(currentAccount, chat, ImageLocation.TYPE_SMALL);
                     int color = chat != null ? AvatarDrawable.getColorForId(chat.id) : ColorUtils.blendARGB(Color.BLACK, Color.WHITE, 0.2f);
                     GradientDrawable gradientDrawable = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{ColorUtils.blendARGB(color, Color.BLACK, 0.2f), ColorUtils.blendARGB(color, Color.BLACK, 0.4f)});
@@ -1242,10 +1238,10 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
 
         long peerId = MessageObject.getPeerId(participant.participant.peer);
         if (DialogObject.isUserDialog(peerId)) {
-            TLRPC.User currentUser = AccountInstance.getInstance(currentAccount).getMessagesController().getUser(peerId);
+            TLGen_User currentUser = AccountInstance.getInstance(currentAccount).getMessagesController().getUser(peerId);
             name = UserObject.getUserName(currentUser);
         } else {
-            TLRPC.Chat currentChat = AccountInstance.getInstance(currentAccount).getMessagesController().getChat(-peerId);
+            TLGen_Chat currentChat = AccountInstance.getInstance(currentAccount).getMessagesController().getChat(-peerId);
             if (currentChat != null) {
                 name = currentChat.title;
             }
@@ -1463,8 +1459,16 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
         if (textureView.renderer.isFirstFrameRendered()) {
             runnable.run();
         } else {
-            AndroidUtilities.runOnUIThread(runnable, 250);
-            onFirstFrameRunnables.add(runnable);
+            Runnable pending = new Runnable() {
+                @Override
+                public void run() {
+                    if (!onFirstFrameRunnables.remove(this)) return;
+                    AndroidUtilities.cancelRunOnUIThread(this);
+                    runnable.run();
+                }
+            };
+            onFirstFrameRunnables.add(pending);
+            AndroidUtilities.runOnUIThread(pending, 250);
         }
     }
 
@@ -1538,10 +1542,10 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
     }
 
     public void runDelayedAnimations() {
-        for (int i = 0; i < onFirstFrameRunnables.size(); i++) {
-            onFirstFrameRunnables.get(i).run();
+        if (onFirstFrameRunnables.isEmpty()) return;
+        for (Runnable pending : new ArrayList<>(onFirstFrameRunnables)) {
+            pending.run();
         }
-        onFirstFrameRunnables.clear();
     }
 
     int collapseSize;
@@ -1766,10 +1770,10 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
     public String getName() {
         long peerId = MessageObject.getPeerId(participant.participant.peer);
         if (DialogObject.isUserDialog(peerId)) {
-            TLRPC.User currentUser = AccountInstance.getInstance(UserConfig.selectedAccount).getMessagesController().getUser(peerId);
+            TLGen_User currentUser = AccountInstance.getInstance(UserConfig.selectedAccount).getMessagesController().getUser(peerId);
             return UserObject.getUserName(currentUser);
         } else {
-            TLRPC.Chat currentChat = AccountInstance.getInstance(UserConfig.selectedAccount).getMessagesController().getChat(-peerId);
+            TLGen_Chat currentChat = AccountInstance.getInstance(UserConfig.selectedAccount).getMessagesController().getChat(-peerId);
             return currentChat.title;
         }
     }

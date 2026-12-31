@@ -23,10 +23,10 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_bots;
 import org.telegram.tgnet.tl.TL_iv;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.LaunchActivity;
@@ -120,7 +120,7 @@ public final class WidgetMedia {
             this.profile = false;
         }
 
-        Entry(String url, int account, MessagesStorage.WidgetStateToken token, long botId, TL_bots.TL_botProfileWidget widget) {
+        Entry(String url, int account, MessagesStorage.WidgetStateToken token, long botId, TLGen_BotProfileWidget widget) {
             this.url = url;
             this.account = account;
             this.token = token;
@@ -246,7 +246,7 @@ public final class WidgetMedia {
         return token.cachePrefix() + dialogId + "/" + messageId;
     }
 
-    public static TL_iv.RichMessage richMessage(MessageObject object, TLRPC.TL_messageMediaWidget media) {
+    public static TLGen_RichMessage richMessage(MessageObject object, TLRPC.TL_messageMediaWidget media) {
         onAccountCleanup(object.currentAccount);
         MessagesStorage.WidgetStateToken token = MessagesStorage.getInstance(object.currentAccount).getWidgetStateToken();
         String url = URL_PREFIX + storageKey(token, object.getDialogId(), object.messageOwner.id) + "/"
@@ -255,7 +255,7 @@ public final class WidgetMedia {
         return layout(object, url);
     }
 
-    public static TL_iv.RichMessage richMessageForOwner(MessageObject object, TLRPC.TL_messageMediaWidget media, MessagesStorage.WidgetStateToken token) {
+    public static TLGen_RichMessage richMessageForOwner(MessageObject object, TLRPC.TL_messageMediaWidget media, MessagesStorage.WidgetStateToken token) {
         if (!token.isCurrent()) return null;
         onAccountCleanup(object.currentAccount);
         String url = URL_PREFIX + storageKey(token, object.getDialogId(), object.messageOwner.id) + "/"
@@ -326,7 +326,7 @@ public final class WidgetMedia {
         TLRPC.Message message = object.messageOwner;
         if (message.via_bot_id != 0) return message.via_bot_id;
         if (message.fwd_from != null) {
-            return message.fwd_from.from_id instanceof TLRPC.TL_peerUser ? message.fwd_from.from_id.user_id : 0;
+            return message.fwd_from.from_id instanceof TLGen_Peer_peerUser ? message.fwd_from.from_id.user_id : 0;
         }
         long from = object.getFromChatId();
         return from > 0 ? from : 0;
@@ -360,14 +360,14 @@ public final class WidgetMedia {
         return entry;
     }
 
-    private static TL_iv.RichMessage layout(MessageObject object, String url) {
+    private static TLGen_RichMessage layout(MessageObject object, String url) {
         TL_iv.pageBlockEmbed embed = new TL_iv.pageBlockEmbed();
         embed.url = url;
         embed.html = "";
-        embed.caption = new TL_iv.PageCaption();
+        embed.caption = new TLGen_PageCaption();
         embed.caption.text = new TL_iv.textEmpty();
         embed.caption.credit = new TL_iv.textEmpty();
-        TL_iv.RichMessage rich = new TL_iv.RichMessage();
+        TLGen_RichMessage rich = new TLGen_RichMessage();
         rich.blocks.add(embed);
         return rich;
     }
@@ -777,7 +777,7 @@ public final class WidgetMedia {
 
     private static String chatTypeOf(int account, long dialogId) {
         if (DialogObject.isUserDialog(dialogId)) return "private";
-        TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+        TLGen_Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
         if (chat == null) return null;
         if (!ChatObject.isChannel(chat)) return "group";
         return chat.megagroup ? "supergroup" : "channel";
@@ -804,7 +804,7 @@ public final class WidgetMedia {
             context.put("wallet", walletAvailable(entry));
             if (entry.chatType != null) context.put("chatType", entry.chatType);
             if (entry.profile) context.put("surface", "profile");
-            TLRPC.User me = entry.canQuery ? UserConfig.getInstance(entry.account).getCurrentUser() : null;
+            TLGen_User me = entry.canQuery ? UserConfig.getInstance(entry.account).getCurrentUser() : null;
             if (me != null) {
                 JSONObject viewer = new JSONObject();
                 viewer.put("id", me.id);
@@ -845,10 +845,10 @@ public final class WidgetMedia {
         }
     }
 
-    public static String previewUrl(int account, TLRPC.BotInlineResult result) {
+    public static String previewUrl(int account, TLGen_BotInlineResult result) {
         onAccountCleanup(account);
         MessagesStorage.WidgetStateToken token = MessagesStorage.getInstance(account).getWidgetStateToken();
-        TLRPC.TL_botInlineMessageWidget widget = (TLRPC.TL_botInlineMessageWidget) result.send_message;
+        TLGen_BotInlineMessage_botInlineMessageWidget widget = (TLGen_BotInlineMessage_botInlineMessageWidget) result.send_message;
         String url = URL_PREFIX + "preview/" + token.cachePrefix() + result.query_id + "/" + result.id + "/" + Arrays.hashCode(widget.payload);
         if (token.isCurrent() && currentEntry(url) == null) {
             TLRPC.TL_messageMediaWidget media = new TLRPC.TL_messageMediaWidget();
@@ -867,12 +867,12 @@ public final class WidgetMedia {
         return url;
     }
 
-    public static TL_iv.RichMessage previewRichMessage(int account, TLRPC.BotInlineResult result) {
+    public static TLGen_RichMessage previewRichMessage(int account, TLGen_BotInlineResult result) {
         return layout(null, previewUrl(account, result));
     }
 
 
-    public static WidgetSandboxMessage profileWidget(int account, long botId, TL_bots.TL_botProfileWidget widget) {
+    public static WidgetSandboxMessage profileWidget(int account, long botId, TLGen_BotProfileWidget widget) {
         if (widget == null || widget.payload == null) return null;
         MessagesStorage.WidgetStateToken token = MessagesStorage.getInstance(account).getWidgetStateToken();
         if (!token.isCurrent()) return null;
@@ -925,12 +925,12 @@ public final class WidgetMedia {
             message.answerRequest(id, WidgetSandboxSession.REQUEST_FAILED, null);
             return;
         }
-        TLRPC.TL_widgetQueryTypeData type = new TLRPC.TL_widgetQueryTypeData();
+        TLGen_WidgetQueryType_widgetQueryTypeData type = new TLGen_WidgetQueryType_widgetQueryTypeData();
         type.with_wallet = wallet;
         query(entry, message, id, type, data.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void query(Entry entry, WidgetSandboxMessage message, long id, TLRPC.WidgetQueryType type, byte[] data) {
+    private static void query(Entry entry, WidgetSandboxMessage message, long id, TLGen_WidgetQueryType type, byte[] data) {
         if (entry == null || !entry.isCurrent() || entry.message != message) return;
         boolean[] answered = new boolean[1];
         ConnectionsManager connections = ConnectionsManager.getInstance(entry.account);
@@ -967,42 +967,23 @@ public final class WidgetMedia {
         AndroidUtilities.runOnUIThread(limit, REQUEST_LIMIT_MS);
     }
 
-    private static final boolean[] legacyQuery = new boolean[UserConfig.MAX_ACCOUNT_COUNT];
-
-    private static void sendQuery(Entry entry, TLRPC.WidgetQueryType type, byte[] data, int[] requestId, Utilities.Callback2<TLRPC.TL_messages_botWidgetQueryAnswer, TLRPC.TL_error> done) {
+    private static void sendQuery(Entry entry, TLGen_WidgetQueryType type, byte[] data, int[] requestId, Utilities.Callback2<TLGen_messages_BotWidgetQueryAnswer, TLRPC.TL_error> done) {
         if (!entry.isCurrent()) return;
-        final boolean plain = type instanceof TLRPC.TL_widgetQueryTypeData && !((TLRPC.TL_widgetQueryTypeData) type).with_wallet;
-        final boolean legacy = legacyQuery[entry.account];
-        if (legacy && !plain) {
-            TLRPC.TL_error error = new TLRPC.TL_error();
-            error.code = 400;
-            error.text = "WIDGET_QUERY_TYPE_UNSUPPORTED";
-            AndroidUtilities.runOnUIThread(() -> {
-                if (entry.isCurrent()) done.run(null, error);
-            });
-            return;
-        }
         if (entry.profile) {
-            TL_bots.getProfileWidgetQueryAnswer req = new TL_bots.getProfileWidgetQueryAnswer();
+            TLMethod_bots_getProfileWidgetQueryAnswer req = new TLMethod_bots_getProfileWidgetQueryAnswer();
             req.bot = MessagesController.getInstance(entry.account).getInputUser(entry.botId);
             req.query_type = type;
             req.data = data;
             requestId[0] = ConnectionsManager.getInstance(entry.account).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> done.run(res, err));
             return;
         }
-        TLRPC.TL_messages_getBotWidgetQueryAnswer req = legacy ? new TLRPC.TL_messages_getBotWidgetQueryAnswer_layer233() : new TLRPC.TL_messages_getBotWidgetQueryAnswer();
+        TLMethod_messages_getBotWidgetQueryAnswer req = new TLMethod_messages_getBotWidgetQueryAnswer();
         req.peer = MessagesController.getInstance(entry.account).getInputPeer(entry.dialogId);
         req.msg_id = entry.messageId;
         req.query_type = type;
         req.data = data;
         requestId[0] = ConnectionsManager.getInstance(entry.account).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, err) -> {
-            if (!entry.isCurrent()) return;
-            if (!legacy && err != null && err.text != null && (err.text.startsWith("INPUT_METHOD_INVALID") || err.text.startsWith("INPUT_CONSTRUCTOR_INVALID"))) {
-                legacyQuery[entry.account] = true;
-                sendQuery(entry, type, data, requestId, done);
-                return;
-            }
-            done.run(res, err);
+            if (entry.isCurrent()) done.run(res, err);
         });
     }
 
@@ -1012,7 +993,7 @@ public final class WidgetMedia {
 
     private static void wallet(Entry entry, WidgetSandboxMessage message, long id, JSONObject call) {
         if (entry == null || !entry.isCurrent() || entry.message != message) return;
-        TLRPC.User bot = entry.botId == 0 ? null : MessagesController.getInstance(entry.account).getUser(entry.botId);
+        TLGen_User bot = entry.botId == 0 ? null : MessagesController.getInstance(entry.account).getUser(entry.botId);
         if (!walletAvailable(entry) || bot == null || !bot.bot) {
             message.answerRequest(id, WidgetSandboxSession.REQUEST_BAD_REQUEST, null);
             return;
@@ -1025,7 +1006,7 @@ public final class WidgetMedia {
         byte[] data = call.optString("data").getBytes(StandardCharsets.UTF_8);
         GramWalletWidget.open(fragment.getContext(), entry.account, bot, call, fragment.getResourceProvider(), new GramWalletWidget.Delegate() {
             @Override
-            public void sendOutcome(TLRPC.WidgetQueryType queryType) {
+            public void sendOutcome(TLGen_WidgetQueryType queryType) {
                 query(entry, message, id, queryType, data);
             }
 
@@ -1123,27 +1104,27 @@ public final class WidgetMedia {
             updatePolls();
             return;
         }
-        TLObject req;
+        TLMethod<?> req;
         if (poll.botId != 0) {
-            TL_bots.getProfileWidgetPublicData profile = new TL_bots.getProfileWidgetPublicData();
+            TLMethod_bots_getProfileWidgetPublicData profile = new TLMethod_bots_getProfileWidgetPublicData();
             profile.bot = MessagesController.getInstance(carrier.account).getInputUser(poll.botId);
             profile.hash = poll.hash;
             req = profile;
         } else {
-            TLRPC.TL_messages_getWidgetPublicData message = new TLRPC.TL_messages_getWidgetPublicData();
+            TLMethod_messages_getWidgetPublicData message = new TLMethod_messages_getWidgetPublicData();
             message.peer = MessagesController.getInstance(carrier.account).getInputPeer(carrier.dialogId);
             message.msg_id = carrier.messageId;
             message.hash = poll.hash;
             req = message;
         }
         poll.requestId = ConnectionsManager.getInstance(poll.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            TLRPC.messages_WidgetPublicData res = response instanceof TLRPC.messages_WidgetPublicData ? (TLRPC.messages_WidgetPublicData) response : null;
+            TLGen_messages_WidgetPublicData res = response instanceof TLGen_messages_WidgetPublicData ? (TLGen_messages_WidgetPublicData) response : null;
             poll.requestId = 0;
             if (!poll.token.isCurrent() || polls.get(poll.key) != poll) return;
             if (res != null) {
                 poll.periodS = res.period <= 0 ? POLL_DEFAULT_S : Math.max(POLL_MIN_S, Math.min(POLL_MAX_S, res.period));
-                if (res instanceof TLRPC.TL_messages_widgetPublicData) {
-                    TLRPC.TL_messages_widgetPublicData changed = (TLRPC.TL_messages_widgetPublicData) res;
+                if (res instanceof TLGen_messages_WidgetPublicData_widgetPublicData) {
+                    TLGen_messages_WidgetPublicData_widgetPublicData changed = (TLGen_messages_WidgetPublicData_widgetPublicData) res;
                     poll.hash = changed.hash;
                     if (poll.botId != 0) onProfilePublicData(poll.account, poll.botId, changed.data, changed.hash);
                     else onPublicData(poll.account, poll.widgetId, changed.data, changed.hash);
@@ -1160,7 +1141,7 @@ public final class WidgetMedia {
             entry.publicDataHash = hash;
             applyData(entry, entry.chatData, publicData);
         }
-        TLRPC.UserFull full = MessagesController.getInstance(account).getUserFull(botId);
+        TLGen_UserFull full = MessagesController.getInstance(account).getUserFull(botId);
         if (full != null && full.bot_profile_widget != null) {
             full.bot_profile_widget.public_data = data;
             full.bot_profile_widget.public_data_hash = hash;

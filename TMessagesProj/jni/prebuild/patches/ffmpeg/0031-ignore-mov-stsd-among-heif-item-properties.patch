@@ -1,0 +1,18 @@
+Subject: Ignore MOV sample descriptions among HEIF item properties
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index 6f8b38e6fedc..59bb97bcea08 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -3482,6 +3482,11 @@
+     AVStream *st;
+     MOVStreamContext *sc;
+     int ret, entries;
++
++    if (c->cur_item_id != -1) {
++        av_log(c->fc, AV_LOG_WARNING, "Ignoring stsd in an item property\n");
++        return 0;
++    }
+
+     st = get_curr_st(c);
+     if (!st)

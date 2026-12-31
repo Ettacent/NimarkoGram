@@ -49,7 +49,6 @@ import org.telegram.utils.glass.source.GlassSourceBitmap;
 import org.telegram.utils.glass.source.GlassSourceColor;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.utils.glass.source.GlassSourceWrapped;
-import java.util.Arrays;
 
 public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Colorable {
     public static final float DEFAULT_LIQUID_INTENSITY = 0.9f;
@@ -113,27 +112,19 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     }
 
     public BlurredBackgroundDrawable setRadius(float radius) {
-        Arrays.fill(boundProps.radii, radius);
-        Arrays.fill(boundProps.shaderRadii, radius);
-        boundProps.build();
-
-        onBoundPropsChanged();
-        return this;
+        return setRadius(radius, radius, radius, radius);
     }
 
     public BlurredBackgroundDrawable setRadius(float topLeft, float topRight, float bottomRight, float bottomLeft) {
-        boundProps.radii[0] = boundProps.radii[1] = topLeft;
-        boundProps.radii[2] = boundProps.radii[3] = topRight;
-        boundProps.radii[4] = boundProps.radii[5] = bottomRight;
-        boundProps.radii[6] = boundProps.radii[7] = bottomLeft;
-        System.arraycopy(boundProps.radii, 0, boundProps.shaderRadii, 0, boundProps.radii.length);
-        boundProps.build();
-
-        onBoundPropsChanged();
+        setRadius(topLeft, topRight, bottomRight, bottomLeft, false);
         return this;
     }
 
     public void setRadius(float topLeft, float topRight, float bottomRight, float bottomLeft, boolean forceBottomZero) {
+        if (boundProps.radii[0] == topLeft && boundProps.radii[2] == topRight
+                && boundProps.radii[4] == (forceBottomZero ? 0 : bottomRight)
+                && boundProps.radii[6] == (forceBottomZero ? 0 : bottomLeft)
+                && boundProps.shaderRadii[4] == bottomRight && boundProps.shaderRadii[6] == bottomLeft) return;
         boundProps.radii[0] = boundProps.radii[1] = topLeft;
         boundProps.radii[2] = boundProps.radii[3] = topRight;
         boundProps.radii[4] = boundProps.radii[5] = forceBottomZero ? 0 : bottomRight;
@@ -148,6 +139,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     }
 
     public BlurredBackgroundDrawable setThickness(int thickness) {
+        if (boundProps.liquidThickness == thickness) return this;
         boundProps.liquidThickness = thickness;
         onBoundPropsChanged();
         return this;
@@ -227,7 +219,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
     @Override
     protected void onSourceOffsetChange(float sourceOffsetX, float sourceOffsetY) {
-        dispatchSourcePositionChange();
+        if (getAlpha() != 0) dispatchSourcePositionChange();
         if (renderNodeImpl != null) {
             renderNodeImpl.invalidate();
         }
@@ -241,6 +233,24 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
 
     /* Colors */
+
+    public GlassSource getFadeSource() {
+        checkGlassSettings();
+        resolveImpl();
+        if (resolvedFor instanceof GlassSourceBitmap && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                && bitmapImpl != null && bitmapImpl.bitmapInShader != null) {
+            bitmapImpl.discard();
+        }
+        return resolvedFor;
+    }
+
+    public void discardFadeBitmap() {
+        if (bitmapImpl != null && bitmapImpl.bitmapInShader != null) bitmapImpl.discard();
+        if (resolvedFor instanceof GlassSourceBitmap) {
+            resolvedFor = null;
+            implInvalidated = true;
+        }
+    }
 
     public GlassSource getUnwrappedSource() {
         return unwrap(source);
@@ -311,6 +321,12 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     @Override
     public void updateColors() {
         themeGeneration = org.telegram.ui.ActionBar.ThemeBind.generation();
+        if (lastGlare != app.nimarkogram.messenger.AppConfig.glareOnElements
+                || lastEnhanced != app.nimarkogram.messenger.AppConfig.enhancedGlassBlur) {
+            lastGlare = app.nimarkogram.messenger.AppConfig.glareOnElements;
+            lastEnhanced = app.nimarkogram.messenger.AppConfig.enhancedGlassBlur;
+            implInvalidated = true;
+        }
         if (colorProvider == null) return;
         if (colorProvider instanceof BlurredBackgroundColorProviderThemed) {
             ((BlurredBackgroundColorProviderThemed) colorProvider).updateColors();
@@ -741,24 +757,21 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     protected void onGlassSettingsChanged(GlassSettings glassSettings) {
         implInvalidated = true;
         updateColors();
-        invalidateSelf();
+        if (colorProvider == null) invalidateSelf();
     }
 
     private boolean lastGlare = app.nimarkogram.messenger.AppConfig.glareOnElements;
     private boolean lastEnhanced = app.nimarkogram.messenger.AppConfig.enhancedGlassBlur;
 
     private void checkGlassSettings() {
-        if (lastGlare != app.nimarkogram.messenger.AppConfig.glareOnElements
-                || lastEnhanced != app.nimarkogram.messenger.AppConfig.enhancedGlassBlur) {
-            lastGlare = app.nimarkogram.messenger.AppConfig.glareOnElements;
-            lastEnhanced = app.nimarkogram.messenger.AppConfig.enhancedGlassBlur;
-            implInvalidated = true;
-            updateColors();
-        }
         final int generation = GlassEngine.getGlassSettingsGenerationId();
         if (glassSettingsGeneration != generation) {
             glassSettingsGeneration = generation;
             setGlassSettings(GlassEngine.getCurrentGlassSettings());
+        }
+        if (lastGlare != app.nimarkogram.messenger.AppConfig.glareOnElements
+                || lastEnhanced != app.nimarkogram.messenger.AppConfig.enhancedGlassBlur) {
+            updateColors();
         }
     }
 
@@ -806,8 +819,8 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
     @Override
     public void draw(@NonNull Canvas canvas) {
-        checkThemeColors();
         checkGlassSettings();
+        checkThemeColors();
         if (getAlpha() == 0 || boundProps.boundsWithPadding.isEmpty()) {
             return;
         }
@@ -1037,6 +1050,13 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
     {
             bitmapPaint.setFilterBitmap(true);
+        }
+
+        @Override
+        void discard() {
+            bitmapInShader = null;
+            bitmapShader = null;
+            bitmapPaint.setShader(null);
         }
 
         @Override

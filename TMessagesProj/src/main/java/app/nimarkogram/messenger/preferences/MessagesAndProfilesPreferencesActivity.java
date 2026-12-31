@@ -4,6 +4,7 @@
 
 package app.nimarkogram.messenger.preferences;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.NotificationCenter;
 
 import static org.telegram.messenger.AndroidUtilities.distance;
@@ -122,7 +123,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
     public Page messagePage;
     public Page profilePage;
 
-    private TLRPC.UserFull fullUser;
+    private TLGen_UserFull fullUser;
     private int profileLoginTime;
     private long profileOwner;
     private ProfileChannelCell.ChannelMessageFetcher channelFetcher;
@@ -143,10 +144,10 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
     private boolean profileClosed;
     private boolean updatePosted;
 
-    private TLRPC.User selfUser() {
+    private TLGen_User selfUser() {
         long uid = getUserConfig().getClientUserId();
         if (uid == 0) return null;
-        TLRPC.User user = getMessagesController().getUser(uid);
+        TLGen_User user = getMessagesController().getUser(uid);
         if (user == null || user.id != uid) user = getUserConfig().getCurrentUser();
         return user != null && user.id == uid ? user : null;
     }
@@ -176,19 +177,19 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             return;
         }
         readProfile(true);
-        TLRPC.User user = selfUser();
+        TLGen_User user = selfUser();
         profilePage.selectedColor = profileColor(user);
         colorBar.setColor(resolveProfileColor(profilePage.selectedColor), true);
         profilePage.selectedEmoji = profileEmoji(user);
         profilePage.updateRows(true);
     };
 
-    private static int profileColor(TLRPC.User user) {
+    private static int profileColor(TLGen_User user) {
         return user != null && AppConfig.profileBackgroundColor ? UserObject.getProfileColorId(user) : -1;
     }
 
     private MessagesController.PeerColor resolveProfileColor(int id) {
-        TLRPC.User user = selfUser();
+        TLGen_User user = selfUser();
         if (user == null || !AppConfig.profileBackgroundColor) return null;
         if (org.telegram.messenger.DialogObject.isEmojiStatusCollectible(user.emoji_status)) {
             MessagesController.PeerColor collectible = MessagesController.PeerColor.fromCollectible(user.emoji_status);
@@ -223,7 +224,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
     }
 
     private void readProfile(boolean load) {
-        final TLRPC.User me = selfUser();
+        final TLGen_User me = selfUser();
         long uid = me == null ? 0 : me.id;
         if (profileOwner != uid || profileLoginTime != getUserConfig().loginTime) {
             profileLoginTime = getUserConfig().loginTime;
@@ -233,9 +234,9 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             profileRequested = hoursExpanded = localTime = false;
         }
         if (uid == 0) return;
-        TLRPC.UserFull cached = getMessagesController().getUserFull(uid);
+        TLGen_UserFull cached = getMessagesController().getUserFull(uid);
         if (cached != null && cached.id == uid) fullUser = cached;
-        TLRPC.Chat channel = linkedChannel();
+        TLGen_Chat channel = linkedChannel();
         if (channel == null || channelFetcher != null && channelFetcher.channel_id != channel.id) {
             clearChannelPreview();
         } else if (channelFetcher != null && channelFetcher.message_id != fullUser.personal_channel_message) {
@@ -274,7 +275,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
 
     private void channelEvent(int event, Object[] args) {
         if (channelFetcher == null || args.length < 2 || !canUseProfile()) return;
-        TLRPC.Chat channel = linkedChannel();
+        TLGen_Chat channel = linkedChannel();
         if (channel == null || channel.id != channelFetcher.channel_id) return;
         long id = channel.id;
         if (event == NotificationCenter.messagesDeleted) {
@@ -297,12 +298,12 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
         }
     }
 
-    private TLRPC.Chat linkedChannel() {
+    private TLGen_Chat linkedChannel() {
         if (!AppConfig.profileChannelPreview || currentAccount != UserConfig.selectedAccount
                 || fullUser == null || fullUser.id != profileOwner || (fullUser.flags2 & 64) == 0
                 || fullUser.personal_channel_id <= 0 || profileOwner != getUserConfig().getClientUserId()
                 || profileLoginTime != getUserConfig().loginTime) return null;
-        TLRPC.Chat chat = getMessagesController().getChat(fullUser.personal_channel_id);
+        TLGen_Chat chat = getMessagesController().getChat(fullUser.personal_channel_id);
         return chat != null && chat.id == fullUser.personal_channel_id && !ChatObject.isKickedFromChat(chat)
                 && (ChatObject.isPublic(chat) || !ChatObject.isNotInChat(chat)) ? chat : null;
     }
@@ -325,8 +326,8 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
 
     private void openLocation() {
         if (!canUseProfile() || fullUser == null || fullUser.business_location == null) return;
-        TLRPC.TL_businessLocation location = fullUser.business_location;
-        if (location.geo_point == null || location.geo_point instanceof TLRPC.TL_geoPointEmpty) {
+        TLGen_BusinessLocation location = fullUser.business_location;
+        if (location.geo_point == null || location.geo_point instanceof TLGen_GeoPoint_geoPointEmpty) {
             if (location.address != null && !location.address.isEmpty() && getParentActivity() != null) {
                 try {
                     android.net.Uri uri = android.net.Uri.parse("geo:0,0?q=" + android.net.Uri.encode(location.address));
@@ -361,7 +362,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             return;
         }
         if (id == NotificationCenter.userInfoDidLoad && args.length > 1 && args[0] instanceof Long uid
-                && uid == getUserConfig().getClientUserId() && args[1] instanceof TLRPC.UserFull full && full.id == uid) {
+                && uid == getUserConfig().getClientUserId() && args[1] instanceof TLGen_UserFull full && full.id == uid) {
             fullUser = full;
             scheduleProfileUpdate();
         } else if (id == NotificationCenter.updateInterfaces && args.length > 0 && args[0] instanceof Integer mask
@@ -387,7 +388,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
         return viewPager.getCurrentPosition() == pagerPosition(PAGE_MESSAGE) ? messagePage : profilePage;
     }
 
-    private static long profileEmoji(TLRPC.User user) {
+    private static long profileEmoji(TLGen_User user) {
         if (user == null || !AppConfig.profileBackgroundEmoji) return 0;
         if (org.telegram.messenger.DialogObject.isEmojiStatusCollectible(user.emoji_status)) {
             return ((TLRPC.TL_emojiStatusCollectible) user.emoji_status).pattern_document_id;
@@ -455,7 +456,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             super(context);
             this.type = type;
 
-            TLRPC.User user = selfUser();
+            TLGen_User user = selfUser();
 
             if (type == PAGE_PROFILE) {
                 selectedColor = profileColor(user);
@@ -602,7 +603,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
                             detailCell.setImage(null);
                             detailCell.setImageClickListener(null);
                             detailCell.textView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-                            final TLRPC.User me = selfUser();
+                            final TLGen_User me = selfUser();
                             if (position == idDcPreviewRow && me != null) {
                                 final long uid = me.id;
                                 int dcId = AppExtra.resolveDcId(currentAccount, me, null);
@@ -651,7 +652,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
                             break;
                         }
                         case VIEW_TYPE_CHANNEL: {
-                            TLRPC.Chat channel = linkedChannel();
+                            TLGen_Chat channel = linkedChannel();
                             ProfileChannelCell cell = (ProfileChannelCell) holder.itemView;
                             boolean matching = channel != null && channelFetcher != null && channelFetcher.channel_id == channel.id
                                     && channelFetcher.message_id == fullUser.personal_channel_message;
@@ -699,7 +700,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
                 }
             });
             listView.setOnItemClickListener((view, position) -> {
-                final TLRPC.User me = selfUser();
+                final TLGen_User me = selfUser();
 
                 if (position == premiumStatusSwitchRow || type == PAGE_MESSAGE && getItemSetting(position) != 0) {
                     MessageSettingsPreview preview = messagePage.messagesCellPreview;
@@ -751,7 +752,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
                     openLocation();
                 } else if (position == channelPreviewRow) {
                     if (!canUseProfile()) return;
-                    TLRPC.Chat channel = linkedChannel();
+                    TLGen_Chat channel = linkedChannel();
                     if (channel != null) {
                         Bundle args = new Bundle();
                         args.putLong("chat_id", channel.id);
@@ -802,7 +803,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             listView.setOnItemLongClickListener((view, position) -> {
                 if (type == PAGE_PROFILE && !canUseProfile()) return false;
                 if (position == businessLocationPreviewRow && fullUser != null && fullUser.business_location != null) {
-                    TLRPC.TL_businessLocation location = fullUser.business_location;
+                    TLGen_BusinessLocation location = fullUser.business_location;
                     profileOptions(view)
                             .add(R.drawable.msg_copy, getString(R.string.Copy), profileAction(() -> {
                                 if (fullUser != null && fullUser.business_location == location) copyValue(location.address, view);
@@ -834,13 +835,13 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
                     return true;
                 }
                 if (position == channelPreviewRow && linkedChannel() != null) {
-                    TLRPC.Chat currentChannel = linkedChannel();
+                    TLGen_Chat currentChannel = linkedChannel();
                     String name = ChatObject.getPublicUsername(currentChannel);
                     ItemOptions options = profileOptions(view);
                     if (name != null && !name.isEmpty()) {
                         options.add(R.drawable.msg_link, getString(R.string.CopyLink),
                                 profileAction(() -> {
-                                    TLRPC.Chat chat = linkedChannel();
+                                    TLGen_Chat chat = linkedChannel();
                                     if (chat != null && currentChannel.id == chat.id && name.equals(ChatObject.getPublicUsername(chat))) {
                                         copyValue("https://" + getMessagesController().linkPrefix + "/" + name, view);
                                     }
@@ -886,6 +887,20 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             if (view instanceof NotificationsCheckCell) {
                 ((NotificationsCheckCell) view).setChecked(checked);
             }
+        }
+
+        private int noticeInset;
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            int inset = getParent() == viewPager ? viewPager.getTop() : 0;
+            if (inset != noticeInset && listView.canScrollVertically(-1)
+                    && listView.getLayoutManager() instanceof LinearLayoutManager layout
+                    && !layout.hasPendingScrollPosition() && !layout.isSmoothScrolling()) {
+                listView.offsetChildrenVertical(noticeInset - inset);
+            }
+            noticeInset = inset;
+            super.onLayout(changed, left, top, right, bottom);
         }
 
         private void setBottomInset(int bottom) {
@@ -942,7 +957,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
             if (type == PAGE_PROFILE) {
                 previewRow = addRow(18);
                 addRow(19);
-                TLRPC.Chat channel = linkedChannel();
+                TLGen_Chat channel = linkedChannel();
                 if (channel != null && (channelFetcher == null || channelFetcher.channel_id != channel.id
                         || channelFetcher.loading || !channelFetcher.loaded || !channelFetcher.messageObjects.isEmpty())) {
                     channelPreviewRow = addRow(20);
@@ -1163,9 +1178,24 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
     }
 
     @Override
+    public org.telegram.ui.Components.AnimatedLinearLayout getInAppNotificationPanel() {
+        if (profileClosed || isPaused() || fragmentView != contentView || viewPager == null
+                || !(viewPager.getParent() instanceof FrameLayout body) || body.getParent() != contentView
+                || !body.isAttachedToWindow() || !body.isShown()) return null;
+        if (notificationInlinePanel == null || notificationInlinePanel.getParent() != body) {
+            releaseInAppNotificationPanel();
+            notificationInlinePanel = new app.nimarkogram.messenger.notifications.NotificationInlinePanel(this, body, viewPager);
+        }
+        return notificationInlinePanel;
+    }
+
+    @Override
     public View createView(Context context) {
-        if (viewPager != null && initialSettingId == 0) {
-            startAtProfile = getCurrentPage() == profilePage;
+        if (viewPager != null) {
+            if (initialSettingId == 0) {
+                startAtProfile = viewPager.getSelectionForRebind() == pagerPosition(PAGE_PROFILE);
+            }
+            viewPager.releasePageAnimations();
         }
         pagerRtl = LocaleController.isRTL;
         cancelInitialSettingScroll();
@@ -1199,6 +1229,15 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
         colorBar.setColor(resolveProfileColor(profilePage.selectedColor), false);
         viewPager = new ViewPagerFixed(context) {
             @Override
+            protected boolean canReverseManualScroll() { return true; }
+
+            @Override
+            protected boolean canGrabManualScroll() { return true; }
+
+            @Override
+            protected float getAvailableTranslationX() { return Math.max(1, getMeasuredWidth()); }
+
+            @Override
             protected void onItemSelected(View currentPage, View oldPage, int position, int oldPosition) {
                 super.onItemSelected(currentPage, oldPage, position, oldPosition);
                 if (viewPager != this) return;
@@ -1231,7 +1270,9 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
         controls.addView(backButton, LayoutHelper.createFrame(54, LayoutHelper.MATCH_PARENT,
                 (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP));
 
-        contentView = new MessageProfileLayout(context, colorBar, controls, tabsView, backButton, viewPager);
+        FrameLayout body = new FrameLayout(context);
+        body.addView(viewPager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        contentView = new MessageProfileLayout(context, colorBar, controls, tabsView, backButton, body);
         fragmentView = contentView;
         contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
         contentView.setDividerColor(getThemedColor(Theme.key_divider));
@@ -1296,6 +1337,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
     public void onFragmentDestroy() {
         Bulletin.removeDelegate(this);
         profileClosed = true;
+        if (viewPager != null) viewPager.releasePageAnimations();
         channelPreviewState.finish();
         AndroidUtilities.cancelRunOnUIThread(profileUpdate);
         getNotificationCenter().removeObserver(this, NotificationCenter.userInfoDidLoad);
@@ -1517,7 +1559,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
 
         private final Theme.ResourcesProvider resourcesProvider;
         private final int previewAccount;
-        private TLRPC.User previewUser;
+        private TLGen_User previewUser;
 
         protected final ImageReceiver imageReceiver = new ImageReceiver(this);
         protected final AvatarDrawable avatarDrawable = new AvatarDrawable();
@@ -1565,7 +1607,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
         void bindUser() {
             previewUser = selfUser();
             CharSequence title;
-            TLRPC.User user = previewUser;
+            TLGen_User user = previewUser;
             title = user != null ? UserObject.getUserName(user) : getString(R.string.Loading);
 
             if (user != null) {
@@ -1586,7 +1628,7 @@ public class MessagesAndProfilesPreferencesActivity extends BaseFragment impleme
         void updatePremiumStatus(boolean animate) {
             boolean motion = app.nimarkogram.messenger.utils.ProfileAppearanceMotion.isEnabled();
             boolean animated = motion && animate && titleView.isAttachedToWindow();
-            TLRPC.User user = AppConfig.disablePremiumStatuses ? null : previewUser;
+            TLGen_User user = AppConfig.disablePremiumStatuses ? null : previewUser;
             Long docId = user == null ? null : UserObject.getEmojiStatusDocumentId(user.emoji_status);
             if (docId != null && docId != 0) {
                 statusEmoji.set(docId, animated);

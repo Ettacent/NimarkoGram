@@ -442,7 +442,18 @@ final class TextDocumentSelection {
         if (!usable(view) || version != selectionVersion || binding != view.binding || view.length() == 0) return false;
         String full = host.documentText();
         if (full == null || version != selectionVersion || binding != view.binding) return false;
-        int offset = view.blockStart + Math.min(view.getOffsetForPosition(x, y), view.length() - 1);
+        int local = view.getOffsetForPosition(x, y);
+        if (local < 0) return false;
+        Layout layout = view.getLayout();
+        if (local > 0 && layout != null) {
+            int previous = Character.offsetByCodePoints(view.getText(), local, -1);
+            int line = layout.getLineForVertical((int) y + view.getScrollY() - view.getTotalPaddingTop());
+            float textX = x + view.getScrollX() - view.getTotalPaddingLeft();
+            if (layout.getLineForOffset(previous) == line
+                    && drawing.visibleLineBounds(layout, line, previous, local, 0, layout.getWidth(), lineBounds)
+                    && textX >= lineBounds.left && textX < lineBounds.right) local = previous;
+        }
+        int offset = view.blockStart + Math.min(local, view.length() - 1);
         if (offset < 0 || offset >= full.length()) return false;
         BreakIterator words = BreakIterator.getWordInstance(view.getTextLocale());
         words.setText(full);

@@ -32,6 +32,7 @@ import android.text.style.URLSpan;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
@@ -62,12 +63,12 @@ import org.telegram.messenger.RichQuote;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.ChatMessageCell;
-import org.telegram.ui.Cells.IMessageCell;
 import org.telegram.ui.Cells.TextSelectionHelper;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.Premium.PremiumFeatureBottomSheet;
@@ -80,8 +81,8 @@ import java.util.HashSet;
 
 public class MessagePreviewView extends FrameLayout {
 
-    TLRPC.Peer sendAsPeer;
-    public void setSendAsPeer(TLRPC.Peer defPeer) {
+    TLGen_Peer sendAsPeer;
+    public void setSendAsPeer(TLGen_Peer defPeer) {
         sendAsPeer = defPeer;
         for (int i = 0; i < viewPager.viewPages.length; ++i) {
             if (viewPager.viewPages[i] != null && ((Page) viewPager.viewPages[i]).currentTab == TAB_FORWARD) {
@@ -208,19 +209,18 @@ public class MessagePreviewView extends FrameLayout {
             if (cell == null || cell.getMessageObject() == null) return false;
             final MessageObject replyMessage = getReplyMessage();
             if (replyMessage == null) return false;
-            return (cell.getMessageObject() == replyMessage || cell.getMessageObject().getId() == replyMessage.getId());
+            MessageObject.GroupedMessages group = cell.getCurrentMessagesGroup();
+            if (group != null && !group.isDocuments && group.captionMessage == replyMessage && messages != null && messages.hasSpoilers) {
+                MessageObject.GroupedMessagePosition position = cell.getCurrentPosition();
+                return position != null && (position.flags & cell.captionFlag()) != 0 && (position.flags & MessageObject.POSITION_FLAG_LEFT) != 0;
+            }
+            return cell.getMessageObject() == replyMessage || cell.getMessageObject().getId() == replyMessage.getId();
         }
 
         public View getReplyMessageCell() {
-            final MessageObject replyMessage = getReplyMessage();
-            if (replyMessage == null) {
-                return null;
-            }
             for (int i = 0; i < chatListView.getChildCount(); ++i) {
                 final View child = chatListView.getChildAt(i);
-                final IMessageCell cell = (IMessageCell) child;
-                if (cell.getMessageObject() == null) continue;
-                if (cell.getMessageObject() == replyMessage || cell.getMessageObject().getId() == replyMessage.getId()) {
+                if (child instanceof ChatMessageCell && isReplyMessageCell((ChatMessageCell) child)) {
                     return child;
                 }
             }
@@ -1454,6 +1454,10 @@ public class MessagePreviewView extends FrameLayout {
 
         public void updateSelection() {
             if (currentTab == TAB_REPLY) {
+                if (cancelQuoteSelection) {
+                    textSelectionHelper.clear();
+                    return;
+                }
                 if (textSelectionHelper.selectionEnd - textSelectionHelper.selectionStart > MessagesController.getInstance(currentAccount).config.quoteLengthMax.get()) {
                     return;
                 }
@@ -1569,7 +1573,7 @@ public class MessagePreviewView extends FrameLayout {
         }
 
         private void updateLinkHighlight(ChatMessageCell cell) {
-            if (currentTab == TAB_LINK && !messagePreviewParams.singleLink && messagePreviewParams.currentLink != null && !(messagePreviewParams.webpage == null || messagePreviewParams.webpage instanceof TLRPC.TL_webPagePending)) {
+            if (currentTab == TAB_LINK && !messagePreviewParams.singleLink && messagePreviewParams.currentLink != null && !(messagePreviewParams.webpage == null || messagePreviewParams.webpage instanceof TLGen_WebPage_webPagePending)) {
                 cell.setHighlightedSpan(messagePreviewParams.currentLink);
             } else {
                 cell.setHighlightedSpan(null);
@@ -1582,6 +1586,54 @@ public class MessagePreviewView extends FrameLayout {
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                 final ChatMessageCell cell = new ChatMessageCell(parent.getContext(), currentAccount, false, sharedResources, resourcesProvider) {
+                    private final int touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    private boolean trackingSpoiler;
+                    private float spoilerDownX, spoilerDownY;
+
+                    @Override
+                    public MessageObject getQuoteMessageObject() {
+                        MessageObject.GroupedMessages group = getCurrentMessagesGroup();
+                        if (currentTab == TAB_REPLY && messages != null && messages.hasSpoilers
+                                && group != null && !group.isDocuments && group.captionMessage != null) {
+                            return group.captionMessage;
+                        }
+                        return super.getQuoteMessageObject();
+                    }
+
+                    @Override
+                    public boolean onTouchEvent(MotionEvent event) {
+                        boolean handled = super.onTouchEvent(event);
+                        if (currentTab != TAB_REPLY || !showing || messagePreviewParams.isSecret || messagePreviewParams.hasSecretMessages
+                                || messages == null || messages != messagePreviewParams.replyMessage || !messages.hasSpoilers) {
+                            trackingSpoiler = false;
+                            return handled;
+                        }
+                        int action = event.getActionMasked();
+                        if (action == MotionEvent.ACTION_DOWN) {
+                            spoilerDownX = event.getX();
+                            spoilerDownY = event.getY();
+                            trackingSpoiler = checkReplySpoilerTap(event);
+                        } else if (trackingSpoiler) {
+                            float dx = event.getX() - spoilerDownX;
+                            float dy = event.getY() - spoilerDownY;
+                            if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1
+                                    || dx * dx + dy * dy > touchSlop * touchSlop
+                                    || event.getEventTime() - event.getDownTime() >= ViewConfiguration.getLongPressTimeout()) {
+                                trackingSpoiler = false;
+                            } else if (action == MotionEvent.ACTION_UP) {
+                                trackingSpoiler = false;
+                                return checkReplySpoilerTap(event) || handled;
+                            }
+                        }
+                        return trackingSpoiler || handled;
+                    }
+
+                    @Override
+                    protected void onDetachedFromWindow() {
+                        trackingSpoiler = false;
+                        super.onDetachedFromWindow();
+                    }
+
                     @Override
                     public boolean drawBackgroundInParent() {
                         return currentTab == TAB_FORWARD && getCurrentMessagesGroup() == null
@@ -1602,6 +1654,7 @@ public class MessagePreviewView extends FrameLayout {
 
                     @Override
                     public void setMessageObject(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean bottomNear, boolean topNear, boolean firstInChat, boolean lastInChatList) {
+                        trackingSpoiler = false;
                         super.setMessageObject(messageObject, groupedMessages, bottomNear, topNear, firstInChat, lastInChatList);
                         updateLinkHighlight(this);
                     }
@@ -1666,7 +1719,7 @@ public class MessagePreviewView extends FrameLayout {
                         if (currentTab != TAB_LINK || type != ChatActivity.PROGRESS_LINK || messagePreviewParams.singleLink) {
                             return false;
                         }
-                        return messagePreviewParams.webpage == null || messagePreviewParams.webpage instanceof TLRPC.TL_webPagePending;
+                        return messagePreviewParams.webpage == null || messagePreviewParams.webpage instanceof TLGen_WebPage_webPagePending;
                     }
                 });
                 return new RecyclerListView.Holder(cell);
@@ -1841,9 +1894,10 @@ public class MessagePreviewView extends FrameLayout {
     ViewPagerFixed viewPager;
 
     ValueAnimator offsetsAnimator;
-    TLRPC.User currentUser;
-    TLRPC.Chat currentChat;
+    TLGen_User currentUser;
+    TLGen_Chat currentChat;
     boolean showing;
+    private boolean cancelQuoteSelection;
     boolean isLandscapeMode;
     private final int currentAccount;
     boolean returnSendersNames;
@@ -1862,7 +1916,7 @@ public class MessagePreviewView extends FrameLayout {
     private final BlurredBackgroundDrawableViewFactory iBlur3Factory;
 
     @SuppressLint("ClickableViewAccessibility")
-    public MessagePreviewView(@NonNull Context context, ChatActivity chatActivity, BlurredBackgroundDrawableViewFactory iBlur3Factory, MessagePreviewParams params, TLRPC.User user, TLRPC.Chat chat, int currentAccount, ResourcesDelegate resourcesProvider, int startTab, boolean showOutdatedQuote)  {
+    public MessagePreviewView(@NonNull Context context, ChatActivity chatActivity, BlurredBackgroundDrawableViewFactory iBlur3Factory, MessagePreviewParams params, TLGen_User user, TLGen_Chat chat, int currentAccount, ResourcesDelegate resourcesProvider, int startTab, boolean showOutdatedQuote)  {
         super(context);
         this.showOutdatedQuote = showOutdatedQuote;
         this.chatActivity = chatActivity;
@@ -1993,6 +2047,16 @@ public class MessagePreviewView extends FrameLayout {
 
     private void updateColors() {
 
+    }
+
+    public void dismissOnBack() {
+        if (!showing) return;
+        cancelQuoteSelection = showOutdatedQuote || messagePreviewParams.quote != null && messagePreviewParams.quote.outdated;
+        dismiss(true);
+    }
+
+    protected final boolean isQuoteSelectionCancelled() {
+        return cancelQuoteSelection;
     }
 
     public void dismiss(boolean canShowKeyboard) {

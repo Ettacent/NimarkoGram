@@ -4,6 +4,8 @@
 
 #include <functional>
 
+#include "trace.h"
+
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
@@ -50,6 +52,7 @@ public:
     std::function<bool()> shouldAbort;
 
     Status getNextFrame(Budget *budget = nullptr) {
+        ScopedTrace trace("gifvideo decode");
         if (m_pkt == nullptr || m_frame == nullptr) {
             return Status::Error;
         }
@@ -146,7 +149,11 @@ private:
             if (shouldAbort && shouldAbort()) return FeedResult::Aborted;
             if (!m_packetPending && !m_flushPending) {
                 if (budget && !budget->take()) return FeedResult::Yield;
-                int ret = av_read_frame(m_fmt, m_pkt);
+                int ret;
+                {
+                    ScopedTrace trace("gifvideo read packet");
+                    ret = av_read_frame(m_fmt, m_pkt);
+                }
                 if (ret >= 0) {
                     if (m_pkt->stream_index == m_streamIndex) m_packetPending = true;
                     else av_packet_unref(m_pkt);

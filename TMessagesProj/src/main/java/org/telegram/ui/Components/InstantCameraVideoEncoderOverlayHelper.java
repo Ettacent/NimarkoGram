@@ -207,8 +207,6 @@ public class InstantCameraVideoEncoderOverlayHelper {
             final MixProgram program = programRenderMixed;
 
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
-
-            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, glTextures[TEXTURE_INDEX_DOWN_SAMPLE], 0);
             GLES20.glViewport(0, 0, videoWidth, videoHeight);
 
             GLES20.glUseProgram(program.program);

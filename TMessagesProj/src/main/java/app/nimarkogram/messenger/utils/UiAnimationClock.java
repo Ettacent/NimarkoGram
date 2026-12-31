@@ -28,6 +28,11 @@ public final class UiAnimationClock {
     private static boolean activityResumed;
     private static final AnimatorListenerAdapter CLEANUP = new AnimatorListenerAdapter() {
         @Override public void onAnimationEnd(Animator animator) {
+            if (android.os.Build.VERSION.SDK_INT >= 26 && animator instanceof android.animation.ValueAnimator
+                    && animator.isStarted() && ANIMATORS.containsKey(animator)) {
+                if (CLOCK.isPaused()) pauseOwned(animator);
+                return;
+            }
             ANIMATORS.remove(animator);
             RESUME_GATES.remove(animator);
         }
@@ -94,6 +99,10 @@ public final class UiAnimationClock {
     public static long now() { return CLOCK.now(SystemClock.elapsedRealtime()); }
     public static int epoch() { return CLOCK.epoch(); }
     public static boolean isPaused() { return CLOCK.isPaused(); }
+
+    public static long foregroundGeneration() {
+        return !CLOCK.isPaused() || pendingResume != null && canResume() ? resumeGeneration : -1L;
+    }
 
     public static void setResumeCallback(Runnable callback, boolean active) {
         if (active) RESUME_CALLBACKS.put(callback, Boolean.TRUE);

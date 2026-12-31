@@ -30,6 +30,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -52,10 +53,10 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
 
         private String[] lastSearchKeyboardLanguage = new String[0];
 
-        public void onStickerSetAdd(TLRPC.StickerSetCovered stickerSet, boolean primary) {
+        public void onStickerSetAdd(TLGen_StickerSetCovered stickerSet, boolean primary) {
         }
 
-        public void onStickerSetRemove(TLRPC.StickerSetCovered stickerSet) {
+        public void onStickerSetRemove(TLGen_StickerSetCovered stickerSet) {
         }
 
         public boolean onListViewInterceptTouchEvent(RecyclerListView listView, MotionEvent event) {
@@ -93,9 +94,9 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
     private final int currentAccount = UserConfig.selectedAccount;
 
     private final Delegate delegate;
-    private final TLRPC.StickerSetCovered[] primaryInstallingStickerSets;
-    private final LongSparseArray<TLRPC.StickerSetCovered> installingStickerSets;
-    private final LongSparseArray<TLRPC.StickerSetCovered> removingStickerSets;
+    private final TLGen_StickerSetCovered[] primaryInstallingStickerSets;
+    private final LongSparseArray<TLGen_StickerSetCovered> installingStickerSets;
+    private final LongSparseArray<TLGen_StickerSetCovered> removingStickerSets;
 
     private final View shadowView;
     private final SearchField searchView;
@@ -118,14 +119,14 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
     ValueAnimator glueToTopAnimator;
     private boolean gluedToTop;
     private boolean scrollFromAnimator;
-    private TLRPC.StickerSetCovered scrollToSet;
+    private TLGen_StickerSetCovered scrollToSet;
     private final Theme.ResourcesProvider resourcesProvider;
 
     public TrendingStickersLayout(@NonNull Context context, Delegate delegate) {
-        this(context, delegate, new TLRPC.StickerSetCovered[10], new LongSparseArray<>(), new LongSparseArray<>(), null, null);
+        this(context, delegate, new TLGen_StickerSetCovered[10], new LongSparseArray<>(), new LongSparseArray<>(), null, null);
     }
 
-    public TrendingStickersLayout(@NonNull Context context, Delegate delegate, TLRPC.StickerSetCovered[] primaryInstallingStickerSets, LongSparseArray<TLRPC.StickerSetCovered> installingStickerSets, LongSparseArray<TLRPC.StickerSetCovered> removingStickerSets, TLRPC.StickerSetCovered scrollToSet, Theme.ResourcesProvider resourcesProvider) {
+    public TrendingStickersLayout(@NonNull Context context, Delegate delegate, TLGen_StickerSetCovered[] primaryInstallingStickerSets, LongSparseArray<TLGen_StickerSetCovered> installingStickerSets, LongSparseArray<TLGen_StickerSetCovered> removingStickerSets, TLGen_StickerSetCovered scrollToSet, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.delegate = delegate;
         this.primaryInstallingStickerSets = primaryInstallingStickerSets;
@@ -162,12 +163,12 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
             }
 
             @Override
-            public void onStickerSetAdd(TLRPC.StickerSetCovered stickerSet, boolean primary) {
+            public void onStickerSetAdd(TLGen_StickerSetCovered stickerSet, boolean primary) {
                 delegate.onStickerSetAdd(stickerSet, primary);
             }
 
             @Override
-            public void onStickerSetRemove(TLRPC.StickerSetCovered stickerSet) {
+            public void onStickerSetRemove(TLGen_StickerSetCovered stickerSet) {
                 delegate.onStickerSetRemove(stickerSet);
             }
 
@@ -234,7 +235,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
             }
         };
         final RecyclerListView.OnItemClickListener trendingOnItemClickListener = (view, position) -> {
-            final TLRPC.StickerSetCovered pack;
+            final TLGen_StickerSetCovered pack;
             if (listView.getAdapter() == searchAdapter) {
                 pack = searchAdapter.getSetForPosition(position);
             } else {
@@ -430,9 +431,9 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
         showStickerSet(pack, null);
     }
 
-    public void showStickerSet(TLRPC.StickerSet pack, TLRPC.InputStickerSet inputStickerSet) {
+    public void showStickerSet(TLRPC.StickerSet pack, TLGen_InputStickerSet inputStickerSet) {
         if (pack != null) {
-            inputStickerSet = new TLRPC.TL_inputStickerSetID();
+            inputStickerSet = new TLGen_InputStickerSet_inputStickerSetID();
             inputStickerSet.access_hash = pack.access_hash;
             inputStickerSet.id = pack.id;
         }
@@ -441,7 +442,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
         }
     }
 
-    private void showStickerSet(TLRPC.InputStickerSet inputStickerSet) {
+    private void showStickerSet(TLGen_InputStickerSet inputStickerSet) {
         final StickersAlert.StickersAlertDelegate stickersAlertDelegate;
         if (delegate.canSendSticker()) {
             stickersAlertDelegate = new StickersAlert.StickersAlertDelegate() {
@@ -470,7 +471,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
             public void onStickerSetInstalled() {
                 if (listView.getAdapter() == adapter) {
                     for (int i = 0; i < adapter.sets.size(); i++) {
-                        final TLRPC.StickerSetCovered setCovered = adapter.sets.get(i);
+                        final TLGen_StickerSetCovered setCovered = adapter.sets.get(i);
                         if (setCovered.set.id == inputStickerSet.id) {
                             adapter.installStickerSet(setCovered, null);
                             break;
@@ -647,10 +648,10 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
 
         private final Context context;
         private final SparseArray<Object> cache = new SparseArray<>();
-        private final ArrayList<TLRPC.StickerSetCovered> sets = new ArrayList<>();
-        private final SparseArray<TLRPC.StickerSetCovered> positionsToSets = new SparseArray<>();
-        private final HashMap<TLRPC.StickerSetCovered, Integer> setsToPosition = new HashMap<>();
-        private final ArrayList<TLRPC.StickerSetCovered> otherPacks = new ArrayList<>();
+        private final ArrayList<TLGen_StickerSetCovered> sets = new ArrayList<>();
+        private final SparseArray<TLGen_StickerSetCovered> positionsToSets = new SparseArray<>();
+        private final HashMap<TLGen_StickerSetCovered, Integer> setsToPosition = new HashMap<>();
+        private final ArrayList<TLGen_StickerSetCovered> otherPacks = new ArrayList<>();
 
         private boolean loadingMore;
         private boolean endReached;
@@ -710,7 +711,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
                     view = new FeaturedStickerSetInfoCell(context, 17, true, true, resourcesProvider);
                     ((FeaturedStickerSetInfoCell) view).setAddOnClickListener(v -> {
                         final FeaturedStickerSetInfoCell cell = (FeaturedStickerSetInfoCell) v.getParent();
-                        TLRPC.StickerSetCovered pack = cell.getStickerSet();
+                        TLGen_StickerSetCovered pack = cell.getStickerSet();
                         if (installingStickerSets.indexOfKey(pack.set.id) >= 0 || removingStickerSets.indexOfKey(pack.set.id) >= 0) {
                             return;
                         }
@@ -732,7 +733,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
                     final FeaturedStickerSetCell2 stickerSetCell = new FeaturedStickerSetCell2(context, resourcesProvider);
                     stickerSetCell.setAddOnClickListener(v -> {
                         final FeaturedStickerSetCell2 cell = (FeaturedStickerSetCell2) v.getParent();
-                        TLRPC.StickerSetCovered pack = cell.getStickerSet();
+                        TLGen_StickerSetCovered pack = cell.getStickerSet();
                         if (installingStickerSets.indexOfKey(pack.set.id) >= 0 || removingStickerSets.indexOfKey(pack.set.id) >= 0) {
                             return;
                         }
@@ -787,7 +788,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
         private void bindStickerSetCell(View view, int position, boolean animated) {
             final MediaDataController mediaDataController = MediaDataController.getInstance(currentAccount);
             boolean unread = false;
-            final TLRPC.StickerSetCovered stickerSetCovered;
+            final TLGen_StickerSetCovered stickerSetCovered;
             if (position < totalItems) {
                 stickerSetCovered = sets.get((Integer) cache.get(position));
                 final ArrayList<Long> unreadStickers = mediaDataController.getUnreadStickerSets();
@@ -828,7 +829,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
             cell.setNeedDivider(position > 0 && (cache.get(position - 1) == null || !cache.get(position - 1).equals(ITEM_SECTION)));
         }
 
-        private void installStickerSet(TLRPC.StickerSetCovered pack, View view) {
+        private void installStickerSet(TLGen_StickerSetCovered pack, View view) {
             for (int i = 0; i < primaryInstallingStickerSets.length; i++) {
                 if (primaryInstallingStickerSets[i] != null) {
                     final TLRPC.TL_messages_stickerSet s = MediaDataController.getInstance(currentAccount).getStickerSetById(primaryInstallingStickerSets[i].set.id);
@@ -862,7 +863,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
                 delegate.onStickerSetAdd(pack, primary);
             } else {
                 for (int i = 0, size = positionsToSets.size(); i < size; i++) {
-                    final TLRPC.StickerSetCovered item = positionsToSets.get(i);
+                    final TLGen_StickerSetCovered item = positionsToSets.get(i);
                     if (item != null && item.set.id == pack.set.id) {
                         notifyItemChanged(i, PAYLOAD_ANIMATED);
                         break;
@@ -891,12 +892,12 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
             int num = 0;
 
             final MediaDataController mediaDataController = MediaDataController.getInstance(currentAccount);
-            ArrayList<TLRPC.StickerSetCovered> packs = new ArrayList<>(mediaDataController.getFeaturedStickerSets());
+            ArrayList<TLGen_StickerSetCovered> packs = new ArrayList<>(mediaDataController.getFeaturedStickerSets());
             final int otherStickersSectionPosition = packs.size();
             packs.addAll(otherPacks);
 
             for (int a = 0; a < packs.size(); a++) {
-                TLRPC.StickerSetCovered pack = packs.get(a);
+                TLGen_StickerSetCovered pack = packs.get(a);
                 if (pack.covers.isEmpty() && pack.cover == null) {
                     continue;
                 }
@@ -937,14 +938,14 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
                 return;
             }
             loadingMore = true;
-            final TLRPC.TL_messages_getOldFeaturedStickers req = new TLRPC.TL_messages_getOldFeaturedStickers();
+            final TLMethod_messages_getOldFeaturedStickers req = new TLMethod_messages_getOldFeaturedStickers();
             req.offset = otherPacks.size();
             req.limit = 40;
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 loadingMore = false;
-                if (error == null && response instanceof TLRPC.TL_messages_featuredStickers) {
-                    final TLRPC.TL_messages_featuredStickers stickersResponse = (TLRPC.TL_messages_featuredStickers) response;
-                    final List<TLRPC.StickerSetCovered> packs = stickersResponse.sets;
+                if (error == null && response instanceof TLGen_messages_FeaturedStickers_featuredStickers) {
+                    final TLGen_messages_FeaturedStickers_featuredStickers stickersResponse = (TLGen_messages_FeaturedStickers_featuredStickers) response;
+                    final List<TLGen_StickerSetCovered> packs = stickersResponse.sets;
                     if (packs.size() < 40) {
                         endReached = true;
                     }
@@ -955,7 +956,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
                         otherPacks.addAll(packs);
                         int num = sets.size();
                         for (int a = 0; a < packs.size(); a++) {
-                            TLRPC.StickerSetCovered pack = packs.get(a);
+                            TLGen_StickerSetCovered pack = packs.get(a);
                             if (pack.covers.isEmpty() && pack.cover == null) {
                                 continue;
                             }

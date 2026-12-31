@@ -2,6 +2,7 @@
 
 package org.telegram.ui.Cells;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
@@ -700,16 +701,16 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
     private boolean set = false;
     private long boundChannelId;
-    public void set(TLRPC.Chat channel, ArrayList<MessageObject> messageObjects) {
+    public void set(TLGen_Chat channel, ArrayList<MessageObject> messageObjects) {
         set(channel, messageObjects, null);
     }
 
-    public void set(TLRPC.Chat channel, ArrayList<MessageObject> messageObjects,
+    public void set(TLGen_Chat channel, ArrayList<MessageObject> messageObjects,
                     PreviewState presentation) {
         set(channel, messageObjects, presentation, 0);
     }
 
-    public void set(TLRPC.Chat channel, ArrayList<MessageObject> messageObjects,
+    public void set(TLGen_Chat channel, ArrayList<MessageObject> messageObjects,
                     PreviewState presentation, long expectedChannelId) {
         if (expectedChannelId != 0 && channel != null && channel.id != expectedChannelId) {
             channel = null;
@@ -886,11 +887,11 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         public long channel_id;
         public int message_id;
 
-        public void fetch(TLRPC.UserFull userInfo) {
+        public void fetch(TLGen_UserFull userInfo) {
             fetch(userInfo, false);
         }
 
-        public void fetch(TLRPC.UserFull userInfo, boolean refreshCache) {
+        public void fetch(TLGen_UserFull userInfo, boolean refreshCache) {
             if (userInfo == null || (userInfo.flags2 & 64) == 0) {
                 searchId++;
                 deletedIds.clear();
@@ -947,8 +948,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
             storage.getStorageQueue().postRunnable(() -> {
                 ArrayList<TLRPC.Message> messages = new ArrayList<>();
-                ArrayList<TLRPC.User> users = new ArrayList<>();
-                ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+                ArrayList<TLGen_User> users = new ArrayList<>();
+                ArrayList<TLGen_Chat> chats = new ArrayList<>();
                 SQLiteCursor cursor = null;
                 try {
                     if (message_id <= 0) {
@@ -1113,26 +1114,26 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         private void requestMessages(int generation, long selfId, long channelId, int messageId, boolean history) {
             if (!isCurrent(generation, selfId)) return;
             final MessagesController controller = MessagesController.getInstance(currentAccount);
-            final org.telegram.tgnet.TLObject request;
+            final org.telegram.tgnet.TLMethod<?> request;
             nextHistoryCheck = android.os.SystemClock.elapsedRealtime() + 5000L;
             if (history) {
-                final TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
+                final TLMethod_messages_getHistory req = new TLMethod_messages_getHistory();
                 req.peer = controller.getInputPeer(-channelId);
                 req.limit = 20;
                 request = req;
             } else {
-                final TLRPC.TL_channels_getMessages req = new TLRPC.TL_channels_getMessages();
+                final TLMethod_channels_getMessages req = new TLMethod_channels_getMessages();
                 req.channel = controller.getInputChannel(channelId);
                 for (int i = 10; i >= 0; --i) {
                     final int id = messageId - i;
-                    if (id > 0) req.id.add(id);
+                    if (id > 0) req.id.add(MessagesController.getInputMessage(id));
                 }
                 request = req;
             }
             ConnectionsManager.getInstance(currentAccount).sendRequest(request, (response, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (!isCurrent(generation, selfId)) return;
-                if (err == null && response instanceof TLRPC.messages_Messages) {
-                    final TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+                if (err == null && response instanceof TLGen_messages_Messages) {
+                    final TLGen_messages_Messages res = (TLGen_messages_Messages) response;
                     controller.putUsers(res.users, false);
                     controller.putChats(res.chats, false);
                     final MessagesStorage storage = MessagesStorage.getInstance(currentAccount);

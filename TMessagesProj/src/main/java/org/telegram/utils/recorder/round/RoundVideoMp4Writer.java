@@ -34,6 +34,7 @@ final class RoundVideoMp4Writer {
     private final boolean splitMdat;
     private final RoundVideoDiagnostics diagnostics;
     private final Listener listener;
+    private volatile RoundVideoDisplayLog displayLog;
     private final ArrayList<PendingSample> pendingSamples = new ArrayList<>();
     private final TrackTimeline videoTimeline = new TrackTimeline(33_333L);
     private final TrackTimeline audioTimeline = new TrackTimeline(21_333L);
@@ -96,6 +97,24 @@ final class RoundVideoMp4Writer {
         initializeIfReady();
     }
 
+    void setDisplayLog(@Nullable RoundVideoDisplayLog log) {
+        displayLog = log;
+    }
+
+    synchronized int getFrameWidth() {
+        if (videoFormat != null && videoFormat.containsKey(MediaFormat.KEY_WIDTH)) {
+            return videoFormat.getInteger(MediaFormat.KEY_WIDTH);
+        }
+        return outputSize;
+    }
+
+    synchronized int getFrameHeight() {
+        if (videoFormat != null && videoFormat.containsKey(MediaFormat.KEY_HEIGHT)) {
+            return videoFormat.getInteger(MediaFormat.KEY_HEIGHT);
+        }
+        return outputSize;
+    }
+
     synchronized void setEncoderFrameRate(int frameRate) {
         encoderFrameRate = frameRate;
     }
@@ -118,6 +137,10 @@ final class RoundVideoMp4Writer {
     ) throws IOException {
         if (finished || !video && !includeAudio || sourceInfo.size <= 0) return;
         MediaCodec.BufferInfo info = copyInfo(video, sourceInfo, timelineOffsetUs);
+        final RoundVideoDisplayLog log = displayLog;
+        if (video && log != null) {
+            log.onVideoSample(sourceInfo.presentationTimeUs, info.presentationTimeUs);
+        }
         if (builder == null) {
             ByteBuffer copy = ByteBuffer.allocateDirect(sourceInfo.size);
             source.position(sourceInfo.offset);
@@ -174,13 +197,15 @@ final class RoundVideoMp4Writer {
         if (videoFormat == null || includeAudio && audioFormat == null) return;
         Mp4Movie movie = new Mp4Movie();
         movie.setCacheFile(file);
-        movie.setSize(outputSize, outputSize);
+        final int width = getFrameWidth();
+        final int height = getFrameHeight();
+        movie.setSize(width, height);
         try {
             builder = new MP4Builder().createMovie(movie, splitMdat, false);
             videoTrack = builder.addTrack(videoFormat, false);
             if (includeAudio) audioTrack = builder.addTrack(audioFormat, true);
             diagnostics.log("MP4 initialized: file=" + file.getName()
-                    + ", output=" + outputSize + "x" + outputSize
+                    + ", output=" + width + "x" + height
                     + ", includeAudio=" + includeAudio
                     + ", splitMdat=" + splitMdat
                     + ", pendingSamples=" + pendingSamples.size());

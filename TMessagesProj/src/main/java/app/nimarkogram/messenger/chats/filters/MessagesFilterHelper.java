@@ -3,9 +3,13 @@
 
 package app.nimarkogram.messenger.chats.filters;
 
+import org.telegram.tlgen.*;
 import java.util.Map;
 import android.text.TextUtils;
 
+import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.ContactsController;
+import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
@@ -17,7 +21,6 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.LinkedHashMap;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -134,29 +137,23 @@ public class MessagesFilterHelper {
     }
 
     public CharSequence obfuscatePreview(CharSequence text) {
-        if (text == null || text.length() == 0) return text;
-        List<String> keywords = getKeywords();
-        if (keywords.isEmpty()) return text;
-        String original = text.toString();
-        boolean translit = AppConfig.isMsgFiltersDetectTranslit();
-        FoldedText folded = foldForSearch(original, translit);
-        StringBuilder sb = new StringBuilder(text.toString());
-        for (String kw : keywords) {
-            if (kw == null || kw.isEmpty()) continue;
-            int from = 0;
-            while (true) {
-                int idx = indexOfCodePointSafe(folded.text, kw, from);
-                if (idx < 0) break;
-                int originalStart = folded.originalOffset(idx);
-                int originalEnd = folded.originalOffset(idx + kw.length());
-                int[] expanded = expandWordBoundary(original, originalStart, originalEnd);
-                for (int p = expanded[0]; p < expanded[1] && p < sb.length(); p++) {
-                    sb.setCharAt(p, OBFUSCATE_GLYPHS[p % OBFUSCATE_GLYPHS.length]);
-                }
-                from = idx + kw.length();
+        if (TextUtils.isEmpty(text)) return text;
+        ArrayList<TLRPC.MessageEntity> matches = new ArrayList<>();
+        addSpoilerRunsFor(text, matches);
+        if (matches.isEmpty()) return text;
+        StringBuilder sb = new StringBuilder(text);
+        for (TLRPC.MessageEntity match : matches) {
+            for (int p = match.offset; p < match.offset + match.length; p++) {
+                sb.setCharAt(p, OBFUSCATE_GLYPHS[p % OBFUSCATE_GLYPHS.length]);
             }
         }
         return sb.toString();
+    }
+
+    private static boolean isWordPart(int codePoint) {
+        int type = Character.getType(codePoint);
+        return Character.isLetterOrDigit(codePoint) || type == Character.NON_SPACING_MARK
+                || type == Character.COMBINING_SPACING_MARK || type == Character.ENCLOSING_MARK;
     }
 
     public static int[] expandWordBoundary(CharSequence text, int start, int end) {
@@ -166,12 +163,12 @@ public class MessagesFilterHelper {
         int e = Math.max(s, Math.min(end, len));
         while (s > 0) {
             int codePoint = Character.codePointBefore(text, s);
-            if (!Character.isLetterOrDigit(codePoint)) break;
+            if (!isWordPart(codePoint)) break;
             s -= Character.charCount(codePoint);
         }
         while (e < len) {
             int codePoint = Character.codePointAt(text, e);
-            if (!Character.isLetterOrDigit(codePoint)) break;
+            if (!isWordPart(codePoint)) break;
             e += Character.charCount(codePoint);
         }
         return new int[] {s, e};
@@ -180,8 +177,8 @@ public class MessagesFilterHelper {
     private static boolean isWordBoundary(CharSequence text, int start, int len) {
         if (text == null) return false;
         int after = start + len;
-        boolean beforeIsWord = start > 0 && Character.isLetterOrDigit(Character.codePointBefore(text, start));
-        boolean afterIsWord = after < text.length() && Character.isLetterOrDigit(Character.codePointAt(text, after));
+        boolean beforeIsWord = start > 0 && isWordPart(Character.codePointBefore(text, start));
+        boolean afterIsWord = after < text.length() && isWordPart(Character.codePointAt(text, after));
         return !beforeIsWord && !afterIsWord;
     }
 
@@ -195,12 +192,7 @@ public class MessagesFilterHelper {
     private String cachedRegexSource;
     private boolean cachedRegexEnabled = false;
 
-    private Set<Long> cachedChatWhitelist = Collections.emptySet();
-    private Set<Long> cachedChatBlacklist = Collections.emptySet();
-    private String cachedChatWhitelistSource;
-    private String cachedChatBlacklistSource;
-    private String cachedChatWhitelistIdentity;
-    private String cachedChatBlacklistIdentity;
+    private final ChatSelection[] cachedSelections = new ChatSelection[3];
     private volatile List<Object> cachedConfigurationToken;
 
     private static final int MAX_REVEALED_MESSAGES = 4096;
@@ -270,7 +262,7 @@ public class MessagesFilterHelper {
     }
 
     public int getExcludedChatsCount(int account) {
-        return getArrayList(account, EXCLUDED_LIST_KEY).size();
+        return selection(2, AppConfig.getMsgFiltersExcludedChats(account)).size();
     }
 
     private List<String> getKeywords() {
@@ -316,17 +308,6 @@ public class MessagesFilterHelper {
         }
     }
 
-    private boolean isInExcluded(long dialogId, int account) {
-        ArrayList<String> excluded = getArrayList(account, EXCLUDED_LIST_KEY);
-        if (excluded.isEmpty()) return false;
-
-        String s = String.valueOf(dialogId);
-        if (excluded.contains(s)) return true;
-        if (dialogId > 0 && excluded.contains("-" + s)) return true;
-        if (dialogId < 0 && excluded.contains(String.valueOf(-dialogId))) return true;
-        return false;
-    }
-
     private List<Pattern> getRegexPatterns() {
         boolean enabled = AppConfig.isMsgFiltersUseRegex();
         String raw = AppConfig.getMsgFiltersRegexPatterns();
@@ -356,15 +337,66 @@ public class MessagesFilterHelper {
         }
     }
 
-    private HashSet<Long> parseChatIdSet(String raw) {
-        HashSet<Long> out = new HashSet<>();
-        if (raw == null || raw.isEmpty()) return out;
-        for (String tok : raw.split(",")) {
-            String t = tok.trim();
-            if (t.isEmpty()) continue;
-            try { out.add(Long.parseLong(t)); } catch (NumberFormatException ignored) {}
+    public static final class ChatSelection {
+        private static final String[] types = {"contacts", "non_contacts", "groups", "channels", "bots"};
+        private static final int[] masks = {
+                MessagesController.DIALOG_FILTER_FLAG_CONTACTS, MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS,
+                MessagesController.DIALOG_FILTER_FLAG_GROUPS, MessagesController.DIALOG_FILTER_FLAG_CHANNELS,
+                MessagesController.DIALOG_FILTER_FLAG_BOTS
+        };
+        private final HashSet<Long> ids = new HashSet<>();
+        public final int flags;
+        private final String raw;
+
+        public ChatSelection(String value) {
+            raw = value;
+            int bits = 0;
+            if (!TextUtils.isEmpty(value)) {
+                for (String token : value.split(",")) {
+                    String part = token.trim();
+                    if (part.isEmpty()) continue;
+                    if (Character.isLetter(part.charAt(0))) {
+                        for (int i = 0; i < types.length; i++) {
+                            if (types[i].equals(part)) bits |= masks[i];
+                        }
+                        continue;
+                    }
+                    try {
+                        long id = Long.parseLong(part);
+                        if (DialogObject.isUserDialog(id) || DialogObject.isChatDialog(id)) ids.add(id);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            flags = bits;
         }
-        return out;
+
+        public ArrayList<Long> chats() {
+            ArrayList<Long> result = new ArrayList<>(ids);
+            Collections.sort(result);
+            return result;
+        }
+
+        public int size() {
+            return ids.size() + Integer.bitCount(flags);
+        }
+
+        public static String encode(ArrayList<Long> ids, int flags) {
+            ArrayList<String> selection = new ArrayList<>();
+            for (Long id : ids) {
+                if (id != null && (DialogObject.isUserDialog(id) || DialogObject.isChatDialog(id))) {
+                    selection.add(String.valueOf(id));
+                }
+            }
+            for (int i = 0; i < types.length; i++) {
+                if ((flags & masks[i]) != 0) selection.add(types[i]);
+            }
+            return TextUtils.join(",", selection);
+        }
+
+        private boolean contains(long id, int type) {
+            return ids.contains(id) || (flags & type) != 0;
+        }
     }
 
     private static String filterIdentity(int account) {
@@ -372,33 +404,30 @@ public class MessagesFilterHelper {
         return account + ":" + UserConfig.getInstance(account).getClientUserId();
     }
 
-    private Set<Long> getChatWhitelist(int account) {
-        String raw = AppConfig.getMsgFiltersChatWhitelist(account);
-        if (raw == null) raw = "";
-        String identity = filterIdentity(account);
-        synchronized (lock) {
-            if (!raw.equals(cachedChatWhitelistSource)
-                    || !identity.equals(cachedChatWhitelistIdentity)) {
-                cachedChatWhitelist = Collections.unmodifiableSet(parseChatIdSet(raw));
-                cachedChatWhitelistSource = raw;
-                cachedChatWhitelistIdentity = identity;
-            }
-            return cachedChatWhitelist;
+    private static int chatType(long dialogId, int account) {
+        if (DialogObject.isUserDialog(dialogId)) {
+            TLGen_User user = MessagesController.getInstance(account).getUser(dialogId);
+            if (user == null) return 0;
+            if (user.bot) return MessagesController.DIALOG_FILTER_FLAG_BOTS;
+            return user.contact || ContactsController.getInstance(account).isContact(dialogId)
+                    ? MessagesController.DIALOG_FILTER_FLAG_CONTACTS : MessagesController.DIALOG_FILTER_FLAG_NON_CONTACTS;
         }
+        if (DialogObject.isChatDialog(dialogId)) {
+            TLGen_Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+            if (chat == null) return 0;
+            return ChatObject.isChannel(chat) && !chat.megagroup
+                    ? MessagesController.DIALOG_FILTER_FLAG_CHANNELS : MessagesController.DIALOG_FILTER_FLAG_GROUPS;
+        }
+        return 0;
     }
 
-    private Set<Long> getChatBlacklist(int account) {
-        String raw = AppConfig.getMsgFiltersChatBlacklist(account);
-        if (raw == null) raw = "";
-        String identity = filterIdentity(account);
+    private ChatSelection selection(int index, String raw) {
         synchronized (lock) {
-            if (!raw.equals(cachedChatBlacklistSource)
-                    || !identity.equals(cachedChatBlacklistIdentity)) {
-                cachedChatBlacklist = Collections.unmodifiableSet(parseChatIdSet(raw));
-                cachedChatBlacklistSource = raw;
-                cachedChatBlacklistIdentity = identity;
+            ChatSelection selection = cachedSelections[index];
+            if (selection == null || !TextUtils.equals(selection.raw, raw)) {
+                cachedSelections[index] = selection = new ChatSelection(raw);
             }
-            return cachedChatBlacklist;
+            return selection;
         }
     }
 
@@ -407,31 +436,13 @@ public class MessagesFilterHelper {
     }
 
     public boolean isChatFiltered(long chatId, int account) {
-
-        try {
-            if (chatId == UserConfig.getInstance(account).getClientUserId()) return false;
-        } catch (Throwable ignored) {}
-        Set<Long> blacklist = getChatBlacklist(account);
-        if (!blacklist.isEmpty() && blacklist.contains(chatId)) return false;
-        if (isInExcluded(chatId, account)) return false;
-        Set<Long> whitelist = getChatWhitelist(account);
-        if (!whitelist.isEmpty() && !whitelist.contains(chatId)) return false;
-        return true;
-    }
-
-    private boolean matchesAnyRegex(CharSequence haystack) {
-        if (haystack == null || haystack.length() == 0) return false;
-        List<Pattern> regex = getRegexPatterns();
-        if (regex.isEmpty()) return false;
-        String hay = haystack.length() > 8192 ? haystack.subSequence(0, 8192).toString() : haystack.toString();
-        for (Pattern p : regex) {
-            try {
-                if (p.matcher(hay).find()) return true;
-            } catch (Throwable ignored) {
-
-            }
-        }
-        return false;
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT || chatId == UserConfig.getInstance(account).getClientUserId()) return false;
+        ChatSelection allowed = selection(0, AppConfig.getMsgFiltersChatWhitelist(account));
+        ChatSelection denied = selection(1, AppConfig.getMsgFiltersChatBlacklist(account));
+        ChatSelection excluded = selection(2, AppConfig.getMsgFiltersExcludedChats(account));
+        int type = (allowed.flags | denied.flags | excluded.flags) == 0 ? 0 : chatType(chatId, account);
+        return (allowed.size() == 0 || allowed.contains(chatId, type))
+                && !denied.contains(chatId, type) && !excluded.contains(chatId, type);
     }
 
     public boolean matchesAnyRule(CharSequence text, long chatId) {
@@ -441,45 +452,136 @@ public class MessagesFilterHelper {
     public boolean matchesAnyRule(CharSequence text, long chatId, int account) {
         if (!AppConfig.isEnableMsgFilters()) return false;
         if (!isChatFiltered(chatId, account)) return false;
-        if (text == null || text.length() == 0) return false;
-
-        boolean useRegex = AppConfig.isMsgFiltersUseRegex();
-        boolean hasKeywords = !getKeywords().isEmpty();
-        boolean hasRegex = useRegex && !getRegexPatterns().isEmpty();
-
-        int logic = AppConfig.getMsgFiltersLogic();
-        if (logic == AppConfig.MSG_FILTERS_LOGIC_AND && hasKeywords && hasRegex) {
-
-            return matchesAnyKeyword(text) && matchesAnyRegex(text);
-        }
-
-        if (hasKeywords && matchesAnyKeyword(text)) return true;
-        if (hasRegex && matchesAnyRegex(text)) return true;
-        return false;
+        return matchesRules(text);
     }
 
-    private boolean matchesAnyKeyword(CharSequence haystack) {
-        if (haystack == null || haystack.length() == 0) return false;
-        List<String> keywords = getKeywords();
-        if (keywords.isEmpty()) return false;
-        String original = haystack.toString();
-        boolean exact = AppConfig.isMsgFiltersMatchExactWord();
-        boolean translit = AppConfig.isMsgFiltersDetectTranslit();
+    private static final int KEYWORD = 1;
+    private static final int REGEX = 2;
 
-        FoldedText hayFolded = foldForSearch(original, translit);
-        for (String kw : keywords) {
-            if (kw.isEmpty()) continue;
-            int idx = indexOfCodePointSafe(hayFolded.text, kw, 0);
-            while (idx >= 0) {
-                int originalStart = hayFolded.originalOffset(idx);
-                int originalEnd = hayFolded.originalOffset(idx + kw.length());
-                if (!exact || isWordBoundary(original, originalStart, originalEnd - originalStart)) {
-                    return true;
+    private static boolean satisfies(int kinds, boolean requireBoth) {
+        return requireBoth ? kinds == (KEYWORD | REGEX) : kinds != 0;
+    }
+
+    private boolean requireBoth() {
+        return AppConfig.getMsgFiltersLogic() == AppConfig.MSG_FILTERS_LOGIC_AND
+                && !getKeywords().isEmpty() && !getRegexPatterns().isEmpty();
+    }
+
+    private static final class Ranges {
+        private final ArrayList<TLRPC.MessageEntity> found = new ArrayList<>();
+        private final String text;
+        private android.icu.text.BreakIterator characters;
+
+        Ranges(String text) {
+            this.text = text;
+        }
+
+        void add(int start, int end) {
+            if (start >= end) return;
+            if (start > 0 && text.charAt(start) >= 128 || end < text.length() && text.charAt(end) >= 128) {
+                if (characters == null) {
+                    characters = android.icu.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT);
+                    characters.setText(text);
                 }
-                idx = indexOfCodePointSafe(hayFolded.text, kw, idx + 1);
+                if (!characters.isBoundary(start)) start = characters.preceding(start);
+                if (!characters.isBoundary(end)) end = characters.following(end);
+                if (start < 0 || end <= start) return;
+            }
+            TLRPC.TL_messageEntitySpoiler spoiler = new TLRPC.TL_messageEntitySpoiler();
+            spoiler.offset = start;
+            spoiler.length = end - start;
+            found.add(spoiler);
+        }
+
+        void appendTo(ArrayList<TLRPC.MessageEntity> out) {
+            if (found.isEmpty()) return;
+            for (int i = 0; i < out.size(); i++) {
+                TLRPC.MessageEntity entity = out.get(i);
+                if (entity instanceof TLRPC.TL_messageEntitySpoiler && entity.offset >= 0
+                        && entity.length > 0 && entity.offset <= text.length() - entity.length) {
+                    TLRPC.TL_messageEntitySpoiler copy = new TLRPC.TL_messageEntitySpoiler();
+                    copy.offset = entity.offset;
+                    copy.length = entity.length;
+                    found.add(copy);
+                    out.remove(i--);
+                }
+            }
+            found.sort((a, b) -> Integer.compare(a.offset, b.offset));
+            TLRPC.MessageEntity last = null;
+            for (TLRPC.MessageEntity next : found) {
+                if (last == null || next.offset >= last.offset + last.length) {
+                    out.add(next);
+                    last = next;
+                } else {
+                    last.length = Math.max(last.length, next.offset + next.length - last.offset);
+                }
             }
         }
-        return false;
+    }
+
+    private int matchKinds(String text, Ranges ranges, boolean requireBoth) {
+        if (TextUtils.isEmpty(text)) return 0;
+        List<String> keywords = getKeywords();
+        int kinds = 0;
+        if (!keywords.isEmpty()) {
+            boolean exact = AppConfig.isMsgFiltersMatchExactWord();
+            FoldedText hay = foldForSearch(text, AppConfig.isMsgFiltersDetectTranslit());
+            words:
+            for (String keyword : keywords) {
+                int from = 0;
+                while (true) {
+                    int index = indexOfCodePointSafe(hay.text, keyword, from);
+                    if (index < 0) break;
+                    int start = hay.originalOffset(index);
+                    int end = hay.originalOffset(index + keyword.length());
+                    from = index + 1;
+                    if (exact && !isWordBoundary(text, start, end - start)) continue;
+                    kinds |= KEYWORD;
+                    if (ranges == null) break words;
+                    if (exact) {
+                        ranges.add(start, end);
+                    } else {
+                        int[] expanded = expandWordBoundary(text, start, end);
+                        ranges.add(expanded[0], expanded[1]);
+                    }
+                    from = index + keyword.length();
+                }
+            }
+        }
+        if (ranges == null && satisfies(kinds, requireBoth)) return kinds;
+        List<Pattern> patterns = getRegexPatterns();
+        if (patterns.isEmpty()) return kinds;
+        int limit = Math.min(8192, text.length());
+        if (!isCodePointBoundary(text, limit)) limit--;
+        String input = text.substring(0, limit);
+        for (Pattern pattern : patterns) {
+            try {
+                Matcher matcher = pattern.matcher(input);
+                while (matcher.find()) {
+                    int start = matcher.start(), end = matcher.end();
+                    if (end <= start || !isCodePointBoundary(input, start) || !isCodePointBoundary(input, end)) continue;
+                    kinds |= REGEX;
+                    if (ranges == null) return kinds;
+                    ranges.add(start, end);
+                }
+            } catch (RuntimeException | StackOverflowError ignored) {
+            }
+        }
+        return kinds;
+    }
+
+    private boolean matchesRules(CharSequence text) {
+        if (TextUtils.isEmpty(text)) return false;
+        boolean both = requireBoth();
+        return satisfies(matchKinds(text.toString(), null, both), both);
+    }
+
+    private void addSpoilerRunsFor(CharSequence text, ArrayList<TLRPC.MessageEntity> out) {
+        if (TextUtils.isEmpty(text)) return;
+        String original = text.toString();
+        Ranges ranges = new Ranges(original);
+        boolean both = requireBoth();
+        if (satisfies(matchKinds(original, ranges, both), both)) ranges.appendTo(out);
     }
 
     public boolean shouldBlockMessage(MessageObject msg) {
@@ -511,13 +613,31 @@ public class MessagesFilterHelper {
         if (text == null && msg.messageOwner != null) {
             text = msg.messageOwner.message;
         }
-        if (matchesAnyRule(text, dialogId, msg.currentAccount)) {
+        if (matchesRules(text)) {
             return true;
         }
-        if (msg.caption != null && matchesAnyRule(msg.caption, dialogId, msg.currentAccount)) {
+        if (msg.caption != null && matchesRules(msg.caption)) {
             return true;
         }
-        return false;
+        return msg.messageOwner != null && matchesLink(msg.messageOwner.message, msg.messageOwner.entities);
+    }
+
+    private boolean matchesLink(CharSequence text, List<TLRPC.MessageEntity> entities) {
+        if (!AppConfig.isMsgFiltersDetectEntities() || entities == null || TextUtils.isEmpty(text)) return false;
+        boolean both = requireBoth();
+        int linked = 0;
+        for (TLRPC.MessageEntity entity : entities) {
+            if (!(entity instanceof TLRPC.TL_messageEntityUrl || entity instanceof TLRPC.TL_messageEntityTextUrl
+                    || entity instanceof TLRPC.TL_messageEntityEmail || entity instanceof TLRPC.TL_messageEntityMention
+                    || entity instanceof TLRPC.TL_messageEntityMentionName || entity instanceof TLRPC.TL_messageEntityHashtag)) continue;
+            if (entity.offset < 0 || entity.length <= 0 || entity.offset > text.length() - entity.length) continue;
+            if (entity instanceof TLRPC.TL_messageEntityTextUrl) {
+                linked |= matchKinds(entity.url, null, both);
+            }
+            linked |= matchKinds(text.subSequence(entity.offset, entity.offset + entity.length).toString(), null, both);
+            if (satisfies(linked, both)) return true;
+        }
+        return linked != 0 && satisfies(linked | matchKinds(text.toString(), null, both), both);
     }
 
     private static long senderPeerId(MessageObject msg) {
@@ -594,7 +714,7 @@ public class MessagesFilterHelper {
         try { dialogId = msg.getDialogId(); } catch (Throwable t) { dialogId = 0L; }
 
         if (!isChatFiltered(dialogId, msg.currentAccount)) return out;
-        if (AppConfig.isMsgFiltersHideAll() && shouldBlockMessage(msg)) {
+        if ((AppConfig.isMsgFiltersHideAll() && shouldBlockMessage(msg)) || matchesLink(target, orig)) {
             if (target != null && target.length() > 0) {
                 boolean covered = false;
                 for (int i = 0; i < out.size(); i++) {
@@ -629,112 +749,26 @@ public class MessagesFilterHelper {
         return obfuscatePreview(text);
     }
 
-    private void addSpoilerRunsFor(CharSequence text, ArrayList<TLRPC.MessageEntity> out) {
-        if (text == null || text.length() == 0) return;
-        List<String> keywords = getKeywords();
-        if (keywords.isEmpty()) return;
-        String original = text.toString();
-        boolean exact = AppConfig.isMsgFiltersMatchExactWord();
-        boolean translit = AppConfig.isMsgFiltersDetectTranslit();
-        boolean detectEntities = AppConfig.isMsgFiltersDetectEntities();
-
-        FoldedText haySearch = foldForSearch(original, translit);
-        HashSet<Long> seenSpans = new HashSet<>();
-        for (String kw : keywords) {
-            if (kw.isEmpty()) continue;
-            int from = 0;
-            while (true) {
-                int idx = indexOfCodePointSafe(haySearch.text, kw, from);
-                if (idx < 0) break;
-                int kwLen = kw.length();
-                int start, len;
-                int originalStart = haySearch.originalOffset(idx);
-                int originalEnd = haySearch.originalOffset(idx + kwLen);
-                if (exact) {
-
-                    if (!isWordBoundary(original, originalStart, originalEnd - originalStart)) {
-                        from = idx + 1;
-                        continue;
-                    }
-                    start = originalStart;
-                    len = originalEnd - originalStart;
-                } else {
-
-                    int[] exp = expandWordBoundary(original, originalStart, originalEnd);
-                    start = exp[0];
-                    len = exp[1] - exp[0];
-                }
-                if (len > 0) {
-                    long span = (((long) start) << 32) | (long) len;
-                    if (seenSpans.add(span)) {
-                        TLRPC.TL_messageEntitySpoiler spoiler = new TLRPC.TL_messageEntitySpoiler();
-                        spoiler.offset = start;
-                        spoiler.length = len;
-                        out.add(spoiler);
-                    }
-                }
-                from = idx + kwLen;
-            }
-        }
-
-        if (AppConfig.isMsgFiltersUseRegex()) {
-            String hayOriginal = text.toString();
-            for (Pattern p : getRegexPatterns()) {
-                try {
-                    Matcher m = p.matcher(hayOriginal);
-                    while (m.find()) {
-                        int start = m.start();
-                        int len = m.end() - start;
-                        if (len <= 0) continue;
-                        long span = (((long) start) << 32) | (long) len;
-                        if (!seenSpans.add(span)) continue;
-                        TLRPC.TL_messageEntitySpoiler spoiler = new TLRPC.TL_messageEntitySpoiler();
-                        spoiler.offset = start;
-                        spoiler.length = len;
-                        out.add(spoiler);
-                    }
-                } catch (Throwable ignored) {
-
-                }
-            }
-        }
-
-        if (detectEntities) {
-
-            int size = out.size();
-            for (int i = 0; i < size; i++) {
-                TLRPC.MessageEntity e = out.get(i);
-                if (e == null) continue;
-                if (e instanceof TLRPC.TL_messageEntityUrl
-                        || e instanceof TLRPC.TL_messageEntityTextUrl
-                        || e instanceof TLRPC.TL_messageEntityMention
-                        || e instanceof TLRPC.TL_messageEntityMentionName
-                        || e instanceof TLRPC.TL_messageEntityHashtag
-                        || e instanceof TLRPC.TL_messageEntityEmail) {
-                    long span = (((long) e.offset) << 32) | (long) e.length;
-                    if (!seenSpans.add(span)) continue;
-                    TLRPC.TL_messageEntitySpoiler spoiler = new TLRPC.TL_messageEntitySpoiler();
-                    spoiler.offset = e.offset;
-                    spoiler.length = e.length;
-                    out.add(spoiler);
-                }
-            }
-        }
-    }
-
     public Object configurationToken() {
-        return configurationToken(UserConfig.selectedAccount);
+        return configurationToken(UserConfig.selectedAccount, 0);
     }
 
-    private Object configurationToken(int account) {
-        List<Object> next = Arrays.asList(AppConfig.isEnableMsgFilters(), AppConfig.getMsgFiltersElements(),
+    private Object configurationToken(int account, long id) {
+        boolean enabled = AppConfig.isEnableMsgFilters();
+        String whitelist = AppConfig.getMsgFiltersChatWhitelist(account);
+        String blacklist = AppConfig.getMsgFiltersChatBlacklist(account);
+        String excluded = AppConfig.getMsgFiltersExcludedChats(account);
+        int type = 0;
+        if (enabled && id != 0 && (selection(0, whitelist).flags | selection(1, blacklist).flags
+                | selection(2, excluded).flags) != 0) {
+            type = chatType(id, account);
+        }
+        List<Object> next = Arrays.asList(enabled, AppConfig.getMsgFiltersElements(),
                 AppConfig.isMsgFiltersDetectTranslit(), AppConfig.isMsgFiltersMatchExactWord(),
                 AppConfig.isMsgFiltersDetectEntities(), AppConfig.isMsgFiltersHideFromBlocked(),
                 AppConfig.isMsgFiltersHideAll(), filterIdentity(account),
-                AppConfig.getMsgFiltersExcludedChats(account),
-                AppConfig.isMsgFiltersUseRegex(), AppConfig.getMsgFiltersRegexPatterns(),
-                AppConfig.getMsgFiltersChatWhitelist(account), AppConfig.getMsgFiltersChatBlacklist(account),
-                AppConfig.getMsgFiltersLogic());
+                excluded, AppConfig.isMsgFiltersUseRegex(), AppConfig.getMsgFiltersRegexPatterns(),
+                whitelist, blacklist, type, AppConfig.getMsgFiltersLogic());
         List<Object> current = cachedConfigurationToken;
         if (next.equals(current)) return current;
         synchronized (lock) {
@@ -770,7 +804,8 @@ public class MessagesFilterHelper {
                     Collections.emptyList());
         }
         TLRPC.Message owner = message.messageOwner;
-        return Arrays.asList(configurationToken(message.currentAccount), message.currentAccount,
+        long dialogId = owner == null || !AppConfig.isEnableMsgFilters() ? 0 : message.getDialogId();
+        return Arrays.asList(configurationToken(message.currentAccount, dialogId), message.currentAccount, dialogId,
                 senderPeerId(message), blocked,
                 textSnapshot(message.messageText), owner == null ? null : owner.message,
                 textSnapshot(message.caption), entityRevision(owner == null ? null : owner.entities));

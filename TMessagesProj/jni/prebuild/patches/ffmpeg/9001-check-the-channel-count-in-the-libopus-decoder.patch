@@ -1,0 +1,32 @@
+Subject: Check the channel count in the libopus decoder
+
+diff --git a/libavcodec/libopusdec.c b/libavcodec/libopusdec.c
+index fc2119baffb2..c8c4f36944fd 100644
+--- a/libavcodec/libopusdec.c
++++ b/libavcodec/libopusdec.c
+@@ -38,6 +38,7 @@
+ struct libopus_context {
+     AVClass *class;
+     OpusMSDecoder *dec;
++    int channels;
+     int pre_skip;
+ #ifndef OPUS_SET_GAIN
+     union { int i; double d; } gain;
+@@ -105,6 +106,7 @@
+         mapping = mapping_arr;
+     }
+
++    opus->channels = channels;
+     opus->dec = opus_multistream_decoder_create(avc->sample_rate, channels,
+                                                 nb_streams, nb_coupled,
+                                                 mapping, &ret);
+@@ -162,6 +164,9 @@
+ {
+     struct libopus_context *opus = avc->priv_data;
+     int ret, nb_samples;
++
++    if (avc->ch_layout.nb_channels != opus->channels)
++        return AVERROR_INVALIDDATA;
+
+     frame->nb_samples = MAX_FRAME_SIZE;
+     if ((ret = ff_get_buffer(avc, frame, 0)) < 0)

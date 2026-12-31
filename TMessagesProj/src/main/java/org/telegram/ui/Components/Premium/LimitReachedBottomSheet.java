@@ -62,9 +62,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.SimpleTextView;
@@ -164,7 +162,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
     private boolean canSendLink;
     private int linkRow = -1;
     private long dialogId;
-    private TL_stories.TL_premium_boostsStatus boostsStatus;
+    private TLGen_premium_BoostsStatus boostsStatus;
     private ChannelBoostsController.CanApplyBoost canApplyBoost;
     private HeaderView headerView;
     private boolean isCurrentChat;
@@ -200,7 +198,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
     }
 
     final int type;
-    ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+    ArrayList<TLGen_Chat> chats = new ArrayList<>();
     boolean premiumButtonSetSubscribe;
 
     int rowCount;
@@ -302,9 +300,9 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
     LimitPreviewView limitPreviewView;
     HashSet<Object> selectedChats = new HashSet<>();
 
-    private ArrayList<TLRPC.Chat> inactiveChats = new ArrayList<>();
+    private ArrayList<TLGen_Chat> inactiveChats = new ArrayList<>();
     private ArrayList<String> inactiveChatsSignatures = new ArrayList<>();
-    private ArrayList<TLRPC.User> restrictedUsers = new ArrayList<>();
+    private ArrayList<TLGen_User> restrictedUsers = new ArrayList<>();
     private ArrayList<Long> premiumMessagingBlockedUsers = new ArrayList<>();
     private ArrayList<Long> premiumInviteBlockedUsers = new ArrayList<>();
 
@@ -319,7 +317,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
     View divider;
     LimitParams limitParams;
     private boolean isVeryLargeFile;
-    private TLRPC.Chat fromChat;
+    private TLGen_Chat fromChat;
     FireworksOverlay fireworksOverlay;
     Runnable statisticClickRunnable;
     private int requiredLvl = 0;
@@ -492,7 +490,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         recyclerListView.setOnItemClickListener((view, position) -> {
             if (view instanceof AdminedChannelCell) {
                 AdminedChannelCell adminedChannelCell = ((AdminedChannelCell) view);
-                TLRPC.Chat chat = adminedChannelCell.getCurrentChannel();
+                TLGen_Chat chat = adminedChannelCell.getCurrentChannel();
                 if (selectedChats.contains(chat)) {
                     selectedChats.remove(chat);
                 } else {
@@ -508,8 +506,8 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                 Object object = cell.getObject();
                 if (cell.isBlocked()) {
                     long dialogId;
-                    if (object instanceof TLRPC.User) {
-                        dialogId = ((TLRPC.User) object).id;
+                    if (object instanceof TLGen_User) {
+                        dialogId = ((TLGen_User) object).id;
                     } else return;
                     showPremiumBlockedToast(cell, dialogId);
                     return;
@@ -615,12 +613,12 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                     containerLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 24, 80, 24, 0));
 
                     AvatarDrawable fromAvatarDrawable = new AvatarDrawable();
-                    TLRPC.Chat fromChat = MessagesController.getInstance(currentAccount).getChat(-canApplyBoost.replaceDialogId);
+                    TLGen_Chat fromChat = MessagesController.getInstance(currentAccount).getChat(-canApplyBoost.replaceDialogId);
                     fromAvatarDrawable.setInfo(currentAccount, fromChat);
                     fromAvatar.setForUserOrChat(fromChat, fromAvatarDrawable);
 
                     AvatarDrawable toAvatarDrawable = new AvatarDrawable();
-                    TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+                    TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
                     toAvatarDrawable.setInfo(currentAccount, chat);
                     toAvatar.setForUserOrChat(chat, toAvatarDrawable);
 
@@ -768,7 +766,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                 }
                 boostsStatus.boosts += 1;
                 if (type == TYPE_BOOSTS_FOR_REMOVE_RESTRICTIONS) {
-                    TLRPC.ChatFull chatFull = getChatFull();
+                    TLGen_ChatFull chatFull = getChatFull();
                     if (chatFull != null) {
                         chatFull.boosts_applied++;
                     }
@@ -864,7 +862,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         if (!TextUtils.isEmpty(forceLink)) {
             link = forceLink;
         } else {
-            TLRPC.ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(fromChat.id);
+            TLGen_ChatFull chatFull = MessagesController.getInstance(currentAccount).getChatFull(fromChat.id);
             if (chatFull == null) {
                 dismiss();
                 return;
@@ -878,10 +876,10 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                 return;
             }
         }
-        ArrayList<TLRPC.User> paidChats = new ArrayList<>();
-        ArrayList<TLRPC.User> freeChats = new ArrayList<>();
+        ArrayList<TLGen_User> paidChats = new ArrayList<>();
+        ArrayList<TLGen_User> freeChats = new ArrayList<>();
         for (Object obj : selectedChats) {
-            TLRPC.User user = (TLRPC.User) obj;
+            TLGen_User user = (TLGen_User) obj;
             long price = MessagesController.getInstance(currentAccount).getSendPaidMessagesStars(user.id);
             if (price <= 0) {
                 price = DialogObject.getMessagesStarsPrice(MessagesController.getInstance(currentAccount).isUserContactBlocked(user.id));
@@ -890,7 +888,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         }
         if (prices == null && !paidChats.isEmpty()) {
             ArrayList<Long> dialogIds = new ArrayList<>();
-            for (TLRPC.User user : paidChats) {
+            for (TLGen_User user : paidChats) {
                 dialogIds.add(user.id);
             }
             AlertsCreator.ensurePaidMessagesMultiConfirmation(currentAccount, dialogIds, 1, this::sendInviteMessages);
@@ -898,7 +896,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         }
         boolean _hadPaid = false;
         for (Object obj : selectedChats) {
-            TLRPC.User user = (TLRPC.User) obj;
+            TLGen_User user = (TLGen_User) obj;
             final Long price = prices == null ? 0 : prices.get(user.id);
             final SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(link, user.id, null, null, null, true, null, null, null, false, 0, 0, null, false);
             params.payStars = price == null ? 0 : price;
@@ -913,7 +911,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                 BulletinFactory factory = BulletinFactory.global();
                 if (factory != null) {
                     if (selectedChats.size() == 1) {
-                        TLRPC.User user = (TLRPC.User) selectedChats.iterator().next();
+                        TLGen_User user = (TLGen_User) selectedChats.iterator().next();
                         factory.createSimpleBulletin(R.raw.voip_invite,
                                 AndroidUtilities.replaceTags(LocaleController.formatString(R.string.InviteLinkSentSingle, ContactsController.formatName(user)))
                         ).show();
@@ -989,15 +987,15 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
     }
 
     private void leaveFromSelectedGroups() {
-        TLRPC.User currentUser = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
-        ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+        TLGen_User currentUser = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
+        ArrayList<TLGen_Chat> chats = new ArrayList<>();
         for (Object obj : selectedChats) {
-            chats.add((TLRPC.Chat) obj);
+            chats.add((TLGen_Chat) obj);
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), resourcesProvider);
         builder.setTitle(LocaleController.formatPluralString("LeaveCommunities", chats.size()));
         if (chats.size() == 1) {
-            TLRPC.Chat channel = chats.get(0);
+            TLGen_Chat channel = chats.get(0);
             builder.setMessage(AndroidUtilities.replaceTags(LocaleController.formatString("ChannelLeaveAlertWithName", R.string.ChannelLeaveAlertWithName, channel.title)));
         } else {
             builder.setMessage(AndroidUtilities.replaceTags(LocaleController.formatString("ChatsLeaveAlert", R.string.ChatsLeaveAlert)));
@@ -1006,7 +1004,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         builder.setPositiveButton(getString(R.string.VoipGroupLeave), (dialogInterface, interface2) -> {
             dismiss();
             for (int i = 0; i < chats.size(); i++) {
-                TLRPC.Chat chat = chats.get(i);
+                TLGen_Chat chat = chats.get(i);
                 MessagesController.getInstance(currentAccount).putChat(chat, false);
                 MessagesController.getInstance(currentAccount).deleteParticipantFromChat(chat.id, currentUser);
             }
@@ -1158,7 +1156,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.boostByChannelCreated) {
-            TLRPC.Chat chat = (TLRPC.Chat) args[0];
+            TLGen_Chat chat = (TLGen_Chat) args[0];
             boolean isGiveaway = (boolean) args[1];
             BaseFragment lastFragment = getBaseFragment().getParentLayout().getLastFragment();
             if (lastFragment instanceof ChatCustomReactionsEditActivity) {
@@ -1242,10 +1240,10 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                 }
             }
         } else if (id == NotificationCenter.boostedChannelByUser) {
-            TL_stories.TL_premium_myBoosts myBoosts = (TL_stories.TL_premium_myBoosts) args[0];
+            TLGen_premium_MyBoosts myBoosts = (TLGen_premium_MyBoosts) args[0];
             int size = (int) args[1];
             int channels = (int) args[2];
-            TL_stories.TL_premium_boostsStatus tlPremiumBoostsStatus = (TL_stories.TL_premium_boostsStatus) args[3];
+            TLGen_premium_BoostsStatus tlPremiumBoostsStatus = (TLGen_premium_BoostsStatus) args[3];
 
             if (tlPremiumBoostsStatus == null || canApplyBoost == null) {
                 return;
@@ -1253,7 +1251,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
 
             boostsStatus.boosts += size;
             if (type == TYPE_BOOSTS_FOR_REMOVE_RESTRICTIONS) {
-                TLRPC.ChatFull chatFull = getChatFull();
+                TLGen_ChatFull chatFull = getChatFull();
                 if (chatFull != null) {
                     chatFull.boosts_applied += size;
                 }
@@ -1411,7 +1409,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                             @Override
                             public void onClick(View v) {
                                 AdminedChannelCell cell = (AdminedChannelCell) v.getParent();
-                                final ArrayList<TLRPC.Chat> channels = new ArrayList<>();
+                                final ArrayList<TLGen_Chat> channels = new ArrayList<>();
                                 channels.add(cell.getCurrentChannel());
                                 revokeLinks(channels);
                             }
@@ -1456,14 +1454,14 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                     case VIEW_TYPE_USER:
                         GroupCreateUserCell cell = (GroupCreateUserCell) holder.itemView;
                         if (type == TYPE_TO0_MANY_COMMUNITIES) {
-                            TLRPC.Chat chat = inactiveChats.get(position - chatStartRow);
+                            TLGen_Chat chat = inactiveChats.get(position - chatStartRow);
                             String signature = inactiveChatsSignatures.get(position - chatStartRow);
                             cell.setObject(chat, chat.title, signature, position != chatEndRow - 1f);
                             cell.setChecked(selectedChats.contains(chat), false);
                         } else if (type == TYPE_ADD_MEMBERS_RESTRICTED || type == TYPE_CALL_RESTRICTED) {
-                            TLRPC.User user = restrictedUsers.get(position - chatStartRow);
+                            TLGen_User user = restrictedUsers.get(position - chatStartRow);
                             final boolean premiumBlocked = premiumMessagingBlockedUsers != null && premiumMessagingBlockedUsers.contains(user.id);
-                            cell.overridePremiumBlocked(premiumBlocked ? new TL_account.requirementToContactPremium() : null, false);
+                            cell.overridePremiumBlocked(premiumBlocked ? new TLGen_RequirementToContact_requirementToContactPremium() : null, false);
                             String signature;
                             if (premiumBlocked) {
                                 signature = getString(R.string.InvitePremiumBlockedUser);
@@ -1475,9 +1473,9 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                         }
                         break;
                     case VIEW_TYPE_CHANNEL:
-                        TLRPC.Chat chat = chats.get(position - chatStartRow);
+                        TLGen_Chat chat = chats.get(position - chatStartRow);
                         AdminedChannelCell adminedChannelCell = (AdminedChannelCell) holder.itemView;
-                        TLRPC.Chat oldChat = adminedChannelCell.getCurrentChannel();
+                        TLGen_Chat oldChat = adminedChannelCell.getCurrentChannel();
                         adminedChannelCell.setChannel(chat, false);
                         adminedChannelCell.setChecked(selectedChats.contains(chat), oldChat == chat);
                         break;
@@ -1580,8 +1578,8 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
 
     private String forceLink;
     public void setRestrictedUsers(
-        TLRPC.Chat chat,
-        ArrayList<TLRPC.User> userRestrictedPrivacy,
+        TLGen_Chat chat,
+        ArrayList<TLGen_User> userRestrictedPrivacy,
         ArrayList<Long> premiumMessagingBlockedUsers,
         ArrayList<Long> premiumInviteBlockedUsers,
         String forceLink
@@ -1594,7 +1592,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         this.premiumInviteBlockedUsers = premiumInviteBlockedUsers;
         selectedChats.clear();
         if (canSendLink) {
-            for (TLRPC.User user : restrictedUsers) {
+            for (TLGen_User user : restrictedUsers) {
                 if (premiumMessagingBlockedUsers == null || !premiumMessagingBlockedUsers.contains(user.id)) {
                     selectedChats.add(user);
                 }
@@ -1628,7 +1626,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         this.chatMessageCell = chatMessageCell;
     }
 
-    public void setBoostsStats(TL_stories.TL_premium_boostsStatus boostsStatus, boolean isCurrentChat) {
+    public void setBoostsStats(TLGen_premium_BoostsStatus boostsStatus, boolean isCurrentChat) {
         this.boostsStatus = boostsStatus;
         this.isCurrentChat = isCurrentChat;
         updateRows();
@@ -1670,7 +1668,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
             } else if (type == TYPE_BOOSTS_FOR_USERS) {
                 if (chatMessageCell != null) {
                     int count = chatMessageCell.getMessageObject().messageOwner.from_boosts_applied;
-                    TLRPC.Chat chat = getChat();
+                    TLGen_Chat chat = getChat();
                     SpannableStringBuilder builder = new SpannableStringBuilder();
                     builder.append(LocaleController.formatPluralString("GroupBoostedByUserWithTimes", count, UserObject.getFirstName(chatMessageCell.getCurrentUser())));
                     builder.append(" ");
@@ -1812,10 +1810,10 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                 currentValue = UserConfig.getActivatedAccountsCount();
             } else if (type == TYPE_PIN_DIALOGS) {
                 int pinnedCount = 0;
-                ArrayList<TLRPC.Dialog> dialogs = MessagesController.getInstance(currentAccount).getDialogs(0);
+                ArrayList<TLGen_Dialog> dialogs = MessagesController.getInstance(currentAccount).getDialogs(0);
                 for (int a = 0, N = dialogs.size(); a < N; a++) {
-                    TLRPC.Dialog dialog = dialogs.get(a);
-                    if (dialog instanceof TLRPC.TL_dialogFolder) {
+                    TLGen_Dialog dialog = dialogs.get(a);
+                    if (dialog instanceof TLGen_Dialog_dialogFolder) {
                         continue;
                     }
                     if (dialog.pinned) {
@@ -1875,7 +1873,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                 avatarsImageView.setCount(count);
                 for (int i = 0; i < count; ++i) {
                     long userId = userIds.get(i);
-                    TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(userId);
+                    TLGen_User user = MessagesController.getInstance(currentAccount).getUser(userId);
                     avatarsImageView.setObject(i, currentAccount, user);
                 }
                 avatarsImageView.commitTransition(false);
@@ -2124,7 +2122,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
                     ThemeBind.fillBackground(frameLayout, Theme.createRoundRectDrawable(AndroidUtilities.dp(14), Theme.getColor(Theme.key_windowBackgroundGray, resourcesProvider)), ThemeBind.of(Theme.key_windowBackgroundGray), resourcesProvider);
                     BackupImageView backupImageView = new BackupImageView(getContext());
                     backupImageView.setRoundRadius(AndroidUtilities.dp(14));
-                    TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+                    TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
                     AvatarDrawable avatarDrawable = new AvatarDrawable();
                     avatarDrawable.setInfo(currentAccount, chat);
                     backupImageView.setForUserOrChat(chat, avatarDrawable);
@@ -2234,7 +2232,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
             if (type == TYPE_BOOSTS_FOR_REMOVE_RESTRICTIONS) {
                 return getString(isGroup() ? R.string.BoostGroup : R.string.BoostChannel);
             }
-            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+            TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
             if (canApplyBoost.alreadyActive) {
                 return LocaleController.formatString("YouBoostedChannel2", R.string.YouBoostedChannel2, chat.title);
             } else {
@@ -2252,26 +2250,26 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         }
     }
 
-    private TLRPC.Chat getChat() {
+    private TLGen_Chat getChat() {
         return MessagesController.getInstance(currentAccount).getChat(-dialogId);
     }
 
-    private TLRPC.ChatFull getChatFull() {
+    private TLGen_ChatFull getChatFull() {
         return MessagesController.getInstance(currentAccount).getChatFull(-dialogId);
     }
 
     private boolean isGroup() {
-        TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+        TLGen_Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
         return !ChatObject.isChannelAndNotMegaGroup(chat);
     }
 
     private String getDescriptionForRemoveRestrictions() {
-        TLRPC.Chat chat = getChat();
+        TLGen_Chat chat = getChat();
         return LocaleController.formatPluralString("BoostingRemoveRestrictionsSubtitle", getNeededBoostsForUnlockGroup(), chat == null ? "" : chat.title);
     }
 
     private int getNeededBoostsForUnlockGroup() {
-        TLRPC.ChatFull chatFull = getChatFull();
+        TLGen_ChatFull chatFull = getChatFull();
         return Math.max(chatFull.boosts_unrestrict - chatFull.boosts_applied, 0);
     }
 
@@ -2345,7 +2343,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         if (type == TYPE_BOOSTS_FOR_REMOVE_RESTRICTIONS) {
             return getDescriptionForRemoveRestrictions();
         }
-        TLRPC.Chat channel = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+        TLGen_Chat channel = MessagesController.getInstance(currentAccount).getChat(-dialogId);
         String channelTitle = channel == null ? getString(isGroup() ? R.string.AccDescrGroup : R.string.AccDescrChannel) : channel.title;
         boolean isZeroBoostsForNextLevel = boostsStatus.boosts == boostsStatus.current_level_boosts;
         if (isMiniBoostBtnForAdminAvailable() && boostsStatus.next_level_boosts != 0 && init) {
@@ -2525,11 +2523,11 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         loadingAdminedChannels = true;
         loading = true;
         updateRows();
-        TLRPC.TL_channels_getAdminedPublicChannels req = new TLRPC.TL_channels_getAdminedPublicChannels();
+        TLMethod_channels_getAdminedPublicChannels req = new TLMethod_channels_getAdminedPublicChannels();
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             loadingAdminedChannels = false;
             if (response != null) {
-                TLRPC.TL_messages_chats res = (TLRPC.TL_messages_chats) response;
+                TLGen_messages_Chats_chats res = (TLGen_messages_Chats_chats) response;
                 chats.clear();
                 chats.addAll(res.chats);
                 loading = false;
@@ -2632,18 +2630,18 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
 
 
     private void revokeSelectedLinks() {
-        final ArrayList<TLRPC.Chat> channels = new ArrayList<>();
+        final ArrayList<TLGen_Chat> channels = new ArrayList<>();
         for (Object obj : selectedChats) {
-            chats.add((TLRPC.Chat) obj);
+            chats.add((TLGen_Chat) obj);
         }
         revokeLinks(channels);
     }
 
-    private void revokeLinks(ArrayList<TLRPC.Chat> channels) {
+    private void revokeLinks(ArrayList<TLGen_Chat> channels) {
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), resourcesProvider);
         builder.setTitle(LocaleController.formatPluralString("RevokeLinks", channels.size()));
         if (channels.size() == 1) {
-            TLRPC.Chat channel = channels.get(0);
+            TLGen_Chat channel = channels.get(0);
             if (parentIsChannel) {
                 builder.setMessage(AndroidUtilities.replaceTags(LocaleController.formatString("RevokeLinkAlertChannel", R.string.RevokeLinkAlertChannel, MessagesController.getInstance(currentAccount).linkPrefix + "/" + ChatObject.getPublicUsername(channel), channel.title)));
             } else {
@@ -2660,12 +2658,12 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         builder.setPositiveButton(getString(R.string.RevokeButton), (dialogInterface, interface2) -> {
             dismiss();
             for (int i = 0; i < channels.size(); i++) {
-                TLRPC.TL_channels_updateUsername req1 = new TLRPC.TL_channels_updateUsername();
-                TLRPC.Chat channel = channels.get(i);
+                TLMethod_channels_updateUsername req1 = new TLMethod_channels_updateUsername();
+                TLGen_Chat channel = channels.get(i);
                 req1.channel = MessagesController.getInputChannel(channel);
                 req1.username = "";
                 ConnectionsManager.getInstance(currentAccount).sendRequest(req1, (response1, error1) -> {
-                    if (response1 instanceof TLRPC.TL_boolTrue) {
+                    if (TLGen_Bool.boolTrue.is(response1)) {
                         AndroidUtilities.runOnUIThread(onSuccessRunnable);
                     }
                 }, ConnectionsManager.RequestFlagInvokeAfter);
@@ -2682,14 +2680,14 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
     private void loadInactiveChannels() {
         loading = true;
         updateRows();
-        TLRPC.TL_channels_getInactiveChannels inactiveChannelsRequest = new TLRPC.TL_channels_getInactiveChannels();
+        TLMethod_channels_getInactiveChannels inactiveChannelsRequest = new TLMethod_channels_getInactiveChannels();
         ConnectionsManager.getInstance(currentAccount).sendRequest(inactiveChannelsRequest, ((response, error) -> {
             if (error == null) {
-                final TLRPC.TL_messages_inactiveChats chats = (TLRPC.TL_messages_inactiveChats) response;
+                final TLGen_messages_InactiveChats chats = (TLGen_messages_InactiveChats) response;
                 final ArrayList<String> signatures = new ArrayList<>();
                 final int count = Math.min(chats.chats.size(), chats.dates.size());
                 for (int i = 0; i < count; i++) {
-                    TLRPC.Chat chat = chats.chats.get(i);
+                    TLGen_Chat chat = chats.chats.get(i);
                     int currentDate = ConnectionsManager.getInstance(currentAccount).getCurrentTime();
                     int date = chats.dates.get(i);
                     int daysDif = (currentDate - date) / 86400;
@@ -2981,7 +2979,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         }
     }
 
-    public static LimitReachedBottomSheet openBoostsForRemoveRestrictions(BaseFragment baseFragment, TL_stories.TL_premium_boostsStatus boostsStatus, ChannelBoostsController.CanApplyBoost canApplyBoos, long dialogId, boolean inFragment) {
+    public static LimitReachedBottomSheet openBoostsForRemoveRestrictions(BaseFragment baseFragment, TLGen_premium_BoostsStatus boostsStatus, ChannelBoostsController.CanApplyBoost canApplyBoos, long dialogId, boolean inFragment) {
         if (baseFragment == null || boostsStatus == null || canApplyBoos == null || baseFragment.getContext() == null) {
             return null;
         }
@@ -2997,7 +2995,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         return limitReachedBottomSheet;
     }
 
-    public static void openBoostsForUsers(BaseFragment baseFragment, boolean isCurrentChat, long dialogId, ChannelBoostsController.CanApplyBoost canApplyBoost, TL_stories.TL_premium_boostsStatus boostsStatus, ChatMessageCell chatMessageCell) {
+    public static void openBoostsForUsers(BaseFragment baseFragment, boolean isCurrentChat, long dialogId, ChannelBoostsController.CanApplyBoost canApplyBoost, TLGen_premium_BoostsStatus boostsStatus, ChatMessageCell chatMessageCell) {
         if (baseFragment == null || canApplyBoost == null || boostsStatus == null || baseFragment.getContext() == null) {
             return;
         }
@@ -3009,7 +3007,7 @@ public class LimitReachedBottomSheet extends BottomSheetWithRecyclerListView imp
         baseFragment.showDialog(limitReachedBottomSheet);
     }
 
-    public static void openBoostsForPostingStories(BaseFragment baseFragment, long dialogId, ChannelBoostsController.CanApplyBoost canApplyBoost, TL_stories.TL_premium_boostsStatus boostsStatus, Runnable statisticAction) {
+    public static void openBoostsForPostingStories(BaseFragment baseFragment, long dialogId, ChannelBoostsController.CanApplyBoost canApplyBoost, TLGen_premium_BoostsStatus boostsStatus, Runnable statisticAction) {
         if (baseFragment == null || canApplyBoost == null || boostsStatus == null || baseFragment.getContext() == null) {
             return;
         }

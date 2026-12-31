@@ -1,0 +1,19 @@
+Subject: Update the codec contexts before flushing the parsers
+From: Rainbaby <r@bgr.jp>
+Date: Tue, 1 Dec 2026 02:48:47 +0900
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/d3bc3a73f4982394539869a77443d602b0cdfd3a
+
+diff --git a/libavformat/demux.c b/libavformat/demux.c
+index ad539e150752..e6847ddf7a95 100644
+--- a/libavformat/demux.c
++++ b/libavformat/demux.c
+@@ -1425,6 +1425,9 @@
+         if (ret < 0) {
+             if (ret == AVERROR(EAGAIN))
+                 return ret;
++            int err = update_stream_avctx(s);
++            if (err < 0)
++                return err;
+             /* flush the parsers */
+             for (unsigned i = 0; i < s->nb_streams; i++) {
+                 AVStream *const st  = s->streams[i];

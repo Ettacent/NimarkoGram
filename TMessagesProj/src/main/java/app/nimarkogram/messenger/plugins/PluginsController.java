@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.plugins;
 
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.banners.BannerController;
 import app.nimarkogram.messenger.plugins.intents.IntentsController;
 import app.nimarkogram.messenger.plugins.ui.PluginUiRegistry;
@@ -143,7 +144,10 @@ public class PluginsController implements PluginsHooks {
         final String pluginId;
         final PluginRuntimeToken runtimeToken;
 
-        InterestedPlugin(String pluginId, PluginRuntimeToken runtimeToken) {
+        final String eventName;
+
+        InterestedPlugin(String pluginId, PluginRuntimeToken runtimeToken, String eventName) {
+            this.eventName = eventName;
             this.pluginId = pluginId;
             this.runtimeToken = runtimeToken;
         }
@@ -1476,8 +1480,8 @@ public class PluginsController implements PluginsHooks {
         HookResult<PluginsHooks.PostRequestResult> executePostRequestHook(String str, int i, TLObject tLObject, TLRPC.TL_error tL_error, String str2);
         HookResult<TLObject> executePreRequestHook(String str, int i, TLObject tLObject, String str2);
         HookResult<SendMessagesHelper.SendMessageParams> executeSendMessageHook(int i, SendMessagesHelper.SendMessageParams sendMessageParams, String str);
-        HookResult<TLRPC.Update> executeUpdateHook(String str, int i, TLRPC.Update update, String str2);
-        HookResult<TLRPC.Updates> executeUpdatesHook(String str, int i, TLRPC.Updates updates, String str2);
+        HookResult<TLGen_Update> executeUpdateHook(String str, int i, TLGen_Update update, String str2);
+        HookResult<TLGen_Updates> executeUpdatesHook(String str, int i, TLGen_Updates updates, String str2);
         default HookResult<PluginsHooks.PostRequestResult> executePostRequestHook(
                 String str, int i, TLObject response, TLRPC.TL_error error,
                 String pluginId, PluginRuntimeToken expectedRuntime) {
@@ -1497,13 +1501,13 @@ public class PluginsController implements PluginsHooks {
                         PluginRuntimeToken expectedRuntime) {
             return executeSendMessageHook(account, params, pluginId);
         }
-        default HookResult<TLRPC.Update> executeUpdateHook(
-                String str, int account, TLRPC.Update update,
+        default HookResult<TLGen_Update> executeUpdateHook(
+                String str, int account, TLGen_Update update,
                 String pluginId, PluginRuntimeToken expectedRuntime) {
             return executeUpdateHook(str, account, update, pluginId);
         }
-        default HookResult<TLRPC.Updates> executeUpdatesHook(
-                String str, int account, TLRPC.Updates updates,
+        default HookResult<TLGen_Updates> executeUpdatesHook(
+                String str, int account, TLGen_Updates updates,
                 String pluginId, PluginRuntimeToken expectedRuntime) {
             return executeUpdatesHook(str, account, updates, pluginId);
         }
@@ -2149,6 +2153,7 @@ public class PluginsController implements PluginsHooks {
                 new ArrayList<>(currentRuntimeByPlugin.values())) {
             if (slot == null) continue;
             revokePluginRuntime(slot.token);
+            PluginUiRegistry.cleanup(slot.token);
             IntentsController
                     .getInstance()
                     .removeIntentHooksByPluginId(
@@ -2157,6 +2162,7 @@ public class PluginsController implements PluginsHooks {
                     slot.token, () -> releasePluginRuntime(slot.token));
         }
 
+        for (Plugin plugin : plugins.values()) plugin.setEnabled(false);
         this.plugins.clear();
         this.startupActivations.clear();
         for (List<SettingItem> definitions :
@@ -2403,6 +2409,7 @@ public class PluginsController implements PluginsHooks {
             return;
         }
         final Boolean prior;
+        final List<PendingToggleCallback> batch;
         final int generation;
         final PluginCleanup immediateCleanup;
         RuntimeCleanupPhase cleanupPhase31 = beginRuntimeCleanupPhase();
@@ -2416,15 +2423,16 @@ public class PluginsController implements PluginsHooks {
                 return;
             }
             PluginRuntimeToken current = z ? getCurrentPluginRuntime(str) : null;
-            generation = current != null && isPluginRuntimeCallbackAllowed(current)
-                    ? current.getGeneration() : toggleGenerations.getOrDefault(str, 0) + 1;
+            prior = pendingToggleState.get(str);
+            int previous = toggleGenerations.getOrDefault(str, 0);
+            boolean sameEnable = z && (Boolean.TRUE.equals(prior)
+                    || current != null && getPluginRuntimeTaskDecision(current) != RUNTIME_TASK_DROP);
+            generation = sameEnable ? previous : previous + 1;
             toggleGenerations.put(str, generation);
-            prior = pendingToggleState.put(str, z);
-            if (callback != null || pendingToggleCallbacks.containsKey(str)) {
-                pendingToggleCallbacks
-                        .computeIfAbsent(str, ignored -> new CopyOnWriteArrayList<>())
-                        .add(new PendingToggleCallback(
-                                z, generation, requestEpoch, callback));
+            pendingToggleState.put(str, z);
+            batch = pendingToggleCallbacks.computeIfAbsent(str, ignored -> new CopyOnWriteArrayList<>());
+            if (callback != null || !batch.isEmpty()) {
+                batch.add(new PendingToggleCallback(z, generation, requestEpoch, callback));
             }
             if (!z) {
                 enablingInProgress.remove(str);
@@ -2457,12 +2465,29 @@ public class PluginsController implements PluginsHooks {
             FileLog.d("nimarko: coalesced toggle for " + str + " (target=" + z + ")");
             return;
         }
-        boolean posted = Utilities.pluginsQueue.postRunnable(
-                () -> runToggleLoop(str, generation, requestEpoch));
+        enqueueToggle(str, generation, requestEpoch, batch);
+    }
+
+    private void enqueueToggle(String id, int generation, long epoch, List<PendingToggleCallback> batch) {
+        if (Utilities.pluginsQueue.postRunnable(() -> runToggleLoop(id, generation, epoch, batch))) return;
+        final List<PendingToggleCallback> callbacks;
+        final boolean target;
+        final int latest;
+        synchronized (generationLock(id)) {
+            if (!isControllerLifecycleCurrent(epoch) || pendingToggleCallbacks.get(id) != batch) return;
+            Boolean pending = pendingToggleState.remove(id);
+            if (pending == null) return;
+            target = pending;
+            latest = getPluginToggleGeneration(id);
+            enablingInProgress.remove(id);
+            callbacks = drainPendingToggleCallbacksLocked(id);
+        }
+        deliverToggleCallbacks(callbacks, target, latest, epoch, "Plugin queue is unavailable");
+        notifyPluginsChanged();
     }
 
     private void runToggleLoop(
-            String str, int scheduledGeneration, long scheduledEpoch) {
+            String str, int scheduledGeneration, long scheduledEpoch, List<PendingToggleCallback> batch) {
         if (!isControllerLifecycleCurrent(scheduledEpoch)) {
             return;
         }
@@ -2471,7 +2496,7 @@ public class PluginsController implements PluginsHooks {
         RuntimeCleanupPhase cleanupPhase32 = beginRuntimeCleanupPhase();
         Throwable cleanupBodyFailure32 = null;
         try { synchronized (generationLock(str)) {
-            if (!isControllerLifecycleCurrent(scheduledEpoch)) {
+            if (!isControllerLifecycleCurrent(scheduledEpoch) || pendingToggleCallbacks.get(str) != batch) {
                 return;
             }
             Boolean target = pendingToggleState.get(str);
@@ -2495,6 +2520,7 @@ public class PluginsController implements PluginsHooks {
             RuntimeCleanupPhase cleanupPhase33 = beginRuntimeCleanupPhase();
             Throwable cleanupBodyFailure33 = null;
             try { synchronized (generationLock(str)) {
+                if (pendingToggleCallbacks.get(str) != batch) return;
                 if (toggleGenerations.getOrDefault(str, 0) == appliedGeneration
                         && pendingToggleState.remove(str, targetState)) {
                     callbacks = drainPendingToggleCallbacksLocked(str);
@@ -2511,10 +2537,7 @@ public class PluginsController implements PluginsHooks {
                 cleanupPhase33.close(cleanupBodyFailure33);
             }
             if (retry) {
-                final int generationToRetry = retryGeneration;
-                Utilities.pluginsQueue.postRunnable(
-                        () -> runToggleLoop(
-                                str, generationToRetry, scheduledEpoch));
+                enqueueToggle(str, retryGeneration, scheduledEpoch, batch);
                 return;
             }
             deliverToggleCallbacks(
@@ -2538,6 +2561,7 @@ public class PluginsController implements PluginsHooks {
             RuntimeCleanupPhase cleanupPhase34 = beginRuntimeCleanupPhase();
             Throwable cleanupBodyFailure34 = null;
             try { synchronized (generationLock(str)) {
+                if (pendingToggleCallbacks.get(str) != batch) return;
                 latest = pendingToggleState.get(str);
                 latestGeneration = toggleGenerations.getOrDefault(
                         str, appliedGeneration);
@@ -2550,23 +2574,18 @@ public class PluginsController implements PluginsHooks {
             if (latest != null && (latest != targetState || latestGeneration != appliedGeneration)) {
                 FileLog.d("nimarko: reconciling toggle for " + str
                         + " (applied=" + targetState + ", latest=" + latest + ")");
-                Utilities.pluginsQueue.postRunnable(() -> runToggleLoop(
-                        str, latestGeneration, scheduledEpoch));
+                enqueueToggle(str, latestGeneration, scheduledEpoch, batch);
             } else {
                 List<PendingToggleCallback> completionCallbacks;
                 RuntimeCleanupPhase cleanupPhase35 = beginRuntimeCleanupPhase();
                 Throwable cleanupBodyFailure35 = null;
                 try { synchronized (generationLock(str)) {
-                    if (!isControllerLifecycleCurrent(scheduledEpoch)) {
+                    if (!isControllerLifecycleCurrent(scheduledEpoch) || pendingToggleCallbacks.get(str) != batch) {
                         return;
                     }
                     if (toggleGenerations.getOrDefault(str, 0) != appliedGeneration
                             || !pendingToggleState.remove(str, targetState)) {
-                        Utilities.pluginsQueue.postRunnable(() -> runToggleLoop(
-                                str,
-                                toggleGenerations.getOrDefault(
-                                        str, appliedGeneration),
-                                scheduledEpoch));
+                        enqueueToggle(str, getPluginToggleGeneration(str), scheduledEpoch, batch);
                         return;
                     }
                     completionCallbacks = drainPendingToggleCallbacksLocked(str);
@@ -2600,9 +2619,10 @@ public class PluginsController implements PluginsHooks {
             String pluginId) {
         CopyOnWriteArrayList<PendingToggleCallback> callbacks =
                 pendingToggleCallbacks.remove(pluginId);
-        return callbacks == null
-                ? new ArrayList<>()
-                : new ArrayList<>(callbacks);
+        if (callbacks == null) return new ArrayList<>();
+        List<PendingToggleCallback> drained = new ArrayList<>(callbacks);
+        callbacks.clear();
+        return drained;
     }
 
     private void deliverToggleCallbacks(
@@ -4061,9 +4081,10 @@ public class PluginsController implements PluginsHooks {
             return;
         }
         final long epoch = getControllerLifecycleEpoch();
+        if (!isControllerLifecycleCurrent(epoch)) return;
         final Runnable dispatch = () -> {
             if (!AppConfig.pluginsEngine || AppConfig.pluginsSafeMode
-                    || !isInitialized() || epoch != getControllerLifecycleEpoch()
+                    || !isInitialized() || !isControllerLifecycleCurrent(epoch)
                     || !isPluginEngineAvailable()) {
                 return;
             }
@@ -4075,7 +4096,7 @@ public class PluginsController implements PluginsHooks {
             if (startRequired) deliverAppEvent(PluginsConstants.APP_START);
             if (PluginsConstants.APP_START.equals(str)) return;
             if (!AppConfig.pluginsEngine || AppConfig.pluginsSafeMode
-                    || !isInitialized() || epoch != getControllerLifecycleEpoch()
+                    || !isInitialized() || !isControllerLifecycleCurrent(epoch)
                     || !isPluginEngineAvailable()) return;
             if (PluginsConstants.APP_RESUME.equals(str)) {
                 synchronized (appLifecycleLock) {
@@ -4134,6 +4155,26 @@ public class PluginsController implements PluginsHooks {
         return plugin != null && plugin.isEnabled() && !plugin.hasError();
     }
 
+    private static void collectInterest(Map<InterestedPlugin, Integer> interests,
+                                        EventHookRecord record, String eventName) {
+        InterestedPlugin owner = new InterestedPlugin(
+                record.getPluginId(), record.getRuntimeToken(), eventName);
+        Integer previous = interests.get(owner);
+        if (previous == null || record.getPriority() > previous) {
+            if (previous != null) interests.remove(owner);
+            interests.put(owner, record.getPriority());
+        }
+    }
+
+    private void collectExact(Map<InterestedPlugin, Integer> interests, String eventName) {
+        List<EventHookRecord> records = exactMatchEventHooksCache.get(eventName);
+        if (records != null) {
+            for (EventHookRecord record : records) {
+                collectInterest(interests, record, eventName);
+            }
+        }
+    }
+
     private List<InterestedPlugin> getInterestedPlugins(String str) {
         if (TextUtils.isEmpty(str)) {
             return Collections.emptyList();
@@ -4146,25 +4187,14 @@ public class PluginsController implements PluginsHooks {
             long revision = interestedPluginsRevision.get();
             rebuildHooksCacheIfNeeded();
             HashMap<InterestedPlugin, Integer> map = new HashMap<>();
-            List<EventHookRecord> list2 = this.exactMatchEventHooksCache.get(str);
-            if (list2 != null) {
-                for (final EventHookRecord eventHookRecord : list2) {
-                    map.merge(
-                            new InterestedPlugin(
-                                    eventHookRecord.getPluginId(),
-                                    eventHookRecord.getRuntimeToken()),
-                            eventHookRecord.getPriority(),
-                            Integer::max);
-                }
-            }
-            for (final EventHookRecord eventHookRecord2 : this.substringMatchEventHooksCache) {
-                if (eventHookRecord2.matches(str)) {
-                    map.merge(
-                            new InterestedPlugin(
-                                    eventHookRecord2.getPluginId(),
-                                    eventHookRecord2.getRuntimeToken()),
-                            eventHookRecord2.getPriority(),
-                            Integer::max);
+            String legacy = TlEventNames.legacy(str);
+            collectExact(map, str);
+            if (legacy != null) collectExact(map, legacy);
+            for (EventHookRecord record : this.substringMatchEventHooksCache) {
+                if (legacy != null && record.matches(legacy)) {
+                    collectInterest(map, record, legacy);
+                } else if (record.matches(str)) {
+                    collectInterest(map, record, str);
                 }
             }
             final List<InterestedPlugin> computed;
@@ -4251,7 +4281,7 @@ public class PluginsController implements PluginsHooks {
                     if (pluginEngine != null) {
                         HookResult<TLObject> hookResultExecutePreRequestHook =
                                 pluginEngine.executePreRequestHook(
-                                        str, i, tLObject, str2,
+                                        owner.eventName, i, tLObject, str2,
                                         owner.runtimeToken);
                         TLObject tLObject2 = hookResultExecutePreRequestHook.result;
                         if (hookResultExecutePreRequestHook.cancel) {
@@ -4290,7 +4320,7 @@ public class PluginsController implements PluginsHooks {
                 HookResult<PluginsHooks.PostRequestResult>
                         hookResultExecutePostRequestHook =
                                 pluginEngine.executePostRequestHook(
-                                        str, i, tLObject2, tL_error2, str2,
+                                        owner.eventName, i, tLObject2, tL_error2, str2,
                                         owner.runtimeToken);
                 if (hookResultExecutePostRequestHook.cancel) {
                     return null;
@@ -4309,7 +4339,7 @@ public class PluginsController implements PluginsHooks {
     }
 
     @Override
-    public TLRPC.Update executeUpdateHook(String str, int i, TLRPC.Update update) {
+    public TLGen_Update executeUpdateHook(String str, int i, TLGen_Update update) {
         if (isPluginEngineAvailable()) {
             List<InterestedPlugin> interestedPlugins =
                     getInterestedPlugins(str);
@@ -4320,11 +4350,11 @@ public class PluginsController implements PluginsHooks {
                     if (!pluginImplementsHook(str2, "on_update_hook")) continue;
                     PluginsEngine pluginEngine = getPluginEngine(str2);
                     if (pluginEngine != null) {
-                        HookResult<TLRPC.Update> hookResultExecuteUpdateHook =
+                        HookResult<TLGen_Update> hookResultExecuteUpdateHook =
                                 pluginEngine.executeUpdateHook(
-                                        str, i, update, str2,
+                                        owner.eventName, i, update, str2,
                                         owner.runtimeToken);
-                        TLRPC.Update update2 = hookResultExecuteUpdateHook.result;
+                        TLGen_Update update2 = hookResultExecuteUpdateHook.result;
                         if (hookResultExecuteUpdateHook.cancel) {
                             return null;
                         }
@@ -4341,7 +4371,7 @@ public class PluginsController implements PluginsHooks {
     }
 
     @Override
-    public TLRPC.Updates executeUpdatesHook(String str, int i, TLRPC.Updates updates) {
+    public TLGen_Updates executeUpdatesHook(String str, int i, TLGen_Updates updates) {
         if (isPluginEngineAvailable()) {
             List<InterestedPlugin> interestedPlugins =
                     getInterestedPlugins(str);
@@ -4352,11 +4382,11 @@ public class PluginsController implements PluginsHooks {
                     if (!pluginImplementsHook(str2, "on_updates_hook")) continue;
                     PluginsEngine pluginEngine = getPluginEngine(str2);
                     if (pluginEngine != null) {
-                        HookResult<TLRPC.Updates> hookResultExecuteUpdatesHook =
+                        HookResult<TLGen_Updates> hookResultExecuteUpdatesHook =
                                 pluginEngine.executeUpdatesHook(
-                                        str, i, updates, str2,
+                                        owner.eventName, i, updates, str2,
                                         owner.runtimeToken);
-                        TLRPC.Updates updates2 = hookResultExecuteUpdatesHook.result;
+                        TLGen_Updates updates2 = hookResultExecuteUpdatesHook.result;
                         if (hookResultExecuteUpdatesHook.cancel) {
                             return null;
                         }

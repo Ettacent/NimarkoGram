@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.preferences.helpers
 
+import org.telegram.tlgen.*
 import android.os.Build
 import android.view.View
 import android.widget.FrameLayout
@@ -182,7 +183,7 @@ class TelegramSettingsHelper(
     fun injectChannelAdvice(items: ArrayList<UItem>) {
     }
 
-    fun injectAccounts(items: MutableList<UItem>, accountNumbers: ArrayList<Int>, user: TLRPC.User?) {
+    fun injectAccounts(items: MutableList<UItem>, accountNumbers: ArrayList<Int>, user: TLGen_User?) {
         items.add(UItem.asHeader(getString(R.string.SettingsAccounts)))
 
         val addAccountItem = SettingsActivity.SettingCell.Factory.of(

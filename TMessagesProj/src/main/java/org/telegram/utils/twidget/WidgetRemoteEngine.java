@@ -48,6 +48,10 @@ final class WidgetRemoteEngine extends WidgetEngine {
     private static final Executor DIRECT = Runnable::run;
 
     private final Object lock = new Object();
+    private final Executor unbindQueue = java.util.concurrent.Executors.newSingleThreadExecutor(
+            task -> new Thread(task, "WidgetUnbind"));
+    private int closing;
+    private boolean refillAfterClose;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ArrayList<EngineProcess> processes = new ArrayList<>();
     private final ArrayList<EngineProcess> spares = new ArrayList<>();
@@ -262,16 +266,14 @@ final class WidgetRemoteEngine extends WidgetEngine {
             bound = false;
         }
         if (!bound) {
-            try {
-                context.unbindService(created);
-            } catch (RuntimeException ignored) {
-            }
+            close(created);
             if (zygote) {
                 forked = false;
                 return start(warm);
             }
             throw new IllegalStateException("Widget engine service is unavailable");
         }
+        if (created.closed) throw new IllegalStateException("Widget engine did not start");
         processes.add(created);
         if (warm && created.engine == null && !created.closed) {
             main.postDelayed(created.bindTimeout, BIND_TIMEOUT_MS);
@@ -305,6 +307,10 @@ final class WidgetRemoteEngine extends WidgetEngine {
 
     private void topUp() {
         if (context == null || !shouldKeepSpare()) return;
+        if (closing != 0) {
+            refillAfterClose = true;
+            return;
+        }
         checkLibrary();
         if (unsupported != null) return;
         int max = maxProcesses();
@@ -321,7 +327,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
                 return;
             }
             int wanted = now < expectUntil ? expected : 1;
-            while (spares.size() < wanted && processes.size() < max && mayStart) {
+            while (closing == 0 && spares.size() < wanted && processes.size() < max && mayStart) {
                 spares.add(start(true));
             }
         } catch (RuntimeException error) {
@@ -352,11 +358,12 @@ final class WidgetRemoteEngine extends WidgetEngine {
                 spares.remove(process);
             }
             if (process == null) {
+                if (closing != 0 && processes.size() + closing >= max) return null;
                 if (processes.size() >= max) {
                     for (EngineProcess candidate : processes) {
                         if (candidate.live == 0 && candidate.used) {
                             close(candidate);
-                            break;
+                            return null;
                         }
                     }
                 }
@@ -382,7 +389,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
                 if (BuildVars.LOGS_ENABLED)
                     android.util.Log.d("WidgetEngine", "process " + victim.id + " with " + victim.live + " sessions makes room for another bot");
                 close(victim);
-                process = start(false);
+                return null;
             }
         } else {
             for (EngineProcess candidate : processes) {
@@ -392,6 +399,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
                 }
             }
             if (process == null) {
+                if (closing != 0) return null;
                 long wait;
                 while (Build.VERSION.SDK_INT < 29 && (wait = settledAt - SystemClock.elapsedRealtime()) > 0) {
                     try {
@@ -400,6 +408,7 @@ final class WidgetRemoteEngine extends WidgetEngine {
                         throw new IllegalStateException("Widget engine did not start");
                     }
                     if (!processes.isEmpty()) return acquire(key, evicted);
+                    if (closing != 0) return null;
                 }
                 process = start(false);
             }
@@ -456,16 +465,34 @@ final class WidgetRemoteEngine extends WidgetEngine {
     private void close(EngineProcess process) {
         if (process.closed) return;
         process.closed = true;
-        if (process.engine != null && process.engine.asBinder().isBinderAlive()) settledAt = SystemClock.elapsedRealtime() + SETTLE_MS;
         process.engine = null;
-        processes.remove(process);
+        boolean wasBound = processes.remove(process);
         spares.remove(process);
         main.removeCallbacks(process.idle);
         main.removeCallbacks(process.bindTimeout);
-        try {
-            context.unbindService(process);
-        } catch (RuntimeException ignored) {
-        }
+        closing++;
+        unbindQueue.execute(() -> {
+            Context owner;
+            synchronized (lock) {
+                owner = context;
+            }
+            try {
+                owner.unbindService(process);
+            } catch (RuntimeException ignored) {
+            } finally {
+                synchronized (lock) {
+                    if (wasBound && Build.VERSION.SDK_INT < 29) {
+                        settledAt = SystemClock.elapsedRealtime() + SETTLE_MS;
+                    }
+                    closing--;
+                    lock.notifyAll();
+                    if (closing == 0 && refillAfterClose) {
+                        refillAfterClose = false;
+                        topUp();
+                    }
+                }
+            }
+        });
         lock.notifyAll();
     }
 

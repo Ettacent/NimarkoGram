@@ -122,6 +122,7 @@ public class AppUpdater {
         PackageInfo installed = pm.getPackageInfo(context.getPackageName(), flags);
         if (archive == null || installed == null
                 || PackageInfoCompat.getLongVersionCode(archive) != expectedCode
+                || expectedCode <= PackageInfoCompat.getLongVersionCode(installed)
                 || !context.getPackageName().equals(archive.packageName)) {
             return null;
         }
@@ -160,6 +161,7 @@ public class AppUpdater {
         final String contentDigest;
         final String signer;
         final long expectedLength;
+        final long verifiedLength;
         final int expectedVersionCode;
 
         ValidatedApk(File file, String expectedHash, String contentDigest, String signer,
@@ -169,6 +171,7 @@ public class AppUpdater {
             this.contentDigest = contentDigest;
             this.signer = signer;
             this.expectedLength = expectedLength;
+            this.verifiedLength = file.length();
             this.expectedVersionCode = expectedCode;
         }
     }
@@ -241,8 +244,16 @@ public class AppUpdater {
     private static CheckRequest activeCheck;
 
     public static boolean isUpdateDownloaded() {
-        return updateDownloaded && apkFile != null && apkFile.isFile()
-                && getOrRestoreLastUpdate() != null;
+        if (!updateDownloaded) return false;
+        Update target = getOrRestoreLastUpdate();
+        File file = apkFile;
+        ValidatedApk cached = validatedApk;
+        return target != null && file != null && cached != null
+                && cached.expectedVersionCode == target.versionCode
+                && cached.path.equals(file.getAbsolutePath())
+                && cached.verifiedLength > 0 && file.isFile() && file.length() == cached.verifiedLength
+                && (target.sizeBytes <= 0 || target.sizeBytes == cached.verifiedLength)
+                && (target.sha256 == null || target.sha256.equalsIgnoreCase(cached.contentDigest));
     }
 
     public static Update getOrRestoreLastUpdate() {
@@ -536,6 +547,7 @@ public class AppUpdater {
                 if (!isHttps(candidateUrl) || candidateVersionCode <= 0) {
                     throw new IOException("invalid update URL or version code");
                 }
+                if (getCurrentVersionCode() <= 0) throw new IOException("Installed version unavailable");
                 final String candidateChangelog = obj.optString("changelog", "");
                 long sizeBytes = obj.optLong("size", 0);
                 if (sizeBytes < 0 || sizeBytes > MAX_APK_BYTES) {
@@ -645,7 +657,7 @@ public class AppUpdater {
     private static DownloadUiBinding activeBinding;
 
     private static boolean hasPersistedDownloadLocked() {
-        if (!UpdateConfig.getUpdateIsDownloading()) return false;
+        if (!UpdateConfig.getUpdateIsDownloading() || getCurrentVersionCode() <= 0) return false;
         Update target = getOrRestoreLastUpdate();
         if (target != null && isSafeVersion(target.version) && isHttps(target.downloadURL)
                 && target.sizeBytes >= 0 && target.sizeBytes <= MAX_APK_BYTES
@@ -1376,6 +1388,7 @@ public class AppUpdater {
             canceledGeneration = downloadGeneration;
             downloadCanceled = true;
             downloadPaused = false;
+            dlRealProgress = dlShownProgress = 0;
             downloadGeneration++;
             c = activeConnection;
             cancelUpdateNotification();
@@ -1493,7 +1506,8 @@ public class AppUpdater {
         }
 
         public boolean isNew() {
-            return versionCode > getCurrentVersionCode();
+            int installed = getCurrentVersionCode();
+            return installed > 0 && versionCode > installed;
         }
     }
 }

@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.preferences.components;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -83,7 +84,7 @@ public class StickerSizePreviewCell extends SettingsPreview {
         if (requested || attempts >= 2) return;
         attempts++;
         requested = true;
-        TLRPC.TL_inputStickerSetShortName pack = new TLRPC.TL_inputStickerSetShortName();
+        TLGen_InputStickerSet_inputStickerSetShortName pack = new TLGen_InputStickerSet_inputStickerSetShortName();
         pack.short_name = PACK;
         WeakReference<StickerSizePreviewCell> ref = new WeakReference<>(this);
         TLRPC.TL_messages_stickerSet cached = controller.getStickerSet(pack, null, false, set -> {

@@ -528,6 +528,7 @@
     <string name="NM_MP_ProfileBackgroundColor_Desc">Use profile colors in the expanded header</string>
     <string name="NM_MP_ProfileBackgroundEmoji_Desc">Show profile emoji in the expanded header</string>
     <string name="NM_InAppNotifications">In-app banners</string>
+    <string name="NM_InAppNotifications_SearchTerms">in app notifications in-app notifications inapp popup pop-up banners alerts heads up</string>
     <string name="NM_InAppNotificationsDesc">Show new messages at the top. Pull down to read more, swipe up to collapse or dismiss, tap to open the chat.</string>
     <string name="NM_InAppNotificationsPreview">Show example</string>
     <string name="NM_InAppNotificationsSample">New messages will appear here</string>
@@ -581,4 +582,26 @@
     <string name="NM_PrivacyPolicySummary">How NimarkoGram handles your data</string>
     <string name="NM_SettingsPreviewAlert">Try an in-app alert</string>
     <string name="NM_SettingsProxySummary">Servers and connection</string>
+    <string name="NM_PluginTiming">Plugin timing</string>
+    <string name="NM_PluginTimingHelp">Start measuring, then repeat the action you want to check. Results stay on this device.</string>
+    <string name="NM_PluginTimingNone">No plugin calls finished on the main thread during this measurement.</string>
+    <string name="NM_PluginTimingResults">Times show how long each plugin’s longest call took on the main thread.</string>
+    <string name="NM_PluginTimingLine">%1$s ms</string>
+    <string name="NM_PluginTimingPeak">Longest call</string>
+    <string name="NM_PluginTimingTotal">Calls recorded</string>
+    <string name="NM_PluginTimingLimit">Only the first 64 active plugins are shown.</string>
+    <string name="NM_PluginTimingCalls_one">%1$d call</string>
+    <string name="NM_PluginTimingCalls_other">%1$d calls</string>
+    <string name="NM_SettingsChangedSwitches">Changed switches</string>
+    <string name="NM_PluginTimingStart">Start measuring</string>
+    <string name="NM_PluginTimingStop">Stop measuring</string>
+    <string name="NM_PluginTimingRunning">Repeat the action you want to check. You can leave this screen. The measurement ends after one minute.</string>
+    <string name="NM_CAM_TelegramPipHint">On supported devices, the Telegram recorder can show both cameras in picture-in-picture mode.</string>
+    <string name="NM_SaveVoiceTranscript">Add transcript</string>
+    <string name="NM_SaveVoiceTranscriptConfirm">The text below will be sent to Telegram and added to your voice message. Anyone who can access the message will be able to read it.</string>
+    <string name="NM_RoundShapePicker">Video message shape</string>
+    <string name="NM_RoundShapeCircle">Circle</string>
+    <string name="NM_RoundShapeHeart">Heart</string>
+    <string name="NM_RoundShapeHexagon">Hexagon</string>
+    <string name="NM_RoundShapeSquircle">Rounded square</string>
 </resources>

@@ -213,7 +213,6 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
                 && (cached == null || request.id > cached.requestId);
         if (publish) {
             cached = cachedWeather = new CachedWeather(request, state);
-            markDataUpdated();
         }
         displayWeather(cached);
     }
@@ -223,6 +222,7 @@ public class WeatherCard extends BaseInfoCard implements NotificationCenter.Noti
     }
 
     private void displayWeather(CachedWeather cached) {
+        if (cached != null) markTimedResult(cached.updatedAtMs);
         setWeatherText(cached == null ? PLACEHOLDER : renderCardValue(cached.state));
     }
 

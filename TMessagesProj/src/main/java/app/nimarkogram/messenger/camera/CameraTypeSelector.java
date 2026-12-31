@@ -47,6 +47,7 @@ import org.telegram.ui.Components.NumberPicker;
 import org.telegram.ui.LaunchActivity;
 
 import app.nimarkogram.messenger.AppConfig;
+import app.nimarkogram.messenger.utils.VibrateUtils;
 
 public class CameraTypeSelector extends LinearLayout {
 
@@ -63,7 +64,22 @@ public class CameraTypeSelector extends LinearLayout {
             R.drawable.camera_icon_camerax,
             R.drawable.camera_icon_system
     };
-    int currentIcon = AppConfig.cameraType;
+    private int currentIcon = selectedCameraType();
+
+    public static int selectedCameraType() {
+        return switch (AppConfig.cameraType) {
+            case AppConfig.CAMERA_X, AppConfig.CAMERA_2, AppConfig.CAMERA_SYSTEM -> AppConfig.cameraType;
+            default -> AppConfig.TELEGRAM_CAMERA;
+        };
+    }
+
+    public void syncSelection() {
+        final int selected = selectedCameraType();
+        if (numberPicker.getValue() != selected) {
+            numberPicker.setValue(selected);
+            updateIcon(false);
+        }
+    }
 
     private final NumberPicker numberPicker;
     private final int[] previewLocation = new int[2];
@@ -164,6 +180,11 @@ public class CameraTypeSelector extends LinearLayout {
         addView(preview, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1.0f));
 
         numberPicker = new NumberPicker(context, 13) {
+            @Override
+            protected void onValueHaptic(boolean notifyChange) {
+                if (notifyChange) VibrateUtils.performHaptic(this, HapticFeedbackConstants.KEYBOARD_TAP);
+            }
+
             @Override protected float getTopFadingEdgeStrength() { return .48f; }
             @Override protected float getBottomFadingEdgeStrength() { return .48f; }
 
@@ -197,10 +218,8 @@ public class CameraTypeSelector extends LinearLayout {
             }
 
             updateIcon(true);
-            picker.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         });
-        int selectedButton = AppConfig.cameraType;
-        numberPicker.setValue(selectedButton);
+        numberPicker.setValue(currentIcon);
         addView(numberPicker, LayoutHelper.createLinear(132, 102, Gravity.CENTER_VERTICAL));
         updateIcon(false);
     }
@@ -290,7 +309,7 @@ public class CameraTypeSelector extends LinearLayout {
             animator.cancel();
             animator = null;
         }
-        final int next = AppConfig.cameraType;
+        final int next = selectedCameraType();
         if (!animate || !isAttachedToWindow() || !app.nimarkogram.messenger.ui.MessageMenuTelegramPlus.shouldAnimate()) {
             currentIcon = next;
             progress = 1f;
@@ -328,7 +347,9 @@ public class CameraTypeSelector extends LinearLayout {
     public boolean dispatchTouchEvent(MotionEvent ev) {
 
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN
-                && ev.getX() > numberPicker.getLeft() - AndroidUtilities.dp(24)) {
+                && ev.getX() >= numberPicker.getLeft() - AndroidUtilities.dp(24)
+                && ev.getX() < numberPicker.getRight() + AndroidUtilities.dp(24)
+                && ev.getY() >= numberPicker.getTop() && ev.getY() < numberPicker.getBottom()) {
             requestDisallowInterceptTouchEvent(true);
         }
         return super.dispatchTouchEvent(ev);

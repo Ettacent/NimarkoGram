@@ -70,42 +70,34 @@ public class LatexHelper {
         }
     };
     public static CharSequence processLatex(CharSequence text, float textSize, int maxTextWidth, boolean preview) {
-        if (!AppConfig.latexRenderingEnabled) {
-            removeLatexSpans(text);
-            return text;
+        if (text == null) return null;
+        if (!AppConfig.latexRenderingEnabled || text.length() < 3 || text.length() > MAX_TEXT_LENGTH) {
+            return removeLatexSpans(text);
         }
-        if (text == null || text.length() < 3 || text.length() > MAX_TEXT_LENGTH) return text;
-
         String raw = text.toString();
-        if (!raw.contains("$")) return text;
-
-        SpannableStringBuilder ssb;
-        if (text instanceof SpannableStringBuilder) {
-            ssb = (SpannableStringBuilder) text;
-
-            LatexSpan[] existing = ssb.getSpans(0, ssb.length(), LatexSpan.class);
-            if (existing.length > 0) {
-                int expectedWidth = maxTextWidth > 0 ? maxTextWidth : getFallbackWidth();
-                boolean reusable = true;
-                for (LatexSpan span : existing) {
-                    if (!span.matches(textSize, expectedWidth, preview)) { reusable = false; break; }
-                }
-                if (reusable) return ssb;
-                removeLatexSpans(ssb);
-            }
-        } else {
-            ssb = null;
-        }
+        if (raw.indexOf('$') < 0) return removeLatexSpans(text);
 
         List<int[]> codeRanges = text instanceof Spanned ? getCodeRanges((Spanned) text) : Collections.emptyList();
-
         List<LatexMatch> matches = findMatches(raw, codeRanges);
-
-        if (matches.isEmpty()) return text;
-
-        if (ssb == null) ssb = new SpannableStringBuilder(text);
+        if (matches.isEmpty()) return removeLatexSpans(text);
         int maxW = maxTextWidth > 0 ? maxTextWidth : getFallbackWidth();
+        if (text instanceof Spanned) {
+            Spanned spanned = (Spanned) text;
+            LatexSpan[] spans = spanned.getSpans(0, text.length(), LatexSpan.class);
+            boolean reusable = spans.length == matches.size();
+            for (int i = 0; reusable && i < spans.length; i++) {
+                LatexSpan span = spans[i];
+                LatexMatch match = matches.get(i);
+                reusable = spanned.getSpanStart(span) == match.start && spanned.getSpanEnd(span) == match.end
+                        && span.matches(textSize, maxW, preview) && span.display == match.display
+                        && match.formula.equals(span.formula);
+            }
+            if (reusable) return text;
+        }
 
+        SpannableStringBuilder ssb = text instanceof SpannableStringBuilder
+                ? (SpannableStringBuilder) text : new SpannableStringBuilder(text);
+        removeLatexSpans(ssb);
         long messagePixels = 0;
         for (LatexMatch m : matches) {
             try {
@@ -115,7 +107,7 @@ public class LatexHelper {
 
                 messagePixels += (long) drawable.getBounds().width() * drawable.getBounds().height();
                 if (messagePixels > MAX_MESSAGE_PIXELS) break;
-                LatexSpan span = new LatexSpan(drawable, m.display, preview, textSize, maxW);
+                LatexSpan span = new LatexSpan(drawable, m.display, preview, textSize, maxW, m.formula);
                 ssb.setSpan(span, m.start, m.end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             } catch (OutOfMemoryError oom) {
                 synchronized (RENDER_CACHE) { RENDER_CACHE.evictAll(); }
@@ -142,13 +134,19 @@ public class LatexHelper {
         return result.toString();
     }
 
-    private static void removeLatexSpans(CharSequence text) {
-        if (!(text instanceof Spannable)) return;
-        Spannable spannable = (Spannable) text;
-        LatexSpan[] spans = spannable.getSpans(0, spannable.length(), LatexSpan.class);
-        for (LatexSpan span : spans) {
-            spannable.removeSpan(span);
+    private static CharSequence removeLatexSpans(CharSequence text) {
+        if (!(text instanceof Spanned)) return text;
+        LatexSpan[] spans = ((Spanned) text).getSpans(0, text.length(), LatexSpan.class);
+        if (spans.length == 0) return text;
+        if (!(text instanceof Spannable)) {
+            return removeLatexSpans(new SpannableStringBuilder(text));
         }
+        for (LatexSpan span : spans) ((Spannable) text).removeSpan(span);
+        return text;
+    }
+
+    static void protectFormulas(String text, boolean[] mask) {
+        findMatches(text, Collections.emptyList(), mask);
     }
 
     private static final Pattern FRAC_PATTERN = Pattern.compile("\\\\frac\\{([^}]*)\\}\\{([^}]*)\\}");
@@ -347,10 +345,17 @@ public class LatexHelper {
     }
 
     private static List<LatexMatch> findMatches(String text, List<int[]> codeRanges) {
-        if (text.length() > MAX_TEXT_LENGTH) return Collections.emptyList();
+        return findMatches(text, codeRanges, null);
+    }
+
+    private static List<LatexMatch> findMatches(String text, List<int[]> codeRanges, boolean[] mask) {
+        if (text.length() > MAX_TEXT_LENGTH) {
+            if (mask != null) java.util.Arrays.fill(mask, true);
+            return Collections.emptyList();
+        }
         List<LatexMatch> matches = new ArrayList<>();
         int candidates = 0;
-        for (int i = 0; i < text.length() && matches.size() < MAX_FORMULAS;) {
+        for (int i = 0; i < text.length() && (mask != null || matches.size() < MAX_FORMULAS);) {
             char c = text.charAt(i);
             if (c == '`' && !isEscaped(text, i)) {
                 int runEnd = i + 1;
@@ -364,7 +369,10 @@ public class LatexHelper {
                 i++;
                 continue;
             }
-            if (++candidates > MAX_CANDIDATES) break;
+            if (++candidates > MAX_CANDIDATES) {
+                if (mask != null) java.util.Arrays.fill(mask, i, text.length(), true);
+                break;
+            }
             boolean display = i + 1 < text.length() && text.charAt(i + 1) == '$';
             int delimiter = display ? 2 : 1;
             int start = i;
@@ -391,7 +399,8 @@ public class LatexHelper {
                     || Character.isWhitespace(formula.charAt(formula.length() - 1)))) continue;
             String trimmed = formula.trim();
             if (!trimmed.isEmpty() && isLikelyMath(trimmed, display)) {
-                matches.add(new LatexMatch(start, i, trimmed, display));
+                if (mask != null) java.util.Arrays.fill(mask, start, i, true);
+                else matches.add(new LatexMatch(start, i, trimmed, display));
             }
         }
         return matches;
@@ -498,8 +507,15 @@ public class LatexHelper {
         private final boolean preview;
         private final float sourceTextSize;
         private final int sourceMaxWidth;
+        private final String formula;
 
         public LatexSpan(Drawable drawable, boolean display, boolean preview, float sourceTextSize, int sourceMaxWidth) {
+            this(drawable, display, preview, sourceTextSize, sourceMaxWidth, null);
+        }
+
+        private LatexSpan(Drawable drawable, boolean display, boolean preview, float sourceTextSize,
+                          int sourceMaxWidth, String formula) {
+            this.formula = formula;
             this.drawable = drawable;
             this.display = display;
             this.preview = preview;

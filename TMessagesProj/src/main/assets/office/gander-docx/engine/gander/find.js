@@ -44,14 +44,14 @@ var vwFind = function () {
   }
 
   function fold(s) {
-    var low = s.toLowerCase();
+    var low = s.toLowerCase().replace(/ς/g, "σ");
     if (low.length === s.length) return low;
     var out = "";
     for (var i = 0; i < s.length; i++) {
       var c = s.charAt(i).toLowerCase();
       out += c.length === 1 ? c : s.charAt(i);
     }
-    return out;
+    return out.replace(/ς/g, "σ");
   }
 
   function flatten(root) {
@@ -128,7 +128,7 @@ var vwFind = function () {
     var emitted = 0;
     var space = spacedBefore;
     for (var r = 0; r < raw.length; r++) {
-      if (emitted >= k) return r;
+      if (emitted >= k && !(space && /\s/.test(raw.charAt(r)))) return r;
       if (/\s/.test(raw.charAt(r))) {
         if (!space) {emitted++;space = true;}
       } else {
@@ -206,7 +206,7 @@ var vwFind = function () {
       var shown = p.shown();
       var hits = [];
       var current = null;
-      var from = Math.max(0, active - MAX_PAINTED / 2);
+      var from = Math.max(0, Math.min(active - MAX_PAINTED / 2, matches.length - MAX_PAINTED));
       for (var i = from; i < matches.length && hits.length < MAX_PAINTED; i++) {
         var part = matches[i].part;
         if (p.drawn ? !p.drawn(part) : part !== shown) continue;
@@ -295,6 +295,7 @@ var vwFind = function () {
 
   function clear() {
     query = "";
+    capped = false;
     matches = [];
     active = -1;
     waiting = false;

@@ -1,0 +1,15 @@
+Subject: Reject a negative MOV timecode frame rate
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index 76e25ba2f259..d109416801bf 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -10908,7 +10908,7 @@
+     if (!sti->nb_index_entries)
+         return -1;
+
+-    if (!tc_rate.num || !tc_rate.den || !tmcd_nb_frames)
++    if (tc_rate.num <= 0 || tc_rate.den <= 0 || !tmcd_nb_frames)
+         return -1;
+
+     avio_seek(sc->pb, sti->index_entries->pos, SEEK_SET);

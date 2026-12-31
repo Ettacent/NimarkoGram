@@ -78,7 +78,6 @@ public final class PlumpyFullReplace extends BaseIconReplace {
         IconReplaceUtils.put(replaces, R.drawable.device_phone_android, R.drawable.device_phone_android_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.device_phone_ios, R.drawable.device_phone_ios_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.device_tablet_android, R.drawable.device_tablet_android_plumpy);
-        IconReplaceUtils.put(replaces, R.drawable.device_tablet_ios, R.drawable.device_tablet_ios_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.device_web_chrome, R.drawable.device_web_chrome_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.device_web_edge, R.drawable.device_web_edge_plumpy);
         IconReplaceUtils.put(replaces, R.drawable.device_web_firefox, R.drawable.device_web_firefox_plumpy);

@@ -1048,7 +1048,7 @@
     <string name="NM_Category_Camera">Камера</string>
     <string name="NM_CameraType">Тип камеры</string>
     <string name="NM_DisableCam">Кнопка камеры внизу</string>
-    <string name="NM_DisableCam_Desc">Кнопка камеры будет отображаться рядом с кнопкой галереи. \nНажатие откроет камеру Telegram, удержание — системную камеру.</string>
+    <string name="NM_DisableCam_Desc">В галерее вложений появится отдельная кнопка. Нажмите, чтобы открыть камеру в чате, или удерживайте для системной камеры. Если отключить, камера появится в сетке фотографий.</string>
     <string name="NM_Header_Videomessages">Видеосообщения</string>
     <string name="NM_CameraDualCamera">Двойная камера</string>
     <string name="NM_CameraDualCamera_Desc">Держит обе камеры наготове, чтобы быстрее переключаться между ними при записи видеосообщений. Расходует больше заряда.</string>

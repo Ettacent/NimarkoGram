@@ -89,7 +89,11 @@ public final class InfoCardRegistry {
     }
 
     public static synchronized boolean isCustomStoreUnavailable() {
-        return !UserCards.isLoaded() && customRetryAt > android.os.SystemClock.elapsedRealtime();
+        return customStoreRetryDelay() > 0;
+    }
+
+    public static synchronized long customStoreRetryDelay() {
+        return UserCards.isLoaded() ? 0L : Math.max(0L, customRetryAt - android.os.SystemClock.elapsedRealtime());
     }
 
     static synchronized boolean canPersistLayout() {

@@ -21,7 +21,9 @@ uint32_t tinyasr_version(void);
 
 tinyasr_models *tinyasr_load(const uint8_t *asr, size_t asr_len, const uint8_t *vad, size_t vad_len, char *err,
                              size_t err_len);
+tinyasr_models *tinyasr_load_file(const char *asr_path, const char *vad_path, char *err, size_t err_len);
 int tinyasr_set_para(tinyasr_models *m, const uint8_t *para, size_t para_len, char *err, size_t err_len);
+int tinyasr_set_para_file(tinyasr_models *m, const char *para_path, char *err, size_t err_len);
 void tinyasr_free(tinyasr_models *m);
 uint32_t tinyasr_chunk_ms(const tinyasr_models *m); /* 0 for NULL */
 /* The model's languages: codes its file names ("en", "uz_cyrillic", ...), in its order; the library knows none of its
@@ -103,14 +105,19 @@ tinyasr_session *tinyasr_session_new(const tinyasr_models *m, const char *langs,
 const char *tinyasr_session_push(tinyasr_session *s, const float *pcm, size_t n);
 const char *tinyasr_session_finish(tinyasr_session *s);
 const char *tinyasr_session_lang(const tinyasr_session *s); /* the current language's code (valid while the models are loaded) */
+void tinyasr_session_set_context(tinyasr_session *s, const char *title, const char *description,
+                                 const char *caption, float score);
 void tinyasr_session_free(tinyasr_session *s);
 
-/* A recorded file (copied; langs and beam as for sessions): only the full-context pass, piece by piece. next returns the next piece's final
- * words as a JSON array of {"text","start","end"} (seconds), or NULL at the end. NULL if m is NULL. */
-tinyasr_file *tinyasr_file_new(const tinyasr_models *m, const float *pcm, size_t n, const char *langs, uint32_t beam);
+tinyasr_file *tinyasr_file_new(const tinyasr_models *m, const char *langs, uint32_t beam);
+void tinyasr_file_set_context(tinyasr_file *f, const char *title, const char *description,
+                              const char *caption, float score);
+void tinyasr_file_push(tinyasr_file *f, const float *pcm, size_t n);
+void tinyasr_file_finish(tinyasr_file *f);
 const char *tinyasr_file_lang(const tinyasr_file *f);
 const char *tinyasr_file_next(tinyasr_file *f);
-float tinyasr_file_progress(const tinyasr_file *f); /* 0..1; -1 for NULL */
+float tinyasr_file_progress(const tinyasr_file *f);
+float tinyasr_file_position(const tinyasr_file *f);
 void tinyasr_file_free(tinyasr_file *f);
 
 #ifdef __cplusplus

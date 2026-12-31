@@ -121,6 +121,10 @@ public final class TextAnim {
     public static void applySettings() {
         synchronized (installLock) {
             boolean wasSmoothCursorEnabled = smoothCursorEnabled;
+            boolean effectsChanged = masterEnabled != AppConfig.nimarkoTextAnim
+                    || appearEnabled != AppConfig.nimarkoTextAnimAppear
+                    || deleteEnabled != AppConfig.nimarkoTextAnimDelete
+                    || spoilerEnabled != AppConfig.nimarkoTextAnimSpoiler;
             masterEnabled = AppConfig.nimarkoTextAnim;
             appearEnabled = AppConfig.nimarkoTextAnimAppear;
             smoothCursorEnabled = AppConfig.nimarkoTextAnimCursor;
@@ -131,8 +135,7 @@ public final class TextAnim {
                 if (installed) {
                     uninstall();
                 }
-                if (!masterEnabled
-                        || (wasSmoothCursorEnabled && !smoothCursorEnabled)) {
+                if (effectsChanged || wasSmoothCursorEnabled != smoothCursorEnabled) {
                     restoreEditorsAfterSettingsChange();
                 }
                 return;
@@ -163,7 +166,11 @@ public final class TextAnim {
     }
 
     public static void beforeEditorDraw(EditText edit) {
-        if (!masterEnabled || !canAnimateEditor(edit)) return;
+        if (!masterEnabled || edit == null) return;
+        if (!canAnimateEditor(edit)) {
+            stopEditor(edit);
+            return;
+        }
         try {
             ensureDirectFields(edit.getClass());
             handleBeforeDraw(edit);
@@ -185,7 +192,7 @@ public final class TextAnim {
         if (edit == null) return;
         try {
             if (!masterEnabled || !canAnimateEditor(edit)) {
-                restoreSystemCursor(edit);
+                stopEditor(edit);
                 return;
             }
             ensureDirectFields(edit.getClass());
@@ -349,33 +356,39 @@ public final class TextAnim {
             if (s == null) {
                 s = new State();
                 states.put(v, s);
-                if (v instanceof EditText) ((EditText) v).addTextChangedListener(s);
+                if (v instanceof EditText edit) {
+                    s.remember(edit);
+                    edit.addTextChangedListener(s);
+                }
             }
             return s;
         }
     }
 
+    private static boolean needsCursor(EditText edit) {
+        return masterEnabled && smoothCursorEnabled && edit.isFocused() && edit.isCursorVisible()
+                && edit.getWindowVisibility() == View.VISIBLE
+                && edit.getSelectionStart() >= 0 && edit.getSelectionStart() == edit.getSelectionEnd();
+    }
+
     static void startHeartbeat(final View view) {
-        if (!masterEnabled || !smoothCursorEnabled) return;
+        if (!(view instanceof EditText edit) || !needsCursor(edit)) return;
         final State st = getState(view);
         if (st.heartbeatRunning) return;
         st.heartbeatRunning = true;
-
-        final Runnable beat = new Runnable() {
+        int generation = st.generation;
+        view.postOnAnimation(new Runnable() {
             @Override public void run() {
-                if (!st.focused) { st.heartbeatRunning = false; return; }
-                if (!view.isShown() || view.getWindowToken() == null) {
-                    st.heartbeatRunning = false; return;
+                if (generation != st.generation) return;
+                if (!st.focused || !needsCursor(edit) || !view.isShown() || view.getWindowToken() == null) {
+                    st.heartbeatRunning = false;
+                    return;
                 }
                 recordHeartbeatDiagnostic();
-                if (!masterEnabled || !smoothCursorEnabled) {
-                    st.heartbeatRunning = false; return;
-                }
                 view.invalidate();
                 view.postOnAnimation(this);
             }
-        };
-        view.postOnAnimation(beat);
+        });
     }
 
     private static void recordHeartbeatDiagnostic() {
@@ -421,6 +434,10 @@ public final class TextAnim {
         }
         if (smoothCursorEnabled) setupCursor(edit, st);
         Editable text = edit.getText();
+        if (st.needsSnapshot) {
+            st.remember(edit);
+            return;
+        }
         long editTime = st.editTime;
         boolean batched = st.batched;
         st.editTime = 0L;
@@ -442,14 +459,21 @@ public final class TextAnim {
         if (now.equals(st.prevText)) return;
 
         int minLen = Math.min(newLen, st.prevLen);
+        if (!batched && editTime != 0L && st.singleEditStart >= 0) {
+            minLen = Math.min(minLen, st.singleEditStart);
+        }
         int prefix = 0;
         while (prefix < minLen && now.charAt(prefix) == st.prevText.charAt(prefix)) prefix++;
+        if (prefix > 0 && prefix < newLen && Character.isHighSurrogate(now.charAt(prefix - 1))
+                && Character.isLowSurrogate(now.charAt(prefix))) prefix--;
         int suffix = 0;
         while (suffix < newLen - prefix
                 && suffix < st.prevLen - prefix
                 && now.charAt(newLen - 1 - suffix) == st.prevText.charAt(st.prevLen - 1 - suffix)) {
             suffix++;
         }
+        if (suffix > 0 && suffix < newLen && Character.isLowSurrogate(now.charAt(newLen - suffix))
+                && Character.isHighSurrogate(now.charAt(newLen - suffix - 1))) suffix--;
         int oldEnd = st.prevLen - suffix;
         int newEnd = newLen - suffix;
         int delCount = oldEnd - prefix;
@@ -474,6 +498,7 @@ public final class TextAnim {
             }
         }
 
+        if (hadEdit && !st.spoilerParticles.isEmpty()) cleanupSpoilerParticles(st);
         if (hadEdit && !st.charStartTimes.isEmpty()) {
             int delta = insCount - delCount;
 
@@ -492,12 +517,13 @@ public final class TextAnim {
             st.charStartTimes.putAll(shifted);
         }
 
-        long nowMs = System.currentTimeMillis();
+        long nowMs = android.os.SystemClock.uptimeMillis();
         long startMs = editTime == 0L ? nowMs : editTime;
         boolean isReplace = delCount > 0;
         int duration = (spoilerEnabled ? SPOILER_DURATION : 0) + (isReplace ? REPLACE_DURATION : APPEAR_DURATION);
         if (!batched && (appearEnabled || spoilerEnabled) && insCount > 0
                 && insCount <= MASS_INSERT_THRESHOLD && nowMs - startMs < duration) {
+            Layout layout = edit.getLayout();
             String inserted = now.substring(prefix, newEnd);
             Spannable spannable = (text instanceof Spannable) ? text : null;
             int i = 0;
@@ -508,10 +534,12 @@ public final class TextAnim {
                 String ch = inserted.substring(i, next);
 
                 if (!ch.trim().isEmpty()) {
-                    boolean isEmojiOrReplacement = step > 1
+                    boolean isEmojiOrReplacement = step > 1 || Character.isSurrogate(ch.charAt(0))
+                            || ch.charAt(0) == 0x200D || Character.getType(ch.charAt(0)) == Character.NON_SPACING_MARK
                             || isCjkOrSymbol(ch)
                             || hasReplacementSpan(spannable, absIdx, absIdx + step);
-                    if (!isEmojiOrReplacement) {
+                    if (!isEmojiOrReplacement && layout != null && absIdx < layout.getText().length()
+                            && !layout.isRtlCharAt(absIdx)) {
                         st.charStartTimes.put(absIdx, new CharData(startMs, ch, step, isReplace));
                     }
                 }
@@ -555,7 +583,7 @@ public final class TextAnim {
         st.drawingDepth = Math.max(0, st.drawingDepth - 1);
         if (st.drawingDepth > 0) return;
 
-        long nowMs = System.currentTimeMillis();
+        long nowMs = android.os.SystemClock.uptimeMillis();
         float dtNorm = (st.lastFrameMs == 0L) ? 1f
                 : Math.max(0.1f, Math.min(3f, (nowMs - st.lastFrameMs) / 16.6667f));
         st.lastFrameMs = nowMs;
@@ -579,7 +607,7 @@ public final class TextAnim {
         Layout layout = edit.getLayout();
         if (layout == null) return;
 
-        long now = System.currentTimeMillis();
+        long now = android.os.SystemClock.uptimeMillis();
         int dtMs = (st.lastSpoilerDrawMs == 0) ? 16
                 : (int) Math.min(now - st.lastSpoilerDrawMs, 50L);
         st.lastSpoilerDrawMs = now;
@@ -810,6 +838,7 @@ public final class TextAnim {
         float textSize = paint.getTextSize();
         int color = paint.getColor();
         Random r = new Random();
+        st.particleTime = android.os.SystemClock.uptimeMillis();
         int line = layout.getLineForOffset(Math.min(idx, layout.getText().length()));
         float x = animationTextLeft(edit)
                 + layout.getPrimaryHorizontal(Math.min(idx, layout.getText().length()));
@@ -872,21 +901,37 @@ public final class TextAnim {
     }
 
     private static void restoreEditorsAfterSettingsChange() {
+        ArrayList<View> editors;
         synchronized (states) {
-            for (Map.Entry<View, State> entry : states.entrySet()) {
-                View view = entry.getKey();
-                State st = entry.getValue();
-                if (!masterEnabled && view instanceof EditText && st != null && st.hasAnimatingChars) {
-                    clearPendingEffects((EditText) view, st);
-                }
-                if (view == null || st == null || !st.systemCursorHidden || fieldCursorWidth == null) continue;
-                try {
-                    fieldCursorWidth.setFloat(view, st.savedCursorWidth);
-                    st.systemCursorHidden = false;
-                    view.invalidate();
-                } catch (Throwable ignored) {}
+            editors = new ArrayList<>(states.keySet());
+        }
+        for (View view : editors) {
+            if (view instanceof EditText edit) {
+                stopEditor(edit);
+                if (masterEnabled && canAnimateEditor(edit)) getState(edit).remember(edit);
             }
         }
+    }
+
+    private static void stopEditor(EditText edit) {
+        State st;
+        synchronized (states) {
+            st = states.get(edit);
+        }
+        if (st == null) return;
+        boolean active = st.focused || st.animationRunning || st.hasAnimatingChars || st.systemCursorHidden;
+        st.generation++;
+        st.focused = false;
+        st.heartbeatRunning = false;
+        st.animationRunning = false;
+        st.drawingDepth = 0;
+        st.prevText = "";
+        st.prevLen = 0;
+        st.needsSnapshot = true;
+        st.cursorX = st.cursorY = -1f;
+        st.lastFrameMs = 0;
+        if (active) clearPendingEffects(edit, st);
+        restoreSystemCursor(edit);
     }
 
     private static void restoreSystemCursor(View view) {
@@ -904,17 +949,15 @@ public final class TextAnim {
     }
 
     static void handleFocusChanged(EditText edit, boolean focused) {
-        State st = getState(edit);
-        st.focused = focused;
-        if (focused) {
-            edit.invalidate();
-            startHeartbeat(edit);
-        } else {
-            st.cursorX = -1f;
-            st.cursorY = -1f;
-            restoreSystemCursor(edit);
-            edit.invalidate();
+        if (!focused) {
+            stopEditor(edit);
+            return;
         }
+        State st = getState(edit);
+        if (!st.focused) st.remember(edit);
+        st.focused = true;
+        edit.invalidate();
+        startHeartbeat(edit);
     }
 
     private static void drawCursor(EditText edit, Canvas canvas, State st, float dtNorm) {
@@ -959,7 +1002,7 @@ public final class TextAnim {
 
             int alpha;
             if (moving) alpha = 255;
-            else alpha = (int) (((Math.sin(System.currentTimeMillis() / 1000.0 * 6.0) + 1.0)
+            else alpha = (int) (((Math.sin(android.os.SystemClock.uptimeMillis() / 1000.0 * 6.0) + 1.0)
                     / 2.0 * 0.8 + 0.2) * 255.0);
 
             int padL = edit instanceof org.telegram.ui.Components.EditTextCaption
@@ -983,6 +1026,12 @@ public final class TextAnim {
         return v < lo ? lo : (v > hi ? hi : v);
     }
 
+    private static final class HiddenColor extends ForegroundColorSpan implements android.text.NoCopySpan {
+        HiddenColor() {
+            super(0);
+        }
+    }
+
     private static void updateHiddenSpan(EditText edit, State st) {
         try {
             Editable text = edit.getText();
@@ -997,7 +1046,7 @@ public final class TextAnim {
                 int idx = e.getKey();
                 CharData data = e.getValue();
                 if (idx < 0 || idx >= len) continue;
-                ForegroundColorSpan span = new ForegroundColorSpan(0);
+                HiddenColor span = new HiddenColor();
                 text.setSpan(span, idx, Math.min(idx + data.length, len),
                         Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
                 st.hiddenSpans.add(span);
@@ -1021,8 +1070,10 @@ public final class TextAnim {
         st.animationRunning = true;
         final int maxDuration = (spoilerEnabled ? SPOILER_DURATION : 0)
                 + Math.max(APPEAR_DURATION, BLUR_DURATION);
+        int generation = st.generation;
         edit.post(new Runnable() {
             @Override public void run() {
+                if (generation != st.generation) return;
                 try {
                     if (!masterEnabled || edit.getWindowToken() == null || !edit.isShown()) {
                         st.animationRunning = false;
@@ -1036,7 +1087,8 @@ public final class TextAnim {
                         cleanupSpoilerParticles(st);
                         return;
                     }
-                    long now = System.currentTimeMillis();
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (now - st.particleTime > 1000L) st.particles.clear();
                     Iterator<Map.Entry<Integer, CharData>> it
                             = st.charStartTimes.entrySet().iterator();
                     while (it.hasNext()) {
@@ -1097,6 +1149,20 @@ public final class TextAnim {
     }
 
     private static final class State implements TextWatcher {
+        int generation;
+        long particleTime;
+        boolean needsSnapshot;
+
+        void remember(EditText edit) {
+            Editable text = edit.getText();
+            prevText = text == null ? "" : text.toString();
+            prevLen = prevText.length();
+            needsSnapshot = false;
+            editTime = 0;
+            batched = false;
+        }
+
+        int singleEditStart = -1;
         long editTime;
         boolean batched;
 
@@ -1105,7 +1171,8 @@ public final class TextAnim {
 
         @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
             batched = editTime != 0L || !masterEnabled;
-            editTime = System.currentTimeMillis();
+            singleEditStart = before == 0 || count == 0 ? start : -1;
+            editTime = android.os.SystemClock.uptimeMillis();
         }
 
         String prevText = "";

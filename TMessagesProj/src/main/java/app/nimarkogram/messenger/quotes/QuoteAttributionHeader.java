@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.quotes;
 
+import org.telegram.tlgen.*;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.drawable.GradientDrawable;
@@ -63,8 +64,8 @@ final class QuoteAttributionHeader {
         if (hideIdentity) {
             sourceTitle = LocaleController.getString(R.string.NM_Quote_Label);
         } else {
-            TLRPC.Chat chat = chatActivity.getCurrentChat();
-            TLRPC.User user = chat == null ? chatActivity.getCurrentUser() : null;
+            TLGen_Chat chat = chatActivity.getCurrentChat();
+            TLGen_User user = chat == null ? chatActivity.getCurrentUser() : null;
             TLObject peer = chat != null ? chat : user;
             sourceTitle = chat != null ? chat.title : user != null
                     ? UserObject.getUserName(user) : LocaleController.getString(R.string.AppName);

@@ -30,11 +30,13 @@ public final class ViewPositionWatcher implements
     private boolean listening;
 
     private static final class ListenerRegistration {
-        final OnChangedListener listener;
+        OnChangedListener listener;
+        final TrackedView owner;
         final RectF callbackRect = new RectF();
         boolean hasPosition;
 
-        ListenerRegistration(@NonNull OnChangedListener listener) {
+        ListenerRegistration(TrackedView owner, @NonNull OnChangedListener listener) {
+            this.owner = owner;
             this.listener = listener;
         }
     }
@@ -53,32 +55,25 @@ public final class ViewPositionWatcher implements
             this.multiwindow = multiwindow;
         }
 
-        void addListener(@NonNull OnChangedListener listener) {
-            listeners.add(new ListenerRegistration(listener));
+        void addListener(TrackedView owner, @NonNull OnChangedListener listener) {
+            listeners.add(new ListenerRegistration(owner, listener));
             needsInitialDispatch = true;
         }
     }
 
-    private static final class TrackedView {
+    private static final class TrackedView extends WeakReference<View> {
+        TrackedView(View view) {
+            super(view);
+        }
+
         final List<TrackedGeometry> geometries = new ArrayList<>(1);
-        boolean multiwindowListening;
+        View.OnAttachStateChangeListener windowListener;
     }
 
+    private final ArrayList<ListenerRegistration> pending = new ArrayList<>();
     private final WeakHashMap<View, TrackedView> tracked = new WeakHashMap<>();
     private final RectF tmpRect = new RectF();
     private static final int[] tmpCords = new int[2];
-
-    private final View.OnAttachStateChangeListener multiwindowAttachStateListener =
-            new View.OnAttachStateChangeListener() {
-                @Override
-                public void onViewAttachedToWindow(@NonNull View v) {
-                }
-
-                @Override
-                public void onViewDetachedFromWindow(@NonNull View v) {
-                    stopMultiwindowListening(v, tracked.remove(v));
-                }
-            };
 
     public ViewPositionWatcher(@NonNull View anchorView) {
         this.anchorView = anchorView;
@@ -98,7 +93,7 @@ public final class ViewPositionWatcher implements
                           boolean multiwindow) {
         TrackedView trackedView = tracked.get(view);
         if (trackedView == null) {
-            trackedView = new TrackedView();
+            trackedView = new TrackedView(view);
             tracked.put(view, trackedView);
         }
 
@@ -113,7 +108,7 @@ public final class ViewPositionWatcher implements
             geometry = new TrackedGeometry(parentView, multiwindow);
             trackedView.geometries.add(geometry);
         }
-        geometry.addListener(listener);
+        geometry.addListener(trackedView, listener);
 
         ensureListening();
 
@@ -123,11 +118,40 @@ public final class ViewPositionWatcher implements
     }
 
     public void unsubscribe(@NonNull View view) {
-        stopMultiwindowListening(view, tracked.remove(view));
+        TrackedView state = tracked.remove(view);
+        if (state != null) state.clear();
+        stopMultiwindowListening(view, state);
+    }
+
+    public void unsubscribe(@NonNull View view, @NonNull OnChangedListener listener) {
+        removeListeners(view, listener);
+    }
+
+    private void removeListeners(View view, OnChangedListener listener) {
+        TrackedView state = tracked.get(view);
+        if (state == null) return;
+        boolean multiwindow = false;
+        for (int i = state.geometries.size() - 1; i >= 0; i--) {
+            TrackedGeometry geometry = state.geometries.get(i);
+            if (listener != null || geometry.multiwindow) {
+                for (int j = geometry.listeners.size() - 1; j >= 0; j--) {
+                    ListenerRegistration registration = geometry.listeners.get(j);
+                    if (listener == null || registration.listener == listener) {
+                        registration.listener = null;
+                        geometry.listeners.remove(j);
+                    }
+                }
+            }
+            if (geometry.listeners.isEmpty()) state.geometries.remove(i);
+            else multiwindow |= geometry.multiwindow;
+        }
+        if (state.geometries.isEmpty()) tracked.remove(view);
+        if (!multiwindow) stopMultiwindowListening(view, state);
     }
 
     public void clear() {
         for (Map.Entry<View, TrackedView> entry : tracked.entrySet()) {
+            entry.getValue().clear();
             View view = entry.getKey();
             if (view != null) {
                 stopMultiwindowListening(view, entry.getValue());
@@ -143,25 +167,35 @@ public final class ViewPositionWatcher implements
     }
 
     private void ensureMultiwindowListening(@NonNull View view, @NonNull TrackedView trackedView) {
-        if (trackedView.multiwindowListening) return;
+        if (trackedView.windowListener != null) return;
 
         ViewTreeObserver observer = view.getViewTreeObserver();
         if (observer == null || !observer.isAlive()) return;
 
         observer.addOnPreDrawListener(this);
-        trackedView.multiwindowListening = true;
-        view.addOnAttachStateChangeListener(multiwindowAttachStateListener);
+        trackedView.windowListener = new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(@NonNull View v) {
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(@NonNull View v) {
+                if (trackedView.windowListener == this) removeListeners(v, null);
+            }
+        };
+        view.addOnAttachStateChangeListener(trackedView.windowListener);
     }
 
     private void stopMultiwindowListening(@NonNull View view, TrackedView trackedView) {
-        if (trackedView == null || !trackedView.multiwindowListening) return;
+        if (trackedView == null || trackedView.windowListener == null) return;
 
-        view.removeOnAttachStateChangeListener(multiwindowAttachStateListener);
+        View.OnAttachStateChangeListener listener = trackedView.windowListener;
+        trackedView.windowListener = null;
+        view.removeOnAttachStateChangeListener(listener);
         ViewTreeObserver observer = view.getViewTreeObserver();
         if (observer != null && observer.isAlive()) {
             observer.removeOnPreDrawListener(this);
         }
-        trackedView.multiwindowListening = false;
     }
 
     private void attachIfPossible() {
@@ -209,7 +243,26 @@ public final class ViewPositionWatcher implements
             attachIfPossible();
         }
 
-        if (tracked.isEmpty()) return true;
+        if (tracked.isEmpty() || !pending.isEmpty()) return true;
+
+        try {
+            collectChanges();
+            for (int i = 0; i < pending.size(); i++) {
+                ListenerRegistration registration = pending.get(i);
+                View view = registration.owner.get();
+                if (view == null || registration.listener == null) continue;
+                try {
+                    registration.listener.onPositionChanged(view, registration.callbackRect);
+                } catch (Throwable ignored) {
+                }
+            }
+        } finally {
+            pending.clear();
+        }
+        return true;
+    }
+
+    private void collectChanges() {
 
         for (Map.Entry<View, TrackedView> e : tracked.entrySet()) {
             View view = e.getKey();
@@ -244,16 +297,11 @@ public final class ViewPositionWatcher implements
 
                         registration.callbackRect.set(geometry.last);
                         registration.hasPosition = true;
-                        try {
-                            registration.listener.onPositionChanged(view, registration.callbackRect);
-                        } catch (Throwable ignored) {
-
-                        }
+                        pending.add(registration);
                     }
                 }
             }
         }
-        return true;
     }
 
     public static float computeYCoordinateInParent(@NonNull View view, @NonNull ViewGroup parentView) {

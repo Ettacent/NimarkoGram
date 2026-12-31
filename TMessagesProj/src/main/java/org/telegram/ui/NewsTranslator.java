@@ -16,7 +16,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_feed;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -56,14 +56,22 @@ public class NewsTranslator {
         }
     }
     private final HashSet<String> shownOriginal = new HashSet<>();
-    private final ArrayList<TLRPC.Message> queue = new ArrayList<>();
+    private record QueuedPost(TLRPC.Message message, String cacheKey, int length) {}
+    private final ArrayList<QueuedPost> queue = new ArrayList<>();
     private Runnable flush;
     private int queuedChars;
     private boolean stopped;
 
     private final Cache cache;
 
+    private java.util.function.BooleanSupplier visible;
+
     public NewsTranslator(int account, Utilities.Callback<TLRPC.Message> onChanged) {
+        this(account, onChanged, () -> true);
+    }
+
+    NewsTranslator(int account, Utilities.Callback<TLRPC.Message> onChanged, java.util.function.BooleanSupplier visible) {
+        this.visible = visible;
         cache = Cache.get(account);
         this.account = account;
         this.onChanged = onChanged;
@@ -71,7 +79,7 @@ public class NewsTranslator {
     }
 
     public static boolean isActive(int account) {
-        return NewsSettings.isTranslateEnabled(account) && UserConfig.getInstance(account).isPremium();
+        return NewsSettings.isTranslateEnabled(account) && MessagesController.getInstance(account).newsTranslationAllowed();
     }
 
     public static String target(int account) {
@@ -82,11 +90,11 @@ public class NewsTranslator {
     }
 
     static String key(TLRPC.Message m) {
-        return MessageObject.getDialogId(m) + "_" + m.id;
+        return MessageObject.getDialogId(m) + "_" + m.id + "_" + m.edit_date;
     }
 
     private static String cacheKey(TLRPC.Message m, String to) {
-        return key(m) + "_" + m.edit_date + ">" + to;
+        return key(m) + ">" + to;
     }
 
     static String normalize(String lang) {
@@ -153,7 +161,9 @@ public class NewsTranslator {
 
     public void check(TLRPC.Message m) {
         if (!hasText(m) || !isActive(account) || stopped) return;
-        cache.load(this, key(m), () -> detect(m, () -> {
+        final String revision = key(m);
+        cache.load(this, revision, () -> detect(m, () -> {
+            if (!revision.equals(key(m)) || !isActive(account) || stopped) return;
             final String to = target(account);
             if (hasTranslation(m, to)) {
                 onChanged.run(m);
@@ -162,7 +172,7 @@ public class NewsTranslator {
             final String ck = cacheKey(m, to);
             if (!wanted(languages.get(key(m)), to) || untranslatable.contains(ck) || translating.contains(ck)) return;
             translating.add(ck);
-            queue.add(m);
+            queue.add(new QueuedPost(m, ck, m.message.length()));
             onChanged.run(m);
             queuedChars += m.message.length();
             if (queue.size() >= BATCH || queuedChars >= BATCH_CHARS) {
@@ -207,6 +217,10 @@ public class NewsTranslator {
         final ArrayList<Runnable> all = new ArrayList<>();
         final Utilities.Callback<String> done = result -> {
             if (detecting.get(k) != all || !cache.owner.current(account)) return;
+            if (!k.equals(key(m))) {
+                detecting.remove(k);
+                return;
+            }
             String lang = normalize(result);
             if ((lang.isEmpty() || "und".equals(lang)) && mostlyOtherScript(m.message, to)) {
                 lang = scriptLanguage(m.message);
@@ -261,13 +275,19 @@ public class NewsTranslator {
         if (!cache.owner.current(account)) return;
         queuedChars = 0;
         final String to = target(account);
-        ArrayList<TLRPC.Message> posts = new ArrayList<>(queue);
+        ArrayList<TLRPC.Message> posts = new ArrayList<>(queue.size());
+        boolean active = !stopped && visible.getAsBoolean() && isActive(account);
+        for (QueuedPost queued : queue) {
+            TLRPC.Message m = queued.message;
+            if (active && queued.cacheKey.equals(cacheKey(m, to))
+                    && wanted(languages.get(key(m)), to)
+                    && app.nimarkogram.messenger.feed.NativeFeedSources.allowsNews(account, MessageObject.getDialogId(m), false)) {
+                posts.add(m);
+            } else {
+                translating.remove(queued.cacheKey);
+            }
+        }
         queue.clear();
-        posts.removeIf(m -> {
-            if (app.nimarkogram.messenger.feed.NativeFeedSources.allowsNews(account, MessageObject.getDialogId(m), false)) return false;
-            translating.remove(cacheKey(m, to));
-            return true;
-        });
         for (ArrayList<TLRPC.Message> batch : batches(posts)) send(batch, to);
     }
 
@@ -291,10 +311,10 @@ public class NewsTranslator {
 
     private void send(ArrayList<TLRPC.Message> posts, String to) {
         final Batch batch = new Batch(posts, to);
-        TL_feed.TL_feed_translatePosts req = new TL_feed.TL_feed_translatePosts();
+        TLMethod_feed_translatePosts req = new TLMethod_feed_translatePosts();
         for (TLRPC.Message m : posts) {
             translating.add(cacheKey(m, to));
-            TL_feed.TL_inputFeedPost post = new TL_feed.TL_inputFeedPost();
+            TLGen_InputFeedPost_inputFeedPost post = new TLGen_InputFeedPost_inputFeedPost();
             post.peer = MessagesController.getInstance(account).getInputPeer(MessageObject.getDialogId(m));
             post.msg_id = m.id;
             req.posts.add(post);
@@ -321,12 +341,12 @@ public class NewsTranslator {
     private void finishBatch(Batch batch, String to, TLObject response, TLRPC.TL_error error) {
         if (!sending.remove(batch)) return;
         AndroidUtilities.cancelRunOnUIThread(batch.timeout);
-        if (!cache.owner.current(account)) {
+        if (!cache.owner.current(account) || !isActive(account) || !to.equals(target(account))) {
             translating.removeAll(batch.live);
             return;
         }
         ArrayList<TLRPC.Message> posts = batch.posts;
-        ArrayList<TLRPC.TL_textWithEntities> result = response instanceof TLRPC.TL_messages_translateResult ? ((TLRPC.TL_messages_translateResult) response).result : null;
+        ArrayList<TLRPC.TL_textWithEntities> result = response instanceof TLGen_messages_TranslatedText ? ((TLGen_messages_TranslatedText) response).result : null;
         if (error != null) {
             FileLog.d("news translate: " + error.text);
             if (error.text != null && (error.text.contains("QUOTA") || error.text.contains("PREMIUM") || error.text.contains("FLOOD"))) stopped = true;
@@ -336,6 +356,7 @@ public class NewsTranslator {
             if (!batch.live.contains(ck)) continue;
             TLRPC.Message m = posts.get(i);
             translating.remove(ck);
+            if (!ck.equals(cacheKey(m, to)) || isSkipped(languages.get(key(m)))) continue;
             if (!app.nimarkogram.messenger.feed.NativeFeedSources.allowsNews(account, MessageObject.getDialogId(m), false)) continue;
             TLRPC.TL_textWithEntities text = result != null && i < result.size() ? result.get(i) : null;
             if (text == null || TextUtils.isEmpty(text.text) || TextUtils.equals(text.text, m.message)) {
@@ -358,11 +379,11 @@ public class NewsTranslator {
         });
         final String to = target(account);
         for (int i = queue.size() - 1; i >= 0; i--) {
-            TLRPC.Message m = queue.get(i);
-            if (present.contains(key(m))) continue;
+            QueuedPost queued = queue.get(i);
+            if (present.contains(key(queued.message)) && queued.cacheKey.equals(cacheKey(queued.message, to))) continue;
             queue.remove(i);
-            translating.remove(cacheKey(m, to));
-            queuedChars -= m.message == null ? 0 : m.message.length();
+            translating.remove(queued.cacheKey);
+            queuedChars -= queued.length;
         }
         if (queue.isEmpty()) {
             queuedChars = 0;
@@ -390,6 +411,7 @@ public class NewsTranslator {
     void close() {
         if (onChanged == null) return;
         onChanged = null;
+        visible = null;
         stopped = true;
         retain(java.util.Collections.emptySet());
         languages.clear();

@@ -225,6 +225,9 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
         scrollRemainder = 0;
     }
 
+    private MessageObject pendingSelectionMessage;
+    private ChatMessageCell pendingSelectionCell;
+    private String pendingSelectionText;
     final Runnable startSelectionRunnable = new Runnable() {
 
         @Override
@@ -233,6 +236,12 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 return;
             }
 
+            if (maybeSelectedView instanceof ChatMessageCell cell && (cell != pendingSelectionCell
+                    || cell.getMessageObject() != pendingSelectionMessage || !cell.isShown() || cell.getAlpha() <= 0f
+                    || !android.text.TextUtils.equals(pendingSelectionText, getText(maybeSelectedView, true)))) {
+                cancelTextSelectionRunnable();
+                return;
+            }
             Cell oldView = selectedView;
             Cell newView = maybeSelectedView;
             CharSequence text = getText(maybeSelectedView, true);
@@ -402,14 +411,18 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
     }
 
     public boolean onTouchEvent(MotionEvent event) {
+        if (event.getPointerCount() > 1 && maybeSelectedView instanceof ChatMessageCell) {
+            cancelTextSelectionRunnable();
+            return false;
+        }
         switch (event.getAction()) {
             case MotionEvent.ACTION_DOWN:
+                cancelTextSelectionRunnable();
                 capturedX = (int) event.getX();
                 capturedY = (int) event.getY();
-                tryCapture = false;
-                textArea.inset(-dp(8), -dp(8));
-                if (textArea.contains(capturedX, capturedY) && maybeSelectedView != null) {
-                    textArea.inset(dp(8), dp(8));
+                int slop = dp(8);
+                if (maybeSelectedView != null && capturedX >= textArea.left - slop && capturedX < textArea.right + slop
+                        && capturedY >= textArea.top - slop && capturedY < textArea.bottom + slop) {
                     int x = capturedX;
                     int y = capturedY;
                     if (x > textArea.right) x = textArea.right - 1;
@@ -432,7 +445,11 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                         }
                     }
                     if (offset >= 0 && offset < text.length() && text.charAt(offset) != '\n') {
-                        AndroidUtilities.cancelRunOnUIThread(startSelectionRunnable);
+                        if (maybeSelectedView instanceof ChatMessageCell cell) {
+                            pendingSelectionCell = cell;
+                            pendingSelectionMessage = cell.getMessageObject();
+                            pendingSelectionText = text.toString();
+                        }
                         AndroidUtilities.runOnUIThread(startSelectionRunnable, longpressDelay);
                         tryCapture = true;
                     }
@@ -444,14 +461,12 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 int x = (int) event.getX();
                 int r = (capturedY - y) * (capturedY - y) + (capturedX - x) * (capturedX - x);
                 if (r > touchSlop * touchSlop) {
-                    AndroidUtilities.cancelRunOnUIThread(startSelectionRunnable);
-                    tryCapture = false;
+                    cancelTextSelectionRunnable();
                 }
                 return tryCapture;
             case MotionEvent.ACTION_CANCEL:
             case MotionEvent.ACTION_UP:
-                AndroidUtilities.cancelRunOnUIThread(startSelectionRunnable);
-                tryCapture = false;
+                cancelTextSelectionRunnable();
                 return false;
         }
         return false;
@@ -788,13 +803,17 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
     }
 
     public void checkSelectionCancel(MotionEvent e) {
-        if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+        if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL
+                || pendingSelectionCell != null && e.getPointerCount() > 1) {
             cancelTextSelectionRunnable();
         }
     }
 
     public void cancelTextSelectionRunnable() {
         AndroidUtilities.cancelRunOnUIThread(startSelectionRunnable);
+        pendingSelectionMessage = null;
+        pendingSelectionCell = null;
+        pendingSelectionText = null;
         tryCapture = false;
     }
 
@@ -819,8 +838,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
         selectedView = null;
         selectedCellId = 0;
         selectedCellEditDate = null;
-        AndroidUtilities.cancelRunOnUIThread(startSelectionRunnable);
-        tryCapture = false;
+        cancelTextSelectionRunnable();
         if (textSelectionOverlay != null) {
             textSelectionOverlay.setVisibility(View.GONE);
             textSelectionOverlay.clearGestureExclusionRects();
@@ -2254,17 +2272,42 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
         public static int TYPE_FACTCHECK = 3;
         public static int TYPE_RICH = 4;
 
+        private long selectionDialog;
+        private int selectionAccount;
+        private String selectionText;
+
+        private void rememberSelection(ChatMessageCell cell) {
+            MessageObject message = cell.getMessageObject();
+            selectedCellId = message.getId();
+            selectionDialog = message.getDialogId();
+            selectionAccount = message.currentAccount;
+            CharSequence body = getText(cell, false);
+            selectionText = body == null ? null : body.toString();
+        }
+
+        @Override
+        public boolean isSelected(MessageObject message) {
+            return isInSelectionMode() && super.isSelected(message) && selectionAccount == message.currentAccount
+                    && selectionDialog == message.getDialogId();
+        }
+
+        @Override
+        protected CharSequence getSelectedText() {
+            if (selectedView == null || !isSelected(selectedView.getMessageObject())) return null;
+            CharSequence text = getText(selectedView, false);
+            if (text == null || selectionEnd < selectionStart || selectionEnd > text.length()
+                    || !android.text.TextUtils.equals(selectionText, text)) return null;
+            return text.subSequence(selectionStart, selectionEnd);
+        }
+
         public void select(ChatMessageCell cell, int start, int end) {
-            if (cell == null) {
+            if (cell == null || cell.getMessageObject() == null) {
                 return;
             }
             selectedView = cell;
-            selectedCellId = selectedView.getMessageObject().getId();
+            isDescription = isFactCheck = false;
             isRich = selectedView.getMessageObject().type == MessageObject.TYPE_ARTICLE && selectedView.getMessageObject().richLayout != null;
-            if (isRich) {
-                isDescription = false;
-                isFactCheck = false;
-            }
+            rememberSelection(cell);
             selectionStart = start;
             selectionEnd = end;
             invalidate();
@@ -2359,10 +2402,10 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 return null;
             }
             if (maybe ? maybeIsDescription : isDescription) {
-                return cell.getDescriptionlayout().getText();
+                return cell.getDescriptionlayout() == null ? "" : cell.getDescriptionlayout().getText();
             }
             if (maybe ? maybeIsFactCheck : isFactCheck) {
-                return cell.getFactCheckLayout().getText();
+                return cell.getFactCheckLayout() == null ? "" : cell.getFactCheckLayout().getText();
             }
             if (maybe ? maybeIsRich : isRich) {
                 RichMessageLayout rich = cell.getMessageObject().richLayout;
@@ -2391,7 +2434,6 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
         @Override
         protected void onTextSelected(ChatMessageCell newView, ChatMessageCell oldView) {
             boolean idChanged = oldView == null || (oldView.getMessageObject() != null && oldView.getMessageObject().getId() != newView.getMessageObject().getId());
-            selectedCellId = newView.getMessageObject().getId();
             try {
                 selectedCellEditDate = newView.getMessageObject().messageOwner.edit_date;
             } catch (Exception e) {
@@ -2401,6 +2443,8 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
             isDescription = maybeIsDescription;
             isFactCheck = maybeIsFactCheck;
             isRich = maybeIsRich;
+            rememberSelection(newView);
+            final MessageObject owner = newView.getMessageObject();
 
             Animator oldAnimator = animatorSparseArray.get(selectedCellId);
             if (oldAnimator != null) {
@@ -2410,6 +2454,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
 
             ValueAnimator animator = ValueAnimator.ofFloat(0, 1f);
             animator.addUpdateListener(animation -> {
+                if (selectedView != newView || newView.getMessageObject() != owner) return;
                 enterProgress = (float) animation.getAnimatedValue();
                 if (textSelectionOverlay != null) {
                     textSelectionOverlay.invalidate();
@@ -2419,9 +2464,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 }
             });
             animator.setDuration(250);
-            animator.start();
-
-            animatorSparseArray.put(selectedCellId, animator);
+            startSelectionAnimation(selectedCellId, animator);
 
             if (!idChanged) {
                 newView.setSelectedBackgroundProgress(0f);
@@ -2441,7 +2484,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 return;
             }
 
-            if (messageObject.getId() == selectedCellId) {
+            if (isSelected(messageObject)) {
                 int selectionStart = this.selectionStart - block.charactersOffset;
                 int selectionEnd = this.selectionEnd - block.charactersOffset;
                 selectionStart = Utilities.clamp(selectionStart, block.textLayout.getText().length(), 0);
@@ -2471,7 +2514,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
             if (messageObject == null) {
                 return;
             }
-            if (isDescription || isFactCheck || isRich || selectedView == null || selectedView.getMessageObject() == null || selectedView.getMessageObject().getId() != messageObject.getId()) {
+            if (isDescription || isFactCheck || isRich || selectedView == null || selectedView.getMessageObject() == null || !isSelected(messageObject)) {
                 return;
             }
 
@@ -2808,9 +2851,12 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
 
         @Override
         protected void onExitSelectionMode(boolean instant) {
-            if (selectedView != null && selectedView.isDrawingSelectionBackground() && !instant) {
+            selectionText = null;
+            if (!instant && selectedView != null && selectedView.isDrawingSelectionBackground()
+                    && isSelected(selectedView.getMessageObject())) {
                 final ChatMessageCell cell = selectedView;
-                final int id = selectedView.getMessageObject().getId();
+                final MessageObject owner = cell.getMessageObject();
+                final int id = owner.getId();
                 Animator oldAnimator = animatorSparseArray.get(id);
                 if (oldAnimator != null) {
                     oldAnimator.removeAllListeners();
@@ -2820,31 +2866,34 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
                 ValueAnimator animator = ValueAnimator.ofFloat(0.01f, 1f);
                 animator.addUpdateListener(animation -> {
                     float exit = (float) animation.getAnimatedValue();
-                    if (cell.getMessageObject() != null && cell.getMessageObject().getId() == id) {
+                    if (cell.getMessageObject() == owner) {
                         cell.setSelectedBackgroundProgress(exit);
                     }
                 });
                 animator.addListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
-                        cell.setSelectedBackgroundProgress(0.0f);
+                        if (cell.getMessageObject() == owner) cell.setSelectedBackgroundProgress(0.0f);
                     }
                 });
                 animator.setDuration(300);
-                animator.start();
-
-                animatorSparseArray.put(id, animator);
+                startSelectionAnimation(id, animator);
             }
         }
 
         public void onChatMessageCellAttached(ChatMessageCell chatMessageCell) {
-            if (chatMessageCell.getMessageObject() != null && chatMessageCell.getMessageObject().getId() == selectedCellId) {
+            if (isSelected(chatMessageCell.getMessageObject())) {
+                if (!android.text.TextUtils.equals(selectionText, getText(chatMessageCell, false))) {
+                    clear(true);
+                    return;
+                }
                 this.selectedView = chatMessageCell;
             }
         }
 
         public void onChatMessageCellDetached(ChatMessageCell chatMessageCell) {
-            if (chatMessageCell.getMessageObject() != null && chatMessageCell.getMessageObject().getId() == selectedCellId) {
+            if (chatMessageCell == maybeSelectedView) cancelTextSelectionRunnable();
+            if (chatMessageCell == selectedView) {
                 this.selectedView = null;
             }
         }
@@ -2902,10 +2951,20 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
             }
         }
 
+        private void startSelectionAnimation(int id, ValueAnimator animator) {
+            animatorSparseArray.put(id, animator);
+            animator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (animatorSparseArray.get(id) == animation) animatorSparseArray.remove(id);
+                }
+            });
+            animator.start();
+        }
+
         public void cancelAllAnimators() {
-            for (int i = 0; i < animatorSparseArray.size(); i++) {
-                Animator animator = animatorSparseArray.get(animatorSparseArray.keyAt(i));
-                animator.cancel();
+            for (int i = animatorSparseArray.size() - 1; i >= 0; i--) {
+                animatorSparseArray.valueAt(i).cancel();
             }
             animatorSparseArray.clear();
         }
@@ -2950,7 +3009,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
             if (!isRich || layout == null || selectedView == null || selectedView.getMessageObject() == null) {
                 return;
             }
-            if (selectedView.getMessageObject().getId() != messageObject.getId()) {
+            if (!isSelected(messageObject)) {
                 return;
             }
             if (messageObject.isOutOwner()) {
@@ -2991,7 +3050,7 @@ public abstract class TextSelectionHelper<Cell extends TextSelectionHelper.Selec
             try {
                 currentEditDate = messageObject.messageOwner.edit_date;
             } catch (Exception ignore) {}
-            if (selectedCellId == messageObject.getId()) {
+            if (isSelected(messageObject)) {
                 clear(true);
             }
         }

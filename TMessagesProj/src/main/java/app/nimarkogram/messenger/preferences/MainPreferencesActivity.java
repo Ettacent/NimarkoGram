@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.preferences;
 
+import org.telegram.tlgen.*;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.content.Context;
@@ -25,8 +26,10 @@ import androidx.recyclerview.widget.RecyclerView;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBarMenu;
@@ -83,6 +86,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     public static final int ID_ABOUT = 31;
     private static final int ID_HEADER = 32;
     private static final int ID_CHANNEL = 33;
+    private static final int ID_CHANGED_SWITCHES = 34;
     private SettingsHome home;
     private int channelRequest;
     private int channelGeneration;
@@ -103,8 +107,13 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     private boolean searching;
     private String searchQuery = "";
     private String searchText = "";
+    private boolean changedSwitchesQuery;
+    private long searchOwnerId;
+    private SavedSearch pendingSearch;
+    private boolean savedChangedOnly;
     private ActionBarMenuItem searchItem;
     private Runnable searchRefresh;
+    private int displayedSourceTitle;
 
     static UItem category(BaseFragment owner, int id, IconBackgroundColors colors, int icon, int title, int subtitle, String alias) {
         return SettingsActivity.SettingCell.Factory.of(
@@ -148,12 +157,16 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                 String query = SettingsSearchIndex.normalize(searchText);
                 if (TextUtils.equals(query, searchQuery)) return;
                 searchQuery = query;
+                changedSwitchesQuery = !query.isEmpty() && SettingsSearchIndex.normalizeForMatching(query)
+                        .equals(SettingsSearchIndex.normalizeForMatching(
+                                LocaleController.getString(R.string.NM_SettingsChangedSwitches)));
                 refreshSearch();
             }
         });
         searchItem.setSearchFieldHint(LocaleController.getString(R.string.NM_SettingsSearchHint));
         searchItem.setContentDescription(LocaleController.getString(R.string.Search));
         createSearchPanel((FrameLayout) view);
+        restoreSearch();
         return view;
     }
 
@@ -230,6 +243,10 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     private void fillSearchItems(ArrayList<UItem> items) {
         if (displayedQuery.isEmpty()) {
             items.add(new SearchHeading(LocaleController.getString(R.string.NM_SettingsQuickAccess)).setId(ID_HEADER));
+            items.add(SettingsActivity.SettingCell.Factory.of(ID_CHANGED_SWITCHES,
+                    IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom,
+                    R.drawable.msg_settings_solar, LocaleController.getString(R.string.NM_SettingsChangedSwitches), null));
+            items.add(UItem.asShadow(null));
             fillCategories(items);
             return;
         }
@@ -255,7 +272,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             } else {
                 description = TextUtils.join(LocaleController.isRTL ? " ‹ " : " › ", path);
             }
-            String label = entry.title().trim();
+            String label = entry.resultTitle(currentAccount).trim();
             String lower = label.toLowerCase();
             CharSequence title = lower.startsWith(displayedQuery) || lower.contains(word)
                     ? AndroidUtilities.generateSearchName(label, null, displayedQuery) : label;
@@ -483,6 +500,8 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         private final ArrayList<RectF> dividers = new ArrayList<>();
         private int dividerCount;
         private float visibleBottom = Float.MAX_VALUE;
+        private int downTop;
+        private float touchX, touchY;
 
         SearchResultsList() {
             super(MainPreferencesActivity.this, (items, adapter) -> fillSearchItems(items),
@@ -684,19 +703,54 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             return canOpen(child);
         }
 
+        private void checkPressedRow(int top) {
+            View pressed = getPressedChildView();
+            if (pressed == null) return;
+            float y = touchY - top;
+            if (y < 0 || y >= getHeight() || findChildViewUnder(touchX, y) != pressed) {
+                cancelClickRunnables(true);
+            }
+        }
+
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
+            int top = this == resultsList && searchPanel != null ? searchPanel.getTop() : 0;
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 cancelListPress(this);
                 if (event.getY() >= visibleBottom) return false;
+                downTop = top;
             }
-            return super.dispatchTouchEvent(event);
+            touchX = event.getX();
+            touchY = event.getY() + top;
+            int delta = top - downTop;
+            if (delta == 0) return super.dispatchTouchEvent(event);
+            checkPressedRow(top);
+            event.offsetLocation(0, delta);
+            try {
+                return super.dispatchTouchEvent(event);
+            } finally {
+                event.offsetLocation(0, -delta);
+            }
         }
     }
 
     private void createSearchPanel(FrameLayout root) {
         Context context = root.getContext();
         searchPanel = new FrameLayout(context) {
+            private int noticeTop;
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                if (this == searchPanel && top != noticeTop && resultsList.canScrollVertically(-1)
+                        && !resultsList.layoutManager.hasPendingScrollPosition()
+                        && !resultsList.layoutManager.isSmoothScrolling()) {
+                    resultsList.offsetChildrenVertical(noticeTop - top);
+                }
+                super.onLayout(changed, left, top, right, bottom);
+                if (this == searchPanel && top != noticeTop) resultsList.checkPressedRow(top);
+                noticeTop = top;
+            }
+
             @Override
             public boolean onInterceptTouchEvent(MotionEvent event) {
                 if (this != searchPanel || !canUseResults()) return true;
@@ -715,6 +769,16 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         searchPanel.addView(resultsList, new FrameLayout.LayoutParams(-1, -1));
         root.addView(searchPanel, new FrameLayout.LayoutParams(-1, -1));
         androidx.core.view.ViewCompat.requestApplyInsets(root);
+    }
+
+    @Override
+    public boolean canBeginSlide() {
+        return !searching && searchPage.getFloatValue() == 0f && super.canBeginSlide();
+    }
+
+    @Override
+    public boolean isSwipeBackEnabled(MotionEvent event) {
+        return canBeginSlide() && super.isSwipeBackEnabled(event);
     }
 
     private boolean canUseResults() {
@@ -739,6 +803,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         searchItem.getSearchContainer().setImportantForAccessibility(open
                 ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         if (open) {
+            bindSearchSession();
             if (reversing) {
                 EditText field = searchItem.getSearchField();
                 field.setText(searchText);
@@ -797,6 +862,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             }
             searchText = "";
             searchQuery = "";
+            changedSwitchesQuery = false;
             stopList(resultsList);
         }
     }
@@ -811,14 +877,18 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     }
 
     private List<SettingsSearchIndex.Entry> findMatches() {
-        return searchQuery.isEmpty() ? Collections.emptyList()
-                : SettingsSearchIndex.search(searchQuery, currentAccount);
+        if (searchQuery.isEmpty()) return Collections.emptyList();
+        if (changedSwitchesQuery) {
+            return ChangedSwitches.collect(currentAccount);
+        }
+        return SettingsSearchIndex.search(searchQuery, currentAccount);
     }
 
     private void showResults(List<SettingsSearchIndex.Entry> next, boolean animateRows, boolean resetPosition) {
         boolean replace = animateRows && resetPosition && resultsList.canScrollVertically(-1);
         if (animateRows) resultsList.beginResize(searchQuery.isEmpty() || !next.isEmpty());
         displayedQuery = searchQuery;
+        displayedSourceTitle = searchQuery.isEmpty() ? 0 : SettingsSearchIndex.sourceTitleRes(currentAccount);
         matches = next;
         if (!animateRows) resultsList.finishResize();
         if (replace) resultsList.adapter.crossfadeToUpdatedItems();
@@ -827,12 +897,24 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     }
 
     private void refreshSearch() {
+        refreshSearch(!searchQuery.isEmpty() && displayedQuery.equals(searchQuery)
+                && displayedSourceTitle != SettingsSearchIndex.sourceTitleRes(currentAccount));
+    }
+
+    private void refreshSearch(boolean sourceChanged) {
         if (resultsList == null || !searching) return;
-        cancelChannelRequest();
+        if (sourceChanged) {
+            List<SettingsSearchIndex.Entry> updated = findMatches();
+            if (matches.equals(updated) && !SettingsSearchIndex.hasSourceResult(updated)) {
+                displayedSourceTitle = SettingsSearchIndex.sourceTitleRes(currentAccount);
+                return;
+            }
+        }
+        if (!sourceChanged) cancelChannelRequest();
         cancelSearchRefresh();
         UniversalRecyclerView host = resultsList;
         cancelListTouch(host);
-        if (displayedQuery.equals(searchQuery)) return;
+        if (!sourceChanged && displayedQuery.equals(searchQuery)) return;
         searchRefresh = new Runnable() {
             @Override
             public void run() {
@@ -842,9 +924,9 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                     return;
                 }
                 searchRefresh = null;
-                boolean animate = canAnimateSearch() && host.isLaidOut();
+                boolean animate = !sourceChanged && canAnimateSearch() && host.isLaidOut();
                 if (!animate && host.isAnimating()) stopList(host);
-                showResults(findMatches(), animate, true);
+                showResults(findMatches(), animate, !sourceChanged);
             }
         };
         if (searchQuery.isEmpty()) host.postOnAnimation(searchRefresh);
@@ -875,17 +957,55 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         searchPanel = null;
         searching = false;
         searchQuery = "";
+        changedSwitchesQuery = false;
         home = null;
+    }
+
+    private void restoreSearch() {
+        SavedSearch saved = pendingSearch;
+        pendingSearch = null;
+        if (saved == null || !isSearchSessionCurrent()) return;
+        changedSwitchesQuery = savedChangedOnly;
+        searchText = savedChangedOnly ? LocaleController.getString(R.string.NM_SettingsChangedSwitches) : saved.text;
+        searchQuery = SettingsSearchIndex.normalize(searchText);
+        saved.restore(searchItem, resultsList, searchText);
     }
 
     @Override
     public void clearViews() {
+        if (searchItem != null) {
+            savedChangedOnly = changedSwitchesQuery;
+            pendingSearch = searching && isSearchSessionCurrent()
+                    ? new SavedSearch(searchItem.getSearchField(), displayedQuery.equals(searchQuery) ? resultsList : null,
+                            searchPanel.getTop(), item -> item instanceof SearchResultRow ? -item.id : item.id)
+                    : null;
+        }
         releaseHome();
         super.clearViews();
     }
 
+    private final NotificationCenter.NotificationCenterDelegate sourceObserver = (id, account, args) -> {
+        if (account == currentAccount && searching && !isPaused() && !isFinished
+                && !searchQuery.isEmpty() && searchRefresh == null
+                && displayedSourceTitle != SettingsSearchIndex.sourceTitleRes(currentAccount)) {
+            refreshSearch(true);
+        }
+    };
+
+    @Override
+    public boolean onFragmentCreate() {
+        if (!super.onFragmentCreate()) return false;
+        searchOwnerId = getUserConfig().getClientUserId();
+        getNotificationCenter().addWeakObserver(sourceObserver, NotificationCenter.appConfigUpdated);
+        getNotificationCenter().addWeakObserver(sourceObserver, NotificationCenter.currentUserPremiumStatusChanged);
+        return true;
+    }
+
     @Override
     public void onFragmentDestroy() {
+        pendingSearch = null;
+        getNotificationCenter().removeObserver(sourceObserver, NotificationCenter.appConfigUpdated);
+        getNotificationCenter().removeObserver(sourceObserver, NotificationCenter.currentUserPremiumStatusChanged);
         releaseHome();
         super.onFragmentDestroy();
     }
@@ -912,7 +1032,16 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     @Override
     public void onResume() {
         super.onResume();
+        if (searching && !isSearchSessionCurrent()) actionBar.closeSearchField(false);
         if (searching && resultsList != null) {
+            if (changedSwitchesQuery) {
+                String label = LocaleController.getString(R.string.NM_SettingsChangedSwitches);
+                if (!searchQuery.equals(SettingsSearchIndex.normalize(label))) {
+                    EditText input = searchItem.getSearchField();
+                    input.setText(label);
+                    input.selectAll();
+                }
+            }
             cancelSearchRefresh();
             showResults(findMatches(), false, !displayedQuery.equals(searchQuery));
             applySearchProgress();
@@ -952,12 +1081,12 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         return true;
     }
 
-    private boolean projectChannel(TLRPC.Chat chat) {
+    private boolean projectChannel(TLGen_Chat chat) {
         if (!ChatObject.isChannelAndNotMegaGroup(chat) || !chat.broadcast || chat.min
                 || ChatObject.isKickedFromChat(chat)) return false;
         if (SettingsLinks.CHANNEL.equalsIgnoreCase(chat.username)) return true;
         if (chat.usernames != null) {
-            for (TLRPC.TL_username name : chat.usernames) {
+            for (TLGen_Username name : chat.usernames) {
                 if (name.active && SettingsLinks.CHANNEL.equalsIgnoreCase(name.username)) return true;
             }
         }
@@ -968,7 +1097,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         if (!channelAvailable() || isPaused() || isFinished || !isLastFragment()
                 || channelTimeout != null || !getUserConfig().isClientActivated()) return;
         Object local = getMessagesController().getUserOrChat(SettingsLinks.CHANNEL);
-        if (local instanceof TLRPC.Chat chat && projectChannel(chat)) {
+        if (local instanceof TLGen_Chat chat && projectChannel(chat)) {
             getMessagesController().openChatOrProfileWith(null, chat, this, 1, false);
             return;
         }
@@ -979,7 +1108,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                 && navigation.getAsBoolean() && isLastFragment() && getUserConfig().getClientUserId() == uid
                 && getUserConfig().loginTime == login;
         final int generation = ++channelGeneration;
-        TLRPC.TL_contacts_resolveUsername req = new TLRPC.TL_contacts_resolveUsername();
+        TLMethod_contacts_resolveUsername req = new TLMethod_contacts_resolveUsername();
         req.username = SettingsLinks.CHANNEL;
         channelTimeout = () -> {
             if (generation != channelGeneration) return;
@@ -992,9 +1121,9 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             channelRequest = 0;
             cancelChannelRequest();
             if (!valid.getAsBoolean()) return;
-            if (error == null && response instanceof TLRPC.TL_contacts_resolvedPeer found
+            if (error == null && response instanceof TLGen_contacts_ResolvedPeer found
                     && found.peer != null && found.peer.channel_id > 0) {
-                for (TLRPC.Chat chat : found.chats) {
+                for (TLGen_Chat chat : found.chats) {
                     if (chat.id == found.peer.channel_id && projectChannel(chat)) {
                         getMessagesController().putChats(found.chats, false);
                         getMessagesController().openChatOrProfileWith(null, chat, this, 1, false);
@@ -1019,7 +1148,15 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     }
 
     private void openSearchEntry(SettingsSearchIndex.Entry entry) {
-        if (entry == null || isFinished || !SettingsSearchIndex.isAvailable(entry, currentAccount)) {
+        if (entry == null || isFinished || currentAccount != UserConfig.selectedAccount
+                || searchOwnerId != getUserConfig().getClientUserId()) return;
+        if (changedSwitchesQuery) {
+            List<SettingsSearchIndex.Entry> current = ChangedSwitches.collect(currentAccount);
+            if (!current.contains(entry)) {
+                showResults(current, false, false);
+                return;
+            }
+        } else if (!SettingsSearchIndex.isSearchable(entry, currentAccount)) {
             return;
         }
         switch (entry.screen) {
@@ -1146,6 +1283,13 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             return;
         }
         switch (uItem.id) {
+            case ID_CHANGED_SWITCHES:
+                if (canUseResults() && searchItem != null && displayedQuery.isEmpty() && searchQuery.isEmpty()) {
+                    EditText input = searchItem.getSearchField();
+                    input.setText(LocaleController.getString(R.string.NM_SettingsChangedSwitches));
+                    input.selectAll();
+                }
+                break;
             case ID_ABOUT:
                 presentFragment(new AboutPreferencesActivity());
                 break;

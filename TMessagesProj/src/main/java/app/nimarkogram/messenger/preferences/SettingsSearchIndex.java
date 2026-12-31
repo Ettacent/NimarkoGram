@@ -8,6 +8,7 @@ import app.nimarkogram.messenger.banners.BannerConfig;
 import app.nimarkogram.messenger.banners.BannerController;
 import app.nimarkogram.messenger.camera.CameraXUtils;
 import app.nimarkogram.messenger.utils.VibrateUtils;
+import app.nimarkogram.messenger.utils.ui.MainTabsManager;
 import app.nimarkogram.messenger.distribution.ClientRelays;
 
 import android.os.Build;
@@ -15,7 +16,6 @@ import android.util.SparseArray;
 import android.text.TextUtils;
 
 import org.telegram.messenger.LocaleController;
-import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.SettingsActivity;
@@ -64,6 +64,18 @@ final class SettingsSearchIndex {
     static final int ACTION_SOURCE = 101;
     static final int ACTION_RESTART = 102;
 
+    static boolean hasSourceResult(List<Entry> results) {
+        for (Entry entry : results) {
+            if (entry.screen == SCREEN_BOTTOM_TABS && entry.itemId == BottomTabsPreferencesActivity.ID_SHOW_SOURCE) return true;
+        }
+        return false;
+    }
+
+    static int sourceTitleRes(int account) {
+        return AppConfig.showMainTabs && UserConfig.isValidAccount(account)
+                ? MainTabsManager.INSTANCE.sourceTabTitle(account) : 0;
+    }
+
     static final class Entry {
         final int guid;
         final int screen;
@@ -102,25 +114,36 @@ final class SettingsSearchIndex {
             return LocaleController.getString(titleRes);
         }
 
+        String resultTitle(int account) {
+            if (screen == SCREEN_BOTTOM_TABS && itemId == BottomTabsPreferencesActivity.ID_SHOW_SOURCE) {
+                int source = sourceTitleRes(account);
+                if (source != 0) return LocaleController.formatString(R.string.NM_BT_ShowSourceButton, LocaleController.getString(source));
+            }
+            return title();
+        }
+
         String summary() {
             return summaryRes == 0 ? "" : LocaleController.getString(summaryRes);
         }
 
+        private int secondPathResource() {
+            return screen == SCREEN_INFO_CARDS && itemId == 0 && ClientPlugins.supported()
+                    ? R.string.NM_Cat_Appearance : pathSecondRes;
+        }
+
         String[] path() {
-            if (screen == SCREEN_INFO_CARDS && itemId == 0 && ClientPlugins.supported()) {
-                return new String[]{LocaleController.getString(R.string.Settings), LocaleController.getString(R.string.NM_Cat_Appearance)};
-            }
-            if (pathSecondRes != 0) {
-                return new String[]{LocaleController.getString(pathFirstRes), LocaleController.getString(pathSecondRes)};
+            int second = secondPathResource();
+            if (second != 0) {
+                return new String[]{LocaleController.getString(pathFirstRes), LocaleController.getString(second)};
             }
             return pathFirstRes == 0 ? null : new String[]{LocaleController.getString(pathFirstRes)};
         }
 
-        boolean matches(String normalizedQuery, String[] queryTokens, String[] transliteratedTokens) {
+        boolean matches(String normalizedQuery, String[] queryTokens, String[] transliteratedTokens, int account) {
             if (TextUtils.isEmpty(normalizedQuery)) {
                 return featured && (screen != SCREEN_INFO_CARDS || !ClientPlugins.supported());
             }
-            ensureSearchText();
+            ensureSearchText(account);
             for (int i = 0; i < queryTokens.length; i++) {
                 String token = queryTokens[i];
                 String transliteratedToken = transliteratedTokens[i];
@@ -136,16 +159,33 @@ final class SettingsSearchIndex {
             return true;
         }
 
-        private void ensureSearchText() {
+        private void ensureSearchText(int account) {
             String label = title();
             String description = summaryRes == 0 ? null : summary();
             String first = pathFirstRes == 0 ? null : LocaleController.getString(pathFirstRes);
-            String second = pathSecondRes == 0 ? null : LocaleController.getString(pathSecondRes);
+            int secondRes = secondPathResource();
+            String second = secondRes == 0 ? null : LocaleController.getString(secondRes);
             String extra = null;
-            if (screen == SCREEN_CHATS && itemId == 0) {
+            if (screen == SCREEN_BOTTOM_TABS && itemId == BottomTabsPreferencesActivity.ID_SHOW_SOURCE) {
+                extra = resultTitle(account);
+            } else if (screen == SCREEN_MESSAGE_MENU_ORDER && itemId == 0) {
+                extra = LocaleController.getString(R.string.NM_PV_OrderTitle);
+            } else if (titleRes == R.string.NM_Slider_RecentEmojisAndStickers) {
+                extra = LocaleController.getString(R.string.NM_CH_RecentEmojisStickers);
+            } else if (screen == SCREEN_CHATS && itemId == 0) {
                 extra = LocaleController.getString(R.string.NM_Cat_Chats);
             } else if (screen == SCREEN_CHATS && itemId == ChatsPreferencesActivity.localPremiumEmojisRow) {
                 extra = LocaleController.getString(R.string.NM_SettingsSectionGiftsEmoji);
+            } else if (screen == SCREEN_CHATS && itemId == ChatsPreferencesActivity.noiseSuppressionRow) {
+                extra = LocaleController.getString(R.string.AudioRecorderSettings) + " "
+                        + LocaleController.getString(R.string.AudioRecorderNoiseSuppressionRNNoise);
+            } else if (screen == SCREEN_ROUND_VIDEO && itemId == 101) {
+                extra = "Telegram NimarkoGram PiP " + LocaleController.getString(R.string.NM_CAM_TelegramPipHint);
+            } else if (screen == SCREEN_ROUND_VIDEO && itemId == 107) {
+                extra = LocaleController.getString(R.string.NM_RoundShapeCircle) + " "
+                        + LocaleController.getString(R.string.NM_RoundShapeHeart) + " "
+                        + LocaleController.getString(R.string.NM_RoundShapeHexagon) + " "
+                        + LocaleController.getString(R.string.NM_RoundShapeSquircle);
             } else if (screen == SCREEN_ROUND_VIDEO && titleRes == R.string.RoundVideoOutputResolution) {
                 extra = LocaleController.getString(R.string.NM_CAM_RoundVideoSize);
             } else if (screen == SCREEN_ROUND_VIDEO && titleRes == R.string.RoundVideoBitrate) {
@@ -174,6 +214,8 @@ final class SettingsSearchIndex {
                 extra = LocaleController.getString(R.string.NM_MessageMenuCompactLayout);
             } else if (titleRes == R.string.NM_MM_MessageMenuItems) {
                 extra = LocaleController.getString(R.string.NM_MessageMenuItems);
+            } else if (titleRes == R.string.NM_InAppNotifications || titleRes == R.string.NM_InAppNotificationsPreview) {
+                extra = GeneralPreferencesActivity.notificationSearchTerms();
             } else if (titleRes == R.string.NimarkoDisableVMAutoplay) {
                 extra = LocaleController.getString(R.string.NM_DisableVoiceAutoNext_SearchTerms);
             }
@@ -388,7 +430,10 @@ final class SettingsSearchIndex {
                 R.string.NM_CenterCameraControlButtons_Desc, R.drawable.camera_solar,
                 R.string.NM_Cat_Camera, R.string.NM_Category_Camera);
         row(entries, guid, SCREEN_CHATS, 55, R.string.NM_CAM_MultiMicrophone, R.string.NM_CAM_MultiMicrophoneDesc,
-                R.drawable.msg_msgbubble3_solar, R.string.NM_ChatsMedia, R.string.NM_SettingsSectionMediaPlayback);
+                R.drawable.msg_msgbubble3_solar, R.string.NM_ChatsMedia, R.string.AudioRecorderGeneral);
+        row(entries, guid, SCREEN_CHATS, ChatsPreferencesActivity.noiseSuppressionRow,
+                R.string.AudioRecorderNoiseSuppression, R.string.AudioRecorderGeneralInfo,
+                R.drawable.msg_msgbubble3_solar, R.string.NM_ChatsMedia, R.string.AudioRecorderGeneral);
         row(entries, guid, SCREEN_CHATS, 56, R.string.NimarkoDisableVMAutoplay, R.string.NM_DisableVoiceAutoNext_Desc,
                 R.drawable.msg_msgbubble3_solar, R.string.NM_ChatsMedia, R.string.NM_SettingsSectionMediaPlayback);
         row(entries, guid, SCREEN_CHATS, 57, R.string.NM_DocViewerTitle, R.string.NM_DocViewerDescription,
@@ -399,6 +444,8 @@ final class SettingsSearchIndex {
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Category_Camera);
         row(entries, guid, SCREEN_ROUND_VIDEO, 0, R.string.NM_CAM_RecorderSettings, R.string.NM_SettingsSummaryRoundVideo,
                 R.drawable.camera_solar, R.string.NM_Cat_Camera, R.string.NM_Header_Videomessages);
+        row(entries, guid, SCREEN_ROUND_VIDEO, 107, R.string.NM_RoundShapePicker, 0,
+                R.drawable.camera_solar, R.string.NM_CAM_RecorderSettings, R.string.NM_CAM_RecordingOptions);
         row(entries, guid, SCREEN_ROUND_VIDEO, 101, R.string.NM_CAM_Recorder, R.string.NM_PV_Recorder,
                 R.drawable.camera_solar, R.string.NM_CAM_RecorderSettings, R.string.NM_CAM_RecordingOptions);
         rows(entries, guid, SCREEN_ROUND_VIDEO, R.drawable.camera_solar,
@@ -497,7 +544,7 @@ final class SettingsSearchIndex {
                 1, R.string.Emoji,
                 2, R.string.AccDescrStickers);
 
-        row(entries, guid, SCREEN_PLUGINS, 2, R.string.PluginsEngine, R.string.NM_CP_PluginsEngine,
+        row(entries, guid, SCREEN_PLUGINS, 2, R.string.PluginsEngine, 0,
                 R.drawable.msg_plugins, R.string.Plugins, 0);
         rows(entries, guid, SCREEN_PLUGIN_SETTINGS, R.drawable.msg_plugins,
                 R.string.Plugins, R.string.PluginsEngine,
@@ -710,6 +757,28 @@ final class SettingsSearchIndex {
         return search(query, UserConfig.selectedAccount);
     }
 
+    private static final int[] CHAT_ACTIONS = {
+            R.string.NM_JumpToBeginning, R.string.NM_DeleteAllFromSelf, R.string.SavedMessages,
+            R.string.NM_CMS_TelegramBrowser, R.string.NM_AdminActions, R.string.Reactions,
+            R.string.ChannelPermissions, R.string.ChannelAdministrators, R.string.ChannelMembers,
+            R.string.StatisticsAndBoosts, R.string.EventLog
+    };
+    private static final int[] SHARE_TARGETS = {
+            R.string.RepostToStory, R.string.FilterChats, R.string.FilterGroups,
+            R.string.FilterChannels, R.string.FilterBots, R.string.StickersName
+    };
+
+    private static void matchMenu(List<Entry> results, Entry menu, int[] labels, String query, int account) {
+        if (menu == null || results.contains(menu) || !isAvailable(menu, account)) return;
+        for (int label : labels) {
+            String name = normalizeForMatching(LocaleController.getString(label));
+            if (name.equals(query) || query.length() >= 3 && name.contains(query)) {
+                results.add(menu);
+                return;
+            }
+        }
+    }
+
     static List<Entry> search(String query, int account) {
         ArrayList<Entry> result = new ArrayList<>();
         String normalizedQuery = normalizeForMatching(query);
@@ -721,13 +790,18 @@ final class SettingsSearchIndex {
         }
         int matchedSections = 0;
         for (Entry entry : ENTRIES) {
-            if (!isAvailable(entry, account)) {
+            if (!isSearchable(entry, account)) {
                 continue;
             }
-            if (entry.matches(normalizedQuery, queryTokens, transliteratedTokens)) {
+            if (entry.matches(normalizedQuery, queryTokens, transliteratedTokens, account)) {
                 if (entry.section) result.add(matchedSections++, entry);
                 else result.add(entry);
             }
+        }
+        if (!normalizedQuery.isEmpty()) {
+            SparseArray<Entry> chats = ROWS.get(SCREEN_CHATS);
+            matchMenu(result, chats.get(19), CHAT_ACTIONS, normalizedQuery, account);
+            matchMenu(result, chats.get(36), SHARE_TARGETS, normalizedQuery, account);
         }
         return result;
     }
@@ -742,6 +816,13 @@ final class SettingsSearchIndex {
         if (TextUtils.isEmpty(item.text) && !(screen == SCREEN_CAMERA && item.id == CameraPreferencesActivity.cameraImprovementsRow)) return null;
         Entry entry = findEntry(screen, item);
         return entry != null && entry.itemId == item.id ? entry : null;
+    }
+
+    static boolean isSearchable(Entry entry, int account) {
+        if (!isAvailable(entry, account)) return false;
+        if (entry.screen != SCREEN_MESSAGE_FILTERS || entry.itemId == 0 || entry.titleRes == R.string.NM_MF_Filter) return true;
+        return AppConfig.isEnableMsgFilters()
+                && (entry.titleRes != R.string.NM_MF_RegexPatterns || AppConfig.isMsgFiltersUseRegex());
     }
 
     static boolean isAvailable(Entry entry) {
@@ -773,18 +854,18 @@ final class SettingsSearchIndex {
                 if (id == 37 || id == 71) return VibrateUtils.hasVibrator();
                 break;
             case SCREEN_ROUND_VIDEO:
-                if (id == 4) return true;
+                if (id == 4 || id == 107) return true;
                 if (id == 101) return InstantCameraViewBase.hasTelegramRecorderSettings();
                 boolean telegram = InstantCameraViewBase.isCamera2Enabled(account);
                 if (id >= 102 && id <= 105) return telegram;
                 if (telegram) return false;
-                if (id == 3) return CameraXUtils.isCurrentCameraCameraX() || AppConfig.cameraType == AppConfig.CAMERA_2;
+                if (id == 3 || id == 24) return CameraXUtils.isCurrentCameraCameraX() || AppConfig.cameraType == AppConfig.CAMERA_2;
                 if (id == 17 || id == 18) return true;
                 return CameraXUtils.isCurrentCameraCameraX();
             case SCREEN_CAMERA:
                 boolean cameraX = CameraXUtils.isCurrentCameraCameraX();
                 boolean advanced = cameraX || AppConfig.cameraType == AppConfig.CAMERA_2;
-                if (id == 1) return BuildVars.DEBUG_VERSION;
+                if (id == 1) return CameraXUtils.useInAppAttachmentCamera();
                 if (id == 2) return CameraXUtils.isCameraXSupported();
                 if (id == 6 || id == 7 || id == 8 || id >= 11 && id <= 16) return advanced;
                 if (id == 23) return !AppConfig.centerCameraControlButtons;

@@ -1,0 +1,23 @@
+Subject: Read the chapters of one MOV text track
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index c1d238f5a794..b59295239932 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -10716,6 +10716,7 @@
+     int64_t cur_pos;
+     int i, j;
+     int chapter_track;
++    int text_tracks = 0;
+
+     for (j = 0; j < mov->nb_chapter_tracks; j++) {
+         AVStream *st = NULL;
+@@ -10750,7 +10751,7 @@
+                 if (ff_add_attached_pic(s, st, sc->pb, NULL, sample->size) < 0)
+                     goto finish;
+             }
+-        } else {
++        } else if (!text_tracks++) {
+             st->codecpar->codec_type = AVMEDIA_TYPE_DATA;
+             st->codecpar->codec_id = AV_CODEC_ID_BIN_DATA;
+             st->discard = AVDISCARD_ALL;

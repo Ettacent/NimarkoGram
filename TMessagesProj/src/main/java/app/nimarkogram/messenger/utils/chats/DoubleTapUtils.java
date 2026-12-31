@@ -5,8 +5,7 @@ package app.nimarkogram.messenger.utils.chats;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import org.telegram.messenger.SendMessagesHelper;
-import org.telegram.messenger.UserConfig;
+import org.telegram.ui.ChatActivity;
 import android.view.View;
 
 import app.nimarkogram.messenger.AppConfig;
@@ -159,7 +158,8 @@ public final class DoubleTapUtils {
             case AppConfig.DTAP_REPLY:
                 return !message.isSending() && message.getId() > 0 && !message.isSponsored();
             case AppConfig.DTAP_SAVE:
-                return !message.isSending() && !message.isSponsored() && !message.isSecret();
+                return message.messageOwner != null && message.getId() > 0 && !message.scheduled
+                        && !message.isSending() && message.canForwardMessage();
             case AppConfig.DTAP_EDIT:
                 return message.canEditMessage(null);
             case AppConfig.DTAP_EDIT_OR_REACTION:
@@ -183,13 +183,11 @@ public final class DoubleTapUtils {
                     return true;
                 }
                 case AppConfig.DTAP_SAVE: {
-
-                    long selfId = UserConfig.getInstance(message.currentAccount).getClientUserId();
-                    long targetId = AppConfig.getEffectiveSavedMessagesDialogId(message.currentAccount, selfId);
-                    ArrayList<MessageObject> list = new ArrayList<>();
-                    list.add(message);
-                    SendMessagesHelper.getInstance(message.currentAccount)
-                            .sendMessage(list, targetId, false, false, true, 0, null, -1, 0L);
+                    if (chatActivity instanceof ChatActivity host) {
+                        ArrayList<MessageObject> list = new ArrayList<>();
+                        list.add(message);
+                        ChatHelper2.saveMessages(host, list, false, null, null);
+                    }
                     return true;
                 }
                 case AppConfig.DTAP_EDIT: {

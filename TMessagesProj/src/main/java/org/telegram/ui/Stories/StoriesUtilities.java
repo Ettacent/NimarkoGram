@@ -56,6 +56,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
@@ -463,7 +464,7 @@ public class StoriesUtilities {
         }
 
         params.globalState = globalState == StoriesController.STATE_READ ? STATE_READ : STATE_HAS_UNREAD;
-        TL_stories.PeerStories userStories = storiesController.getStories(params.dialogId);
+        TLGen_PeerStories userStories = storiesController.getStories(params.dialogId);
         if (userStories == null) {
             userStories = storiesController.getStoriesFromFullPeer(params.dialogId);
         }
@@ -573,7 +574,7 @@ public class StoriesUtilities {
             return STATE_EMPTY;
         }
         if (dialogId > 0) {
-            TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
+            TLGen_User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
             if (dialogId != UserConfig.getInstance(UserConfig.selectedAccount).clientUserId && user != null && user.stories_max_id != null && user.stories_max_id.max_id > 0 && !user.stories_unavailable) {
                 int maxReadId = storiesController.dialogIdToMaxReadId.get(dialogId, 0);
                 if (user.stories_max_id.live) {
@@ -588,7 +589,7 @@ public class StoriesUtilities {
                 return STATE_EMPTY;
             }
         } else {
-            TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
+            TLGen_Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
             if (chat != null && chat.stories_max_id != null && chat.stories_max_id.max_id > 0 && !chat.stories_unavailable) {
                 int maxReadId = storiesController.dialogIdToMaxReadId.get(dialogId, 0);
                 if (chat.stories_max_id.live) {
@@ -1088,13 +1089,13 @@ public class StoriesUtilities {
         return ConnectionsManager.getInstance(UserConfig.selectedAccount).getCurrentTime() > storyItem.expire_date + 86400;
     }
 
-    public static void applyViewedUser(TL_stories.StoryItem storyItem, TLRPC.User currentUser) {
+    public static void applyViewedUser(TL_stories.StoryItem storyItem, TLGen_User currentUser) {
         if (currentUser == null) {
             return;
         }
         if (storyItem.dialogId == UserConfig.getInstance(UserConfig.selectedAccount).clientUserId && !hasExpiredViews(storyItem)) {
             if (storyItem.views == null) {
-                storyItem.views = new TL_stories.TL_storyViews();
+                storyItem.views = new TLGen_StoryViews_storyViews();
             }
             if (storyItem.views.views_count == 0) {
                 storyItem.views.views_count = 1;
@@ -1136,19 +1137,110 @@ public class StoriesUtilities {
         return filterSize + "_" + filterSize;
     }
 
-    public static class EnsureStoryFileLoadedObject {
+    public static final class PendingOpen {
+        private final java.lang.ref.WeakReference<BaseFragment> root;
+        private final java.lang.ref.WeakReference<BaseFragment> page;
+        private final java.lang.ref.WeakReference<Object> window;
+        private final long generation;
+        private final long foreground = app.nimarkogram.messenger.utils.UiAnimationClock.foregroundGeneration();
 
-        long dialogId;
-        StoriesController storiesController;
-
-        private EnsureStoryFileLoadedObject(StoriesController storiesController, long dialogId) {
-            this.dialogId = dialogId;
-            this.storiesController = storiesController;
+        public PendingOpen() {
+            BaseFragment top = LaunchActivity.getLastFragment();
+            BaseFragment visible = LaunchActivity.getLastFragmentIncludeMainTabs();
+            root = top == null ? null : new java.lang.ref.WeakReference<>(top);
+            page = visible == null ? null : new java.lang.ref.WeakReference<>(visible);
+            generation = visible == null ? 0 : visible.getHeaderMenuSourceGeneration();
+            window = new java.lang.ref.WeakReference<>(window(top, visible));
         }
 
-        public Runnable runnable;
-        private boolean cancelled = false;
-        ImageReceiver imageReceiver;
+        private static Object layer(BaseFragment fragment) {
+            if (fragment == null) return null;
+            android.app.Dialog dialog = fragment.getVisibleDialog();
+            return dialog != null && dialog.isShowing() ? dialog : fragment.getLastSheet();
+        }
+
+        private static Object window(BaseFragment top, BaseFragment visible) {
+            Object active = LaunchActivity.instance == null ? null : LaunchActivity.instance.getVisibleDialog();
+            if (active == null && top != null && top.getParentLayout() instanceof org.telegram.ui.ActionBar.ActionBarLayout layout
+                    && layout.hasShownLayoutSheet()) active = layer(layout.getSheetFragment(false));
+            if (active == null) active = layer(top);
+            if (active == null && top != visible) active = layer(visible);
+            return active == null ? PendingOpen.class : active;
+        }
+
+        public boolean current() {
+            if (foreground < 0 || foreground != app.nimarkogram.messenger.utils.UiAnimationClock.foregroundGeneration()) return false;
+            BaseFragment top = LaunchActivity.getLastFragment();
+            BaseFragment visible = LaunchActivity.getLastFragmentIncludeMainTabs();
+            return (root == null ? top == null : top != null && top == root.get())
+                    && (page == null ? visible == null : visible != null && visible == page.get())
+                    && (top == null || !top.isFinished && !top.isRemovingFromStack())
+                    && (visible == null || !visible.isFinished && !visible.isRemovingFromStack()
+                        && generation == visible.getHeaderMenuSourceGeneration())
+                    && (!(top instanceof org.telegram.ui.MainTabsActivity tabs) || visible != null && !tabs.isPageTransitionRunning())
+                    && window.get() == window(top, visible);
+        }
+    }
+
+    static final class StoryLoading implements Runnable {
+        private static final java.util.WeakHashMap<StoriesController, android.util.LongSparseArray<Object>> owners = new java.util.WeakHashMap<>();
+        private final StoriesController controller;
+        private final long dialogId;
+        private final Object token = new Object();
+        private final PendingOpen screen = new PendingOpen();
+
+        StoryLoading(StoriesController controller, long dialogId) {
+            this.controller = controller;
+            this.dialogId = dialogId;
+            owners.computeIfAbsent(controller, ignored -> new android.util.LongSparseArray<>()).put(dialogId, token);
+        }
+
+        boolean canOpen() {
+            return current() && screen.current();
+        }
+
+        boolean current() {
+            android.util.LongSparseArray<Object> map = owners.get(controller);
+            return map != null && map.get(dialogId) == token;
+        }
+
+        @Override public void run() {
+            AndroidUtilities.cancelRunOnUIThread(this);
+            if (!current()) return;
+            owners.get(controller).remove(dialogId);
+            controller.setLoading(dialogId, false);
+        }
+    }
+
+    public static class EnsureStoryFileLoadedObject {
+        private StoryLoading loading;
+        private Runnable onAbort;
+
+        private final long dialogId;
+        private final int account;
+        private final int login;
+        private final long user;
+        private final long session;
+        private final StoriesController storiesController;
+        public volatile Runnable runnable;
+        private boolean cancelled;
+        private ImageReceiver imageReceiver;
+        private final Runnable timeout = this::finish;
+
+        private EnsureStoryFileLoadedObject(int account, StoriesController storiesController, long dialogId, Runnable onReady) {
+            this.account = account;
+            this.storiesController = storiesController;
+            this.dialogId = dialogId;
+            this.runnable = onReady;
+            user = UserConfig.getInstance(account).getClientUserId();
+            login = UserConfig.getInstance(account).loginTime;
+            session = app.nimarkogram.messenger.notifications.InAppNotifications.session(account);
+        }
+
+        private boolean sameLogin() {
+            return UserConfig.getInstance(account).loginTime == login
+                    && app.nimarkogram.messenger.notifications.InAppNotifications.isCurrent(account, user, session);
+        }
 
         private void finish() {
             if (runnable == null) return;
@@ -1158,103 +1250,129 @@ public class StoriesUtilities {
             ImageReceiver receiver = imageReceiver;
             imageReceiver = null;
             if (receiver != null) AndroidUtilities.runOnUIThread(receiver::onDetachedFromWindow);
-            if (!cancelled) callback.run();
+            Runnable abort = onAbort;
+            onAbort = null;
+            boolean same = sameLogin();
+            if (loading != null && (!loading.canOpen() || !same || cancelled || account != UserConfig.selectedAccount)) {
+                loading.run();
+                if (abort != null) abort.run();
+                return;
+            }
+            if (!same) return;
+            if (cancelled || account != UserConfig.selectedAccount) {
+                storiesController.setLoading(dialogId, false);
+            } else {
+                callback.run();
+            }
         }
 
-        private final Runnable timeout = this::finish;
-
         public void cancel() {
-            if (cancelled) return;
+            if (runnable == null && loading != null) loading.run();
+            if (cancelled || runnable == null) return;
             cancelled = true;
             finish();
-            storiesController.setLoading(dialogId, false);
+        }
+
+        private boolean isCached(FileLoader loader, TLRPC.Document video, TLRPC.PhotoSize photo) {
+            try {
+                loader.getFileDatabase().ensureDatabaseCreated();
+                if (runnable == null) return false;
+                File file = loader.getPathToAttach(video != null ? video : photo, "", false, false);
+                if (runnable == null) return false;
+                if (file != null && file.isFile() && file.length() > 0) return true;
+                if (video == null || runnable == null) return false;
+                file = loader.getPathToAttach(video, "", true, false);
+                if (file == null || runnable == null) return false;
+                String name = file.getName();
+                int index = name.lastIndexOf('.');
+                if (index <= 0) return false;
+                File temp = new File(file.getParentFile(), name.substring(0, index) + ".temp");
+                return temp.isFile() && temp.length() > 0;
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+                return false;
+            }
+        }
+
+        private void fetch(boolean cached, TL_stories.StoryItem item, TLRPC.Document video, TLRPC.Photo photo, TLRPC.PhotoSize size) {
+            if (runnable == null) return;
+            if (cached || loading != null && !loading.canOpen() || !sameLogin() || account != UserConfig.selectedAccount) {
+                finish();
+                return;
+            }
+            ImageReceiver receiver = new ImageReceiver() {
+                @Override
+                protected boolean setImageBitmapByKey(Drawable drawable, String key, int type, boolean memCache, int guid) {
+                    boolean accepted = super.setImageBitmapByKey(drawable, key, type, memCache, guid);
+                    if (accepted && imageReceiver == this) finish();
+                    return accepted;
+                }
+            };
+            imageReceiver = receiver;
+            receiver.setCurrentAccount(account);
+            receiver.setAllowLoadingOnAttachedOnly(true);
+            receiver.onAttachedToWindow();
+            if (runnable == null) return;
+            String filter = getStoryImageFilter();
+            if (video != null) {
+                receiver.setImage(ImageLocation.getForDocument(video), filter + "_pframe", null, null, null, 0, null, item, 0);
+            } else {
+                receiver.setImage(null, null, ImageLocation.getForPhoto(size, photo), filter, null, null, null, 0, null, item, 0);
+            }
         }
     }
 
-    public static EnsureStoryFileLoadedObject ensureStoryFileLoaded(TL_stories.PeerStories stories, Runnable onDoneOrTimeout) {
-        if (stories == null || stories.stories.isEmpty() || DialogObject.getPeerDialogId(stories.peer) == UserConfig.getInstance(UserConfig.selectedAccount).clientUserId) {
+    public static EnsureStoryFileLoadedObject ensureStoryFileLoaded(TLGen_PeerStories stories, Runnable onDoneOrTimeout) {
+        return ensureStoryFileLoaded(UserConfig.selectedAccount, stories, onDoneOrTimeout);
+    }
+
+    static EnsureStoryFileLoadedObject ensureStoryFileLoaded(int account, TLGen_PeerStories stories, Runnable onDoneOrTimeout) {
+        return ensureStoryFileLoaded(account, stories, onDoneOrTimeout, null, null);
+    }
+
+    static EnsureStoryFileLoadedObject ensureStoryFileLoaded(int account, TLGen_PeerStories stories, Runnable onDoneOrTimeout, StoryLoading loading, Runnable onAbort) {
+        if (stories == null || stories.stories.isEmpty() || DialogObject.getPeerDialogId(stories.peer) == UserConfig.getInstance(account).clientUserId) {
             onDoneOrTimeout.run();
             return null;
         }
-        TL_stories.StoryItem storyItem = null;
-        StoriesController storiesController = MessagesController.getInstance(UserConfig.selectedAccount).storiesController;
-        int maxReadId = storiesController.dialogIdToMaxReadId.get(DialogObject.getPeerDialogId(stories.peer));
-
-        for (int i = 0; i < stories.stories.size(); i++) {
-            if (stories.stories.get(i).id > maxReadId) {
-                storyItem = stories.stories.get(i);
+        final long dialogId = DialogObject.getPeerDialogId(stories.peer);
+        StoriesController controller = MessagesController.getInstance(account).storiesController;
+        int maxReadId = controller.dialogIdToMaxReadId.get(dialogId);
+        TL_stories.StoryItem first = null;
+        for (TL_stories.StoryItem candidate : stories.stories) {
+            if (candidate == null) continue;
+            if (first == null) first = candidate;
+            if (candidate.id > maxReadId) {
+                first = candidate;
                 break;
             }
         }
-        if (storyItem == null) {
-            storyItem = stories.stories.get(0);
+        final TL_stories.StoryItem item = first;
+        TLRPC.MessageMedia media = item == null ? null : item.media;
+        TLRPC.Document video = media == null ? null : media.document;
+        TLRPC.Photo photo = media == null ? null : media.photo;
+        TLRPC.PhotoSize size = video == null && photo != null && photo.sizes != null
+                ? FileLoader.getClosestPhotoSizeWithSize(photo.sizes, Integer.MAX_VALUE) : null;
+        if (video == null && size == null) {
+            onDoneOrTimeout.run();
+            return null;
         }
-
-        if (storyItem.media != null && storyItem.media.document != null) {
-            File file = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(storyItem.media.document, "", false);
-            if (file != null && file.exists()) {
-                onDoneOrTimeout.run();
-                return null;
+        final EnsureStoryFileLoadedObject request = new EnsureStoryFileLoadedObject(account, controller, dialogId, onDoneOrTimeout);
+        request.loading = loading;
+        request.onAbort = onAbort;
+        AndroidUtilities.runOnUIThread(request.timeout, 3000);
+        final FileLoader loader = FileLoader.getInstance(account);
+        if (!loader.getFileDatabase().getQueue().postRunnable(() -> {
+            if (request.runnable == null) return;
+            boolean cached = request.sameLogin() && request.isCached(loader, video, size);
+            if (request.runnable != null) {
+                AndroidUtilities.runOnUIThread(() -> request.fetch(cached, item, video, photo, size));
             }
-            file = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(storyItem.media.document, "", true);
-            try {
-                if (file != null) {
-                    int index = file.getName().lastIndexOf(".");
-                    if (index > 0) {
-                        file = new File(file.getParentFile(), file.getName().substring(0, index) + ".temp");
-                        if (file.exists() && file.length() > 0) {
-                            onDoneOrTimeout.run();
-                            return null;
-                        }
-                    }
-                }
-            } catch (Exception e) {
-
-            }
-        } else {
-            TLRPC.Photo photo = storyItem.media != null ? storyItem.media.photo : null;
-            if (photo != null && photo.sizes != null) {
-                TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, Integer.MAX_VALUE);
-                File file = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(size, "", false);
-                if (file != null && file.exists()) {
-                    onDoneOrTimeout.run();
-                    return null;
-                }
-            } else {
-                onDoneOrTimeout.run();
-                return null;
-            }
+        })) {
+            request.finish();
+            return null;
         }
-
-        EnsureStoryFileLoadedObject ensureStoryFileLoadedObject = new EnsureStoryFileLoadedObject(storiesController, DialogObject.getPeerDialogId(stories.peer));
-        ensureStoryFileLoadedObject.runnable = onDoneOrTimeout;
-        AndroidUtilities.runOnUIThread(ensureStoryFileLoadedObject.timeout, 3000);
-        ensureStoryFileLoadedObject.imageReceiver = new ImageReceiver() {
-            @Override
-            protected boolean setImageBitmapByKey(Drawable drawable, String key, int type, boolean memCache, int guid) {
-                boolean res = super.setImageBitmapByKey(drawable, key, type, memCache, guid);
-                if (res) ensureStoryFileLoadedObject.finish();
-                return res;
-            }
-        };
-        ensureStoryFileLoadedObject.imageReceiver.setAllowLoadingOnAttachedOnly(true);
-        ensureStoryFileLoadedObject.imageReceiver.onAttachedToWindow();
-
-        String filter = getStoryImageFilter();
-
-        if (storyItem.media != null && storyItem.media.document != null) {
-            ensureStoryFileLoadedObject.imageReceiver.setImage(ImageLocation.getForDocument(storyItem.media.document), filter + "_pframe", null, null, null, 0, null, storyItem, 0);
-        } else {
-            TLRPC.Photo photo = storyItem.media != null ? storyItem.media.photo : null;
-            if (photo != null && photo.sizes != null) {
-                TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, Integer.MAX_VALUE);
-                ensureStoryFileLoadedObject.imageReceiver.setImage(null, null, ImageLocation.getForPhoto(size, photo), filter, null, null, null, 0, null, storyItem, 0);
-            } else {
-                ensureStoryFileLoadedObject.finish();
-                return null;
-            }
-        }
-        return ensureStoryFileLoadedObject;
+        return request;
     }
 
     public static class AvatarStoryParams {
@@ -1361,7 +1479,7 @@ public class StoriesUtilities {
         Runnable longPressRunnable;
         public View child;
 
-        public boolean isAvatarClickable(long dialogId, TLRPC.Chat chat, TLRPC.User user) {
+        public boolean isAvatarClickable(long dialogId, TLGen_Chat chat, TLGen_User user) {
             return false;
         }
 
@@ -1378,8 +1496,8 @@ public class StoriesUtilities {
             child = view;
             StoriesController storiesController = MessagesController.getInstance(UserConfig.selectedAccount).getStoriesController();
             if (event.getAction() == MotionEvent.ACTION_DOWN && originalAvatarRect.contains(event.getX(), event.getY())) {
-                TLRPC.User user = null;
-                TLRPC.Chat chat = null;
+                TLGen_User user = null;
+                TLGen_Chat chat = null;
                 if (dialogId > 0) {
                     user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(dialogId);
                 } else {
@@ -1486,13 +1604,13 @@ public class StoriesUtilities {
                     return;
                 }
                 if (dialogId > 0) {
-                    TLRPC.User user = messagesController.getUser(dialogId);
+                    TLGen_User user = messagesController.getUser(dialogId);
                     if (user != null && !user.stories_unavailable && user.stories_max_id != null && user.stories_max_id.max_id > 0) {
                         new UserStoriesLoadOperation().load(dialogId, view, this);
                         return;
                     }
                 } else {
-                    TLRPC.Chat chat = messagesController.getChat(-dialogId);
+                    TLGen_Chat chat = messagesController.getChat(-dialogId);
                     if (chat != null && !chat.stories_unavailable && chat.stories_max_id != null && chat.stories_max_id.max_id > 0) {
                         new UserStoriesLoadOperation().load(dialogId, view, this);
                         return;
@@ -1549,7 +1667,9 @@ public class StoriesUtilities {
         private AvatarStoryParams params;
         private View view;
         private int reqId;
+        private boolean answered;
         private EnsureStoryFileLoadedObject pendingImage;
+        private StoryLoading loading;
         private final Runnable finishLoading = this::finish;
 
         void load(long dialogId, View view, AvatarStoryParams params) {
@@ -1562,9 +1682,10 @@ public class StoriesUtilities {
             this.view = view;
             params.operation = this;
             MessagesController controller = MessagesController.getInstance(currentAccount);
+            loading = new StoryLoading(controller.getStoriesController(), dialogId);
             controller.getStoriesController().setLoading(dialogId, true);
             view.invalidate();
-            TL_stories.TL_stories_getPeerStories req = new TL_stories.TL_stories_getPeerStories();
+            TLMethod_stories_getPeerStories req = new TLMethod_stories_getPeerStories();
             req.peer = controller.getInputPeer(dialogId);
             reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, this);
         }
@@ -1585,14 +1706,16 @@ public class StoriesUtilities {
         }
 
         private boolean current() {
-            return params != null && params.operation == this && params.dialogId == dialogId
+            return params != null && params.operation == this && params.dialogId == dialogId && loading.canOpen()
                     && currentAccount == UserConfig.selectedAccount && sameLogin()
                     && view.isAttachedToWindow() && view.isShown() && view.getWindowVisibility() == View.VISIBLE;
         }
 
         private void onResponse(TLObject response) {
+            if (answered) return;
+            answered = true;
             reqId = 0;
-            if (!current() || !(response instanceof TL_stories.TL_stories_peerStories result)
+            if (!current() || !(response instanceof TLGen_stories_PeerStories result)
                     || result.stories == null || DialogObject.getPeerDialogId(result.stories.peer) != dialogId) {
                 finish();
                 return;
@@ -1606,18 +1729,18 @@ public class StoriesUtilities {
                     finish();
                     return;
                 }
-                pendingImage = ensureStoryFileLoaded(result.stories, this::open);
+                pendingImage = ensureStoryFileLoaded(currentAccount, result.stories, this::open, loading, this::finish);
                 return;
             }
             if (dialogId > 0) {
-                TLRPC.User user = controller.getUser(dialogId);
+                TLGen_User user = controller.getUser(dialogId);
                 if (user != null) {
                     user.stories_unavailable = true;
                     MessagesStorage.getInstance(currentAccount).putUsersAndChats(Collections.singletonList(user), null, false, true);
                     controller.putUser(user, false);
                 }
             } else if (dialogId < 0) {
-                TLRPC.Chat chat = controller.getChat(-dialogId);
+                TLGen_Chat chat = controller.getChat(-dialogId);
                 if (chat != null) {
                     chat.stories_unavailable = true;
                     MessagesStorage.getInstance(currentAccount).putUsersAndChats(null, Collections.singletonList(chat), false, true);
@@ -1639,10 +1762,8 @@ public class StoriesUtilities {
         private void finish() {
             if (params == null) return;
             AndroidUtilities.cancelRunOnUIThread(finishLoading);
-            if (params.operation == this) {
-                params.operation = null;
-                if (sameLogin()) MessagesController.getInstance(currentAccount).getStoriesController().setLoading(dialogId, false);
-            }
+            if (params.operation == this) params.operation = null;
+            loading.run();
             params = null;
             pendingImage = null;
             view.invalidate();
@@ -1698,11 +1819,11 @@ public class StoriesUtilities {
             tools.paint.setStrokeCap(Paint.Cap.ROUND);
         }
 
-        public void setUser(TLRPC.User user, boolean animated) {
+        public void setUser(TLGen_User user, boolean animated) {
             setColorId(user == null ? -1 : UserObject.getProfileColorId(user), animated);
         }
 
-        public void setChat(TLRPC.Chat chat, boolean animated) {
+        public void setChat(TLGen_Chat chat, boolean animated) {
             setColorId(chat == null ? -1 : ChatObject.getProfileColorId(chat), animated);
         }
 

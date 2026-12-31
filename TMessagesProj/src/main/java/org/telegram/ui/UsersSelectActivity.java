@@ -62,7 +62,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -119,6 +119,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
     private boolean isInclude;
     private int filterFlags;
     private ArrayList<Long> initialIds;
+    private final HashSet<Long> unresolvedIds = new HashSet<>();
 
     private boolean searchWas;
     private boolean searching;
@@ -292,7 +293,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
         public void addSpan(final GroupCreateSpan span, boolean animated) {
             allSpans.add(span);
             long uid = span.getUid();
-            if (uid > Long.MIN_VALUE + 7) {
+            if (uid > Long.MIN_VALUE + 9) {
                 selectedCount++;
             }
             selectedContacts.put(uid, span);
@@ -327,9 +328,10 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
         public void removeSpan(final GroupCreateSpan span) {
             ignoreScrollEvent = true;
             long uid = span.getUid();
-            if (uid > Long.MIN_VALUE + 7) {
+            if (uid > Long.MIN_VALUE + 9) {
                 selectedCount--;
             }
+            unresolvedIds.remove(uid);
             selectedContacts.remove(uid);
             allSpans.remove(span);
             span.setOnClickListener(null);
@@ -405,6 +407,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
     @Override
     public void onClick(View v) {
         GroupCreateSpan span = (GroupCreateSpan) v;
+        if (selectedContacts.get(span.getUid()) != span) return;
         if (span.isDeleting()) {
             currentDeletingSpan = null;
             spansContainer.removeSpan(span);
@@ -452,6 +455,20 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
     public View createView(Context context) {
         searching = false;
         searchWas = false;
+        if (spansContainer != null) {
+            if (spansContainer.currentAnimation != null) {
+                spansContainer.currentAnimation.cancel();
+            }
+            initialIds = new ArrayList<>();
+            for (GroupCreateSpan span : allSpans) {
+                span.setOnClickListener(null);
+                if (span.getUid() > Long.MIN_VALUE + 9) {
+                    initialIds.add(span.getUid());
+                }
+            }
+        }
+        selectedCount = 0;
+        unresolvedIds.clear();
         allSpans.clear();
         selectedContacts.clear();
         currentDeletingSpan = null;
@@ -772,11 +789,11 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                         filterFlags |= flag;
                     }
                 } else {
-                    if (object instanceof TLRPC.User) {
-                        id = ((TLRPC.User) object).id;
-                    } else if (object instanceof TLRPC.Chat) {
-                        id = -((TLRPC.Chat) object).id;
-                        if (type == TYPE_AUTO_DELETE_EXISTING_CHATS && !ChatObject.canUserDoAdminAction((TLRPC.Chat) object, ChatObject.ACTION_DELETE_MESSAGES)) {
+                    if (object instanceof TLGen_User) {
+                        id = ((TLGen_User) object).id;
+                    } else if (object instanceof TLGen_Chat) {
+                        id = -((TLGen_Chat) object).id;
+                        if (type == TYPE_AUTO_DELETE_EXISTING_CHATS && !ChatObject.canUserDoAdminAction((TLGen_Chat) object, ChatObject.ACTION_DELETE_MESSAGES)) {
                             BulletinFactory.of(this).createErrorBulletin(getString(R.string.NeedAdminRightForSetAutoDeleteTimer)).show();
                             return;
                         }
@@ -789,20 +806,21 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                     GroupCreateSpan span = selectedContacts.get(id);
                     spansContainer.removeSpan(span);
                 } else {
-                    if (!(object instanceof String) && (!getUserConfig().isPremium() && selectedCount >= MessagesController.getInstance(currentAccount).config.dialogFiltersChatsLimitDefault.get()) || selectedCount >= MessagesController.getInstance(currentAccount).config.dialogFiltersChatsLimitPremium.get()) {
+                    if (!(object instanceof String) && ((!getUserConfig().isPremium() && selectedCount >= getMessagesController().config.dialogFiltersChatsLimitDefault.get())
+                            || selectedCount >= getMessagesController().config.dialogFiltersChatsLimitPremium.get())) {
                         LimitReachedBottomSheet limitReachedBottomSheet = new LimitReachedBottomSheet(this, context, LimitReachedBottomSheet.TYPE_CHATS_IN_FOLDER, currentAccount, null);
                         limitReachedBottomSheet.setCurrentValue(selectedCount);
                         showDialog(limitReachedBottomSheet);
                         return;
                     }
-                    if (object instanceof TLRPC.User) {
-                        TLRPC.User user = (TLRPC.User) object;
+                    if (object instanceof TLGen_User) {
+                        TLGen_User user = (TLGen_User) object;
                         MessagesController.getInstance(currentAccount).putUser(user, !searching);
-                    } else if (object instanceof TLRPC.Chat) {
-                        TLRPC.Chat chat = (TLRPC.Chat) object;
+                    } else if (object instanceof TLGen_Chat) {
+                        TLGen_Chat chat = (TLGen_Chat) object;
                         MessagesController.getInstance(currentAccount).putChat(chat, !searching);
                     }
-                    GroupCreateSpan span = new GroupCreateSpan(editText.getContext(), object);
+                    GroupCreateSpan span = new GroupCreateSpan(editText.getContext(), object, currentAccount);
                     spansContainer.addSpan(span, true);
                     span.setOnClickListener(UsersSelectActivity.this);
                 }
@@ -833,8 +851,8 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
         floatingButton.setOnClickListener(v -> onDonePressed(true));
         floatingButton.setContentDescription(getString(R.string.Next));
 
-        for (int position = 1, N = (isInclude ? 5 : 3); position <= N; position++) {
-            int id;
+        int typeCount = type == TYPE_PRIVATE ? (doNotNewChats ? 3 : 4) : (isInclude ? 5 : 3);
+        for (int position = 1; position <= typeCount; position++) {
             int flag;
             Object object;
             if (type == TYPE_PRIVATE) {
@@ -881,26 +899,19 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                 }
             }
             if ((filterFlags & flag) != 0) {
-                GroupCreateSpan span = new GroupCreateSpan(editText.getContext(), object);
+                GroupCreateSpan span = new GroupCreateSpan(editText.getContext(), object, currentAccount);
                 spansContainer.addSpan(span, false);
                 span.setOnClickListener(UsersSelectActivity.this);
             }
         }
-        if (initialIds != null && !initialIds.isEmpty()) {
-            TLObject object;
-            for (int a = 0, N = initialIds.size(); a < N; a++) {
-                Long id = initialIds.get(a);
-                if (id > 0) {
-                    object = getMessagesController().getUser(id);
-                } else {
-                    object = getMessagesController().getChat(-id);
-                }
-                if (object == null) {
-                    continue;
-                }
-                GroupCreateSpan span = new GroupCreateSpan(editText.getContext(), object);
+        if (initialIds != null) {
+            for (Long id : initialIds) {
+                if (id == null || id == 0 || id <= Long.MIN_VALUE + 9 || selectedContacts.indexOfKey(id) >= 0) continue;
+                TLObject object = selectedPeer(id);
+                if (object == null) unresolvedIds.add(id);
+                GroupCreateSpan span = new GroupCreateSpan(context, object == null ? id : object, currentAccount);
                 spansContainer.addSpan(span, false);
-                span.setOnClickListener(UsersSelectActivity.this);
+                span.setOnClickListener(this);
             }
         }
 
@@ -908,9 +919,43 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
         return fragmentView;
     }
 
+    private TLObject selectedPeer(long id) {
+        return id > 0 ? getMessagesController().getUser(id) : getMessagesController().getChat(-id);
+    }
+
+    private boolean refreshMissingPeers() {
+        if (unresolvedIds.isEmpty() || fragmentView == null || spansContainer == null) return false;
+        int previous = unresolvedIds.size();
+        for (int i = 0; i < allSpans.size(); i++) {
+            GroupCreateSpan old = allSpans.get(i);
+            long id = old.getUid();
+            if (!unresolvedIds.contains(id) || old == currentDeletingSpan) continue;
+            TLObject peer = selectedPeer(id);
+            if (peer == null) continue;
+            GroupCreateSpan replacement = new GroupCreateSpan(editText.getContext(), peer, currentAccount);
+            replacement.setOnClickListener(this);
+            int index = spansContainer.indexOfChild(old);
+            old.setOnClickListener(null);
+            spansContainer.removeViewAt(index);
+            spansContainer.addView(replacement, index);
+            selectedContacts.put(id, replacement);
+            allSpans.set(i, replacement);
+            unresolvedIds.remove(id);
+        }
+        return previous != unresolvedIds.size();
+    }
+
+    private void refreshContacts() {
+        if (adapter == null || fragmentView == null || isFinished) return;
+        adapter.reloadContacts();
+        if (searching && editText != null) adapter.searchDialogs(editText.getText().toString());
+        else adapter.notifyDataSetChanged();
+    }
+
     @Override
     public void onResume() {
         super.onResume();
+        if (refreshMissingPeers()) refreshContacts();
         if (editText != null) {
             editText.requestFocus();
         }
@@ -920,15 +965,18 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.contactsDidLoad) {
+            refreshMissingPeers();
             if (emptyView != null) {
                 emptyView.showProgress(false);
             }
-            if (adapter != null) {
-                adapter.notifyDataSetChanged();
-            }
+            refreshContacts();
         } else if (id == NotificationCenter.updateInterfaces) {
             if (listView != null) {
                 int mask = (Integer) args[0];
+                if ((mask & (MessagesController.UPDATE_MASK_NAME | MessagesController.UPDATE_MASK_CHAT_NAME)) != 0
+                        && refreshMissingPeers()) {
+                    refreshContacts();
+                }
                 int count = listView.getChildCount();
                 if ((mask & MessagesController.UPDATE_MASK_AVATAR) != 0 || (mask & MessagesController.UPDATE_MASK_NAME) != 0 || (mask & MessagesController.UPDATE_MASK_STATUS) != 0) {
                     for (int a = 0; a < count; a++) {
@@ -993,17 +1041,17 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                             id = Long.MIN_VALUE + 8;
                             break;
                         case "new_chats":
-                            id = Long.MIN_VALUE + 8;
+                            id = Long.MIN_VALUE + 9;
                             break;
                         case "archived":
                         default:
                             id = Long.MIN_VALUE + 7;
                             break;
                     }
-                } else if (object instanceof TLRPC.User) {
-                    id = ((TLRPC.User) object).id;
-                } else if (object instanceof TLRPC.Chat) {
-                    id = -((TLRPC.Chat) object).id;
+                } else if (object instanceof TLGen_User) {
+                    id = ((TLGen_User) object).id;
+                } else if (object instanceof TLGen_Chat) {
+                    id = -((TLGen_Chat) object).id;
                 } else {
                     id = 0;
                 }
@@ -1086,14 +1134,15 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
         private SearchAdapterHelper searchAdapterHelper;
         private Runnable searchRunnable;
         private boolean searching;
-        private ArrayList<TLObject> contacts = new ArrayList<>();
+        private ArrayList<TLObject> contacts;
+        private int searchRevision;
         private final int usersStartRow;
 
         public GroupCreateAdapter(Context ctx) {
             context = ctx;
 
             if (noChatTypes) {
-                usersStartRow = 0;
+                usersStartRow = 1;
             } else if (type == TYPE_PRIVATE) {
                 usersStartRow = 5 + (doNotNewChats ? 0 : 1);
             } else if (type == TYPE_FILTER) {
@@ -1106,18 +1155,33 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                 usersStartRow = 0;
             }
 
+            reloadContacts();
+
+            searchAdapterHelper = new SearchAdapterHelper(currentAccount, false);
+            searchAdapterHelper.setAllowGlobalResults(false);
+            searchAdapterHelper.setDelegate((searchId) -> {
+                if (adapter != this || isFinished) return;
+                if (searchRunnable == null && !searchAdapterHelper.isSearchInProgress()) {
+                    emptyView.showProgress(false);
+                }
+                notifyDataSetChanged();
+            });
+        }
+
+        private void reloadContacts() {
             final boolean allowBots = type != TYPE_PRIVATE || UsersSelectActivity.this.allowBots;
             final boolean allowChats = type != TYPE_PRIVATE;
 
+            ArrayList<TLObject> next = new ArrayList<>();
             boolean hasSelf = false;
-            ArrayList<TLRPC.Dialog> dialogs = getMessagesController().getAllDialogs();
+            ArrayList<TLGen_Dialog> dialogs = getMessagesController().getAllDialogs();
             for (int a = 0, N = dialogs.size(); a < N; a++) {
-                TLRPC.Dialog dialog = dialogs.get(a);
+                TLGen_Dialog dialog = dialogs.get(a);
                 if (DialogObject.isEncryptedDialog(dialog.id)) {
                     continue;
                 }
                 if (DialogObject.isUserDialog(dialog.id)) {
-                    TLRPC.User user = getMessagesController().getUser(dialog.id);
+                    TLGen_User user = getMessagesController().getUser(dialog.id);
                     if (user != null) {
                         if (!allowSelf && UserObject.isUserSelf(user)) {
                             continue;
@@ -1125,32 +1189,24 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                         if (user.bot && !allowBots) {
                             continue;
                         }
-                        contacts.add(user);
+                        next.add(user);
                         if (UserObject.isUserSelf(user)) {
                             hasSelf = true;
                         }
                     }
                 } else {
-                    TLRPC.Chat chat = getMessagesController().getChat(-dialog.id);
+                    TLGen_Chat chat = getMessagesController().getChat(-dialog.id);
                     if (!allowChats) continue;
                     if (chat != null) {
-                        contacts.add(chat);
+                        next.add(chat);
                     }
                 }
             }
             if (!hasSelf && allowSelf) {
-                TLRPC.User user = getMessagesController().getUser(getUserConfig().clientUserId);
-                contacts.add(0, user);
+                TLGen_User user = getMessagesController().getUser(getUserConfig().clientUserId);
+                if (user != null) next.add(0, user);
             }
-
-            searchAdapterHelper = new SearchAdapterHelper(false);
-            searchAdapterHelper.setAllowGlobalResults(false);
-            searchAdapterHelper.setDelegate((searchId) -> {
-                if (searchRunnable == null && !searchAdapterHelper.isSearchInProgress()) {
-                    emptyView.showProgress(false);
-                }
-                notifyDataSetChanged();
-            });
+            contacts = next;
         }
 
         public void setSearching(boolean value) {
@@ -1176,20 +1232,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                 count += localServerCount + globalCount;
                 return count;
             } else {
-                if (noChatTypes) {
-                    count = 0;
-                } else if (type == TYPE_PRIVATE) {
-                    count = 3 + (doNotNewChats ? 0 : 1);
-                } else if (type == TYPE_FILTER) {
-                    if (isInclude) {
-                        count = 7;
-                    } else {
-                        count = 5;
-                    }
-                } else {
-                    count = 0;
-                }
-                count += contacts.size();
+                count = usersStartRow + contacts.size();
             }
             return count;
         }
@@ -1233,10 +1276,10 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                         }
                         if (object != null) {
                             String objectUserName;
-                            if (object instanceof TLRPC.User) {
-                                objectUserName = ((TLRPC.User) object).username;
+                            if (object instanceof TLGen_User) {
+                                objectUserName = ((TLGen_User) object).username;
                             } else {
-                                objectUserName = ChatObject.getPublicUsername((TLRPC.Chat) object);
+                                objectUserName = ChatObject.getPublicUsername((TLGen_Chat) object);
                             }
                             if (position < localCount) {
                                 name = searchResultNames.get(position);
@@ -1337,10 +1380,10 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                         object = contacts.get(position - usersStartRow);
                     }
                     long id;
-                    if (object instanceof TLRPC.User) {
-                        id = ((TLRPC.User) object).id;
-                    } else if (object instanceof TLRPC.Chat) {
-                        id = -((TLRPC.Chat) object).id;
+                    if (object instanceof TLGen_User) {
+                        id = ((TLGen_User) object).id;
+                    } else if (object instanceof TLGen_Chat) {
+                        id = -((TLGen_Chat) object).id;
                     } else {
                         id = 0;
                     }
@@ -1386,8 +1429,8 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                             spannableStringBuilder.append(getString(R.string.AutoDeleteDisabled));
                             username = spannableStringBuilder;
                         }
-                        if (object instanceof TLRPC.Chat) {
-                            enabled = ChatObject.canUserDoAdminAction((TLRPC.Chat) object, ChatObject.ACTION_DELETE_MESSAGES);
+                        if (object instanceof TLGen_Chat) {
+                            enabled = ChatObject.canUserDoAdminAction((TLGen_Chat) object, ChatObject.ACTION_DELETE_MESSAGES);
                         }
                     }
 
@@ -1463,6 +1506,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
         }
 
         public void searchDialogs(final String query) {
+            final int revision = ++searchRevision;
             if (searchRunnable != null) {
                 Utilities.searchQueue.cancelRunnable(searchRunnable);
                 searchRunnable = null;
@@ -1478,26 +1522,28 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                 notifyDataSetChanged();
             } else {
                 Utilities.searchQueue.postRunnable(searchRunnable = () -> AndroidUtilities.runOnUIThread(() -> {
+                    if (revision != searchRevision || adapter != this || isFinished) return;
+                    final ArrayList<TLObject> snapshot = contacts;
                     searchAdapterHelper.queryServerSearch(query, true, allowChats, allowBots, allowSelf, false, 0, false, 0, 0);
                     Utilities.searchQueue.postRunnable(searchRunnable = () -> {
                         LocalPeerSearch search = new LocalPeerSearch(query);
                         if (search.isEmpty()) {
-                            updateSearchResults(new ArrayList<>(), new ArrayList<>());
+                            updateSearchResults(revision, new ArrayList<>(), new ArrayList<>());
                             return;
                         }
 
                         ArrayList<Object> resultArray = new ArrayList<>();
                         ArrayList<CharSequence> resultArrayNames = new ArrayList<>();
 
-                        for (int a = 0; a < contacts.size(); a++) {
-                            TLObject object = contacts.get(a);
+                        for (int a = 0; a < snapshot.size(); a++) {
+                            TLObject object = snapshot.get(a);
 
                             String name;
                             String alternateName = null;
                             String username;
 
-                            if (object instanceof TLRPC.User) {
-                                TLRPC.User user = (TLRPC.User) object;
+                            if (object instanceof TLGen_User) {
+                                TLGen_User user = (TLGen_User) object;
                                 name = ContactsController.formatName(user.first_name, user.last_name);
                                 username = UserObject.getPublicUsername(user);
                                 if (UserObject.isReplyUser(user)) {
@@ -1509,7 +1555,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                                     continue;
                                 }
                             } else {
-                                TLRPC.Chat chat = (TLRPC.Chat) object;
+                                TLGen_Chat chat = (TLGen_Chat) object;
                                 name = chat.title;
                                 username = chat.username;
                                 if (!allowChats)
@@ -1520,22 +1566,22 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
                             String term = match.query();
                             if (match.byUsername()) {
                                 resultArrayNames.add(AndroidUtilities.generateSearchName("@" + username, null, "@" + term));
-                            } else if (object instanceof TLRPC.User user) {
+                            } else if (object instanceof TLGen_User user) {
                                 resultArrayNames.add(AndroidUtilities.generateSearchName(user.first_name, user.last_name, term));
                             } else {
                                 resultArrayNames.add(AndroidUtilities.generateSearchName(name, null, term));
                             }
                             resultArray.add(object);
                         }
-                        updateSearchResults(resultArray, resultArrayNames);
+                        updateSearchResults(revision, resultArray, resultArrayNames);
                     });
                 }), 300);
             }
         }
 
-        private void updateSearchResults(final ArrayList<Object> users, final ArrayList<CharSequence> names) {
+        private void updateSearchResults(int revision, final ArrayList<Object> users, final ArrayList<CharSequence> names) {
             AndroidUtilities.runOnUIThread(() -> {
-                if (!searching) {
+                if (!searching || revision != searchRevision || adapter != this || isFinished) {
                     return;
                 }
                 searchRunnable = null;

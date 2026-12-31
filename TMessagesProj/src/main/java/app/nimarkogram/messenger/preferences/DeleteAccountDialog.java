@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.preferences;
 
+import org.telegram.tlgen.*;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.os.CountDownTimer;
@@ -37,13 +38,12 @@ public final class DeleteAccountDialog {
         builder.setMessage(getString(R.string.TosDeclineDeleteAccount));
         builder.setTitle(getString(R.string.NM_PR_DeleteAccount));
         builder.setPositiveButton(getString(R.string.Deactivate), (dialogInterface, which) -> {
-
             if (BuildConfig.DEBUG) return;
 
             final AlertDialog progressDialog = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
             progressDialog.setCanCancel(false);
 
-            TL_account.deleteAccount req = new TL_account.deleteAccount();
+            TLMethod_account_deleteAccount_layer142 req = new TLMethod_account_deleteAccount_layer142();
             req.reason = "Nimarko";
             ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     try {
@@ -51,7 +51,7 @@ public final class DeleteAccountDialog {
                     } catch (Exception e) {
                         FileLog.e(e);
                     }
-                    if (response instanceof TLRPC.TL_boolTrue) {
+                    if (TLGen_Bool.boolTrue.is(response)) {
                         MessagesController.getInstance(currentAccount).performLogout(0);
                     } else if (error == null || error.code != -1000) {
                         String errorText = getString(R.string.ErrorOccurred);

@@ -84,6 +84,9 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
     private boolean copyPasteShowed;
     private int hintColor;
     private EditTextCaptionDelegate delegate;
+    private long translationRevision;
+    private Runnable translationUndo;
+    private record TranslationSpan(CharacterStyle style, int start, int end, int flags) {}
     private int selectionStart = -1;
     private int selectionEnd = -1;
     private boolean allowTextEntitiesIntersection;
@@ -122,6 +125,8 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
 
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
+                ++translationRevision;
+                translationUndo = null;
             }
 
             @Override
@@ -345,15 +350,40 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
             end = getSelectionEnd();
         }
 
-        final CharSequence text = getText().subSequence(start, end);
+        final long revision = ++translationRevision;
+        final Editable source = getText();
+        final int from = Math.min(start, end);
+        final int to = Math.max(start, end);
+        if (source == null || from < 0 || from == to || to > source.length()) return;
+        final CharSequence text = source.subSequence(from, to);
 
         final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
 
         new TranslateAlert3(getContext(), lastFragment != null ? lastFragment.getResourceProvider() : null)
             .setText(text)
             .setOnUse(translatedText -> {
-                getText().replace(start, end, translatedText);
-                setSelection(start, start + translatedText.length());
+                if (revision != translationRevision || source != getText() || translatedText == null
+                        || to > source.length() || !TextUtils.equals(text, source.subSequence(from, to))) return;
+                ++translationRevision;
+                final int suffix = source.length() - to;
+                final java.util.ArrayList<TranslationSpan> spans = new java.util.ArrayList<>();
+                for (CharacterStyle span : source.getSpans(from, to, CharacterStyle.class)) {
+                    if (span instanceof URLSpan || span instanceof TextStyleSpan || span instanceof AnimatedEmojiSpan) {
+                        spans.add(new TranslationSpan(span, source.getSpanStart(span), source.getSpanEnd(span), source.getSpanFlags(span)));
+                    }
+                }
+                source.replace(from, to, translatedText);
+                if (source == getText() && source.length() >= from + suffix) {
+                    setSelection(from, source.length() - suffix);
+                    translationUndo = () -> {
+                        if (source != getText() || source.length() != to + suffix
+                                || !TextUtils.equals(text, source.subSequence(from, to))) return;
+                        for (TranslationSpan span : spans) {
+                            source.setSpan(span.style(), span.start(), span.end(), span.flags());
+                        }
+                        setSelection(start, end);
+                    };
+                }
             })
             .show();
 
@@ -1039,6 +1069,8 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
 
     @Override
     protected void onDetachedFromWindow() {
+        ++translationRevision;
+        translationUndo = null;
         deletingScrolledText = false;
         deletionScrollDelta = 0;
         if (deletionScrollAnimator != null) deletionScrollAnimator.cancel();
@@ -1095,6 +1127,12 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
 
     @Override
     public boolean onTextContextMenuItem(int id) {
+        if (id == android.R.id.undo && translationUndo != null) {
+            final Runnable restore = translationUndo;
+            final boolean handled = super.onTextContextMenuItem(id);
+            if (handled) restore.run();
+            return handled;
+        }
         if (id == android.R.id.paste) {
             if (pasteTelegramEntitiesFromClipboard(null)) {
                 return true;

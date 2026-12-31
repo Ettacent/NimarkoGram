@@ -36,7 +36,7 @@ import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AlertsCreator;
@@ -133,7 +133,7 @@ public class NewsLinks {
         if (span instanceof URLSpanMono) {
             copyMono(message, (URLSpanMono) span);
         } else if (span instanceof URLSpanUserMention) {
-            TLRPC.User user = controller().getUser(Utilities.parseLong(((URLSpanUserMention) span).getURL()));
+            TLGen_User user = controller().getUser(Utilities.parseLong(((URLSpanUserMention) span).getURL()));
             if (user != null) controller().openChatOrProfileWith(user, null, fragment, 0, false);
         } else if (span instanceof FormattedDateSpan) {
             FormattedDateSpan date = (FormattedDateSpan) span;
@@ -382,12 +382,12 @@ public class NewsLinks {
 
             boolean isUser = false, isChannel = false;
             final long did;
-            if (obj instanceof TLRPC.User) {
-                did = ((TLRPC.User) obj).id;
+            if (obj instanceof TLGen_User) {
+                did = ((TLGen_User) obj).id;
                 isUser = true;
-            } else if (obj instanceof TLRPC.Chat) {
-                did = -((TLRPC.Chat) obj).id;
-                isChannel = ChatObject.isChannelAndNotMegaGroup((TLRPC.Chat) obj);
+            } else if (obj instanceof TLGen_Chat) {
+                did = -((TLGen_Chat) obj).id;
+                isChannel = ChatObject.isChannelAndNotMegaGroup((TLGen_Chat) obj);
             } else did = 0;
 
             final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
@@ -418,21 +418,21 @@ public class NewsLinks {
             show(dialog, options, view, span, null);
         };
         final ConnectionsManager connections = ConnectionsManager.getInstance(currentAccount());
-        TL_account.checkUsername req2 = new TL_account.checkUsername();
+        TLMethod_account_checkUsername req2 = new TLMethod_account_checkUsername();
         req2.username = username;
         int reqId2 = connections.sendRequest(req2, (res2, err2) -> AndroidUtilities.runOnUIThread(() -> {
             if (!owner.current()) return;
             final boolean selling = err2 != null && "USERNAME_PURCHASE_AVAILABLE".equals(err2.text);
-            if (cachedObject != null || err2 == null && res2 instanceof TLRPC.TL_boolTrue) {
+            if (cachedObject != null || err2 == null && TLGen_Bool.boolTrue.is(res2)) {
                 open.run(cachedObject, selling);
             } else {
-                TLRPC.TL_contacts_resolveUsername req = new TLRPC.TL_contacts_resolveUsername();
+                TLMethod_contacts_resolveUsername req = new TLMethod_contacts_resolveUsername();
                 req.username = username;
                 int reqId = connections.sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                     if (!owner.current()) return;
                     TLObject obj = null;
-                    if (res instanceof TLRPC.TL_contacts_resolvedPeer) {
-                        TLRPC.TL_contacts_resolvedPeer r = (TLRPC.TL_contacts_resolvedPeer) res;
+                    if (res instanceof TLGen_contacts_ResolvedPeer) {
+                        TLGen_contacts_ResolvedPeer r = (TLGen_contacts_ResolvedPeer) res;
                         controller().putUsers(r.users, false);
                         controller().putChats(r.chats, false);
                         long did = DialogObject.getPeerDialogId(r.peer);
@@ -508,7 +508,7 @@ public class NewsLinks {
         if (!owner.current()) return;
         final GramWallet wallet = GramWallet.getInstance(currentAccount());
         final boolean valid = WalletEngine2.isValidAddress(address);
-        final TLRPC.User[] user = new TLRPC.User[1];
+        final TLGen_User[] user = new TLGen_User[1];
         final Runnable show = () -> {
             if (!owner.current()) return;
             final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
@@ -566,7 +566,7 @@ public class NewsLinks {
         if (!owner.current()) return;
         final Browser.Progress progress = makeProgress(view, span);
         final ConnectionsManager connections = ConnectionsManager.getInstance(currentAccount());
-        TLRPC.TL_payments_getBankCardData req = new TLRPC.TL_payments_getBankCardData();
+        TLMethod_payments_getBankCardData req = new TLMethod_payments_getBankCardData();
         req.number = card;
         int reqId = connections.sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
             if (!owner.current()) return;
@@ -579,9 +579,9 @@ public class NewsLinks {
                 AndroidUtilities.addToClipboard(card);
                 BulletinFactory.of(fragment).createCopyBulletin(getString(R.string.CardNumberCopied)).show();
             });
-            if (res instanceof TLRPC.TL_payments_bankCardData) {
-                TLRPC.TL_payments_bankCardData i = (TLRPC.TL_payments_bankCardData) res;
-                for (TLRPC.TL_bankCardOpenUrl d : i.open_urls) {
+            if (res instanceof TLGen_payments_BankCardData) {
+                TLGen_payments_BankCardData i = (TLGen_payments_BankCardData) res;
+                for (TLGen_BankCardOpenUrl d : i.open_urls) {
                     options.add(R.drawable.msg_payment_card, d.name, () -> Browser.openUrl(fragment.getContext(), d.url, true, false));
                 }
                 if (!TextUtils.isEmpty(i.title)) {
@@ -600,10 +600,10 @@ public class NewsLinks {
         if (!owner.current()) return;
         final Browser.Progress progress = makeProgress(view, span);
         final ContactsController contacts = ContactsController.getInstance(currentAccount());
-        final TLRPC.TL_contact contact = contacts.contactsByPhone.get(PhoneFormat.stripExceptNumbers(phone));
-        final Utilities.Callback<TLRPC.User> open = user -> {
+        final TLGen_Contact contact = contacts.contactsByPhone.get(PhoneFormat.stripExceptNumbers(phone));
+        final Utilities.Callback<TLGen_User> open = user -> {
             if (!owner.current()) return;
-            final TLRPC.UserFull userInfo = user != null ? controller().getUserFull(user.id) : null;
+            final TLGen_UserFull userInfo = user != null ? controller().getUserFull(user.id) : null;
 
             final ItemOptions options = ItemOptions.makeOptions(fragment, view, true);
             final ScrimOptions dialog = new ScrimOptions(fragment.getContext(), resourcesProvider);
@@ -701,25 +701,25 @@ public class NewsLinks {
             show(dialog, options, view, span, replaceText);
         };
         if (contact != null) {
-            TLRPC.User user = controller().getUser(contact.user_id);
+            TLGen_User user = controller().getUser(contact.user_id);
             if (user != null) {
                 open.run(user);
             } else {
                 fragment.getMessagesStorage().getStorageQueue().postRunnable(() -> {
-                    TLRPC.User user2 = fragment.getMessagesStorage().getUser(contact.user_id);
+                    TLGen_User user2 = fragment.getMessagesStorage().getUser(contact.user_id);
                     AndroidUtilities.runOnUIThread(() -> open.run(user2));
                 });
             }
         } else {
             final ConnectionsManager connections = ConnectionsManager.getInstance(currentAccount());
-            TLRPC.TL_contacts_resolvePhone req = new TLRPC.TL_contacts_resolvePhone();
+            TLMethod_contacts_resolvePhone req = new TLMethod_contacts_resolvePhone();
             req.phone = PhoneFormat.stripExceptNumbers(phone);
             int reqId = connections.sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (!owner.current()) return;
                 progress.end();
-                TLRPC.User user = null;
-                if (res instanceof TLRPC.TL_contacts_resolvedPeer) {
-                    TLRPC.TL_contacts_resolvedPeer r = (TLRPC.TL_contacts_resolvedPeer) res;
+                TLGen_User user = null;
+                if (res instanceof TLGen_contacts_ResolvedPeer) {
+                    TLGen_contacts_ResolvedPeer r = (TLGen_contacts_ResolvedPeer) res;
                     controller().putUsers(r.users, false);
                     controller().putChats(r.chats, false);
                     long did = DialogObject.getPeerDialogId(r.peer);
@@ -735,7 +735,7 @@ public class NewsLinks {
     private String withCountryCode(String phone) {
         if (phone.startsWith("+")) return phone;
         String thisPhone = phone;
-        TLRPC.User myself = UserConfig.getInstance(currentAccount()).getCurrentUser();
+        TLGen_User myself = UserConfig.getInstance(currentAccount()).getCurrentUser();
         HashMap<String, List<CountrySelectActivity.Country>> codesMap = new HashMap<>();
         try {
             BufferedReader reader = new BufferedReader(new InputStreamReader(ApplicationLoader.applicationContext.getResources().getAssets().open("countries.txt")));

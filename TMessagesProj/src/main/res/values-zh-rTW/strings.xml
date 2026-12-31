@@ -1035,8 +1035,8 @@
     <string name="NM_MessageMenuCompactLayout_Dot">圓點表示支援長按。</string>
     <string name="NM_Category_Camera">相機</string>
     <string name="NM_CameraType">相機類型</string>
-    <string name="NM_DisableCam">底部相機按鈕</string>
-    <string name="NM_DisableCam_Desc">相機按鈕將顯示在圖庫按鈕旁邊。\n點擊開啟 Telegram 相機，長按啟動系統相機。</string>
+    <string name="NM_DisableCam">在底部顯示相機按鈕</string>
+    <string name="NM_DisableCam_Desc">在附件圖庫中顯示獨立的相機按鈕。輕點可開啟聊天室內的相機，長按可開啟系統相機。關閉後，相機會顯示在相片格狀檢視中。</string>
     <string name="NM_Header_Videomessages">視訊訊息</string>
     <string name="NM_CameraDualCamera">雙鏡頭</string>
     <string name="NM_CameraDualCamera_Desc">讓前後鏡頭保持就緒，錄製視訊訊息時能更快切換。耗電量會增加。</string>

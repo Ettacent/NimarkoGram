@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.messenger;
 
 import static org.telegram.messenger.NotificationsController.TYPE_PRIVATE;
@@ -7,7 +9,7 @@ import static org.telegram.messenger.NotificationsController.TYPE_REACTIONS_STOR
 import android.content.SharedPreferences;
 
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.NotificationsSoundActivity;
 
 public class NotificationsSettingsFacade {
@@ -20,6 +22,7 @@ public class NotificationsSettingsFacade {
     public final static String PROPERTY_STORIES_NOTIFY = "stories_";
 
     private final int currentAccount;
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> pending = new java.util.concurrent.ConcurrentHashMap<>();
 
     public NotificationsSettingsFacade(int currentAccount) {
         this.currentAccount = currentAccount;
@@ -31,8 +34,13 @@ public class NotificationsSettingsFacade {
         return false;
     }
 
+    void discardPending(long dialogId, long topicId) {
+        pending.remove(NotificationsController.getSharedPrefKey(dialogId, topicId));
+    }
+
     public void clearPreference(long dialogId, long topicId) {
         String key = NotificationsController.getSharedPrefKey(dialogId, topicId, true);
+        pending.remove(key);
         getPreferences().edit()
                 .remove(PROPERTY_NOTIFY + key)
                 .remove(PROPERTY_CUSTOM + key)
@@ -84,6 +92,7 @@ public class NotificationsSettingsFacade {
 
     public void removeProperty(String property, long dialogId, long topicId) {
         String key = NotificationsController.getSharedPrefKey(dialogId, topicId);
+        pending.remove(key);
         getPreferences().edit().remove(property + key).apply();
     }
 
@@ -91,101 +100,78 @@ public class NotificationsSettingsFacade {
         return MessagesController.getNotificationsSettings(currentAccount);
     }
 
-    public void applyDialogNotificationsSettings(long dialogId, long topicId, TLRPC.PeerNotifySettings notify_settings) {
-        if (notify_settings == null) {
-            return;
-        }
-        Utilities.globalQueue.postRunnable(() -> {
-            String key = NotificationsController.getSharedPrefKey(dialogId, topicId, true);
-            MessagesController messagesController = MessagesController.getInstance(currentAccount);
-            ConnectionsManager connectionsManager = ConnectionsManager.getInstance(currentAccount);
-            MessagesStorage messagesStorage = MessagesStorage.getInstance(currentAccount);
-            NotificationsController notificationsController = NotificationsController.getInstance(currentAccount);
-
-            int currentValue = getPreferences().getInt(PROPERTY_NOTIFY + key, -1);
-            int currentValue2 = getPreferences().getInt(PROPERTY_NOTIFY_UNTIL + key, 0);
+    public void applyDialogNotificationsSettings(long dialogId, long topicId, TLGen_PeerNotifySettings settings) {
+        if (settings == null) return;
+        FileLoader.TransferOwner owner = FileLoader.captureTransferOwner(currentAccount);
+        if (!owner.isCurrent()) return;
+        String key = NotificationsController.getSharedPrefKey(dialogId, topicId);
+        Object request = new Object();
+        pending.put(key, request);
+        if (!Utilities.globalQueue.postRunnable(() -> {
+            if (pending.get(key) != request || !owner.isCurrent()) {
+                pending.remove(key, request);
+                return;
+            }
             SharedPreferences.Editor editor = getPreferences().edit();
-            boolean updated = false;
-            if ((notify_settings.flags & 2) != 0) {
-                editor.putBoolean(PROPERTY_SILENT + key, notify_settings.silent);
-            } else {
-                editor.remove(PROPERTY_SILENT + key);
+            try {
+                applySoundSettings(settings.android_sound, editor, dialogId, topicId, 0, false);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
             }
-            if ((notify_settings.flags & 64) != 0) {
-                editor.putBoolean(PROPERTY_STORIES_NOTIFY + key, !notify_settings.stories_muted);
-            } else {
-                editor.remove(PROPERTY_STORIES_NOTIFY + key);
-            }
-
-            TLRPC.Dialog dialog = null;
-            if (topicId == 0) {
-                dialog = messagesController.dialogs_dict.get(dialogId);
-            }
-            if (dialog != null) {
-                dialog.notify_settings = notify_settings;
-            }
-
-            if ((notify_settings.flags & 4) != 0) {
-                if (notify_settings.mute_until > connectionsManager.getCurrentTime()) {
-                    int until = 0;
-                    if (notify_settings.mute_until > connectionsManager.getCurrentTime() + 60 * 60 * 24 * 365) {
-                        if (currentValue != 2) {
-                            updated = true;
-                            editor.putInt(PROPERTY_NOTIFY + key, 2);
-                            if (dialog != null) {
-                                dialog.notify_settings.mute_until = Integer.MAX_VALUE;
-                            }
-                        }
-                    } else {
-                        if (currentValue != 3 || currentValue2 != notify_settings.mute_until) {
-                            updated = true;
-                            editor.putInt(PROPERTY_NOTIFY + key, 3);
-                            editor.putInt(PROPERTY_NOTIFY_UNTIL + key, notify_settings.mute_until);
-                            if (dialog != null) {
-                                dialog.notify_settings.mute_until = until;
-                            }
-                        }
-                        until = notify_settings.mute_until;
-                    }
-                    if (topicId == 0) {
-                        messagesStorage.setDialogFlags(dialogId, ((long) until << 32) | 1);
-                        notificationsController.removeNotificationsForDialog(dialogId);
-                    }
-                } else {
-                    if (currentValue != 0 && currentValue != 1) {
-                        updated = true;
-                        if (dialog != null) {
-                            dialog.notify_settings.mute_until = 0;
-                        }
-                        editor.putInt(PROPERTY_NOTIFY + key, 0);
-                    }
-                    if (topicId == 0) {
-                        messagesStorage.setDialogFlags(dialogId, 0);
-                    }
-                }
-            } else {
-                if (currentValue != -1) {
-                    updated = true;
-                    if (dialog != null) {
-                        dialog.notify_settings.mute_until = 0;
-                    }
-                    editor.remove(PROPERTY_NOTIFY + key);
-                }
-                if (topicId == 0) {
-                    messagesStorage.setDialogFlags(dialogId, 0);
-                }
-            }
-            applySoundSettings(notify_settings.android_sound, editor, dialogId, topicId, 0, false);
-            editor.apply();
-            if (updated) {
-                AndroidUtilities.runOnUIThread(() -> {
-                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.notificationsSettingsUpdated);
-                });
-            }
-        });
+            AndroidUtilities.runOnUIThread(() -> {
+                if (!pending.remove(key, request) || !owner.isCurrent()) return;
+                commitDialogSettings(dialogId, topicId, key, settings, editor);
+            });
+        })) pending.remove(key, request);
     }
 
-    public void applySoundSettings(TLRPC.NotificationSound settings, SharedPreferences.Editor editor, long dialogId, long topicId, int globalType, boolean serverUpdate) {
+    private void commitDialogSettings(long dialogId, long topicId, String key, TLGen_PeerNotifySettings settings,
+                                      SharedPreferences.Editor editor) {
+        SharedPreferences preferences = getPreferences();
+        int oldMode = preferences.getInt(PROPERTY_NOTIFY + key, -1);
+        int oldUntil = preferences.getInt(PROPERTY_NOTIFY_UNTIL + key, 0);
+        if ((settings.flags & 2) != 0) {
+            editor.putBoolean(PROPERTY_SILENT + key, settings.silent);
+        } else {
+            editor.remove(PROPERTY_SILENT + key);
+        }
+        if ((settings.flags & 64) != 0) {
+            editor.putBoolean(PROPERTY_STORIES_NOTIFY + key, !settings.stories_muted);
+        } else {
+            editor.remove(PROPERTY_STORIES_NOTIFY + key);
+        }
+
+        int mode = -1;
+        int until = 0;
+        if ((settings.flags & 4) != 0) {
+            int now = ConnectionsManager.getInstance(currentAccount).getCurrentTime();
+            if (settings.mute_until <= now) {
+                mode = 0;
+            } else if (settings.mute_until == Integer.MAX_VALUE || settings.mute_until > now + 365L * 24 * 3600) {
+                mode = 2;
+            } else {
+                mode = 3;
+                until = settings.mute_until;
+            }
+        }
+        if (mode == -1) editor.remove(PROPERTY_NOTIFY + key);
+        else editor.putInt(PROPERTY_NOTIFY + key, mode);
+        if (mode == 3) editor.putInt(PROPERTY_NOTIFY_UNTIL + key, until);
+        else editor.remove(PROPERTY_NOTIFY_UNTIL + key);
+        editor.apply();
+
+        if (topicId == 0) {
+            TLGen_Dialog dialog = MessagesController.getInstance(currentAccount).dialogs_dict.get(dialogId);
+            if (dialog != null) dialog.notify_settings = settings;
+            MessagesStorage.getInstance(currentAccount).setDialogFlags(dialogId, mode >= 2 ? ((long) until << 32) | 1 : 0);
+            if (mode >= 2) NotificationsController.getInstance(currentAccount).removeNotificationsForDialog(dialogId);
+        }
+        if (mode != oldMode || until != oldUntil) {
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.notificationsSettingsUpdated);
+        }
+    }
+
+    public void applySoundSettings(TLGen_NotificationSound settings, SharedPreferences.Editor editor, long dialogId, long topicId, int globalType, boolean serverUpdate) {
         if (settings == null) {
             return;
         }
@@ -221,16 +207,15 @@ public class NotificationsSettingsFacade {
             }
         }
 
-        if (settings instanceof TLRPC.TL_notificationSoundLocal) {
-            TLRPC.TL_notificationSoundLocal localSound = (TLRPC.TL_notificationSoundLocal) settings;
+        if (settings instanceof TLGen_NotificationSound_notificationSoundLocal) {
+            TLGen_NotificationSound_notificationSoundLocal localSound = (TLGen_NotificationSound_notificationSoundLocal) settings;
             if ("Default".equalsIgnoreCase(localSound.data)) {
-                settings = new TLRPC.TL_notificationSoundDefault();
+                settings = new TLGen_NotificationSound_notificationSoundDefault();
             } else if ("NoSound".equalsIgnoreCase(localSound.data)) {
-                settings = new TLRPC.TL_notificationSoundNone();
+                settings = new TLGen_NotificationSound_notificationSoundNone();
             } else {
                 String path = NotificationsSoundActivity.findRingtonePathByName(localSound.title);
                 if (path == null) {
-//                    settings = new TLRPC.TL_notificationSoundDefault();
                     return;
                 } else {
                     localSound.data = path;
@@ -238,34 +223,35 @@ public class NotificationsSettingsFacade {
             }
         }
 
-        if (settings instanceof TLRPC.TL_notificationSoundDefault) {
+        if (settings instanceof TLGen_NotificationSound_notificationSoundDefault) {
             editor.putString(soundPref, "Default");
             editor.putString(soundPathPref, "Default");
             editor.remove(soundDocPref);
-        } else if (settings instanceof TLRPC.TL_notificationSoundNone) {
+        } else if (settings instanceof TLGen_NotificationSound_notificationSoundNone) {
             editor.putString(soundPref, "NoSound");
             editor.putString(soundPathPref, "NoSound");
             editor.remove(soundDocPref);
-        } else if (settings instanceof TLRPC.TL_notificationSoundLocal) {
-            TLRPC.TL_notificationSoundLocal localSound = (TLRPC.TL_notificationSoundLocal) settings;
+        } else if (settings instanceof TLGen_NotificationSound_notificationSoundLocal) {
+            TLGen_NotificationSound_notificationSoundLocal localSound = (TLGen_NotificationSound_notificationSoundLocal) settings;
             editor.putString(soundPref, localSound.title);
             editor.putString(soundPathPref, localSound.data);
             editor.remove(soundDocPref);
-        } else if (settings instanceof TLRPC.TL_notificationSoundRingtone) {
-            TLRPC.TL_notificationSoundRingtone soundRingtone = (TLRPC.TL_notificationSoundRingtone) settings;
+        } else if (settings instanceof TLGen_NotificationSound_notificationSoundRingtone) {
+            TLGen_NotificationSound_notificationSoundRingtone soundRingtone = (TLGen_NotificationSound_notificationSoundRingtone) settings;
             editor.putLong(soundDocPref, soundRingtone.id);
             MediaDataController.getInstance(currentAccount).checkRingtones(true);
             MediaDataController.getInstance(currentAccount).ringtoneDataStore.getDocument(soundRingtone.id);
         }
-        if (dialogId != 0 && (settings instanceof TLRPC.TL_notificationSoundRingtone
-                || settings instanceof TLRPC.TL_notificationSoundLocal
-                || settings instanceof TLRPC.TL_notificationSoundNone)) {
+        if (dialogId != 0 && (settings instanceof TLGen_NotificationSound_notificationSoundRingtone
+                || settings instanceof TLGen_NotificationSound_notificationSoundLocal
+                || settings instanceof TLGen_NotificationSound_notificationSoundNone)) {
             editor.putBoolean("custom_" + NotificationsController.getSharedPrefKey(dialogId, topicId, true), true);
         }
     }
 
-    public void setSettingsForDialog(SharedPreferences.Editor editor, TLRPC.Dialog dialog, TLRPC.PeerNotifySettings notify_settings) {
+    public void setSettingsForDialog(SharedPreferences.Editor editor, TLGen_Dialog dialog, TLGen_PeerNotifySettings notify_settings) {
         long dialogId = MessageObject.getPeerId(dialog.peer);
+        discardPending(dialogId, 0);
 
         if ((dialog.notify_settings.flags & 2) != 0) {
             editor.putBoolean(PROPERTY_SILENT + dialogId, dialog.notify_settings.silent);

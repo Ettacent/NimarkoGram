@@ -1,6 +1,7 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tlgen.*;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -245,6 +246,7 @@ final class FeedCategoryTransition implements NotificationCenter.NotificationCen
         if (listCovered) {
             listCovered = false;
             list.setAlpha(uncoveredAlpha);
+            if (chat != null && uncoveredAlpha > 0f) chat.invalidateMessagesVisiblePart();
         }
     }
 
@@ -337,7 +339,7 @@ final class FeedCategoryTransition implements NotificationCenter.NotificationCen
                         && hasPost(MessageObject.getDialogId(raw), raw.realId == 0 ? raw.id : raw.realId);
             }
             if (event == NotificationCenter.channelRightsUpdated) {
-                return args.length > 0 && args[0] instanceof TLRPC.Chat peer && peer.id > 0 && hasPeer(-peer.id);
+                return args.length > 0 && args[0] instanceof TLGen_Chat peer && peer.id > 0 && hasPeer(-peer.id);
             }
             if (event == NotificationCenter.chatInfoCantLoad) {
                 if (args.length < 2 || !(args[0] instanceof Long channel) || channel <= 0 || !hasPeer(-channel)
@@ -490,6 +492,7 @@ final class FeedCategoryTransition implements NotificationCenter.NotificationCen
         if (menuIncomingAllowed != null) {
             menuIncomingAllowed = null;
             movingPage.setAlpha(menuPageAlpha);
+            if (chat != null && movingPage == list && menuPageAlpha > 0f) chat.invalidateMessagesVisiblePart();
         }
         if (a != null) {
             a.cancel();

@@ -25,6 +25,8 @@ import android.graphics.PorterDuffColorFilter;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -46,8 +48,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.AnimatedFloat;
@@ -196,9 +197,9 @@ public class SessionCell extends FrameLayout {
 
         imageView.setRoundRadius(dp(10));
 
-        if (object instanceof TL_account.TL_connectedBot) {
-            final TL_account.TL_connectedBot bot = (TL_account.TL_connectedBot) object;
-            final TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(bot.bot_id);
+        if (object instanceof TLGen_ConnectedBot) {
+            final TLGen_ConnectedBot bot = (TLGen_ConnectedBot) object;
+            final TLGen_User user = MessagesController.getInstance(currentAccount).getUser(bot.bot_id);
 
             avatarDrawable.setInfo(user);
             imageView.setRoundRadius(dp(21));
@@ -209,8 +210,8 @@ public class SessionCell extends FrameLayout {
             if (TLObject.hasFlag(bot.flags, TLObject.FLAG_1)) {
                 detailExTextView.setText(formatString(R.string.SessionBotConnectedOn, LocaleController.formatDateTime(bot.date, false)));
             }
-        } else if (object instanceof TLRPC.TL_authorization) {
-            final TLRPC.TL_authorization session = (TLRPC.TL_authorization) object;
+        } else if (object instanceof TLGen_Authorization) {
+            final TLGen_Authorization session = (TLGen_Authorization) object;
             imageView.setImageDrawable(createDrawable(42, session));
 
             StringBuilder stringBuilder = new StringBuilder();
@@ -253,14 +254,24 @@ public class SessionCell extends FrameLayout {
             spannableStringBuilder.append(timeText);
             detailExTextView.setText(spannableStringBuilder);
 
-            stringBuilder = new StringBuilder();
-            stringBuilder.append(session.app_name);
-            stringBuilder.append(" ").append(session.app_version);
+            SpannableStringBuilder detail = new SpannableStringBuilder();
+            detail.append(session.app_name);
+            detail.append(" ").append(session.app_version);
+            if (session.sim_bind_primary) {
+                DotDividerSpan dotDividerSpan = new DotDividerSpan();
+                dotDividerSpan.setTopPadding(dp(1.5f));
+                dotDividerSpan.setSize(7);
+                dotDividerSpan.setDotSize(2);
+                detail.append(" . ").setSpan(dotDividerSpan, detail.length() - 2, detail.length() - 1, 0);
+                final int start = detail.length();
+                detail.append(getString(R.string.SimBindSessionBadge));
+                detail.setSpan(new ForegroundColorSpan(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText)), start, detail.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
 
-            detailTextView.setText(stringBuilder);
-        } else if (object instanceof TLRPC.TL_webAuthorization) {
-            TLRPC.TL_webAuthorization session = (TLRPC.TL_webAuthorization) object;
-            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(session.bot_id);
+            detailTextView.setText(detail);
+        } else if (object instanceof TLGen_WebAuthorization) {
+            TLGen_WebAuthorization session = (TLGen_WebAuthorization) object;
+            TLGen_User user = MessagesController.getInstance(currentAccount).getUser(session.bot_id);
             nameTextView.setText(session.domain);
             String name;
             if (user != null) {
@@ -315,106 +326,127 @@ public class SessionCell extends FrameLayout {
     }
 
     public static CombinedDrawable createDrawable(int sz, String platform) {
-        TLRPC.TL_authorization auth = new TLRPC.TL_authorization();
+        TLGen_Authorization auth = new TLGen_Authorization();
         auth.device_model = platform;
         auth.platform = platform;
         auth.app_name = platform;
         return createDrawable(sz, auth);
     }
 
-    public static CombinedDrawable createDrawable(int sz, TLRPC.TL_authorization session) {
-        String platform = session.platform.toLowerCase();
-        if (platform.isEmpty()) {
-            platform = session.system_version.toLowerCase();
+    public static final class DeviceIcon {
+        public final int drawable;
+        public final int animation;
+        public final int color;
+        private final int endColor;
+
+        private DeviceIcon(int drawable, int animation, int color, int endColor) {
+            this.drawable = drawable;
+            this.animation = animation;
+            this.color = color;
+            this.endColor = endColor;
         }
-        String deviceModel = session.device_model.toLowerCase();
-        int iconId;
-        int colorKey, colorKey2;
-        if (deviceModel.contains("safari")) {
-            iconId = R.drawable.device_web_safari;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (deviceModel.contains("edge")) {
-            iconId = R.drawable.device_web_edge;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (deviceModel.contains("chrome")) {
-            iconId = R.drawable.device_web_chrome;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (deviceModel.contains("opera")) {
-            iconId = R.drawable.device_web_opera;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (deviceModel.contains("firefox")) {
-            iconId = R.drawable.device_web_firefox;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (deviceModel.contains("vivaldi")) {
-            iconId = R.drawable.device_web_other;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (platform.contains("ios")) {
-            iconId = deviceModel.contains("ipad") ? R.drawable.device_tablet_ios : R.drawable.device_phone_ios;
-            colorKey = Theme.key_avatar_backgroundBlue;
-            colorKey2 = Theme.key_avatar_background2Blue;
-        } else if (platform.contains("windows")) {
-            iconId = R.drawable.device_desktop_win;
-            colorKey = Theme.key_avatar_backgroundCyan;
-            colorKey2 = Theme.key_avatar_background2Cyan;
-        } else if (platform.contains("macos")) {
-            iconId = R.drawable.device_desktop_osx;
-            colorKey = Theme.key_avatar_backgroundCyan;
-            colorKey2 = Theme.key_avatar_background2Cyan;
-        } else if (platform.contains("android")) {
-            iconId = deviceModel.contains("tab") ? R.drawable.device_tablet_android : R.drawable.device_phone_android;
-            colorKey = Theme.key_avatar_backgroundGreen;
-            colorKey2 = Theme.key_avatar_background2Green;
-        } else if (platform.contains("fragment")) {
-            iconId = R.drawable.fragment;
-            colorKey = -1;
-            colorKey2 = -1;
-        } else if (platform.equalsIgnoreCase("search")) {
-            iconId = R.drawable.msg_search;
-            colorKey = Theme.key_avatar_backgroundBlue;
-            colorKey2 = Theme.key_avatar_background2Blue;
-        } else if (platform.contains("anonymous")) {
-            iconId = R.drawable.large_hidden;
-            colorKey = Theme.key_avatar_backgroundBlue;
-            colorKey2 = Theme.key_avatar_background2Blue;
-        } else if (platform.contains("premiumbot")) {
-            iconId = R.drawable.filled_star_plus;
-            colorKey = Theme.key_color_yellow;
-            colorKey2 = Theme.key_color_orange;
-        } else if (platform.contains("ads")) {
-            iconId = R.drawable.msg_channel;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
-        } else if (platform.contains("api")) {
-            iconId = R.drawable.filled_paid_broadcast;
-            colorKey = Theme.key_avatar_backgroundGreen;
-            colorKey2 = Theme.key_avatar_background2Green;
-        } else if (platform.equals("?")) {
-            iconId = R.drawable.msg_emoji_question;
-            colorKey = -1;
-            colorKey2 = -1;
-        } else if (session.app_name.toLowerCase().contains("desktop")) {
-            iconId = R.drawable.device_desktop_other;
-            colorKey = Theme.key_avatar_backgroundCyan;
-            colorKey2 = Theme.key_avatar_background2Cyan;
-        } else {
-            iconId = R.drawable.device_web_other;
-            colorKey = Theme.key_avatar_backgroundPink;
-            colorKey2 = Theme.key_avatar_background2Pink;
+
+        public Drawable glyph() {
+            Drawable icon = ContextCompat.getDrawable(ApplicationLoader.applicationContext, drawable).mutate();
+            icon.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_avatar_text), PorterDuff.Mode.SRC_IN));
+            return icon;
         }
-        Drawable iconDrawable = ContextCompat.getDrawable(ApplicationLoader.applicationContext, iconId).mutate();
-        iconDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_avatar_text), PorterDuff.Mode.SRC_IN));
-        Drawable bgDrawable = new CircleGradientDrawable(dp(sz), colorKey == -1 ? 0xFF000000 : Theme.getColor(colorKey), colorKey2 == -1 ? 0xFF000000 : Theme.getColor(colorKey2));
+
+        public boolean hasReplacement() {
+            Resources resources = ApplicationLoader.applicationContext.getResources();
+            return resources instanceof IconResources && ((IconResources) resources).hasReplacement(drawable);
+        }
+    }
+
+    private static String normalized(String value) {
+        return value == null ? "" : value.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    public static DeviceIcon deviceIcon(TLGen_Authorization session) {
+        String platform = normalized(session.platform);
+        if (platform.isEmpty()) platform = normalized(session.system_version);
+        String model = normalized(session.device_model);
+        boolean web = (!platform.contains("android") && !platform.contains("ios")) || normalized(session.app_name).contains("web");
+        if (web && model.contains("firefox")) {
+            return new DeviceIcon(R.drawable.device_web_firefox, R.raw.firefox_30, Theme.key_avatar_backgroundPink, Theme.key_avatar_background2Pink);
+        }
+        if (web && model.contains("opera")) {
+            return new DeviceIcon(R.drawable.device_web_opera, 0, Theme.key_avatar_backgroundPink, Theme.key_avatar_background2Pink);
+        }
+        if (web && model.contains("vivaldi")) {
+            return new DeviceIcon(R.drawable.device_web_other, 0, Theme.key_avatar_backgroundPink, Theme.key_avatar_background2Pink);
+        }
+        if (web && model.contains("edge") && (!platform.contains("android") || model.startsWith("edge")
+                || model.contains("microsoft edge") || model.startsWith("msedge"))) {
+            return new DeviceIcon(R.drawable.device_web_edge, R.raw.edge_30, Theme.key_avatar_backgroundPink, Theme.key_avatar_background2Pink);
+        }
+        if (web && model.contains("chrome")) {
+            return new DeviceIcon(R.drawable.device_web_chrome, R.raw.chrome_30, Theme.key_avatar_backgroundPink, Theme.key_avatar_background2Pink);
+        }
+        if (web && model.contains("safari")) {
+            return new DeviceIcon(R.drawable.device_web_safari, R.raw.safari_30, Theme.key_avatar_backgroundPink, Theme.key_avatar_background2Pink);
+        }
+        if (platform.contains("ios") || platform.contains("ipados")) {
+            if (model.contains("ipad") || platform.contains("ipados")) {
+                return new DeviceIcon(R.drawable.device_tablet_ios, R.raw.ipad_30, Theme.key_avatar_backgroundBlue, Theme.key_avatar_background2Blue);
+            }
+            return new DeviceIcon(R.drawable.device_phone_ios, R.raw.iphone_30, Theme.key_avatar_backgroundBlue, Theme.key_avatar_background2Blue);
+        }
+        if (platform.contains("windows")) {
+            return new DeviceIcon(R.drawable.device_desktop_win, R.raw.windows_30, Theme.key_avatar_backgroundCyan, Theme.key_avatar_background2Cyan);
+        }
+        if (platform.contains("macos") || platform.equals("mac os")) {
+            return new DeviceIcon(R.drawable.device_desktop_osx, R.raw.mac_30, Theme.key_avatar_backgroundCyan, Theme.key_avatar_background2Cyan);
+        }
+        if (platform.contains("android")) {
+            if (model.contains("tab")) {
+                return new DeviceIcon(R.drawable.device_tablet_android, R.raw.android_30, Theme.key_avatar_backgroundGreen, Theme.key_avatar_background2Green);
+            }
+            return new DeviceIcon(R.drawable.device_phone_android, R.raw.android_30, Theme.key_avatar_backgroundGreen, Theme.key_avatar_background2Green);
+        }
+        if (platform.contains("ubuntu")) {
+            return new DeviceIcon(R.drawable.device_desktop_other, R.raw.ubuntu_30, Theme.key_avatar_backgroundBlue, Theme.key_avatar_background2Blue);
+        }
+        if (platform.contains("linux")) {
+            return new DeviceIcon(R.drawable.device_desktop_other, R.raw.linux_30, Theme.key_avatar_backgroundBlue, Theme.key_avatar_background2Blue);
+        }
+        if (platform.contains("fragment")) {
+            return new DeviceIcon(R.drawable.fragment, 0, -1, -1);
+        }
+        if (platform.equals("search")) {
+            return new DeviceIcon(R.drawable.msg_search, 0, Theme.key_avatar_backgroundBlue, Theme.key_avatar_background2Blue);
+        }
+        if (platform.contains("anonymous")) {
+            return new DeviceIcon(R.drawable.large_hidden, 0, Theme.key_avatar_backgroundBlue, Theme.key_avatar_background2Blue);
+        }
+        if (platform.contains("premiumbot")) {
+            return new DeviceIcon(R.drawable.filled_star_plus, 0, Theme.key_color_yellow, Theme.key_color_orange);
+        }
+        if (platform.contains("ads")) {
+            return new DeviceIcon(R.drawable.msg_channel, 0, Theme.key_avatar_backgroundPink, Theme.key_avatar_background2Pink);
+        }
+        if (platform.contains("api")) {
+            return new DeviceIcon(R.drawable.filled_paid_broadcast, 0, Theme.key_avatar_backgroundGreen, Theme.key_avatar_background2Green);
+        }
+        if (platform.equals("?")) {
+            return new DeviceIcon(R.drawable.msg_emoji_question, 0, -1, -1);
+        }
+        if (normalized(session.app_name).contains("desktop")) {
+            return new DeviceIcon(R.drawable.device_desktop_other, 0, Theme.key_avatar_backgroundCyan, Theme.key_avatar_background2Cyan);
+        }
+        return new DeviceIcon(R.drawable.device_web_other, 0, Theme.key_avatar_backgroundPink, Theme.key_avatar_background2Pink);
+    }
+
+    public static CombinedDrawable createDrawable(int sz, TLGen_Authorization session) {
+        DeviceIcon device = deviceIcon(session);
+        Drawable iconDrawable = device.glyph();
+        Drawable bgDrawable = new CircleGradientDrawable(dp(sz), device.color == -1 ? 0xFF000000 : Theme.getColor(device.color),
+                device.endColor == -1 ? 0xFF000000 : Theme.getColor(device.endColor));
         CombinedDrawable drawable = new CombinedDrawable(bgDrawable, iconDrawable);
-        if (platform != null && platform.contains("fragment")) {
+        if (device.drawable == R.drawable.fragment) {
             drawable.setIconSize((int) (iconDrawable.getIntrinsicWidth() / 44.0f * sz), (int) (iconDrawable.getIntrinsicHeight() / 44.0f * sz));
         } else {
-            setReplacementIconSize(drawable, iconId);
+            setReplacementIconSize(drawable, device.drawable);
         }
         return drawable;
     }
@@ -526,7 +558,7 @@ public class SessionCell extends FrameLayout {
         this.globalGradient = globalGradient;
         showStub = true;
 
-        final TLRPC.TL_authorization auth = new TLRPC.TL_authorization();
+        final TLGen_Authorization auth = new TLGen_Authorization();
         auth.platform = "android";
         auth.device_model = (android.os.Build.MANUFACTURER + android.os.Build.MODEL);
         auth.app_name = "";

@@ -32,6 +32,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_keyboard;
+import org.telegram.ui.ActionBar.ServiceType;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
@@ -43,6 +44,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 
 class ChatMessageBotButtons {
+
+    private static final int COMPACT_KEYBOARD_BOTTOM = 4;
 
     private final ChatMessageCell cell;
 
@@ -74,6 +77,10 @@ class ChatMessageBotButtons {
             separators = 0;
         }
         cell.substractBackgroundHeight = cell.keyboardHeight = dp(44 + 4) * rows + dp(1) + separatorHeight * separators;
+        if (cell.isCompactLayout()) {
+            cell.keyboardHeight += dp(COMPACT_KEYBOARD_BOTTOM);
+            cell.substractBackgroundHeight = cell.keyboardHeight;
+        }
         cell.widthForButtons = cell.backgroundWidth - dp(cell.mediaBackground ? 0 : 9);
         boolean fullWidth = false;
         if (messageObject.wantedBotKeyboardWidth > cell.widthForButtons) {
@@ -233,7 +240,53 @@ class ChatMessageBotButtons {
         }
     }
 
+    private Runnable pendingLongPress;
+    private BotButton pressedButton;
+    private MessageObject pressedMessage;
+
+    private boolean ownsPress() {
+        int position = cell.pressedBotButton;
+        return pressedMessage != null && cell.currentMessageObject == pressedMessage
+                && position >= 0 && position < cell.botButtons.size()
+                && cell.botButtons.get(position) == pressedButton;
+    }
+
+    void cancelPress() {
+        if (pendingLongPress != null) {
+            cell.removeCallbacks(pendingLongPress);
+            pendingLongPress = null;
+        }
+        BotButton button = pressedButton;
+        pressedButton = null;
+        pressedMessage = null;
+        cell.pressedBotButton = -1;
+        if (button != null) {
+            if (button.selectorDrawable != null) button.selectorDrawable.setState(StateSet.NOTHING);
+            button.setPressed(false);
+            cell.invalidateOutbounds();
+        }
+    }
+
+    private void onButtonHeld() {
+        pendingLongPress = null;
+        BotButton button = ownsPress() ? pressedButton : null;
+        cancelPress();
+        if (button == null || button.isLocked || cell.currentMessageObject.scheduled || cell.delegate == null) return;
+        cell.cancelCheckLongPress();
+        if (button.buttonCustom != null) {
+            cell.delegate.didLongPressCustomBotButton(cell, button.buttonCustom);
+        } else if (button.button != null) {
+            cell.delegate.didLongPressBotButton(cell, button.button);
+        }
+    }
+
     boolean checkMotionEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL || event.getPointerCount() != 1) {
+            cancelPress();
+            return false;
+        }
+        if (action == MotionEvent.ACTION_DOWN || !ownsPress()) cancelPress();
         if (cell.botButtons.isEmpty()) {
             return false;
         }
@@ -253,6 +306,8 @@ class ChatMessageBotButtons {
                 float y2 = button.y + cell.layoutHeight - dp(2) + cell.transitionParams.deltaBottom;
                 if (x >= button.x * widthForButtons + addX && x <= button.x * widthForButtons + addX + button.width * widthForButtons && y >= y2 && y <= y2 + button.height) {
                     cell.pressedBotButton = a;
+                    pressedMessage = cell.currentMessageObject;
+                    pressedButton = button;
                     cell.invalidateOutbounds();
                     result = true;
                     if (button.selectorDrawable == null) {
@@ -263,67 +318,27 @@ class ChatMessageBotButtons {
                     button.selectorDrawable.setHotspot(x, y);
                     button.selectorDrawable.setState(cell.pressedState);
                     button.setPressed(!button.isLocked);
-                    final int longPressedBotButton = cell.pressedBotButton;
-                    cell.postDelayed(() -> {
-                        if (longPressedBotButton == cell.pressedBotButton) {
-                            BotButton button2 = cell.botButtons.get(cell.pressedBotButton);
-                            if (button2 != null) {
-                                if (button2.selectorDrawable != null) {
-                                    button2.selectorDrawable.setState(StateSet.NOTHING);
-                                }
-                                button2.setPressed(false);
-                                if (!cell.currentMessageObject.scheduled) {
-                                    if (button2.buttonCustom != null) {
-                                        cell.cancelCheckLongPress();
-                                        if (cell.delegate != null) {
-                                            cell.delegate.didLongPressCustomBotButton(cell, button2.buttonCustom);
-                                        }
-                                    } else if (button2.button != null) {
-                                        cell.cancelCheckLongPress();
-                                        if (cell.delegate != null) {
-                                            cell.delegate.didLongPressBotButton(cell, button2.button);
-                                        }
-                                    }
-                                }
-                            }
-                            cell.pressedBotButton = -1;
-                            cell.invalidateOutbounds();
-                        }
-                    }, ViewConfiguration.getLongPressTimeout() - 1);
+                    if (!button.isLocked) {
+                        pendingLongPress = this::onButtonHeld;
+                        cell.postDelayed(pendingLongPress, ViewConfiguration.getLongPressTimeout() - 1);
+                    }
                     break;
                 }
             }
-        } else if (event.getAction() == MotionEvent.ACTION_UP) {
-            if (cell.pressedBotButton != -1) {
-                cell.playSoundEffect(SoundEffectConstants.CLICK);
-                BotButton button = cell.botButtons.get(cell.pressedBotButton);
-                if (button.selectorDrawable != null) {
-                    button.selectorDrawable.setState(StateSet.NOTHING);
-                }
-                button.setPressed(false);
-                if (cell.currentMessageObject.scheduled) {
-                    Toast.makeText(cell.getContext(), getString(R.string.MessageScheduledBotAction), Toast.LENGTH_LONG).show();
-                } else {
-                    if (cell.delegate != null && !button.isLocked) {
-                        if (button.buttonCustom != null) {
-                            cell.delegate.didPressCustomBotButton(cell, button.buttonCustom);
-                        } else if (button.button != null) {
-                            cell.delegate.didPressBotButton(cell, button.button);
-                        }
+        } else if (action == MotionEvent.ACTION_UP && ownsPress()) {
+            BotButton button = pressedButton;
+            cancelPress();
+            cell.playSoundEffect(SoundEffectConstants.CLICK);
+            if (cell.currentMessageObject.scheduled) {
+                Toast.makeText(cell.getContext(), getString(R.string.MessageScheduledBotAction), Toast.LENGTH_LONG).show();
+            } else {
+                if (cell.delegate != null && !button.isLocked) {
+                    if (button.buttonCustom != null) {
+                        cell.delegate.didPressCustomBotButton(cell, button.buttonCustom);
+                    } else if (button.button != null) {
+                        cell.delegate.didPressBotButton(cell, button.button);
                     }
                 }
-                cell.pressedBotButton = -1;
-                cell.invalidateOutbounds();
-            }
-        } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
-            if (cell.pressedBotButton != -1) {
-                BotButton button = cell.botButtons.get(cell.pressedBotButton);
-                if (button.selectorDrawable != null) {
-                    button.selectorDrawable.setState(StateSet.NOTHING);
-                }
-                button.setPressed(false);
-                cell.pressedBotButton = -1;
-                cell.invalidateOutbounds();
             }
         }
         return result;
@@ -364,14 +379,11 @@ class ChatMessageBotButtons {
                 final int separatorsCount = Math.max(0, Math.round((totalWidth - blockWidth) / dp(8.66f)));
                 final float partWidth = separatorsCount == 0 ? 0 : (totalWidth - blockWidth) / separatorsCount;
 
-                cell.applyServiceShaderMatrix();
+                cell.setServicePosition();
                 final float br = dp(1);
                 for (int n = 0; n < separatorsCount + 1; n++) {
                     cell.rect.set(x1 + partWidth * n, y, x1 + partWidth * n + blockWidth, y + button.height);
-                    canvas.drawRoundRect(cell.rect, br, br, cell.getThemedPaint(Theme.key_paint_chatActionBackground));
-                    if (cell.hasGradientService()) {
-                        canvas.drawRoundRect(cell.rect, br, br, Theme.chat_actionBackgroundGradientDarkenPaint);
-                    }
+                    canvas.drawRoundRect(cell.rect, br, br, cell.getServicePaint(ServiceType.ACTION, 1f));
                 }
 
                 continue;
@@ -383,7 +395,7 @@ class ChatMessageBotButtons {
                 button.x * widthForButtons + addX + button.width * widthForButtons,
                 y + button.height
             );
-            cell.applyServiceShaderMatrix();
+            cell.setServicePosition();
 
             final TL_keyboard.TL_inlineButtonTypeUrl buttonTypeUrl = TLKeyboardHelper.getType(button.button, TL_keyboard.TL_inlineButtonTypeUrl.class);
             boolean drawProgress = cell.drawButtonProgress(button.button);
@@ -403,7 +415,7 @@ class ChatMessageBotButtons {
             final float clipY = cell.rect.height() * (clipScale - 1f) / 2f;
             canvas.clipRect(cell.rect.left - clipX, cell.rect.top - clipY, cell.rect.right + clipX, cell.rect.bottom + clipY);
             try {
-                if (button.draw(canvas, cell.rect, drawProgress, cell.hasInvoicePreview && cell.hasInvoicePrice, cell.isCompactLayout(), cell.resourcesProvider)) {
+                if (button.draw(canvas, cell.rect, drawProgress, cell.hasInvoicePreview && cell.hasInvoicePrice, cell.isCompactLayout(), cell.resourcesProvider, cell.getServiceFill())) {
                     invalidate = true;
                 }
             } finally {

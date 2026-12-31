@@ -1,0 +1,38 @@
+Subject: Step the MOV open GOP seek back to another sample at once
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index a7e13b952b78..ea1351435d74 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -13224,8 +13224,31 @@
+             break;
+
+         next_ts = timestamp - FFMAX(sc->min_sample_duration, 1);
+         requested_sample = av_index_search_timestamp(st, next_ts, flags);
++        if (requested_sample == sample) {
++            const uint64_t step = FFMAX(sc->min_sample_duration, 1);
++            const uint64_t max  = ((uint64_t)timestamp - (uint64_t)INT64_MIN) / step;
++            uint64_t same = 1, other = FFMIN(2, max);
++
++            while (other > same &&
++                   av_index_search_timestamp(st, timestamp - other * step, flags) == sample) {
++                same  = other;
++                other = other > max / 2 ? max : other * 2;
++            }
++            if (other <= same)
++                break;
++            while (other - same > 1) {
++                const uint64_t middle = same + (other - same) / 2;
++
++                if (av_index_search_timestamp(st, timestamp - middle * step, flags) == sample)
++                    same = middle;
++                else
++                    other = middle;
++            }
++            next_ts = timestamp - other * step;
++            requested_sample = av_index_search_timestamp(st, next_ts, flags);
++        }
+         if (requested_sample < 0)
+             return AVERROR_INVALIDDATA;
+
+         // If we've reached a different sample trying to find a good pts to

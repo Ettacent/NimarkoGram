@@ -41,7 +41,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.AbstractSerializedData;
 import org.telegram.tgnet.SerializedData;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.ButtonBounce;
@@ -383,9 +383,9 @@ public class StoryPrivacySelector extends View {
             throw new RuntimeException("wrong Vector magic in TL_StoryPrivacy");
         }
         int count = vectorSize(stream, 4);
-        final ArrayList<TLRPC.InputUser> inputUsers = new ArrayList<>(count);
+        final ArrayList<TLGen_InputUser> inputUsers = new ArrayList<>(count);
         for (int i = 0; i < count; ++i) {
-            inputUsers.add(TLRPC.InputUser.TLdeserialize(stream, stream.readInt32(true), true));
+            inputUsers.add(TLGen_InputUser.TLdeserialize(stream, stream.readInt32(true), true));
         }
 
         if (stream.readInt32(true) != 0x1cb5c415) {
@@ -425,7 +425,7 @@ public class StoryPrivacySelector extends View {
         if (type < StoryPrivacyBottomSheet.TYPE_CLOSE_FRIENDS || type > StoryPrivacyBottomSheet.TYPE_EVERYONE
                 || type == StoryPrivacyBottomSheet.TYPE_CLOSE_FRIENDS && !ids.isEmpty()) return requireSelection();
         for (long id : ids) if (id <= 0) return requireSelection();
-        for (TLRPC.InputUser input : inputUsers) {
+        for (TLGen_InputUser input : inputUsers) {
             if (!StoryPrivacyBottomSheet.StoryPrivacy.isUsable(input) || !ids.contains(input.user_id)) return requireSelection();
         }
         return privacy;
@@ -435,7 +435,7 @@ public class StoryPrivacySelector extends View {
         stream.writeInt32(privacy.type);
         stream.writeInt32(0x1cb5c415);
         stream.writeInt32(privacy.selectedInputUsers.size());
-        for (TLRPC.InputUser inputUser : privacy.selectedInputUsers) {
+        for (TLGen_InputUser inputUser : privacy.selectedInputUsers) {
             inputUser.serializeToStream(stream);
         }
         stream.writeInt32(0x1cb5c415);
@@ -520,7 +520,7 @@ public class StoryPrivacySelector extends View {
             if (!userIds.isEmpty()) {
                 MessagesStorage storage = MessagesStorage.getInstance(currentAccount);
                 storage.getStorageQueue().postRunnable(() -> {
-                    ArrayList<TLRPC.User> users = storage.getUsers(new ArrayList<>(userIds));
+                    ArrayList<TLGen_User> users = storage.getUsers(new ArrayList<>(userIds));
                     AndroidUtilities.runOnUIThread(() -> {
                         if (InAppNotifications.isCurrent(currentAccount, owner, session)) {
                             MessagesController.getInstance(currentAccount).putUsers(users, true);

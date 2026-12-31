@@ -26,8 +26,8 @@ import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.WebFile;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.BackupImageView;
@@ -155,13 +155,13 @@ public class CollectibleCell extends FrameLayout implements Theme.Colorable {
     }
 
     static ImageLocation getImage(TL_wallet.nftItem item, boolean small) {
-        final TLRPC.WebDocument image = small && item.image_small != null ? item.image_small
+        final TLGen_WebDocument image = small && item.image_small != null ? item.image_small
                 : item.image != null ? item.image : item.image_small;
         return image == null ? null : ImageLocation.getForWebFile(WebFile.createWithWebDocument(image));
     }
 
     private static String getAttribute(TL_wallet.nftItem item, String name) {
-        for (TL_wallet.nftAttribute attribute : item.attributes) {
+        for (TLGen_wallet_NftAttribute attribute : item.attributes) {
             if (TextUtils.equals(attribute.trait_type, name)) return attribute.value;
         }
         return null;
@@ -182,9 +182,17 @@ public class CollectibleCell extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        final int height;
+        if (!grid) {
+            height = dp(58);
+        } else if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+            height = MeasureSpec.getSize(heightMeasureSpec);
+        } else {
+            height = Math.max(dp(112), CollectibleFlickerCell.giftCellHeight(this));
+        }
         super.onMeasure(
                 MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(dp(grid ? 112 : 58), MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
         );
     }
 

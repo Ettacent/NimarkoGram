@@ -18,8 +18,8 @@ import android.util.SparseIntArray;
 
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
-import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.TLMethod;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.io.FileDescriptor;
@@ -98,9 +98,10 @@ public class FileUploadOperation {
     protected long lastProgressUpdateTime;
 
     public volatile boolean caughtPremiumFloodWait;
+    public boolean premiumFloodWaitForced;
 
     public interface FileUploadOperationDelegate {
-        void didFinishUploadingFile(FileUploadOperation operation, TLRPC.InputFile inputFile, TLRPC.InputEncryptedFile inputEncryptedFile, byte[] key, byte[] iv);
+        void didFinishUploadingFile(FileUploadOperation operation, TLGen_InputFile inputFile, TLGen_InputEncryptedFile inputEncryptedFile, byte[] key, byte[] iv);
         void didFailedUploadingFile(FileUploadOperation operation);
         void didChangedUploadProgress(FileUploadOperation operation, long uploadedSize, long totalSize);
     }
@@ -123,6 +124,10 @@ public class FileUploadOperation {
 
     public long getTotalFileSize() {
         return totalFileSize;
+    }
+
+    public long getKnownSize() {
+        return Math.max(totalFileSize, estimatedSize);
     }
 
     FileLoader.TransferOwner getTransferOwner() {
@@ -480,7 +485,7 @@ public class FileUploadOperation {
             return;
         }
 
-        final TLObject finalRequest;
+        final TLMethod<?> finalRequest;
         final int currentRequestPartNum;
 
         final int currentRequestBytes;
@@ -723,7 +728,7 @@ public class FileUploadOperation {
                 currentRequestIv = null;
             }
             if (isBigFile) {
-                TLRPC.TL_upload_saveBigFilePart req = new TLRPC.TL_upload_saveBigFilePart();
+                TLMethod_upload_saveBigFilePart req = new TLMethod_upload_saveBigFilePart();
                 req.file_part = currentRequestPartNum = currentPartNum;
                 req.file_id = currentFileId;
                 if (estimatedSize != 0) {
@@ -734,7 +739,7 @@ public class FileUploadOperation {
                 req.bytes = sendBuffer;
                 finalRequest = req;
             } else {
-                TLRPC.TL_upload_saveFilePart req = new TLRPC.TL_upload_saveFilePart();
+                TLMethod_upload_saveFilePart req = new TLMethod_upload_saveFilePart();
                 req.file_part = currentRequestPartNum = currentPartNum;
                 req.file_id = currentFileId;
                 req.bytes = sendBuffer;
@@ -806,7 +811,7 @@ public class FileUploadOperation {
             }
             requestTokens.delete(requestNumFinal);
             AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) requestToken[0]));
-            if (response instanceof TLRPC.TL_boolTrue) {
+            if (TLGen_Bool.boolTrue.is(response)) {
                 if (state != 1) {
                     return;
                 }
@@ -822,11 +827,11 @@ public class FileUploadOperation {
                 if (isLastPart && currentUploadRequetsCount == 0 && state == 1) {
                     state = 3;
                     if (key == null) {
-                        TLRPC.InputFile result;
+                        TLGen_InputFile result;
                         if (isBigFile) {
-                            result = new TLRPC.TL_inputFileBig();
+                            result = new TLGen_InputFile_inputFileBig();
                         } else {
-                            result = new TLRPC.TL_inputFile();
+                            result = new TLGen_InputFile_inputFile();
                             result.md5_checksum = "";
                         }
                         result.parts = currentPartNum;
@@ -835,11 +840,11 @@ public class FileUploadOperation {
                         cleanup();
                         delegate.didFinishUploadingFile(FileUploadOperation.this, result, null, null, null);
                     } else {
-                        TLRPC.InputEncryptedFile result;
+                        TLGen_InputEncryptedFile result;
                         if (isBigFile) {
-                            result = new TLRPC.TL_inputEncryptedFileBigUploaded();
+                            result = new TLGen_InputEncryptedFile_inputEncryptedFileBigUploaded();
                         } else {
-                            result = new TLRPC.TL_inputEncryptedFileUploaded();
+                            result = new TLGen_InputEncryptedFile_inputEncryptedFileUploaded();
                             result.md5_checksum = "";
                         }
                         result.parts = currentPartNum;

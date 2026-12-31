@@ -96,6 +96,13 @@ public class MessageBackgroundDrawable extends Drawable {
         return lastTouchTime;
     }
 
+    public float getSelectionProgress() {
+        if (currentAnimationProgress <= 0f || currentAnimationProgress >= 1f) {
+            return currentAnimationProgress;
+        }
+        return isSelected ? CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(currentAnimationProgress) : 1.0f - CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(1.0f - currentAnimationProgress);
+    }
+
     public boolean isAnimationInProgress() {
         return animationInProgress;
     }

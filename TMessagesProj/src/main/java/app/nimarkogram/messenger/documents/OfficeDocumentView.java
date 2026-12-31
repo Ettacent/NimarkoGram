@@ -287,6 +287,7 @@ public final class OfficeDocumentView extends FrameLayout {
     private WebView recordedWebView;
     private boolean recordingContentNode;
     private boolean glassPending;
+    private Runnable glassTimeout;
     private JSONObject pendingGlassFrame;
     private long glassEpoch;
     private String positionLabel;
@@ -335,6 +336,7 @@ public final class OfficeDocumentView extends FrameLayout {
     private final Runnable flushColors = this::flushColors;
     private long nativeZoomProbeDeadline;
     private Runnable nativeZoomNextSample;
+    private Runnable nativeZoomSlotTimeout;
     private final Runnable nativeZoomTimeout = this::timeoutNativeZoomProbe;
 
     public OfficeDocumentView(Context context, Listener listener) {
@@ -901,8 +903,8 @@ public final class OfficeDocumentView extends FrameLayout {
                 count = nextCount;
                 currentIndex = nextIndex;
                 if (target.initialPosition != null && (target.initialPosition.index != nextIndex || !target.nativeGestures)) {
+                    if (target.initialPosition.index != nextIndex) readingPosition = null;
                     target.initialPosition = null;
-                    readingPosition = null;
                 }
                 names = nextNames;
                 ready = true;
@@ -929,6 +931,13 @@ public final class OfficeDocumentView extends FrameLayout {
                 String label = string(json, "label", 1024);
                 if (nextCount != count) return;
                 if (currentIndex == nextIndex && label.equals(positionLabel)) return;
+                if (currentIndex != nextIndex) {
+                    if ("xlsx".equals(target.format)) {
+                        readingPosition = null;
+                        if (pendingGlassFrame != null) pendingGlassFrame.remove("readingPosition");
+                    }
+                    invalidateResumeVisual();
+                }
                 currentIndex = nextIndex;
                 positionLabel = label;
                 if (listener != null) listener.onPosition(currentIndex, count, label);
@@ -951,30 +960,36 @@ public final class OfficeDocumentView extends FrameLayout {
                     return;
                 }
                 WebView view = webView;
-                long epoch = glassEpoch;
+                long epoch = ++glassEpoch;
                 glassPending = true;
                 try {
+                    glassTimeout = () -> {
+                        if (!active(target) || view != webView || paused || epoch != glassEpoch || !glassPending) return;
+                        clearGlassPending();
+                        try {
+                            send(command("frameAck").put("generation", frameGeneration).put("frameId", frameId));
+                        } catch (JSONException ignored) {}
+                        JSONObject pending = pendingGlassFrame;
+                        pendingGlassFrame = null;
+                        if (pending != null) receive(target, pending.toString(), format, initialIndex);
+                    };
+                    handler.postAtTime(glassTimeout, target, SystemClock.uptimeMillis()
+                            + ("pdf".equals(format) ? PDF_VISUAL_TIMEOUT_MS : RESUME_VISUAL_TIMEOUT_MS));
                     view.postVisualStateCallback(frameId, new WebView.VisualStateCallback() {
                         @Override public void onComplete(long requestId) {
-                            if (!active(target) || view != webView || paused || epoch != glassEpoch) return;
-                            glassPending = false;
+                            if (!active(target) || view != webView || paused || epoch != glassEpoch || !glassPending) return;
+                            Runnable acknowledge = glassTimeout;
                             invalidate();
                             ViewParent parent = OfficeDocumentView.this.getParent();
                             while (parent instanceof View && !(parent instanceof DocumentChromeLayout)) parent = parent.getParent();
                             if (parent instanceof DocumentChromeLayout) {
                                 ((DocumentChromeLayout) parent).invalidateContentForGlass(OfficeDocumentView.this);
                             }
-                            try {
-                                send(command("frameAck").put("generation", frameGeneration).put("frameId", frameId));
-                            }
-                            catch (JSONException ignored) {}
-                            JSONObject pending = pendingGlassFrame;
-                            pendingGlassFrame = null;
-                            if (pending != null) receive(target, pending.toString(), format, initialIndex);
+                            acknowledge.run();
                         }
                     });
                 } catch (RuntimeException | LinkageError error) {
-                    glassPending = false;
+                    clearGlassPending();
                     fail(target, ERROR_WEBVIEW);
                 }
             } else if (ready && "search".equals(type)) {
@@ -997,6 +1012,12 @@ public final class OfficeDocumentView extends FrameLayout {
                 if (!Double.isNaN(nextScale) && nextScale >= 0.1 && nextScale <= 10) scale = nextScale;
             }
         } catch (JSONException | IllegalArgumentException ignored) {}
+    }
+
+    private void clearGlassPending() {
+        glassPending = false;
+        if (glassTimeout != null) handler.removeCallbacks(glassTimeout);
+        glassTimeout = null;
     }
 
     private static int integer(JSONObject json, String key, int min, int max) throws JSONException {
@@ -1042,6 +1063,10 @@ public final class OfficeDocumentView extends FrameLayout {
             String encoded = json.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
             WebView view = webView;
             view.evaluateJavascript("window.OfficeViewer.command(" + encoded + ");", null);
+            if (resumeVisualPending) {
+                String type = json.optString("type");
+                if ("goto".equals(type) || "next".equals(type) || "previous".equals(type)) invalidateResumeVisual();
+            }
         } catch (RuntimeException | LinkageError e) { fail(session, ERROR_WEBVIEW); }
     }
 
@@ -1170,9 +1195,10 @@ public final class OfficeDocumentView extends FrameLayout {
                     return;
                 }
                 try {
+                    long visualRevision = ++resumeVisualRevision;
                     view.postVisualStateCallback(transaction, new WebView.VisualStateCallback() {
                         @Override public void onComplete(long requestId) {
-                            if (resumeVisualCurrent(target, view, transaction, revision, palette)) {
+                            if (resumeVisualCurrent(target, view, transaction, visualRevision, palette)) {
                                 if (listener != null && !listener.isResumeFrameStateSettled()) {
                                     invalidateResumeVisual();
                                     return;
@@ -1247,13 +1273,13 @@ public final class OfficeDocumentView extends FrameLayout {
                         + "window.visualViewport && visualViewport.scale * window.devicePixelRatio;";
             }
             view.evaluateJavascript(setup, result -> {
-                if (!active(target) || view != webView || transaction != revealGeneration || palette != colorGeneration) return;
+                if (!active(target) || view != webView || transaction != revealGeneration || palette != colorGeneration || !colorInFlight) return;
                 colorInFlight = false;
                 if (paused) return;
                 try {
                     view.postVisualStateCallback(transaction, new WebView.VisualStateCallback() {
                         @Override public void onComplete(long requestId) {
-                            if (!active(target) || view != webView || transaction != revealGeneration || paused) return;
+                            if (!active(target) || view != webView || transaction != revealGeneration || paused || !revealing) return;
                             revealing = false;
                             if (colorsDirty && paletteReplays < 4) {
                                 paletteReplays++;
@@ -1463,10 +1489,6 @@ public final class OfficeDocumentView extends FrameLayout {
         stopNativeZoomAnimator();
         final WebView view = webView;
         final Session target = session;
-        if (nativeZoomFlightFor(view).busy()) {
-            cancelNativeZoom();
-            return;
-        }
         nativeZoomObserving = true;
         long token = nativeZoomProgress.newObservation();
         long deadline = SystemClock.uptimeMillis() + 750;
@@ -1504,35 +1526,50 @@ public final class OfficeDocumentView extends FrameLayout {
                 && view == webView && active(target) && !paused;
     }
 
+    private NativeZoomFlight.Slot acquireZoomSlot(WebView view, Session target, long token, long deadline) {
+        NativeZoomFlight.Slot slot = nativeZoomFlightFor(view).acquire();
+        if (slot != null) {
+            nativeZoomSlotTimeout = () -> releaseZoomSlot(view, slot, token);
+            handler.postAtTime(nativeZoomSlotTimeout, target, deadline);
+        }
+        return slot;
+    }
+
+    private boolean releaseZoomSlot(WebView view, NativeZoomFlight.Slot slot, long token) {
+        if (view != webView || !nativeZoomFlightFor(view).retire(slot)) return false;
+        handler.removeCallbacks(nativeZoomSlotTimeout);
+        nativeZoomSlotTimeout = null;
+        if (nativeZoomNextSample != null && !nativeZoomProgress.currentObservation(token)) {
+            postOnAnimation(nativeZoomNextSample);
+        }
+        return true;
+    }
+
     private void pollNativeZoom(WebView view, Session target, long token, long deadline, boolean finishing) {
         if (!ownsNativeZoomProbe(view, target, token)) return;
         if (SystemClock.uptimeMillis() > deadline) {
             cancelNativeZoom();
             return;
         }
-        final NativeZoomFlight flight = nativeZoomFlightFor(view);
-        final NativeZoomFlight.Slot visualSlot = flight.acquire();
-        if (visualSlot == null) {
-            failNativeZoomProbe(view, target, token);
-            return;
-        }
+        final NativeZoomFlight.Slot visualSlot = acquireZoomSlot(view, target, token, deadline);
+        if (visualSlot == null) return;
         try {
             view.postVisualStateCallback(token, new WebView.VisualStateCallback() {
                 @Override public void onComplete(long requestId) {
-                    if (!flight.retire(visualSlot)) return;
+                    if (!releaseZoomSlot(view, visualSlot, token)) return;
                     if (!ownsNativeZoomProbe(view, target, token)) return;
                     if (SystemClock.uptimeMillis() > deadline) {
                         failNativeZoomProbe(view, target, token);
                         return;
                     }
-                    final NativeZoomFlight.Slot jsSlot = flight.acquire();
+                    final NativeZoomFlight.Slot jsSlot = acquireZoomSlot(view, target, token, deadline);
                     if (jsSlot == null) {
                         failNativeZoomProbe(view, target, token);
                         return;
                     }
                     try {
                         view.evaluateJavascript("window.OfficeViewer.getNativeZoomState()", value -> {
-                            if (!flight.retire(jsSlot)) return;
+                            if (!releaseZoomSlot(view, jsSlot, token)) return;
                             if (!ownsNativeZoomProbe(view, target, token)) return;
                             if (SystemClock.uptimeMillis() > deadline) {
                                 failNativeZoomProbe(view, target, token);
@@ -1573,12 +1610,12 @@ public final class OfficeDocumentView extends FrameLayout {
                             }
                         });
                     } catch (RuntimeException | LinkageError error) {
-                        failNativeZoomProbe(view, target, token);
+                        if (releaseZoomSlot(view, jsSlot, token)) failNativeZoomProbe(view, target, token);
                     }
                 }
             });
         } catch (RuntimeException | LinkageError error) {
-            failNativeZoomProbe(view, target, token);
+            if (releaseZoomSlot(view, visualSlot, token)) failNativeZoomProbe(view, target, token);
         }
     }
 
@@ -1836,7 +1873,7 @@ public final class OfficeDocumentView extends FrameLayout {
         paused = true;
         cancelResumeVisual();
         ++glassEpoch;
-        glassPending = false;
+        clearGlassPending();
         pendingGlassFrame = null;
         ++revealGeneration;
         revealing = false;
@@ -1911,11 +1948,12 @@ public final class OfficeDocumentView extends FrameLayout {
         clearNativeZoomGateTimeout();
         nativeZoomGateWaiting = nativeZoomGateHeld = false;
         cancelNativeZoom();
+        if (nativeZoomSlotTimeout != null) nativeZoomSlotTimeout.run();
         cancelResumeVisual();
         interruptedReveal = false;
         releaseContentRenderNode();
         ++glassEpoch;
-        glassPending = false;
+        clearGlassPending();
         pendingGlassFrame = null;
         positionLabel = null;
         ++generation;

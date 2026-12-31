@@ -73,6 +73,8 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     private boolean collectingVertices;
     private boolean sectionColorBackgroundDrawn;
     private boolean capturingSections;
+    private boolean collectingOpaqueIntervals;
+    private float opaqueSectionLeft, opaqueSectionRight;
     private float[] cornerVertices = new float[VERTEX_FLOATS_PER_RECT * 16];
     private float[] cornerTexs = new float[VERTEX_FLOATS_PER_RECT * 16];
     private short[] cornerIndices = new short[VERTEX_INDICES_PER_RECT * 16];
@@ -88,29 +90,44 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     private final boolean ownCorners;
 
     public BitmapSectionsItemDecoration(
-        RecyclerListView parent,
-        Utilities.CallbackReturn<View, Boolean> isSectionView,
-        Utilities.CallbackReturn<Integer, Boolean> isViewTypeSection,
-        int padding,
-        float radius,
-        Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawSectionBackground,
-        boolean enableTopPadding,
-        boolean drawBackground,
-        RecyclerListView.SectionsDrawingMode drawingMode,
-        boolean ownCorners
-) {
-    this.parent = parent;
-    this.isSectionView = isSectionView;
-    this.isViewTypeSection = isViewTypeSection;
-    this.padding = padding;
-    this.radius = radius;
-    this.drawSectionBackground = drawSectionBackground;
-    this.enableTopPadding = enableTopPadding;
-    this.drawBackground = drawBackground;
-    this.drawingMode = drawingMode;
-    this.ownCorners = ownCorners;
-    verticesPaint.setColor(Color.WHITE);
-}
+            RecyclerListView parent,
+            Utilities.CallbackReturn<View, Boolean> isSectionView,
+            Utilities.CallbackReturn<Integer, Boolean> isViewTypeSection,
+            int padding,
+            float radius,
+            Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawSectionBackground,
+            boolean enableTopPadding,
+            boolean drawBackground,
+            RecyclerListView.SectionsDrawingMode drawingMode
+    ) {
+        this(parent, isSectionView, isViewTypeSection, padding, radius, drawSectionBackground,
+                enableTopPadding, drawBackground, drawingMode, false);
+    }
+
+    public BitmapSectionsItemDecoration(
+            RecyclerListView parent,
+            Utilities.CallbackReturn<View, Boolean> isSectionView,
+            Utilities.CallbackReturn<Integer, Boolean> isViewTypeSection,
+            int padding,
+            float radius,
+            Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawSectionBackground,
+            boolean enableTopPadding,
+            boolean drawBackground,
+            RecyclerListView.SectionsDrawingMode drawingMode,
+            boolean ownCorners
+    ) {
+        this.parent = parent;
+        this.isSectionView = isSectionView;
+        this.isViewTypeSection = isViewTypeSection;
+        this.padding = padding;
+        this.radius = radius;
+        this.drawSectionBackground = drawSectionBackground;
+        this.enableTopPadding = enableTopPadding;
+        this.drawBackground = drawBackground;
+        this.drawingMode = drawingMode;
+        this.ownCorners = ownCorners;
+        verticesPaint.setColor(Color.WHITE);
+    }
 
     public boolean isDrawBackground() {
         return drawBackground;
@@ -161,37 +178,42 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     @Override
     public void onDraw(@NonNull Canvas canvas, @NonNull RecyclerView recyclerView, @NonNull RecyclerView.State state) {
         if (recyclerView != parent) return;
-        reorderingSections = parent.isReorderingSections();
+        final boolean animating = prepareAnimatedSections();
         updateBackgroundColor();
         if (!drawBackground) {
-            drawSectionsBackgrounds(canvas);
+            drawSectionsBackgrounds(canvas, animating);
+            return;
+        }
+        if (ownCorners) {
+            canvas.drawRect(0.0f, 0.0f, parent.getWidth(), parent.getHeight(), backgroundPaint);
+            drawSectionsBackgrounds(canvas, animating);
             return;
         }
         switch (drawingMode) {
             case FULL_BACKGROUND:
                 canvas.drawRect(0.0f, 0.0f, parent.getWidth(), parent.getHeight(), backgroundPaint);
-                drawSectionsBackgrounds(canvas);
+                drawSectionsBackgrounds(canvas, animating);
                 break;
             case SECTION_COLOR_BACKGROUND:
                 sectionPaint.setColor(getSectionColor(1.0f));
                 canvas.drawRect(0.0f, 0.0f, parent.getWidth(), parent.getHeight(), sectionPaint);
-                drawOpaqueBackground(canvas, 0.0f);
+                drawOpaqueBackground(canvas, 0.0f, animating);
                 sectionColorBackgroundDrawn = true;
-                drawSectionsBackgrounds(canvas);
+                drawSectionsBackgrounds(canvas, animating);
                 sectionColorBackgroundDrawn = false;
                 break;
             case DRAW_VERTICES:
                 beginVertices();
                 collectingVertices = true;
-                drawOpaqueBackground(canvas, 0.0f);
-                drawSectionsBackgrounds(canvas);
+                drawOpaqueBackground(canvas, 0.0f, animating);
+                drawSectionsBackgrounds(canvas, animating);
                 collectingVertices = false;
                 flushVertices(canvas);
                 break;
             case OPTIMIZED_BACKGROUND:
             default:
-                drawOpaqueBackground(canvas, OPAQUE_BACKGROUND_OVERLAP);
-                drawSectionsBackgrounds(canvas);
+                drawOpaqueBackground(canvas, OPAQUE_BACKGROUND_OVERLAP, animating);
+                drawSectionsBackgrounds(canvas, animating);
                 break;
         }
     }
@@ -202,14 +224,14 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         try {
             canvas.clipRect(position);
             capturingSections = true;
-            drawSectionsBackgrounds(canvas);
+            drawSectionsBackgrounds(canvas, prepareAnimatedSections());
         } finally {
             capturingSections = false;
             canvas.restore();
         }
     }
 
-    private void drawOpaqueBackground(Canvas canvas, float overlap) {
+    private void drawOpaqueBackground(Canvas canvas, float overlap, boolean animating) {
         final float width = parent.getWidth();
         final float height = parent.getHeight();
         final float sectionLeft = Math.max(0.0f, Math.min(width, parent.getPaddingLeft() + padding));
@@ -218,9 +240,17 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             drawBackgroundRect(canvas, 0.0f, 0.0f, width, height);
             return;
         }
-        collectOpaqueIntervals(height);
+        opaqueIntervalsCount = 0;
+        opaqueSectionLeft = sectionLeft;
+        opaqueSectionRight = sectionRight;
+        collectingOpaqueIntervals = true;
+        try {
+            drawSectionsBackgrounds(canvas, animating);
+        } finally {
+            collectingOpaqueIntervals = false;
+        }
         sortOpaqueIntervals();
-        mergeOpaqueIntervals(height, overlap);
+        mergeOpaqueIntervals(height);
         if (opaqueIntervalsCount == 0) {
             drawBackgroundRect(canvas, 0.0f, 0.0f, width, height);
             return;
@@ -257,13 +287,13 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         }
     }
 
-    private void mergeOpaqueIntervals(float height, float overlap) {
+    private void mergeOpaqueIntervals(float height) {
         int mergedCount = 0;
         for (int i = 0; i < opaqueIntervalsCount; i += 2) {
             final float from = Math.max(0.0f, opaqueIntervals[i]);
             final float to = Math.min(height, opaqueIntervals[i + 1]);
             if (to <= from) continue;
-            if (mergedCount > 0 && from <= opaqueIntervals[mergedCount - 1] + overlap) {
+            if (mergedCount > 0 && from <= opaqueIntervals[mergedCount - 1]) {
                 opaqueIntervals[mergedCount - 1] = Math.max(opaqueIntervals[mergedCount - 1], to);
             } else {
                 opaqueIntervals[mergedCount++] = from;
@@ -271,45 +301,6 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
             }
         }
         opaqueIntervalsCount = mergedCount;
-    }
-
-    private void collectOpaqueIntervals(float height) {
-        opaqueIntervalsCount = 0;
-        for (int i = 0; i < parent.getChildCount(); i++) {
-            final View child = parent.getChildAt(i);
-            final int position = parent.getChildAdapterPosition(child);
-            final RecyclerView.ViewHolder holder = parent.getChildViewHolder(child);
-            if (child == parent.getEmptyView() || child.getVisibility() != View.VISIBLE ||
-                    child.getAlpha() <= 0.0f ||
-                    (parent.isAnimating() && holder != null && holder.isRemoved() && child.getAlpha() < 1.0f) ||
-                    !isSectionItem(child) || parent.isInsideForcedSection(position)) continue;
-            float from = parent.sectionTop(child);
-            float to = parent.sectionBottom(child);
-            if (child instanceof JoinToSendSettingsView) to -= ((JoinToSendSettingsView) child).getBottomInfoMargin();
-            if (parent.applyPaddingToSections) {
-                from = Math.max(parent.getPaddingTop(), from);
-                to = Math.min(height - parent.getPaddingBottom(), to);
-            }
-            addOpaqueInterval(from, to);
-        }
-        if (parent.forcedSections != null) {
-            for (int i = 0; i < parent.forcedSections.size(); i++) {
-                final long section = parent.forcedSections.get(i);
-                final int beginPosition = AndroidUtilities.unpackA(section);
-                final int endPosition = AndroidUtilities.unpackB(section);
-                float from = height;
-                float to = 0.0f;
-                for (int j = 0; j < parent.getChildCount(); j++) {
-                    final View child = parent.getChildAt(j);
-                    final int position = parent.getChildAdapterPosition(child);
-                    if (position >= beginPosition && position <= endPosition) {
-                        from = Math.min(from, parent.sectionTop(child));
-                        to = Math.max(to, parent.sectionBottom(child));
-                    }
-                }
-                addOpaqueInterval(from, to);
-            }
-        }
     }
 
     private void addOpaqueInterval(float from, float to) {
@@ -338,10 +329,22 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         }
     }
 
-    private void drawSectionsBackgrounds(Canvas canvas) {
-        reorderingSections = parent.isReorderingSections();
-        if (parent.isAnimating() && !reorderingSections) drawAnimatingSectionsBackgrounds(canvas);
-        else drawStableSectionsBackgrounds(canvas);
+    private void drawSectionsBackgrounds(Canvas canvas, boolean animating) {
+        if (animating) {
+            for (int i = 0; i < animatedGroupsCount; i += 4) {
+                final float from = animatedGroups[i], to = animatedGroups[i + 1], alpha = animatedGroups[i + 2];
+                backgroundRect.set(parent.getPaddingLeft() + padding, from,
+                        parent.getWidth() - parent.getPaddingRight() - padding, to);
+                if (ownCorners) {
+                    final float topRadius = isTopWithContentAbove(from) ? 0.0f : radius * alpha;
+                    drawSectionBackground.run(canvas, backgroundRect, topRadius, radius * alpha, alpha);
+                } else {
+                    drawSectionRect(canvas, backgroundRect, alpha);
+                }
+            }
+        } else {
+            drawStableSectionsBackgrounds(canvas);
+        }
         drawForcedSectionsBackgrounds(canvas);
     }
 
@@ -378,7 +381,9 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         sectionChildren.clear();
     }
 
-    private void drawAnimatingSectionsBackgrounds(Canvas canvas) {
+    private boolean prepareAnimatedSections() {
+        reorderingSections = parent.isReorderingSections();
+        if (reorderingSections || !parent.isAnimating()) return false;
         animatedSectionsCount = 0;
         animatedGroupsCount = 0;
         for (int i = 0; i < parent.getChildCount(); i++) {
@@ -436,9 +441,10 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
                 groupTo = Math.max(groupTo, animatedSections[groupEnd + 1]);
                 groupEnd += 3;
             }
-            drawAnimatedSectionGroup(canvas, groupStart, groupEnd);
+            collectAnimatedSectionGroup(groupStart, groupEnd);
             groupStart = groupEnd;
         }
+        return true;
     }
 
     private void addAnimatedSection(float from, float to, float alpha) {
@@ -470,7 +476,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         }
     }
 
-    private void drawAnimatedSectionGroup(Canvas canvas, int start, int end) {
+    private void collectAnimatedSectionGroup(int start, int end) {
         float stableFrom = Float.MAX_VALUE;
         float stableTo = -Float.MAX_VALUE;
         float minFrom = Float.MAX_VALUE;
@@ -517,18 +523,6 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         }
         if (drawTo <= drawFrom) return;
 
-        backgroundRect.set(
-                parent.getPaddingLeft() + padding,
-                drawFrom,
-                parent.getWidth() - parent.getPaddingRight() - padding,
-                drawTo
-        );
-        if (ownCorners) {
-            final float topRadius = isTopWithContentAbove(drawFrom) ? 0.0f : radius * drawAlpha;
-            drawSectionBackground.run(canvas, backgroundRect, topRadius, radius * drawAlpha, drawAlpha);
-            return;
-        }
-        drawSectionRect(canvas, backgroundRect, drawAlpha);
         addAnimatedGroup(drawFrom, drawTo, drawAlpha, drawAlpha);
     }
 
@@ -594,6 +588,12 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     }
 
     private void drawSectionRect(Canvas canvas, RectF rect, float alpha) {
+        if (collectingOpaqueIntervals) {
+            if (drawBackground && rect.left <= opaqueSectionLeft && rect.right >= opaqueSectionRight) {
+                addOpaqueInterval((float) Math.ceil(rect.top), (float) Math.floor(rect.bottom));
+            }
+            return;
+        }
         if (capturingSections) {
             final int sectionColor = parent.getSectionColorForDecoration();
             final int sectionAlpha = Math.round(Color.alpha(sectionColor) * Math.max(0.0f, Math.min(1.0f, alpha)));
@@ -603,7 +603,9 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         }
         if (drawBackground) {
             sectionPaint.setColor(getSectionColor(alpha));
-            if (sectionColorBackgroundDrawn && alpha >= 1.0f) {
+            if (sectionColorBackgroundDrawn && alpha >= 1.0f
+                    && rect.left == opaqueSectionLeft && rect.right == opaqueSectionRight
+                    && rect.top == (int) rect.top && rect.bottom == (int) rect.bottom) {
                 return;
             }
             if (collectingVertices) {

@@ -1,0 +1,22 @@
+Subject: Read the Exif metadata of a HEIF item once
+
+diff --git a/libavformat/mov.c b/libavformat/mov.c
+index ec0a6348f43a..f9b52dbfe0f6 100644
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -11515,12 +11515,14 @@
+     MOVContext *mov = s->priv_data;
+     int err;
+
+-    for (int j = 0; j < item->nb_iref_from_list; j++) {
++    for (int j = 0, exif = 0; j < item->nb_iref_from_list; j++) {
+         HEIFItem *ref = get_heif_item(mov, item->iref_from_list[j].item_id);
+
+         av_assert0(ref);
+         switch(ref->type) {
+         case MKTAG('E','x','i','f'):
++            if (exif++)
++                break;
+             err = mov_parse_exif_item(s, item, ref);
+             if (err < 0 && (s->error_recognition & AV_EF_EXPLODE))
+                 return err;

@@ -28,8 +28,7 @@ import app.nimarkogram.messenger.utils.ProfileAppearanceMotion;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.ClickableAnimatedTextView;
@@ -336,9 +335,9 @@ public class ProfileHoursCell extends LinearLayout {
         return openMinutes != null && openMinutes.nextClearBit(0) < WEEK;
     }
 
-    private static BitSet openMinutes(TL_account.TL_businessWorkHours hours) {
+    private static BitSet openMinutes(TLGen_BusinessWorkHours hours) {
         BitSet minutes = new BitSet(WEEK);
-        for (TL_account.TL_businessWeeklyOpen interval : hours.weekly_open) {
+        for (TLGen_BusinessWeeklyOpen interval : hours.weekly_open) {
             if (interval == null || interval.start_minute < 0 || interval.end_minute < interval.start_minute) continue;
             int start = interval.start_minute % WEEK;
             int length = Math.min(interval.end_minute - interval.start_minute, WEEK - 1) + 1;
@@ -351,7 +350,7 @@ public class ProfileHoursCell extends LinearLayout {
     private static TimeZone businessTimeZone(String id) {
         TimeZone zone = TimeZone.getTimeZone(id != null ? id : "GMT");
         if (id == null || !zone.getID().equals("GMT") || id.equals("GMT")) return zone;
-        TLRPC.TL_timezone info = TimezonesController.getInstance(UserConfig.selectedAccount).findTimezone(id);
+        TLGen_Timezone info = TimezonesController.getInstance(UserConfig.selectedAccount).findTimezone(id);
         return info != null ? new SimpleTimeZone(info.utc_offset * 1000, id) : zone;
     }
 
@@ -420,7 +419,7 @@ public class ProfileHoursCell extends LinearLayout {
         return text.toString();
     }
 
-    public void set(TL_account.TL_businessWorkHours value, boolean expanded, boolean showInMyTimezone, boolean divider) {
+    public void set(TLGen_BusinessWorkHours value, boolean expanded, boolean showInMyTimezone, boolean divider) {
         if (needDivider != divider) requestLayout();
         needDivider = divider;
         invalidate();
@@ -547,13 +546,13 @@ public class ProfileHoursCell extends LinearLayout {
             cell.setId(item.id);
             cell.setOnTimezoneSwitchClick(item.clickCallback);
             cell.set(
-                (TL_account.TL_businessWorkHours) item.object,
+                (TLGen_BusinessWorkHours) item.object,
                 item.locked, item.accent,
                 divider
             );
         }
 
-        public static UItem of(int id, TL_account.TL_businessWorkHours value, boolean expanded, boolean showInMyTimezone, View.OnClickListener onTimezoneClick) {
+        public static UItem of(int id, TLGen_BusinessWorkHours value, boolean expanded, boolean showInMyTimezone, View.OnClickListener onTimezoneClick) {
             final UItem item = UItem.ofFactory(Factory.class);
             item.id = id;
             item.object = value;

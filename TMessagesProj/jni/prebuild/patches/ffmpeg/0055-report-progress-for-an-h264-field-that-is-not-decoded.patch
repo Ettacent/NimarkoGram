@@ -1,0 +1,18 @@
+Subject: Report progress for an H.264 field that is not decoded
+From: Michael Niedermayer <michael@niedermayer.cc>
+Date: Sat, 28 Nov 2026 06:24:23 +0100
+Upstream: https://github.com/FFmpeg/FFmpeg/commit/a08f7b803eb6d1ce055e939240310fd630fb4301
+
+diff --git a/libavcodec/h264_slice.c b/libavcodec/h264_slice.c
+index e23914ad162b..ba5f174c182d 100644
+--- a/libavcodec/h264_slice.c
++++ b/libavcodec/h264_slice.c
+@@ -1637,6 +1637,8 @@
+                 /* This frame was already output, we cannot draw into it
+                  * anymore.
+                  */
++                ff_thread_report_progress(&h->cur_pic_ptr->tf, INT_MAX,
++                                          h->picture_structure==PICT_BOTTOM_FIELD);
+                 h->first_field = 1;
+                 h->cur_pic_ptr = NULL;
+             } else {

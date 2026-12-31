@@ -50,6 +50,7 @@ final class AudioRecorderV2Controller {
     private final HashSet<Long> deliveredOutputIds = new HashSet<>();
 
     private AudioRecordingSession.State previousState = AudioRecordingSession.State.IDLE;
+    private volatile boolean capturing;
     private boolean finishRequested;
     private boolean released;
 
@@ -71,6 +72,9 @@ final class AudioRecorderV2Controller {
                         AudioRecordingSession.State state = stateInfo.getState();
                         AudioRecordingSession.State previous = previousState;
                         previousState = state;
+                        capturing = state == AudioRecordingSession.State.STARTING
+                                || state == AudioRecordingSession.State.RECORDING
+                                || state == AudioRecordingSession.State.RESUMING;
                         if (state == AudioRecordingSession.State.RECORDING) {
                             if (!finishRequested
                                     && previous == AudioRecordingSession.State.STARTING) {
@@ -191,6 +195,10 @@ final class AudioRecorderV2Controller {
         return session.start();
     }
 
+    boolean restorePreview(@NonNull File file, long durationMs) {
+        return session.restorePreview(file, durationMs);
+    }
+
     private boolean pendingPause;
     private boolean interruptionPending;
 
@@ -252,6 +260,10 @@ final class AudioRecorderV2Controller {
         session.release();
         released = true;
         return true;
+    }
+
+    boolean isCapturing() {
+        return capturing;
     }
 
     boolean isPreviewing() {

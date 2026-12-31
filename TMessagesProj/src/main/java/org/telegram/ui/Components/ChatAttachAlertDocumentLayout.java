@@ -66,8 +66,9 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.ringtone.RingtoneDataStore;
-import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -1878,10 +1879,10 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                 for (int i = 0; i < currentSearchFilters.size(); i++) {
                     FiltersView.MediaFilterData data = currentSearchFilters.get(i);
                     if (data.filterType == FiltersView.FILTER_TYPE_CHAT) {
-                        if (data.chat instanceof TLRPC.User) {
-                            dialogId = ((TLRPC.User) data.chat).id;
-                        } else if (data.chat instanceof TLRPC.Chat) {
-                            dialogId = -((TLRPC.Chat) data.chat).id;
+                        if (data.chat instanceof TLGen_User) {
+                            dialogId = ((TLGen_User) data.chat).id;
+                        } else if (data.chat instanceof TLGen_Chat) {
+                            dialogId = -((TLGen_Chat) data.chat).id;
                         }
                     } else if (data.filterType == FiltersView.FILTER_TYPE_DATE) {
                         minDate = data.dateData.minDate;
@@ -2085,11 +2086,11 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
             if (!isCurrentTipsOwner(owner)) return;
             localTipChats.clear();
             localTipChats.addAll(task.chats);
-            TLRPC.User self = UserConfig.getInstance(currentAccount).getCurrentUser();
+            TLGen_User self = UserConfig.getInstance(currentAccount).getCurrentUser();
             if (self != null && task.query.length() >= 3 && (LocaleController.getString(R.string.SavedMessages).toLowerCase().startsWith(task.query) || "saved messages".startsWith(task.query))) {
                 boolean found = false;
                 for (Object chat : localTipChats) {
-                    if (chat instanceof TLRPC.User && self.id == ((TLRPC.User) chat).id) {
+                    if (chat instanceof TLGen_User && self.id == ((TLGen_User) chat).id) {
                         found = true;
                         break;
                     }
@@ -2155,10 +2156,10 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
             AndroidUtilities.runOnUIThread(searchRunnable = () -> {
                 if (!isCurrentRequest(generation, requestId) || !requestPending) return;
                 searchRunnable = null;
-                TLObject request;
+                TLMethod<?> request;
 
                 if (dialogId != 0) {
-                    final TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
+                    final TLMethod_messages_search req = new TLMethod_messages_search();
                     req.q = query;
                     req.limit = 20;
                     req.filter = searchFilter.filter;
@@ -2178,7 +2179,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                     request = req;
                 } else {
 
-                    final TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
+                    final TLMethod_messages_searchGlobal req = new TLMethod_messages_searchGlobal();
                     req.limit = 20;
                     req.q = query;
                     req.filter = searchFilter.filter;
@@ -2204,7 +2205,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                     } else {
                         req.offset_rate = 0;
                         req.offset_id = 0;
-                        req.offset_peer = new TLRPC.TL_inputPeerEmpty();
+                        req.offset_peer = new TLGen_InputPeer_inputPeerEmpty();
                     }
                     request = req;
                 }
@@ -2214,8 +2215,8 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                 final int networkRequestId = accountInstance.getConnectionsManager().sendRequest(request, (response, error) -> {
                     if (!isCurrentRequest(generation, requestId)) return;
                     ArrayList<MessageObject> messageObjects = new ArrayList<>();
-                    if (error == null && response instanceof TLRPC.messages_Messages) {
-                        TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+                    if (error == null && response instanceof TLGen_messages_Messages) {
+                        TLGen_messages_Messages res = (TLGen_messages_Messages) response;
                         int n = res.messages.size();
                         for (int i = 0; i < n; i++) {
                             if (!isCurrentRequest(generation, requestId)) return;
@@ -2231,7 +2232,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                         }
                         currentRequestId = 0;
                         requestPending = false;
-                        if (error != null || !(response instanceof TLRPC.messages_Messages)) {
+                        if (error != null || !(response instanceof TLGen_messages_Messages)) {
                         isLoading = false;
                             emptyView.title.setText(LocaleController.getString(R.string.SearchEmptyViewTitle2));
                             if (!isCurrentRequest(generation, requestId)) return;
@@ -2245,7 +2246,7 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                         }
 
 
-                        TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+                        TLGen_messages_Messages res = (TLGen_messages_Messages) response;
                         accountInstance.getMessagesStorage().putUsersAndChats(res.users, res.chats, true, true);
                         if (!isCurrentRequest(generation, requestId)) return;
                         accountInstance.getMessagesController().putUsers(res.users, false);

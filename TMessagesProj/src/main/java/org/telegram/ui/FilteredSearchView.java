@@ -57,6 +57,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLMethod;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -153,7 +154,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
         final long minDate;
         final long maxDate;
         final FiltersView.MediaFilterData filter;
-        final TLRPC.MessagesFilter messagesFilter;
+        final TLGen_MessagesFilter messagesFilter;
         final int filterType;
         final boolean includeFolder;
         final String query;
@@ -504,7 +505,6 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
 
         floatingDateView = new FloatingDateView(context);
         floatingDateView.setCustomDate((int) (System.currentTimeMillis() / 1000));
-        // floatingDateView.setOverrideColor(Theme.key_chat_mediaTimeBackground, Theme.key_chat_mediaTimeText);
         addView(floatingDateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 33, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, -2, 0, 0));
 
         dialogsAdapter = new OnlyUserFiltersAdapter();
@@ -588,8 +588,8 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                 return "";
         }
         CharSequence fromName = null;
-        TLRPC.User user = null;
-        TLRPC.Chat chatFrom = null, chatTo = null;
+        TLGen_User user = null;
+        TLGen_Chat chatFrom = null, chatTo = null;
         if (messageObject.messageOwner.saved_peer_id != null) {
             if (messageObject.getSavedDialogId() >= 0) {
                 user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(messageObject.getSavedDialogId());
@@ -777,11 +777,11 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
         owner.localTipsReady = true;
         localTipChats.clear();
         localTipChats.addAll(resultArray);
-        TLRPC.User self = UserConfig.getInstance(owner.account).getCurrentUser();
+        TLGen_User self = UserConfig.getInstance(owner.account).getCurrentUser();
         if (self != null && owner.query.length() >= 3 && (LocaleController.getString(R.string.SavedMessages).toLowerCase().startsWith(owner.query) || "saved messages".startsWith(owner.query))) {
             boolean found = false;
             for (int i = 0; i < localTipChats.size(); i++) {
-                if (localTipChats.get(i) instanceof TLRPC.User && self.id == ((TLRPC.User) localTipChats.get(i)).id) {
+                if (localTipChats.get(i) instanceof TLGen_User && self.id == ((TLGen_User) localTipChats.get(i)).id) {
                     found = true;
                     break;
                 }
@@ -902,13 +902,13 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                 return;
             }
             searchRunnable = null;
-            TLMethod<TLRPC.messages_Messages> request;
+            TLMethod<TLGen_messages_Messages> request;
 
             if (dialogId != 0 && communityId == 0) {
-                final TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
+                final TLMethod_messages_search req = new TLMethod_messages_search();
                 req.q = finalQuery;
                 req.limit = 20;
-                req.filter = owner.messagesFilter == null ? new TLRPC.TL_inputMessagesFilterEmpty() : owner.messagesFilter;
+                req.filter = owner.messagesFilter == null ? new TLGen_MessagesFilter_inputMessagesFilterEmpty() : owner.messagesFilter;
                 req.peer = AccountInstance.getInstance(currentAccount).getMessagesController().getInputPeer(dialogId);
                 if (minDate > 0) {
                     req.min_date = (int) (minDate / 1000);
@@ -925,10 +925,10 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                 request = req;
             } else {
 
-                final TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
+                final TLMethod_messages_searchGlobal req = new TLMethod_messages_searchGlobal();
                 req.limit = 20;
                 req.q = finalQuery;
-                req.filter = owner.messagesFilter == null ? new TLRPC.TL_inputMessagesFilterEmpty() : owner.messagesFilter;
+                req.filter = owner.messagesFilter == null ? new TLGen_MessagesFilter_inputMessagesFilterEmpty() : owner.messagesFilter;
                 req.community = MessagesController.getInstance(currentAccount).getInputChannel(communityId);
                 if (minDate > 0) {
                     req.min_date = (int) (minDate / 1000);
@@ -945,7 +945,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                 } else {
                     req.offset_rate = 0;
                     req.offset_id = 0;
-                    req.offset_peer = new TLRPC.TL_inputPeerEmpty();
+                    req.offset_peer = new TLGen_InputPeer_inputPeerEmpty();
                 }
                 req.flags |= 1;
                 req.folder_id = includeFolder ? 1 : 0;
@@ -961,7 +961,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                 }
                 ArrayList<MessageObject> messageObjects = new ArrayList<>();
                 if (error == null) {
-                    TLRPC.messages_Messages res = response;
+                    TLGen_messages_Messages res = response;
                     int n = res.messages.size();
                     for (int i = 0; i < n; i++) {
                         MessageObject messageObject = new MessageObject(currentAccount, res.messages.get(i), false, true);
@@ -987,7 +987,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
 
                     emptyView.showProgress(false);
 
-                    TLRPC.messages_Messages res = response;
+                    TLGen_messages_Messages res = response;
                     MessagesStorage.getInstance(currentAccount).putUsersAndChats(res.users, res.chats, true, true);
                     MessagesController.getInstance(currentAccount).putUsers(res.users, false);
                     MessagesController.getInstance(currentAccount).putChats(res.chats, false);
@@ -1027,13 +1027,13 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
                     MediaController.PlaylistGlobalSearchParams musicParams = new MediaController.PlaylistGlobalSearchParams(finalQuery, owner.dialogId, owner.minDate, owner.maxDate, owner.filter);
                     musicParams.setSourceIdentity(owner.musicPlaylistSource);
                     musicParams.communityId = owner.communityId;
-                    if (request instanceof TLRPC.TL_messages_searchGlobal) {
-                        musicParams.communityPeer = ((TLRPC.TL_messages_searchGlobal) request).community;
+                    if (request instanceof TLMethod_messages_searchGlobal) {
+                        musicParams.communityPeer = ((TLMethod_messages_searchGlobal) request).community;
                     }
                     musicParams.folderId = owner.includeFolder ? 1 : 0;
                     musicParams.nextSearchRate = res.next_rate;
                     musicParams.totalCount = totalCount;
-                    musicParams.endReached = res instanceof TLRPC.TL_messages_messages || res.messages.isEmpty();
+                    musicParams.endReached = res instanceof TLGen_messages_Messages_messages || res.messages.isEmpty();
                     musicParams.captureCursor(owner.account, messages);
                     acceptedMusicPlaylistParams = musicParams;
                     if (messages.isEmpty()) {
@@ -1420,9 +1420,9 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
             }
         } else if (currentSearchFilter.filterType == FiltersView.FILTER_TYPE_LINKS) {
             try {
-                TLRPC.WebPage webPage = message.messageOwner.media != null ? message.messageOwner.media.webpage : null;
+                TLGen_WebPage webPage = message.messageOwner.media != null ? message.messageOwner.media.webpage : null;
                 String link = null;
-                if (webPage != null && !(webPage instanceof TLRPC.TL_webPageEmpty)) {
+                if (webPage != null && !(webPage instanceof TLGen_WebPage_webPageEmpty)) {
                     if (webPage.cached_page != null) {
                         if (LaunchActivity.instance != null && LaunchActivity.instance.getBottomSheetTabs() != null && LaunchActivity.instance.getBottomSheetTabs().tryReopenTab(message) != null) {
                             return;
@@ -1455,7 +1455,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
         private final SharedLinkCell.SharedLinkCellDelegate sharedLinkCellDelegate = new SharedLinkCell.SharedLinkCellDelegate() {
 
             @Override
-            public void needOpenWebView(TLRPC.WebPage webPage, MessageObject message) {
+            public void needOpenWebView(TLGen_WebPage webPage, MessageObject message) {
                 openWebView(webPage, message);
             }
 
@@ -1829,7 +1829,7 @@ public class FilteredSearchView extends FrameLayout implements Theme.Colorable, 
         }
     }
 
-    private void openWebView(TLRPC.WebPage webPage, MessageObject message) {
+    private void openWebView(TLGen_WebPage webPage, MessageObject message) {
         EmbedBottomSheet.show(parentFragment, message, provider, webPage.site_name, webPage.description, webPage.url, webPage.embed_url, webPage.embed_width, webPage.embed_height, false);
     }
 

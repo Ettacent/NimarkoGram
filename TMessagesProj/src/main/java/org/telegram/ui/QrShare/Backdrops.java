@@ -2,7 +2,9 @@
 
 package org.telegram.ui.QrShare;
 
-final class Backdrops {
+import org.telegram.tlgen.*;
+
+public final class Backdrops {
     static String[] NAMES = {
         "Rosewood", "Carmine", "Fire Engine", "Seal Brown", "Chestnut", "Coral Red", "Strawberry", "Chocolate", "Mystic Pearl", "Burnt Sienna", "Tomato", "Cappuccino", "Copper", "Carrot Juice", "Persimmon", "Desert Sand", "Orange", "Caramel", "Old Gold", "Mustard", "Satin Gold", "Amber", "Pure Gold", "Light Olive", "Khaki Green", "Lemongrass", "Malachite", "Camo Green", "Pistachio", "Shamrock Green", "Dark Green", "Ranger Green", "Hunter Green", "Mint Green", "Emerald", "Pine Green", "Gunship Green", "Pacific Green", "Tactical Pine", "Jade Green", "Aquamarine", "Pacific Cyan", "Deep Cyan", "Turquoise", "Moonstone", "Sky Blue", "Azure Blue", "Gunmetal", "Celtic Blue", "Sapphire", "Silver Blue", "Indigo Dye", "French Blue", "Navy Blue", "Cobalt Blue", "Marine Blue", "Midnight Blue", "Neon Blue", "Cyberpunk", "Electric Indigo", "Lavender", "Grape", "French Violet", "English Violet", "Purple", "Electric Purple", "Dark Lilac", "Fandango", "Mexican Pink", "Burgundy", "Raspberry", "Black", "Onyx Black", "Rifle Green", "Battleship Grey", "Feldgrau", "Steel Grey", "Roman Silver", "Platinum", "Ivory White"
     };
@@ -35,6 +37,11 @@ final class Backdrops {
     static final String DEFAULT_NAME = "Black";
     static final String TUNED_NAME = "Neon Blue";
 
+    public static int[] colorsOf(String name) {
+        final int i = indexOfName(name);
+        return i < 0 ? null : new int[] { CENTER[i], EDGE[i], PATTERN[i], TEXT[i] };
+    }
+
     static int indexOfName(String name) {
         for (int i = 0; i < NAMES.length; ++i) {
             if (name.equals(NAMES[i])) {
@@ -44,7 +51,7 @@ final class Backdrops {
         return -1;
     }
 
-    static boolean apply(java.util.List<org.telegram.tgnet.TLRPC.TL_shareThemeBackdropOption> list) {
+    static boolean apply(java.util.List<TLGen_ShareThemeBackdropOption> list) {
         if (list == null || list.isEmpty()) {
             return false;
         }
@@ -65,7 +72,7 @@ final class Backdrops {
         TEXT = new int[n];
         IDS = new int[n];
         for (int i = 0; i < n; ++i) {
-            final org.telegram.tgnet.TLRPC.TL_shareThemeBackdropOption o = list.get(i);
+            final TLGen_ShareThemeBackdropOption o = list.get(i);
             NAMES[i] = o.name;
             CENTER[i] = o.center_color | 0xFF000000;
             EDGE[i] = o.edge_color | 0xFF000000;

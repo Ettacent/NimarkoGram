@@ -658,7 +658,8 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop)
+                    | pathDrawCacheParams.updateShape(this, padding, rad, smallRad, nearRad);
         } else {
             path = this.path;
             invalidatePath = true;
@@ -711,7 +712,8 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop)
+                    | pathDrawCacheParams.updateShape(this, padding, rad, smallRad, nearRad);
         } else {
             path = this.path;
             invalidatePath = true;
@@ -1048,6 +1050,25 @@ public class MessageDrawable extends Drawable {
         boolean lastDrawFullTop;
         boolean lastDrawFullBottom;
         int lastBubbleShapeGen = -1;
+        private int lastPadding, lastRadius, lastSmallRadius, lastNearRadius, lastType;
+        private boolean lastOut, lastTopNear, lastBottomNear, lastBotButtons;
+
+        private boolean updateShape(MessageDrawable bubble, int padding, int radius, int smallRadius, int nearRadius) {
+            boolean changed = padding != lastPadding || radius != lastRadius || smallRadius != lastSmallRadius
+                    || nearRadius != lastNearRadius || bubble.currentType != lastType || bubble.isOut != lastOut
+                    || bubble.isTopNear != lastTopNear || bubble.isBottomNear != lastBottomNear
+                    || bubble.botButtonsBottom != lastBotButtons;
+            lastPadding = padding;
+            lastRadius = radius;
+            lastSmallRadius = smallRadius;
+            lastNearRadius = nearRadius;
+            lastType = bubble.currentType;
+            lastOut = bubble.isOut;
+            lastTopNear = bubble.isTopNear;
+            lastBottomNear = bubble.isBottomNear;
+            lastBotButtons = bubble.botButtonsBottom;
+            return changed;
+        }
 
         public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop) {
             int shapeGen = app.nimarkogram.messenger.AppConfig.bubbleShapeGeneration;

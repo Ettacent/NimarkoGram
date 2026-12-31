@@ -41,8 +41,12 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.MessageDrawable;
+import org.telegram.ui.ActionBar.ServiceBackground;
+import org.telegram.ui.ActionBar.ServiceType;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.Messages.ChatItemType;
 import org.telegram.ui.Cells.ChatActionCell;
+import org.telegram.ui.Cells.Messages.ChatUniqueGiftActionCell;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.IMessageCell;
 import org.telegram.ui.Components.BlurringShader;
@@ -873,30 +877,32 @@ public class MessageEntityView extends EntityView {
             @NonNull
             @Override
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                if (viewType == 1) {
-                    final ChatActionCell cell = new ChatActionCell(context, false, resourcesProvider) {
-                        public final BlurringShader.StoryBlurDrawer blurDrawer = new BlurringShader.StoryBlurDrawer(blurManager, this, BlurringShader.StoryBlurDrawer.BLUR_TYPE_ACTION_BACKGROUND);
-                        private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG); {
-                            textPaint.setTypeface(AndroidUtilities.bold());
-                            textPaint.setTextSize(AndroidUtilities.dp(Math.max(16, SharedConfig.fontSize) - 2));
-                            textPaint.setColor(0xffffffff);
-                        }
-
+                final ChatItemType type = ChatItemType.of(viewType);
+                if (type.isAction()) {
+                    final ChatActionCell cell = ChatActionCell.create(context, type, false, resourcesProvider);
+                    final BlurringShader.StoryBlurDrawer blurDrawer = new BlurringShader.StoryBlurDrawer(blurManager, cell, BlurringShader.StoryBlurDrawer.BLUR_TYPE_ACTION_BACKGROUND);
+                    final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                    textPaint.setTypeface(AndroidUtilities.bold());
+                    textPaint.setTextSize(AndroidUtilities.dp(Math.max(16, SharedConfig.fontSize) - 2));
+                    textPaint.setColor(0xffffffff);
+                    cell.setPaintsOverride(new ChatActionCell.PaintsOverride() {
                         @Override
-                        protected Paint getThemedPaint(String paintKey) {
+                        public Paint getThemedPaint(@NonNull String paintKey) {
                             if (Theme.key_paint_chatActionText.equals(paintKey) || Theme.key_paint_chatActionText2.equals(paintKey)) {
                                 return textPaint;
                             }
-                            if (Theme.key_paint_chatActionBackground.equals(paintKey)) {
-                                usesBackgroundPaint = true;
-                                Paint paint = blurDrawer.adapt(isDark).getPaint(1f);
-                                if (paint != null) {
-                                    return paint;
-                                }
-                            }
-                            return super.getThemedPaint(paintKey);
+                            return null;
                         }
-                    };
+
+                        @Override
+                        public Paint getServicePaint(@NonNull ServiceType type, float alpha) {
+                            if (type == ServiceType.ACTION) {
+                                usesBackgroundPaint = true;
+                                return blurDrawer.adapt(isDark).getPaint(alpha);
+                            }
+                            return null;
+                        }
+                    });
                     return new RecyclerListView.Holder(cell);
                 }
                 ChatMessageCell cell = new ChatMessageCell(context, renderingAccount, false, null, resourcesProvider) {
@@ -931,15 +937,15 @@ public class MessageEntityView extends EntityView {
                     }
 
                     @Override
-                    public Paint getThemedPaint(String paintKey) {
-                        if (Theme.key_paint_chatActionBackground.equals(paintKey)) {
+                    public Paint getServicePaint(ServiceType type, float alpha) {
+                        if (type == ServiceType.ACTION) {
                             usesBackgroundPaint = true;
-                            Paint paint = blurDrawer.getPaint(1f);
+                            final Paint paint = blurDrawer.getPaint(alpha);
                             if (paint != null) {
                                 return paint;
                             }
                         }
-                        return super.getThemedPaint(paintKey);
+                        return super.getServicePaint(type, alpha);
                     }
 
                     private final float[] radii = new float[8];
@@ -1032,7 +1038,7 @@ public class MessageEntityView extends EntityView {
             public int getItemViewType(int position) {
                 position = messageObjects.size() - 1 - position;
                 MessageObject message = messageObjects.get(position);
-                return message.contentType;
+                return ChatItemType.of(message).viewType();
             }
 
             @Override
@@ -1219,7 +1225,7 @@ public class MessageEntityView extends EntityView {
             } else if (child instanceof ChatActionCell) {
                 ChatActionCell cell = (ChatActionCell) child;
                 float cleft, ctop, cright, cbottom;
-                if (cell.hasStarGiftLayout()) {
+                if (cell instanceof ChatUniqueGiftActionCell && ((ChatUniqueGiftActionCell) cell).hasStarGiftLayout()) {
                     cleft = container.getX() + cell.getX() + cell.getBoundsLeft();
                     cright = container.getX() + cell.getX() + cell.getBoundsRight();
                     ctop = container.getY() + cell.getY();
@@ -1351,7 +1357,7 @@ public class MessageEntityView extends EntityView {
         }
         updatePosition();
         if (firstMeasure) {
-            final boolean isAction = messageObjects != null && messageObjects.size() == 1 && messageObjects.get(0).contentType == 1;
+            final boolean isAction = messageObjects != null && messageObjects.size() == 1 && messageObjects.get(0).contentType == ChatItemType.ACTION;
 
             final int maxWidth = MeasureSpec.getSize(widthMeasureSpec) - dp(isAction ? 0 : 22 * 2);
             final int maxHeight = MeasureSpec.getSize(heightMeasureSpec) - dp(isAction ? 0 : 96 * 2);
@@ -1496,16 +1502,15 @@ public class MessageEntityView extends EntityView {
         public final TextPaint chat_actionTextPaint = new TextPaint();
         public final TextPaint chat_actionTextPaint2 = new TextPaint();
         public final TextPaint chat_botButtonPaint = new TextPaint();
-
-        public final Paint chat_actionBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        public final Paint chat_actionBackgroundSelectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        public final Paint chat_actionBackgroundGradientDarkenPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final ServiceBackground serviceBackground = new ServiceBackground();
         {
+            for (ServiceType type : ServiceType.values()) {
+                serviceBackground.setColor(type, 0xFF000000);
+            }
             chat_actionTextPaint.setTextSize(AndroidUtilities.dp(Math.max(16, SharedConfig.fontSize) - 2));
             chat_actionTextPaint2.setTextSize(AndroidUtilities.dp(Math.max(16, SharedConfig.fontSize) - 2));
             chat_botButtonPaint.setTextSize(AndroidUtilities.dp(15));
             chat_botButtonPaint.setTypeface(AndroidUtilities.bold());
-            chat_actionBackgroundGradientDarkenPaint.setColor(0x15000000);
         }
 
         @Override
@@ -1514,6 +1519,11 @@ public class MessageEntityView extends EntityView {
                 return staticResourcesProvider.getColor(key);
             }
             return currentColors.get(key, Theme.getColor(key));
+        }
+
+        @Override
+        public ServiceBackground getServiceBackground() {
+            return serviceBackground;
         }
 
         @Override
@@ -1528,8 +1538,6 @@ public class MessageEntityView extends EntityView {
                 }
             }
             switch (paintKey) {
-                case Theme.key_paint_chatActionBackgroundSelected: return chat_actionBackgroundSelectedPaint;
-                case Theme.key_paint_chatActionBackgroundDarken: return chat_actionBackgroundGradientDarkenPaint;
                 case Theme.key_paint_chatActionText: return chat_actionTextPaint;
                 case Theme.key_paint_chatActionText2: return chat_actionTextPaint2;
                 case Theme.key_paint_chatBotButton: return chat_botButtonPaint;

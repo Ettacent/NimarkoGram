@@ -5,6 +5,7 @@
 
 package app.nimarkogram.messenger.utils.chats;
 
+import org.telegram.tlgen.*;
 import org.telegram.messenger.ApplicationLoader;
 import static org.telegram.messenger.LocaleController.getString;
 
@@ -100,8 +101,8 @@ public final class ChatMenuInjector {
     public static void injectPrivacyShortcuts(
             ActionBarMenuItem headerItem,
             ChatActivity chatActivity,
-            TLRPC.Chat currentChat,
-            TLRPC.User currentUser,
+            TLGen_Chat currentChat,
+            TLGen_User currentUser,
             boolean hasEncrypted
     ) {
         if (headerItem == null) return;
@@ -141,6 +142,12 @@ public final class ChatMenuInjector {
         private record Action(int id, int icon, CharSequence title) {}
         private final ArrayList<Action> actions = new ArrayList<>();
         private ActionBarMenuItem.Item item;
+        private long adminChatId;
+
+        private boolean available(ChatActivity chat, Action action) {
+            return adminChatId == 0 || ChatActivityHelper.getInstance(chat.getCurrentAccount())
+                    .currentAdminChat(chat, adminChatId, action.id()) != null;
+        }
 
         public void add(int id, int icon, CharSequence title) {
             actions.add(new Action(id, icon, title));
@@ -150,10 +157,32 @@ public final class ChatMenuInjector {
             if (actions.isEmpty()) return null;
             return item = header.lazilyAddSwipeBackItem(icon, null, title, () -> {
                 ItemOptions page = createHeaderSubmenu(header, chat);
+                ArrayList<android.view.View> rows = new ArrayList<>();
                 for (Action action : actions) {
                     addHeaderAction(page, header, chat, action.id(), action.icon(), action.title());
+                    rows.add(page.getLastView());
                 }
-                return headerSubmenuContent(page, header);
+                ScrollView content = headerSubmenuContent(page, header);
+                if (adminChatId != 0) {
+                    content.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
+                        @Override
+                        public void onViewAttachedToWindow(android.view.View view) {
+                            boolean any = false;
+                            for (int i = 0; i < rows.size(); i++) {
+                                boolean visible = available(chat, actions.get(i));
+                                rows.get(i).setVisibility(visible ? android.view.View.VISIBLE : android.view.View.GONE);
+                                any |= visible;
+                            }
+                            if (item != null) item.setVisibility(any ? android.view.View.VISIBLE : android.view.View.GONE);
+                        }
+
+                        @Override
+                        public void onViewDetachedFromWindow(android.view.View view) {
+                            if (item != null) item.setVisibility(android.view.View.VISIBLE);
+                        }
+                    });
+                }
+                return content;
             });
         }
 
@@ -162,10 +191,14 @@ public final class ChatMenuInjector {
             ItemOptions page = parent.makeSwipeback();
             page.add(R.drawable.msg_arrow_back, getString(R.string.Back), parent::closeSwipeback);
             page.addGap();
+            boolean any = false;
             for (Action action : actions) {
+                if (!available(chat, action)) continue;
+                any = true;
                 page.add(action.icon(), action.title(),
                         () -> chat.getActionBar().getActionBarMenuOnItemClick().onItemClick(action.id()));
             }
+            if (!any) return true;
             parent.add(source.getIconResId(), source.getTextView().getText(), () -> {
                 page.setOnDismiss(parent::dismiss);
                 parent.openSwipeback(page);
@@ -203,47 +236,54 @@ public final class ChatMenuInjector {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return content;
     }
-    public static void injectAdminShortcuts(ActionBarMenuItem headerItem, ChatActivity chatActivity, TLRPC.Chat currentChat) {
+    public static void injectAdminShortcuts(ActionBarMenuItem headerItem, ChatActivity chatActivity, TLGen_Chat currentChat) {
         attachAdminShortcuts(headerItem, chatActivity, currentChat);
     }
 
-    public static HeaderActions attachAdminShortcuts(ActionBarMenuItem headerItem, ChatActivity chatActivity, TLRPC.Chat currentChat) {
+    static boolean canOpenAdminAction(int id, TLGen_Chat chat) {
+        if (ChatObject.isNotInChat(chat) || !ChatObject.hasAdminRights(chat)) return false;
+        return switch (id) {
+            case ADMIN_OPTION_REACTIONS -> AppConfig.adminsReactions && ChatObject.canChangeChatInfo(chat);
+            case ADMIN_OPTION_PERMISSIONS -> AppConfig.adminsPermissions;
+            case ADMIN_OPTION_ADMINISTRATORS -> AppConfig.adminsAdministrators;
+            case ADMIN_OPTION_MEMBERS -> AppConfig.adminsMembers;
+            case ADMIN_OPTION_STATISTICS -> AppConfig.adminsStatistics && ChatObject.isBoostSupported(chat);
+            case ADMIN_OPTION_RECENT_ACTIONS -> AppConfig.adminsRecentActions && ChatObject.isChannel(chat);
+            default -> false;
+        };
+    }
+
+    public static HeaderActions attachAdminShortcuts(ActionBarMenuItem headerItem, ChatActivity chatActivity, TLGen_Chat currentChat) {
         if (headerItem == null || currentChat == null) return null;
-
-        if (!ChatObject.hasAdminRights(currentChat)) return null;
-
-        final boolean any = AppConfig.adminsReactions || AppConfig.adminsPermissions
-                || AppConfig.adminsAdministrators || AppConfig.adminsMembers
-                || AppConfig.adminsStatistics || AppConfig.adminsRecentActions;
-
-        if (!any) return null;
         HeaderActions options = new HeaderActions();
+        options.adminChatId = currentChat.id;
 
-        if (AppConfig.adminsReactions && ChatObject.canChangeChatInfo(currentChat)) {
+        if (canOpenAdminAction(ADMIN_OPTION_REACTIONS, currentChat)) {
             options.add(ADMIN_OPTION_REACTIONS, R.drawable.msg_reactions2, getString(R.string.Reactions));
         }
 
-        if (AppConfig.adminsPermissions
+        if (canOpenAdminAction(ADMIN_OPTION_PERMISSIONS, currentChat)
                 && !(ChatObject.isChannel(currentChat) && !currentChat.megagroup)
                 && !currentChat.gigagroup) {
             options.add(ADMIN_OPTION_PERMISSIONS, R.drawable.msg_permissions, getString(R.string.ChannelPermissions));
         }
-        if (AppConfig.adminsAdministrators) {
+        if (canOpenAdminAction(ADMIN_OPTION_ADMINISTRATORS, currentChat)) {
             options.add(ADMIN_OPTION_ADMINISTRATORS, R.drawable.msg_admins, getString(R.string.ChannelAdministrators));
         }
-        if (AppConfig.adminsMembers) {
+        if (canOpenAdminAction(ADMIN_OPTION_MEMBERS, currentChat)) {
             options.add(ADMIN_OPTION_MEMBERS, R.drawable.msg_groups, getString(R.string.ChannelMembers));
         }
-        if (AppConfig.adminsPermissions
+        if (canOpenAdminAction(ADMIN_OPTION_PERMISSIONS, currentChat)
                 && ((ChatObject.isChannel(currentChat) && !currentChat.megagroup) || currentChat.gigagroup)) {
             options.add(ADMIN_OPTION_BLACKLIST, R.drawable.msg_user_remove, getString(R.string.ChannelBlacklist));
         }
-        if (AppConfig.adminsStatistics && ChatObject.isBoostSupported(currentChat)) {
+        if (canOpenAdminAction(ADMIN_OPTION_STATISTICS, currentChat)) {
             options.add(ADMIN_OPTION_STATISTICS, R.drawable.msg_stats, getString(R.string.StatisticsAndBoosts));
         }
-        if (AppConfig.adminsRecentActions) {
+        if (canOpenAdminAction(ADMIN_OPTION_RECENT_ACTIONS, currentChat)) {
             options.add(ADMIN_OPTION_RECENT_ACTIONS, R.drawable.msg_log, getString(R.string.EventLog));
         }
+        if (options.actions.isEmpty()) return null;
         options.attach(headerItem, chatActivity, R.drawable.msg_admins, getString(R.string.NM_Menu_Manage));
         return options;
     }
@@ -331,7 +371,7 @@ public final class ChatMenuInjector {
         for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
             UserConfig userConfig = AccountInstance.getInstance(i).getUserConfig();
             if (userConfig == null) continue;
-            TLRPC.User user = userConfig.getCurrentUser();
+            TLGen_User user = userConfig.getCurrentUser();
             if (user == null || TextUtils.isEmpty(user.phone)) continue;
             String phone = user.phone;
             if (phone.startsWith("7") || phone.startsWith("98") || phone.startsWith("964")) {
@@ -371,7 +411,7 @@ public final class ChatMenuInjector {
                                 byte[] token = Base64.decode(code, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
                                 if (token.length == 0 || token.length > 256) throw new IllegalArgumentException("Invalid login token");
 
-                                TLRPC.TL_auth_acceptLoginToken req = new TLRPC.TL_auth_acceptLoginToken();
+                                TLMethod_auth_acceptLoginToken req = new TLMethod_auth_acceptLoginToken();
                                 req.token = token;
                                 ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                                     if (err != null && actionBarLayout != null) {
@@ -412,7 +452,7 @@ public final class ChatMenuInjector {
 
     public static void injectCallShortcuts(
             ActionBarMenuItem headerItem,
-            TLRPC.UserFull userFull,
+            TLGen_UserFull userFull,
             int callActionId,
             int videoCallActionId
     ) {

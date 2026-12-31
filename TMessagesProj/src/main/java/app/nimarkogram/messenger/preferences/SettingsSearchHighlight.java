@@ -28,9 +28,24 @@ final class SettingsSearchHighlight extends RecyclerView.SimpleOnItemTouchListen
     private final Rect highlightedBounds = new Rect();
     private boolean keepTouchSelector;
     private boolean finished;
+    private java.util.function.BooleanSupplier awaitingItem;
+    private RecyclerView.OnScrollListener pendingScroll;
 
     SettingsSearchHighlight(UniversalRecyclerView list, int itemId) {
         this(list, () -> findItemPosition(list, itemId));
+        if (!list.isLaidOut() && !list.isComputingLayout()
+                && list.getLayoutManager() instanceof LinearLayoutManager manager) {
+            int position = findPosition();
+            if (position >= 0) {
+                scrollPosition = position;
+                manager.scrollToPositionWithOffset(position, AndroidUtilities.dp(80));
+            }
+        }
+    }
+
+    SettingsSearchHighlight(UniversalRecyclerView list, int itemId, java.util.function.BooleanSupplier awaitingItem) {
+        this(list, itemId);
+        this.awaitingItem = awaitingItem;
     }
 
     SettingsSearchHighlight(RecyclerListView list, RecyclerListView.IntReturnCallback positionCallback) {
@@ -49,6 +64,19 @@ final class SettingsSearchHighlight extends RecyclerView.SimpleOnItemTouchListen
             return true;
         }
         int position = findPosition();
+        if (position < 0 && highlightedView == null && awaitingItem != null && awaitingItem.getAsBoolean()) {
+            if (pendingScroll == null) {
+                pendingScroll = new RecyclerView.OnScrollListener() {
+                    @Override
+                    public void onScrolled(RecyclerView recycler, int dx, int dy) {
+                        if (dx != 0 || dy != 0) SettingsSearchHighlight.this.run();
+                    }
+                };
+                list.addOnScrollListener(pendingScroll);
+            }
+            return true;
+        }
+        stopWaiting();
         if (position < 0 || !(list.getLayoutManager() instanceof LinearLayoutManager)) {
             run();
             return true;
@@ -82,6 +110,13 @@ final class SettingsSearchHighlight extends RecyclerView.SimpleOnItemTouchListen
         highlightedBounds.set(highlightedView.getLeft(), highlightedView.getTop(),
                 highlightedView.getRight(), highlightedView.getBottom());
         return true;
+    }
+
+    private void stopWaiting() {
+        if (pendingScroll != null) {
+            list.removeOnScrollListener(pendingScroll);
+            pendingScroll = null;
+        }
     }
 
     private int findPosition() {
@@ -124,6 +159,7 @@ final class SettingsSearchHighlight extends RecyclerView.SimpleOnItemTouchListen
     public void run() {
         if (finished) return;
         finished = true;
+        stopWaiting();
         list.removeCallbacks(this);
         if (observer.isAlive()) observer.removeOnPreDrawListener(this);
         ViewTreeObserver currentObserver = list.getViewTreeObserver();

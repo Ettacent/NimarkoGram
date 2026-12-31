@@ -12,6 +12,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -23,6 +24,7 @@ import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildVars;
+import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
@@ -44,8 +46,15 @@ public class PremiumButtonView extends FrameLayout implements Loadable {
 
     private boolean themedOverlayPaint;
     private Theme.ResourcesProvider overlayResourcesProvider;
+
+    private static final float GRADIENT_SPEED = 0.96f;
+    private static final int GRADIENT_FPS = 15;
+    private static final int FLICKER_FPS = 30;
+
     private float progress;
     private boolean inc;
+    private long gradientTime;
+    private final Runnable invalidateRunnable = this::invalidate;
     public AnimatedTextView buttonTextView;
     public AnimatedTextView overlayTextView;
     private int radius;
@@ -272,19 +281,11 @@ public class PremiumButtonView extends FrameLayout implements Loadable {
             }
         }
         AndroidUtilities.rectTmp.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
+        final boolean flicker = !BuildVars.IS_BILLING_UNAVAILABLE && !isFlickerDisabled;
+        final boolean animating = (overlayProgress != 1f || !drawOverlayColor) && (drawGradient || flicker);
         if (overlayProgress != 1f || !drawOverlayColor) {
-            if (inc) {
-                progress += 16f / 1000f;
-                if (progress > 3) {
-                    inc = false;
-                }
-            } else {
-                progress -= 16f / 1000f;
-                if (progress < 1) {
-                    inc = true;
-                }
-            }
             if (drawGradient) {
+                updateGradientProgress();
                 PremiumGradient.getInstance().updateMainGradientMatrix(0, 0, getMeasuredWidth(), getMeasuredHeight(), -getMeasuredWidth() * 0.1f * progress, 0);
                 canvas.drawRoundRect(AndroidUtilities.rectTmp, radius, radius, PremiumGradient.getInstance().getMainGradientPaint());
             } else {
@@ -294,12 +295,16 @@ public class PremiumButtonView extends FrameLayout implements Loadable {
                 paintOverlayPaint.setAlpha(255);
                 canvas.drawRoundRect(AndroidUtilities.rectTmp, radius, radius, paintOverlayPaint);
             }
-            invalidate();
         }
 
-        if (!BuildVars.IS_BILLING_UNAVAILABLE && !isFlickerDisabled) {
+        if (flicker) {
             flickerDrawable.setParentWidth(getMeasuredWidth());
             flickerDrawable.draw(canvas, AndroidUtilities.rectTmp, radius, null);
+        }
+        if (animating) {
+            Choreographer60FpsContent.getInstance().addFrameCallbackOnce(invalidateRunnable, flicker && flickerDrawable.progress < 1f ? FLICKER_FPS : GRADIENT_FPS);
+        } else {
+            gradientTime = 0;
         }
 
         if (overlayProgress != 0 && drawOverlayColor) {
@@ -321,6 +326,24 @@ public class PremiumButtonView extends FrameLayout implements Loadable {
         }
 
         super.dispatchDraw(canvas);
+    }
+
+    private void updateGradientProgress() {
+        final long now = SystemClock.uptimeMillis();
+        final long dt = gradientTime == 0 ? 0 : Math.min(now - gradientTime, 100);
+        gradientTime = now;
+        final float step = dt * GRADIENT_SPEED / 1000f;
+        if (inc) {
+            progress += step;
+            if (progress > 3) {
+                inc = false;
+            }
+        } else {
+            progress -= step;
+            if (progress < 1) {
+                inc = true;
+            }
+        }
     }
 
     public void setOverlayText(CharSequence text, boolean drawOverlayColor, boolean animated) {
@@ -378,6 +401,7 @@ public class PremiumButtonView extends FrameLayout implements Loadable {
 
     public void setIcon(int id) {
         iconView.setAnimation(id, 24, 24);
+        iconView.getAnimatedDrawable().setLimitFps(true);
         flickerDrawable.progress = 2f;
         flickerDrawable.setOnRestartCallback(() -> {
             iconView.getAnimatedDrawable().setCurrentFrame(0, true);

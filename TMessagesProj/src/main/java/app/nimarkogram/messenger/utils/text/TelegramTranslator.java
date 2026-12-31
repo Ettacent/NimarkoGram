@@ -3,6 +3,7 @@
 
 package app.nimarkogram.messenger.utils.text;
 
+import org.telegram.tlgen.*;
 import java.util.concurrent.TimeoutException;
 import android.text.TextUtils;
 
@@ -74,7 +75,7 @@ public class TelegramTranslator extends BaseTranslator {
         if (exception.get() != null) {
             throw exception.get();
         }
-        TLRPC.TL_messages_translateText req = new TLRPC.TL_messages_translateText();
+        TLMethod_messages_translateText req = new TLMethod_messages_translateText();
         req.flags |= 2;
         req.to_lang = tl;
         for (int i = 0; i < count; i++) {
@@ -91,9 +92,9 @@ public class TelegramTranslator extends BaseTranslator {
         RequestDelegate callback = (res, err) -> {
             try {
                 task.checkActive();
-            if (res instanceof TLRPC.TL_messages_translateResult &&
-                    !((TLRPC.TL_messages_translateResult) res).result.isEmpty()) {
-                TLRPC.TL_messages_translateResult result = (TLRPC.TL_messages_translateResult) res;
+            if (res instanceof TLGen_messages_TranslatedText &&
+                    !((TLGen_messages_TranslatedText) res).result.isEmpty()) {
+                TLGen_messages_TranslatedText result = (TLGen_messages_TranslatedText) res;
                 if (result.result.size() != count) {
                     exception.set(new Exception("Unexpected translation result count"));
                 } else {

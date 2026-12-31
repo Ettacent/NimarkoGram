@@ -39,8 +39,7 @@ public final class UiAnimationLifecycle implements Application.ActivityLifecycle
     }
 
     private void suspend(Activity activity) {
-        resumed.remove(activity);
-        if (resumed.isEmpty()) UiAnimationClock.onActivityPaused();
+        if (resumed.remove(activity) != null && resumed.isEmpty()) UiAnimationClock.onActivityPaused();
     }
 
     @Override public void onActivityCreated(Activity activity, Bundle state) {}

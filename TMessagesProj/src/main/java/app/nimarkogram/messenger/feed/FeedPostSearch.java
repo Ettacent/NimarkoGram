@@ -1,6 +1,8 @@
 // Modifications Copyright (C) 2026 Ettacent
 package app.nimarkogram.messenger.feed;
 
+import org.telegram.tgnet.TLMethod;
+import org.telegram.tlgen.*;
 import app.nimarkogram.messenger.search.MessageSearchCursor;
 import app.nimarkogram.messenger.search.MessageSearchDateRange;
 import app.nimarkogram.messenger.search.MessageSearchRequests;
@@ -64,7 +66,7 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
 
     private final int account;
     private final String query;
-    private final TLRPC.MessagesFilter filter;
+    private final TLGen_MessagesFilter filter;
     private final MessageSearchDateRange dates;
     private final boolean history;
     private final NativeFeedSources.Snapshot scope;
@@ -76,13 +78,13 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
     private Page navigation;
     private boolean observing;
 
-    public FeedPostSearch(int account, String query, TLRPC.MessagesFilter filter, MessageSearchDateRange dates, Consumer<Boolean> listener) {
+    public FeedPostSearch(int account, String query, TLGen_MessagesFilter filter, MessageSearchDateRange dates, Consumer<Boolean> listener) {
         this.account = account;
         this.query = query == null ? "" : query;
         this.filter = filter;
         this.dates = dates;
         this.listener = listener;
-        history = this.query.isEmpty() && dates.isActive() && filter instanceof TLRPC.TL_inputMessagesFilterEmpty;
+        history = this.query.isEmpty() && dates.isActive() && filter instanceof TLGen_MessagesFilter_inputMessagesFilterEmpty;
         scope = NativeFeedSources.snapshot(account);
         for (long did : scope.dialogs()) if (did < 0 && did != Long.MIN_VALUE) peers.put(did, new Peer(did));
     }
@@ -93,7 +95,7 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
         return scope.generation() == now.generation() && scope.id().equals(now.id()) && scope.dialogs().equals(now.dialogs());
     }
 
-    public boolean matches(String query, TLRPC.MessagesFilter filter, MessageSearchDateRange dates) {
+    public boolean matches(String query, TLGen_MessagesFilter filter, MessageSearchDateRange dates) {
         return this.query.equals(query) && this.filter.getClass() == filter.getClass() && this.dates.equals(dates) && hasCurrentScope();
     }
 
@@ -217,12 +219,12 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
     }
 
     private boolean send(Peer p) {
-        TLRPC.InputPeer peer = MessagesController.getInstance(account).getInputPeer(p.dialog);
-        if (!(peer instanceof TLRPC.TL_inputPeerChannel) || peer.channel_id != -p.dialog || peer.access_hash == 0) {
+        TLGen_InputPeer peer = MessagesController.getInstance(account).getInputPeer(p.dialog);
+        if (!(peer instanceof TLGen_InputPeer_inputPeerChannel) || peer.channel_id != -p.dialog || peer.access_hash == 0) {
             p.failed = true;
             return false;
         }
-        TLObject request = history
+        TLMethod<?> request = history
                 ? MessageSearchRequests.history(peer, p.offset, p.offset == 0 ? dates.getMaxDate() : 0, 0, LIMIT)
                 : MessageSearchRequests.search(peer, query, filter, dates, null, p.offset, LIMIT);
         Request flight = p.request = new Request(p);
@@ -244,8 +246,8 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
             TimelineController.onScopedChannelFailure(account, p.dialog, error, access);
         }
         if (p.request != flight || !validateSource()) return;
-        TLRPC.messages_Messages page = error == null && response instanceof TLRPC.messages_Messages result
-                && !(result instanceof TLRPC.TL_messages_messagesNotModified) ? result : null;
+        TLGen_messages_Messages page = error == null && response instanceof TLGen_messages_Messages result
+                && !(result instanceof TLGen_messages_Messages_messagesNotModified) ? result : null;
         boolean currentAccess = access.equals(NativeFeedSources.accessStamp(account, p.dialog));
         if (page != null && currentAccess) {
             currentAccess = MessageSearchRequests.cachePagePeers(account, page,
@@ -264,7 +266,7 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
         pump(true);
     }
 
-    private void merge(Peer p, TLRPC.messages_Messages page) {
+    private void merge(Peer p, TLGen_messages_Messages page) {
         int size = page.messages.size();
         int consumed = MessageSearchRequests.consumed(size, LIMIT, history);
         int previousSize = p.hits.size();
@@ -305,9 +307,9 @@ public final class FeedPostSearch extends MessageSearchCursor implements Notific
     }
 
     private static boolean belongsToPage(TLRPC.Message raw, long dialog) {
-        if (raw.peer_id instanceof TLRPC.TL_peerChannel peer) return peer.channel_id == -dialog;
+        if (raw.peer_id instanceof TLGen_Peer_peerChannel peer) return peer.channel_id == -dialog;
         return raw instanceof TLRPC.TL_messageEmpty && (raw.flags & 1) == 0
-                && (raw.peer_id == null || raw.peer_id instanceof TLRPC.TL_peerUser peer && peer.user_id == 0);
+                && (raw.peer_id == null || raw.peer_id instanceof TLGen_Peer_peerUser peer && peer.user_id == 0);
     }
 
     private boolean admits(Peer p, MessageObject row) {

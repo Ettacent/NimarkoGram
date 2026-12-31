@@ -54,6 +54,10 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
         cardSurface.invalidate();
     }
 
+    int chipFaceTone() {
+        return material != null ? material.faceTone(gradientSurface.style, 3) : WalletGiftPalette.cardTone(0xff007ae6, gradientSurface.style);
+    }
+
     private WalletCard2DMaterial material;
     private int requestedCardIcon;
     private Runnable onMaterialReady;

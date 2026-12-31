@@ -1,3 +1,5 @@
+/* Modifications Copyright (C) 2026 Ettacent */
+
 package org.telegram.ui.Cells;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -606,7 +608,11 @@ public class FeedPromptCell extends ViewGroup implements NotificationCenter.Noti
 
         String signature() {
             StringBuilder sb = new StringBuilder(stateKey).append('|').append(bare).append('|').append(title).append('|').append(subtitle).append('|').append(artKey).append('|').append(onClose != null);
-            for (ChipSpec chip : chips) sb.append('|').append(chip.id).append(selected.contains(chip.id) ? '+' : '-');
+            for (ChipSpec chip : chips) {
+                sb.append('|').append(chip.id).append(selected.contains(chip.id) ? '+' : '-')
+                        .append(chip.text == null ? -1 : chip.text.length()).append(':').append(chip.text)
+                        .append('|').append(chip.emoji).append('|').append(chip.emojiDocumentId);
+            }
             for (ButtonSpec button : buttons) sb.append('|').append(button.text).append(button.enabled);
             return sb.append('|').append(folded != null).toString();
         }
@@ -626,12 +632,13 @@ public class FeedPromptCell extends ViewGroup implements NotificationCenter.Noti
                 getChildAt(i).setTranslationY(0);
             }
         }
+        Prompt previous = bound;
         bound = prompt;
         if (stateChange) {
             boundState = prompt.stateKey;
             morphTo(() -> apply(bound, false));
         } else if (sameCard && boundState != null) {
-            updateInPlace(prompt);
+            updateInPlace(previous, prompt);
         } else {
             boundState = prompt.stateKey;
             apply(prompt, false);
@@ -646,6 +653,8 @@ public class FeedPromptCell extends ViewGroup implements NotificationCenter.Noti
     private void apply(Prompt prompt, boolean animated) {
         bare = prompt.bare;
         title.setVisibility(bare ? GONE : VISIBLE);
+        title.animate().cancel();
+        title.setAlpha(1f);
         title.setText(prompt.title);
         setSubtitle(prompt.subtitle);
         if (!TextUtils.equals(boundArtKey, prompt.artKey)) {
@@ -674,7 +683,16 @@ public class FeedPromptCell extends ViewGroup implements NotificationCenter.Noti
                 if (chip.isAttachedToWindow()) customEmoji.attach();
             }
             chip.setChecked(prompt.selected.contains(spec.id), false);
-            chip.setOnClickListener(v -> { lastChip = v; if (bound != null && bound.onChip != null) bound.onChip.run(spec.id); });
+            chip.setOnClickListener(v -> {
+                if (bound == null || bound.onChip == null || v.getParent() != this) return;
+                View previous = lastChip;
+                lastChip = v;
+                try {
+                    bound.onChip.run(spec.id);
+                } finally {
+                    lastChip = previous;
+                }
+            });
         }
         for (int i = 0; i < prompt.buttons.size(); i++) {
             ButtonSpec spec = prompt.buttons.get(i);
@@ -688,10 +706,14 @@ public class FeedPromptCell extends ViewGroup implements NotificationCenter.Noti
         requestLayout();
     }
 
-    private void updateInPlace(Prompt prompt) {
-        boolean sameShape = prompt.chips.size() == chips.size() && prompt.buttons.size() == buttons.size();
+    private void updateInPlace(Prompt previous, Prompt prompt) {
+        boolean sameShape = previous != null && previous.chips.size() == chips.size()
+                && prompt.chips.size() == chips.size() && prompt.buttons.size() == buttons.size();
         for (int i = 0; sameShape && i < chips.size(); i++) {
-            sameShape = TextUtils.equals((String) chips.get(i).getTag(), prompt.chips.get(i).id) && TextUtils.equals(chips.get(i).getText().toString(), prompt.chips.get(i).text.toString());
+            ChipSpec old = previous.chips.get(i), next = prompt.chips.get(i);
+            sameShape = TextUtils.equals((String) chips.get(i).getTag(), next.id)
+                    && TextUtils.equals(old.text, next.text) && TextUtils.equals(old.emoji, next.emoji)
+                    && old.emojiDocumentId == next.emojiDocumentId;
         }
         if (!sameShape) {
             final HashSet<String> before = new HashSet<>();
@@ -724,7 +746,10 @@ public class FeedPromptCell extends ViewGroup implements NotificationCenter.Noti
             }
             return;
         }
-        if (!TextUtils.equals(title.getText(), prompt.title)) {
+        if (!TextUtils.equals(previous.title, prompt.title) && TextUtils.equals(title.getText(), prompt.title)) {
+            title.animate().cancel();
+            title.setAlpha(1f);
+        } else if (!TextUtils.equals(title.getText(), prompt.title)) {
             final CharSequence text = prompt.title;
             title.animate().cancel();
             title.animate().alpha(0f).setDuration(125).withEndAction(() -> {

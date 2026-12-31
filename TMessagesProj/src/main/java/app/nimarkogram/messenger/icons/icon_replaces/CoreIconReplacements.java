@@ -8,6 +8,7 @@ final class CoreIconReplacements {
     private CoreIconReplacements() {}
 
     static void apply(BaseIconReplace pack) {
+        MarketIconReplacements.apply(pack);
         pack.addAlias(R.drawable.news_customize, R.drawable.msg_photo_settings);
         pack.addAlias(R.drawable.filled_card_color, R.drawable.msg_palette);
         pack.addAlias(R.drawable.news_menu_check, R.drawable.ic_ab_done);

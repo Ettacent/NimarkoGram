@@ -44,9 +44,10 @@ import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 import org.telegram.messenger.Utilities;
+import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
@@ -64,11 +65,13 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.FlickerLoadingView;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalFragment;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
+import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -105,7 +108,7 @@ public class WalletSendSelectSender extends UniversalFragment {
         super.onFragmentDestroy();
     }
 
-    private void selectRecipient(TLRPC.User user, String address) {
+    private void selectRecipient(TLGen_User user, String address) {
         if (destroyed) return;
         if (collectible == null) {
             presentFragment(user != null ? new WalletSendEnterAmount(currentAccount, user) : new WalletSendEnterAmount(currentAccount, address).setRecipientDomain(TextUtils.equals(address, validAddress) ? recipientDomain : null));
@@ -175,8 +178,8 @@ public class WalletSendSelectSender extends UniversalFragment {
     }
 
     private final String initialRecipient;
-    private final ArrayList<TLRPC.User> recentUsers = new ArrayList<>();
-    private final ArrayList<TLRPC.User> searchUsers = new ArrayList<>();
+    private final ArrayList<TLGen_User> recentUsers = new ArrayList<>();
+    private final ArrayList<TLGen_User> searchUsers = new ArrayList<>();
     private SearchAdapterHelper searchAdapterHelper;
     private String validAddress;
     private String recipientDomain;
@@ -259,14 +262,30 @@ public class WalletSendSelectSender extends UniversalFragment {
     }
 
     @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
+    @Nullable
+    @Override
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return listView;
+    }
+
+    @Override
+    protected void onViewCreated(View view) {
+        super.onViewCreated(view);
+        AndroidUtilities.removeFromParent(navigationBarFadeView);
+        navigationBarFadeView = null;
+        updateBottomLayout();
+    }
+
+    @Override
     public View createView(Context context) {
         fragmentView = super.createView(context);
 
-        actionBar.setAdaptiveBackground(listView);
-
         listView.setSections();
-        listView.setPadding(0, 0, 0, dp(68));
-        listView.setClipToPadding(false);
+        listView.setSectionsDrawBackground(true);
         listView.adapter.setApplyBackground(false);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
@@ -330,7 +349,6 @@ public class WalletSendSelectSender extends UniversalFragment {
                 68,
                 Gravity.BOTTOM | Gravity.FILL_HORIZONTAL
         ));
-        updateBottomLayout();
 
         listView.adapter.update(false);
 
@@ -633,8 +651,8 @@ public class WalletSendSelectSender extends UniversalFragment {
             if (destroyed) return;
             recentUsers.clear();
             for (DialogsSearchAdapter.RecentSearchObject object : objects) {
-                if (object.object instanceof TLRPC.User && isSelectableUser((TLRPC.User) object.object)) {
-                    recentUsers.add((TLRPC.User) object.object);
+                if (object.object instanceof TLGen_User && isSelectableUser((TLGen_User) object.object)) {
+                    recentUsers.add((TLGen_User) object.object);
                 }
             }
             if (listView != null) {
@@ -643,7 +661,7 @@ public class WalletSendSelectSender extends UniversalFragment {
         });
     }
 
-    private boolean isSelectableUser(TLRPC.User user) {
+    private boolean isSelectableUser(TLGen_User user) {
         return user != null && !user.bot && !user.self && !UserObject.isDeleted(user) && !UserObject.isService(user.id);
     }
 
@@ -704,18 +722,18 @@ public class WalletSendSelectSender extends UniversalFragment {
         }
         final String lowerQuery = query.toLowerCase(Locale.ROOT);
         final HashSet<Long> added = new HashSet<>();
-        for (TLRPC.Dialog dialog : getMessagesController().dialogsUsersOnly) {
+        for (TLGen_Dialog dialog : getMessagesController().dialogsUsersOnly) {
             if (dialog == null || dialog.id <= 0) {
                 continue;
             }
-            TLRPC.User user = getMessagesController().getUser(dialog.id);
+            TLGen_User user = getMessagesController().getUser(dialog.id);
             if (isSelectableUser(user) && matches(user, lowerQuery) && added.add(user.id)) {
                 searchUsers.add(user);
             }
         }
         for (TLObject object : searchAdapterHelper.getGlobalSearch()) {
-            if (object instanceof TLRPC.User) {
-                TLRPC.User user = (TLRPC.User) object;
+            if (object instanceof TLGen_User) {
+                TLGen_User user = (TLGen_User) object;
                 if (isSelectableUser(user) && added.add(user.id)) {
                     searchUsers.add(user);
                 }
@@ -726,7 +744,7 @@ public class WalletSendSelectSender extends UniversalFragment {
         }
     }
 
-    private boolean matches(TLRPC.User user, String query) {
+    private boolean matches(TLGen_User user, String query) {
         final String name = UserObject.getUserName(user);
         if (name != null && name.toLowerCase(Locale.ROOT).contains(query)) {
             return true;
@@ -793,22 +811,22 @@ public class WalletSendSelectSender extends UniversalFragment {
             adapter.whiteSectionEnd();
             return;
         }
-        final ArrayList<TLRPC.User> users;
+        final ArrayList<TLGen_User> users;
         if (TextUtils.isEmpty(query)) {
             users = new ArrayList<>();
             final HashSet<Long> added = new HashSet<>();
-            for (TLRPC.TL_topPeer peer : MediaDataController.getInstance(currentAccount).hints) {
-                final TLRPC.User user = getMessagesController().getUser(peer.peer.user_id);
+            for (TLGen_TopPeer peer : MediaDataController.getInstance(currentAccount).hints) {
+                final TLGen_User user = getMessagesController().getUser(peer.peer.user_id);
                 if (isSelectableUser(user) && added.add(user.id)) users.add(user);
             }
-            for (TLRPC.User user : recentUsers) {
+            for (TLGen_User user : recentUsers) {
                 if (added.add(user.id)) users.add(user);
             }
         } else {
             users = searchUsers;
         }
         int count = 0;
-        for (TLRPC.User user : users) {
+        for (TLGen_User user : users) {
             if (count == 0) {
                 items.add(UItem.asSpace(dp(12)));
                 adapter.whiteSectionStart();
@@ -885,8 +903,8 @@ public class WalletSendSelectSender extends UniversalFragment {
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.object instanceof TLRPC.User) {
-            final TLRPC.User user = (TLRPC.User) item.object;
+        if (item.object instanceof TLGen_User) {
+            final TLGen_User user = (TLGen_User) item.object;
             DialogsSearchAdapter.putRecentSearch(currentAccount, user.id);
             AndroidUtilities.hideKeyboard(recipientEdit);
             selectRecipient(user, null);
@@ -918,8 +936,7 @@ public class WalletSendSelectSender extends UniversalFragment {
     private void updateBottomLayout() {
         final int bottom = Math.max(0, keyboardInset - bottomInset);
         if (listView != null) {
-            listView.setPadding(0, 0, 0, dp(68) + bottomInset + bottom);
-            listView.setClipToPadding(false);
+            BaseFragmentSimpleGlass.setListViewParams(listView, getSimpleGlassTopInset(), bottomInset, ActionBar.getCurrentActionBarHeight(), dp(68) + bottom);
         }
         if (buttonContainer != null) {
             buttonContainer.setPadding(dp(14), dp(10), dp(14), dp(10) + bottomInset);

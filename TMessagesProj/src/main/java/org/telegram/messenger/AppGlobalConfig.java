@@ -2,11 +2,10 @@
 
 package org.telegram.messenger;
 
-import android.content.Context;
 import android.content.SharedPreferences;
 
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.utils.server.config.AbsentPolicy;
 import org.telegram.utils.server.config.ConfigBoolean;
 import org.telegram.utils.server.config.ConfigDouble;
@@ -73,17 +72,16 @@ public class AppGlobalConfig {
         final String value = key.get();
         return RESALE_FILTER_VISIBLE.equals(value) || RESALE_FILTER_HIDDEN.equals(value) ? value : RESALE_FILTER_DEFAULT;
     }
+    public final ConfigBoolean stargiftsMergedResaleEnabled = ConfigBoolean.builder().name("stargifts_merged_resale_enabled").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
     public final ConfigInt stargiftsMergedResaleCollectionsLimit = ConfigInt.builder().name("stargifts_merged_resale_collections_limit").defaultValue(5).range(1, Integer.MAX_VALUE).build(registry);
     public final ConfigBoolean starsResaleTonTopupEnabled = ConfigBoolean.builder().name("stars_resale_ton_topup_enabled").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
     public final ConfigBoolean stargiftsCraftMintedFirstSource = ConfigBoolean.builder().name("stargifts_craft_minted_first_source").build(registry);
 
-    public final ConfigBoolean androidMtprotoEngine = registerMtprotoEngine(registry);
-
-    private static ConfigBoolean registerMtprotoEngine(ConfigRegistry registry) {
-        return ConfigBoolean.builder().name("android_mtproto_engine").defaultValue(BuildConfig.DEBUG_VERSION || BuildConfig.DEBUG_PRIVATE_VERSION).ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
-    }
-
     public final ConfigBoolean simBindDiagnostics = ConfigBoolean.builder().name("sim_bind_diagnostics").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
+    public final ConfigBoolean simBindEnabled = ConfigBoolean.builder().name("sim_bind_enabled").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
+    public final ConfigBoolean simBindNative = ConfigBoolean.builder().name("sim_bind_native").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
+    public final ConfigStringSet simBindPhonePrefixes = ConfigStringSet.builder().name("sim_bind_phone_prefixes").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
+    public final ConfigInt simBindPromptInterval = ConfigInt.builder().name("sim_bind_prompt_interval").defaultValue(86400).range(0, Integer.MAX_VALUE).ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
 
     public final ConfigInt stargiftsCollectionsLimit = ConfigInt.builder().name("stargifts_collections_limit").defaultValue(100).range(1, Integer.MAX_VALUE).build(registry);
     public final ConfigInt stargiftsCollectionGiftsLimit = ConfigInt.builder().name("stargifts_collection_gifts_limit").defaultValue(100).range(1, Integer.MAX_VALUE).build(registry);
@@ -150,6 +148,8 @@ public class AppGlobalConfig {
     public final ConfigString speechToText = ConfigString.builder().name("speech_to_text").defaultValue("enabled").build(registry);
 
     public final ConfigString newsFeed = ConfigString.builder().name("news_feed").defaultValue("premium").build(registry);
+    public final ConfigBoolean feedTranslationsModeNoPremium = ConfigBoolean.builder().name("feed_translations_mode_nopremium").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
+    public final ConfigBoolean feedTranslationsNeighborsNoPremium = ConfigBoolean.builder().name("feed_translations_neighbors_nopremium").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
 
     public final ConfigInt communityPeersLimit = ConfigInt.builder().name("community_peers_limit").defaultValue(100).range(1, Integer.MAX_VALUE).build(registry);
     public final ConfigInt communityBotPeersLimit = ConfigInt.builder().name("community_bot_peers_limit").defaultValue(100).range(1, Integer.MAX_VALUE).build(registry);
@@ -159,8 +159,6 @@ public class AppGlobalConfig {
 
     public final ConfigInt quickReplyMessagesLimit = ConfigInt.builder().name("quick_reply_messages_limit").defaultValue(20).range(1, Integer.MAX_VALUE).build(registry);
     public final ConfigInt ephemeralWelcomeMessagesMax = ConfigInt.builder().name("ephemeral_welcome_messages_max").defaultValue(5).range(1, Integer.MAX_VALUE).build(registry);
-
-    public final ConfigBoolean audioRecorderV2Disabled = ConfigBoolean.builder().name("android_audio_recorder_v2_disabled").build(registry);
 
     public final ConfigBoolean starsSpendTopUpInvoiceDisabled = ConfigBoolean.builder().name("stars_spend_topup_invoice_disabled").build(registry);
 
@@ -181,6 +179,8 @@ public class AppGlobalConfig {
     public final ConfigBoolean downloadImprovementKillswitch = ConfigBoolean.builder().name("android_download_improvement_killswitch").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
 
     public final ConfigBoolean pkpassPreviewDisabled = ConfigBoolean.builder().name("pkpass_preview_disabled").build(registry);
+
+    public final ConfigBoolean roundVideoEffectsEnabled = ConfigBoolean.builder().name("round_video_effects_enabled").ifAbsent(AbsentPolicy.RESET_TO_DEFAULT).build(registry);
 
 
     public final ConfigLong boostsPerSentGift = ConfigLong.builder().name("boosts_per_sent_gift").defaultValue(3).build(registry);
@@ -368,7 +368,7 @@ public class AppGlobalConfig {
 
     /* * */
 
-    public boolean apply(SharedPreferences.Editor editor, TLRPC.TL_jsonObject object) {
+    public boolean apply(SharedPreferences.Editor editor, TLGen_JSONValue_jsonObject object) {
         return registry.apply(editor, object);
     }
 
@@ -405,13 +405,6 @@ public class AppGlobalConfig {
                 "authorizationAutoconfirmPeriod", "authorization_autoconfirm_period");
         if (editor != null) editor.apply();
         registry.load(preferences);
-    }
-
-    public static boolean mtprotoEngineAtStart(int account) {
-        final ConfigRegistry registry = new ConfigRegistry();
-        final ConfigBoolean engine = registerMtprotoEngine(registry);
-        registry.load(ApplicationLoader.applicationContext.getSharedPreferences(account == 0 ? "mainconfig" : "mainconfig" + account, Context.MODE_PRIVATE));
-        return engine.get();
     }
 
     public static AppGlobalConfig getInstance(int num) {

@@ -15,13 +15,13 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -42,6 +42,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.EffectsTextView;
@@ -66,6 +67,7 @@ import app.nimarkogram.messenger.utils.text.LocaleUtils;
 public class PluginCell extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
     public static final long NO_UI_OPERATION_EPOCH = 0L;
 
+    private final Theme.ResourcesProvider resourcesProvider;
     private final Switch checkBox;
     private final EffectsTextView descriptionView;
     private final FrameLayout islandView;
@@ -95,15 +97,17 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
 
     public PluginCell(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        this.resourcesProvider = resourcesProvider;
 
         setClickable(false);
         setClipChildren(false);
         setClipToPadding(false);
 
         islandView = new FrameLayout(context);
-        islandView.setBackground(Theme.createRoundRectDrawable(
+        ThemeBind.fillBackground(islandView, Theme.createRoundRectDrawable(
                 AndroidUtilities.dp(16.0f),
-                Theme.getColor(Theme.key_windowBackgroundWhite)));
+                Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)),
+                ThemeBind.of(Theme.key_windowBackgroundWhite), resourcesProvider);
         addView(islandView, LayoutHelper.createFrame(-1, -2.0f, 0, 12.0f, 4.0f, 12.0f, 4.0f));
 
         LinearLayout islandStack = new LinearLayout(context);
@@ -128,10 +132,8 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         placeholderIcon = new AppCompatImageView(context);
         placeholderIcon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         placeholderIcon.setImageDrawable(ContextCompat.getDrawable(context, R.drawable.menu_intro));
-        placeholderIcon.setColorFilter(new PorterDuffColorFilter(
-                Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon), PorterDuff.Mode.MULTIPLY));
-        placeholderIcon.setBackground(Theme.createCircleDrawable(AndroidUtilities.dp(40),
-                Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), 0.12f)));
+        ThemeBind.colorFilter(placeholderIcon, Theme.key_windowBackgroundWhiteGrayIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+        setPlaceholderBackground(AndroidUtilities.dp(40));
         iconFrame.addView(placeholderIcon, LayoutHelper.createFrame(40, 40, Gravity.CENTER));
 
         imageView = new BackupImageView(context) {
@@ -167,7 +169,7 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
 
         pluginNameView = new TextView(context);
         pluginNameView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        pluginNameView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        ThemeBind.textColor(pluginNameView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         pluginNameView.setTextSize(1, 16.0f);
         pluginNameView.setTypeface(AndroidUtilities.bold());
         pluginNameView.setEllipsize(TextUtils.TruncateAt.END);
@@ -178,11 +180,11 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         subtitleView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         subtitleView.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR));
         subtitleView.setMovementMethod(new AndroidUtilities.LinkMovementMethodMy());
-        subtitleView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
+        ThemeBind.linkTextColor(subtitleView, Theme.key_windowBackgroundWhiteLinkText, resourcesProvider);
         subtitleView.setTextSize(1, 13.0f);
         subtitleView.setEllipsize(TextUtils.TruncateAt.END);
         subtitleView.setSingleLine(true);
-        subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        ThemeBind.textColor(subtitleView, Theme.key_windowBackgroundWhiteGrayText, resourcesProvider);
         textColumn.addView(subtitleView, LayoutHelper.createLinear(-1, -2, 0.0f, 2.0f, 0.0f, 0.0f));
 
         requirementsView = new TextView(context);
@@ -191,7 +193,7 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         requirementsView.setTextSize(1, 12.0f);
         requirementsView.setEllipsize(TextUtils.TruncateAt.END);
         requirementsView.setSingleLine(true);
-        requirementsView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteValueText));
+        ThemeBind.textColor(requirementsView, Theme.key_windowBackgroundWhiteValueText, resourcesProvider);
         requirementsView.setVisibility(View.GONE);
         textColumn.addView(requirementsView, LayoutHelper.createLinear(-1, -2, 0.0f, 2.0f, 0.0f, 0.0f));
 
@@ -199,7 +201,7 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         descriptionView.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         descriptionView.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR));
         descriptionView.setMovementMethod(new AndroidUtilities.LinkMovementMethodMy());
-        descriptionView.setLinkTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
+        ThemeBind.linkTextColor(descriptionView, Theme.key_windowBackgroundWhiteLinkText, resourcesProvider);
         descriptionView.setTextSize(1, 13.0f);
         descriptionView.setVisibility(View.GONE);
         descriptionView.setPadding(AndroidUtilities.dp(14), 0, AndroidUtilities.dp(12),
@@ -212,8 +214,7 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         kebabButton = new AppCompatImageView(context);
         kebabButton.setScaleType(ImageView.ScaleType.CENTER);
         kebabButton.setImageDrawable(ContextCompat.getDrawable(context, R.drawable.ic_ab_other).mutate());
-        kebabButton.setColorFilter(new PorterDuffColorFilter(
-                Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon), PorterDuff.Mode.MULTIPLY));
+        ThemeBind.colorFilter(kebabButton, Theme.key_windowBackgroundWhiteGrayIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         kebabButton.setBackground(Theme.createSelectorDrawable(
                 Theme.getColor(Theme.key_dialogButtonSelector), 1, AndroidUtilities.dp(18.0f)));
         kebabButton.setContentDescription(LocaleController.getString(R.string.AccDescrMoreOptions));
@@ -236,13 +237,15 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
 
         loadingSpinner = new ProgressBar(context);
         loadingSpinner.setIndeterminate(true);
-        loadingSpinner.setIndeterminateTintList(ColorStateList.valueOf(
-                Theme.getColor(Theme.key_switchTrackChecked)));
+        ThemeBind.custom(loadingSpinner, trackCheckedKey, trackCheckedKey, resourcesProvider,
+                bar -> bar.getIndeterminateTintList().getDefaultColor(),
+                (bar, color) -> bar.setIndeterminateTintList(ColorStateList.valueOf(color)));
         loadingSpinner.setVisibility(View.GONE);
         loadingSpinner.setAlpha(0f);
         loadingSpinner.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        loadingSpinner.setBackground(Theme.createCircleDrawable(AndroidUtilities.dp(16),
-                Theme.getColor(Theme.key_windowBackgroundWhite)));
+        ThemeBind.fillBackground(loadingSpinner, Theme.createCircleDrawable(AndroidUtilities.dp(16),
+                Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)),
+                ThemeBind.of(Theme.key_windowBackgroundWhite), resourcesProvider);
         loadingSpinner.setPadding(AndroidUtilities.dp(2), AndroidUtilities.dp(2),
                 AndroidUtilities.dp(2), AndroidUtilities.dp(2));
         iconFrame.addView(loadingSpinner, LayoutHelper.createFrame(16, 16, Gravity.END | Gravity.BOTTOM));
@@ -450,6 +453,13 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
                 : y >= top && y <= top + child.getHeight());
     }
 
+    private void setPlaceholderBackground(int size) {
+        int key = Theme.key_windowBackgroundWhiteGrayText;
+        ThemeBind.fillBackground(placeholderIcon, Theme.createCircleDrawable(size,
+                Theme.multAlpha(Theme.getColor(key, resourcesProvider), 0.12f)),
+                ThemeBind.multAlpha(key, 0.12f), resourcesProvider);
+    }
+
     public void setCompact(boolean z) {
         this.compact = z;
 
@@ -479,8 +489,7 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
                 ((View) placeholderIcon.getParent()).setLayoutParams(frameLp);
             }
         }
-        placeholderIcon.setBackground(Theme.createCircleDrawable(iconSize,
-                Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText), 0.12f)));
+        setPlaceholderBackground(iconSize);
         imageView.setRoundRadius(iconSize / 2);
 
         subtitleView.setVisibility(z ? View.GONE : View.VISIBLE);
@@ -503,8 +512,17 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         if (plugin == null || pluginCellDelegate == null) {
             return;
         }
-        final boolean samePlugin = this.plugin != null
-                && TextUtils.equals(this.plugin.getId(), plugin.getId());
+        final boolean samePlugin = this.plugin == plugin;
+        if (!samePlugin && this.plugin != null && isAttachedToWindow()) {
+            cancelPendingInputEvents();
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            try {
+                dispatchTouchEvent(cancel);
+            } finally {
+                cancel.recycle();
+            }
+        }
         bindingEpoch++;
         this.pluginCellDelegate = pluginCellDelegate;
         this.plugin = plugin;
@@ -550,10 +568,7 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         PluginsController controller = PluginsController.getInstance();
         boolean requestedEnabled =
                 controller.getRequestedPluginEnabled(plugin.getId());
-        this.checkBox.setChecked(requestedEnabled, samePlugin && isAttachedToWindow());
-        this.checkBox.setContentDescription(plugin.getName() + ", "
-                + LocaleController.getString(
-                requestedEnabled ? R.string.Disable : R.string.Enable));
+        setChecked(requestedEnabled, samePlugin && isAttachedToWindow());
         this.checkBox.setOnClickListener(view -> pluginCellDelegate.togglePlugin(this));
 
         setLoading(uiOperationEpoch != NO_UI_OPERATION_EPOCH
@@ -571,7 +586,7 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         summary = summary.replace('\n', ' ').replace('\r', ' ');
         this.descriptionView.setText(summary
                 + "\n" + LocaleController.getString(R.string.NM_PluginTapToViewReport));
-        this.descriptionView.setTextColor(Theme.getColor(Theme.key_text_RedRegular));
+        ThemeBind.textColor(descriptionView, Theme.key_text_RedRegular, resourcesProvider);
         this.descriptionView.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MONO));
         this.descriptionView.setTextSize(1, 12.0f);
 
@@ -607,7 +622,7 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
         if (available) {
             this.descriptionView.setVisibility(View.VISIBLE);
             this.descriptionView.setText(LocaleController.getString(R.string.NM_PluginViewSavedReport));
-            this.descriptionView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteLinkText));
+            ThemeBind.textColor(descriptionView, Theme.key_windowBackgroundWhiteLinkText, resourcesProvider);
             this.descriptionView.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR));
             this.descriptionView.setTextSize(1, 13.0f);
             bindReportActions();
@@ -631,6 +646,10 @@ public class PluginCell extends FrameLayout implements NotificationCenter.Notifi
 
     public void setChecked(boolean z, boolean z2) {
         this.checkBox.setChecked(z, z2);
+        if (plugin != null) {
+            checkBox.setContentDescription(plugin.getName() + ", "
+                    + LocaleController.getString(z ? R.string.Disable : R.string.Enable));
+        }
     }
 
     public String getPluginId() {

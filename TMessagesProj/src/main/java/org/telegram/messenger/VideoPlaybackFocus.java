@@ -28,16 +28,29 @@ public final class VideoPlaybackFocus {
     private long generation;
     private boolean granted, suspended, wanted, requesting;
     private boolean autoStartCancelled;
+    private boolean audioDenied;
+
+    public boolean isAudioDenied() { return audioDenied; }
+    public void restoreAudioDenial() { audioDenied = true; }
+    public void retryAudio() { audioDenied = false; }
 
     public boolean canAutoStart() { return !autoStartCancelled; }
 
+    private static long noisyRouteGeneration;
+
+    public static long getNoisyRouteGeneration() {
+        return noisyRouteGeneration;
+    }
+
     public static void onAudioBecomingNoisy() {
+        ++noisyRouteGeneration;
         for (VideoPlaybackFocus focus : new ArrayList<>(active)) {
             focus.wanted = false;
             focus.autoStartCancelled = true;
             if (focus.listener == null) active.remove(focus);
             Client owner = focus.client;
             if (owner != null && owner.isCurrent()) focus.notifyClient(owner, false);
+            if (focus.client == owner) focus.releasePaused(owner);
         }
     }
 
@@ -67,6 +80,7 @@ public final class VideoPlaybackFocus {
         }
         if (!owner.canPlayAudio()) {
             wanted = false;
+            autoStartCancelled = true;
             final long blocked = generation;
             notifyClient(owner, false);
             if (generation == blocked) abandon();
@@ -104,7 +118,9 @@ public final class VideoPlaybackFocus {
             return false;
         }
         requesting = false;
-        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED || !owner.isCurrent() || !wanted) {
+        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED || !owner.isCurrent() || !wanted || !owner.canPlayAudio()) {
+            if (suspended) autoStartCancelled = true;
+            else if (wanted && result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) audioDenied = true;
             abandon();
             if (owner == client && owner.isCurrent()) notifyClient(owner, false);
             return false;
@@ -125,6 +141,7 @@ public final class VideoPlaybackFocus {
         if (owner != client) return;
         autoStartCancelled = true;
         pause(owner);
+        releasePaused(owner);
     }
 
     public boolean awaitingGain(Client owner) {
@@ -168,12 +185,14 @@ public final class VideoPlaybackFocus {
         }
         if (change == AudioManager.AUDIOFOCUS_GAIN) {
             boolean resume = suspended && wanted;
-            granted = true;
             suspended = false;
+            if (requesting) return;
+            granted = true;
             if (resume && owner != null) {
                 if (owner.canPlayAudio()) notifyClient(owner, true);
                 else {
                     wanted = false;
+                    autoStartCancelled = true;
                     notifyClient(owner, false);
                     if (generation == lease) abandon();
                 }

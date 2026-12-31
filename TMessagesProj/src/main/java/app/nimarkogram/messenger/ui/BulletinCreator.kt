@@ -2,6 +2,7 @@
 
 package app.nimarkogram.messenger.ui
 
+import org.telegram.tlgen.*
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ContactsController
 import org.telegram.messenger.LocaleController.getString
@@ -29,7 +30,7 @@ object BulletinCreator {
     fun createSwitchAccountBulletin(account: Int) {
         val nextAcc: TLObject? = UserConfig.getInstance(account).currentUser
 
-        if (nextAcc is TLRPC.User) {
+        if (nextAcc is TLGen_User) {
             AndroidUtilities.runOnUIThread({
                 val accs = ArrayList<TLObject?>()
                 accs.add(nextAcc)

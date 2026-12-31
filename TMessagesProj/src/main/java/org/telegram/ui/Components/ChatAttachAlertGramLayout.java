@@ -52,8 +52,8 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -87,7 +87,7 @@ public class ChatAttachAlertGramLayout extends ChatAttachAlert.AttachAlertLayout
     private static final int TABS_RESERVED_HEIGHT_DP = 70;
 
     private final int currentAccount;
-    private final TLRPC.User recipientUser;
+    private final TLGen_User recipientUser;
     private final FrameLayout contentContainer;
     private final FrameLayout amountArea;
     private final WalletRecipientView recipientView;
@@ -175,7 +175,7 @@ public class ChatAttachAlertGramLayout extends ChatAttachAlert.AttachAlertLayout
             ChatAttachAlert alert,
             Context context,
             int currentAccount,
-            TLRPC.User recipientUser,
+            TLGen_User recipientUser,
             Theme.ResourcesProvider resourcesProvider
     ) {
         super(alert, context, resourcesProvider);
@@ -899,7 +899,7 @@ public class ChatAttachAlertGramLayout extends ChatAttachAlert.AttachAlertLayout
     }
 
     private char getCurrencyDecimalSeparator() {
-        final TL_wallet.currencyRate rate = getSelectedCurrencyRate();
+        final TLGen_CurrencyRate rate = getSelectedCurrencyRate();
         return rate == null || TextUtils.isEmpty(rate.decimalSeparator)
                 ? '.'
                 : rate.decimalSeparator.charAt(0);
@@ -1025,20 +1025,20 @@ public class ChatAttachAlertGramLayout extends ChatAttachAlert.AttachAlertLayout
     }
 
     private int getCurrencyFractionDigits() {
-        final TL_wallet.currencyRate rate = getSelectedCurrencyRate();
+        final TLGen_CurrencyRate rate = getSelectedCurrencyRate();
         if (rate != null) {
             return rate.exp;
         }
         return TextUtils.equals(GramWallet.getInstance(currentAccount).currencies.getCurrency(), "USD") ? 2 : 0;
     }
 
-    private TL_wallet.currencyRate getSelectedCurrencyRate() {
+    private TLGen_CurrencyRate getSelectedCurrencyRate() {
         final GramWallet wallet = GramWallet.getInstance(currentAccount);
-        final TL_wallet.currencyRates rates = wallet.currencies.getCurrencies();
+        final TLGen_payments_CurrencyRates rates = wallet.currencies.getCurrencies();
         if (rates == null) {
             return null;
         }
-        for (TL_wallet.currencyRate rate : rates.rates) {
+        for (TLGen_CurrencyRate rate : rates.rates) {
             if (rate != null && TextUtils.equals(rate.currency, wallet.currencies.getCurrency())) {
                 return rate;
             }

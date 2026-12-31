@@ -9,8 +9,11 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
@@ -25,6 +28,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.core.graphics.ColorUtils;
 import androidx.annotation.NonNull;
 
 import java.math.BigDecimal;
@@ -40,11 +44,12 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.Text;
 import org.telegram.ui.Components.ColoredImageSpan;
 
 public class WalletCardComponent extends FrameLayout implements NotificationCenter.NotificationCenterDelegate {
@@ -54,6 +59,8 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
     private static final float QR_BUTTON_WIDTH = 48f;
     private static final float BALANCE_TOP = 71f;
     private static final float USD_BALANCE_TOP = 101f;
+    private static final float STAKING_CHIP_LEFT = 20f;
+    private static final float STAKING_CHIP_TOP = 16f;
     private static Typeface cardNumberTypeface;
     private static Typeface cardHolderTypeface;
 
@@ -84,6 +91,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
     private final LinearLayout balanceLayout;
     private final AnimatedTextView balanceView;
     private final AnimatedTextView usdBalanceView;
+    private final StakingChip stakingChip;
     private final FrameLayout.LayoutParams balanceCardLayoutParams;
     private String cardNumber;
     private int cardIconResId;
@@ -209,6 +217,13 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         usdBalanceView.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         usdBalanceView.setIgnoreRTL(true);
         balanceLayout.addView(usdBalanceView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 16, 0, USD_BALANCE_TOP - BALANCE_TOP - 28, 0, 0));
+
+        stakingChip = new StakingChip(context);
+        stakingChip.setVisibility(View.GONE);
+        frontFace.addView(stakingChip, LayoutHelper.createFrame(
+                LayoutHelper.WRAP_CONTENT, StakingChip.HEIGHT, Gravity.LEFT | Gravity.TOP,
+                STAKING_CHIP_LEFT, STAKING_CHIP_TOP, 0, 0
+        ));
     }
 
     public void setDiamondOnCard(boolean enabled) {
@@ -251,6 +266,8 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         RectF qrBounds = new RectF();qr.computeBounds(qrBounds,true);bounds.add(qrBounds);
         bounds.add(new RectF(left, top+usdBalanceView.getTop(), left+usdWidth, top+usdBalanceView.getBottom()));
         bounds.add(diamondOnCard ? new RectF(diamondCardBounds) : new RectF());
+        bounds.add(stakingChip.getVisibility() == View.VISIBLE
+                ? new RectF(stakingChip.getLeft(), stakingChip.getTop(), stakingChip.getRight(), stakingChip.getBottom()) : new RectF());
         return bounds;
     }
 
@@ -407,6 +424,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         ((WalletCard2DView) cardView).setStickerStyle(style);
         usdBalanceView.setTextColor(WalletGiftPalette.tint(0xFF87EFFF, style));
         cardHolderView.invalidate();
+        stakingChip.invalidate();
     }
 
     public FrameLayout getFrontFace() {
@@ -666,7 +684,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         };
     }
 
-    public void setProfileCard(int account, TLRPC.User user, TL_wallet.card profileCard) {
+    public void setProfileCard(int account, TLGen_User user, TL_wallet.card profileCard) {
         setCardHolder(UserObject.getUserName(user).toUpperCase(Locale.ROOT));
         if (!TextUtils.isEmpty(profileCard.address)) {
             setCardNumber(formatAddress(profileCard.address.toUpperCase(Locale.ROOT)));
@@ -677,6 +695,67 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
                 ? profileCard : null;
         listen(account, ownProfileCard != null ? current : null);
         setProfileAmount(current, GramWallet.profileBalance(account, profileOwner, profileCard));
+        setStaking(profileCard.hasStakedBalance() ? profileCard.staked_balance : 0,
+                profileCard.hasStakedBalance() && profileCard.hasMonthlyProfit() ? Math.max(0, profileCard.monthly_profit) : 0);
+    }
+
+    public void setStaking(long staked, long monthly) {
+        if (staked <= 0) {
+            stakingChip.setVisibility(View.GONE);
+            return;
+        }
+        stakingChip.set(LocaleController.formatString(R.string.WalletStakingStaked, WalletStakingUI.formatGrouped(staked)),
+                monthly > 0 ? LocaleController.formatString(R.string.WalletCardStakingPerMonth, WalletStakingUI.formatProfit(monthly, true)) : null);
+        stakingChip.setVisibility(View.VISIBLE);
+    }
+
+    private class StakingChip extends View {
+        static final int HEIGHT = 18;
+
+        private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final Drawable icon;
+        private Text staked, monthly;
+
+        StakingChip(Context context) {
+            super(context);
+            icon = context.getResources().getDrawable(R.drawable.filled_gram_earnings).mutate();
+        }
+
+        void set(CharSequence stakedText, CharSequence monthlyText) {
+            staked = new Text(stakedText, 11.5f, AndroidUtilities.bold());
+            monthly = monthlyText == null ? null : new Text(monthlyText, 11.5f);
+            setContentDescription(monthlyText == null ? stakedText : stakedText + " " + monthlyText);
+            requestLayout();
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            float width = dp(7 + 12 + 4) + (staked == null ? 0 : staked.getCurrentWidth()) + dp(8);
+            if (monthly != null) width += dp(4) + monthly.getCurrentWidth();
+            setMeasuredDimension((int) Math.ceil(width), dp(HEIGHT));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (staked == null) return;
+            rect.set(0, 0, getWidth(), getHeight());
+            backgroundPaint.setColor(ColorUtils.setAlphaComponent(ColorUtils.blendARGB(((WalletCard2DView) cardView).chipFaceTone(), WalletGiftPalette.cardTone(0xFF0025B6, stickerStyle), .24f / .85f), 217));
+            canvas.drawRoundRect(rect, getHeight() / 2f, getHeight() / 2f, backgroundPaint);
+            final float cy = getHeight() / 2f;
+            final int size = dp(12);
+            float x = dp(7);
+            icon.setBounds((int) x, (int) (cy - size / 2f), (int) x + size, (int) (cy - size / 2f) + size);
+            icon.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
+            icon.draw(canvas);
+            x += size + dp(4);
+            staked.draw(canvas, x, cy, Color.WHITE, 1f);
+            if (monthly != null) {
+                x += staked.getCurrentWidth() + dp(4);
+                monthly.draw(canvas, x, cy, ColorUtils.blendARGB(stickerColor(0xFF87EFFF), Color.WHITE, .3f), 1f);
+            }
+        }
     }
 
     private void setProfileAmount(GramWallet current, long amount) {

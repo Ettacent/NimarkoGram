@@ -284,7 +284,7 @@ public abstract class PrivateVideoPreviewDialog extends FrameLayout implements V
             RLottieDrawable micIcon = new RLottieDrawable(R.raw.voice_mini, AndroidUtilities.dp(24), AndroidUtilities.dp(24), true, null);
             micIconView.setAnimation(micIcon);
             micIconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            micEnabled = true;
+            micEnabled = service == null || !service.isMicMute();
             micIcon.setCurrentFrame(micEnabled ? 69 : 36);
             micIconView.setOnClickListener(v -> {
                 micEnabled = !micEnabled;
